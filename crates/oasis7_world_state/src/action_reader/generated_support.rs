@@ -17,6 +17,78 @@ decode_struct!(crate::events::ActionEnvelope, roundtrip_action_envelope {
     action: ("action", oasis7_agent_api::world_action::Action, required),
 });
 
+// Source: crates/oasis7_world_state/src/rules.rs :: ActionOverrideRecord
+decode_struct!(
+    crate::rules::ActionOverrideRecord,
+    roundtrip_action_override_record {
+        action_id: ("action_id", u64, required),
+        original_action: (
+            "original_action",
+            oasis7_agent_api::world_action::Action,
+            required
+        ),
+        override_action: (
+            "override_action",
+            oasis7_agent_api::world_action::Action,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_world_state/src/agent_cell.rs :: AgentIntentV2
+decode_struct!(crate::agent_cell::AgentIntentV2, roundtrip_agent_intent_v2 {
+    schema_version: ("schema_version", u32, required),
+    agent_id: ("agent_id", String, required),
+    intent_id: ("intent_id", String, required),
+    kind: ("kind", String, required),
+    summary: ("summary", String, required),
+    target_id: ("target_id", Option<String>, default),
+    effect_intent_id: ("effect_intent_id", Option<String>, default),
+    intent_tick: ("intent_tick", Option<u64>, default),
+    world_id: ("world_id", Option<String>, default),
+    reorg_epoch: ("reorg_epoch", Option<u64>, default),
+    authority_scope: ("authority_scope", Option<String>, default),
+    status: ("status", String, required),
+    source: ("source", String, required),
+    logical_time: ("logical_time", u64, required),
+    event_seq: ("event_seq", u64, required),
+    updated_at: ("updated_at", u64, required),
+    receipt_ref: ("receipt_ref", Option<String>, default),
+    reason_code: ("reason_code", Option<String>, default),
+    reason_summary: ("reason_summary", Option<String>, default),
+    replaced_by: ("replaced_by", Option<String>, default),
+    actor_id: ("actor_id", String, default),
+    request_digest: ("request_digest", String, default),
+});
+
+// Source: crates/oasis7_world_state/src/state/industry_state.rs :: AgentLocationAuthorityV1
+decode_struct!(
+    crate::state::AgentLocationAuthorityV1,
+    roundtrip_agent_location_authority_v1 {
+        agent_id: ("agent_id", String, default),
+        location_id: ("location_id", String, default),
+        active: ("active", bool, default),
+        authority_revision: ("authority_revision", u64, default),
+        effective_at: ("effective_at", u64, default),
+    }
+);
+
+// Source: crates/oasis7_client_api/src/world_service_wire.rs :: AgentSignerDelegationChangeV1
+decode_struct!(
+    crate::service_admission::AgentSignerDelegationChangeV1,
+    roundtrip_agent_signer_delegation_change_v1 {
+        world_id: ("world_id", String, required),
+        branch_id: ("branch_id", String, required),
+        agent_id: ("agent_id", String, required),
+        owner_binding: ("owner_binding", String, required),
+        agent_identity_generation: ("agent_identity_generation", u64, required),
+        generation: ("generation", u64, required),
+        delegate_public_key: ("delegate_public_key", String, required),
+        revoked: ("revoked", bool, required),
+        nonce: ("nonce", u64, required),
+    }
+);
+
 // Source: crates/oasis7_agent_api/src/world_action/support.rs :: BodyKernelView
 decode_struct!(
     oasis7_agent_api::world_action::BodyKernelView,
@@ -27,6 +99,16 @@ decode_struct!(
         cross_section_cm2: ("cross_section_cm2", u64, required),
     }
 );
+
+// Source: crates/oasis7_world_state/src/agent_state.rs :: BodySlotType
+decode_enum!(crate::agent_state::BodySlotType, roundtrip_body_slot_type, external, "", "", {
+    "power" => Power,
+    "sensor" => Sensor,
+    "mobility" => Mobility,
+    "cognitive" => Cognitive,
+    "cargo" => Cargo,
+    "universal" => Universal,
+});
 
 // Source: crates/oasis7_agent_api/src/world_action/bootstrap_finality_key_rotation.rs :: BootstrapFinalityKeyRotationBodyV1
 decode_struct!(
@@ -71,6 +153,268 @@ decode_enum!(oasis7_agent_api::world_action::BootstrapFinalityKeyRotationRoleV1,
     "NewKeyPossession" => NewKeyPossession,
 });
 
+// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAgentIdentity
+decode_struct!(
+    crate::capability_authorization::CapabilityAgentIdentity,
+    roundtrip_capability_agent_identity {
+        owner_binding: ("owner_binding", String, required),
+        generation: ("generation", u64, required),
+    }
+);
+
+// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorityFinalityBinding
+decode_struct!(crate::capability_authorization::CapabilityAuthorityFinalityBinding, roundtrip_capability_authority_finality_binding {
+    authority_record_hash: ("authority_record_hash", String, required),
+    issuer_id: ("issuer_id", String, required),
+    issuer_kind: ("issuer_kind", String, required),
+    key_id: ("key_id", String, required),
+    issuer_public_key_hex: ("issuer_public_key_hex", String, required),
+    issuer_key_epoch: ("issuer_key_epoch", u64, required),
+    governance_epoch: ("governance_epoch", u64, required),
+    finalized_receipt_id: ("finalized_receipt_id", String, required),
+    authority_rotation_receipt_id: ("authority_rotation_receipt_id", Option<String>, default),
+    world_id: ("world_id", String, required),
+    branch_id: ("branch_id", String, required),
+    finality_epoch: ("finality_epoch", u64, required),
+    finality_block_hash: ("finality_block_hash", String, required),
+    finality_status: ("finality_status", String, required),
+});
+
+// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorityFinalityProof
+decode_struct!(crate::capability_authorization::CapabilityAuthorityFinalityProof, roundtrip_capability_authority_finality_proof {
+    proof_version: ("proof_version", u16, required),
+    certificate: (
+        "certificate",
+        oasis7_agent_api::world_action::GovernanceFinalityCertificate,
+        required
+    ),
+    binding: (
+        "binding",
+        crate::capability_authorization::CapabilityAuthorityFinalityBinding,
+        required
+    ),
+    signatures: ("signatures", std::collections::BTreeMap<String, String>, required),
+});
+
+// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorityRecord
+decode_struct!(crate::capability_authorization::CapabilityAuthorityRecord, roundtrip_capability_authority_record {
+    issuer_id: ("issuer_id", String, required),
+    issuer_kind: ("issuer_kind", String, required),
+    key_id: ("key_id", String, required),
+    public_key_hex: ("public_key_hex", String, required),
+    issuer_key_epoch: ("issuer_key_epoch", u64, required),
+    governance_epoch: ("governance_epoch", u64, required),
+    finalized_receipt_id: ("finalized_receipt_id", String, required),
+    authority_rotation_receipt_id: ("authority_rotation_receipt_id", Option<String>, default),
+    world_id: ("world_id", String, required),
+    branch_id: ("branch_id", String, required),
+    finality_epoch: ("finality_epoch", u64, required),
+    finality_block_hash: ("finality_block_hash", String, required),
+    finality_status: ("finality_status", String, required),
+    revocation_epoch: ("revocation_epoch", u64, required),
+    revoked_grant_ids: ("revoked_grant_ids", std::collections::BTreeSet<String>, default),
+    superseded_by: ("superseded_by", std::collections::BTreeMap<String, String>, default),
+});
+
+// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorizationAuditReceipt
+decode_struct!(crate::capability_authorization::CapabilityAuthorizationAuditReceipt, roundtrip_capability_authorization_audit_receipt {
+    receipt_id: ("receipt_id", String, required),
+    root_receipt_id: ("root_receipt_id", Option<String>, default),
+    grant_id: ("grant_id", Option<String>, default),
+    subject: ("subject", serde_json::Value, required),
+    presenter: ("presenter", Option<serde_json::Value>, default),
+    audience: ("audience", serde_json::Value, required),
+    scope_hash: ("scope_hash", String, required),
+    module_id: ("module_id", Option<String>, default),
+    module_version: ("module_version", Option<String>, default),
+    manifest_hash: ("manifest_hash", Option<String>, default),
+    catalog_snapshot_id: ("catalog_snapshot_id", Option<String>, default),
+    response_nonce: ("response_nonce", Option<String>, default),
+    authorization_nonce_key_hash: ("authorization_nonce_key_hash", Option<String>, default),
+    decision: ("decision", String, required),
+    denial_code: ("denial_code", Option<String>, default),
+    budget_before: ("budget_before", i64, default),
+    budget_after: ("budget_after", Option<i64>, default),
+    world_head_before: ("world_head_before", u64, required),
+    world_head_after: ("world_head_after", Option<u64>, default),
+    branch_id: ("branch_id", String, required),
+    finality_epoch: ("finality_epoch", u64, required),
+    finality_block_hash: ("finality_block_hash", Option<String>, default),
+    finality_status: ("finality_status", String, required),
+    state_hash_before: ("state_hash_before", String, required),
+    state_hash_after: ("state_hash_after", Option<String>, default),
+    committed_effect_receipt_id: ("committed_effect_receipt_id", Option<String>, default),
+    committed_effect_receipt_ids: (
+        "committed_effect_receipt_ids",
+        std::collections::BTreeSet<String>,
+        default
+    ),
+    canonical_request_hash: ("canonical_request_hash", String, required),
+    canonical_result_hash: ("canonical_result_hash", String, required),
+});
+
+// Source: crates/oasis7_world_state/src/world_event.rs :: CapabilityAuthorizationEvent
+decode_enum!(crate::world_event::CapabilityAuthorizationEvent, roundtrip_capability_authorization_event, adjacent, "type", "data", {
+    "SessionDelegationRegistered" => SessionDelegationRegistered {
+        certificate_bytes: ("certificate_bytes", Vec<u8>, required),
+        host_tick: ("host_tick", u64, required),
+    },
+    "SessionDelegationRevoked" => SessionDelegationRevoked {
+        revocation_bytes: ("revocation_bytes", Vec<u8>, required),
+        host_tick: ("host_tick", u64, required),
+    },
+    "ParticipantPolicyInstalled" => ParticipantPolicyInstalled {
+        policy: (
+            "policy",
+            crate::service_admission::participant::ParticipantEntryPolicyV1,
+            required
+        ),
+        proof: (
+            "proof",
+            Option<crate::service_admission::participant_policy::ParticipantPolicyProofV1>,
+            default
+        ),
+    },
+    "DevLocalParticipantPolicyInstalled" => DevLocalParticipantPolicyInstalled {
+        authorization: (
+            "authorization",
+            crate::service_admission::SignedReadRequest<crate::service_admission::participant_policy::DevLocalParticipantPolicyAuthorizationV1>,
+            required
+        ),
+    },
+    "ParticipantRegistered" => ParticipantRegistered {
+        owner: (
+            "owner",
+            crate::service_admission::SignedReadRequest<oasis7_agent_api::game::GameParticipantRegisterV1>,
+            required
+        ),
+        admission: (
+            "admission",
+            crate::service_admission::SignedReadRequest<oasis7_agent_api::game::GameParticipantAdmissionV1>,
+            required
+        ),
+        receipt: ("receipt", oasis7_agent_api::game::GameParticipantReceiptV1, required),
+    },
+    "AuthorityInstalled" => AuthorityInstalled {
+        record: ("record", crate::capability_authorization::CapabilityAuthorityRecord, required),
+    },
+    "AuthorityInstalledWithFinality" => AuthorityInstalledWithFinality {
+        record: ("record", crate::capability_authorization::CapabilityAuthorityRecord, required),
+        certificate: (
+            "certificate",
+            oasis7_agent_api::world_action::GovernanceFinalityCertificate,
+            required
+        ),
+    },
+    "AuthorityInstalledWithProof" => AuthorityInstalledWithProof {
+        record: ("record", crate::capability_authorization::CapabilityAuthorityRecord, required),
+        proof: (
+            "proof",
+            crate::capability_authorization::CapabilityAuthorityFinalityProof,
+            required
+        ),
+    },
+    "AgentIdentityInstalled" => AgentIdentityInstalled {
+        agent_id: ("agent_id", String, required),
+        identity: ("identity", crate::capability_authorization::CapabilityAgentIdentity, required),
+    },
+    "AgentSignerDelegationInstalled" => AgentSignerDelegationInstalled {
+        signed: (
+            "signed",
+            crate::service_admission::SignedReadRequest<crate::service_admission::AgentSignerDelegationChangeV1>,
+            required
+        ),
+    },
+    "SafeAlternativeCommandRecorded" => SafeAlternativeCommandRecorded {
+        signed: (
+            "signed",
+            crate::service_admission::SignedReadRequest<oasis7_client_api::safe_alternative::SafeAlternativeCommandV1>,
+            required
+        ),
+    },
+    "SafeAlternativeOutcomeRecorded" => SafeAlternativeOutcomeRecorded {
+        key: ("key", String, required),
+        action_id: ("action_id", u64, required),
+        event_id: ("event_id", u64, required),
+    },
+    "TaskTerminalRecordedV2" => TaskTerminalRecordedV2 {
+        record: ("record", Box<crate::task_terminal_v2::TaskTerminalRecordV2>, required),
+    },
+    "WorldServiceIntentRecorded" => WorldServiceIntentRecorded {
+        key: ("key", String, required),
+        record: ("record", serde_json::Value, required),
+    },
+    "SystemIdentityInstalled" => SystemIdentityInstalled {
+        system_id: ("system_id", String, required),
+        epoch: ("epoch", u64, required),
+    },
+    "InvocationContextInstalled" => InvocationContextInstalled {
+        key: ("key", String, required),
+        context: ("context", oasis7_agent_api::CapabilityInvocationContext, required),
+    },
+    "BudgetAccountInstalled" => BudgetAccountInstalled {
+        key: ("key", String, required),
+        account: ("account", crate::capability_authorization::CapabilityBudgetAccount, required),
+    },
+    "GrantRegistered" => GrantRegistered {
+        grant: ("grant", oasis7_wasm_abi::CapabilityGrantV2, required),
+    },
+    "CommandCommitted" => CommandCommitted {
+        budget_key: ("budget_key", String, required),
+        budget_before_remaining_units: ("budget_before_remaining_units", i64, default),
+        budget_before_spent_units: ("budget_before_spent_units", i64, default),
+        state_hash_before: ("state_hash_before", String, default),
+        receipt_hash: ("receipt_hash", String, default),
+        budget_account: (
+            "budget_account",
+            crate::capability_authorization::CapabilityBudgetAccount,
+            required
+        ),
+        grant: ("grant", oasis7_wasm_abi::CapabilityGrantV2, required),
+        nonce_key: ("nonce_key", String, required),
+        nonce_record: (
+            "nonce_record",
+            crate::capability_authorization::CapabilityAuthorizationNonceRecord,
+            required
+        ),
+        receipt: (
+            "receipt",
+            crate::capability_authorization::CapabilityAuthorizationAuditReceipt,
+            required
+        ),
+        effect_receipt_links: (
+            "effect_receipt_links",
+            std::collections::BTreeMap<String, crate::capability_authorization::CapabilityEffectReceiptLink>,
+            required
+        ),
+    },
+    "EffectReceiptCommitted" => EffectReceiptCommitted {
+        intent_id: ("intent_id", String, required),
+        authorization_receipt_id: ("authorization_receipt_id", String, required),
+        effect_receipt_id: ("effect_receipt_id", String, required),
+    },
+});
+
+// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorizationNonceRecord
+decode_struct!(crate::capability_authorization::CapabilityAuthorizationNonceRecord, roundtrip_capability_authorization_nonce_record {
+    request_hash: ("request_hash", String, required),
+    outcome_hash: ("outcome_hash", String, required),
+    committed_receipt_id: ("committed_receipt_id", Option<String>, default),
+    state: ("state", String, required),
+});
+
+// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityBudgetAccount
+decode_struct!(
+    crate::capability_authorization::CapabilityBudgetAccount,
+    roundtrip_capability_budget_account {
+        subject: ("subject", oasis7_wasm_abi::CapabilitySubject, required),
+        grant_id: ("grant_id", String, required),
+        remaining_units: ("remaining_units", i64, required),
+        reserved_units: ("reserved_units", i64, default),
+        spent_units: ("spent_units", i64, default),
+    }
+);
+
 // Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityEffectReceiptLink
 decode_struct!(
     crate::capability_authorization::CapabilityEffectReceiptLink,
@@ -78,6 +422,29 @@ decode_struct!(
         authorization_receipt_id: ("authorization_receipt_id", String, required),
     }
 );
+
+// Source: crates/oasis7_agent_api/src/provider.rs :: CapabilityInvocationContext
+decode_struct!(
+    oasis7_agent_api::CapabilityInvocationContext,
+    roundtrip_capability_invocation_context {
+        grant_id: ("grant_id", String, required),
+        subject: ("subject", oasis7_wasm_abi::CapabilitySubject, required),
+        presenter: ("presenter", oasis7_wasm_abi::CapabilityPresenter, required),
+        audience: ("audience", oasis7_wasm_abi::CapabilityAudience, required),
+        catalog_snapshot_id: ("catalog_snapshot_id", String, required),
+        module_id: ("module_id", String, required),
+        module_version: ("module_version", String, required),
+        response_nonce: ("response_nonce", String, required),
+    }
+);
+
+// Source: crates/oasis7_world_state/src/events/domain_event_rejections.rs :: CausedBy
+decode_enum!(crate::events::CausedBy, roundtrip_caused_by, adjacent, "type", "data", {
+    "Action" => Action (u64),
+    "Effect" => Effect {
+        intent_id: ("intent_id", String, required),
+    },
+});
 
 // Source: crates/oasis7_world_state/src/events.rs :: CommittedRecipeOrigin
 decode_struct!(
@@ -95,6 +462,16 @@ decode_struct!(
         action_root: ("action_root", String, required),
     }
 );
+
+// Source: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: DevLocalParticipantPolicyAuthorizationV1
+decode_struct!(crate::service_admission::participant_policy::DevLocalParticipantPolicyAuthorizationV1, roundtrip_dev_local_participant_policy_authorization_v1 {
+    policy: ("policy", crate::service_admission::participant::ParticipantEntryPolicyV1, required),
+    manifest: (
+        "manifest",
+        crate::service_admission::SignedReadRequest<crate::service_admission::participant_policy::ParticipantMigrationManifestV1>,
+        required
+    ),
+});
 
 // Source: crates/oasis7_agent_api/src/world_action/industrial_work.rs :: DispositionPlanV1
 decode_struct!(
@@ -118,6 +495,958 @@ decode_struct!(
         ),
     }
 );
+
+// Source: crates/oasis7_world_state/src/events/domain_event.rs :: DomainEvent
+decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type", "data", {
+    "WorldRuleCommitted" => WorldRuleCommitted {
+        action_id: ("action_id", u64, required),
+        actor_id: ("actor_id", String, required),
+        request_id: ("request_id", String, required),
+        command: ("command", oasis7_agent_api::world_action::WorldRuleCommandV1, required),
+        governance_epoch: ("governance_epoch", u64, required),
+        world_binding: ("world_binding", Option<String>, default),
+    },
+    "AgentRegistered" => AgentRegistered {
+        registration_contract_version: ("registration_contract_version", u8, default),
+        agent_id: ("agent_id", String, required),
+        pos: ("pos", oasis7_agent_api::world_action::GeoPos, required),
+    },
+    "AgentMoved" => AgentMoved {
+        agent_id: ("agent_id", String, required),
+        from: ("from", oasis7_agent_api::world_action::GeoPos, required),
+        to: ("to", oasis7_agent_api::world_action::GeoPos, required),
+    },
+    "AgentLocationAuthorityUpdated" => AgentLocationAuthorityUpdated {
+        authority: ("authority", crate::state::AgentLocationAuthorityV1, required),
+    },
+    "LocationAnchorUpdated" => LocationAnchorUpdated {
+        anchor: ("anchor", crate::state::LocationAnchorV1, required),
+    },
+    "FactorySiteAuthorityUpdated" => FactorySiteAuthorityUpdated {
+        authority: ("authority", crate::state::FactorySiteAuthorityV1, required),
+    },
+    "FactoryConstructionPowerProfileUpdated" => FactoryConstructionPowerProfileUpdated {
+        profile: ("profile", crate::state::FactoryConstructionPowerProfileV1, required),
+    },
+    "ActionAccepted" => ActionAccepted {
+        action_id: ("action_id", u64, required),
+        action_kind: ("action_kind", String, required),
+        actor_id: ("actor_id", String, required),
+        eta_ticks: ("eta_ticks", u64, default),
+        notes: ("notes", Vec<String>, default),
+    },
+    "ActionRejected" => ActionRejected {
+        action_id: ("action_id", u64, required),
+        reason: ("reason", oasis7_agent_api::world_quote::RejectReason, required),
+    },
+    "AgentIntentProposed" => AgentIntentProposed {
+        intent: ("intent", crate::agent_cell::AgentIntentV2, required),
+    },
+    "AgentIntentSubmitted" => AgentIntentSubmitted {
+        intent: ("intent", crate::agent_cell::AgentIntentV2, required),
+    },
+    "AgentIntentAccepted" => AgentIntentAccepted {
+        intent: ("intent", crate::agent_cell::AgentIntentV2, required),
+    },
+    "AgentIntentReplaced" => AgentIntentReplaced {
+        intent: ("intent", crate::agent_cell::AgentIntentV2, required),
+    },
+    "AgentIntentTransitioned" => AgentIntentTransitioned {
+        intent: ("intent", crate::agent_cell::AgentIntentV2, required),
+    },
+    "Observation" => Observation {
+        observation: ("observation", oasis7_agent_api::world_action::Observation, required),
+    },
+    "BodyAttributesUpdated" => BodyAttributesUpdated {
+        agent_id: ("agent_id", String, required),
+        view: ("view", oasis7_agent_api::world_action::BodyKernelView, required),
+        reason: ("reason", String, required),
+    },
+    "BodyAttributesRejected" => BodyAttributesRejected {
+        agent_id: ("agent_id", String, required),
+        reason: ("reason", String, required),
+    },
+    "BodyInterfaceExpanded" => BodyInterfaceExpanded {
+        agent_id: ("agent_id", String, required),
+        slot_capacity: ("slot_capacity", u16, required),
+        expansion_level: ("expansion_level", u16, required),
+        consumed_item_id: ("consumed_item_id", String, required),
+        new_slot_id: ("new_slot_id", String, required),
+        slot_type: ("slot_type", crate::agent_state::BodySlotType, required),
+    },
+    "BodyInterfaceExpandRejected" => BodyInterfaceExpandRejected {
+        agent_id: ("agent_id", String, required),
+        consumed_item_id: ("consumed_item_id", String, required),
+        reason: ("reason", String, required),
+    },
+    "ModuleArtifactDeployed" => ModuleArtifactDeployed {
+        publisher_agent_id: ("publisher_agent_id", String, required),
+        wasm_hash: ("wasm_hash", String, required),
+        bytes_len: ("bytes_len", u64, required),
+        fee_kind: (
+            "fee_kind",
+            oasis7_agent_api::world_action::ResourceKind,
+            scalar(oasis7_agent_api::world_action::ResourceKind::Electricity)
+        ),
+        fee_amount: ("fee_amount", i64, default),
+    },
+    "ModuleInstalled" => ModuleInstalled {
+        installer_agent_id: ("installer_agent_id", String, required),
+        instance_id: ("instance_id", String, default),
+        module_id: ("module_id", String, required),
+        module_version: ("module_version", String, required),
+        wasm_hash: ("wasm_hash", String, default),
+        install_target: (
+            "install_target",
+            oasis7_agent_api::world_action::ModuleInstallTarget,
+            default
+        ),
+        active: ("active", bool, required),
+        proposal_id: ("proposal_id", u64, required),
+        manifest_hash: ("manifest_hash", String, required),
+        fee_kind: (
+            "fee_kind",
+            oasis7_agent_api::world_action::ResourceKind,
+            scalar(oasis7_agent_api::world_action::ResourceKind::Electricity)
+        ),
+        fee_amount: ("fee_amount", i64, default),
+    },
+    "ModuleUpgraded" => ModuleUpgraded {
+        upgrader_agent_id: ("upgrader_agent_id", String, required),
+        instance_id: ("instance_id", String, required),
+        module_id: ("module_id", String, required),
+        from_module_version: ("from_module_version", String, required),
+        to_module_version: ("to_module_version", String, required),
+        wasm_hash: ("wasm_hash", String, required),
+        install_target: (
+            "install_target",
+            oasis7_agent_api::world_action::ModuleInstallTarget,
+            default
+        ),
+        active: ("active", bool, required),
+        proposal_id: ("proposal_id", u64, required),
+        manifest_hash: ("manifest_hash", String, required),
+        fee_kind: (
+            "fee_kind",
+            oasis7_agent_api::world_action::ResourceKind,
+            scalar(oasis7_agent_api::world_action::ResourceKind::Electricity)
+        ),
+        fee_amount: ("fee_amount", i64, default),
+    },
+    "ModuleReleaseRequested" => ModuleReleaseRequested {
+        request_id: ("request_id", u64, required),
+        requester_agent_id: ("requester_agent_id", String, required),
+        manifest: ("manifest", oasis7_wasm_abi::ModuleManifest, required),
+        activate: ("activate", bool, required),
+        install_target: (
+            "install_target",
+            oasis7_agent_api::world_action::ModuleInstallTarget,
+            default
+        ),
+        required_roles: ("required_roles", Vec<String>, default),
+        profile_changes: (
+            "profile_changes",
+            oasis7_agent_api::world_action::ModuleProfileChanges,
+            default
+        ),
+    },
+    "ModuleReleaseShadowed" => ModuleReleaseShadowed {
+        request_id: ("request_id", u64, required),
+        operator_agent_id: ("operator_agent_id", String, required),
+        manifest_hash: ("manifest_hash", String, required),
+    },
+    "ModuleReleaseAttested" => ModuleReleaseAttested {
+        request_id: ("request_id", u64, required),
+        operator_agent_id: ("operator_agent_id", String, required),
+        signer_node_id: ("signer_node_id", String, required),
+        platform: ("platform", String, required),
+        build_manifest_hash: ("build_manifest_hash", String, required),
+        source_hash: ("source_hash", String, required),
+        wasm_hash: ("wasm_hash", String, required),
+        proof_cid: ("proof_cid", String, required),
+        builder_image_digest: ("builder_image_digest", String, default),
+        container_platform: ("container_platform", String, default),
+        canonicalizer_version: ("canonicalizer_version", String, default),
+    },
+    "ModuleReleaseRoleApproved" => ModuleReleaseRoleApproved {
+        request_id: ("request_id", u64, required),
+        approver_agent_id: ("approver_agent_id", String, required),
+        role: ("role", String, required),
+    },
+    "ModuleReleaseRolesBound" => ModuleReleaseRolesBound {
+        operator_agent_id: ("operator_agent_id", String, required),
+        target_agent_id: ("target_agent_id", String, required),
+        roles: ("roles", Vec<String>, default),
+    },
+    "ModuleReleaseRejected" => ModuleReleaseRejected {
+        request_id: ("request_id", u64, required),
+        rejector_agent_id: ("rejector_agent_id", String, required),
+        reason: ("reason", String, required),
+    },
+    "ModuleReleaseApplied" => ModuleReleaseApplied {
+        request_id: ("request_id", u64, required),
+        operator_agent_id: ("operator_agent_id", String, required),
+        installer_agent_id: ("installer_agent_id", String, required),
+        instance_id: ("instance_id", String, required),
+        module_id: ("module_id", String, required),
+        module_version: ("module_version", String, required),
+        proposal_id: ("proposal_id", u64, required),
+        manifest_hash: ("manifest_hash", String, required),
+    },
+    "ModuleRollbackApplied" => ModuleRollbackApplied {
+        operator_agent_id: ("operator_agent_id", String, required),
+        instance_id: ("instance_id", String, required),
+        module_id: ("module_id", String, required),
+        from_module_version: ("from_module_version", String, required),
+        to_module_version: ("to_module_version", String, required),
+        wasm_hash: ("wasm_hash", String, required),
+        from_wasm_hash: ("from_wasm_hash", Option<String>, default),
+        from_release_request_id: ("from_release_request_id", Option<u64>, default),
+        install_target: (
+            "install_target",
+            oasis7_agent_api::world_action::ModuleInstallTarget,
+            default
+        ),
+        active: ("active", bool, required),
+        proposal_id: ("proposal_id", u64, required),
+        manifest_hash: ("manifest_hash", String, required),
+        fee_kind: (
+            "fee_kind",
+            oasis7_agent_api::world_action::ResourceKind,
+            scalar(oasis7_agent_api::world_action::ResourceKind::Electricity)
+        ),
+        fee_amount: ("fee_amount", i64, default),
+    },
+    "ModuleArtifactListed" => ModuleArtifactListed {
+        seller_agent_id: ("seller_agent_id", String, required),
+        wasm_hash: ("wasm_hash", String, required),
+        price_kind: ("price_kind", oasis7_agent_api::world_action::ResourceKind, required),
+        price_amount: ("price_amount", i64, required),
+        order_id: ("order_id", u64, default),
+        fee_kind: (
+            "fee_kind",
+            oasis7_agent_api::world_action::ResourceKind,
+            scalar(oasis7_agent_api::world_action::ResourceKind::Electricity)
+        ),
+        fee_amount: ("fee_amount", i64, default),
+    },
+    "ModuleArtifactDelisted" => ModuleArtifactDelisted {
+        seller_agent_id: ("seller_agent_id", String, required),
+        wasm_hash: ("wasm_hash", String, required),
+        order_id: ("order_id", Option<u64>, default),
+        fee_kind: (
+            "fee_kind",
+            oasis7_agent_api::world_action::ResourceKind,
+            scalar(oasis7_agent_api::world_action::ResourceKind::Electricity)
+        ),
+        fee_amount: ("fee_amount", i64, default),
+    },
+    "ModuleArtifactDestroyed" => ModuleArtifactDestroyed {
+        owner_agent_id: ("owner_agent_id", String, required),
+        wasm_hash: ("wasm_hash", String, required),
+        reason: ("reason", String, required),
+        fee_kind: (
+            "fee_kind",
+            oasis7_agent_api::world_action::ResourceKind,
+            scalar(oasis7_agent_api::world_action::ResourceKind::Electricity)
+        ),
+        fee_amount: ("fee_amount", i64, default),
+    },
+    "ModuleArtifactBidPlaced" => ModuleArtifactBidPlaced {
+        bidder_agent_id: ("bidder_agent_id", String, required),
+        wasm_hash: ("wasm_hash", String, required),
+        order_id: ("order_id", u64, required),
+        price_kind: ("price_kind", oasis7_agent_api::world_action::ResourceKind, required),
+        price_amount: ("price_amount", i64, required),
+    },
+    "ModuleArtifactBidCancelled" => ModuleArtifactBidCancelled {
+        bidder_agent_id: ("bidder_agent_id", String, required),
+        wasm_hash: ("wasm_hash", String, required),
+        order_id: ("order_id", u64, required),
+        reason: ("reason", String, required),
+    },
+    "ModuleArtifactSaleCompleted" => ModuleArtifactSaleCompleted {
+        buyer_agent_id: ("buyer_agent_id", String, required),
+        seller_agent_id: ("seller_agent_id", String, required),
+        wasm_hash: ("wasm_hash", String, required),
+        price_kind: ("price_kind", oasis7_agent_api::world_action::ResourceKind, required),
+        price_amount: ("price_amount", i64, required),
+        sale_id: ("sale_id", u64, default),
+        listing_order_id: ("listing_order_id", Option<u64>, default),
+        bid_order_id: ("bid_order_id", Option<u64>, default),
+    },
+    "ResourceTransferred" => ResourceTransferred {
+        from_agent_id: ("from_agent_id", String, required),
+        to_agent_id: ("to_agent_id", String, required),
+        kind: ("kind", oasis7_agent_api::world_action::ResourceKind, required),
+        amount: ("amount", i64, required),
+    },
+    "DataCollected" => DataCollected {
+        collector_agent_id: ("collector_agent_id", String, required),
+        electricity_cost: ("electricity_cost", i64, required),
+        data_amount: ("data_amount", i64, required),
+    },
+    "DataCollectedAuthenticated" => DataCollectedAuthenticated {
+        collector_agent_id: ("collector_agent_id", String, required),
+        electricity_cost: ("electricity_cost", i64, required),
+        data_amount: ("data_amount", i64, required),
+        player_id: ("player_id", String, required),
+        public_key: ("public_key", String, required),
+        nonce: ("nonce", u64, required),
+        signature: ("signature", String, required),
+    },
+    "DataAccessGranted" => DataAccessGranted {
+        owner_agent_id: ("owner_agent_id", String, required),
+        grantee_agent_id: ("grantee_agent_id", String, required),
+    },
+    "DataAccessRevoked" => DataAccessRevoked {
+        owner_agent_id: ("owner_agent_id", String, required),
+        grantee_agent_id: ("grantee_agent_id", String, required),
+    },
+    "PowerRedeemed" => PowerRedeemed {
+        node_id: ("node_id", String, required),
+        target_agent_id: ("target_agent_id", String, required),
+        burned_credits: ("burned_credits", u64, required),
+        granted_power_units: ("granted_power_units", i64, required),
+        reserve_remaining: ("reserve_remaining", i64, required),
+        nonce: ("nonce", u64, required),
+    },
+    "PowerRedeemRejected" => PowerRedeemRejected {
+        node_id: ("node_id", String, required),
+        target_agent_id: ("target_agent_id", String, required),
+        redeem_credits: ("redeem_credits", u64, required),
+        nonce: ("nonce", u64, required),
+        reason: ("reason", String, required),
+    },
+    "NodePointsSettlementApplied" => NodePointsSettlementApplied {
+        report: ("report", oasis7_agent_api::world_action::EpochSettlementReport, required),
+        signer_node_id: ("signer_node_id", String, required),
+        settlement_hash: ("settlement_hash", String, required),
+        minted_records: (
+            "minted_records",
+            Vec<oasis7_agent_api::world_action::NodeRewardMintRecord>,
+            required
+        ),
+        main_token_bridge_total_amount: ("main_token_bridge_total_amount", u64, default),
+        main_token_bridge_distributions: (
+            "main_token_bridge_distributions",
+            Vec<crate::main_token::MainTokenNodePointsBridgeDistribution>,
+            default
+        ),
+    },
+    "MainTokenGenesisInitialized" => MainTokenGenesisInitialized {
+        total_supply: ("total_supply", u64, required),
+        allocations: (
+            "allocations",
+            Vec<crate::main_token::MainTokenGenesisAllocationBucketState>,
+            required
+        ),
+    },
+    "MainTokenVestingClaimed" => MainTokenVestingClaimed {
+        bucket_id: ("bucket_id", String, required),
+        beneficiary: ("beneficiary", String, required),
+        amount: ("amount", u64, required),
+        nonce: ("nonce", u64, required),
+    },
+    "MainTokenTransferred" => MainTokenTransferred {
+        from_account_id: ("from_account_id", String, required),
+        to_account_id: ("to_account_id", String, required),
+        amount: ("amount", u64, required),
+        nonce: ("nonce", u64, required),
+        asset_id: ("asset_id", Option<String>, default),
+        memo: ("memo", Option<String>, default),
+    },
+    "MainTokenEpochIssued" => MainTokenEpochIssued {
+        epoch_index: ("epoch_index", u64, required),
+        inflation_rate_bps: ("inflation_rate_bps", u32, required),
+        issued_amount: ("issued_amount", u64, required),
+        staking_reward_amount: ("staking_reward_amount", u64, required),
+        node_service_reward_amount: ("node_service_reward_amount", u64, required),
+        ecosystem_pool_amount: ("ecosystem_pool_amount", u64, required),
+        security_reserve_amount: ("security_reserve_amount", u64, required),
+    },
+    "MainTokenFeeSettled" => MainTokenFeeSettled {
+        fee_kind: ("fee_kind", oasis7_agent_api::world_action::MainTokenFeeKind, required),
+        amount: ("amount", u64, required),
+        burn_amount: ("burn_amount", u64, required),
+        treasury_amount: ("treasury_amount", u64, required),
+    },
+    "MainTokenPolicyUpdateScheduled" => MainTokenPolicyUpdateScheduled {
+        proposal_id: ("proposal_id", u64, required),
+        effective_epoch: ("effective_epoch", u64, required),
+        next: ("next", oasis7_agent_api::world_action::MainTokenConfig, required),
+    },
+    "MainTokenTreasuryDistributed" => MainTokenTreasuryDistributed {
+        proposal_id: ("proposal_id", u64, required),
+        distribution_id: ("distribution_id", String, required),
+        bucket_id: ("bucket_id", String, required),
+        total_amount: ("total_amount", u64, required),
+        distributions: (
+            "distributions",
+            Vec<oasis7_agent_api::world_action::MainTokenTreasuryDistribution>,
+            required
+        ),
+    },
+    "RestrictedStarterClaimLiveopsPoolToppedUp" => RestrictedStarterClaimLiveopsPoolToppedUp {
+        controller_account_id: ("controller_account_id", String, required),
+        top_up_id: ("top_up_id", String, required),
+        source_treasury_bucket_id: ("source_treasury_bucket_id", String, required),
+        target_treasury_bucket_id: ("target_treasury_bucket_id", String, required),
+        amount: ("amount", u64, required),
+        topped_up_at_epoch: ("topped_up_at_epoch", u64, required),
+    },
+    "RestrictedStarterClaimGrantIssued" => RestrictedStarterClaimGrantIssued {
+        issuer_id: ("issuer_id", String, required),
+        beneficiary_account_id: ("beneficiary_account_id", String, required),
+        source_treasury_bucket_id: ("source_treasury_bucket_id", String, required),
+        amount: ("amount", u64, required),
+        issuance_reason: ("issuance_reason", String, required),
+        spend_scope: ("spend_scope", String, required),
+        issued_at_epoch: ("issued_at_epoch", u64, required),
+        expires_at_epoch: ("expires_at_epoch", u64, required),
+    },
+    "RestrictedStarterClaimGrantExpired" => RestrictedStarterClaimGrantExpired {
+        beneficiary_account_id: ("beneficiary_account_id", String, required),
+        issuer_id: ("issuer_id", String, required),
+        issuance_reason: ("issuance_reason", String, required),
+        spend_scope: ("spend_scope", String, required),
+        source_treasury_bucket_id: ("source_treasury_bucket_id", String, required),
+        issued_amount: ("issued_amount", u64, required),
+        expired_amount: ("expired_amount", u64, required),
+        issued_at_epoch: ("issued_at_epoch", u64, required),
+        expired_at_epoch: ("expired_at_epoch", u64, required),
+        configured_expires_at_epoch: ("configured_expires_at_epoch", u64, required),
+    },
+    "RestrictedStarterClaimGrantRevoked" => RestrictedStarterClaimGrantRevoked {
+        beneficiary_account_id: ("beneficiary_account_id", String, required),
+        issuer_id: ("issuer_id", String, required),
+        issuance_reason: ("issuance_reason", String, required),
+        spend_scope: ("spend_scope", String, required),
+        source_treasury_bucket_id: ("source_treasury_bucket_id", String, required),
+        issued_amount: ("issued_amount", u64, required),
+        revoked_amount: ("revoked_amount", u64, required),
+        issued_at_epoch: ("issued_at_epoch", u64, required),
+        revoked_at_epoch: ("revoked_at_epoch", u64, required),
+        configured_expires_at_epoch: ("configured_expires_at_epoch", u64, required),
+        revoke_reason: ("revoke_reason", String, required),
+    },
+    "StarterOcClaimed" => StarterOcClaimed {
+        agent_id: ("agent_id", String, required),
+        player_id: ("player_id", String, required),
+        public_key: ("public_key", Option<String>, default),
+        amount: ("amount", u64, required),
+        claimed_at: ("claimed_at", u64, required),
+        source_treasury_bucket_id: ("source_treasury_bucket_id", Option<String>, default),
+    },
+    "AgentClaimed" => AgentClaimed {
+        acquisition_contract_version: ("acquisition_contract_version", u8, default),
+        claimer_agent_id: ("claimer_agent_id", String, required),
+        target_agent_id: ("target_agent_id", String, required),
+        reputation_tier: ("reputation_tier", u8, required),
+        slot_index: ("slot_index", u8, required),
+        activation_fee_amount: ("activation_fee_amount", u64, required),
+        activation_fee_burn_amount: ("activation_fee_burn_amount", u64, required),
+        activation_fee_treasury_amount: ("activation_fee_treasury_amount", u64, required),
+        claim_bond_amount: ("claim_bond_amount", u64, required),
+        upfront_restricted_spent_amount: ("upfront_restricted_spent_amount", u64, default),
+        upfront_liquid_spent_amount: ("upfront_liquid_spent_amount", u64, default),
+        auto_issued_restricted_amount: ("auto_issued_restricted_amount", u64, default),
+        auto_issued_restricted_source_treasury_bucket_id: (
+            "auto_issued_restricted_source_treasury_bucket_id",
+            Option<String>,
+            default
+        ),
+        claim_bond_locked_restricted_amount: ("claim_bond_locked_restricted_amount", u64, default),
+        claim_bond_locked_liquid_amount: ("claim_bond_locked_liquid_amount", u64, default),
+        upkeep_per_epoch: ("upkeep_per_epoch", u64, required),
+        claimed_at_epoch: ("claimed_at_epoch", u64, required),
+        upkeep_paid_through_epoch: ("upkeep_paid_through_epoch", u64, required),
+        release_cooldown_epochs: ("release_cooldown_epochs", u64, required),
+        grace_epochs: ("grace_epochs", u64, required),
+        idle_warning_epochs: ("idle_warning_epochs", u64, required),
+        forced_idle_reclaim_epochs: ("forced_idle_reclaim_epochs", u64, required),
+        forced_reclaim_penalty_bps: ("forced_reclaim_penalty_bps", u16, required),
+    },
+    "AgentClaimReleaseRequested" => AgentClaimReleaseRequested {
+        claimer_agent_id: ("claimer_agent_id", String, required),
+        target_agent_id: ("target_agent_id", String, required),
+        requested_at_epoch: ("requested_at_epoch", u64, required),
+        ready_at_epoch: ("ready_at_epoch", u64, required),
+    },
+    "AgentClaimUpkeepSettled" => AgentClaimUpkeepSettled {
+        activity_contract_version: ("activity_contract_version", u8, default),
+        claimer_agent_id: ("claimer_agent_id", String, required),
+        target_agent_id: ("target_agent_id", String, required),
+        settled_at_epoch: ("settled_at_epoch", u64, required),
+        charged_epochs: ("charged_epochs", u64, required),
+        amount: ("amount", u64, required),
+        restricted_spent_amount: ("restricted_spent_amount", u64, default),
+        liquid_spent_amount: ("liquid_spent_amount", u64, default),
+        upkeep_paid_through_epoch: ("upkeep_paid_through_epoch", u64, required),
+    },
+    "AgentClaimEnteredGrace" => AgentClaimEnteredGrace {
+        claimer_agent_id: ("claimer_agent_id", String, required),
+        target_agent_id: ("target_agent_id", String, required),
+        delinquent_since_epoch: ("delinquent_since_epoch", u64, required),
+        grace_deadline_epoch: ("grace_deadline_epoch", u64, required),
+        upkeep_arrears_amount: ("upkeep_arrears_amount", u64, required),
+    },
+    "AgentClaimIdleWarning" => AgentClaimIdleWarning {
+        claimer_agent_id: ("claimer_agent_id", String, required),
+        target_agent_id: ("target_agent_id", String, required),
+        warning_emitted_at_epoch: ("warning_emitted_at_epoch", u64, required),
+        forced_reclaim_at_epoch: ("forced_reclaim_at_epoch", u64, required),
+    },
+    "AgentClaimReleased" => AgentClaimReleased {
+        claimer_agent_id: ("claimer_agent_id", String, required),
+        target_agent_id: ("target_agent_id", String, required),
+        released_at_epoch: ("released_at_epoch", u64, required),
+        refunded_bond_amount: ("refunded_bond_amount", u64, required),
+        refunded_bond_restricted_amount: ("refunded_bond_restricted_amount", u64, default),
+        refunded_bond_liquid_amount: ("refunded_bond_liquid_amount", u64, default),
+        refunded_bond_restricted_sink: (
+            "refunded_bond_restricted_sink",
+            crate::main_token::RestrictedStarterClaimRefundSink,
+            default
+        ),
+        refunded_bond_restricted_sink_bucket_id: (
+            "refunded_bond_restricted_sink_bucket_id",
+            String,
+            default
+        ),
+    },
+    "AgentClaimReclaimed" => AgentClaimReclaimed {
+        claimer_agent_id: ("claimer_agent_id", String, required),
+        target_agent_id: ("target_agent_id", String, required),
+        reclaimed_at_epoch: ("reclaimed_at_epoch", u64, required),
+        reason: ("reason", String, required),
+        upkeep_arrears_amount: ("upkeep_arrears_amount", u64, required),
+        collected_upkeep_amount: ("collected_upkeep_amount", u64, required),
+        penalty_amount: ("penalty_amount", u64, required),
+        refunded_bond_amount: ("refunded_bond_amount", u64, required),
+        refunded_bond_restricted_amount: ("refunded_bond_restricted_amount", u64, default),
+        refunded_bond_liquid_amount: ("refunded_bond_liquid_amount", u64, default),
+        refunded_bond_restricted_sink: (
+            "refunded_bond_restricted_sink",
+            crate::main_token::RestrictedStarterClaimRefundSink,
+            default
+        ),
+        refunded_bond_restricted_sink_bucket_id: (
+            "refunded_bond_restricted_sink_bucket_id",
+            String,
+            default
+        ),
+    },
+    "MaterialTransferred" => MaterialTransferred {
+        transfer_id: ("transfer_id", Option<u64>, default),
+        requester_agent_id: ("requester_agent_id", String, required),
+        from_ledger: ("from_ledger", oasis7_agent_api::world_action::MaterialLedgerId, required),
+        to_ledger: ("to_ledger", oasis7_agent_api::world_action::MaterialLedgerId, required),
+        kind: ("kind", String, required),
+        amount: ("amount", i64, required),
+        distance_km: ("distance_km", i64, required),
+        priority: (
+            "priority",
+            oasis7_agent_api::world_action::MaterialTransitPriority,
+            scalar(oasis7_agent_api::world_action::MaterialTransitPriority::Standard)
+        ),
+        route_id: ("route_id", Option<String>, default),
+    },
+    "LogisticsRouteRegistered" => LogisticsRouteRegistered {
+        requester_agent_id: ("requester_agent_id", String, required),
+        route_id: ("route_id", Option<String>, default),
+        from_ledger: ("from_ledger", oasis7_agent_api::world_action::MaterialLedgerId, required),
+        to_ledger: ("to_ledger", oasis7_agent_api::world_action::MaterialLedgerId, required),
+        kind: ("kind", String, required),
+        distance_km: ("distance_km", i64, required),
+        priority: (
+            "priority",
+            oasis7_agent_api::world_action::MaterialTransitPriority,
+            scalar(oasis7_agent_api::world_action::MaterialTransitPriority::Standard)
+        ),
+        owner_agent_id: ("owner_agent_id", String, default),
+        available: ("available", bool, scalar(true)),
+        capacity_units: ("capacity_units", i64, scalar(i64 :: MAX)),
+        tariff_electricity_per_unit: ("tariff_electricity_per_unit", i64, default),
+    },
+    "LogisticsRouteAvailabilityChanged" => LogisticsRouteAvailabilityChanged {
+        requester_agent_id: ("requester_agent_id", String, required),
+        route_id: ("route_id", String, required),
+        available: ("available", bool, required),
+        owner_agent_id: ("owner_agent_id", String, default),
+    },
+    "LogisticsPathRerouted" => LogisticsPathRerouted {
+        requester_agent_id: ("requester_agent_id", String, required),
+        job_id: ("job_id", u64, required),
+        original_path_id: ("original_path_id", Option<String>, default),
+        original_route_ids: ("original_route_ids", Vec<String>, default),
+        effective_path_id: ("effective_path_id", Option<String>, default),
+        effective_route_ids: ("effective_route_ids", Vec<String>, default),
+        reason: ("reason", String, required),
+        reroute_count: ("reroute_count", u32, default),
+        tariff_electricity_total: ("tariff_electricity_total", i64, default),
+        owner_payouts: ("owner_payouts", Vec<crate::events::LogisticsOwnerPayout>, default),
+        governance_tax_electricity: ("governance_tax_electricity", i64, default),
+    },
+    "MaterialTransitStarted" => MaterialTransitStarted {
+        job_id: ("job_id", u64, required),
+        requester_agent_id: ("requester_agent_id", String, required),
+        from_ledger: ("from_ledger", oasis7_agent_api::world_action::MaterialLedgerId, required),
+        to_ledger: ("to_ledger", oasis7_agent_api::world_action::MaterialLedgerId, required),
+        kind: ("kind", String, required),
+        amount: ("amount", i64, required),
+        distance_km: ("distance_km", i64, required),
+        loss_bps: ("loss_bps", i64, required),
+        ready_at: ("ready_at", u64, required),
+        priority: (
+            "priority",
+            oasis7_agent_api::world_action::MaterialTransitPriority,
+            scalar(oasis7_agent_api::world_action::MaterialTransitPriority::Standard)
+        ),
+        route_id: ("route_id", Option<String>, default),
+        path_id: ("path_id", Option<String>, default),
+        route_ids: ("route_ids", Vec<String>, default),
+        tariff_electricity_total: ("tariff_electricity_total", i64, default),
+        reroute_count: ("reroute_count", u32, default),
+    },
+    "MaterialTransitCompleted" => MaterialTransitCompleted {
+        job_id: ("job_id", u64, required),
+        requester_agent_id: ("requester_agent_id", String, required),
+        from_ledger: ("from_ledger", oasis7_agent_api::world_action::MaterialLedgerId, required),
+        to_ledger: ("to_ledger", oasis7_agent_api::world_action::MaterialLedgerId, required),
+        kind: ("kind", String, required),
+        sent_amount: ("sent_amount", i64, required),
+        received_amount: ("received_amount", i64, required),
+        loss_amount: ("loss_amount", i64, required),
+        distance_km: ("distance_km", i64, required),
+        priority: (
+            "priority",
+            oasis7_agent_api::world_action::MaterialTransitPriority,
+            scalar(oasis7_agent_api::world_action::MaterialTransitPriority::Standard)
+        ),
+        route_id: ("route_id", Option<String>, default),
+        path_id: ("path_id", Option<String>, default),
+        route_ids: ("route_ids", Vec<String>, default),
+        tariff_electricity_total: ("tariff_electricity_total", i64, default),
+        reroute_count: ("reroute_count", u32, default),
+    },
+    "FactoryBuildStarted" => FactoryBuildStarted {
+        job_id: ("job_id", u64, required),
+        builder_agent_id: ("builder_agent_id", String, required),
+        site_id: ("site_id", String, required),
+        spec: ("spec", oasis7_wasm_abi::FactoryModuleSpec, required),
+        consume_ledger: (
+            "consume_ledger",
+            oasis7_agent_api::world_action::MaterialLedgerId,
+            scalar(oasis7_agent_api::world_action::MaterialLedgerId::World)
+        ),
+        ready_at: ("ready_at", u64, required),
+        contract_version: ("contract_version", Option<u8>, default),
+        site_authority_revision: ("site_authority_revision", Option<u64>, default),
+        site_location_id: ("site_location_id", Option<String>, default),
+        location_anchor_revision: ("location_anchor_revision", Option<u64>, default),
+        construction_power_obligation: (
+            "construction_power_obligation",
+            Option<oasis7_agent_api::world_quote::FactoryBuildPowerObligationV1>,
+            default
+        ),
+    },
+    "FactoryBuilt" => FactoryBuilt {
+        job_id: ("job_id", u64, required),
+        builder_agent_id: ("builder_agent_id", String, required),
+        site_id: ("site_id", String, required),
+        spec: ("spec", oasis7_wasm_abi::FactoryModuleSpec, required),
+    },
+    "FactoryDurabilityChanged" => FactoryDurabilityChanged {
+        factory_id: ("factory_id", String, required),
+        previous_durability_ppm: ("previous_durability_ppm", i64, required),
+        durability_ppm: ("durability_ppm", i64, required),
+        reason: ("reason", String, required),
+    },
+    "FactoryMaintained" => FactoryMaintained {
+        operator_agent_id: ("operator_agent_id", String, required),
+        factory_id: ("factory_id", String, required),
+        consume_ledger: (
+            "consume_ledger",
+            oasis7_agent_api::world_action::MaterialLedgerId,
+            scalar(oasis7_agent_api::world_action::MaterialLedgerId::World)
+        ),
+        consumed_parts: ("consumed_parts", i64, required),
+        durability_ppm: ("durability_ppm", i64, required),
+    },
+    "FactoryRecycled" => FactoryRecycled {
+        operator_agent_id: ("operator_agent_id", String, required),
+        factory_id: ("factory_id", String, required),
+        recycle_ledger: (
+            "recycle_ledger",
+            oasis7_agent_api::world_action::MaterialLedgerId,
+            scalar(oasis7_agent_api::world_action::MaterialLedgerId::World)
+        ),
+        recovered: ("recovered", Vec<oasis7_wasm_abi::MaterialStack>, required),
+        durability_ppm: ("durability_ppm", i64, required),
+    },
+    "RecipeStarted" => RecipeStarted {
+        emergency_power_obligation: ("emergency_power_obligation", Option<String>, default),
+        committed_recipe_origin: (
+            "committed_recipe_origin",
+            Option<crate::events::CommittedRecipeOrigin>,
+            default
+        ),
+        job_id: ("job_id", u64, required),
+        requester_agent_id: ("requester_agent_id", String, required),
+        factory_id: ("factory_id", String, required),
+        recipe_id: ("recipe_id", String, required),
+        accepted_batches: ("accepted_batches", u32, required),
+        consume: ("consume", Vec<oasis7_wasm_abi::MaterialStack>, required),
+        produce: ("produce", Vec<oasis7_wasm_abi::MaterialStack>, required),
+        byproducts: ("byproducts", Vec<oasis7_wasm_abi::MaterialStack>, required),
+        power_required: ("power_required", i64, required),
+        power_owner_agent_id: ("power_owner_agent_id", Option<String>, default),
+        duration_ticks: ("duration_ticks", u32, required),
+        consume_ledger: (
+            "consume_ledger",
+            oasis7_agent_api::world_action::MaterialLedgerId,
+            scalar(oasis7_agent_api::world_action::MaterialLedgerId::World)
+        ),
+        output_ledger: (
+            "output_ledger",
+            oasis7_agent_api::world_action::MaterialLedgerId,
+            scalar(oasis7_agent_api::world_action::MaterialLedgerId::World)
+        ),
+        bottleneck_tags: ("bottleneck_tags", Vec<String>, default),
+        market_quotes: ("market_quotes", Vec<crate::events::MaterialMarketQuote>, default),
+        logistics_route_ids: ("logistics_route_ids", Vec<String>, default),
+        logistics_path_ids: ("logistics_path_ids", Vec<String>, default),
+        ready_at: ("ready_at", u64, required),
+    },
+    "RecipeCompleted" => RecipeCompleted {
+        committed_recipe_origin: (
+            "committed_recipe_origin",
+            Option<crate::events::CommittedRecipeOrigin>,
+            default
+        ),
+        job_id: ("job_id", u64, required),
+        requester_agent_id: ("requester_agent_id", String, required),
+        factory_id: ("factory_id", String, required),
+        recipe_id: ("recipe_id", String, required),
+        accepted_batches: ("accepted_batches", u32, required),
+        produce: ("produce", Vec<oasis7_wasm_abi::MaterialStack>, required),
+        byproducts: ("byproducts", Vec<oasis7_wasm_abi::MaterialStack>, required),
+        output_ledger: (
+            "output_ledger",
+            oasis7_agent_api::world_action::MaterialLedgerId,
+            scalar(oasis7_agent_api::world_action::MaterialLedgerId::World)
+        ),
+        bottleneck_tags: ("bottleneck_tags", Vec<String>, default),
+        logistics_route_ids: ("logistics_route_ids", Vec<String>, default),
+        logistics_path_ids: ("logistics_path_ids", Vec<String>, default),
+    },
+    "FactoryProductionBlocked" => FactoryProductionBlocked {
+        action_id: ("action_id", u64, required),
+        requester_agent_id: ("requester_agent_id", String, required),
+        factory_id: ("factory_id", String, required),
+        recipe_id: ("recipe_id", String, required),
+        blocker_kind: ("blocker_kind", String, required),
+        blocker_detail: ("blocker_detail", String, required),
+    },
+    "FactoryProductionResumed" => FactoryProductionResumed {
+        job_id: ("job_id", u64, required),
+        requester_agent_id: ("requester_agent_id", String, required),
+        factory_id: ("factory_id", String, required),
+        recipe_id: ("recipe_id", String, required),
+        previous_blocked_at: ("previous_blocked_at", Option<u64>, default),
+        previous_blocker_kind: ("previous_blocker_kind", Option<String>, default),
+        previous_blocker_detail: ("previous_blocker_detail", Option<String>, default),
+    },
+    "FactoryProductionPaused" => FactoryProductionPaused {
+        action_id: ("action_id", u64, required),
+        requester_agent_id: ("requester_agent_id", String, required),
+        factory_id: ("factory_id", String, required),
+        reason: ("reason", String, required),
+    },
+    "GameplayPolicyUpdated" => GameplayPolicyUpdated {
+        operator_agent_id: ("operator_agent_id", String, required),
+        electricity_tax_bps: ("electricity_tax_bps", u16, required),
+        data_tax_bps: ("data_tax_bps", u16, required),
+        power_trade_fee_bps: ("power_trade_fee_bps", u16, required),
+        max_open_contracts_per_agent: ("max_open_contracts_per_agent", u16, required),
+        blocked_agents: ("blocked_agents", Vec<String>, required),
+        forbidden_location_ids: ("forbidden_location_ids", Vec<String>, required),
+    },
+    "EconomicContractOpened" => EconomicContractOpened {
+        creator_agent_id: ("creator_agent_id", String, required),
+        contract_id: ("contract_id", String, required),
+        counterparty_agent_id: ("counterparty_agent_id", String, required),
+        fulfillment_kind: (
+            "fulfillment_kind",
+            oasis7_agent_api::world_action::EconomicContractFulfillmentKind,
+            default
+        ),
+        settlement_kind: (
+            "settlement_kind",
+            oasis7_agent_api::world_action::ResourceKind,
+            required
+        ),
+        settlement_amount: ("settlement_amount", i64, required),
+        reputation_stake: ("reputation_stake", i64, required),
+        expires_at: ("expires_at", u64, required),
+        description: ("description", String, required),
+    },
+    "EconomicContractAccepted" => EconomicContractAccepted {
+        accepter_agent_id: ("accepter_agent_id", String, required),
+        contract_id: ("contract_id", String, required),
+    },
+    "EconomicContractSettled" => EconomicContractSettled {
+        operator_agent_id: ("operator_agent_id", String, required),
+        contract_id: ("contract_id", String, required),
+        world_binding: ("world_binding", Option<String>, default),
+        success: ("success", bool, required),
+        transfer_amount: ("transfer_amount", i64, required),
+        tax_amount: ("tax_amount", i64, required),
+        notes: ("notes", String, required),
+        creator_reputation_delta: ("creator_reputation_delta", i64, required),
+        counterparty_reputation_delta: ("counterparty_reputation_delta", i64, required),
+    },
+    "EconomicContractExpired" => EconomicContractExpired {
+        contract_id: ("contract_id", String, required),
+        creator_agent_id: ("creator_agent_id", String, required),
+        counterparty_agent_id: ("counterparty_agent_id", String, required),
+        creator_reputation_delta: ("creator_reputation_delta", i64, required),
+        counterparty_reputation_delta: ("counterparty_reputation_delta", i64, required),
+    },
+    "AllianceFormed" => AllianceFormed {
+        proposer_agent_id: ("proposer_agent_id", String, required),
+        alliance_id: ("alliance_id", String, required),
+        members: ("members", Vec<String>, required),
+        charter: ("charter", String, required),
+    },
+    "AllianceJoined" => AllianceJoined {
+        operator_agent_id: ("operator_agent_id", String, required),
+        alliance_id: ("alliance_id", String, required),
+        member_agent_id: ("member_agent_id", String, required),
+    },
+    "AllianceLeft" => AllianceLeft {
+        operator_agent_id: ("operator_agent_id", String, required),
+        alliance_id: ("alliance_id", String, required),
+        member_agent_id: ("member_agent_id", String, required),
+    },
+    "AllianceDissolved" => AllianceDissolved {
+        operator_agent_id: ("operator_agent_id", String, required),
+        alliance_id: ("alliance_id", String, required),
+        reason: ("reason", String, required),
+        former_members: ("former_members", Vec<String>, default),
+    },
+    "WarDeclared" => WarDeclared {
+        initiator_agent_id: ("initiator_agent_id", String, required),
+        war_id: ("war_id", String, required),
+        aggressor_alliance_id: ("aggressor_alliance_id", String, required),
+        defender_alliance_id: ("defender_alliance_id", String, required),
+        objective: ("objective", String, required),
+        intensity: ("intensity", u32, required),
+        mobilization_electricity_cost: ("mobilization_electricity_cost", i64, default),
+        mobilization_data_cost: ("mobilization_data_cost", i64, default),
+    },
+    "WarConcluded" => WarConcluded {
+        war_id: ("war_id", String, required),
+        winner_alliance_id: ("winner_alliance_id", String, required),
+        loser_alliance_id: ("loser_alliance_id", String, default),
+        aggressor_score: ("aggressor_score", i64, required),
+        defender_score: ("defender_score", i64, required),
+        summary: ("summary", String, required),
+        participant_outcomes: (
+            "participant_outcomes",
+            Vec<crate::gameplay_state::WarParticipantOutcome>,
+            default
+        ),
+    },
+    "GovernanceProposalOpened" => GovernanceProposalOpened {
+        proposer_agent_id: ("proposer_agent_id", String, required),
+        proposal_key: ("proposal_key", String, required),
+        title: ("title", String, required),
+        description: ("description", String, required),
+        options: ("options", Vec<String>, required),
+        voting_window_ticks: ("voting_window_ticks", u64, required),
+        closes_at: ("closes_at", u64, required),
+        quorum_weight: ("quorum_weight", u64, required),
+        pass_threshold_bps: ("pass_threshold_bps", u16, required),
+    },
+    "GovernanceVoteCast" => GovernanceVoteCast {
+        voter_agent_id: ("voter_agent_id", String, required),
+        proposal_key: ("proposal_key", String, required),
+        option: ("option", String, required),
+        weight: ("weight", u32, required),
+    },
+    "GovernanceProposalFinalized" => GovernanceProposalFinalized {
+        proposal_key: ("proposal_key", String, required),
+        winning_option: ("winning_option", Option<String>, default),
+        winning_weight: ("winning_weight", u64, required),
+        total_weight: ("total_weight", u64, required),
+        passed: ("passed", bool, required),
+    },
+    "CrisisSpawned" => CrisisSpawned {
+        crisis_id: ("crisis_id", String, required),
+        kind: ("kind", String, required),
+        severity: ("severity", u32, required),
+        expires_at: ("expires_at", u64, required),
+    },
+    "CrisisResolved" => CrisisResolved {
+        resolver_agent_id: ("resolver_agent_id", String, required),
+        crisis_id: ("crisis_id", String, required),
+        strategy: ("strategy", String, required),
+        success: ("success", bool, required),
+        impact: ("impact", i64, required),
+    },
+    "CrisisTimedOut" => CrisisTimedOut {
+        crisis_id: ("crisis_id", String, required),
+        penalty_impact: ("penalty_impact", i64, required),
+    },
+    "MetaProgressGranted" => MetaProgressGranted {
+        operator_agent_id: ("operator_agent_id", String, required),
+        target_agent_id: ("target_agent_id", String, required),
+        track: ("track", String, required),
+        points: ("points", i64, required),
+        achievement_id: ("achievement_id", Option<String>, default),
+    },
+    "ProductValidated" => ProductValidated {
+        requester_agent_id: ("requester_agent_id", String, required),
+        module_id: ("module_id", String, required),
+        stack: ("stack", oasis7_wasm_abi::MaterialStack, required),
+        stack_limit: ("stack_limit", u32, required),
+        tradable: ("tradable", bool, required),
+        quality_levels: ("quality_levels", Vec<String>, required),
+        notes: ("notes", Vec<String>, required),
+    },
+    "ProductValidationRecorded" => ProductValidationRecorded {
+        receipt: ("receipt", crate::state::ProductValidationReceiptV1, required),
+    },
+    "ProductValidationAttemptStarted" => ProductValidationAttemptStarted {
+        attempt: ("attempt", crate::state::ProductValidationAttemptV1, required),
+    },
+    "MaterialProfileGoverned" => MaterialProfileGoverned {
+        operator_agent_id: ("operator_agent_id", String, required),
+        proposal_id: ("proposal_id", u64, required),
+        profile: ("profile", oasis7_wasm_abi::MaterialProfileV1, required),
+    },
+    "ProductProfileGoverned" => ProductProfileGoverned {
+        operator_agent_id: ("operator_agent_id", String, required),
+        proposal_id: ("proposal_id", u64, required),
+        profile: ("profile", oasis7_wasm_abi::ProductProfileV1, required),
+    },
+    "RecipeProfileGoverned" => RecipeProfileGoverned {
+        operator_agent_id: ("operator_agent_id", String, required),
+        proposal_id: ("proposal_id", u64, required),
+        profile: ("profile", oasis7_wasm_abi::RecipeProfileV1, required),
+    },
+    "FactoryProfileGoverned" => FactoryProfileGoverned {
+        operator_agent_id: ("operator_agent_id", String, required),
+        proposal_id: ("proposal_id", u64, required),
+        profile: ("profile", oasis7_wasm_abi::FactoryProfileV1, required),
+    },
+    "ModuleTickScheduleUpdated" => ModuleTickScheduleUpdated {
+        instance_id: ("instance_id", String, required),
+        next_tick: ("next_tick", Option<u64>, default),
+    },
+});
 
 // Source: crates/oasis7_agent_api/src/world_action/support.rs :: EconomicContractFulfillmentKind
 decode_enum!(oasis7_agent_api::world_action::EconomicContractFulfillmentKind, roundtrip_economic_contract_fulfillment_kind, external, "", "", {
@@ -149,6 +1478,22 @@ decode_enum!(crate::effect::EffectOrigin, roundtrip_effect_origin, adjacent, "ty
     "System" => System,
 });
 
+// Source: crates/oasis7_world_state/src/effect.rs :: EffectReceipt
+decode_struct!(crate::effect::EffectReceipt, roundtrip_effect_receipt {
+    birth_era: ("birth_era", Option<u64>, default),
+    world: (
+        "world",
+        Option<oasis7_formal_protocol::controlled_authority::formal::types::FormalWorldIdentityV1>,
+        default
+    ),
+    intent_payload_digest: ("intent_payload_digest", Option<String>, default),
+    intent_id: ("intent_id", String, required),
+    status: ("status", String, required),
+    payload: ("payload", serde_json::Value, required),
+    cost_cents: ("cost_cents", Option<u64>, default),
+    signature: ("signature", Option<crate::effect::ReceiptSignature>, default),
+});
+
 // Source: crates/oasis7_agent_api/src/world_action/support.rs :: EpochSettlementReport
 decode_struct!(oasis7_agent_api::world_action::EpochSettlementReport, roundtrip_epoch_settlement_report {
     epoch_index: ("epoch_index", u64, required),
@@ -158,6 +1503,60 @@ decode_struct!(oasis7_agent_api::world_action::EpochSettlementReport, roundtrip_
     storage_distributed_points: ("storage_distributed_points", u64, required),
     total_distributed_points: ("total_distributed_points", u64, required),
     settlements: ("settlements", Vec<oasis7_agent_api::world_action::NodeSettlement>, required),
+});
+
+// Source: crates/oasis7_agent_api/src/world_quote/authority.rs :: FactoryBuildPowerObligationV1
+decode_struct!(oasis7_agent_api::world_quote::FactoryBuildPowerObligationV1, roundtrip_factory_build_power_obligation_v1 {
+    payer_agent_id: ("payer_agent_id", String, default),
+    profile_key: ("profile_key", String, default),
+    profile_revision: ("profile_revision", u64, default),
+    electricity_amount: ("electricity_amount", i64, default),
+    mode: ("mode", oasis7_agent_api::world_quote::FactoryConstructionPowerMode, default),
+    material_ledger: (
+        "material_ledger",
+        Option<oasis7_agent_api::world_action::MaterialLedgerId>,
+        default
+    ),
+    electricity_before: ("electricity_before", Option<i64>, default),
+    electricity_after: ("electricity_after", Option<i64>, default),
+    material_balances_before: (
+        "material_balances_before",
+        Option<std::collections::BTreeMap<String, i64>>,
+        default
+    ),
+    material_balances_after: (
+        "material_balances_after",
+        Option<std::collections::BTreeMap<String, i64>>,
+        default
+    ),
+});
+
+// Source: crates/oasis7_agent_api/src/world_quote/authority.rs :: FactoryConstructionPowerMode
+decode_enum!(oasis7_agent_api::world_quote::FactoryConstructionPowerMode, roundtrip_factory_construction_power_mode, external, "", "", {
+    "start_only_sink" => StartOnlySink,
+});
+
+// Source: crates/oasis7_world_state/src/state/industry_state.rs :: FactoryConstructionPowerProfileV1
+decode_struct!(crate::state::FactoryConstructionPowerProfileV1, roundtrip_factory_construction_power_profile_v1 {
+    factory_id: ("factory_id", String, default),
+    factory_kind: ("factory_kind", String, default),
+    source_module_id: ("source_module_id", Option<String>, default),
+    electricity_amount: ("electricity_amount", i64, default),
+    mode: ("mode", oasis7_agent_api::world_quote::FactoryConstructionPowerMode, default),
+    authority_revision: ("authority_revision", u64, default),
+    active: ("active", bool, default),
+});
+
+// Source: crates/oasis7_world_state/src/state/industry_state.rs :: FactorySiteAuthorityV1
+decode_struct!(crate::state::FactorySiteAuthorityV1, roundtrip_factory_site_authority_v1 {
+    site_id: ("site_id", String, default),
+    location_id: ("location_id", String, default),
+    owner_agent_id: ("owner_agent_id", String, default),
+    authorized_agent_ids: ("authorized_agent_ids", Vec<String>, default),
+    chunk_ready: ("chunk_ready", bool, default),
+    active: ("active", bool, default),
+    authority_revision: ("authority_revision", u64, default),
+    registered_at: ("registered_at", u64, default),
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/finality_key_rotation.rs :: FinalityKeyRotationBodyV1
@@ -202,6 +1601,315 @@ decode_enum!(oasis7_agent_api::world_action::FinalityKeyRotationRoleV1, roundtri
     "NewKeyPossession" => NewKeyPossession,
 });
 
+// Source: crates/oasis7_client_api/src/safe_alternative.rs :: FineGrainedMoveRequestV1
+decode_struct!(oasis7_client_api::safe_alternative::FineGrainedMoveRequestV1, roundtrip_fine_grained_move_request_v1 {
+    goal: ("goal", String, required),
+    waypoints: ("waypoints", Vec<oasis7_agent_api::world_action::GeoPos>, required),
+    arrival_tick: ("arrival_tick", Option<u64>, default),
+});
+
+// Source: crates/oasis7_formal_protocol/src/controlled_authority/formal/types.rs :: FormalWorldIdentityV1
+decode_struct!(
+    oasis7_formal_protocol::controlled_authority::formal::types::FormalWorldIdentityV1,
+    roundtrip_formal_world_identity_v1 {
+        world_id: ("world_id", String, required),
+        chain_id: ("chain_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/executor.rs :: GameExecutorBindingV1
+decode_struct!(
+    oasis7_agent_api::game::GameExecutorBindingV1,
+    roundtrip_game_executor_binding_v1 {
+        executor_id: ("executor_id", String, required),
+        executor_public_key: ("executor_public_key", String, required),
+        delegation_generation: (
+            "delegation_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        executor_epoch: (
+            "executor_epoch",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/goal_publish.rs :: GameGoalReferenceV1
+decode_struct!(
+    oasis7_agent_api::game::GameGoalReferenceV1,
+    roundtrip_game_goal_reference_v1 {
+        goal_revision: (
+            "goal_revision",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        goal_ref: ("goal_ref", String, required),
+        prepare_operation_id: ("prepare_operation_id", String, required),
+        publish_operation_id: ("publish_operation_id", String, required),
+        activation_committed_height: (
+            "activation_committed_height",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/participant.rs :: GameIdentityNamespaceV1
+decode_struct!(
+    oasis7_agent_api::game::GameIdentityNamespaceV1,
+    roundtrip_game_identity_namespace_v1 {
+        service_id: ("service_id", String, required),
+        environment_id: ("environment_id", String, required),
+        instance_epoch: (
+            "instance_epoch",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameOwnStopIntentV2
+decode_struct!(
+    oasis7_agent_api::game::GameOwnStopIntentV2,
+    roundtrip_game_own_stop_intent_v2 {
+        operation_id: ("operation_id", String, required),
+        intent_digest: ("intent_digest", String, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameOwnStopReferenceV2
+decode_struct!(
+    oasis7_agent_api::game::GameOwnStopReferenceV2,
+    roundtrip_game_own_stop_reference_v2 {
+        operation_id: ("operation_id", String, required),
+        original_digest: ("original_digest", String, required),
+        canonical_result_digest: ("canonical_result_digest", String, required),
+        post_fence: (
+            "post_fence",
+            oasis7_agent_api::game::GameTaskFenceV1,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/participant.rs :: GameParticipantAdmissionV1
+decode_struct!(
+    oasis7_agent_api::game::GameParticipantAdmissionV1,
+    roundtrip_game_participant_admission_v1 {
+        api_rev: ("api_rev", u32, required),
+        business_digest: ("business_digest", String, required),
+        identity_namespace: (
+            "identity_namespace",
+            oasis7_agent_api::game::GameIdentityNamespaceV1,
+            required
+        ),
+        account_id: ("account_id", String, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        owner_public_key: ("owner_public_key", String, required),
+        branch_id: ("branch_id", String, required),
+        reorg_epoch: ("reorg_epoch", oasis7_agent_api::game::DecimalU64, required),
+        policy_generation: (
+            "policy_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        valid_from_tick: (
+            "valid_from_tick",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        valid_until_tick: (
+            "valid_until_tick",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/participant.rs :: GameParticipantReceiptV1
+decode_struct!(
+    oasis7_agent_api::game::GameParticipantReceiptV1,
+    roundtrip_game_participant_receipt_v1 {
+        api_rev: ("api_rev", u32, required),
+        identity_namespace: (
+            "identity_namespace",
+            oasis7_agent_api::game::GameIdentityNamespaceV1,
+            required
+        ),
+        account_id: ("account_id", String, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        agent_id: ("agent_id", String, required),
+        owner_public_key: ("owner_public_key", String, required),
+        owner_binding: ("owner_binding", String, required),
+        owner_generation: (
+            "owner_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        client_operation_id: ("client_operation_id", String, required),
+        business_digest: ("business_digest", String, required),
+        registered_tick: (
+            "registered_tick",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        imported: ("imported", bool, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/participant.rs :: GameParticipantRegisterV1
+decode_struct!(
+    oasis7_agent_api::game::GameParticipantRegisterV1,
+    roundtrip_game_participant_register_v1 {
+        api_rev: ("api_rev", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        identity_namespace: (
+            "identity_namespace",
+            oasis7_agent_api::game::GameIdentityNamespaceV1,
+            required
+        ),
+        account_id: ("account_id", String, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        owner_public_key: ("owner_public_key", String, required),
+        owner_key_version: (
+            "owner_key_version",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameTaskCloseConditionsV2
+decode_struct!(oasis7_agent_api::game::GameTaskCloseConditionsV2, roundtrip_game_task_close_conditions_v2 {
+    exact_initial_active: (
+        "exact_initial_active",
+        oasis7_agent_api::game::GameTaskFenceV1,
+        required
+    ),
+    own_stop_intent: (
+        "own_stop_intent",
+        Option<oasis7_agent_api::game::GameOwnStopIntentV2>,
+        required
+    ),
+});
+
+// Source: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameTaskClosePredicateV2
+decode_enum!(oasis7_agent_api::game::GameTaskClosePredicateV2, roundtrip_game_task_close_predicate_v2, adjacent, "predicate", "value", {
+    "initial_active" => InitialActive,
+    "own_stop_suspended" => OwnStopSuspended (Box<oasis7_agent_api::game::GameOwnStopReferenceV2>),
+});
+
+// Source: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameTaskClosedV2
+decode_struct!(
+    oasis7_agent_api::game::GameTaskClosedV2,
+    roundtrip_game_task_closed_v2 {
+        schema_revision: ("schema_revision", u32, required),
+        close_operation_id: ("close_operation_id", String, required),
+        close_original_digest: ("close_original_digest", String, required),
+        termination_plan_digest: ("termination_plan_digest", String, required),
+        initial_fence: (
+            "initial_fence",
+            oasis7_agent_api::game::GameTaskFenceV1,
+            required
+        ),
+        actual_before_fence: (
+            "actual_before_fence",
+            oasis7_agent_api::game::GameTaskFenceV1,
+            required
+        ),
+        selected_predicate: (
+            "selected_predicate",
+            oasis7_agent_api::game::GameTaskClosePredicateV2,
+            required
+        ),
+        revoked_signer_public_key: ("revoked_signer_public_key", String, required),
+        revoked_generation: (
+            "revoked_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        permanent_nonce_high_water: (
+            "permanent_nonce_high_water",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/executor.rs :: GameTaskFenceV1
+decode_struct!(oasis7_agent_api::game::GameTaskFenceV1, roundtrip_game_task_fence_v1 {
+    world_id: ("world_id", String, required),
+    genesis_digest: ("genesis_digest", String, required),
+    branch_id: ("branch_id", String, required),
+    reorg_epoch: ("reorg_epoch", oasis7_agent_api::game::DecimalU64, required),
+    agent_id: ("agent_id", String, required),
+    owner_binding: ("owner_binding", String, required),
+    owner_generation: ("owner_generation", oasis7_agent_api::game::DecimalU64, required),
+    owner_public_key: ("owner_public_key", String, required),
+    task_id: ("task_id", String, required),
+    task_revision: ("task_revision", oasis7_agent_api::game::DecimalU64, required),
+    task_status: ("task_status", oasis7_agent_api::game::GameTaskStatusV1, required),
+    latest_goal_revision: ("latest_goal_revision", oasis7_agent_api::game::DecimalU64, required),
+    active_goal_revision: ("active_goal_revision", oasis7_agent_api::game::DecimalU64, required),
+    active_goal_reference: (
+        "active_goal_reference",
+        Option<oasis7_agent_api::game::GameGoalReferenceV1>,
+        default
+    ),
+    executor_epoch: ("executor_epoch", oasis7_agent_api::game::DecimalU64, required),
+    executor_binding: (
+        "executor_binding",
+        Option<oasis7_agent_api::game::GameExecutorBindingV1>,
+        default
+    ),
+});
+
+// Source: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameTaskRevokeAndCloseV2
+decode_struct!(
+    oasis7_agent_api::game::GameTaskRevokeAndCloseV2,
+    roundtrip_game_task_revoke_and_close_v2 {
+        api_revision: ("api_revision", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        custody_account_id: ("custody_account_id", String, required),
+        termination_plan_digest: ("termination_plan_digest", String, required),
+        permitted_branches: (
+            "permitted_branches",
+            oasis7_agent_api::game::GameTaskCloseConditionsV2,
+            required
+        ),
+        signer_public_key: ("signer_public_key", String, required),
+        signer_generation: (
+            "signer_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        signer_nonce: ("signer_nonce", oasis7_agent_api::game::DecimalU64, required),
+        revoke_generation: (
+            "revoke_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        revoke_nonce: ("revoke_nonce", oasis7_agent_api::game::DecimalU64, required),
+        cleanup_until_ms: (
+            "cleanup_until_ms",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/task.rs :: GameTaskStatusV1
+decode_enum!(oasis7_agent_api::game::GameTaskStatusV1, roundtrip_game_task_status_v1, external, "", "", {
+    "suspended" => Suspended,
+    "active" => Active,
+});
+
 // Source: crates/oasis7_proto/src/gameplay_submission_origin.rs :: GameplaySubmissionOrigin
 decode_struct!(oasis7_proto::gameplay_submission_origin::GameplaySubmissionOrigin, roundtrip_gameplay_submission_origin {
     verified_player_id: ("verified_player_id", String, required),
@@ -240,6 +1948,167 @@ decode_struct!(oasis7_agent_api::world_action::GovernanceAuthorizationV1, roundt
     signatures: ("signatures", std::collections::BTreeMap<String, String>, unique_signatures),
 });
 
+// Source: crates/oasis7_agent_api/src/world_action/governance_authorization.rs :: GovernanceAuthorizedActionV1
+decode_struct!(oasis7_agent_api::world_action::GovernanceAuthorizedActionV1, roundtrip_governance_authorized_action_v1 {
+    action: ("action", Box<oasis7_agent_api::world_action::Action>, required),
+    authorization: (
+        "authorization",
+        oasis7_agent_api::world_action::GovernanceAuthorizationV1,
+        required
+    ),
+});
+
+// Source: crates/oasis7_world_state/src/governance.rs :: GovernanceEvent
+decode_enum!(crate::governance::GovernanceEvent, roundtrip_governance_event, adjacent, "type", "data", {
+    "Proposed" => Proposed {
+        proposal_id: ("proposal_id", u64, required),
+        author: ("author", String, required),
+        base_manifest_hash: ("base_manifest_hash", String, required),
+        manifest: ("manifest", crate::manifest::Manifest, required),
+        patch: ("patch", Option<crate::manifest::ManifestPatch>, default),
+    },
+    "ShadowReport" => ShadowReport {
+        proposal_id: ("proposal_id", u64, required),
+        manifest_hash: ("manifest_hash", String, required),
+    },
+    "Approved" => Approved {
+        proposal_id: ("proposal_id", u64, required),
+        approver: ("approver", String, required),
+        decision: ("decision", crate::governance::ProposalDecision, required),
+    },
+    "Queued" => Queued {
+        proposal_id: ("proposal_id", u64, required),
+        manifest_hash: ("manifest_hash", String, required),
+        queued_at_tick: ("queued_at_tick", u64, required),
+        not_before_tick: ("not_before_tick", u64, required),
+        activate_epoch: ("activate_epoch", u64, required),
+        timelock_ticks: ("timelock_ticks", u64, required),
+    },
+    "Applied" => Applied {
+        proposal_id: ("proposal_id", u64, required),
+        manifest_hash: ("manifest_hash", Option<String>, default),
+        consensus_height: ("consensus_height", Option<u64>, default),
+        threshold: ("threshold", Option<u16>, default),
+        signer_node_ids: ("signer_node_ids", Vec<String>, default),
+    },
+    "FinalityEpochSnapshotSet" => FinalityEpochSnapshotSet {
+        snapshot: ("snapshot", crate::governance::GovernanceFinalityEpochSnapshot, required),
+        previous: ("previous", Option<crate::governance::GovernanceFinalityEpochSnapshot>, default),
+    },
+    "FinalityEpochSnapshotRemoved" => FinalityEpochSnapshotRemoved {
+        epoch_id: ("epoch_id", u64, required),
+        snapshot: ("snapshot", crate::governance::GovernanceFinalityEpochSnapshot, required),
+    },
+    "EmergencyBrakeActivated" => EmergencyBrakeActivated {
+        initiator: ("initiator", String, required),
+        reason: ("reason", String, required),
+        active_until_tick: ("active_until_tick", u64, required),
+        threshold: ("threshold", u16, required),
+        signer_node_ids: ("signer_node_ids", Vec<String>, required),
+    },
+    "EmergencyBrakeReleased" => EmergencyBrakeReleased {
+        initiator: ("initiator", String, required),
+        reason: ("reason", String, required),
+        threshold: ("threshold", u16, default),
+        signer_node_ids: ("signer_node_ids", Vec<String>, default),
+    },
+    "EmergencyVetoed" => EmergencyVetoed {
+        proposal_id: ("proposal_id", u64, required),
+        initiator: ("initiator", String, required),
+        reason: ("reason", String, required),
+        threshold: ("threshold", u16, required),
+        signer_node_ids: ("signer_node_ids", Vec<String>, required),
+    },
+    "IdentityPenaltyApplied" => IdentityPenaltyApplied {
+        penalty_id: ("penalty_id", u64, required),
+        target_agent_id: ("target_agent_id", String, required),
+        evidence_hash: ("evidence_hash", String, required),
+        initiator: ("initiator", String, required),
+        reason: ("reason", String, required),
+        slash_stake: ("slash_stake", u64, required),
+        appeal_deadline_tick: ("appeal_deadline_tick", u64, required),
+        threshold: ("threshold", u16, required),
+        signer_node_ids: ("signer_node_ids", Vec<String>, required),
+    },
+    "IdentityPenaltyAppealed" => IdentityPenaltyAppealed {
+        penalty_id: ("penalty_id", u64, required),
+        appellant: ("appellant", String, required),
+        reason: ("reason", String, required),
+    },
+    "IdentityPenaltyResolved" => IdentityPenaltyResolved {
+        penalty_id: ("penalty_id", u64, required),
+        resolver: ("resolver", String, required),
+        accepted: ("accepted", bool, required),
+        reason: ("reason", String, required),
+    },
+    "RestrictedStarterClaimAdminRegistryUpdated" => RestrictedStarterClaimAdminRegistryUpdated {
+        controller_account_id: ("controller_account_id", String, required),
+        previous_admin_account_ids: ("previous_admin_account_ids", Vec<String>, required),
+        next_admin_account_ids: ("next_admin_account_ids", Vec<String>, required),
+    },
+    "BootstrapFinalityKeyRotated" => BootstrapFinalityKeyRotated {
+        authorization: (
+            "authorization",
+            oasis7_agent_api::world_action::GovernanceAuthorizedActionV1,
+            required
+        ),
+    },
+    "ValidatorFinalityKeyRotated" => ValidatorFinalityKeyRotated {
+        authorization: (
+            "authorization",
+            oasis7_agent_api::world_action::GovernanceAuthorizedActionV1,
+            required
+        ),
+    },
+    "ValidatorAdmissionSubmitted" => ValidatorAdmissionSubmitted {
+        authorization: (
+            "authorization",
+            Option<oasis7_agent_api::world_action::GovernanceAuthorizedActionV1>,
+            default
+        ),
+        controller_account_id: ("controller_account_id", String, required),
+        candidate_id: ("candidate_id", String, required),
+        node_id: ("node_id", String, required),
+        finality_signer_public_key: ("finality_signer_public_key", String, required),
+        stake: ("stake", u64, scalar(100)),
+        operator_owner: ("operator_owner", String, required),
+        public_manifest_hash: ("public_manifest_hash", String, required),
+        requested_at_epoch: ("requested_at_epoch", u64, required),
+    },
+    "ValidatorAdmissionApproved" => ValidatorAdmissionApproved {
+        authorization: (
+            "authorization",
+            Option<oasis7_agent_api::world_action::GovernanceAuthorizedActionV1>,
+            default
+        ),
+        controller_account_id: ("controller_account_id", String, required),
+        candidate_id: ("candidate_id", String, required),
+        approved_at_epoch: ("approved_at_epoch", u64, required),
+    },
+    "ValidatorAdmissionActivated" => ValidatorAdmissionActivated {
+        authorization: (
+            "authorization",
+            Option<oasis7_agent_api::world_action::GovernanceAuthorizedActionV1>,
+            default
+        ),
+        controller_account_id: ("controller_account_id", String, required),
+        candidate_id: ("candidate_id", String, required),
+        activation_epoch: ("activation_epoch", u64, required),
+    },
+    "ValidatorAdmissionRevoked" => ValidatorAdmissionRevoked {
+        authorization: (
+            "authorization",
+            Option<oasis7_agent_api::world_action::GovernanceAuthorizedActionV1>,
+            default
+        ),
+        controller_account_id: ("controller_account_id", String, required),
+        candidate_id: ("candidate_id", String, required),
+        node_id: ("node_id", String, required),
+        revoked_at_epoch: ("revoked_at_epoch", u64, required),
+        reason: ("reason", String, required),
+    },
+});
+
 // Source: crates/oasis7_agent_api/src/world_action/support.rs :: GovernanceFinalityCertificate
 decode_struct!(oasis7_agent_api::world_action::GovernanceFinalityCertificate, roundtrip_governance_finality_certificate {
     proposal_id: ("proposal_id", u64, required),
@@ -252,6 +2121,18 @@ decode_struct!(oasis7_agent_api::world_action::GovernanceFinalityCertificate, ro
     min_unique_signers: ("min_unique_signers", u16, default),
     threshold: ("threshold", u16, default),
     signatures: ("signatures", std::collections::BTreeMap<String, String>, required),
+});
+
+// Source: crates/oasis7_world_state/src/governance.rs :: GovernanceFinalityEpochSnapshot
+decode_struct!(crate::governance::GovernanceFinalityEpochSnapshot, roundtrip_governance_finality_epoch_snapshot {
+    epoch_id: ("epoch_id", u64, required),
+    threshold_bps: ("threshold_bps", u16, default),
+    min_unique_signers: ("min_unique_signers", u16, default),
+    validator_set_hash: ("validator_set_hash", String, default),
+    stake_root: ("stake_root", String, default),
+    threshold: ("threshold", u16, default),
+    signer_node_ids: ("signer_node_ids", Vec<String>, default),
+    validator_stakes: ("validator_stakes", std::collections::BTreeMap<String, u64>, default),
 });
 
 // Source: crates/oasis7_agent_api/src/world_action/industrial_work.rs :: IndustrialDispositionV1
@@ -305,6 +2186,26 @@ decode_struct!(
     }
 );
 
+// Source: crates/oasis7_world_state/src/state/industry_state.rs :: LocationAnchorV1
+decode_struct!(
+    crate::state::LocationAnchorV1,
+    roundtrip_location_anchor_v1 {
+        location_id: ("location_id", String, default),
+        active: ("active", bool, default),
+        authority_revision: ("authority_revision", u64, default),
+        effective_at: ("effective_at", u64, default),
+    }
+);
+
+// Source: crates/oasis7_world_state/src/events/domain_event.rs :: LogisticsOwnerPayout
+decode_struct!(
+    crate::events::LogisticsOwnerPayout,
+    roundtrip_logistics_owner_payout {
+        owner_agent_id: ("owner_agent_id", String, required),
+        electricity: ("electricity", i64, default),
+    }
+);
+
 // Source: crates/oasis7_agent_api/src/world_action/main_token.rs :: MainTokenBurnPolicy
 decode_struct!(
     oasis7_agent_api::world_action::MainTokenBurnPolicy,
@@ -333,6 +2234,21 @@ decode_struct!(oasis7_agent_api::world_action::MainTokenConfig, roundtrip_main_t
     ),
     burn_policy: ("burn_policy", oasis7_agent_api::world_action::MainTokenBurnPolicy, required),
 });
+
+// Source: crates/oasis7_world_state/src/main_token.rs :: MainTokenGenesisAllocationBucketState
+decode_struct!(
+    crate::main_token::MainTokenGenesisAllocationBucketState,
+    roundtrip_main_token_genesis_allocation_bucket_state {
+        bucket_id: ("bucket_id", String, required),
+        ratio_bps: ("ratio_bps", u32, required),
+        recipient: ("recipient", String, required),
+        cliff_epochs: ("cliff_epochs", u64, required),
+        linear_unlock_epochs: ("linear_unlock_epochs", u64, required),
+        start_epoch: ("start_epoch", u64, required),
+        allocated_amount: ("allocated_amount", u64, required),
+        claimed_amount: ("claimed_amount", u64, required),
+    }
+);
 
 // Source: crates/oasis7_agent_api/src/world_action/main_token.rs :: MainTokenGenesisAllocationPlan
 decode_struct!(
@@ -371,12 +2287,73 @@ decode_struct!(
     }
 );
 
+// Source: crates/oasis7_world_state/src/main_token.rs :: MainTokenNodePointsBridgeDistribution
+decode_struct!(
+    crate::main_token::MainTokenNodePointsBridgeDistribution,
+    roundtrip_main_token_node_points_bridge_distribution {
+        node_id: ("node_id", String, required),
+        account_id: ("account_id", String, required),
+        amount: ("amount", u64, required),
+    }
+);
+
 // Source: crates/oasis7_agent_api/src/world_action/main_token.rs :: MainTokenTreasuryDistribution
 decode_struct!(
     oasis7_agent_api::world_action::MainTokenTreasuryDistribution,
     roundtrip_main_token_treasury_distribution {
         account_id: ("account_id", String, required),
         amount: ("amount", u64, required),
+    }
+);
+
+// Source: crates/oasis7_world_state/src/manifest.rs :: Manifest
+decode_struct!(
+    crate::manifest::Manifest,
+    roundtrip_manifest {
+        version: ("version", u64, required),
+        content: ("content", serde_json::Value, required),
+    }
+);
+
+// Source: crates/oasis7_world_state/src/manifest.rs :: ManifestPatch
+decode_struct!(crate::manifest::ManifestPatch, roundtrip_manifest_patch {
+    base_manifest_hash: ("base_manifest_hash", String, required),
+    ops: ("ops", Vec<crate::manifest::ManifestPatchOp>, required),
+    new_version: ("new_version", Option<u64>, default),
+});
+
+// Source: crates/oasis7_world_state/src/manifest.rs :: ManifestPatchOp
+decode_enum!(crate::manifest::ManifestPatchOp, roundtrip_manifest_patch_op, adjacent, "op", "data", {
+    "Set" => Set {
+        path: ("path", crate::types::PatchPath, required),
+        value: ("value", serde_json::Value, required),
+    },
+    "Remove" => Remove {
+        path: ("path", crate::types::PatchPath, required),
+    },
+});
+
+// Source: crates/oasis7_world_state/src/manifest.rs :: ManifestUpdate
+decode_struct!(
+    crate::manifest::ManifestUpdate,
+    roundtrip_manifest_update {
+        manifest: ("manifest", crate::manifest::Manifest, required),
+        manifest_hash: ("manifest_hash", String, required),
+    }
+);
+
+// Source: crates/oasis7_world_state/src/events.rs :: MaterialMarketQuote
+decode_struct!(
+    crate::events::MaterialMarketQuote,
+    roundtrip_material_market_quote {
+        kind: ("kind", String, required),
+        requested_amount: ("requested_amount", i64, required),
+        local_available_amount: ("local_available_amount", i64, required),
+        world_available_amount: ("world_available_amount", i64, required),
+        local_deficit_amount: ("local_deficit_amount", i64, required),
+        transit_loss_bps: ("transit_loss_bps", i64, required),
+        governance_tax_bps: ("governance_tax_bps", u16, required),
+        effective_cost_index_ppm: ("effective_cost_index_ppm", i64, required),
     }
 );
 
@@ -387,6 +2364,32 @@ decode_enum!(oasis7_agent_api::world_action::ModuleInstallTarget, roundtrip_modu
         location_id: ("location_id", String, required),
     },
 });
+
+// Source: crates/oasis7_world_state/src/world_event.rs :: ModuleRuntimeChargeEvent
+decode_struct!(
+    crate::world_event::ModuleRuntimeChargeEvent,
+    roundtrip_module_runtime_charge_event {
+        module_id: ("module_id", String, required),
+        trace_id: ("trace_id", String, required),
+        payer_agent_id: ("payer_agent_id", String, required),
+        compute_fee_kind: (
+            "compute_fee_kind",
+            oasis7_agent_api::world_action::ResourceKind,
+            required
+        ),
+        compute_fee_amount: ("compute_fee_amount", i64, required),
+        electricity_fee_kind: (
+            "electricity_fee_kind",
+            oasis7_agent_api::world_action::ResourceKind,
+            required
+        ),
+        electricity_fee_amount: ("electricity_fee_amount", i64, required),
+        input_bytes: ("input_bytes", u64, required),
+        output_bytes: ("output_bytes", u64, required),
+        effect_count: ("effect_count", u32, required),
+        emit_count: ("emit_count", u32, required),
+    }
+);
 
 // Source: crates/oasis7_agent_api/src/world_action/support.rs :: NodeRewardMintRecord
 decode_struct!(
@@ -423,11 +2426,276 @@ decode_struct!(
     }
 );
 
+// Source: crates/oasis7_world_state/src/effect.rs :: OriginKind
+decode_enum!(crate::effect::OriginKind, roundtrip_origin_kind, external, "", "", {
+    "reducer" => Reducer,
+    "plan" => Plan,
+    "module" => Module,
+    "system" => System,
+});
+
+// Source: crates/oasis7_world_state/src/service_admission/participant.rs :: ParticipantEntryPolicyV1
+decode_struct!(
+    crate::service_admission::participant::ParticipantEntryPolicyV1,
+    roundtrip_participant_entry_policy_v1 {
+        api_rev: ("api_rev", u32, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        identity_namespace: (
+            "identity_namespace",
+            oasis7_agent_api::game::GameIdentityNamespaceV1,
+            required
+        ),
+        issuer_public_key: ("issuer_public_key", String, required),
+        generation: ("generation", u64, required),
+        max_grant_ticks: ("max_grant_ticks", u64, required),
+        max_participants: ("max_participants", u64, required),
+        registry_complete: ("registry_complete", bool, required),
+        enabled: ("enabled", bool, required),
+    }
+);
+
+// Source: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: ParticipantMigrationBindingV1
+decode_struct!(
+    crate::service_admission::participant_policy::ParticipantMigrationBindingV1,
+    roundtrip_participant_migration_binding_v1 {
+        registration: (
+            "registration",
+            oasis7_agent_api::game::GameParticipantRegisterV1,
+            required
+        ),
+        agent_id: ("agent_id", String, required),
+        owner_binding: ("owner_binding", String, required),
+        owner_generation: ("owner_generation", u64, required),
+    }
+);
+
+// Source: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: ParticipantMigrationManifestV1
+decode_struct!(crate::service_admission::participant_policy::ParticipantMigrationManifestV1, roundtrip_participant_migration_manifest_v1 {
+    api_rev: ("api_rev", u32, required),
+    policy_digest: ("policy_digest", String, required),
+    world_id: ("world_id", String, required),
+    genesis_digest: ("genesis_digest", String, required),
+    branch_id: ("branch_id", String, required),
+    reorg_epoch: ("reorg_epoch", u64, required),
+    identity_namespace: (
+        "identity_namespace",
+        oasis7_agent_api::game::GameIdentityNamespaceV1,
+        required
+    ),
+    source_snapshot_epoch: ("source_snapshot_epoch", u64, required),
+    source_watermark: ("source_watermark", String, required),
+    source_snapshot_digest: ("source_snapshot_digest", String, required),
+    complete: ("complete", bool, required),
+    previous_registry_digest: ("previous_registry_digest", String, required),
+    legacy_owner_state_digest: ("legacy_owner_state_digest", String, required),
+    entries: (
+        "entries",
+        Vec<crate::service_admission::SignedReadRequest<crate::service_admission::participant_policy::ParticipantMigrationBindingV1>>,
+        required
+    ),
+});
+
+// Source: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: ParticipantPolicyProofV1
+decode_struct!(crate::service_admission::participant_policy::ParticipantPolicyProofV1, roundtrip_participant_policy_proof_v1 {
+    manifest: (
+        "manifest",
+        crate::service_admission::SignedReadRequest<crate::service_admission::participant_policy::ParticipantMigrationManifestV1>,
+        required
+    ),
+    certificate: (
+        "certificate",
+        oasis7_agent_api::world_action::GovernanceFinalityCertificate,
+        required
+    ),
+    signatures: ("signatures", std::collections::BTreeMap<String, String>, required),
+});
+
+// Source: crates/oasis7_world_state/src/policy.rs :: PolicyDecision
+decode_enum!(crate::policy::PolicyDecision, roundtrip_policy_decision, adjacent, "decision", "data", {
+    "Allow" => Allow,
+    "Deny" => Deny {
+        reason: ("reason", String, required),
+    },
+});
+
+// Source: crates/oasis7_world_state/src/policy.rs :: PolicyDecisionRecord
+decode_struct!(
+    crate::policy::PolicyDecisionRecord,
+    roundtrip_policy_decision_record {
+        intent_id: ("intent_id", String, required),
+        decision: ("decision", crate::policy::PolicyDecision, required),
+        effect_kind: ("effect_kind", String, required),
+        cap_ref: ("cap_ref", String, required),
+        origin_kind: ("origin_kind", crate::effect::OriginKind, required),
+    }
+);
+
+// Source: crates/oasis7_world_state/src/state/industry_state.rs :: ProductValidationAttemptV1
+decode_struct!(crate::state::ProductValidationAttemptV1, roundtrip_product_validation_attempt_v1 {
+    job_id: ("job_id", u64, default),
+    validation_index: ("validation_index", Option<u32>, default),
+    requester_agent_id: ("requester_agent_id", String, default),
+    module_id: ("module_id", String, default),
+    stack: (
+        "stack",
+        oasis7_wasm_abi::MaterialStack,
+        scalar(oasis7_wasm_abi::MaterialStack::new(String :: new () , 0))
+    ),
+});
+
+// Source: crates/oasis7_world_state/src/state.rs :: ProductValidationDeliveryCursor
+decode_struct!(
+    crate::state::ProductValidationDeliveryCursor,
+    roundtrip_product_validation_delivery_cursor {
+        routed_through_event_id: ("routed_through_event_id", u64, default),
+        event_id_era: ("event_id_era", u64, default),
+    }
+);
+
+// Source: crates/oasis7_world_state/src/state/industry_state.rs :: ProductValidationReceiptV1
+decode_struct!(crate::state::ProductValidationReceiptV1, roundtrip_product_validation_receipt_v1 {
+    job_id: ("job_id", u64, default),
+    validation_index: ("validation_index", Option<u32>, default),
+    requester_agent_id: ("requester_agent_id", String, default),
+    module_id: ("module_id", String, default),
+    stack: (
+        "stack",
+        oasis7_wasm_abi::MaterialStack,
+        scalar(oasis7_wasm_abi::MaterialStack::new(String :: new () , 0))
+    ),
+    decision: (
+        "decision",
+        oasis7_wasm_abi::ProductValidationDecision,
+        scalar(oasis7_wasm_abi::ProductValidationDecision::rejected(String :: new () , 0 , false , Vec :: new () , Vec :: new ()))
+    ),
+    failure_detail: ("failure_detail", Option<String>, default),
+});
+
+// Source: crates/oasis7_world_state/src/governance.rs :: ProposalDecision
+decode_enum!(crate::governance::ProposalDecision, roundtrip_proposal_decision, adjacent, "decision", "data", {
+    "Approve" => Approve,
+    "Reject" => Reject {
+        reason: ("reason", String, required),
+    },
+});
+
+// Source: crates/oasis7_world_state/src/effect.rs :: ReceiptParticipantSignature
+decode_struct!(
+    crate::effect::ReceiptParticipantSignature,
+    roundtrip_receipt_participant_signature {
+        signer_node_id: ("signer_node_id", String, required),
+        signature_hex: ("signature_hex", String, required),
+    }
+);
+
+// Source: crates/oasis7_world_state/src/effect.rs :: ReceiptSignature
+decode_struct!(crate::effect::ReceiptSignature, roundtrip_receipt_signature {
+    algorithm: ("algorithm", crate::effect::SignatureAlgorithm, required),
+    signature_hex: ("signature_hex", String, required),
+    signer_node_id: ("signer_node_id", Option<String>, default),
+    threshold: ("threshold", Option<u16>, default),
+    participants: ("participants", Vec<String>, default),
+    consensus_height: ("consensus_height", Option<u64>, default),
+    receipts_root: ("receipts_root", Option<String>, default),
+    participant_signatures: (
+        "participant_signatures",
+        Vec<crate::effect::ReceiptParticipantSignature>,
+        default
+    ),
+});
+
+// Source: crates/oasis7_agent_api/src/world_quote/authority.rs :: RejectReason
+decode_enum!(oasis7_agent_api::world_quote::RejectReason, roundtrip_reject_reason, adjacent, "type", "data", {
+    "AgentAlreadyExists" => AgentAlreadyExists {
+        agent_id: ("agent_id", String, required),
+    },
+    "AgentNotFound" => AgentNotFound {
+        agent_id: ("agent_id", String, required),
+    },
+    "AgentsNotCoLocated" => AgentsNotCoLocated {
+        agent_id: ("agent_id", String, required),
+        other_agent_id: ("other_agent_id", String, required),
+    },
+    "InvalidAmount" => InvalidAmount {
+        amount: ("amount", i64, required),
+    },
+    "InsufficientResource" => InsufficientResource {
+        agent_id: ("agent_id", String, required),
+        kind: ("kind", oasis7_agent_api::world_action::ResourceKind, required),
+        requested: ("requested", i64, required),
+        available: ("available", i64, required),
+    },
+    "InsufficientResources" => InsufficientResources {
+        deficits: (
+            "deficits",
+            std::collections::BTreeMap<oasis7_agent_api::world_action::ResourceKind, i64>,
+            required
+        ),
+    },
+    "InsufficientMaterial" => InsufficientMaterial {
+        material_kind: ("material_kind", String, required),
+        requested: ("requested", i64, required),
+        available: ("available", i64, required),
+    },
+    "MaterialTransferDistanceExceeded" => MaterialTransferDistanceExceeded {
+        distance_km: ("distance_km", i64, required),
+        max_distance_km: ("max_distance_km", i64, required),
+    },
+    "MaterialTransitCapacityExceeded" => MaterialTransitCapacityExceeded {
+        in_flight: ("in_flight", usize, required),
+        max_in_flight: ("max_in_flight", usize, required),
+    },
+    "FactoryNotFound" => FactoryNotFound {
+        factory_id: ("factory_id", String, required),
+    },
+    "FactoryBusy" => FactoryBusy {
+        factory_id: ("factory_id", String, required),
+        active_jobs: ("active_jobs", usize, required),
+        recipe_slots: ("recipe_slots", u16, required),
+    },
+    "RuleDenied" => RuleDenied {
+        notes: ("notes", Vec<String>, required),
+    },
+});
+
+// Source: crates/oasis7_world_state/src/rules.rs :: ResourceDelta
+decode_struct!(crate::rules::ResourceDelta, roundtrip_resource_delta {
+    entries: (
+        "entries",
+        std::collections::BTreeMap<oasis7_agent_api::world_action::ResourceKind, i64>,
+        required
+    ),
+});
+
 // Source: crates/oasis7_domain_types/src/world_resource.rs :: ResourceKind
 decode_enum!(oasis7_agent_api::world_action::ResourceKind, roundtrip_resource_kind, external, "", "", {
     "electricity" => Electricity,
     "data" => Data,
 });
+
+// Source: crates/oasis7_world_state/src/main_token.rs :: RestrictedStarterClaimRefundSink
+decode_enum!(crate::main_token::RestrictedStarterClaimRefundSink, roundtrip_restricted_starter_claim_refund_sink, external, "", "", {
+    "beneficiary_restricted_balance" => BeneficiaryRestrictedBalance,
+    "source_treasury_bucket" => SourceTreasuryBucket,
+});
+
+// Source: crates/oasis7_world_state/src/snapshot.rs :: RollbackEvent
+decode_struct!(
+    crate::snapshot::RollbackEvent,
+    roundtrip_rollback_event {
+        snapshot_hash: ("snapshot_hash", String, required),
+        snapshot_journal_len: ("snapshot_journal_len", usize, required),
+        prior_journal_len: ("prior_journal_len", usize, required),
+        reason: ("reason", String, required),
+        rollback_ticket: ("rollback_ticket", String, default),
+        on_call_approver: ("on_call_approver", String, default),
+        governance_approver: ("governance_approver", String, default),
+        on_call_authority_id: ("on_call_authority_id", String, default),
+        governance_authority_id: ("governance_authority_id", String, default),
+        authorization_nonce: ("authorization_nonce", String, default),
+    }
+);
 
 // Source: crates/oasis7_agent_api/src/world_action/industrial_work.rs :: RootOperationV1
 decode_struct!(oasis7_agent_api::world_action::RootOperationV1, roundtrip_root_operation_v1 {
@@ -454,4 +2722,159 @@ decode_struct!(oasis7_agent_api::world_action::RootOperationV1, roundtrip_root_o
         std::collections::BTreeMap<String, oasis7_agent_api::world_action::IndustrialInputSlotV1>,
         required
     ),
+});
+
+// Source: crates/oasis7_world_state/src/rules.rs :: RuleDecisionRecord
+decode_struct!(crate::rules::RuleDecisionRecord, roundtrip_rule_decision_record {
+    action_id: ("action_id", u64, required),
+    module_id: ("module_id", String, required),
+    stage: ("stage", oasis7_wasm_abi::ModuleSubscriptionStage, required),
+    verdict: ("verdict", crate::rules::RuleVerdict, required),
+    override_action: ("override_action", Option<oasis7_agent_api::world_action::Action>, default),
+    cost: ("cost", crate::rules::ResourceDelta, default),
+    notes: ("notes", Vec<String>, default),
+});
+
+// Source: crates/oasis7_world_state/src/rules.rs :: RuleVerdict
+decode_enum!(crate::rules::RuleVerdict, roundtrip_rule_verdict, external, "", "", {
+    "allow" => Allow,
+    "deny" => Deny,
+    "modify" => Modify,
+});
+
+// Source: crates/oasis7_client_api/src/safe_alternative.rs :: SafeAlternativeCommandV1
+decode_struct!(
+    oasis7_client_api::safe_alternative::SafeAlternativeCommandV1,
+    roundtrip_safe_alternative_command_v1 {
+        api_rev: ("api_rev", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        world_id: ("world_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+        branch_id: ("branch_id", String, required),
+        reorg_epoch: ("reorg_epoch", u64, required),
+        agent_id: ("agent_id", String, required),
+        owner_binding: ("owner_binding", String, required),
+        owner_generation: ("owner_generation", u64, required),
+        operation: (
+            "operation",
+            oasis7_client_api::safe_alternative::SafeAlternativeOperationV1,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_client_api/src/safe_alternative.rs :: SafeAlternativeOperationV1
+decode_enum!(oasis7_client_api::safe_alternative::SafeAlternativeOperationV1, roundtrip_safe_alternative_operation_v1, adjacent, "operation", "data", {
+    "propose" => Propose {
+        request_id: ("request_id", String, required),
+        original: (
+            "original",
+            oasis7_client_api::safe_alternative::FineGrainedMoveRequestV1,
+            required
+        ),
+        valid_until_tick: ("valid_until_tick", u64, required),
+        predecessor_request_id: ("predecessor_request_id", Option<String>, default),
+    },
+    "reevaluate" => Reevaluate {
+        request_id: ("request_id", String, required),
+        valid_until_tick: ("valid_until_tick", u64, required),
+    },
+    "confirm" => Confirm {
+        request_id: ("request_id", String, required),
+        generation: ("generation", u64, required),
+        candidate_id: ("candidate_id", String, required),
+        candidate_digest: ("candidate_digest", String, required),
+        confirmation_id: ("confirmation_id", String, required),
+        valid_until_tick: ("valid_until_tick", u64, required),
+    },
+    "execute" => Execute {
+        request_id: ("request_id", String, required),
+        authorization_id: ("authorization_id", String, required),
+        execution_id: ("execution_id", String, required),
+    },
+    "cancel" => Cancel {
+        request_id: ("request_id", String, required),
+    },
+    "read" => Read {
+        request_id: ("request_id", String, required),
+    },
+});
+
+// Source: crates/oasis7_world_state/src/effect.rs :: SignatureAlgorithm
+decode_enum!(crate::effect::SignatureAlgorithm, roundtrip_signature_algorithm, external, "", "", {
+    "hmac_sha256" => HmacSha256,
+    "ed25519" => Ed25519,
+    "threshold_ed25519" => ThresholdEd25519,
+});
+
+// Source: crates/oasis7_client_api/src/world_service.rs :: SignedReadRequest
+decode_generic_struct!(
+    crate::service_admission::SignedReadRequest,
+    T {
+        request: ("request", T, required),
+        subject_public_key: ("subject_public_key", String, required),
+        signature_hex: ("signature_hex", String, required),
+    }
+);
+
+// Source: crates/oasis7_world_state/src/snapshot.rs :: SnapshotMeta
+decode_struct!(
+    crate::snapshot::SnapshotMeta,
+    roundtrip_snapshot_meta {
+        journal_len: ("journal_len", usize, required),
+    }
+);
+
+// Source: crates/oasis7_world_state/src/task_terminal_v2.rs :: TaskTerminalRecordV2
+decode_struct!(crate::task_terminal_v2::TaskTerminalRecordV2, roundtrip_task_terminal_record_v2 {
+    schema_revision: ("schema_revision", u32, required),
+    original: (
+        "original",
+        crate::service_admission::SignedReadRequest<oasis7_agent_api::game::GameTaskRevokeAndCloseV2>,
+        required
+    ),
+    committed_height: ("committed_height", u64, required),
+    committed_at_unix_ms: ("committed_at_unix_ms", u64, required),
+    stop_predecessor_canonical_cbor: ("stop_predecessor_canonical_cbor", Option<Vec<u8>>, default),
+    closed: ("closed", oasis7_agent_api::game::GameTaskClosedV2, required),
+});
+
+// Source: crates/oasis7_world_state/src/gameplay_state.rs :: WarParticipantOutcome
+decode_struct!(
+    crate::gameplay_state::WarParticipantOutcome,
+    roundtrip_war_participant_outcome {
+        agent_id: ("agent_id", String, required),
+        electricity_delta: ("electricity_delta", i64, default),
+        data_delta: ("data_delta", i64, default),
+        reputation_delta: ("reputation_delta", i64, default),
+    }
+);
+
+// Source: crates/oasis7_world_state/src/world_event.rs :: WorldEvent
+decode_struct!(crate::world_event::WorldEvent, roundtrip_world_event {
+    id: ("id", u64, required),
+    time: ("time", u64, required),
+    caused_by: ("caused_by", Option<crate::events::CausedBy>, default),
+    body: ("body", crate::world_event::WorldEventBody, required),
+});
+
+// Source: crates/oasis7_world_state/src/world_event.rs :: WorldEventBody
+decode_enum!(crate::world_event::WorldEventBody, roundtrip_world_event_body, adjacent, "kind", "payload", {
+    "Domain" => Domain (crate::events::DomainEvent),
+    "EffectQueued" => EffectQueued (crate::effect::EffectIntent),
+    "ReceiptAppended" => ReceiptAppended (crate::effect::EffectReceipt),
+    "CapabilityAuthorization" => CapabilityAuthorization (crate::world_event::CapabilityAuthorizationEvent),
+    "PolicyDecisionRecorded" => PolicyDecisionRecorded (crate::policy::PolicyDecisionRecord),
+    "RuleDecisionRecorded" => RuleDecisionRecorded (crate::rules::RuleDecisionRecord),
+    "ActionOverridden" => ActionOverridden (crate::rules::ActionOverrideRecord),
+    "Governance" => Governance (crate::governance::GovernanceEvent),
+    "ModuleEvent" => ModuleEvent (oasis7_wasm_abi::ModuleEvent),
+    "ModuleCallFailed" => ModuleCallFailed (oasis7_wasm_abi::ModuleCallFailure),
+    "ModuleEmitted" => ModuleEmitted (oasis7_wasm_abi::ModuleEmitEvent),
+    "ModuleStateUpdated" => ModuleStateUpdated (oasis7_wasm_abi::ModuleStateUpdate),
+    "ModuleRuntimeCharged" => ModuleRuntimeCharged (crate::world_event::ModuleRuntimeChargeEvent),
+    "ProductValidationDeliveryCursorUpdated" => ProductValidationDeliveryCursorUpdated (crate::state::ProductValidationDeliveryCursor),
+    "SnapshotCreated" => SnapshotCreated (crate::snapshot::SnapshotMeta),
+    "ManifestUpdated" => ManifestUpdated (crate::manifest::ManifestUpdate),
+    "RollbackApplied" => RollbackApplied (crate::snapshot::RollbackEvent),
 });

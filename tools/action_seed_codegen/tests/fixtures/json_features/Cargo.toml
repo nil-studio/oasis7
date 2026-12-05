@@ -6,6 +6,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+oasis7_client_api = { path = "../../../../../crates/oasis7_client_api" }
 oasis7_domain_types = { path = "../../../../../crates/oasis7_domain_types" }
 oasis7_world_state = { path = "../../../../../crates/oasis7_world_state" }
 oasis7_agent_api = { path = "../../../../../crates/oasis7_agent_api" }

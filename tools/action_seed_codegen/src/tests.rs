@@ -17,7 +17,7 @@ fn committed_decoder_and_manifest_are_regenerated_from_the_current_original_type
 #[test]
 fn all_current_types_close_and_an_original_new_variant_is_not_a_handwritten_whitelist() {
     let mut m = model();
-    assert_eq!(m.closure().unwrap().len(), 103);
+    assert_eq!(m.closure().unwrap().len(), 195);
     let (_, Decl::Enum(action)) = m.types.get_mut("Action").unwrap() else {
         panic!("Action enum")
     };
@@ -31,9 +31,9 @@ fn all_current_types_close_and_an_original_new_variant_is_not_a_handwritten_whit
 #[test]
 fn grant_json_uses_the_original_declarations_and_rejects_unreviewed_representation_changes() {
     let m = model();
-    assert_eq!(m.closure().unwrap().len(), 103);
+    assert_eq!(m.closure().unwrap().len(), 195);
     assert_eq!(m.closure_from(&["CapabilityGrantV2"]).unwrap().len(), 5);
-    assert_eq!(m.source_closure().unwrap().len(), 108);
+    assert_eq!(m.source_closure().unwrap().len(), 195);
     let mut extended = m.clone();
     let (_, Decl::Struct(grant)) = extended.types.get_mut("CapabilityGrantV2").unwrap() else {
         panic!("Grant declaration")
