@@ -255,7 +255,7 @@ jobs:
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_runtime --features wasmtime --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_launcher_backend --bins
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_protocol_tools --bins
-          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_protocol_tools --features test_tier_required --tests
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_protocol_tools --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_custody_core --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_custody_core --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_custody_core --target wasm32-unknown-unknown --lib
@@ -398,7 +398,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Verify the fixed Release Web image and main source
-        run: python3 scripts/ci-release-web-image.py --preflight --image-source 0549bd1d6e256c57104149948864748d940428d3 --source "$GITHUB_SHA"
+        run: python3 scripts/ci-release-web-image.py --preflight --image-source c07add93dad91431870597ea9a476d8d8e2097dc --source "$GITHUB_SHA"
       - name: Configure pinned mold without writing the host auxiliary cache
         run: python3 .github/actions/setup-linux-mold/setup.py --install-dir "$RUNNER_TEMP/release-web-mold"
       - name: Verify current main cache source
