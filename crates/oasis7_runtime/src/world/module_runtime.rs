@@ -503,22 +503,31 @@ impl World {
         emit_count: usize,
         output_bytes: u64,
     ) -> Result<(), WorldError> {
-        if count_exceeds_limit(effect_count, limits.max_effects) {
+        if let Some(reason) =
+            Self::module_output_limit_reason(limits, effect_count, emit_count, output_bytes)
+        {
             return Err(WorldError::ModuleChangeInvalid {
-                reason: format!("module output effects exceeded {module_id}"),
-            });
-        }
-        if count_exceeds_limit(emit_count, limits.max_emits) {
-            return Err(WorldError::ModuleChangeInvalid {
-                reason: format!("module output emits exceeded {module_id}"),
-            });
-        }
-        if output_bytes > limits.max_output_bytes {
-            return Err(WorldError::ModuleChangeInvalid {
-                reason: format!("module output bytes exceeded {module_id}"),
+                reason: format!("{reason}{module_id}"),
             });
         }
         Ok(())
+    }
+    pub(super) fn module_output_limit_reason(
+        limits: &ModuleLimits,
+        effect_count: usize,
+        emit_count: usize,
+        output_bytes: u64,
+    ) -> Option<&'static str> {
+        if count_exceeds_limit(effect_count, limits.max_effects) {
+            return Some("module output effects exceeded ");
+        }
+        if count_exceeds_limit(emit_count, limits.max_emits) {
+            return Some("module output emits exceeded ");
+        }
+        if output_bytes > limits.max_output_bytes {
+            return Some("module output bytes exceeded ");
+        }
+        None
     }
 
     #[cfg(test)]

@@ -9,17 +9,34 @@ use super::effect::{EffectIntent, OriginKind};
 pub struct PolicySet {
     pub rules: Vec<PolicyRule>,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BorrowedPolicyDecision<'a> {
+    Allow,
+    Deny(&'a str),
+}
 
 impl PolicySet {
     pub fn decide(&self, intent: &EffectIntent) -> PolicyDecision {
+        match self.decide_ref(intent) {
+            BorrowedPolicyDecision::Allow => PolicyDecision::Allow,
+            BorrowedPolicyDecision::Deny(reason) => PolicyDecision::Deny {
+                reason: reason.to_owned(),
+            },
+        }
+    }
+    /// The same decision without allocating its reason. A bounded consumer
+    /// admits its own record/error copies before turning this view into owned
+    /// data; this view itself is not a capability or execution permission.
+    pub fn decide_ref(&self, intent: &EffectIntent) -> BorrowedPolicyDecision<'_> {
         for rule in &self.rules {
             if rule.when.matches(intent) {
-                return rule.decision.clone();
+                return match &rule.decision {
+                    PolicyDecision::Allow => BorrowedPolicyDecision::Allow,
+                    PolicyDecision::Deny { reason } => BorrowedPolicyDecision::Deny(reason),
+                };
             }
         }
-        PolicyDecision::Deny {
-            reason: "default_deny".to_string(),
-        }
+        BorrowedPolicyDecision::Deny("default_deny")
     }
 
     pub fn allow_all() -> Self {
