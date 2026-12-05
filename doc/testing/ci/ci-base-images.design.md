@@ -51,6 +51,11 @@ Actions 工具归档的兼容性还包含实际 archive path 和压缩方式；�
 
 镜像 digest 加入依赖系统库或工具链的 native 缓存身份，防止跨环境恢复不兼容产物。镜像拉取或依赖探测失败时保持 job 失败，按已有流程退回上一已验证 digest 或回退迁移提交。禁止以自动 apt 回退掩盖镜像缺件，让安装步骤重新进入常规路径。
 
+已发布并投入仓库消费的基础镜像目标在受管清单 `scripts/ci-release-web-image.py::PUBLISHED_CI_BASE_IMAGES` 中集中登记唯一真值 `{target -> (repository, digest, image_source, publication_run_id)}`：
+1. 工作流（`.github/workflows/*.yml`）、控制脚本（`scripts/*.py`、`scripts/*.sh`）及派生叶 `docker/ci-base/*/Dockerfile` 中全部 `ci-<target>@sha256:<64hex>` 引用，以及 `scripts/ci-rust-cache-admission.py::FAMILIES` 中全部带镜像摘要的缓存命名空间，须在契约单测中与 `PUBLISHED_CI_BASE_IMAGES` 的 `digest` 精确一致；提前修改 `docker/ci-base/**` 构建下一代候选镜像但尚未切换已发布 `@sha256:` 摘要的 PR 不受影响。
+2. 所有校验冻结构建源的消费入口（含 `rust.yml` 与 `rust-full.yml` 的 `viewer-image-contract`、`rust-cache.yml::web-wasm-cache`、`release-packages.yml` 的 `plan`/`release_gate_web` 及 `scripts/package-release-runtime-container.py`）须与所消费镜像在 `PUBLISHED_CI_BASE_IMAGES` 中登记的同一 `image_source`（当前 Node.js 26 统一基线为 `c07add93dad91431870597ea9a476d8d8e2097dc`，发布运行 `47366618439`）成套切换，禁止出现新 `digest` 搭配旧 `image_source` 的半边提升（`legacy-support-image-contract` 仅作为旧版 `workspace_support` 的 `is-ancestor` 历史兼容下界保留原锚点）。
+3. 批量提升基础镜像摘要的切流 PR 须同步更新消费端 `digest`、`image_source`、缓存准入 `FAMILIES` 与维护 `RETIRED_NAMESPACES`，并在切流后及时通过 `rust-cache.yml` 或主干可信构建完成新镜像缓存预热，配合 `--recover` 高水位退役镜像预驱逐避免 20 GB 缓存池死锁。
+
 ## 迁移与验收验证
 
 1. 盘点每个 CI job 的平台、安装入口、编译与运行依赖、宿主能力、权限和产物消费者，记录适用目标或保留理由。先验证 `custody-node` 四个分片，再分批验证两条 `storage-recovery`、`site-quality` 和一个实际 Rust 编译 job。每个批次独立记录已验证的环境与覆盖。在 GitHub Actions 的 `container:` 环境验证 `setup-linux-mold`、`setup-python` 和 `setup-node`，核对 `RUNNER_TOOL_CACHE` 挂载及写权限、实际运行用户和 sudo 假设。

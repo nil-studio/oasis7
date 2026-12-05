@@ -8,7 +8,7 @@ ALLOWED_CAPABILITY_KEYS = frozenset({
     "ordinary_package", "support_profile", "inline_dedicated_partition", "compact_non_runtime_excluded",
     "required_wasm_build", "full_tier_requires_host_docker", "host_docker_wasm_fixtures",
     "splittable_lib_harness", "group_library_proof", "platform_cfg_assumptions",
-    "no_default_features_production_check", "ordinary_v1_harness_costs", "snapshot_assembly_features",
+    "no_default_features_production_check", "ordinary_v1_harness_costs", "snapshot_assembly_features", "test_worker_executable",
 })
 ALLOWED_SUPPORT_KEYS = frozenset({"profile_id", "partition", "requires_host_runner", "extra_features", "wasm_compile_feature_sets"})
 ALLOWED_SUPPORT_PARTITIONS = frozenset({"custody", "other"})
@@ -64,6 +64,21 @@ def validate_package_capabilities_static(
                     or any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_+.-]*", feature)
                            or feature in {"test_tier_required", "test_tier_full"} for feature in assembly)):
                 raise ValueError(f"{pkg}.snapshot_assembly_features invalid")
+        worker = raw.get("test_worker_executable")
+        if worker is not None:
+            if (not ordinary or not isinstance(worker, Mapping)
+                    or set(worker) != {"feature", "package", "bin", "features", "logical", "env"}
+                    or any(not isinstance(worker[k], str) or not worker[k]
+                           for k in ("feature", "package", "bin", "logical", "env"))
+                    or worker["package"] not in capabilities
+                    or not re.fullmatch(r"[A-Z][A-Z0-9_]*", worker["env"])
+                    or worker["logical"] != f"required-executable-{worker['package']}-bin-{worker['bin']}"):
+                raise ValueError(f"{pkg}.test_worker_executable invalid")
+            features = _req_strs(worker["features"], f"{pkg}.test_worker_executable.features")
+            if (not features or features != sorted(set(features))
+                    or any(not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_+.-]*", f)
+                           for f in [worker["feature"], *features])):
+                raise ValueError(f"{pkg}.test_worker_executable invalid features")
         costs = raw.get("ordinary_v1_harness_costs")
         if costs is not None:
             if (not ordinary or not isinstance(costs, Mapping) or not costs or len(costs) > 256
@@ -134,6 +149,11 @@ def validate_package_capabilities_against_workspace(
         raise ValueError(f"package_capabilities workspace mismatch: missing={missing}, extra={extra}")
     if package_features is not None:
         for pkg, raw in capabilities.items():
+            worker = raw.get("test_worker_executable")
+            if worker is not None and (
+                    worker["feature"] not in package_features.get(pkg, ())
+                    or set(worker["features"]) - set(package_features.get(worker["package"], ()))):
+                raise ValueError(f"{pkg}: unknown test_worker_executable features")
             assembly = raw.get("snapshot_assembly_features", [])
             unknown_assembly = sorted(set(assembly) - set(package_features.get(pkg, ())))
             if unknown_assembly:
