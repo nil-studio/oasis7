@@ -264,6 +264,7 @@ impl<'a> TrustedCommandStage<'a> {
             .collect()
     }
 
+    #[cfg(test)]
     pub(super) fn pending_effects(&self) -> &VecDeque<EffectIntent> {
         self.control.hot_effects()
     }

@@ -266,6 +266,7 @@ impl<'a> CommandControl<'a> {
     pub(super) fn is_indexed(&self) -> bool {
         matches!(self, Self::Indexed(_))
     }
+    #[cfg(test)]
     pub(super) fn hot_effects(&self) -> &VecDeque<EffectIntent> {
         match self {
             Self::Hot(c) => c.effects(),

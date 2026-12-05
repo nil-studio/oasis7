@@ -69,7 +69,7 @@ impl Graph {
                 == Path::new("crates/oasis7_client_api/src/world_service_correlation_trace_work.rs")
             && id.name == "compound"
         {
-            let expected: syn::ItemMacro = syn::parse_str("macro_rules! compound { ($trait:ident,$method:ident) => { impl<A: CapabilityCanonicalWorkV1> $trait for Trace<'_, A> { type Ok = (); type Error = Error; fn $method<T: Serialize + ?Sized>(&mut self, v: &T) -> Result<(), Error> { v.serialize(Trace { source: self.source, metrics: self.metrics, }) } fn end(self) -> Result<(), Error> { self.scalar(0) } } }; }").map_err(|e| e.to_string())?;
+            let expected: syn::ItemMacro = syn::parse_str("macro_rules! compound { ($trait:ident,$method:ident) => { impl<A: WorkSink> $trait for Trace<'_, A> { type Ok = (); type Error = Error; fn $method<T: Serialize + ?Sized>(&mut self, v: &T) -> Result<(), Error> { v.serialize(Trace { source: self.source, metrics: self.metrics, }) } fn end(self) -> Result<(), Error> { self.scalar(0) } } }; }").map_err(|e| e.to_string())?;
             if expected.mac.tokens.to_string() != definition.mac.tokens.to_string() {
                 return Err("compound serializer template changed".into());
             }
@@ -89,7 +89,7 @@ impl Graph {
             {
                 return Err("compound serializer trait redirected".into());
             }
-            let expanded = quote::quote!(impl<A: CapabilityCanonicalWorkV1> #tr for Trace<'_, A> {
+            let expanded = quote::quote!(impl<A: WorkSink> #tr for Trace<'_, A> {
                 type Ok = (); type Error = Error;
                 fn #method<T: Serialize + ?Sized>(&mut self, v: &T) -> Result<(), Error> {
                     v.serialize(Trace { source: self.source, metrics: self.metrics, })
@@ -136,7 +136,7 @@ impl Graph {
                 == Path::new("crates/oasis7_client_api/src/world_service_correlation_trace_work.rs")
             && id.name == "fields"
         {
-            let expected: syn::ItemMacro = syn::parse_str("macro_rules! fields { ($trait:ident) => { impl<A: CapabilityCanonicalWorkV1> $trait for Trace<'_, A> { type Ok = (); type Error = Error; fn serialize_field<T: Serialize + ?Sized>(&mut self, k: &'static str, v: &T,) -> Result<(), Error> { self.text(k)?; v.serialize(Trace { source: self.source, metrics: self.metrics, }) } fn end(self) -> Result<(), Error> { self.scalar(0) } } }; }").map_err(|e| e.to_string())?;
+            let expected: syn::ItemMacro = syn::parse_str("macro_rules! fields { ($trait:ident) => { impl<A: WorkSink> $trait for Trace<'_, A> { type Ok = (); type Error = Error; fn serialize_field<T: Serialize + ?Sized>(&mut self, k: &'static str, v: &T,) -> Result<(), Error> { self.text(k)?; v.serialize(Trace { source: self.source, metrics: self.metrics, }) } fn end(self) -> Result<(), Error> { self.scalar(0) } } }; }").map_err(|e| e.to_string())?;
             if expected.mac.tokens.to_string() != definition.mac.tokens.to_string() {
                 return Err("field serializer template changed".into());
             }
