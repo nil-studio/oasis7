@@ -100,6 +100,53 @@ fn lower_hex(value: &str, length: usize) -> bool {
 }
 
 impl GovernanceAuthorizationV1 {
+    /// Compare only the unsigned context. This checks no signatures and
+    /// grants no authority; callers still perform the original validation.
+    /// Exhaustive patterns keep new context fields from being silently ignored.
+    pub fn same_unsigned_context(&self, other: &Self) -> bool {
+        let Self {
+            schema_version,
+            world_id,
+            chain_id,
+            genesis_digest,
+            parent_position,
+            parent_record_id,
+            parent_state_root,
+            policy_digest,
+            controller_account_id,
+            nonce,
+            valid_from_position,
+            valid_through_position,
+            signatures: _,
+        } = self;
+        let Self {
+            schema_version: other_schema_version,
+            world_id: other_world_id,
+            chain_id: other_chain_id,
+            genesis_digest: other_genesis_digest,
+            parent_position: other_parent_position,
+            parent_record_id: other_parent_record_id,
+            parent_state_root: other_parent_state_root,
+            policy_digest: other_policy_digest,
+            controller_account_id: other_controller_account_id,
+            nonce: other_nonce,
+            valid_from_position: other_valid_from_position,
+            valid_through_position: other_valid_through_position,
+            signatures: _,
+        } = other;
+        schema_version == other_schema_version
+            && world_id == other_world_id
+            && chain_id == other_chain_id
+            && genesis_digest == other_genesis_digest
+            && parent_position == other_parent_position
+            && parent_record_id == other_parent_record_id
+            && parent_state_root == other_parent_state_root
+            && policy_digest == other_policy_digest
+            && controller_account_id == other_controller_account_id
+            && nonce == other_nonce
+            && valid_from_position == other_valid_from_position
+            && valid_through_position == other_valid_through_position
+    }
     /// Validate bounded wire structure; cryptographic authority belongs to World.
     pub fn validate(&self) -> Result<(), String> {
         if self.schema_version != 1 {
@@ -286,5 +333,49 @@ mod tests {
                 .to_string()
                 .contains("duplicate")
         );
+    }
+    #[test]
+    fn unsigned_context_borrow_matches_the_original_clone_clear_oracle_for_every_field() {
+        let (base, _) = fixture();
+        let mut signed = base.clone();
+        signed.signatures.insert("a".repeat(64), "b".repeat(128));
+        let oracle = |outer: &GovernanceAuthorizationV1| {
+            let mut unsigned = outer.clone();
+            unsigned.signatures.clear();
+            unsigned == base
+        };
+        assert!(oracle(&signed));
+        assert_eq!(signed.same_unsigned_context(&base), oracle(&signed));
+        macro_rules! changed {
+            ($field:ident, $value:expr) => {{
+                let mut different = signed.clone();
+                different.$field = $value;
+                assert!(!oracle(&different), stringify!($field));
+                assert_eq!(
+                    different.same_unsigned_context(&base),
+                    oracle(&different),
+                    stringify!($field)
+                );
+            }};
+        }
+        changed!(schema_version, 2);
+        changed!(world_id, "other-world".into());
+        changed!(chain_id, "other-chain".into());
+        changed!(genesis_digest, "f".repeat(64));
+        changed!(parent_position, 2);
+        changed!(parent_record_id, "e".repeat(64));
+        changed!(parent_state_root, "d".repeat(64));
+        changed!(policy_digest, "c".repeat(64));
+        changed!(controller_account_id, "other-controller".into());
+        changed!(nonce, 2);
+        changed!(valid_from_position, 3);
+        changed!(valid_through_position, 4);
+        let mut another_signature = signed.clone();
+        another_signature.signatures.clear();
+        another_signature
+            .signatures
+            .insert("c".repeat(64), "d".repeat(128));
+        assert!(another_signature.same_unsigned_context(&base));
+        assert!(signed.same_unsigned_context(&another_signature));
     }
 }

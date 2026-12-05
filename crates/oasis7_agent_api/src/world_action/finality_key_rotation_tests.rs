@@ -293,3 +293,16 @@ fn rotation_action_json_and_cbor_preserve_four_fields_and_appended_tag() {
         assert!(payload.contains_key(&serde_cbor::Value::Integer(index)));
     }
 }
+
+#[test]
+fn borrowed_outer_context_keeps_signed_body_rejection_before_context_comparison() {
+    let mut value = body();
+    let mut outer = value.authorization.clone();
+    outer.signatures.insert("a".repeat(64), "b".repeat(128));
+    value.validate_authorization(&outer).unwrap();
+    value
+        .authorization
+        .signatures
+        .insert("c".repeat(64), "d".repeat(128));
+    assert!(value.validate_authorization(&outer).is_err());
+}

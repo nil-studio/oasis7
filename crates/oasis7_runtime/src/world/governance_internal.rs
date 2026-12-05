@@ -432,11 +432,20 @@ impl World {
         epoch_id: u64,
         certificate: &GovernanceFinalityCertificate,
     ) -> Result<(), WorldError> {
+        let fallback;
+        let snapshot =
+            if let Some(snapshot) = self.governance_finality_epoch_snapshots.get(&epoch_id) {
+                snapshot
+            } else {
+                fallback = self.governance_finality_epoch_snapshot_for_epoch(epoch_id);
+                &fallback
+            };
         self.validate_finality_certificate_with_admission(
             proposal_id,
             manifest_hash,
             epoch_id,
             certificate,
+            snapshot,
             &mut FinalityAdmission::hot(),
         )
     }
@@ -446,25 +455,13 @@ impl World {
         manifest_hash: &str,
         epoch_id: u64,
         certificate: &GovernanceFinalityCertificate,
+        snapshot: &GovernanceFinalityEpochSnapshot,
         work: &mut FinalityAdmission<'_, '_, C>,
     ) -> Result<(), WorldError> {
-        work.lookup(self.governance_finality_epoch_snapshots.len(), 8)?;
-        let fallback;
-        let snapshot =
-            if let Some(snapshot) = self.governance_finality_epoch_snapshots.get(&epoch_id) {
-                snapshot
-            } else {
-                if work.has_context() {
-                    return Err(work.error(
-                        false,
-                        format_args!(
-                            "authority finality requires a historical governance epoch snapshot"
-                        ),
-                    ));
-                }
-                fallback = self.governance_finality_epoch_snapshot_for_epoch(epoch_id);
-                &fallback
-            };
+        // Both the retained epoch snapshot and certificate have one nested
+        // signer collection. The raw UTF-8 signing message does not reset this
+        // caller's logical metadata depth allowance.
+        work.depth(2)?;
         let snapshot_min_unique_signers = snapshot.effective_min_unique_signers();
         work.tree::<String, ()>(snapshot.signer_node_ids.len())?;
         for node in &snapshot.signer_node_ids {
@@ -665,6 +662,7 @@ impl World {
                 "governance finality signature",
                 work,
             )?;
+            work.work(1, 32)?;
             let verifying_key = VerifyingKey::from_bytes(&public_key_bytes).map_err(|_| {
                 work.error(
                     false,
@@ -672,6 +670,10 @@ impl World {
                 )
             })?;
             let signature = Signature::from_bytes(&signature_bytes);
+            work.work(
+                1 + (payload.as_ref().len() as u64).div_ceil(64),
+                (payload.as_ref().len() + 64) as u64,
+            )?;
             verifying_key
                 .verify(payload.as_ref(), &signature)
                 .map_err(|error| {

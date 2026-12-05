@@ -77,11 +77,19 @@ fn verify_key_proof_with_admission<C: FnMut() -> bool>(
         .map_err(|_| work.error(true, format_args!("bootstrap rotation key proof rejected")))
 }
 
+fn rotation_order_key(
+    record: &BootstrapFinalityKeyRotationRecordV1,
+) -> Result<(u64, &str), WorldError> {
+    let body = record.body().map_err(invalid)?;
+    Ok((body.expected_generation, body.rotation_id.as_str()))
+}
+
 impl World {
     /// Retained histories enforce source continuity and internal uniqueness.
     /// Later Admission origins cannot retroactively reserve a key against an
     /// earlier rotation. Exact then-current reservations are rechecked by the
     /// canonical candidate replay, not inferred from today's admission map.
+    #[cfg(test)]
     pub(super) fn validate_retained_rotation_namespace(
         &self,
         admissions: &BTreeMap<String, GovernanceValidatorAdmissionRecord>,
@@ -234,19 +242,6 @@ impl World {
         }
         Ok(())
     }
-    pub(super) fn project_bootstrap_finality_key_rotations(
-        &self,
-        registry: &mut GovernanceFinalitySignerRegistry,
-        authority: &BTreeMap<String, &GovernanceValidatorAdmissionRecord>,
-        epoch: u64,
-    ) -> Result<(), WorldError> {
-        self.project_bootstrap_finality_key_rotations_with_admission(
-            registry,
-            authority,
-            epoch,
-            &mut crate::world::governance::FinalityAdmission::hot(),
-        )
-    }
     pub(in crate::world) fn project_bootstrap_finality_key_rotations_with_admission<
         C: FnMut() -> bool,
     >(
@@ -286,7 +281,7 @@ impl World {
         let maximum = self.state.governance_bootstrap_finality_key_rotations.len();
         work.tree::<&str, Vec<&BootstrapFinalityKeyRotationRecordV1>>(maximum)?;
         work.scratch::<&BootstrapFinalityKeyRotationRecordV1>(
-            maximum.checked_mul(5).ok_or(WorldError::JournalMismatch)?,
+            maximum.checked_mul(4).ok_or(WorldError::JournalMismatch)?,
         )?;
         let mut groups: BTreeMap<&str, Vec<&BootstrapFinalityKeyRotationRecordV1>> =
             BTreeMap::new();
@@ -296,9 +291,9 @@ impl World {
             for _ in 0..3 {
                 work.bootstrap_body(body)?;
             }
-            work.authorization(&record.authorized_action.authorization, true)?;
-            work.authorization(&record.authorized_action.authorization, false)?;
-            work.authorization(&body.authorization, false)?;
+            work.authorization(&record.authorized_action.authorization)?;
+            work.authorization(&record.authorized_action.authorization)?;
+            work.authorization(&body.authorization)?;
             work.work(
                 8 + record.authorized_action.authorization.signatures.len() as u64,
                 (old.signature_hex.len()
@@ -334,14 +329,7 @@ impl World {
             groups.entry(&body.node_id).or_default().push(record);
         }
         for (node, mut records) in groups {
-            work.work(
-                (records.len() as u64)
-                    .checked_mul(records.len() as u64 + 1)
-                    .and_then(|n| n.checked_mul(11))
-                    .ok_or(WorldError::JournalMismatch)?,
-                0,
-            )?;
-            records.sort_by_key(|r| r.body().map(|b| b.expected_generation).unwrap_or(u64::MAX));
+            work.sort_records(&mut records, rotation_order_key)?;
             work.lookup(raw.signer_bindings.len(), node.len())?;
             if let Some(key) = raw.signer_bindings.get(node) {
                 work.text(key)?;
