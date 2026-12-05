@@ -556,3 +556,74 @@ fn consuming_replay_full_original_activity_without_its_commit_is_rejected_like_h
     drop(p);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn consuming_replay_reconciled_action_counter_is_visible_to_the_next_real_safe_alternative() {
+    use crate::world::safe_alternative::tests::{execute, fixture, proposal, signed};
+    use oasis7_client_api::safe_alternative::SafeAlternativeOperationV1 as Op;
+    let (mut baseline, private) = fixture();
+    let proposed = baseline
+        .apply_authenticated_safe_alternative(&proposal(&private, "replay-after-cause"))
+        .unwrap();
+    let confirmed = baseline
+        .apply_authenticated_safe_alternative(&signed(
+            &private,
+            Op::Confirm {
+                request_id: proposed["request_id"].as_str().unwrap().into(),
+                generation: proposed["generation"].as_u64().unwrap(),
+                candidate_id: proposed["candidates"][0]["candidate_id"]
+                    .as_str()
+                    .unwrap()
+                    .into(),
+                candidate_digest: proposed["candidates"][0]["candidate_digest"]
+                    .as_str()
+                    .unwrap()
+                    .into(),
+                confirmation_id: "confirm".into(),
+                valid_until_tick: 15,
+            },
+        ))
+        .unwrap();
+    let before = baseline.next_action_id;
+    let mut produced = baseline.clone();
+    let causal = produced.allocate_next_action_id();
+    assert_eq!(causal, before);
+    produced
+        .append_event_for_test(
+            WorldEventBody::Domain(crate::DomainEvent::ActionAccepted {
+                action_id: causal,
+                action_kind: "recovery-cause".into(),
+                actor_id: "agent".into(),
+                eta_ticks: 0,
+                notes: Vec::new(),
+            }),
+            Some(crate::CausedBy::Action(causal)),
+        )
+        .unwrap();
+    let bound = produced
+        .apply_authenticated_safe_alternative(&execute(&private, &confirmed))
+        .unwrap();
+    assert_eq!(
+        bound["authorization"]["action_id"].as_u64(),
+        Some(before + 1)
+    );
+    let journal = produced.journal.clone();
+    let hot = World::from_snapshot(baseline.snapshot(), journal.clone())
+        .expect("original action/SafeAlt replay oracle");
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let cold = owner(baseline, &p);
+    let cold = install_original(cold, &p, &journal);
+    assert_eq!(cold.state().world.next_action_id, hot.next_action_id);
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let snapshot = cold.snapshot(&mut ctx, 32 << 20).unwrap();
+    assert_eq!(&*snapshot, &hot.snapshot());
+    assert!(snapshot.pending_actions.iter().any(|a| a.id == before + 1));
+    drop(snapshot);
+    drop(cold);
+    drop(ctx);
+    drop(p);
+    assert_eq!(memory.used(), 0);
+}

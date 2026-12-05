@@ -94,17 +94,6 @@ impl World {
         )
     }
 
-    pub(super) fn verify_capability_authority_finality(
-        &self,
-        record: &CapabilityAuthorityRecord,
-        certificate: &GovernanceFinalityCertificate,
-    ) -> Result<(), WorldError> {
-        self.verify_authority_finality_with_admission(
-            record,
-            certificate,
-            &mut crate::world::governance::FinalityAdmission::hot(),
-        )
-    }
     fn verify_authority_finality_with_admission<C: FnMut() -> bool>(
         &self,
         record: &CapabilityAuthorityRecord,
