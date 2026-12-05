@@ -16,6 +16,39 @@ use oasis7_wasm_abi::{
 };
 pub(in crate::world) trait CommandInputWork {
     type Error;
+    fn hash_data<T: serde::Serialize>(
+        &mut self,
+        value: &T,
+        label: &'static str,
+    ) -> Result<String, Self::Error>;
+    fn context_key(&mut self, grant_id: &str, nonce: &str) -> Result<String, Self::Error>;
+    fn retained_context(
+        &mut self,
+        world: &World,
+        key: &str,
+    ) -> Result<Option<oasis7_agent_api::CapabilityInvocationContext>, Self::Error>;
+    fn context_fields(
+        &mut self,
+        context: &oasis7_agent_api::CapabilityInvocationContext,
+        grant: &CapabilityGrantV2,
+        catalog: &CapabilityCatalogSnapshot,
+        response: &AgentCommandResponse,
+    ) -> Result<(), Self::Error>;
+    fn manifest_equal(&mut self, a: &ModuleManifest, b: &ModuleManifest)
+    -> Result<(), Self::Error>;
+    fn catalog_declarations(
+        &mut self,
+        d: &ModuleSchemaDeclarations,
+        c: &CapabilityCatalogSnapshot,
+    ) -> Result<(), Self::Error>;
+    fn invocation_parts(
+        &mut self,
+        w: &World,
+        g: &CapabilityGrantV2,
+        c: &CapabilityCatalogSnapshot,
+        r: &AgentCommandResponse,
+        s: Option<(&str, &oasis7_agent_api::CapabilityInvocationContext)>,
+    ) -> Result<(), Self::Error>;
     fn denied(&mut self, message: &'static str) -> Self::Error;
     fn grant_shape(&mut self, grant: &CapabilityGrantV2) -> Result<(), Self::Error>;
     fn grant_hashes(&mut self, grant: &CapabilityGrantV2) -> Result<bool, Self::Error>;
@@ -69,6 +102,7 @@ pub(in crate::world) trait CommandInputWork {
         &mut self,
         world: &'w World,
         id: &str,
+        label: &'static str,
     ) -> Result<&'w ModuleManifest, Self::Error>;
     fn declarations(&mut self, value: &ModuleSchemaDeclarations) -> Result<(), Self::Error>;
     fn envelope(
@@ -105,6 +139,54 @@ pub(in crate::world) struct HotInputWork<'a, F> {
 }
 impl<F: FnMut(&World) -> Result<(), WorldError>> CommandInputWork for HotInputWork<'_, F> {
     type Error = WorldError;
+    fn hash_data<T: serde::Serialize>(
+        &mut self,
+        value: &T,
+        label: &'static str,
+    ) -> Result<String, WorldError> {
+        canonical_hash(value).map_err(|error| deny(format!("{label}: {error}")))
+    }
+    fn context_key(&mut self, grant_id: &str, nonce: &str) -> Result<String, WorldError> {
+        crate::world::capability_authorization_events::capability_invocation_context_key_for_values(
+            grant_id, nonce,
+        )
+    }
+    fn retained_context(
+        &mut self,
+        world: &World,
+        key: &str,
+    ) -> Result<Option<oasis7_agent_api::CapabilityInvocationContext>, WorldError> {
+        Ok(world.read_retained_capability_invocation_context(key)?)
+    }
+    fn context_fields(
+        &mut self,
+        _: &oasis7_agent_api::CapabilityInvocationContext,
+        _: &CapabilityGrantV2,
+        _: &CapabilityCatalogSnapshot,
+        _: &AgentCommandResponse,
+    ) -> Result<(), WorldError> {
+        Ok(())
+    }
+    fn manifest_equal(&mut self, _: &ModuleManifest, _: &ModuleManifest) -> Result<(), WorldError> {
+        Ok(())
+    }
+    fn catalog_declarations(
+        &mut self,
+        _: &ModuleSchemaDeclarations,
+        _: &CapabilityCatalogSnapshot,
+    ) -> Result<(), WorldError> {
+        Ok(())
+    }
+    fn invocation_parts(
+        &mut self,
+        w: &World,
+        g: &CapabilityGrantV2,
+        c: &CapabilityCatalogSnapshot,
+        r: &AgentCommandResponse,
+        s: Option<(&str, &oasis7_agent_api::CapabilityInvocationContext)>,
+    ) -> Result<(), WorldError> {
+        w.verify_invocation_context_with_staged(g, c, r, s)
+    }
     fn denied(&mut self, s: &'static str) -> WorldError {
         deny(s)
     }
@@ -221,9 +303,14 @@ impl<F: FnMut(&World) -> Result<(), WorldError>> CommandInputWork for HotInputWo
         w.verify_live_revocation(g)?;
         w.verify_parent_chain(g)
     }
-    fn manifest<'w>(&mut self, w: &'w World, id: &str) -> Result<&'w ModuleManifest, WorldError> {
+    fn manifest<'w>(
+        &mut self,
+        w: &'w World,
+        id: &str,
+        label: &'static str,
+    ) -> Result<&'w ModuleManifest, WorldError> {
         w.active_module_manifest(id)
-            .map_err(|e| deny(format!("active module: {e:?}")))
+            .map_err(|e| deny(format!("{label}: {e:?}")))
     }
     fn declarations(&mut self, d: &ModuleSchemaDeclarations) -> Result<(), WorldError> {
         validate_module_command_declarations(d)
@@ -282,4 +369,14 @@ impl<F: FnMut(&World) -> Result<(), WorldError>> CommandInputWork for HotInputWo
     fn reservation(&mut self, b: usize, l: &ModuleLimits) -> Result<i64, WorldError> {
         budget_reservation_units(b, l)
     }
+}
+
+pub(in crate::world) struct CommandLiveInputs<'a> {
+    pub(in crate::world) grant: &'a CapabilityGrantV2,
+    pub(in crate::world) catalog: &'a CapabilityCatalogSnapshot,
+    pub(in crate::world) response: &'a AgentCommandResponse,
+    pub(in crate::world) manifest: &'a ModuleManifest,
+    pub(in crate::world) world_head_before: u64,
+    pub(in crate::world) staged_context:
+        Option<(&'a str, &'a oasis7_agent_api::CapabilityInvocationContext)>,
 }
