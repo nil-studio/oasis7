@@ -113,9 +113,7 @@ fn subject_admission_funds_real_long_identity_children_and_rejects_short_work_fi
             let baseline = memory.used();
             let result = subject_admission(&world, &subject, &manifest, &mut ctx);
             if short {
-                let error = result
-                    .err()
-                    .expect("long actual clone must be admitted before use");
+                let error = result.expect_err("long actual clone must be admitted before use");
                 assert!(matches!(&error, PagedActionError::Page(_)), "{error:?}");
                 assert!(format!("{error:?}").contains("ResourceLimited"));
                 assert!(ctx.is_poisoned());

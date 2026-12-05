@@ -96,7 +96,7 @@ fn roundtrip(mut world: World, event: CapabilityAuthorizationEvent) {
             expected_contexts
         );
         let guard = tx.guard();
-        let fence = tx.parent_fence().clone();
+        let fence = tx.parent_fence();
         tx.seal_with_binding(&guard, &fence, cold.roots().simulation_tick)
             .unwrap();
     }
@@ -194,7 +194,7 @@ fn recorded_context_invalid_enum_preserves_owned_error_and_poison() {
         assert!(backend.finish(1, 0).is_err());
         assert!(ctx.is_poisoned());
         let guard = tx.guard();
-        let fence = tx.parent_fence().clone();
+        let fence = tx.parent_fence();
         assert!(
             tx.seal_with_binding(&guard, &fence, cold.roots().simulation_tick)
                 .is_err()

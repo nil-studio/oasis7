@@ -525,8 +525,7 @@ fn consuming_replay_full_original_activity_without_its_commit_is_rejected_like_h
         WorldEventBody::CapabilityAuthorization(AuthEvent::CommandCommitted { .. })
     ));
     let expected = World::from_snapshot(baseline.snapshot(), journal.clone())
-        .err()
-        .expect("Hot accepted incomplete command");
+        .expect_err("Hot accepted incomplete command");
     assert!(matches!(expected, WorldError::JournalMismatch));
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let p = pages(&memory);
