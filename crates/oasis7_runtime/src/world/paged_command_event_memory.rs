@@ -116,7 +116,7 @@ pub(super) fn presenter<C: FnMut() -> bool>(
         optional(attestation_ref, d + 1, c)?,
     )
 }
-pub(super) fn grant<C: FnMut() -> bool>(
+pub(in crate::world) fn grant<C: FnMut() -> bool>(
     s: &CapabilityGrantV2,
     d: usize,
     c: &mut ControlPageContext<'_, C>,
@@ -239,7 +239,7 @@ pub(in crate::world) fn context<C: FnMut() -> bool>(
         audience(target, d + 1, c)?,
     )
 }
-pub(super) fn audit<C: FnMut() -> bool>(
+pub(in crate::world) fn audit<C: FnMut() -> bool>(
     s: &crate::CapabilityAuthorizationAuditReceipt,
     d: usize,
     c: &mut ControlPageContext<'_, C>,
@@ -327,7 +327,7 @@ pub(super) fn audit<C: FnMut() -> bool>(
     }
     Ok(n)
 }
-pub(super) fn budget<C: FnMut() -> bool>(
+pub(in crate::world) fn budget<C: FnMut() -> bool>(
     value: &crate::CapabilityBudgetAccount,
     d: usize,
     ctx: &mut ControlPageContext<'_, C>,
@@ -341,7 +341,7 @@ pub(super) fn budget<C: FnMut() -> bool>(
     } = value;
     add(subject(who, d + 1, ctx)?, text(grant_id, d + 1, ctx)?)
 }
-pub(super) fn nonce<C: FnMut() -> bool>(
+pub(in crate::world) fn nonce<C: FnMut() -> bool>(
     value: &crate::CapabilityAuthorizationNonceRecord,
     d: usize,
     ctx: &mut ControlPageContext<'_, C>,
