@@ -255,6 +255,24 @@ fn real_vm_executes_exact_kernel_sealed_fixture_fd() {
         .unwrap();
     assert_eq!(sink.bytes, vec![0xa0]);
     assert_eq!(sink.calls, 1);
+    // The continuing caller poll, not a cloned atomic flag, stops this next
+    // actual invocation before any raw output and returns its admission fee.
+    let before = pool.used.load(Ordering::Acquire);
+    let mut cancelled_sink = Sink {
+        bytes: vec![],
+        calls: 0,
+    };
+    let mut polls = 0;
+    assert!(matches!(
+        sandbox.call_to_typed_with_cancel_v1(&request(false), &mut cancelled_sink, &mut || {
+            polls += 1;
+            true
+        }),
+        Err(WorkerExecutionErrorV1::Host(_))
+    ));
+    assert_eq!(polls, 1);
+    assert_eq!(cancelled_sink.calls, 0);
+    assert_eq!(pool.used.load(Ordering::Acquire), before);
     drop(sealed);
     drop(charge);
     assert_eq!(pool.used.load(Ordering::Acquire), 0);

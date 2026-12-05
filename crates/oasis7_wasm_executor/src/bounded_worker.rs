@@ -133,6 +133,16 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         request: &ModuleCallRequest,
         sink: &mut dyn ModuleRawOutputSinkV1,
     ) -> Result<(), WorkerExecutionErrorV1> {
+        self.call_to_typed_with_cancel_v1(request, sink, &mut || false)
+    }
+    /// Execute once with the caller's continuing cancellation context. The
+    /// callback is borrowed only for each poll, never retained by the worker.
+    pub fn call_to_typed_with_cancel_v1(
+        &mut self,
+        request: &ModuleCallRequest,
+        sink: &mut dyn ModuleRawOutputSinkV1,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<(), WorkerExecutionErrorV1> {
         if !matches!(
             self.executable,
             WorkerExecutableV1::SealedFd(_) | WorkerExecutableV1::NativeBoundSealedFd { .. }
@@ -145,14 +155,22 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
                 ),
             }));
         }
-        self.component_typed(request, sink)
+        self.component_typed_with_cancel(request, sink, cancelled)
     }
     fn component_typed(
         &mut self,
         request: &ModuleCallRequest,
         sink: &mut dyn ModuleRawOutputSinkV1,
     ) -> Result<(), WorkerExecutionErrorV1> {
-        match self.execute_component(request, sink) {
+        self.component_typed_with_cancel(request, sink, &mut || false)
+    }
+    fn component_typed_with_cancel(
+        &mut self,
+        request: &ModuleCallRequest,
+        sink: &mut dyn ModuleRawOutputSinkV1,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<(), WorkerExecutionErrorV1> {
+        match self.execute_component(request, sink, cancelled) {
             Ok(None) => Ok(()),
             Ok(Some(vm)) => Err(WorkerExecutionErrorV1::Vm(vm)),
             Err(failure) => Err(WorkerExecutionErrorV1::Host(WorkerHostFailureV1 {
@@ -185,6 +203,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         &mut self,
         r: &ModuleCallRequest,
         sink: &mut dyn ModuleRawOutputSinkV1,
+        cancelled: &mut impl FnMut() -> bool,
     ) -> Result<Option<ModuleCallFailure>, ModuleCallFailure> {
         let fee = self
             .limits
@@ -206,7 +225,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
                 "worker pool admission",
             )
         })?;
-        if self.cancelled.load(Ordering::Acquire) {
+        if self.cancelled.load(Ordering::Acquire) || cancelled() {
             return Err(failure(
                 r,
                 ModuleCallErrorCode::Interrupted,
@@ -234,7 +253,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
             any(target_arch = "x86_64", target_arch = "aarch64")
         ))]
         {
-            run(self, r, sink)
+            run(self, r, sink, cancelled)
         }
         #[cfg(not(all(
             target_os = "linux",
@@ -258,6 +277,7 @@ fn run<A>(
     host: &BoundedWorkerSandboxV1<'_, A>,
     r: &ModuleCallRequest,
     sink: &mut dyn ModuleRawOutputSinkV1,
+    cancelled: &mut impl FnMut() -> bool,
 ) -> Result<Option<ModuleCallFailure>, ModuleCallFailure> {
     if let WorkerExecutableV1::NativeBoundSealedFd { descriptor, .. } = &host.executable {
         if descriptor.is_empty() || descriptor.len() > 1 << 20 {
@@ -280,7 +300,7 @@ fn run<A>(
                 request_max: host.limits.max_request_bytes,
                 output_max: host.limits.max_output_bytes,
             },
-            &mut || false,
+            cancelled,
         );
     }
     run_shared(
@@ -293,7 +313,7 @@ fn run<A>(
             request_max: host.limits.max_request_bytes,
             output_max: host.limits.max_output_bytes,
         },
-        &mut || false,
+        cancelled,
     )
 }
 #[cfg(all(
