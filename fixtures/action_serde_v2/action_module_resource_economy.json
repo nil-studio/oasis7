@@ -1,0 +1,2702 @@
+{
+  "format": "action-abi-v2-module-resource-economy",
+  "baseline": "8189377e34dd745ce83cf680e578a890fede428a",
+  "coverage": {
+    "ModuleKind": 2,
+    "ModuleRole": 5,
+    "ModuleSubscriptionStage": 4,
+    "GameplayModuleKind": 5,
+    "ModuleInstallTarget": 2,
+    "ResourceKind": 2,
+    "MainTokenFeeKind": 3,
+    "MaterialTransitPriority": 2,
+    "EconomicContractFulfillmentKind": 2,
+    "MaterialTransportLossClass": 3,
+    "MaterialDefaultPriority": 2
+  },
+  "samples": [
+    {
+      "kind": "InstallModuleToTargetFromArtifact",
+      "variant_index": 13,
+      "wire_json": "{\"type\":\"InstallModuleToTargetFromArtifact\",\"data\":{\"installer_agent_id\":\"agent-a\",\"manifest\":{\"module_id\":\"module-1\",\"name\":\"module\",\"version\":\"1.0\",\"kind\":\"reducer\",\"role\":\"rule\",\"wasm_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"interface_version\":\"wasm-1\",\"exports\":[\"call\"],\"subscriptions\":[{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"pre_action\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}},{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"post_action\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}},{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"post_event\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}},{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"tick\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}}],\"required_caps\":[\"read\"],\"abi_contract\":{\"abi_version\":1,\"input_schema\":\"input-v1\",\"output_schema\":\"output-v1\",\"cap_slots\":{\"read\":\"required\"},\"policy_hooks\":[\"before\"],\"gameplay\":{\"kind\":\"war\",\"game_modes\":[\"solo\"],\"min_players\":1,\"max_players\":4},\"declarations\":{\"commands\":[{\"namespace\":\"game\",\"name\":\"play\",\"schema_version\":1,\"schema_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"max_payload_bytes\":256}]}},\"artifact_identity\":{\"source_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"build_manifest_hash\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"signer_node_id\":\"node-1\",\"signature_scheme\":\"test\",\"artifact_signature\":\"fixture-only\"},\"limits\":{\"max_mem_bytes\":1024,\"max_gas\":4096,\"max_call_rate\":10,\"max_output_bytes\":256,\"max_effects\":2,\"max_emits\":3}},\"activate\":true,\"install_target\":{\"type\":\"self_agent\"}}}",
+      "ordinary_hex": "a264747970657821496e7374616c6c4d6f64756c65546f54617267657446726f6d41727469666163746464617461a472696e7374616c6c65725f6167656e745f6964676167656e742d61686d616e6966657374ad696d6f64756c655f6964686d6f64756c652d31646e616d65666d6f64756c656776657273696f6e63312e30646b696e64677265647563657264726f6c656472756c65697761736d5f6861736878406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616171696e746572666163655f76657273696f6e667761736d2d31676578706f727473816463616c6c6d737562736372697074696f6e7384a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e746573746167656a7072655f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b6178a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e746573746167656b706f73745f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b6178a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e746573746167656a706f73745f6576656e746766696c74657273a36161f56162f6616383016176a1616b6178a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74657374616765647469636b6766696c74657273a36161f56162f6616383016176a1616b61786d72657175697265645f636170738164726561646c6162695f636f6e7472616374a76b6162695f76657273696f6e016c696e7075745f736368656d6168696e7075742d76316d6f75747075745f736368656d61696f75747075742d7631696361705f736c6f7473a164726561646872657175697265646c706f6c6963795f686f6f6b7381666265666f72656867616d65706c6179a4646b696e64637761726a67616d655f6d6f6465738164736f6c6f6b6d696e5f706c6179657273016b6d61785f706c6179657273046c6465636c61726174696f6e73a168636f6d6d616e647381a5696e616d6573706163656467616d65646e616d6564706c61796e736368656d615f76657273696f6e016b736368656d615f68617368784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262716d61785f7061796c6f61645f62797465731901007161727469666163745f6964656e74697479a56b736f757263655f68617368784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262736275696c645f6d616e69666573745f686173687840636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636e7369676e65725f6e6f64655f6964666e6f64652d31707369676e61747572655f736368656d6564746573747261727469666163745f7369676e61747572656c666978747572652d6f6e6c79666c696d697473a66d6d61785f6d656d5f6279746573190400676d61785f6761731910006d6d61785f63616c6c5f726174650a706d61785f6f75747075745f62797465731901006b6d61785f6566666563747302696d61785f656d69747303686163746976617465f56e696e7374616c6c5f746172676574a164747970656a73656c665f6167656e74",
+      "packed_hex": "a2000d01a400676167656e742d6101ad00686d6f64756c652d3101666d6f64756c650263312e30030004000578406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616106667761736d2d3107816463616c6c0884a40081646d6f766501816a6d6f76655f6167656e74020003a36161f56162f6616383016176a1616b6178a40081646d6f766501816a6d6f76655f6167656e74020103a36161f56162f6616383016176a1616b6178a40081646d6f766501816a6d6f76655f6167656e74020203a36161f56162f6616383016176a1616b6178a40081646d6f766501816a6d6f76655f6167656e74020303a36161f56162f6616383016176a1616b6178098164726561640aa700010168696e7075742d763102696f75747075742d763103a164726561646872657175697265640481666265666f726505a40000018164736f6c6f0201030406a10081a5006467616d650164706c6179020103784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262041901000ba5007840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262620178406363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636302666e6f64652d31036474657374046c666978747572652d6f6e6c790ca60019040001191000020a031901000402050302f503a10000",
+      "canonical_hex": "a26464617461a4686163746976617465f5686d616e6966657374ad646b696e646772656475636572646e616d65666d6f64756c6564726f6c656472756c65666c696d697473a6676d61785f676173191000696d61785f656d697473036b6d61785f65666665637473026d6d61785f63616c6c5f726174650a6d6d61785f6d656d5f6279746573190400706d61785f6f75747075745f6279746573190100676578706f727473816463616c6c6776657273696f6e63312e30696d6f64756c655f6964686d6f64756c652d31697761736d5f686173687840616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616c6162695f636f6e7472616374a76867616d65706c6179a4646b696e64637761726a67616d655f6d6f6465738164736f6c6f6b6d61785f706c6179657273046b6d696e5f706c617965727301696361705f736c6f7473a164726561646872657175697265646b6162695f76657273696f6e016c6465636c61726174696f6e73a168636f6d6d616e647381a5646e616d6564706c6179696e616d6573706163656467616d656b736368656d615f686173687840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626e736368656d615f76657273696f6e01716d61785f7061796c6f61645f62797465731901006c696e7075745f736368656d6168696e7075742d76316c706f6c6963795f686f6f6b7381666265666f72656d6f75747075745f736368656d61696f75747075742d76316d72657175697265645f636170738164726561646d737562736372697074696f6e7384a46573746167656a7072655f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74a46573746167656b706f73745f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74a46573746167656a706f73745f6576656e746766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74a4657374616765647469636b6766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e747161727469666163745f6964656e74697479a56b736f757263655f686173687840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626e7369676e65725f6e6f64655f6964666e6f64652d31707369676e61747572655f736368656d6564746573747261727469666163745f7369676e61747572656c666978747572652d6f6e6c79736275696c645f6d616e69666573745f6861736878406363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636371696e746572666163655f76657273696f6e667761736d2d316e696e7374616c6c5f746172676574a164747970656a73656c665f6167656e7472696e7374616c6c65725f6167656e745f6964676167656e742d6164747970657821496e7374616c6c4d6f64756c65546f54617267657446726f6d4172746966616374",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "InstallModuleToTargetFromArtifact"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 13,
+          "variant_name": "InstallModuleToTargetFromArtifact"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "installer_agent_id": "agent-a",
+            "manifest": {
+              "module_id": "module-1",
+              "name": "module",
+              "version": "1.0",
+              "kind": "reducer",
+              "role": "rule",
+              "wasm_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "interface_version": "wasm-1",
+              "exports": [
+                "call"
+              ],
+              "subscriptions": [
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "pre_action",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "post_action",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "post_event",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "tick",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "required_caps": [
+                "read"
+              ],
+              "abi_contract": {
+                "abi_version": 1,
+                "input_schema": "input-v1",
+                "output_schema": "output-v1",
+                "cap_slots": {
+                  "read": "required"
+                },
+                "policy_hooks": [
+                  "before"
+                ],
+                "gameplay": {
+                  "kind": "war",
+                  "game_modes": [
+                    "solo"
+                  ],
+                  "min_players": 1,
+                  "max_players": 4
+                },
+                "declarations": {
+                  "commands": [
+                    {
+                      "namespace": "game",
+                      "name": "play",
+                      "schema_version": 1,
+                      "schema_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                      "max_payload_bytes": 256
+                    }
+                  ]
+                }
+              },
+              "artifact_identity": {
+                "source_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "build_manifest_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "signer_node_id": "node-1",
+                "signature_scheme": "test",
+                "artifact_signature": "fixture-only"
+              },
+              "limits": {
+                "max_mem_bytes": 1024,
+                "max_gas": 4096,
+                "max_call_rate": 10,
+                "max_output_bytes": 256,
+                "max_effects": 2,
+                "max_emits": 3
+              }
+            },
+            "activate": true,
+            "install_target": {
+              "type": "self_agent"
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "InstallModuleToTargetFromArtifact",
+          "len": 4
+        },
+        {
+          "op": "field",
+          "name": "installer_agent_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "manifest",
+          "value": {
+            "module_id": "module-1",
+            "name": "module",
+            "version": "1.0",
+            "kind": "reducer",
+            "role": "rule",
+            "wasm_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "interface_version": "wasm-1",
+            "exports": [
+              "call"
+            ],
+            "subscriptions": [
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "pre_action",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "post_action",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "post_event",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "tick",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              }
+            ],
+            "required_caps": [
+              "read"
+            ],
+            "abi_contract": {
+              "abi_version": 1,
+              "input_schema": "input-v1",
+              "output_schema": "output-v1",
+              "cap_slots": {
+                "read": "required"
+              },
+              "policy_hooks": [
+                "before"
+              ],
+              "gameplay": {
+                "kind": "war",
+                "game_modes": [
+                  "solo"
+                ],
+                "min_players": 1,
+                "max_players": 4
+              },
+              "declarations": {
+                "commands": [
+                  {
+                    "namespace": "game",
+                    "name": "play",
+                    "schema_version": 1,
+                    "schema_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "max_payload_bytes": 256
+                  }
+                ]
+              }
+            },
+            "artifact_identity": {
+              "source_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "build_manifest_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "signer_node_id": "node-1",
+              "signature_scheme": "test",
+              "artifact_signature": "fixture-only"
+            },
+            "limits": {
+              "max_mem_bytes": 1024,
+              "max_gas": 4096,
+              "max_call_rate": 10,
+              "max_output_bytes": 256,
+              "max_effects": 2,
+              "max_emits": 3
+            }
+          }
+        },
+        {
+          "op": "field",
+          "name": "activate",
+          "value": true
+        },
+        {
+          "op": "field",
+          "name": "install_target",
+          "value": {
+            "type": "self_agent"
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "InstallModuleToTargetFromArtifact",
+      "variant_index": 13,
+      "wire_json": "{\"type\":\"InstallModuleToTargetFromArtifact\",\"data\":{\"installer_agent_id\":\"agent-a\",\"manifest\":{\"module_id\":\"module-1\",\"name\":\"module\",\"version\":\"1.0\",\"kind\":\"pure\",\"role\":\"domain\",\"wasm_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"interface_version\":\"wasm-1\",\"exports\":[\"call\"],\"subscriptions\":[{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"pre_action\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}},{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"post_action\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}},{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"post_event\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}},{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"tick\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}}],\"required_caps\":[\"read\"],\"abi_contract\":{\"abi_version\":1,\"input_schema\":\"input-v1\",\"output_schema\":\"output-v1\",\"cap_slots\":{\"read\":\"required\"},\"policy_hooks\":[\"before\"],\"gameplay\":{\"kind\":\"governance\",\"game_modes\":[\"solo\"],\"min_players\":1,\"max_players\":4},\"declarations\":{\"commands\":[{\"namespace\":\"game\",\"name\":\"play\",\"schema_version\":1,\"schema_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"max_payload_bytes\":256}]}},\"artifact_identity\":{\"source_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"build_manifest_hash\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"signer_node_id\":\"node-1\",\"signature_scheme\":\"test\",\"artifact_signature\":\"fixture-only\"},\"limits\":{\"max_mem_bytes\":1024,\"max_gas\":4096,\"max_call_rate\":10,\"max_output_bytes\":256,\"max_effects\":2,\"max_emits\":3}},\"activate\":true,\"install_target\":{\"type\":\"location_infrastructure\",\"data\":{\"location_id\":\"site-1\"}}}}",
+      "ordinary_hex": "a264747970657821496e7374616c6c4d6f64756c65546f54617267657446726f6d41727469666163746464617461a472696e7374616c6c65725f6167656e745f6964676167656e742d61686d616e6966657374ad696d6f64756c655f6964686d6f64756c652d31646e616d65666d6f64756c656776657273696f6e63312e30646b696e64647075726564726f6c6566646f6d61696e697761736d5f6861736878406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616171696e746572666163655f76657273696f6e667761736d2d31676578706f727473816463616c6c6d737562736372697074696f6e7384a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e746573746167656a7072655f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b6178a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e746573746167656b706f73745f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b6178a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e746573746167656a706f73745f6576656e746766696c74657273a36161f56162f6616383016176a1616b6178a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74657374616765647469636b6766696c74657273a36161f56162f6616383016176a1616b61786d72657175697265645f636170738164726561646c6162695f636f6e7472616374a76b6162695f76657273696f6e016c696e7075745f736368656d6168696e7075742d76316d6f75747075745f736368656d61696f75747075742d7631696361705f736c6f7473a164726561646872657175697265646c706f6c6963795f686f6f6b7381666265666f72656867616d65706c6179a4646b696e646a676f7665726e616e63656a67616d655f6d6f6465738164736f6c6f6b6d696e5f706c6179657273016b6d61785f706c6179657273046c6465636c61726174696f6e73a168636f6d6d616e647381a5696e616d6573706163656467616d65646e616d6564706c61796e736368656d615f76657273696f6e016b736368656d615f68617368784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262716d61785f7061796c6f61645f62797465731901007161727469666163745f6964656e74697479a56b736f757263655f68617368784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262736275696c645f6d616e69666573745f686173687840636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636e7369676e65725f6e6f64655f6964666e6f64652d31707369676e61747572655f736368656d6564746573747261727469666163745f7369676e61747572656c666978747572652d6f6e6c79666c696d697473a66d6d61785f6d656d5f6279746573190400676d61785f6761731910006d6d61785f63616c6c5f726174650a706d61785f6f75747075745f62797465731901006b6d61785f6566666563747302696d61785f656d69747303686163746976617465f56e696e7374616c6c5f746172676574a26474797065776c6f636174696f6e5f696e6672617374727563747572656464617461a16b6c6f636174696f6e5f696466736974652d31",
+      "packed_hex": "a2000d01a400676167656e742d6101ad00686d6f64756c652d3101666d6f64756c650263312e30030104010578406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616106667761736d2d3107816463616c6c0884a40081646d6f766501816a6d6f76655f6167656e74020003a36161f56162f6616383016176a1616b6178a40081646d6f766501816a6d6f76655f6167656e74020103a36161f56162f6616383016176a1616b6178a40081646d6f766501816a6d6f76655f6167656e74020203a36161f56162f6616383016176a1616b6178a40081646d6f766501816a6d6f76655f6167656e74020303a36161f56162f6616383016176a1616b6178098164726561640aa700010168696e7075742d763102696f75747075742d763103a164726561646872657175697265640481666265666f726505a40001018164736f6c6f0201030406a10081a5006467616d650164706c6179020103784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262041901000ba5007840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262620178406363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636302666e6f64652d31036474657374046c666978747572652d6f6e6c790ca60019040001191000020a031901000402050302f503a2000101a10066736974652d31",
+      "canonical_hex": "a26464617461a4686163746976617465f5686d616e6966657374ad646b696e646470757265646e616d65666d6f64756c6564726f6c6566646f6d61696e666c696d697473a6676d61785f676173191000696d61785f656d697473036b6d61785f65666665637473026d6d61785f63616c6c5f726174650a6d6d61785f6d656d5f6279746573190400706d61785f6f75747075745f6279746573190100676578706f727473816463616c6c6776657273696f6e63312e30696d6f64756c655f6964686d6f64756c652d31697761736d5f686173687840616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616c6162695f636f6e7472616374a76867616d65706c6179a4646b696e646a676f7665726e616e63656a67616d655f6d6f6465738164736f6c6f6b6d61785f706c6179657273046b6d696e5f706c617965727301696361705f736c6f7473a164726561646872657175697265646b6162695f76657273696f6e016c6465636c61726174696f6e73a168636f6d6d616e647381a5646e616d6564706c6179696e616d6573706163656467616d656b736368656d615f686173687840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626e736368656d615f76657273696f6e01716d61785f7061796c6f61645f62797465731901006c696e7075745f736368656d6168696e7075742d76316c706f6c6963795f686f6f6b7381666265666f72656d6f75747075745f736368656d61696f75747075742d76316d72657175697265645f636170738164726561646d737562736372697074696f6e7384a46573746167656a7072655f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74a46573746167656b706f73745f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74a46573746167656a706f73745f6576656e746766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74a4657374616765647469636b6766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e747161727469666163745f6964656e74697479a56b736f757263655f686173687840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626e7369676e65725f6e6f64655f6964666e6f64652d31707369676e61747572655f736368656d6564746573747261727469666163745f7369676e61747572656c666978747572652d6f6e6c79736275696c645f6d616e69666573745f6861736878406363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636371696e746572666163655f76657273696f6e667761736d2d316e696e7374616c6c5f746172676574a26464617461a16b6c6f636174696f6e5f696466736974652d316474797065776c6f636174696f6e5f696e66726173747275637475726572696e7374616c6c65725f6167656e745f6964676167656e742d6164747970657821496e7374616c6c4d6f64756c65546f54617267657446726f6d4172746966616374",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "InstallModuleToTargetFromArtifact"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 13,
+          "variant_name": "InstallModuleToTargetFromArtifact"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "installer_agent_id": "agent-a",
+            "manifest": {
+              "module_id": "module-1",
+              "name": "module",
+              "version": "1.0",
+              "kind": "pure",
+              "role": "domain",
+              "wasm_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "interface_version": "wasm-1",
+              "exports": [
+                "call"
+              ],
+              "subscriptions": [
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "pre_action",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "post_action",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "post_event",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "tick",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "required_caps": [
+                "read"
+              ],
+              "abi_contract": {
+                "abi_version": 1,
+                "input_schema": "input-v1",
+                "output_schema": "output-v1",
+                "cap_slots": {
+                  "read": "required"
+                },
+                "policy_hooks": [
+                  "before"
+                ],
+                "gameplay": {
+                  "kind": "governance",
+                  "game_modes": [
+                    "solo"
+                  ],
+                  "min_players": 1,
+                  "max_players": 4
+                },
+                "declarations": {
+                  "commands": [
+                    {
+                      "namespace": "game",
+                      "name": "play",
+                      "schema_version": 1,
+                      "schema_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                      "max_payload_bytes": 256
+                    }
+                  ]
+                }
+              },
+              "artifact_identity": {
+                "source_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "build_manifest_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "signer_node_id": "node-1",
+                "signature_scheme": "test",
+                "artifact_signature": "fixture-only"
+              },
+              "limits": {
+                "max_mem_bytes": 1024,
+                "max_gas": 4096,
+                "max_call_rate": 10,
+                "max_output_bytes": 256,
+                "max_effects": 2,
+                "max_emits": 3
+              }
+            },
+            "activate": true,
+            "install_target": {
+              "type": "location_infrastructure",
+              "data": {
+                "location_id": "site-1"
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "InstallModuleToTargetFromArtifact",
+          "len": 4
+        },
+        {
+          "op": "field",
+          "name": "installer_agent_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "manifest",
+          "value": {
+            "module_id": "module-1",
+            "name": "module",
+            "version": "1.0",
+            "kind": "pure",
+            "role": "domain",
+            "wasm_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "interface_version": "wasm-1",
+            "exports": [
+              "call"
+            ],
+            "subscriptions": [
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "pre_action",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "post_action",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "post_event",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "tick",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              }
+            ],
+            "required_caps": [
+              "read"
+            ],
+            "abi_contract": {
+              "abi_version": 1,
+              "input_schema": "input-v1",
+              "output_schema": "output-v1",
+              "cap_slots": {
+                "read": "required"
+              },
+              "policy_hooks": [
+                "before"
+              ],
+              "gameplay": {
+                "kind": "governance",
+                "game_modes": [
+                  "solo"
+                ],
+                "min_players": 1,
+                "max_players": 4
+              },
+              "declarations": {
+                "commands": [
+                  {
+                    "namespace": "game",
+                    "name": "play",
+                    "schema_version": 1,
+                    "schema_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "max_payload_bytes": 256
+                  }
+                ]
+              }
+            },
+            "artifact_identity": {
+              "source_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "build_manifest_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "signer_node_id": "node-1",
+              "signature_scheme": "test",
+              "artifact_signature": "fixture-only"
+            },
+            "limits": {
+              "max_mem_bytes": 1024,
+              "max_gas": 4096,
+              "max_call_rate": 10,
+              "max_output_bytes": 256,
+              "max_effects": 2,
+              "max_emits": 3
+            }
+          }
+        },
+        {
+          "op": "field",
+          "name": "activate",
+          "value": true
+        },
+        {
+          "op": "field",
+          "name": "install_target",
+          "value": {
+            "type": "location_infrastructure",
+            "data": {
+              "location_id": "site-1"
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "InstallModuleToTargetFromArtifact",
+      "variant_index": 13,
+      "wire_json": "{\"type\":\"InstallModuleToTargetFromArtifact\",\"data\":{\"installer_agent_id\":\"agent-a\",\"manifest\":{\"module_id\":\"module-1\",\"name\":\"module\",\"version\":\"1.0\",\"kind\":\"reducer\",\"role\":\"gameplay\",\"wasm_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"interface_version\":\"wasm-1\",\"exports\":[\"call\"],\"subscriptions\":[{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"pre_action\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}},{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"post_action\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}},{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"post_event\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}},{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"tick\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}}],\"required_caps\":[\"read\"],\"abi_contract\":{\"abi_version\":1,\"input_schema\":\"input-v1\",\"output_schema\":\"output-v1\",\"cap_slots\":{\"read\":\"required\"},\"policy_hooks\":[\"before\"],\"gameplay\":{\"kind\":\"crisis\",\"game_modes\":[\"solo\"],\"min_players\":1,\"max_players\":4},\"declarations\":{\"commands\":[{\"namespace\":\"game\",\"name\":\"play\",\"schema_version\":1,\"schema_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"max_payload_bytes\":256}]}},\"artifact_identity\":{\"source_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"build_manifest_hash\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"signer_node_id\":\"node-1\",\"signature_scheme\":\"test\",\"artifact_signature\":\"fixture-only\"},\"limits\":{\"max_mem_bytes\":1024,\"max_gas\":4096,\"max_call_rate\":10,\"max_output_bytes\":256,\"max_effects\":2,\"max_emits\":3}},\"activate\":true,\"install_target\":{\"type\":\"self_agent\"}}}",
+      "ordinary_hex": "a264747970657821496e7374616c6c4d6f64756c65546f54617267657446726f6d41727469666163746464617461a472696e7374616c6c65725f6167656e745f6964676167656e742d61686d616e6966657374ad696d6f64756c655f6964686d6f64756c652d31646e616d65666d6f64756c656776657273696f6e63312e30646b696e64677265647563657264726f6c656867616d65706c6179697761736d5f6861736878406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616171696e746572666163655f76657273696f6e667761736d2d31676578706f727473816463616c6c6d737562736372697074696f6e7384a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e746573746167656a7072655f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b6178a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e746573746167656b706f73745f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b6178a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e746573746167656a706f73745f6576656e746766696c74657273a36161f56162f6616383016176a1616b6178a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74657374616765647469636b6766696c74657273a36161f56162f6616383016176a1616b61786d72657175697265645f636170738164726561646c6162695f636f6e7472616374a76b6162695f76657273696f6e016c696e7075745f736368656d6168696e7075742d76316d6f75747075745f736368656d61696f75747075742d7631696361705f736c6f7473a164726561646872657175697265646c706f6c6963795f686f6f6b7381666265666f72656867616d65706c6179a4646b696e64666372697369736a67616d655f6d6f6465738164736f6c6f6b6d696e5f706c6179657273016b6d61785f706c6179657273046c6465636c61726174696f6e73a168636f6d6d616e647381a5696e616d6573706163656467616d65646e616d6564706c61796e736368656d615f76657273696f6e016b736368656d615f68617368784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262716d61785f7061796c6f61645f62797465731901007161727469666163745f6964656e74697479a56b736f757263655f68617368784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262736275696c645f6d616e69666573745f686173687840636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636e7369676e65725f6e6f64655f6964666e6f64652d31707369676e61747572655f736368656d6564746573747261727469666163745f7369676e61747572656c666978747572652d6f6e6c79666c696d697473a66d6d61785f6d656d5f6279746573190400676d61785f6761731910006d6d61785f63616c6c5f726174650a706d61785f6f75747075745f62797465731901006b6d61785f6566666563747302696d61785f656d69747303686163746976617465f56e696e7374616c6c5f746172676574a164747970656a73656c665f6167656e74",
+      "packed_hex": "a2000d01a400676167656e742d6101ad00686d6f64756c652d3101666d6f64756c650263312e30030004020578406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616106667761736d2d3107816463616c6c0884a40081646d6f766501816a6d6f76655f6167656e74020003a36161f56162f6616383016176a1616b6178a40081646d6f766501816a6d6f76655f6167656e74020103a36161f56162f6616383016176a1616b6178a40081646d6f766501816a6d6f76655f6167656e74020203a36161f56162f6616383016176a1616b6178a40081646d6f766501816a6d6f76655f6167656e74020303a36161f56162f6616383016176a1616b6178098164726561640aa700010168696e7075742d763102696f75747075742d763103a164726561646872657175697265640481666265666f726505a40002018164736f6c6f0201030406a10081a5006467616d650164706c6179020103784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262041901000ba5007840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262620178406363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636302666e6f64652d31036474657374046c666978747572652d6f6e6c790ca60019040001191000020a031901000402050302f503a10000",
+      "canonical_hex": "a26464617461a4686163746976617465f5686d616e6966657374ad646b696e646772656475636572646e616d65666d6f64756c6564726f6c656867616d65706c6179666c696d697473a6676d61785f676173191000696d61785f656d697473036b6d61785f65666665637473026d6d61785f63616c6c5f726174650a6d6d61785f6d656d5f6279746573190400706d61785f6f75747075745f6279746573190100676578706f727473816463616c6c6776657273696f6e63312e30696d6f64756c655f6964686d6f64756c652d31697761736d5f686173687840616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616c6162695f636f6e7472616374a76867616d65706c6179a4646b696e64666372697369736a67616d655f6d6f6465738164736f6c6f6b6d61785f706c6179657273046b6d696e5f706c617965727301696361705f736c6f7473a164726561646872657175697265646b6162695f76657273696f6e016c6465636c61726174696f6e73a168636f6d6d616e647381a5646e616d6564706c6179696e616d6573706163656467616d656b736368656d615f686173687840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626e736368656d615f76657273696f6e01716d61785f7061796c6f61645f62797465731901006c696e7075745f736368656d6168696e7075742d76316c706f6c6963795f686f6f6b7381666265666f72656d6f75747075745f736368656d61696f75747075742d76316d72657175697265645f636170738164726561646d737562736372697074696f6e7384a46573746167656a7072655f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74a46573746167656b706f73745f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74a46573746167656a706f73745f6576656e746766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74a4657374616765647469636b6766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e747161727469666163745f6964656e74697479a56b736f757263655f686173687840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626e7369676e65725f6e6f64655f6964666e6f64652d31707369676e61747572655f736368656d6564746573747261727469666163745f7369676e61747572656c666978747572652d6f6e6c79736275696c645f6d616e69666573745f6861736878406363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636371696e746572666163655f76657273696f6e667761736d2d316e696e7374616c6c5f746172676574a164747970656a73656c665f6167656e7472696e7374616c6c65725f6167656e745f6964676167656e742d6164747970657821496e7374616c6c4d6f64756c65546f54617267657446726f6d4172746966616374",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "InstallModuleToTargetFromArtifact"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 13,
+          "variant_name": "InstallModuleToTargetFromArtifact"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "installer_agent_id": "agent-a",
+            "manifest": {
+              "module_id": "module-1",
+              "name": "module",
+              "version": "1.0",
+              "kind": "reducer",
+              "role": "gameplay",
+              "wasm_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "interface_version": "wasm-1",
+              "exports": [
+                "call"
+              ],
+              "subscriptions": [
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "pre_action",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "post_action",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "post_event",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "tick",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "required_caps": [
+                "read"
+              ],
+              "abi_contract": {
+                "abi_version": 1,
+                "input_schema": "input-v1",
+                "output_schema": "output-v1",
+                "cap_slots": {
+                  "read": "required"
+                },
+                "policy_hooks": [
+                  "before"
+                ],
+                "gameplay": {
+                  "kind": "crisis",
+                  "game_modes": [
+                    "solo"
+                  ],
+                  "min_players": 1,
+                  "max_players": 4
+                },
+                "declarations": {
+                  "commands": [
+                    {
+                      "namespace": "game",
+                      "name": "play",
+                      "schema_version": 1,
+                      "schema_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                      "max_payload_bytes": 256
+                    }
+                  ]
+                }
+              },
+              "artifact_identity": {
+                "source_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "build_manifest_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "signer_node_id": "node-1",
+                "signature_scheme": "test",
+                "artifact_signature": "fixture-only"
+              },
+              "limits": {
+                "max_mem_bytes": 1024,
+                "max_gas": 4096,
+                "max_call_rate": 10,
+                "max_output_bytes": 256,
+                "max_effects": 2,
+                "max_emits": 3
+              }
+            },
+            "activate": true,
+            "install_target": {
+              "type": "self_agent"
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "InstallModuleToTargetFromArtifact",
+          "len": 4
+        },
+        {
+          "op": "field",
+          "name": "installer_agent_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "manifest",
+          "value": {
+            "module_id": "module-1",
+            "name": "module",
+            "version": "1.0",
+            "kind": "reducer",
+            "role": "gameplay",
+            "wasm_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "interface_version": "wasm-1",
+            "exports": [
+              "call"
+            ],
+            "subscriptions": [
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "pre_action",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "post_action",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "post_event",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "tick",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              }
+            ],
+            "required_caps": [
+              "read"
+            ],
+            "abi_contract": {
+              "abi_version": 1,
+              "input_schema": "input-v1",
+              "output_schema": "output-v1",
+              "cap_slots": {
+                "read": "required"
+              },
+              "policy_hooks": [
+                "before"
+              ],
+              "gameplay": {
+                "kind": "crisis",
+                "game_modes": [
+                  "solo"
+                ],
+                "min_players": 1,
+                "max_players": 4
+              },
+              "declarations": {
+                "commands": [
+                  {
+                    "namespace": "game",
+                    "name": "play",
+                    "schema_version": 1,
+                    "schema_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "max_payload_bytes": 256
+                  }
+                ]
+              }
+            },
+            "artifact_identity": {
+              "source_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "build_manifest_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "signer_node_id": "node-1",
+              "signature_scheme": "test",
+              "artifact_signature": "fixture-only"
+            },
+            "limits": {
+              "max_mem_bytes": 1024,
+              "max_gas": 4096,
+              "max_call_rate": 10,
+              "max_output_bytes": 256,
+              "max_effects": 2,
+              "max_emits": 3
+            }
+          }
+        },
+        {
+          "op": "field",
+          "name": "activate",
+          "value": true
+        },
+        {
+          "op": "field",
+          "name": "install_target",
+          "value": {
+            "type": "self_agent"
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "InstallModuleToTargetFromArtifact",
+      "variant_index": 13,
+      "wire_json": "{\"type\":\"InstallModuleToTargetFromArtifact\",\"data\":{\"installer_agent_id\":\"agent-a\",\"manifest\":{\"module_id\":\"module-1\",\"name\":\"module\",\"version\":\"1.0\",\"kind\":\"pure\",\"role\":\"body\",\"wasm_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"interface_version\":\"wasm-1\",\"exports\":[\"call\"],\"subscriptions\":[{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"pre_action\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}},{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"post_action\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}},{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"post_event\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}},{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"tick\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}}],\"required_caps\":[\"read\"],\"abi_contract\":{\"abi_version\":1,\"input_schema\":\"input-v1\",\"output_schema\":\"output-v1\",\"cap_slots\":{\"read\":\"required\"},\"policy_hooks\":[\"before\"],\"gameplay\":{\"kind\":\"economic\",\"game_modes\":[\"solo\"],\"min_players\":1,\"max_players\":4},\"declarations\":{\"commands\":[{\"namespace\":\"game\",\"name\":\"play\",\"schema_version\":1,\"schema_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"max_payload_bytes\":256}]}},\"artifact_identity\":{\"source_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"build_manifest_hash\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"signer_node_id\":\"node-1\",\"signature_scheme\":\"test\",\"artifact_signature\":\"fixture-only\"},\"limits\":{\"max_mem_bytes\":1024,\"max_gas\":4096,\"max_call_rate\":10,\"max_output_bytes\":256,\"max_effects\":2,\"max_emits\":3}},\"activate\":true,\"install_target\":{\"type\":\"location_infrastructure\",\"data\":{\"location_id\":\"site-1\"}}}}",
+      "ordinary_hex": "a264747970657821496e7374616c6c4d6f64756c65546f54617267657446726f6d41727469666163746464617461a472696e7374616c6c65725f6167656e745f6964676167656e742d61686d616e6966657374ad696d6f64756c655f6964686d6f64756c652d31646e616d65666d6f64756c656776657273696f6e63312e30646b696e64647075726564726f6c6564626f6479697761736d5f6861736878406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616171696e746572666163655f76657273696f6e667761736d2d31676578706f727473816463616c6c6d737562736372697074696f6e7384a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e746573746167656a7072655f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b6178a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e746573746167656b706f73745f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b6178a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e746573746167656a706f73745f6576656e746766696c74657273a36161f56162f6616383016176a1616b6178a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74657374616765647469636b6766696c74657273a36161f56162f6616383016176a1616b61786d72657175697265645f636170738164726561646c6162695f636f6e7472616374a76b6162695f76657273696f6e016c696e7075745f736368656d6168696e7075742d76316d6f75747075745f736368656d61696f75747075742d7631696361705f736c6f7473a164726561646872657175697265646c706f6c6963795f686f6f6b7381666265666f72656867616d65706c6179a4646b696e646865636f6e6f6d69636a67616d655f6d6f6465738164736f6c6f6b6d696e5f706c6179657273016b6d61785f706c6179657273046c6465636c61726174696f6e73a168636f6d6d616e647381a5696e616d6573706163656467616d65646e616d6564706c61796e736368656d615f76657273696f6e016b736368656d615f68617368784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262716d61785f7061796c6f61645f62797465731901007161727469666163745f6964656e74697479a56b736f757263655f68617368784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262736275696c645f6d616e69666573745f686173687840636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636e7369676e65725f6e6f64655f6964666e6f64652d31707369676e61747572655f736368656d6564746573747261727469666163745f7369676e61747572656c666978747572652d6f6e6c79666c696d697473a66d6d61785f6d656d5f6279746573190400676d61785f6761731910006d6d61785f63616c6c5f726174650a706d61785f6f75747075745f62797465731901006b6d61785f6566666563747302696d61785f656d69747303686163746976617465f56e696e7374616c6c5f746172676574a26474797065776c6f636174696f6e5f696e6672617374727563747572656464617461a16b6c6f636174696f6e5f696466736974652d31",
+      "packed_hex": "a2000d01a400676167656e742d6101ad00686d6f64756c652d3101666d6f64756c650263312e30030104030578406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616106667761736d2d3107816463616c6c0884a40081646d6f766501816a6d6f76655f6167656e74020003a36161f56162f6616383016176a1616b6178a40081646d6f766501816a6d6f76655f6167656e74020103a36161f56162f6616383016176a1616b6178a40081646d6f766501816a6d6f76655f6167656e74020203a36161f56162f6616383016176a1616b6178a40081646d6f766501816a6d6f76655f6167656e74020303a36161f56162f6616383016176a1616b6178098164726561640aa700010168696e7075742d763102696f75747075742d763103a164726561646872657175697265640481666265666f726505a40003018164736f6c6f0201030406a10081a5006467616d650164706c6179020103784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262041901000ba5007840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262620178406363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636302666e6f64652d31036474657374046c666978747572652d6f6e6c790ca60019040001191000020a031901000402050302f503a2000101a10066736974652d31",
+      "canonical_hex": "a26464617461a4686163746976617465f5686d616e6966657374ad646b696e646470757265646e616d65666d6f64756c6564726f6c6564626f6479666c696d697473a6676d61785f676173191000696d61785f656d697473036b6d61785f65666665637473026d6d61785f63616c6c5f726174650a6d6d61785f6d656d5f6279746573190400706d61785f6f75747075745f6279746573190100676578706f727473816463616c6c6776657273696f6e63312e30696d6f64756c655f6964686d6f64756c652d31697761736d5f686173687840616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616c6162695f636f6e7472616374a76867616d65706c6179a4646b696e646865636f6e6f6d69636a67616d655f6d6f6465738164736f6c6f6b6d61785f706c6179657273046b6d696e5f706c617965727301696361705f736c6f7473a164726561646872657175697265646b6162695f76657273696f6e016c6465636c61726174696f6e73a168636f6d6d616e647381a5646e616d6564706c6179696e616d6573706163656467616d656b736368656d615f686173687840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626e736368656d615f76657273696f6e01716d61785f7061796c6f61645f62797465731901006c696e7075745f736368656d6168696e7075742d76316c706f6c6963795f686f6f6b7381666265666f72656d6f75747075745f736368656d61696f75747075742d76316d72657175697265645f636170738164726561646d737562736372697074696f6e7384a46573746167656a7072655f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74a46573746167656b706f73745f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74a46573746167656a706f73745f6576656e746766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74a4657374616765647469636b6766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e747161727469666163745f6964656e74697479a56b736f757263655f686173687840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626e7369676e65725f6e6f64655f6964666e6f64652d31707369676e61747572655f736368656d6564746573747261727469666163745f7369676e61747572656c666978747572652d6f6e6c79736275696c645f6d616e69666573745f6861736878406363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636371696e746572666163655f76657273696f6e667761736d2d316e696e7374616c6c5f746172676574a26464617461a16b6c6f636174696f6e5f696466736974652d316474797065776c6f636174696f6e5f696e66726173747275637475726572696e7374616c6c65725f6167656e745f6964676167656e742d6164747970657821496e7374616c6c4d6f64756c65546f54617267657446726f6d4172746966616374",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "InstallModuleToTargetFromArtifact"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 13,
+          "variant_name": "InstallModuleToTargetFromArtifact"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "installer_agent_id": "agent-a",
+            "manifest": {
+              "module_id": "module-1",
+              "name": "module",
+              "version": "1.0",
+              "kind": "pure",
+              "role": "body",
+              "wasm_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "interface_version": "wasm-1",
+              "exports": [
+                "call"
+              ],
+              "subscriptions": [
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "pre_action",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "post_action",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "post_event",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "tick",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "required_caps": [
+                "read"
+              ],
+              "abi_contract": {
+                "abi_version": 1,
+                "input_schema": "input-v1",
+                "output_schema": "output-v1",
+                "cap_slots": {
+                  "read": "required"
+                },
+                "policy_hooks": [
+                  "before"
+                ],
+                "gameplay": {
+                  "kind": "economic",
+                  "game_modes": [
+                    "solo"
+                  ],
+                  "min_players": 1,
+                  "max_players": 4
+                },
+                "declarations": {
+                  "commands": [
+                    {
+                      "namespace": "game",
+                      "name": "play",
+                      "schema_version": 1,
+                      "schema_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                      "max_payload_bytes": 256
+                    }
+                  ]
+                }
+              },
+              "artifact_identity": {
+                "source_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "build_manifest_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "signer_node_id": "node-1",
+                "signature_scheme": "test",
+                "artifact_signature": "fixture-only"
+              },
+              "limits": {
+                "max_mem_bytes": 1024,
+                "max_gas": 4096,
+                "max_call_rate": 10,
+                "max_output_bytes": 256,
+                "max_effects": 2,
+                "max_emits": 3
+              }
+            },
+            "activate": true,
+            "install_target": {
+              "type": "location_infrastructure",
+              "data": {
+                "location_id": "site-1"
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "InstallModuleToTargetFromArtifact",
+          "len": 4
+        },
+        {
+          "op": "field",
+          "name": "installer_agent_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "manifest",
+          "value": {
+            "module_id": "module-1",
+            "name": "module",
+            "version": "1.0",
+            "kind": "pure",
+            "role": "body",
+            "wasm_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "interface_version": "wasm-1",
+            "exports": [
+              "call"
+            ],
+            "subscriptions": [
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "pre_action",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "post_action",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "post_event",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "tick",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              }
+            ],
+            "required_caps": [
+              "read"
+            ],
+            "abi_contract": {
+              "abi_version": 1,
+              "input_schema": "input-v1",
+              "output_schema": "output-v1",
+              "cap_slots": {
+                "read": "required"
+              },
+              "policy_hooks": [
+                "before"
+              ],
+              "gameplay": {
+                "kind": "economic",
+                "game_modes": [
+                  "solo"
+                ],
+                "min_players": 1,
+                "max_players": 4
+              },
+              "declarations": {
+                "commands": [
+                  {
+                    "namespace": "game",
+                    "name": "play",
+                    "schema_version": 1,
+                    "schema_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "max_payload_bytes": 256
+                  }
+                ]
+              }
+            },
+            "artifact_identity": {
+              "source_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "build_manifest_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "signer_node_id": "node-1",
+              "signature_scheme": "test",
+              "artifact_signature": "fixture-only"
+            },
+            "limits": {
+              "max_mem_bytes": 1024,
+              "max_gas": 4096,
+              "max_call_rate": 10,
+              "max_output_bytes": 256,
+              "max_effects": 2,
+              "max_emits": 3
+            }
+          }
+        },
+        {
+          "op": "field",
+          "name": "activate",
+          "value": true
+        },
+        {
+          "op": "field",
+          "name": "install_target",
+          "value": {
+            "type": "location_infrastructure",
+            "data": {
+              "location_id": "site-1"
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "InstallModuleToTargetFromArtifact",
+      "variant_index": 13,
+      "wire_json": "{\"type\":\"InstallModuleToTargetFromArtifact\",\"data\":{\"installer_agent_id\":\"agent-a\",\"manifest\":{\"module_id\":\"module-1\",\"name\":\"module\",\"version\":\"1.0\",\"kind\":\"reducer\",\"role\":\"agent_internal\",\"wasm_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"interface_version\":\"wasm-1\",\"exports\":[\"call\"],\"subscriptions\":[{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"pre_action\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}},{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"post_action\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}},{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"post_event\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}},{\"event_kinds\":[\"move\"],\"action_kinds\":[\"move_agent\"],\"stage\":\"tick\",\"filters\":{\"a\":true,\"b\":null,\"c\":[1,\"v\",{\"k\":\"x\"}]}}],\"required_caps\":[\"read\"],\"abi_contract\":{\"abi_version\":1,\"input_schema\":\"input-v1\",\"output_schema\":\"output-v1\",\"cap_slots\":{\"read\":\"required\"},\"policy_hooks\":[\"before\"],\"gameplay\":{\"kind\":\"meta\",\"game_modes\":[\"solo\"],\"min_players\":1,\"max_players\":4},\"declarations\":{\"commands\":[{\"namespace\":\"game\",\"name\":\"play\",\"schema_version\":1,\"schema_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"max_payload_bytes\":256}]}},\"artifact_identity\":{\"source_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"build_manifest_hash\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"signer_node_id\":\"node-1\",\"signature_scheme\":\"test\",\"artifact_signature\":\"fixture-only\"},\"limits\":{\"max_mem_bytes\":1024,\"max_gas\":4096,\"max_call_rate\":10,\"max_output_bytes\":256,\"max_effects\":2,\"max_emits\":3}},\"activate\":true,\"install_target\":{\"type\":\"self_agent\"}}}",
+      "ordinary_hex": "a264747970657821496e7374616c6c4d6f64756c65546f54617267657446726f6d41727469666163746464617461a472696e7374616c6c65725f6167656e745f6964676167656e742d61686d616e6966657374ad696d6f64756c655f6964686d6f64756c652d31646e616d65666d6f64756c656776657273696f6e63312e30646b696e64677265647563657264726f6c656e6167656e745f696e7465726e616c697761736d5f6861736878406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616171696e746572666163655f76657273696f6e667761736d2d31676578706f727473816463616c6c6d737562736372697074696f6e7384a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e746573746167656a7072655f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b6178a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e746573746167656b706f73745f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b6178a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e746573746167656a706f73745f6576656e746766696c74657273a36161f56162f6616383016176a1616b6178a46b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74657374616765647469636b6766696c74657273a36161f56162f6616383016176a1616b61786d72657175697265645f636170738164726561646c6162695f636f6e7472616374a76b6162695f76657273696f6e016c696e7075745f736368656d6168696e7075742d76316d6f75747075745f736368656d61696f75747075742d7631696361705f736c6f7473a164726561646872657175697265646c706f6c6963795f686f6f6b7381666265666f72656867616d65706c6179a4646b696e64646d6574616a67616d655f6d6f6465738164736f6c6f6b6d696e5f706c6179657273016b6d61785f706c6179657273046c6465636c61726174696f6e73a168636f6d6d616e647381a5696e616d6573706163656467616d65646e616d6564706c61796e736368656d615f76657273696f6e016b736368656d615f68617368784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262716d61785f7061796c6f61645f62797465731901007161727469666163745f6964656e74697479a56b736f757263655f68617368784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262736275696c645f6d616e69666573745f686173687840636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636e7369676e65725f6e6f64655f6964666e6f64652d31707369676e61747572655f736368656d6564746573747261727469666163745f7369676e61747572656c666978747572652d6f6e6c79666c696d697473a66d6d61785f6d656d5f6279746573190400676d61785f6761731910006d6d61785f63616c6c5f726174650a706d61785f6f75747075745f62797465731901006b6d61785f6566666563747302696d61785f656d69747303686163746976617465f56e696e7374616c6c5f746172676574a164747970656a73656c665f6167656e74",
+      "packed_hex": "a2000d01a400676167656e742d6101ad00686d6f64756c652d3101666d6f64756c650263312e30030004040578406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616106667761736d2d3107816463616c6c0884a40081646d6f766501816a6d6f76655f6167656e74020003a36161f56162f6616383016176a1616b6178a40081646d6f766501816a6d6f76655f6167656e74020103a36161f56162f6616383016176a1616b6178a40081646d6f766501816a6d6f76655f6167656e74020203a36161f56162f6616383016176a1616b6178a40081646d6f766501816a6d6f76655f6167656e74020303a36161f56162f6616383016176a1616b6178098164726561640aa700010168696e7075742d763102696f75747075742d763103a164726561646872657175697265640481666265666f726505a40004018164736f6c6f0201030406a10081a5006467616d650164706c6179020103784062626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262041901000ba5007840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262620178406363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636302666e6f64652d31036474657374046c666978747572652d6f6e6c790ca60019040001191000020a031901000402050302f503a10000",
+      "canonical_hex": "a26464617461a4686163746976617465f5686d616e6966657374ad646b696e646772656475636572646e616d65666d6f64756c6564726f6c656e6167656e745f696e7465726e616c666c696d697473a6676d61785f676173191000696d61785f656d697473036b6d61785f65666665637473026d6d61785f63616c6c5f726174650a6d6d61785f6d656d5f6279746573190400706d61785f6f75747075745f6279746573190100676578706f727473816463616c6c6776657273696f6e63312e30696d6f64756c655f6964686d6f64756c652d31697761736d5f686173687840616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616c6162695f636f6e7472616374a76867616d65706c6179a4646b696e64646d6574616a67616d655f6d6f6465738164736f6c6f6b6d61785f706c6179657273046b6d696e5f706c617965727301696361705f736c6f7473a164726561646872657175697265646b6162695f76657273696f6e016c6465636c61726174696f6e73a168636f6d6d616e647381a5646e616d6564706c6179696e616d6573706163656467616d656b736368656d615f686173687840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626e736368656d615f76657273696f6e01716d61785f7061796c6f61645f62797465731901006c696e7075745f736368656d6168696e7075742d76316c706f6c6963795f686f6f6b7381666265666f72656d6f75747075745f736368656d61696f75747075742d76316d72657175697265645f636170738164726561646d737562736372697074696f6e7384a46573746167656a7072655f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74a46573746167656b706f73745f616374696f6e6766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74a46573746167656a706f73745f6576656e746766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e74a4657374616765647469636b6766696c74657273a36161f56162f6616383016176a1616b61786b6576656e745f6b696e647381646d6f76656c616374696f6e5f6b696e6473816a6d6f76655f6167656e747161727469666163745f6964656e74697479a56b736f757263655f686173687840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626e7369676e65725f6e6f64655f6964666e6f64652d31707369676e61747572655f736368656d6564746573747261727469666163745f7369676e61747572656c666978747572652d6f6e6c79736275696c645f6d616e69666573745f6861736878406363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636371696e746572666163655f76657273696f6e667761736d2d316e696e7374616c6c5f746172676574a164747970656a73656c665f6167656e7472696e7374616c6c65725f6167656e745f6964676167656e742d6164747970657821496e7374616c6c4d6f64756c65546f54617267657446726f6d4172746966616374",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "InstallModuleToTargetFromArtifact"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 13,
+          "variant_name": "InstallModuleToTargetFromArtifact"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "installer_agent_id": "agent-a",
+            "manifest": {
+              "module_id": "module-1",
+              "name": "module",
+              "version": "1.0",
+              "kind": "reducer",
+              "role": "agent_internal",
+              "wasm_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "interface_version": "wasm-1",
+              "exports": [
+                "call"
+              ],
+              "subscriptions": [
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "pre_action",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "post_action",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "post_event",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "event_kinds": [
+                    "move"
+                  ],
+                  "action_kinds": [
+                    "move_agent"
+                  ],
+                  "stage": "tick",
+                  "filters": {
+                    "a": true,
+                    "b": null,
+                    "c": [
+                      1,
+                      "v",
+                      {
+                        "k": "x"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "required_caps": [
+                "read"
+              ],
+              "abi_contract": {
+                "abi_version": 1,
+                "input_schema": "input-v1",
+                "output_schema": "output-v1",
+                "cap_slots": {
+                  "read": "required"
+                },
+                "policy_hooks": [
+                  "before"
+                ],
+                "gameplay": {
+                  "kind": "meta",
+                  "game_modes": [
+                    "solo"
+                  ],
+                  "min_players": 1,
+                  "max_players": 4
+                },
+                "declarations": {
+                  "commands": [
+                    {
+                      "namespace": "game",
+                      "name": "play",
+                      "schema_version": 1,
+                      "schema_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                      "max_payload_bytes": 256
+                    }
+                  ]
+                }
+              },
+              "artifact_identity": {
+                "source_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                "build_manifest_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                "signer_node_id": "node-1",
+                "signature_scheme": "test",
+                "artifact_signature": "fixture-only"
+              },
+              "limits": {
+                "max_mem_bytes": 1024,
+                "max_gas": 4096,
+                "max_call_rate": 10,
+                "max_output_bytes": 256,
+                "max_effects": 2,
+                "max_emits": 3
+              }
+            },
+            "activate": true,
+            "install_target": {
+              "type": "self_agent"
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "InstallModuleToTargetFromArtifact",
+          "len": 4
+        },
+        {
+          "op": "field",
+          "name": "installer_agent_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "manifest",
+          "value": {
+            "module_id": "module-1",
+            "name": "module",
+            "version": "1.0",
+            "kind": "reducer",
+            "role": "agent_internal",
+            "wasm_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "interface_version": "wasm-1",
+            "exports": [
+              "call"
+            ],
+            "subscriptions": [
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "pre_action",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "post_action",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "post_event",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              },
+              {
+                "event_kinds": [
+                  "move"
+                ],
+                "action_kinds": [
+                  "move_agent"
+                ],
+                "stage": "tick",
+                "filters": {
+                  "a": true,
+                  "b": null,
+                  "c": [
+                    1,
+                    "v",
+                    {
+                      "k": "x"
+                    }
+                  ]
+                }
+              }
+            ],
+            "required_caps": [
+              "read"
+            ],
+            "abi_contract": {
+              "abi_version": 1,
+              "input_schema": "input-v1",
+              "output_schema": "output-v1",
+              "cap_slots": {
+                "read": "required"
+              },
+              "policy_hooks": [
+                "before"
+              ],
+              "gameplay": {
+                "kind": "meta",
+                "game_modes": [
+                  "solo"
+                ],
+                "min_players": 1,
+                "max_players": 4
+              },
+              "declarations": {
+                "commands": [
+                  {
+                    "namespace": "game",
+                    "name": "play",
+                    "schema_version": 1,
+                    "schema_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "max_payload_bytes": 256
+                  }
+                ]
+              }
+            },
+            "artifact_identity": {
+              "source_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "build_manifest_hash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+              "signer_node_id": "node-1",
+              "signature_scheme": "test",
+              "artifact_signature": "fixture-only"
+            },
+            "limits": {
+              "max_mem_bytes": 1024,
+              "max_gas": 4096,
+              "max_call_rate": 10,
+              "max_output_bytes": 256,
+              "max_effects": 2,
+              "max_emits": 3
+            }
+          }
+        },
+        {
+          "op": "field",
+          "name": "activate",
+          "value": true
+        },
+        {
+          "op": "field",
+          "name": "install_target",
+          "value": {
+            "type": "self_agent"
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "TransferResource",
+      "variant_index": 33,
+      "wire_json": "{\"type\":\"TransferResource\",\"data\":{\"from_agent_id\":\"agent-a\",\"to_agent_id\":\"agent-b\",\"kind\":\"electricity\",\"amount\":12}}",
+      "ordinary_hex": "a26474797065705472616e736665725265736f757263656464617461a46d66726f6d5f6167656e745f6964676167656e742d616b746f5f6167656e745f6964676167656e742d62646b696e646b656c65637472696369747966616d6f756e740c",
+      "packed_hex": "a200182101a400676167656e742d6101676167656e742d620200030c",
+      "canonical_hex": "a26464617461a4646b696e646b656c65637472696369747966616d6f756e740c6b746f5f6167656e745f6964676167656e742d626d66726f6d5f6167656e745f6964676167656e742d616474797065705472616e736665725265736f75726365",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "TransferResource"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 33,
+          "variant_name": "TransferResource"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "from_agent_id": "agent-a",
+            "to_agent_id": "agent-b",
+            "kind": "electricity",
+            "amount": 12
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "TransferResource",
+          "len": 4
+        },
+        {
+          "op": "field",
+          "name": "from_agent_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "to_agent_id",
+          "value": "agent-b"
+        },
+        {
+          "op": "field",
+          "name": "kind",
+          "value": "electricity"
+        },
+        {
+          "op": "field",
+          "name": "amount",
+          "value": 12
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "TransferResource",
+      "variant_index": 33,
+      "wire_json": "{\"type\":\"TransferResource\",\"data\":{\"from_agent_id\":\"agent-a\",\"to_agent_id\":\"agent-b\",\"kind\":\"data\",\"amount\":12}}",
+      "ordinary_hex": "a26474797065705472616e736665725265736f757263656464617461a46d66726f6d5f6167656e745f6964676167656e742d616b746f5f6167656e745f6964676167656e742d62646b696e64646461746166616d6f756e740c",
+      "packed_hex": "a200182101a400676167656e742d6101676167656e742d620201030c",
+      "canonical_hex": "a26464617461a4646b696e64646461746166616d6f756e740c6b746f5f6167656e745f6964676167656e742d626d66726f6d5f6167656e745f6964676167656e742d616474797065705472616e736665725265736f75726365",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "TransferResource"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 33,
+          "variant_name": "TransferResource"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "from_agent_id": "agent-a",
+            "to_agent_id": "agent-b",
+            "kind": "data",
+            "amount": 12
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "TransferResource",
+          "len": 4
+        },
+        {
+          "op": "field",
+          "name": "from_agent_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "to_agent_id",
+          "value": "agent-b"
+        },
+        {
+          "op": "field",
+          "name": "kind",
+          "value": "data"
+        },
+        {
+          "op": "field",
+          "name": "amount",
+          "value": 12
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "SettleMainTokenFee",
+      "variant_index": 45,
+      "wire_json": "{\"type\":\"SettleMainTokenFee\",\"data\":{\"fee_kind\":\"gas_base_fee\",\"amount\":15}}",
+      "ordinary_hex": "a2647479706572536574746c654d61696e546f6b656e4665656464617461a2686665655f6b696e646c6761735f626173655f66656566616d6f756e740f",
+      "packed_hex": "a200182d01a20000010f",
+      "canonical_hex": "a26464617461a266616d6f756e740f686665655f6b696e646c6761735f626173655f666565647479706572536574746c654d61696e546f6b656e466565",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "SettleMainTokenFee"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 45,
+          "variant_name": "SettleMainTokenFee"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "fee_kind": "gas_base_fee",
+            "amount": 15
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "SettleMainTokenFee",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "fee_kind",
+          "value": "gas_base_fee"
+        },
+        {
+          "op": "field",
+          "name": "amount",
+          "value": 15
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "SettleMainTokenFee",
+      "variant_index": 45,
+      "wire_json": "{\"type\":\"SettleMainTokenFee\",\"data\":{\"fee_kind\":\"slash_penalty\",\"amount\":15}}",
+      "ordinary_hex": "a2647479706572536574746c654d61696e546f6b656e4665656464617461a2686665655f6b696e646d736c6173685f70656e616c747966616d6f756e740f",
+      "packed_hex": "a200182d01a20001010f",
+      "canonical_hex": "a26464617461a266616d6f756e740f686665655f6b696e646d736c6173685f70656e616c7479647479706572536574746c654d61696e546f6b656e466565",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "SettleMainTokenFee"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 45,
+          "variant_name": "SettleMainTokenFee"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "fee_kind": "slash_penalty",
+            "amount": 15
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "SettleMainTokenFee",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "fee_kind",
+          "value": "slash_penalty"
+        },
+        {
+          "op": "field",
+          "name": "amount",
+          "value": 15
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "SettleMainTokenFee",
+      "variant_index": 45,
+      "wire_json": "{\"type\":\"SettleMainTokenFee\",\"data\":{\"fee_kind\":\"module_fee\",\"amount\":15}}",
+      "ordinary_hex": "a2647479706572536574746c654d61696e546f6b656e4665656464617461a2686665655f6b696e646a6d6f64756c655f66656566616d6f756e740f",
+      "packed_hex": "a200182d01a20002010f",
+      "canonical_hex": "a26464617461a266616d6f756e740f686665655f6b696e646a6d6f64756c655f666565647479706572536574746c654d61696e546f6b656e466565",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "SettleMainTokenFee"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 45,
+          "variant_name": "SettleMainTokenFee"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "fee_kind": "module_fee",
+            "amount": 15
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "SettleMainTokenFee",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "fee_kind",
+          "value": "module_fee"
+        },
+        {
+          "op": "field",
+          "name": "amount",
+          "value": 15
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "RegisterLogisticsRoute",
+      "variant_index": 55,
+      "wire_json": "{\"type\":\"RegisterLogisticsRoute\",\"data\":{\"requester_agent_id\":\"agent-a\",\"from_ledger\":\"agent:agent-a\",\"to_ledger\":\"site:site-1\",\"kind\":\"iron\",\"distance_km\":12,\"priority\":\"urgent\",\"capacity_units\":100,\"tariff_electricity_per_unit\":1}}",
+      "ordinary_hex": "a264747970657652656769737465724c6f67697374696373526f7574656464617461a8727265717565737465725f6167656e745f6964676167656e742d616b66726f6d5f6c65646765726d6167656e743a6167656e742d6169746f5f6c65646765726b736974653a736974652d31646b696e646469726f6e6b64697374616e63655f6b6d0c687072696f7269747966757267656e746e63617061636974795f756e6974731864781b7461726966665f656c6563747269636974795f7065725f756e697401",
+      "packed_hex": "a200183701a800676167656e742d61016d6167656e743a6167656e742d61026b736974653a736974652d31036469726f6e040c05000618640701",
+      "canonical_hex": "a26464617461a8646b696e646469726f6e687072696f7269747966757267656e7469746f5f6c65646765726b736974653a736974652d316b64697374616e63655f6b6d0c6b66726f6d5f6c65646765726d6167656e743a6167656e742d616e63617061636974795f756e6974731864727265717565737465725f6167656e745f6964676167656e742d61781b7461726966665f656c6563747269636974795f7065725f756e69740164747970657652656769737465724c6f67697374696373526f757465",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "RegisterLogisticsRoute"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 55,
+          "variant_name": "RegisterLogisticsRoute"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "requester_agent_id": "agent-a",
+            "from_ledger": "agent:agent-a",
+            "to_ledger": "site:site-1",
+            "kind": "iron",
+            "distance_km": 12,
+            "priority": "urgent",
+            "capacity_units": 100,
+            "tariff_electricity_per_unit": 1
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "RegisterLogisticsRoute",
+          "len": 8
+        },
+        {
+          "op": "field",
+          "name": "requester_agent_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "from_ledger",
+          "value": "agent:agent-a"
+        },
+        {
+          "op": "field",
+          "name": "to_ledger",
+          "value": "site:site-1"
+        },
+        {
+          "op": "field",
+          "name": "kind",
+          "value": "iron"
+        },
+        {
+          "op": "field",
+          "name": "distance_km",
+          "value": 12
+        },
+        {
+          "op": "field",
+          "name": "priority",
+          "value": "urgent"
+        },
+        {
+          "op": "field",
+          "name": "capacity_units",
+          "value": 100
+        },
+        {
+          "op": "field",
+          "name": "tariff_electricity_per_unit",
+          "value": 1
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "RegisterLogisticsRoute",
+      "variant_index": 55,
+      "wire_json": "{\"type\":\"RegisterLogisticsRoute\",\"data\":{\"requester_agent_id\":\"agent-a\",\"from_ledger\":\"agent:agent-a\",\"to_ledger\":\"site:site-1\",\"kind\":\"iron\",\"distance_km\":12,\"priority\":\"standard\",\"capacity_units\":100,\"tariff_electricity_per_unit\":1}}",
+      "ordinary_hex": "a264747970657652656769737465724c6f67697374696373526f7574656464617461a8727265717565737465725f6167656e745f6964676167656e742d616b66726f6d5f6c65646765726d6167656e743a6167656e742d6169746f5f6c65646765726b736974653a736974652d31646b696e646469726f6e6b64697374616e63655f6b6d0c687072696f72697479687374616e646172646e63617061636974795f756e6974731864781b7461726966665f656c6563747269636974795f7065725f756e697401",
+      "packed_hex": "a200183701a800676167656e742d61016d6167656e743a6167656e742d61026b736974653a736974652d31036469726f6e040c05010618640701",
+      "canonical_hex": "a26464617461a8646b696e646469726f6e687072696f72697479687374616e6461726469746f5f6c65646765726b736974653a736974652d316b64697374616e63655f6b6d0c6b66726f6d5f6c65646765726d6167656e743a6167656e742d616e63617061636974795f756e6974731864727265717565737465725f6167656e745f6964676167656e742d61781b7461726966665f656c6563747269636974795f7065725f756e69740164747970657652656769737465724c6f67697374696373526f757465",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "RegisterLogisticsRoute"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 55,
+          "variant_name": "RegisterLogisticsRoute"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "requester_agent_id": "agent-a",
+            "from_ledger": "agent:agent-a",
+            "to_ledger": "site:site-1",
+            "kind": "iron",
+            "distance_km": 12,
+            "priority": "standard",
+            "capacity_units": 100,
+            "tariff_electricity_per_unit": 1
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "RegisterLogisticsRoute",
+          "len": 8
+        },
+        {
+          "op": "field",
+          "name": "requester_agent_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "from_ledger",
+          "value": "agent:agent-a"
+        },
+        {
+          "op": "field",
+          "name": "to_ledger",
+          "value": "site:site-1"
+        },
+        {
+          "op": "field",
+          "name": "kind",
+          "value": "iron"
+        },
+        {
+          "op": "field",
+          "name": "distance_km",
+          "value": 12
+        },
+        {
+          "op": "field",
+          "name": "priority",
+          "value": "standard"
+        },
+        {
+          "op": "field",
+          "name": "capacity_units",
+          "value": 100
+        },
+        {
+          "op": "field",
+          "name": "tariff_electricity_per_unit",
+          "value": 1
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "OpenEconomicContract",
+      "variant_index": 72,
+      "wire_json": "{\"type\":\"OpenEconomicContract\",\"data\":{\"creator_agent_id\":\"agent-a\",\"contract_id\":\"contract-1\",\"counterparty_agent_id\":\"agent-b\",\"fulfillment_kind\":\"atomic_exchange\",\"settlement_kind\":\"electricity\",\"settlement_amount\":12,\"reputation_stake\":2,\"expires_at\":60,\"description\":\"fixture\"}}",
+      "ordinary_hex": "a26474797065744f70656e45636f6e6f6d6963436f6e74726163746464617461a97063726561746f725f6167656e745f6964676167656e742d616b636f6e74726163745f69646a636f6e74726163742d3175636f756e74657270617274795f6167656e745f6964676167656e742d627066756c66696c6c6d656e745f6b696e646f61746f6d69635f65786368616e67656f736574746c656d656e745f6b696e646b656c65637472696369747971736574746c656d656e745f616d6f756e740c7072657075746174696f6e5f7374616b65026a657870697265735f6174183c6b6465736372697074696f6e6766697874757265",
+      "packed_hex": "a200184801a900676167656e742d61016a636f6e74726163742d3102676167656e742d6203000400050c060207183c086766697874757265",
+      "canonical_hex": "a26464617461a96a657870697265735f6174183c6b636f6e74726163745f69646a636f6e74726163742d316b6465736372697074696f6e67666978747572656f736574746c656d656e745f6b696e646b656c6563747269636974797063726561746f725f6167656e745f6964676167656e742d617066756c66696c6c6d656e745f6b696e646f61746f6d69635f65786368616e67657072657075746174696f6e5f7374616b650271736574746c656d656e745f616d6f756e740c75636f756e74657270617274795f6167656e745f6964676167656e742d626474797065744f70656e45636f6e6f6d6963436f6e7472616374",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "OpenEconomicContract"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 72,
+          "variant_name": "OpenEconomicContract"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "creator_agent_id": "agent-a",
+            "contract_id": "contract-1",
+            "counterparty_agent_id": "agent-b",
+            "fulfillment_kind": "atomic_exchange",
+            "settlement_kind": "electricity",
+            "settlement_amount": 12,
+            "reputation_stake": 2,
+            "expires_at": 60,
+            "description": "fixture"
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "OpenEconomicContract",
+          "len": 9
+        },
+        {
+          "op": "field",
+          "name": "creator_agent_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "contract_id",
+          "value": "contract-1"
+        },
+        {
+          "op": "field",
+          "name": "counterparty_agent_id",
+          "value": "agent-b"
+        },
+        {
+          "op": "field",
+          "name": "fulfillment_kind",
+          "value": "atomic_exchange"
+        },
+        {
+          "op": "field",
+          "name": "settlement_kind",
+          "value": "electricity"
+        },
+        {
+          "op": "field",
+          "name": "settlement_amount",
+          "value": 12
+        },
+        {
+          "op": "field",
+          "name": "reputation_stake",
+          "value": 2
+        },
+        {
+          "op": "field",
+          "name": "expires_at",
+          "value": 60
+        },
+        {
+          "op": "field",
+          "name": "description",
+          "value": "fixture"
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "OpenEconomicContract",
+      "variant_index": 72,
+      "wire_json": "{\"type\":\"OpenEconomicContract\",\"data\":{\"creator_agent_id\":\"agent-a\",\"contract_id\":\"contract-1\",\"counterparty_agent_id\":\"agent-b\",\"fulfillment_kind\":\"service\",\"settlement_kind\":\"data\",\"settlement_amount\":12,\"reputation_stake\":2,\"expires_at\":60,\"description\":\"fixture\"}}",
+      "ordinary_hex": "a26474797065744f70656e45636f6e6f6d6963436f6e74726163746464617461a97063726561746f725f6167656e745f6964676167656e742d616b636f6e74726163745f69646a636f6e74726163742d3175636f756e74657270617274795f6167656e745f6964676167656e742d627066756c66696c6c6d656e745f6b696e6467736572766963656f736574746c656d656e745f6b696e64646461746171736574746c656d656e745f616d6f756e740c7072657075746174696f6e5f7374616b65026a657870697265735f6174183c6b6465736372697074696f6e6766697874757265",
+      "packed_hex": "a200184801a900676167656e742d61016a636f6e74726163742d3102676167656e742d6203010401050c060207183c086766697874757265",
+      "canonical_hex": "a26464617461a96a657870697265735f6174183c6b636f6e74726163745f69646a636f6e74726163742d316b6465736372697074696f6e67666978747572656f736574746c656d656e745f6b696e6464646174617063726561746f725f6167656e745f6964676167656e742d617066756c66696c6c6d656e745f6b696e6467736572766963657072657075746174696f6e5f7374616b650271736574746c656d656e745f616d6f756e740c75636f756e74657270617274795f6167656e745f6964676167656e742d626474797065744f70656e45636f6e6f6d6963436f6e7472616374",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "OpenEconomicContract"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 72,
+          "variant_name": "OpenEconomicContract"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "creator_agent_id": "agent-a",
+            "contract_id": "contract-1",
+            "counterparty_agent_id": "agent-b",
+            "fulfillment_kind": "service",
+            "settlement_kind": "data",
+            "settlement_amount": 12,
+            "reputation_stake": 2,
+            "expires_at": 60,
+            "description": "fixture"
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "OpenEconomicContract",
+          "len": 9
+        },
+        {
+          "op": "field",
+          "name": "creator_agent_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "contract_id",
+          "value": "contract-1"
+        },
+        {
+          "op": "field",
+          "name": "counterparty_agent_id",
+          "value": "agent-b"
+        },
+        {
+          "op": "field",
+          "name": "fulfillment_kind",
+          "value": "service"
+        },
+        {
+          "op": "field",
+          "name": "settlement_kind",
+          "value": "data"
+        },
+        {
+          "op": "field",
+          "name": "settlement_amount",
+          "value": 12
+        },
+        {
+          "op": "field",
+          "name": "reputation_stake",
+          "value": 2
+        },
+        {
+          "op": "field",
+          "name": "expires_at",
+          "value": 60
+        },
+        {
+          "op": "field",
+          "name": "description",
+          "value": "fixture"
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "GovernMaterialProfile",
+      "variant_index": 86,
+      "wire_json": "{\"type\":\"GovernMaterialProfile\",\"data\":{\"operator_agent_id\":\"agent-a\",\"proposal_id\":9,\"profile\":{\"kind\":\"iron\",\"tier\":1,\"category\":\"ore\",\"stack_limit\":100,\"transport_loss_class\":\"low\",\"decay_bps_per_tick\":2,\"default_priority\":\"urgent\"}}}",
+      "ordinary_hex": "a2647479706575476f7665726e4d6174657269616c50726f66696c656464617461a3716f70657261746f725f6167656e745f6964676167656e742d616b70726f706f73616c5f6964096770726f66696c65a7646b696e646469726f6e6474696572016863617465676f7279636f72656b737461636b5f6c696d69741864747472616e73706f72745f6c6f73735f636c617373636c6f777264656361795f6270735f7065725f7469636b027064656661756c745f7072696f7269747966757267656e74",
+      "packed_hex": "a200185601a300676167656e742d61010902a7006469726f6e010102636f7265031864040005020600",
+      "canonical_hex": "a26464617461a36770726f66696c65a7646b696e646469726f6e6474696572016863617465676f7279636f72656b737461636b5f6c696d697418647064656661756c745f7072696f7269747966757267656e747264656361795f6270735f7065725f7469636b02747472616e73706f72745f6c6f73735f636c617373636c6f776b70726f706f73616c5f696409716f70657261746f725f6167656e745f6964676167656e742d61647479706575476f7665726e4d6174657269616c50726f66696c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "GovernMaterialProfile"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 86,
+          "variant_name": "GovernMaterialProfile"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "operator_agent_id": "agent-a",
+            "proposal_id": 9,
+            "profile": {
+              "kind": "iron",
+              "tier": 1,
+              "category": "ore",
+              "stack_limit": 100,
+              "transport_loss_class": "low",
+              "decay_bps_per_tick": 2,
+              "default_priority": "urgent"
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "GovernMaterialProfile",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "operator_agent_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "proposal_id",
+          "value": 9
+        },
+        {
+          "op": "field",
+          "name": "profile",
+          "value": {
+            "kind": "iron",
+            "tier": 1,
+            "category": "ore",
+            "stack_limit": 100,
+            "transport_loss_class": "low",
+            "decay_bps_per_tick": 2,
+            "default_priority": "urgent"
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "GovernMaterialProfile",
+      "variant_index": 86,
+      "wire_json": "{\"type\":\"GovernMaterialProfile\",\"data\":{\"operator_agent_id\":\"agent-a\",\"proposal_id\":9,\"profile\":{\"kind\":\"iron\",\"tier\":1,\"category\":\"ore\",\"stack_limit\":100,\"transport_loss_class\":\"medium\",\"decay_bps_per_tick\":2,\"default_priority\":\"standard\"}}}",
+      "ordinary_hex": "a2647479706575476f7665726e4d6174657269616c50726f66696c656464617461a3716f70657261746f725f6167656e745f6964676167656e742d616b70726f706f73616c5f6964096770726f66696c65a7646b696e646469726f6e6474696572016863617465676f7279636f72656b737461636b5f6c696d69741864747472616e73706f72745f6c6f73735f636c617373666d656469756d7264656361795f6270735f7065725f7469636b027064656661756c745f7072696f72697479687374616e64617264",
+      "packed_hex": "a200185601a300676167656e742d61010902a7006469726f6e010102636f7265031864040105020601",
+      "canonical_hex": "a26464617461a36770726f66696c65a7646b696e646469726f6e6474696572016863617465676f7279636f72656b737461636b5f6c696d697418647064656661756c745f7072696f72697479687374616e646172647264656361795f6270735f7065725f7469636b02747472616e73706f72745f6c6f73735f636c617373666d656469756d6b70726f706f73616c5f696409716f70657261746f725f6167656e745f6964676167656e742d61647479706575476f7665726e4d6174657269616c50726f66696c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "GovernMaterialProfile"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 86,
+          "variant_name": "GovernMaterialProfile"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "operator_agent_id": "agent-a",
+            "proposal_id": 9,
+            "profile": {
+              "kind": "iron",
+              "tier": 1,
+              "category": "ore",
+              "stack_limit": 100,
+              "transport_loss_class": "medium",
+              "decay_bps_per_tick": 2,
+              "default_priority": "standard"
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "GovernMaterialProfile",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "operator_agent_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "proposal_id",
+          "value": 9
+        },
+        {
+          "op": "field",
+          "name": "profile",
+          "value": {
+            "kind": "iron",
+            "tier": 1,
+            "category": "ore",
+            "stack_limit": 100,
+            "transport_loss_class": "medium",
+            "decay_bps_per_tick": 2,
+            "default_priority": "standard"
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "kind": "GovernMaterialProfile",
+      "variant_index": 86,
+      "wire_json": "{\"type\":\"GovernMaterialProfile\",\"data\":{\"operator_agent_id\":\"agent-a\",\"proposal_id\":9,\"profile\":{\"kind\":\"iron\",\"tier\":1,\"category\":\"ore\",\"stack_limit\":100,\"transport_loss_class\":\"high\",\"decay_bps_per_tick\":2,\"default_priority\":\"urgent\"}}}",
+      "ordinary_hex": "a2647479706575476f7665726e4d6174657269616c50726f66696c656464617461a3716f70657261746f725f6167656e745f6964676167656e742d616b70726f706f73616c5f6964096770726f66696c65a7646b696e646469726f6e6474696572016863617465676f7279636f72656b737461636b5f6c696d69741864747472616e73706f72745f6c6f73735f636c61737364686967687264656361795f6270735f7065725f7469636b027064656661756c745f7072696f7269747966757267656e74",
+      "packed_hex": "a200185601a300676167656e742d61010902a7006469726f6e010102636f7265031864040205020600",
+      "canonical_hex": "a26464617461a36770726f66696c65a7646b696e646469726f6e6474696572016863617465676f7279636f72656b737461636b5f6c696d697418647064656661756c745f7072696f7269747966757267656e747264656361795f6270735f7065725f7469636b02747472616e73706f72745f6c6f73735f636c61737364686967686b70726f706f73616c5f696409716f70657261746f725f6167656e745f6964676167656e742d61647479706575476f7665726e4d6174657269616c50726f66696c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "GovernMaterialProfile"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 86,
+          "variant_name": "GovernMaterialProfile"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "operator_agent_id": "agent-a",
+            "proposal_id": 9,
+            "profile": {
+              "kind": "iron",
+              "tier": 1,
+              "category": "ore",
+              "stack_limit": 100,
+              "transport_loss_class": "high",
+              "decay_bps_per_tick": 2,
+              "default_priority": "urgent"
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "GovernMaterialProfile",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "operator_agent_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "proposal_id",
+          "value": 9
+        },
+        {
+          "op": "field",
+          "name": "profile",
+          "value": {
+            "kind": "iron",
+            "tier": 1,
+            "category": "ore",
+            "stack_limit": 100,
+            "transport_loss_class": "high",
+            "decay_bps_per_tick": 2,
+            "default_priority": "urgent"
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    }
+  ]
+}

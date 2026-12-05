@@ -704,5 +704,3 @@ jobs:
           for path in "$GITHUB_WORKSPACE/target" "$RUNNER_TEMP/native-tests" "$RUNNER_TEMP/ordinary-workspace-cache"; do
             if [[ -d "$path" && ! -L "$path" ]]; then timeout --kill-after=5s 20s du -sk "$path" || true; fi
           done
-
-
