@@ -88,7 +88,6 @@ fn qualify(size: usize, bytes: u64, cancel_after: usize) -> (usize, Option<Contr
     drop(ctx);
     drop(sealed);
     drop(guard);
-    drop(tx);
     drop(cold);
     drop(p);
     assert_eq!(memory.used(), 0);
