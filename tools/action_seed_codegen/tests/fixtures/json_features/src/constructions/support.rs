@@ -16,6 +16,77 @@ impl Fixture for crate::events::ActionEnvelope {
     }
 }
 
+// Original: crates/oasis7_world_state/src/rules.rs :: ActionOverrideRecord
+impl Fixture for crate::rules::ActionOverrideRecord {
+    fn fixture() -> Self {
+        Self {
+            action_id: <u64 as Fixture>::fixture(),
+            original_action: <oasis7_agent_api::world_action::Action as Fixture>::fixture(),
+            override_action: <oasis7_agent_api::world_action::Action as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/agent_cell.rs :: AgentIntentV2
+impl Fixture for crate::agent_cell::AgentIntentV2 {
+    fn fixture() -> Self {
+        Self {
+            schema_version: <u32 as Fixture>::fixture(),
+            agent_id: <String as Fixture>::fixture(),
+            intent_id: <String as Fixture>::fixture(),
+            kind: <String as Fixture>::fixture(),
+            summary: <String as Fixture>::fixture(),
+            target_id: <Option<String> as Fixture>::fixture(),
+            effect_intent_id: <Option<String> as Fixture>::fixture(),
+            intent_tick: <Option<u64> as Fixture>::fixture(),
+            world_id: <Option<String> as Fixture>::fixture(),
+            reorg_epoch: <Option<u64> as Fixture>::fixture(),
+            authority_scope: <Option<String> as Fixture>::fixture(),
+            status: <String as Fixture>::fixture(),
+            source: <String as Fixture>::fixture(),
+            logical_time: <u64 as Fixture>::fixture(),
+            event_seq: <u64 as Fixture>::fixture(),
+            updated_at: <u64 as Fixture>::fixture(),
+            receipt_ref: <Option<String> as Fixture>::fixture(),
+            reason_code: <Option<String> as Fixture>::fixture(),
+            reason_summary: <Option<String> as Fixture>::fixture(),
+            replaced_by: <Option<String> as Fixture>::fixture(),
+            actor_id: <String as Fixture>::fixture(),
+            request_digest: <String as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/state/industry_state.rs :: AgentLocationAuthorityV1
+impl Fixture for crate::state::AgentLocationAuthorityV1 {
+    fn fixture() -> Self {
+        Self {
+            agent_id: <String as Fixture>::fixture(),
+            location_id: <String as Fixture>::fixture(),
+            active: <bool as Fixture>::fixture(),
+            authority_revision: <u64 as Fixture>::fixture(),
+            effective_at: <u64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_client_api/src/world_service_wire.rs :: AgentSignerDelegationChangeV1
+impl Fixture for crate::service_admission::AgentSignerDelegationChangeV1 {
+    fn fixture() -> Self {
+        Self {
+            world_id: <String as Fixture>::fixture(),
+            branch_id: <String as Fixture>::fixture(),
+            agent_id: <String as Fixture>::fixture(),
+            owner_binding: <String as Fixture>::fixture(),
+            agent_identity_generation: <u64 as Fixture>::fixture(),
+            generation: <u64 as Fixture>::fixture(),
+            delegate_public_key: <String as Fixture>::fixture(),
+            revoked: <bool as Fixture>::fixture(),
+            nonce: <u64 as Fixture>::fixture(),
+        }
+    }
+}
+
 // Original: crates/oasis7_agent_api/src/world_action/support.rs :: BodyKernelView
 impl Fixture for oasis7_agent_api::world_action::BodyKernelView {
     fn fixture() -> Self {
@@ -25,6 +96,21 @@ impl Fixture for oasis7_agent_api::world_action::BodyKernelView {
             thrust_limit: <u64 as Fixture>::fixture(),
             cross_section_cm2: <u64 as Fixture>::fixture(),
         }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/agent_state.rs :: BodySlotType
+impl Fixture for crate::agent_state::BodySlotType {
+    fn fixture() -> Self {
+        Self::Power
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::Power);
+        f(Self::Sensor);
+        f(Self::Mobility);
+        f(Self::Cognitive);
+        f(Self::Cargo);
+        f(Self::Universal);
     }
 }
 
@@ -70,12 +156,279 @@ impl Fixture for oasis7_agent_api::world_action::BootstrapFinalityKeyRotationRol
     }
 }
 
+// Original: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAgentIdentity
+impl Fixture for crate::capability_authorization::CapabilityAgentIdentity {
+    fn fixture() -> Self {
+        Self {
+            owner_binding: <String as Fixture>::fixture(),
+            generation: <u64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorityFinalityBinding
+impl Fixture for crate::capability_authorization::CapabilityAuthorityFinalityBinding {
+    fn fixture() -> Self {
+        Self {
+            authority_record_hash: <String as Fixture>::fixture(),
+            issuer_id: <String as Fixture>::fixture(),
+            issuer_kind: <String as Fixture>::fixture(),
+            key_id: <String as Fixture>::fixture(),
+            issuer_public_key_hex: <String as Fixture>::fixture(),
+            issuer_key_epoch: <u64 as Fixture>::fixture(),
+            governance_epoch: <u64 as Fixture>::fixture(),
+            finalized_receipt_id: <String as Fixture>::fixture(),
+            authority_rotation_receipt_id: <Option<String> as Fixture>::fixture(),
+            world_id: <String as Fixture>::fixture(),
+            branch_id: <String as Fixture>::fixture(),
+            finality_epoch: <u64 as Fixture>::fixture(),
+            finality_block_hash: <String as Fixture>::fixture(),
+            finality_status: <String as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorityFinalityProof
+impl Fixture for crate::capability_authorization::CapabilityAuthorityFinalityProof {
+    fn fixture() -> Self {
+        Self { proof_version: <u16 as Fixture>::fixture(),
+certificate: <oasis7_agent_api::world_action::GovernanceFinalityCertificate as Fixture>::fixture(),
+binding: <crate::capability_authorization::CapabilityAuthorityFinalityBinding as Fixture>::fixture(),
+signatures: <std::collections::BTreeMap<String, String> as Fixture>::fixture(),
+ }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorityRecord
+impl Fixture for crate::capability_authorization::CapabilityAuthorityRecord {
+    fn fixture() -> Self {
+        Self {
+            issuer_id: <String as Fixture>::fixture(),
+            issuer_kind: <String as Fixture>::fixture(),
+            key_id: <String as Fixture>::fixture(),
+            public_key_hex: <String as Fixture>::fixture(),
+            issuer_key_epoch: <u64 as Fixture>::fixture(),
+            governance_epoch: <u64 as Fixture>::fixture(),
+            finalized_receipt_id: <String as Fixture>::fixture(),
+            authority_rotation_receipt_id: <Option<String> as Fixture>::fixture(),
+            world_id: <String as Fixture>::fixture(),
+            branch_id: <String as Fixture>::fixture(),
+            finality_epoch: <u64 as Fixture>::fixture(),
+            finality_block_hash: <String as Fixture>::fixture(),
+            finality_status: <String as Fixture>::fixture(),
+            revocation_epoch: <u64 as Fixture>::fixture(),
+            revoked_grant_ids: <std::collections::BTreeSet<String> as Fixture>::fixture(),
+            superseded_by: <std::collections::BTreeMap<String, String> as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorizationAuditReceipt
+impl Fixture for crate::capability_authorization::CapabilityAuthorizationAuditReceipt {
+    fn fixture() -> Self {
+        Self {
+            receipt_id: <String as Fixture>::fixture(),
+            root_receipt_id: <Option<String> as Fixture>::fixture(),
+            grant_id: <Option<String> as Fixture>::fixture(),
+            subject: <serde_json::Value as Fixture>::fixture(),
+            presenter: <Option<serde_json::Value> as Fixture>::fixture(),
+            audience: <serde_json::Value as Fixture>::fixture(),
+            scope_hash: <String as Fixture>::fixture(),
+            module_id: <Option<String> as Fixture>::fixture(),
+            module_version: <Option<String> as Fixture>::fixture(),
+            manifest_hash: <Option<String> as Fixture>::fixture(),
+            catalog_snapshot_id: <Option<String> as Fixture>::fixture(),
+            response_nonce: <Option<String> as Fixture>::fixture(),
+            authorization_nonce_key_hash: <Option<String> as Fixture>::fixture(),
+            decision: <String as Fixture>::fixture(),
+            denial_code: <Option<String> as Fixture>::fixture(),
+            budget_before: <i64 as Fixture>::fixture(),
+            budget_after: <Option<i64> as Fixture>::fixture(),
+            world_head_before: <u64 as Fixture>::fixture(),
+            world_head_after: <Option<u64> as Fixture>::fixture(),
+            branch_id: <String as Fixture>::fixture(),
+            finality_epoch: <u64 as Fixture>::fixture(),
+            finality_block_hash: <Option<String> as Fixture>::fixture(),
+            finality_status: <String as Fixture>::fixture(),
+            state_hash_before: <String as Fixture>::fixture(),
+            state_hash_after: <Option<String> as Fixture>::fixture(),
+            committed_effect_receipt_id: <Option<String> as Fixture>::fixture(),
+            committed_effect_receipt_ids: <std::collections::BTreeSet<String> as Fixture>::fixture(
+            ),
+            canonical_request_hash: <String as Fixture>::fixture(),
+            canonical_result_hash: <String as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/world_event.rs :: CapabilityAuthorizationEvent
+impl Fixture for crate::world_event::CapabilityAuthorizationEvent {
+    fn fixture() -> Self {
+        Self::SessionDelegationRegistered {
+            certificate_bytes: <Vec<u8> as Fixture>::fixture(),
+            host_tick: <u64 as Fixture>::fixture(),
+        }
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::SessionDelegationRegistered {
+            certificate_bytes: <Vec<u8> as Fixture>::fixture(),
+            host_tick: <u64 as Fixture>::fixture(),
+        });
+        f(Self::SessionDelegationRevoked {
+            revocation_bytes: <Vec<u8> as Fixture>::fixture(),
+            host_tick: <u64 as Fixture>::fixture(),
+        });
+        f(Self::ParticipantPolicyInstalled { policy: <crate::service_admission::participant::ParticipantEntryPolicyV1 as Fixture>::fixture(),
+proof: <Option<crate::service_admission::participant_policy::ParticipantPolicyProofV1> as Fixture>::fixture(),
+ });
+        f(Self::DevLocalParticipantPolicyInstalled { authorization: <crate::service_admission::SignedReadRequest<crate::service_admission::participant_policy::DevLocalParticipantPolicyAuthorizationV1> as Fixture>::fixture(),
+ });
+        f(Self::ParticipantRegistered {
+            owner: <crate::service_admission::SignedReadRequest<
+                oasis7_agent_api::game::GameParticipantRegisterV1,
+            > as Fixture>::fixture(),
+            admission: <crate::service_admission::SignedReadRequest<
+                oasis7_agent_api::game::GameParticipantAdmissionV1,
+            > as Fixture>::fixture(),
+            receipt: <oasis7_agent_api::game::GameParticipantReceiptV1 as Fixture>::fixture(),
+        });
+        f(Self::AuthorityInstalled {
+            record:
+                <crate::capability_authorization::CapabilityAuthorityRecord as Fixture>::fixture(),
+        });
+        f(Self::AuthorityInstalledWithFinality {
+            record:
+                <crate::capability_authorization::CapabilityAuthorityRecord as Fixture>::fixture(),
+            certificate:
+                <oasis7_agent_api::world_action::GovernanceFinalityCertificate as Fixture>::fixture(
+                ),
+        });
+        f(Self::AuthorityInstalledWithProof { record: <crate::capability_authorization::CapabilityAuthorityRecord as Fixture>::fixture(),
+proof: <crate::capability_authorization::CapabilityAuthorityFinalityProof as Fixture>::fixture(),
+ });
+        f(Self::AgentIdentityInstalled {
+            agent_id: <String as Fixture>::fixture(),
+            identity:
+                <crate::capability_authorization::CapabilityAgentIdentity as Fixture>::fixture(),
+        });
+        f(Self::AgentSignerDelegationInstalled {
+            signed: <crate::service_admission::SignedReadRequest<
+                crate::service_admission::AgentSignerDelegationChangeV1,
+            > as Fixture>::fixture(),
+        });
+        f(Self::SafeAlternativeCommandRecorded {
+            signed: <crate::service_admission::SignedReadRequest<
+                oasis7_client_api::safe_alternative::SafeAlternativeCommandV1,
+            > as Fixture>::fixture(),
+        });
+        f(Self::SafeAlternativeOutcomeRecorded {
+            key: <String as Fixture>::fixture(),
+            action_id: <u64 as Fixture>::fixture(),
+            event_id: <u64 as Fixture>::fixture(),
+        });
+        f(Self::TaskTerminalRecordedV2 {
+            record: <Box<crate::task_terminal_v2::TaskTerminalRecordV2> as Fixture>::fixture(),
+        });
+        f(Self::WorldServiceIntentRecorded {
+            key: <String as Fixture>::fixture(),
+            record: <serde_json::Value as Fixture>::fixture(),
+        });
+        f(Self::SystemIdentityInstalled {
+            system_id: <String as Fixture>::fixture(),
+            epoch: <u64 as Fixture>::fixture(),
+        });
+        f(Self::InvocationContextInstalled {
+            key: <String as Fixture>::fixture(),
+            context: <oasis7_agent_api::CapabilityInvocationContext as Fixture>::fixture(),
+        });
+        f(Self::BudgetAccountInstalled {
+            key: <String as Fixture>::fixture(),
+            account: <crate::capability_authorization::CapabilityBudgetAccount as Fixture>::fixture(
+            ),
+        });
+        f(Self::GrantRegistered {
+            grant: <oasis7_wasm_abi::CapabilityGrantV2 as Fixture>::fixture(),
+        });
+        f(Self::CommandCommitted { budget_key: <String as Fixture>::fixture(),
+budget_before_remaining_units: <i64 as Fixture>::fixture(),
+budget_before_spent_units: <i64 as Fixture>::fixture(),
+state_hash_before: <String as Fixture>::fixture(),
+receipt_hash: <String as Fixture>::fixture(),
+budget_account: <crate::capability_authorization::CapabilityBudgetAccount as Fixture>::fixture(),
+grant: <oasis7_wasm_abi::CapabilityGrantV2 as Fixture>::fixture(),
+nonce_key: <String as Fixture>::fixture(),
+nonce_record: <crate::capability_authorization::CapabilityAuthorizationNonceRecord as Fixture>::fixture(),
+receipt: <crate::capability_authorization::CapabilityAuthorizationAuditReceipt as Fixture>::fixture(),
+effect_receipt_links: <std::collections::BTreeMap<String, crate::capability_authorization::CapabilityEffectReceiptLink> as Fixture>::fixture(),
+ });
+        f(Self::EffectReceiptCommitted {
+            intent_id: <String as Fixture>::fixture(),
+            authorization_receipt_id: <String as Fixture>::fixture(),
+            effect_receipt_id: <String as Fixture>::fixture(),
+        });
+    }
+}
+
+// Original: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorizationNonceRecord
+impl Fixture for crate::capability_authorization::CapabilityAuthorizationNonceRecord {
+    fn fixture() -> Self {
+        Self {
+            request_hash: <String as Fixture>::fixture(),
+            outcome_hash: <String as Fixture>::fixture(),
+            committed_receipt_id: <Option<String> as Fixture>::fixture(),
+            state: <String as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityBudgetAccount
+impl Fixture for crate::capability_authorization::CapabilityBudgetAccount {
+    fn fixture() -> Self {
+        Self {
+            subject: <oasis7_wasm_abi::CapabilitySubject as Fixture>::fixture(),
+            grant_id: <String as Fixture>::fixture(),
+            remaining_units: <i64 as Fixture>::fixture(),
+            reserved_units: <i64 as Fixture>::fixture(),
+            spent_units: <i64 as Fixture>::fixture(),
+        }
+    }
+}
+
 // Original: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityEffectReceiptLink
 impl Fixture for crate::capability_authorization::CapabilityEffectReceiptLink {
     fn fixture() -> Self {
         Self {
             authorization_receipt_id: <String as Fixture>::fixture(),
         }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/provider.rs :: CapabilityInvocationContext
+impl Fixture for oasis7_agent_api::CapabilityInvocationContext {
+    fn fixture() -> Self {
+        Self {
+            grant_id: <String as Fixture>::fixture(),
+            subject: <oasis7_wasm_abi::CapabilitySubject as Fixture>::fixture(),
+            presenter: <oasis7_wasm_abi::CapabilityPresenter as Fixture>::fixture(),
+            audience: <oasis7_wasm_abi::CapabilityAudience as Fixture>::fixture(),
+            catalog_snapshot_id: <String as Fixture>::fixture(),
+            module_id: <String as Fixture>::fixture(),
+            module_version: <String as Fixture>::fixture(),
+            response_nonce: <String as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/events/domain_event_rejections.rs :: CausedBy
+impl Fixture for crate::events::CausedBy {
+    fn fixture() -> Self {
+        Self::Action(<u64 as Fixture>::fixture())
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::Action(<u64 as Fixture>::fixture()));
+        f(Self::Effect {
+            intent_id: <String as Fixture>::fixture(),
+        });
     }
 }
 
@@ -92,6 +445,24 @@ action_root: <String as Fixture>::fixture(),
     }
 }
 
+// Original: crates/oasis7_agent_api/src/game.rs :: DecimalU64
+impl Fixture for oasis7_agent_api::game::DecimalU64 {
+    fn fixture() -> Self {
+        Self(<u64 as Fixture>::fixture())
+    }
+}
+
+// Original: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: DevLocalParticipantPolicyAuthorizationV1
+impl Fixture
+    for crate::service_admission::participant_policy::DevLocalParticipantPolicyAuthorizationV1
+{
+    fn fixture() -> Self {
+        Self { policy: <crate::service_admission::participant::ParticipantEntryPolicyV1 as Fixture>::fixture(),
+manifest: <crate::service_admission::SignedReadRequest<crate::service_admission::participant_policy::ParticipantMigrationManifestV1> as Fixture>::fixture(),
+ }
+    }
+}
+
 // Original: crates/oasis7_agent_api/src/world_action/industrial_work.rs :: DispositionPlanV1
 impl Fixture for oasis7_agent_api::world_action::DispositionPlanV1 {
     fn fixture() -> Self {
@@ -102,6 +473,846 @@ impl Fixture for oasis7_agent_api::world_action::DispositionPlanV1 {
             disposition:
                 <oasis7_agent_api::world_action::IndustrialDispositionV1 as Fixture>::fixture(),
         }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/events/domain_event.rs :: DomainEvent
+impl Fixture for crate::events::DomainEvent {
+    fn fixture() -> Self {
+        Self::WorldRuleCommitted {
+            action_id: <u64 as Fixture>::fixture(),
+            actor_id: <String as Fixture>::fixture(),
+            request_id: <String as Fixture>::fixture(),
+            command: <oasis7_agent_api::world_action::WorldRuleCommandV1 as Fixture>::fixture(),
+            governance_epoch: <u64 as Fixture>::fixture(),
+            world_binding: <Option<String> as Fixture>::fixture(),
+        }
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::WorldRuleCommitted {
+            action_id: <u64 as Fixture>::fixture(),
+            actor_id: <String as Fixture>::fixture(),
+            request_id: <String as Fixture>::fixture(),
+            command: <oasis7_agent_api::world_action::WorldRuleCommandV1 as Fixture>::fixture(),
+            governance_epoch: <u64 as Fixture>::fixture(),
+            world_binding: <Option<String> as Fixture>::fixture(),
+        });
+        f(Self::AgentRegistered {
+            registration_contract_version: <u8 as Fixture>::fixture(),
+            agent_id: <String as Fixture>::fixture(),
+            pos: <oasis7_agent_api::world_action::GeoPos as Fixture>::fixture(),
+        });
+        f(Self::AgentMoved {
+            agent_id: <String as Fixture>::fixture(),
+            from: <oasis7_agent_api::world_action::GeoPos as Fixture>::fixture(),
+            to: <oasis7_agent_api::world_action::GeoPos as Fixture>::fixture(),
+        });
+        f(Self::AgentLocationAuthorityUpdated {
+            authority: <crate::state::AgentLocationAuthorityV1 as Fixture>::fixture(),
+        });
+        f(Self::LocationAnchorUpdated {
+            anchor: <crate::state::LocationAnchorV1 as Fixture>::fixture(),
+        });
+        f(Self::FactorySiteAuthorityUpdated {
+            authority: <crate::state::FactorySiteAuthorityV1 as Fixture>::fixture(),
+        });
+        f(Self::FactoryConstructionPowerProfileUpdated {
+            profile: <crate::state::FactoryConstructionPowerProfileV1 as Fixture>::fixture(),
+        });
+        f(Self::ActionAccepted {
+            action_id: <u64 as Fixture>::fixture(),
+            action_kind: <String as Fixture>::fixture(),
+            actor_id: <String as Fixture>::fixture(),
+            eta_ticks: <u64 as Fixture>::fixture(),
+            notes: <Vec<String> as Fixture>::fixture(),
+        });
+        f(Self::ActionRejected {
+            action_id: <u64 as Fixture>::fixture(),
+            reason: <oasis7_agent_api::world_quote::RejectReason as Fixture>::fixture(),
+        });
+        f(Self::AgentIntentProposed {
+            intent: <crate::agent_cell::AgentIntentV2 as Fixture>::fixture(),
+        });
+        f(Self::AgentIntentSubmitted {
+            intent: <crate::agent_cell::AgentIntentV2 as Fixture>::fixture(),
+        });
+        f(Self::AgentIntentAccepted {
+            intent: <crate::agent_cell::AgentIntentV2 as Fixture>::fixture(),
+        });
+        f(Self::AgentIntentReplaced {
+            intent: <crate::agent_cell::AgentIntentV2 as Fixture>::fixture(),
+        });
+        f(Self::AgentIntentTransitioned {
+            intent: <crate::agent_cell::AgentIntentV2 as Fixture>::fixture(),
+        });
+        f(Self::Observation {
+            observation: <oasis7_agent_api::world_action::Observation as Fixture>::fixture(),
+        });
+        f(Self::BodyAttributesUpdated {
+            agent_id: <String as Fixture>::fixture(),
+            view: <oasis7_agent_api::world_action::BodyKernelView as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+        });
+        f(Self::BodyAttributesRejected {
+            agent_id: <String as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+        });
+        f(Self::BodyInterfaceExpanded {
+            agent_id: <String as Fixture>::fixture(),
+            slot_capacity: <u16 as Fixture>::fixture(),
+            expansion_level: <u16 as Fixture>::fixture(),
+            consumed_item_id: <String as Fixture>::fixture(),
+            new_slot_id: <String as Fixture>::fixture(),
+            slot_type: <crate::agent_state::BodySlotType as Fixture>::fixture(),
+        });
+        f(Self::BodyInterfaceExpandRejected {
+            agent_id: <String as Fixture>::fixture(),
+            consumed_item_id: <String as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+        });
+        f(Self::ModuleArtifactDeployed {
+            publisher_agent_id: <String as Fixture>::fixture(),
+            wasm_hash: <String as Fixture>::fixture(),
+            bytes_len: <u64 as Fixture>::fixture(),
+            fee_kind: <oasis7_agent_api::world_action::ResourceKind as Fixture>::fixture(),
+            fee_amount: <i64 as Fixture>::fixture(),
+        });
+        f(Self::ModuleInstalled {
+            installer_agent_id: <String as Fixture>::fixture(),
+            instance_id: <String as Fixture>::fixture(),
+            module_id: <String as Fixture>::fixture(),
+            module_version: <String as Fixture>::fixture(),
+            wasm_hash: <String as Fixture>::fixture(),
+            install_target:
+                <oasis7_agent_api::world_action::ModuleInstallTarget as Fixture>::fixture(),
+            active: <bool as Fixture>::fixture(),
+            proposal_id: <u64 as Fixture>::fixture(),
+            manifest_hash: <String as Fixture>::fixture(),
+            fee_kind: <oasis7_agent_api::world_action::ResourceKind as Fixture>::fixture(),
+            fee_amount: <i64 as Fixture>::fixture(),
+        });
+        f(Self::ModuleUpgraded {
+            upgrader_agent_id: <String as Fixture>::fixture(),
+            instance_id: <String as Fixture>::fixture(),
+            module_id: <String as Fixture>::fixture(),
+            from_module_version: <String as Fixture>::fixture(),
+            to_module_version: <String as Fixture>::fixture(),
+            wasm_hash: <String as Fixture>::fixture(),
+            install_target:
+                <oasis7_agent_api::world_action::ModuleInstallTarget as Fixture>::fixture(),
+            active: <bool as Fixture>::fixture(),
+            proposal_id: <u64 as Fixture>::fixture(),
+            manifest_hash: <String as Fixture>::fixture(),
+            fee_kind: <oasis7_agent_api::world_action::ResourceKind as Fixture>::fixture(),
+            fee_amount: <i64 as Fixture>::fixture(),
+        });
+        f(Self::ModuleReleaseRequested {
+            request_id: <u64 as Fixture>::fixture(),
+            requester_agent_id: <String as Fixture>::fixture(),
+            manifest: <oasis7_wasm_abi::ModuleManifest as Fixture>::fixture(),
+            activate: <bool as Fixture>::fixture(),
+            install_target:
+                <oasis7_agent_api::world_action::ModuleInstallTarget as Fixture>::fixture(),
+            required_roles: <Vec<String> as Fixture>::fixture(),
+            profile_changes:
+                <oasis7_agent_api::world_action::ModuleProfileChanges as Fixture>::fixture(),
+        });
+        f(Self::ModuleReleaseShadowed {
+            request_id: <u64 as Fixture>::fixture(),
+            operator_agent_id: <String as Fixture>::fixture(),
+            manifest_hash: <String as Fixture>::fixture(),
+        });
+        f(Self::ModuleReleaseAttested {
+            request_id: <u64 as Fixture>::fixture(),
+            operator_agent_id: <String as Fixture>::fixture(),
+            signer_node_id: <String as Fixture>::fixture(),
+            platform: <String as Fixture>::fixture(),
+            build_manifest_hash: <String as Fixture>::fixture(),
+            source_hash: <String as Fixture>::fixture(),
+            wasm_hash: <String as Fixture>::fixture(),
+            proof_cid: <String as Fixture>::fixture(),
+            builder_image_digest: <String as Fixture>::fixture(),
+            container_platform: <String as Fixture>::fixture(),
+            canonicalizer_version: <String as Fixture>::fixture(),
+        });
+        f(Self::ModuleReleaseRoleApproved {
+            request_id: <u64 as Fixture>::fixture(),
+            approver_agent_id: <String as Fixture>::fixture(),
+            role: <String as Fixture>::fixture(),
+        });
+        f(Self::ModuleReleaseRolesBound {
+            operator_agent_id: <String as Fixture>::fixture(),
+            target_agent_id: <String as Fixture>::fixture(),
+            roles: <Vec<String> as Fixture>::fixture(),
+        });
+        f(Self::ModuleReleaseRejected {
+            request_id: <u64 as Fixture>::fixture(),
+            rejector_agent_id: <String as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+        });
+        f(Self::ModuleReleaseApplied {
+            request_id: <u64 as Fixture>::fixture(),
+            operator_agent_id: <String as Fixture>::fixture(),
+            installer_agent_id: <String as Fixture>::fixture(),
+            instance_id: <String as Fixture>::fixture(),
+            module_id: <String as Fixture>::fixture(),
+            module_version: <String as Fixture>::fixture(),
+            proposal_id: <u64 as Fixture>::fixture(),
+            manifest_hash: <String as Fixture>::fixture(),
+        });
+        f(Self::ModuleRollbackApplied {
+            operator_agent_id: <String as Fixture>::fixture(),
+            instance_id: <String as Fixture>::fixture(),
+            module_id: <String as Fixture>::fixture(),
+            from_module_version: <String as Fixture>::fixture(),
+            to_module_version: <String as Fixture>::fixture(),
+            wasm_hash: <String as Fixture>::fixture(),
+            from_wasm_hash: <Option<String> as Fixture>::fixture(),
+            from_release_request_id: <Option<u64> as Fixture>::fixture(),
+            install_target:
+                <oasis7_agent_api::world_action::ModuleInstallTarget as Fixture>::fixture(),
+            active: <bool as Fixture>::fixture(),
+            proposal_id: <u64 as Fixture>::fixture(),
+            manifest_hash: <String as Fixture>::fixture(),
+            fee_kind: <oasis7_agent_api::world_action::ResourceKind as Fixture>::fixture(),
+            fee_amount: <i64 as Fixture>::fixture(),
+        });
+        f(Self::ModuleArtifactListed {
+            seller_agent_id: <String as Fixture>::fixture(),
+            wasm_hash: <String as Fixture>::fixture(),
+            price_kind: <oasis7_agent_api::world_action::ResourceKind as Fixture>::fixture(),
+            price_amount: <i64 as Fixture>::fixture(),
+            order_id: <u64 as Fixture>::fixture(),
+            fee_kind: <oasis7_agent_api::world_action::ResourceKind as Fixture>::fixture(),
+            fee_amount: <i64 as Fixture>::fixture(),
+        });
+        f(Self::ModuleArtifactDelisted {
+            seller_agent_id: <String as Fixture>::fixture(),
+            wasm_hash: <String as Fixture>::fixture(),
+            order_id: <Option<u64> as Fixture>::fixture(),
+            fee_kind: <oasis7_agent_api::world_action::ResourceKind as Fixture>::fixture(),
+            fee_amount: <i64 as Fixture>::fixture(),
+        });
+        f(Self::ModuleArtifactDestroyed {
+            owner_agent_id: <String as Fixture>::fixture(),
+            wasm_hash: <String as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+            fee_kind: <oasis7_agent_api::world_action::ResourceKind as Fixture>::fixture(),
+            fee_amount: <i64 as Fixture>::fixture(),
+        });
+        f(Self::ModuleArtifactBidPlaced {
+            bidder_agent_id: <String as Fixture>::fixture(),
+            wasm_hash: <String as Fixture>::fixture(),
+            order_id: <u64 as Fixture>::fixture(),
+            price_kind: <oasis7_agent_api::world_action::ResourceKind as Fixture>::fixture(),
+            price_amount: <i64 as Fixture>::fixture(),
+        });
+        f(Self::ModuleArtifactBidCancelled {
+            bidder_agent_id: <String as Fixture>::fixture(),
+            wasm_hash: <String as Fixture>::fixture(),
+            order_id: <u64 as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+        });
+        f(Self::ModuleArtifactSaleCompleted {
+            buyer_agent_id: <String as Fixture>::fixture(),
+            seller_agent_id: <String as Fixture>::fixture(),
+            wasm_hash: <String as Fixture>::fixture(),
+            price_kind: <oasis7_agent_api::world_action::ResourceKind as Fixture>::fixture(),
+            price_amount: <i64 as Fixture>::fixture(),
+            sale_id: <u64 as Fixture>::fixture(),
+            listing_order_id: <Option<u64> as Fixture>::fixture(),
+            bid_order_id: <Option<u64> as Fixture>::fixture(),
+        });
+        f(Self::ResourceTransferred {
+            from_agent_id: <String as Fixture>::fixture(),
+            to_agent_id: <String as Fixture>::fixture(),
+            kind: <oasis7_agent_api::world_action::ResourceKind as Fixture>::fixture(),
+            amount: <i64 as Fixture>::fixture(),
+        });
+        f(Self::DataCollected {
+            collector_agent_id: <String as Fixture>::fixture(),
+            electricity_cost: <i64 as Fixture>::fixture(),
+            data_amount: <i64 as Fixture>::fixture(),
+        });
+        f(Self::DataCollectedAuthenticated {
+            collector_agent_id: <String as Fixture>::fixture(),
+            electricity_cost: <i64 as Fixture>::fixture(),
+            data_amount: <i64 as Fixture>::fixture(),
+            player_id: <String as Fixture>::fixture(),
+            public_key: <String as Fixture>::fixture(),
+            nonce: <u64 as Fixture>::fixture(),
+            signature: <String as Fixture>::fixture(),
+        });
+        f(Self::DataAccessGranted {
+            owner_agent_id: <String as Fixture>::fixture(),
+            grantee_agent_id: <String as Fixture>::fixture(),
+        });
+        f(Self::DataAccessRevoked {
+            owner_agent_id: <String as Fixture>::fixture(),
+            grantee_agent_id: <String as Fixture>::fixture(),
+        });
+        f(Self::PowerRedeemed {
+            node_id: <String as Fixture>::fixture(),
+            target_agent_id: <String as Fixture>::fixture(),
+            burned_credits: <u64 as Fixture>::fixture(),
+            granted_power_units: <i64 as Fixture>::fixture(),
+            reserve_remaining: <i64 as Fixture>::fixture(),
+            nonce: <u64 as Fixture>::fixture(),
+        });
+        f(Self::PowerRedeemRejected {
+            node_id: <String as Fixture>::fixture(),
+            target_agent_id: <String as Fixture>::fixture(),
+            redeem_credits: <u64 as Fixture>::fixture(),
+            nonce: <u64 as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+        });
+        f(Self::NodePointsSettlementApplied {
+            report: <oasis7_agent_api::world_action::EpochSettlementReport as Fixture>::fixture(),
+            signer_node_id: <String as Fixture>::fixture(),
+            settlement_hash: <String as Fixture>::fixture(),
+            minted_records:
+                <Vec<oasis7_agent_api::world_action::NodeRewardMintRecord> as Fixture>::fixture(),
+            main_token_bridge_total_amount: <u64 as Fixture>::fixture(),
+            main_token_bridge_distributions: <Vec<
+                crate::main_token::MainTokenNodePointsBridgeDistribution,
+            > as Fixture>::fixture(),
+        });
+        f(Self::MainTokenGenesisInitialized {
+            total_supply: <u64 as Fixture>::fixture(),
+            allocations:
+                <Vec<crate::main_token::MainTokenGenesisAllocationBucketState> as Fixture>::fixture(
+                ),
+        });
+        f(Self::MainTokenVestingClaimed {
+            bucket_id: <String as Fixture>::fixture(),
+            beneficiary: <String as Fixture>::fixture(),
+            amount: <u64 as Fixture>::fixture(),
+            nonce: <u64 as Fixture>::fixture(),
+        });
+        f(Self::MainTokenTransferred {
+            from_account_id: <String as Fixture>::fixture(),
+            to_account_id: <String as Fixture>::fixture(),
+            amount: <u64 as Fixture>::fixture(),
+            nonce: <u64 as Fixture>::fixture(),
+            asset_id: <Option<String> as Fixture>::fixture(),
+            memo: <Option<String> as Fixture>::fixture(),
+        });
+        f(Self::MainTokenEpochIssued {
+            epoch_index: <u64 as Fixture>::fixture(),
+            inflation_rate_bps: <u32 as Fixture>::fixture(),
+            issued_amount: <u64 as Fixture>::fixture(),
+            staking_reward_amount: <u64 as Fixture>::fixture(),
+            node_service_reward_amount: <u64 as Fixture>::fixture(),
+            ecosystem_pool_amount: <u64 as Fixture>::fixture(),
+            security_reserve_amount: <u64 as Fixture>::fixture(),
+        });
+        f(Self::MainTokenFeeSettled {
+            fee_kind: <oasis7_agent_api::world_action::MainTokenFeeKind as Fixture>::fixture(),
+            amount: <u64 as Fixture>::fixture(),
+            burn_amount: <u64 as Fixture>::fixture(),
+            treasury_amount: <u64 as Fixture>::fixture(),
+        });
+        f(Self::MainTokenPolicyUpdateScheduled {
+            proposal_id: <u64 as Fixture>::fixture(),
+            effective_epoch: <u64 as Fixture>::fixture(),
+            next: <oasis7_agent_api::world_action::MainTokenConfig as Fixture>::fixture(),
+        });
+        f(Self::MainTokenTreasuryDistributed { proposal_id: <u64 as Fixture>::fixture(),
+distribution_id: <String as Fixture>::fixture(),
+bucket_id: <String as Fixture>::fixture(),
+total_amount: <u64 as Fixture>::fixture(),
+distributions: <Vec<oasis7_agent_api::world_action::MainTokenTreasuryDistribution> as Fixture>::fixture(),
+ });
+        f(Self::RestrictedStarterClaimLiveopsPoolToppedUp {
+            controller_account_id: <String as Fixture>::fixture(),
+            top_up_id: <String as Fixture>::fixture(),
+            source_treasury_bucket_id: <String as Fixture>::fixture(),
+            target_treasury_bucket_id: <String as Fixture>::fixture(),
+            amount: <u64 as Fixture>::fixture(),
+            topped_up_at_epoch: <u64 as Fixture>::fixture(),
+        });
+        f(Self::RestrictedStarterClaimGrantIssued {
+            issuer_id: <String as Fixture>::fixture(),
+            beneficiary_account_id: <String as Fixture>::fixture(),
+            source_treasury_bucket_id: <String as Fixture>::fixture(),
+            amount: <u64 as Fixture>::fixture(),
+            issuance_reason: <String as Fixture>::fixture(),
+            spend_scope: <String as Fixture>::fixture(),
+            issued_at_epoch: <u64 as Fixture>::fixture(),
+            expires_at_epoch: <u64 as Fixture>::fixture(),
+        });
+        f(Self::RestrictedStarterClaimGrantExpired {
+            beneficiary_account_id: <String as Fixture>::fixture(),
+            issuer_id: <String as Fixture>::fixture(),
+            issuance_reason: <String as Fixture>::fixture(),
+            spend_scope: <String as Fixture>::fixture(),
+            source_treasury_bucket_id: <String as Fixture>::fixture(),
+            issued_amount: <u64 as Fixture>::fixture(),
+            expired_amount: <u64 as Fixture>::fixture(),
+            issued_at_epoch: <u64 as Fixture>::fixture(),
+            expired_at_epoch: <u64 as Fixture>::fixture(),
+            configured_expires_at_epoch: <u64 as Fixture>::fixture(),
+        });
+        f(Self::RestrictedStarterClaimGrantRevoked {
+            beneficiary_account_id: <String as Fixture>::fixture(),
+            issuer_id: <String as Fixture>::fixture(),
+            issuance_reason: <String as Fixture>::fixture(),
+            spend_scope: <String as Fixture>::fixture(),
+            source_treasury_bucket_id: <String as Fixture>::fixture(),
+            issued_amount: <u64 as Fixture>::fixture(),
+            revoked_amount: <u64 as Fixture>::fixture(),
+            issued_at_epoch: <u64 as Fixture>::fixture(),
+            revoked_at_epoch: <u64 as Fixture>::fixture(),
+            configured_expires_at_epoch: <u64 as Fixture>::fixture(),
+            revoke_reason: <String as Fixture>::fixture(),
+        });
+        f(Self::StarterOcClaimed {
+            agent_id: <String as Fixture>::fixture(),
+            player_id: <String as Fixture>::fixture(),
+            public_key: <Option<String> as Fixture>::fixture(),
+            amount: <u64 as Fixture>::fixture(),
+            claimed_at: <u64 as Fixture>::fixture(),
+            source_treasury_bucket_id: <Option<String> as Fixture>::fixture(),
+        });
+        f(Self::AgentClaimed {
+            acquisition_contract_version: <u8 as Fixture>::fixture(),
+            claimer_agent_id: <String as Fixture>::fixture(),
+            target_agent_id: <String as Fixture>::fixture(),
+            reputation_tier: <u8 as Fixture>::fixture(),
+            slot_index: <u8 as Fixture>::fixture(),
+            activation_fee_amount: <u64 as Fixture>::fixture(),
+            activation_fee_burn_amount: <u64 as Fixture>::fixture(),
+            activation_fee_treasury_amount: <u64 as Fixture>::fixture(),
+            claim_bond_amount: <u64 as Fixture>::fixture(),
+            upfront_restricted_spent_amount: <u64 as Fixture>::fixture(),
+            upfront_liquid_spent_amount: <u64 as Fixture>::fixture(),
+            auto_issued_restricted_amount: <u64 as Fixture>::fixture(),
+            auto_issued_restricted_source_treasury_bucket_id: <Option<String> as Fixture>::fixture(
+            ),
+            claim_bond_locked_restricted_amount: <u64 as Fixture>::fixture(),
+            claim_bond_locked_liquid_amount: <u64 as Fixture>::fixture(),
+            upkeep_per_epoch: <u64 as Fixture>::fixture(),
+            claimed_at_epoch: <u64 as Fixture>::fixture(),
+            upkeep_paid_through_epoch: <u64 as Fixture>::fixture(),
+            release_cooldown_epochs: <u64 as Fixture>::fixture(),
+            grace_epochs: <u64 as Fixture>::fixture(),
+            idle_warning_epochs: <u64 as Fixture>::fixture(),
+            forced_idle_reclaim_epochs: <u64 as Fixture>::fixture(),
+            forced_reclaim_penalty_bps: <u16 as Fixture>::fixture(),
+        });
+        f(Self::AgentClaimReleaseRequested {
+            claimer_agent_id: <String as Fixture>::fixture(),
+            target_agent_id: <String as Fixture>::fixture(),
+            requested_at_epoch: <u64 as Fixture>::fixture(),
+            ready_at_epoch: <u64 as Fixture>::fixture(),
+        });
+        f(Self::AgentClaimUpkeepSettled {
+            activity_contract_version: <u8 as Fixture>::fixture(),
+            claimer_agent_id: <String as Fixture>::fixture(),
+            target_agent_id: <String as Fixture>::fixture(),
+            settled_at_epoch: <u64 as Fixture>::fixture(),
+            charged_epochs: <u64 as Fixture>::fixture(),
+            amount: <u64 as Fixture>::fixture(),
+            restricted_spent_amount: <u64 as Fixture>::fixture(),
+            liquid_spent_amount: <u64 as Fixture>::fixture(),
+            upkeep_paid_through_epoch: <u64 as Fixture>::fixture(),
+        });
+        f(Self::AgentClaimEnteredGrace {
+            claimer_agent_id: <String as Fixture>::fixture(),
+            target_agent_id: <String as Fixture>::fixture(),
+            delinquent_since_epoch: <u64 as Fixture>::fixture(),
+            grace_deadline_epoch: <u64 as Fixture>::fixture(),
+            upkeep_arrears_amount: <u64 as Fixture>::fixture(),
+        });
+        f(Self::AgentClaimIdleWarning {
+            claimer_agent_id: <String as Fixture>::fixture(),
+            target_agent_id: <String as Fixture>::fixture(),
+            warning_emitted_at_epoch: <u64 as Fixture>::fixture(),
+            forced_reclaim_at_epoch: <u64 as Fixture>::fixture(),
+        });
+        f(Self::AgentClaimReleased {
+            claimer_agent_id: <String as Fixture>::fixture(),
+            target_agent_id: <String as Fixture>::fixture(),
+            released_at_epoch: <u64 as Fixture>::fixture(),
+            refunded_bond_amount: <u64 as Fixture>::fixture(),
+            refunded_bond_restricted_amount: <u64 as Fixture>::fixture(),
+            refunded_bond_liquid_amount: <u64 as Fixture>::fixture(),
+            refunded_bond_restricted_sink:
+                <crate::main_token::RestrictedStarterClaimRefundSink as Fixture>::fixture(),
+            refunded_bond_restricted_sink_bucket_id: <String as Fixture>::fixture(),
+        });
+        f(Self::AgentClaimReclaimed {
+            claimer_agent_id: <String as Fixture>::fixture(),
+            target_agent_id: <String as Fixture>::fixture(),
+            reclaimed_at_epoch: <u64 as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+            upkeep_arrears_amount: <u64 as Fixture>::fixture(),
+            collected_upkeep_amount: <u64 as Fixture>::fixture(),
+            penalty_amount: <u64 as Fixture>::fixture(),
+            refunded_bond_amount: <u64 as Fixture>::fixture(),
+            refunded_bond_restricted_amount: <u64 as Fixture>::fixture(),
+            refunded_bond_liquid_amount: <u64 as Fixture>::fixture(),
+            refunded_bond_restricted_sink:
+                <crate::main_token::RestrictedStarterClaimRefundSink as Fixture>::fixture(),
+            refunded_bond_restricted_sink_bucket_id: <String as Fixture>::fixture(),
+        });
+        f(Self::MaterialTransferred {
+            transfer_id: <Option<u64> as Fixture>::fixture(),
+            requester_agent_id: <String as Fixture>::fixture(),
+            from_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(),
+            to_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(),
+            kind: <String as Fixture>::fixture(),
+            amount: <i64 as Fixture>::fixture(),
+            distance_km: <i64 as Fixture>::fixture(),
+            priority: <oasis7_agent_api::world_action::MaterialTransitPriority as Fixture>::fixture(
+            ),
+            route_id: <Option<String> as Fixture>::fixture(),
+        });
+        f(Self::LogisticsRouteRegistered {
+            requester_agent_id: <String as Fixture>::fixture(),
+            route_id: <Option<String> as Fixture>::fixture(),
+            from_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(),
+            to_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(),
+            kind: <String as Fixture>::fixture(),
+            distance_km: <i64 as Fixture>::fixture(),
+            priority: <oasis7_agent_api::world_action::MaterialTransitPriority as Fixture>::fixture(
+            ),
+            owner_agent_id: <String as Fixture>::fixture(),
+            available: <bool as Fixture>::fixture(),
+            capacity_units: <i64 as Fixture>::fixture(),
+            tariff_electricity_per_unit: <i64 as Fixture>::fixture(),
+        });
+        f(Self::LogisticsRouteAvailabilityChanged {
+            requester_agent_id: <String as Fixture>::fixture(),
+            route_id: <String as Fixture>::fixture(),
+            available: <bool as Fixture>::fixture(),
+            owner_agent_id: <String as Fixture>::fixture(),
+        });
+        f(Self::LogisticsPathRerouted {
+            requester_agent_id: <String as Fixture>::fixture(),
+            job_id: <u64 as Fixture>::fixture(),
+            original_path_id: <Option<String> as Fixture>::fixture(),
+            original_route_ids: <Vec<String> as Fixture>::fixture(),
+            effective_path_id: <Option<String> as Fixture>::fixture(),
+            effective_route_ids: <Vec<String> as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+            reroute_count: <u32 as Fixture>::fixture(),
+            tariff_electricity_total: <i64 as Fixture>::fixture(),
+            owner_payouts: <Vec<crate::events::LogisticsOwnerPayout> as Fixture>::fixture(),
+            governance_tax_electricity: <i64 as Fixture>::fixture(),
+        });
+        f(Self::MaterialTransitStarted {
+            job_id: <u64 as Fixture>::fixture(),
+            requester_agent_id: <String as Fixture>::fixture(),
+            from_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(),
+            to_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(),
+            kind: <String as Fixture>::fixture(),
+            amount: <i64 as Fixture>::fixture(),
+            distance_km: <i64 as Fixture>::fixture(),
+            loss_bps: <i64 as Fixture>::fixture(),
+            ready_at: <u64 as Fixture>::fixture(),
+            priority: <oasis7_agent_api::world_action::MaterialTransitPriority as Fixture>::fixture(
+            ),
+            route_id: <Option<String> as Fixture>::fixture(),
+            path_id: <Option<String> as Fixture>::fixture(),
+            route_ids: <Vec<String> as Fixture>::fixture(),
+            tariff_electricity_total: <i64 as Fixture>::fixture(),
+            reroute_count: <u32 as Fixture>::fixture(),
+        });
+        f(Self::MaterialTransitCompleted {
+            job_id: <u64 as Fixture>::fixture(),
+            requester_agent_id: <String as Fixture>::fixture(),
+            from_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(),
+            to_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(),
+            kind: <String as Fixture>::fixture(),
+            sent_amount: <i64 as Fixture>::fixture(),
+            received_amount: <i64 as Fixture>::fixture(),
+            loss_amount: <i64 as Fixture>::fixture(),
+            distance_km: <i64 as Fixture>::fixture(),
+            priority: <oasis7_agent_api::world_action::MaterialTransitPriority as Fixture>::fixture(
+            ),
+            route_id: <Option<String> as Fixture>::fixture(),
+            path_id: <Option<String> as Fixture>::fixture(),
+            route_ids: <Vec<String> as Fixture>::fixture(),
+            tariff_electricity_total: <i64 as Fixture>::fixture(),
+            reroute_count: <u32 as Fixture>::fixture(),
+        });
+        f(Self::FactoryBuildStarted {
+            job_id: <u64 as Fixture>::fixture(),
+            builder_agent_id: <String as Fixture>::fixture(),
+            site_id: <String as Fixture>::fixture(),
+            spec: <oasis7_wasm_abi::FactoryModuleSpec as Fixture>::fixture(),
+            consume_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(
+            ),
+            ready_at: <u64 as Fixture>::fixture(),
+            contract_version: <Option<u8> as Fixture>::fixture(),
+            site_authority_revision: <Option<u64> as Fixture>::fixture(),
+            site_location_id: <Option<String> as Fixture>::fixture(),
+            location_anchor_revision: <Option<u64> as Fixture>::fixture(),
+            construction_power_obligation: <Option<
+                oasis7_agent_api::world_quote::FactoryBuildPowerObligationV1,
+            > as Fixture>::fixture(),
+        });
+        f(Self::FactoryBuilt {
+            job_id: <u64 as Fixture>::fixture(),
+            builder_agent_id: <String as Fixture>::fixture(),
+            site_id: <String as Fixture>::fixture(),
+            spec: <oasis7_wasm_abi::FactoryModuleSpec as Fixture>::fixture(),
+        });
+        f(Self::FactoryDurabilityChanged {
+            factory_id: <String as Fixture>::fixture(),
+            previous_durability_ppm: <i64 as Fixture>::fixture(),
+            durability_ppm: <i64 as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+        });
+        f(Self::FactoryMaintained {
+            operator_agent_id: <String as Fixture>::fixture(),
+            factory_id: <String as Fixture>::fixture(),
+            consume_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(
+            ),
+            consumed_parts: <i64 as Fixture>::fixture(),
+            durability_ppm: <i64 as Fixture>::fixture(),
+        });
+        f(Self::FactoryRecycled {
+            operator_agent_id: <String as Fixture>::fixture(),
+            factory_id: <String as Fixture>::fixture(),
+            recycle_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(
+            ),
+            recovered: <Vec<oasis7_wasm_abi::MaterialStack> as Fixture>::fixture(),
+            durability_ppm: <i64 as Fixture>::fixture(),
+        });
+        f(Self::RecipeStarted {
+            emergency_power_obligation: <Option<String> as Fixture>::fixture(),
+            committed_recipe_origin:
+                <Option<crate::events::CommittedRecipeOrigin> as Fixture>::fixture(),
+            job_id: <u64 as Fixture>::fixture(),
+            requester_agent_id: <String as Fixture>::fixture(),
+            factory_id: <String as Fixture>::fixture(),
+            recipe_id: <String as Fixture>::fixture(),
+            accepted_batches: <u32 as Fixture>::fixture(),
+            consume: <Vec<oasis7_wasm_abi::MaterialStack> as Fixture>::fixture(),
+            produce: <Vec<oasis7_wasm_abi::MaterialStack> as Fixture>::fixture(),
+            byproducts: <Vec<oasis7_wasm_abi::MaterialStack> as Fixture>::fixture(),
+            power_required: <i64 as Fixture>::fixture(),
+            power_owner_agent_id: <Option<String> as Fixture>::fixture(),
+            duration_ticks: <u32 as Fixture>::fixture(),
+            consume_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(
+            ),
+            output_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(),
+            bottleneck_tags: <Vec<String> as Fixture>::fixture(),
+            market_quotes: <Vec<crate::events::MaterialMarketQuote> as Fixture>::fixture(),
+            logistics_route_ids: <Vec<String> as Fixture>::fixture(),
+            logistics_path_ids: <Vec<String> as Fixture>::fixture(),
+            ready_at: <u64 as Fixture>::fixture(),
+        });
+        f(Self::RecipeCompleted {
+            committed_recipe_origin:
+                <Option<crate::events::CommittedRecipeOrigin> as Fixture>::fixture(),
+            job_id: <u64 as Fixture>::fixture(),
+            requester_agent_id: <String as Fixture>::fixture(),
+            factory_id: <String as Fixture>::fixture(),
+            recipe_id: <String as Fixture>::fixture(),
+            accepted_batches: <u32 as Fixture>::fixture(),
+            produce: <Vec<oasis7_wasm_abi::MaterialStack> as Fixture>::fixture(),
+            byproducts: <Vec<oasis7_wasm_abi::MaterialStack> as Fixture>::fixture(),
+            output_ledger: <oasis7_agent_api::world_action::MaterialLedgerId as Fixture>::fixture(),
+            bottleneck_tags: <Vec<String> as Fixture>::fixture(),
+            logistics_route_ids: <Vec<String> as Fixture>::fixture(),
+            logistics_path_ids: <Vec<String> as Fixture>::fixture(),
+        });
+        f(Self::FactoryProductionBlocked {
+            action_id: <u64 as Fixture>::fixture(),
+            requester_agent_id: <String as Fixture>::fixture(),
+            factory_id: <String as Fixture>::fixture(),
+            recipe_id: <String as Fixture>::fixture(),
+            blocker_kind: <String as Fixture>::fixture(),
+            blocker_detail: <String as Fixture>::fixture(),
+        });
+        f(Self::FactoryProductionResumed {
+            job_id: <u64 as Fixture>::fixture(),
+            requester_agent_id: <String as Fixture>::fixture(),
+            factory_id: <String as Fixture>::fixture(),
+            recipe_id: <String as Fixture>::fixture(),
+            previous_blocked_at: <Option<u64> as Fixture>::fixture(),
+            previous_blocker_kind: <Option<String> as Fixture>::fixture(),
+            previous_blocker_detail: <Option<String> as Fixture>::fixture(),
+        });
+        f(Self::FactoryProductionPaused {
+            action_id: <u64 as Fixture>::fixture(),
+            requester_agent_id: <String as Fixture>::fixture(),
+            factory_id: <String as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+        });
+        f(Self::GameplayPolicyUpdated {
+            operator_agent_id: <String as Fixture>::fixture(),
+            electricity_tax_bps: <u16 as Fixture>::fixture(),
+            data_tax_bps: <u16 as Fixture>::fixture(),
+            power_trade_fee_bps: <u16 as Fixture>::fixture(),
+            max_open_contracts_per_agent: <u16 as Fixture>::fixture(),
+            blocked_agents: <Vec<String> as Fixture>::fixture(),
+            forbidden_location_ids: <Vec<String> as Fixture>::fixture(),
+        });
+        f(Self::EconomicContractOpened { creator_agent_id: <String as Fixture>::fixture(),
+contract_id: <String as Fixture>::fixture(),
+counterparty_agent_id: <String as Fixture>::fixture(),
+fulfillment_kind: <oasis7_agent_api::world_action::EconomicContractFulfillmentKind as Fixture>::fixture(),
+settlement_kind: <oasis7_agent_api::world_action::ResourceKind as Fixture>::fixture(),
+settlement_amount: <i64 as Fixture>::fixture(),
+reputation_stake: <i64 as Fixture>::fixture(),
+expires_at: <u64 as Fixture>::fixture(),
+description: <String as Fixture>::fixture(),
+ });
+        f(Self::EconomicContractAccepted {
+            accepter_agent_id: <String as Fixture>::fixture(),
+            contract_id: <String as Fixture>::fixture(),
+        });
+        f(Self::EconomicContractSettled {
+            operator_agent_id: <String as Fixture>::fixture(),
+            contract_id: <String as Fixture>::fixture(),
+            world_binding: <Option<String> as Fixture>::fixture(),
+            success: <bool as Fixture>::fixture(),
+            transfer_amount: <i64 as Fixture>::fixture(),
+            tax_amount: <i64 as Fixture>::fixture(),
+            notes: <String as Fixture>::fixture(),
+            creator_reputation_delta: <i64 as Fixture>::fixture(),
+            counterparty_reputation_delta: <i64 as Fixture>::fixture(),
+        });
+        f(Self::EconomicContractExpired {
+            contract_id: <String as Fixture>::fixture(),
+            creator_agent_id: <String as Fixture>::fixture(),
+            counterparty_agent_id: <String as Fixture>::fixture(),
+            creator_reputation_delta: <i64 as Fixture>::fixture(),
+            counterparty_reputation_delta: <i64 as Fixture>::fixture(),
+        });
+        f(Self::AllianceFormed {
+            proposer_agent_id: <String as Fixture>::fixture(),
+            alliance_id: <String as Fixture>::fixture(),
+            members: <Vec<String> as Fixture>::fixture(),
+            charter: <String as Fixture>::fixture(),
+        });
+        f(Self::AllianceJoined {
+            operator_agent_id: <String as Fixture>::fixture(),
+            alliance_id: <String as Fixture>::fixture(),
+            member_agent_id: <String as Fixture>::fixture(),
+        });
+        f(Self::AllianceLeft {
+            operator_agent_id: <String as Fixture>::fixture(),
+            alliance_id: <String as Fixture>::fixture(),
+            member_agent_id: <String as Fixture>::fixture(),
+        });
+        f(Self::AllianceDissolved {
+            operator_agent_id: <String as Fixture>::fixture(),
+            alliance_id: <String as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+            former_members: <Vec<String> as Fixture>::fixture(),
+        });
+        f(Self::WarDeclared {
+            initiator_agent_id: <String as Fixture>::fixture(),
+            war_id: <String as Fixture>::fixture(),
+            aggressor_alliance_id: <String as Fixture>::fixture(),
+            defender_alliance_id: <String as Fixture>::fixture(),
+            objective: <String as Fixture>::fixture(),
+            intensity: <u32 as Fixture>::fixture(),
+            mobilization_electricity_cost: <i64 as Fixture>::fixture(),
+            mobilization_data_cost: <i64 as Fixture>::fixture(),
+        });
+        f(Self::WarConcluded {
+            war_id: <String as Fixture>::fixture(),
+            winner_alliance_id: <String as Fixture>::fixture(),
+            loser_alliance_id: <String as Fixture>::fixture(),
+            aggressor_score: <i64 as Fixture>::fixture(),
+            defender_score: <i64 as Fixture>::fixture(),
+            summary: <String as Fixture>::fixture(),
+            participant_outcomes:
+                <Vec<crate::gameplay_state::WarParticipantOutcome> as Fixture>::fixture(),
+        });
+        f(Self::GovernanceProposalOpened {
+            proposer_agent_id: <String as Fixture>::fixture(),
+            proposal_key: <String as Fixture>::fixture(),
+            title: <String as Fixture>::fixture(),
+            description: <String as Fixture>::fixture(),
+            options: <Vec<String> as Fixture>::fixture(),
+            voting_window_ticks: <u64 as Fixture>::fixture(),
+            closes_at: <u64 as Fixture>::fixture(),
+            quorum_weight: <u64 as Fixture>::fixture(),
+            pass_threshold_bps: <u16 as Fixture>::fixture(),
+        });
+        f(Self::GovernanceVoteCast {
+            voter_agent_id: <String as Fixture>::fixture(),
+            proposal_key: <String as Fixture>::fixture(),
+            option: <String as Fixture>::fixture(),
+            weight: <u32 as Fixture>::fixture(),
+        });
+        f(Self::GovernanceProposalFinalized {
+            proposal_key: <String as Fixture>::fixture(),
+            winning_option: <Option<String> as Fixture>::fixture(),
+            winning_weight: <u64 as Fixture>::fixture(),
+            total_weight: <u64 as Fixture>::fixture(),
+            passed: <bool as Fixture>::fixture(),
+        });
+        f(Self::CrisisSpawned {
+            crisis_id: <String as Fixture>::fixture(),
+            kind: <String as Fixture>::fixture(),
+            severity: <u32 as Fixture>::fixture(),
+            expires_at: <u64 as Fixture>::fixture(),
+        });
+        f(Self::CrisisResolved {
+            resolver_agent_id: <String as Fixture>::fixture(),
+            crisis_id: <String as Fixture>::fixture(),
+            strategy: <String as Fixture>::fixture(),
+            success: <bool as Fixture>::fixture(),
+            impact: <i64 as Fixture>::fixture(),
+        });
+        f(Self::CrisisTimedOut {
+            crisis_id: <String as Fixture>::fixture(),
+            penalty_impact: <i64 as Fixture>::fixture(),
+        });
+        f(Self::MetaProgressGranted {
+            operator_agent_id: <String as Fixture>::fixture(),
+            target_agent_id: <String as Fixture>::fixture(),
+            track: <String as Fixture>::fixture(),
+            points: <i64 as Fixture>::fixture(),
+            achievement_id: <Option<String> as Fixture>::fixture(),
+        });
+        f(Self::ProductValidated {
+            requester_agent_id: <String as Fixture>::fixture(),
+            module_id: <String as Fixture>::fixture(),
+            stack: <oasis7_wasm_abi::MaterialStack as Fixture>::fixture(),
+            stack_limit: <u32 as Fixture>::fixture(),
+            tradable: <bool as Fixture>::fixture(),
+            quality_levels: <Vec<String> as Fixture>::fixture(),
+            notes: <Vec<String> as Fixture>::fixture(),
+        });
+        f(Self::ProductValidationRecorded {
+            receipt: <crate::state::ProductValidationReceiptV1 as Fixture>::fixture(),
+        });
+        f(Self::ProductValidationAttemptStarted {
+            attempt: <crate::state::ProductValidationAttemptV1 as Fixture>::fixture(),
+        });
+        f(Self::MaterialProfileGoverned {
+            operator_agent_id: <String as Fixture>::fixture(),
+            proposal_id: <u64 as Fixture>::fixture(),
+            profile: <oasis7_wasm_abi::MaterialProfileV1 as Fixture>::fixture(),
+        });
+        f(Self::ProductProfileGoverned {
+            operator_agent_id: <String as Fixture>::fixture(),
+            proposal_id: <u64 as Fixture>::fixture(),
+            profile: <oasis7_wasm_abi::ProductProfileV1 as Fixture>::fixture(),
+        });
+        f(Self::RecipeProfileGoverned {
+            operator_agent_id: <String as Fixture>::fixture(),
+            proposal_id: <u64 as Fixture>::fixture(),
+            profile: <oasis7_wasm_abi::RecipeProfileV1 as Fixture>::fixture(),
+        });
+        f(Self::FactoryProfileGoverned {
+            operator_agent_id: <String as Fixture>::fixture(),
+            proposal_id: <u64 as Fixture>::fixture(),
+            profile: <oasis7_wasm_abi::FactoryProfileV1 as Fixture>::fixture(),
+        });
+        f(Self::ModuleTickScheduleUpdated {
+            instance_id: <String as Fixture>::fixture(),
+            next_tick: <Option<u64> as Fixture>::fixture(),
+        });
     }
 }
 
@@ -151,6 +1362,24 @@ impl Fixture for crate::effect::EffectOrigin {
     }
 }
 
+// Original: crates/oasis7_world_state/src/effect.rs :: EffectReceipt
+impl Fixture for crate::effect::EffectReceipt {
+    fn fixture() -> Self {
+        Self {
+            birth_era: <Option<u64> as Fixture>::fixture(),
+            world: <Option<
+                oasis7_formal_protocol::controlled_authority::formal::types::FormalWorldIdentityV1,
+            > as Fixture>::fixture(),
+            intent_payload_digest: <Option<String> as Fixture>::fixture(),
+            intent_id: <String as Fixture>::fixture(),
+            status: <String as Fixture>::fixture(),
+            payload: <serde_json::Value as Fixture>::fixture(),
+            cost_cents: <Option<u64> as Fixture>::fixture(),
+            signature: <Option<crate::effect::ReceiptSignature> as Fixture>::fixture(),
+        }
+    }
+}
+
 // Original: crates/oasis7_agent_api/src/world_action/support.rs :: EpochSettlementReport
 impl Fixture for oasis7_agent_api::world_action::EpochSettlementReport {
     fn fixture() -> Self {
@@ -163,6 +1392,70 @@ impl Fixture for oasis7_agent_api::world_action::EpochSettlementReport {
             total_distributed_points: <u64 as Fixture>::fixture(),
             settlements: <Vec<oasis7_agent_api::world_action::NodeSettlement> as Fixture>::fixture(
             ),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/world_quote/authority.rs :: FactoryBuildPowerObligationV1
+impl Fixture for oasis7_agent_api::world_quote::FactoryBuildPowerObligationV1 {
+    fn fixture() -> Self {
+        Self {
+            payer_agent_id: <String as Fixture>::fixture(),
+            profile_key: <String as Fixture>::fixture(),
+            profile_revision: <u64 as Fixture>::fixture(),
+            electricity_amount: <i64 as Fixture>::fixture(),
+            mode: <oasis7_agent_api::world_quote::FactoryConstructionPowerMode as Fixture>::fixture(
+            ),
+            material_ledger:
+                <Option<oasis7_agent_api::world_action::MaterialLedgerId> as Fixture>::fixture(),
+            electricity_before: <Option<i64> as Fixture>::fixture(),
+            electricity_after: <Option<i64> as Fixture>::fixture(),
+            material_balances_before:
+                <Option<std::collections::BTreeMap<String, i64>> as Fixture>::fixture(),
+            material_balances_after:
+                <Option<std::collections::BTreeMap<String, i64>> as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/world_quote/authority.rs :: FactoryConstructionPowerMode
+impl Fixture for oasis7_agent_api::world_quote::FactoryConstructionPowerMode {
+    fn fixture() -> Self {
+        Self::StartOnlySink
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::StartOnlySink);
+    }
+}
+
+// Original: crates/oasis7_world_state/src/state/industry_state.rs :: FactoryConstructionPowerProfileV1
+impl Fixture for crate::state::FactoryConstructionPowerProfileV1 {
+    fn fixture() -> Self {
+        Self {
+            factory_id: <String as Fixture>::fixture(),
+            factory_kind: <String as Fixture>::fixture(),
+            source_module_id: <Option<String> as Fixture>::fixture(),
+            electricity_amount: <i64 as Fixture>::fixture(),
+            mode: <oasis7_agent_api::world_quote::FactoryConstructionPowerMode as Fixture>::fixture(
+            ),
+            authority_revision: <u64 as Fixture>::fixture(),
+            active: <bool as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/state/industry_state.rs :: FactorySiteAuthorityV1
+impl Fixture for crate::state::FactorySiteAuthorityV1 {
+    fn fixture() -> Self {
+        Self {
+            site_id: <String as Fixture>::fixture(),
+            location_id: <String as Fixture>::fixture(),
+            owner_agent_id: <String as Fixture>::fixture(),
+            authorized_agent_ids: <Vec<String> as Fixture>::fixture(),
+            chunk_ready: <bool as Fixture>::fixture(),
+            active: <bool as Fixture>::fixture(),
+            authority_revision: <u64 as Fixture>::fixture(),
+            registered_at: <u64 as Fixture>::fixture(),
         }
     }
 }
@@ -206,6 +1499,248 @@ impl Fixture for oasis7_agent_api::world_action::FinalityKeyRotationRoleV1 {
     fn each(mut f: impl FnMut(Self)) {
         f(Self::OldKeyAuthorization);
         f(Self::NewKeyPossession);
+    }
+}
+
+// Original: crates/oasis7_client_api/src/safe_alternative.rs :: FineGrainedMoveRequestV1
+impl Fixture for oasis7_client_api::safe_alternative::FineGrainedMoveRequestV1 {
+    fn fixture() -> Self {
+        Self {
+            goal: <String as Fixture>::fixture(),
+            waypoints: <Vec<oasis7_agent_api::world_action::GeoPos> as Fixture>::fixture(),
+            arrival_tick: <Option<u64> as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_formal_protocol/src/controlled_authority/formal/types.rs :: FormalWorldIdentityV1
+impl Fixture
+    for oasis7_formal_protocol::controlled_authority::formal::types::FormalWorldIdentityV1
+{
+    fn fixture() -> Self {
+        Self {
+            world_id: <String as Fixture>::fixture(),
+            chain_id: <String as Fixture>::fixture(),
+            genesis_digest: <String as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/game/executor.rs :: GameExecutorBindingV1
+impl Fixture for oasis7_agent_api::game::GameExecutorBindingV1 {
+    fn fixture() -> Self {
+        Self {
+            executor_id: <String as Fixture>::fixture(),
+            executor_public_key: <String as Fixture>::fixture(),
+            delegation_generation: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            executor_epoch: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/game/goal_publish.rs :: GameGoalReferenceV1
+impl Fixture for oasis7_agent_api::game::GameGoalReferenceV1 {
+    fn fixture() -> Self {
+        Self {
+            goal_revision: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            goal_ref: <String as Fixture>::fixture(),
+            prepare_operation_id: <String as Fixture>::fixture(),
+            publish_operation_id: <String as Fixture>::fixture(),
+            activation_committed_height: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/game/participant.rs :: GameIdentityNamespaceV1
+impl Fixture for oasis7_agent_api::game::GameIdentityNamespaceV1 {
+    fn fixture() -> Self {
+        Self {
+            service_id: <String as Fixture>::fixture(),
+            environment_id: <String as Fixture>::fixture(),
+            instance_epoch: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameOwnStopIntentV2
+impl Fixture for oasis7_agent_api::game::GameOwnStopIntentV2 {
+    fn fixture() -> Self {
+        Self {
+            operation_id: <String as Fixture>::fixture(),
+            intent_digest: <String as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameOwnStopReferenceV2
+impl Fixture for oasis7_agent_api::game::GameOwnStopReferenceV2 {
+    fn fixture() -> Self {
+        Self {
+            operation_id: <String as Fixture>::fixture(),
+            original_digest: <String as Fixture>::fixture(),
+            canonical_result_digest: <String as Fixture>::fixture(),
+            post_fence: <oasis7_agent_api::game::GameTaskFenceV1 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/game/participant.rs :: GameParticipantAdmissionV1
+impl Fixture for oasis7_agent_api::game::GameParticipantAdmissionV1 {
+    fn fixture() -> Self {
+        Self {
+            api_rev: <u32 as Fixture>::fixture(),
+            business_digest: <String as Fixture>::fixture(),
+            identity_namespace:
+                <oasis7_agent_api::game::GameIdentityNamespaceV1 as Fixture>::fixture(),
+            account_id: <String as Fixture>::fixture(),
+            world_id: <String as Fixture>::fixture(),
+            genesis_digest: <String as Fixture>::fixture(),
+            owner_public_key: <String as Fixture>::fixture(),
+            branch_id: <String as Fixture>::fixture(),
+            reorg_epoch: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            policy_generation: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            valid_from_tick: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            valid_until_tick: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/game/participant.rs :: GameParticipantReceiptV1
+impl Fixture for oasis7_agent_api::game::GameParticipantReceiptV1 {
+    fn fixture() -> Self {
+        Self {
+            api_rev: <u32 as Fixture>::fixture(),
+            identity_namespace:
+                <oasis7_agent_api::game::GameIdentityNamespaceV1 as Fixture>::fixture(),
+            account_id: <String as Fixture>::fixture(),
+            world_id: <String as Fixture>::fixture(),
+            genesis_digest: <String as Fixture>::fixture(),
+            agent_id: <String as Fixture>::fixture(),
+            owner_public_key: <String as Fixture>::fixture(),
+            owner_binding: <String as Fixture>::fixture(),
+            owner_generation: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            client_operation_id: <String as Fixture>::fixture(),
+            business_digest: <String as Fixture>::fixture(),
+            registered_tick: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            imported: <bool as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/game/participant.rs :: GameParticipantRegisterV1
+impl Fixture for oasis7_agent_api::game::GameParticipantRegisterV1 {
+    fn fixture() -> Self {
+        Self {
+            api_rev: <u32 as Fixture>::fixture(),
+            client_operation_id: <String as Fixture>::fixture(),
+            identity_namespace:
+                <oasis7_agent_api::game::GameIdentityNamespaceV1 as Fixture>::fixture(),
+            account_id: <String as Fixture>::fixture(),
+            world_id: <String as Fixture>::fixture(),
+            genesis_digest: <String as Fixture>::fixture(),
+            owner_public_key: <String as Fixture>::fixture(),
+            owner_key_version: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameTaskCloseConditionsV2
+impl Fixture for oasis7_agent_api::game::GameTaskCloseConditionsV2 {
+    fn fixture() -> Self {
+        Self {
+            exact_initial_active: <oasis7_agent_api::game::GameTaskFenceV1 as Fixture>::fixture(),
+            own_stop_intent:
+                <Option<oasis7_agent_api::game::GameOwnStopIntentV2> as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameTaskClosePredicateV2
+impl Fixture for oasis7_agent_api::game::GameTaskClosePredicateV2 {
+    fn fixture() -> Self {
+        Self::InitialActive
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::InitialActive);
+        f(Self::OwnStopSuspended(<Box<
+            oasis7_agent_api::game::GameOwnStopReferenceV2,
+        > as Fixture>::fixture()));
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameTaskClosedV2
+impl Fixture for oasis7_agent_api::game::GameTaskClosedV2 {
+    fn fixture() -> Self {
+        Self {
+            schema_revision: <u32 as Fixture>::fixture(),
+            close_operation_id: <String as Fixture>::fixture(),
+            close_original_digest: <String as Fixture>::fixture(),
+            termination_plan_digest: <String as Fixture>::fixture(),
+            initial_fence: <oasis7_agent_api::game::GameTaskFenceV1 as Fixture>::fixture(),
+            actual_before_fence: <oasis7_agent_api::game::GameTaskFenceV1 as Fixture>::fixture(),
+            selected_predicate:
+                <oasis7_agent_api::game::GameTaskClosePredicateV2 as Fixture>::fixture(),
+            revoked_signer_public_key: <String as Fixture>::fixture(),
+            revoked_generation: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            permanent_nonce_high_water: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/game/executor.rs :: GameTaskFenceV1
+impl Fixture for oasis7_agent_api::game::GameTaskFenceV1 {
+    fn fixture() -> Self {
+        Self {
+            world_id: <String as Fixture>::fixture(),
+            genesis_digest: <String as Fixture>::fixture(),
+            branch_id: <String as Fixture>::fixture(),
+            reorg_epoch: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            agent_id: <String as Fixture>::fixture(),
+            owner_binding: <String as Fixture>::fixture(),
+            owner_generation: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            owner_public_key: <String as Fixture>::fixture(),
+            task_id: <String as Fixture>::fixture(),
+            task_revision: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            task_status: <oasis7_agent_api::game::GameTaskStatusV1 as Fixture>::fixture(),
+            latest_goal_revision: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            active_goal_revision: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            active_goal_reference:
+                <Option<oasis7_agent_api::game::GameGoalReferenceV1> as Fixture>::fixture(),
+            executor_epoch: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            executor_binding:
+                <Option<oasis7_agent_api::game::GameExecutorBindingV1> as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameTaskRevokeAndCloseV2
+impl Fixture for oasis7_agent_api::game::GameTaskRevokeAndCloseV2 {
+    fn fixture() -> Self {
+        Self {
+            api_revision: <u32 as Fixture>::fixture(),
+            client_operation_id: <String as Fixture>::fixture(),
+            custody_account_id: <String as Fixture>::fixture(),
+            termination_plan_digest: <String as Fixture>::fixture(),
+            permitted_branches:
+                <oasis7_agent_api::game::GameTaskCloseConditionsV2 as Fixture>::fixture(),
+            signer_public_key: <String as Fixture>::fixture(),
+            signer_generation: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            signer_nonce: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            revoke_generation: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            revoke_nonce: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+            cleanup_until_ms: <oasis7_agent_api::game::DecimalU64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/game/task.rs :: GameTaskStatusV1
+impl Fixture for oasis7_agent_api::game::GameTaskStatusV1 {
+    fn fixture() -> Self {
+        Self::Suspended
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::Suspended);
+        f(Self::Active);
     }
 }
 
@@ -256,6 +1791,154 @@ impl Fixture for oasis7_agent_api::world_action::GovernanceAuthorizationV1 {
     }
 }
 
+// Original: crates/oasis7_agent_api/src/world_action/governance_authorization.rs :: GovernanceAuthorizedActionV1
+impl Fixture for oasis7_agent_api::world_action::GovernanceAuthorizedActionV1 {
+    fn fixture() -> Self {
+        Self {
+            action: <Box<oasis7_agent_api::world_action::Action> as Fixture>::fixture(),
+            authorization:
+                <oasis7_agent_api::world_action::GovernanceAuthorizationV1 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/governance.rs :: GovernanceEvent
+impl Fixture for crate::governance::GovernanceEvent {
+    fn fixture() -> Self {
+        Self::Proposed {
+            proposal_id: <u64 as Fixture>::fixture(),
+            author: <String as Fixture>::fixture(),
+            base_manifest_hash: <String as Fixture>::fixture(),
+            manifest: <crate::manifest::Manifest as Fixture>::fixture(),
+            patch: <Option<crate::manifest::ManifestPatch> as Fixture>::fixture(),
+        }
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::Proposed {
+            proposal_id: <u64 as Fixture>::fixture(),
+            author: <String as Fixture>::fixture(),
+            base_manifest_hash: <String as Fixture>::fixture(),
+            manifest: <crate::manifest::Manifest as Fixture>::fixture(),
+            patch: <Option<crate::manifest::ManifestPatch> as Fixture>::fixture(),
+        });
+        f(Self::ShadowReport {
+            proposal_id: <u64 as Fixture>::fixture(),
+            manifest_hash: <String as Fixture>::fixture(),
+        });
+        f(Self::Approved {
+            proposal_id: <u64 as Fixture>::fixture(),
+            approver: <String as Fixture>::fixture(),
+            decision: <crate::governance::ProposalDecision as Fixture>::fixture(),
+        });
+        f(Self::Queued {
+            proposal_id: <u64 as Fixture>::fixture(),
+            manifest_hash: <String as Fixture>::fixture(),
+            queued_at_tick: <u64 as Fixture>::fixture(),
+            not_before_tick: <u64 as Fixture>::fixture(),
+            activate_epoch: <u64 as Fixture>::fixture(),
+            timelock_ticks: <u64 as Fixture>::fixture(),
+        });
+        f(Self::Applied {
+            proposal_id: <u64 as Fixture>::fixture(),
+            manifest_hash: <Option<String> as Fixture>::fixture(),
+            consensus_height: <Option<u64> as Fixture>::fixture(),
+            threshold: <Option<u16> as Fixture>::fixture(),
+            signer_node_ids: <Vec<String> as Fixture>::fixture(),
+        });
+        f(Self::FinalityEpochSnapshotSet {
+            snapshot: <crate::governance::GovernanceFinalityEpochSnapshot as Fixture>::fixture(),
+            previous:
+                <Option<crate::governance::GovernanceFinalityEpochSnapshot> as Fixture>::fixture(),
+        });
+        f(Self::FinalityEpochSnapshotRemoved {
+            epoch_id: <u64 as Fixture>::fixture(),
+            snapshot: <crate::governance::GovernanceFinalityEpochSnapshot as Fixture>::fixture(),
+        });
+        f(Self::EmergencyBrakeActivated {
+            initiator: <String as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+            active_until_tick: <u64 as Fixture>::fixture(),
+            threshold: <u16 as Fixture>::fixture(),
+            signer_node_ids: <Vec<String> as Fixture>::fixture(),
+        });
+        f(Self::EmergencyBrakeReleased {
+            initiator: <String as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+            threshold: <u16 as Fixture>::fixture(),
+            signer_node_ids: <Vec<String> as Fixture>::fixture(),
+        });
+        f(Self::EmergencyVetoed {
+            proposal_id: <u64 as Fixture>::fixture(),
+            initiator: <String as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+            threshold: <u16 as Fixture>::fixture(),
+            signer_node_ids: <Vec<String> as Fixture>::fixture(),
+        });
+        f(Self::IdentityPenaltyApplied {
+            penalty_id: <u64 as Fixture>::fixture(),
+            target_agent_id: <String as Fixture>::fixture(),
+            evidence_hash: <String as Fixture>::fixture(),
+            initiator: <String as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+            slash_stake: <u64 as Fixture>::fixture(),
+            appeal_deadline_tick: <u64 as Fixture>::fixture(),
+            threshold: <u16 as Fixture>::fixture(),
+            signer_node_ids: <Vec<String> as Fixture>::fixture(),
+        });
+        f(Self::IdentityPenaltyAppealed {
+            penalty_id: <u64 as Fixture>::fixture(),
+            appellant: <String as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+        });
+        f(Self::IdentityPenaltyResolved {
+            penalty_id: <u64 as Fixture>::fixture(),
+            resolver: <String as Fixture>::fixture(),
+            accepted: <bool as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+        });
+        f(Self::RestrictedStarterClaimAdminRegistryUpdated {
+            controller_account_id: <String as Fixture>::fixture(),
+            previous_admin_account_ids: <Vec<String> as Fixture>::fixture(),
+            next_admin_account_ids: <Vec<String> as Fixture>::fixture(),
+        });
+        f(Self::BootstrapFinalityKeyRotated {
+            authorization:
+                <oasis7_agent_api::world_action::GovernanceAuthorizedActionV1 as Fixture>::fixture(),
+        });
+        f(Self::ValidatorFinalityKeyRotated {
+            authorization:
+                <oasis7_agent_api::world_action::GovernanceAuthorizedActionV1 as Fixture>::fixture(),
+        });
+        f(Self::ValidatorAdmissionSubmitted { authorization: <Option<oasis7_agent_api::world_action::GovernanceAuthorizedActionV1> as Fixture>::fixture(),
+controller_account_id: <String as Fixture>::fixture(),
+candidate_id: <String as Fixture>::fixture(),
+node_id: <String as Fixture>::fixture(),
+finality_signer_public_key: <String as Fixture>::fixture(),
+stake: <u64 as Fixture>::fixture(),
+operator_owner: <String as Fixture>::fixture(),
+public_manifest_hash: <String as Fixture>::fixture(),
+requested_at_epoch: <u64 as Fixture>::fixture(),
+ });
+        f(Self::ValidatorAdmissionApproved { authorization: <Option<oasis7_agent_api::world_action::GovernanceAuthorizedActionV1> as Fixture>::fixture(),
+controller_account_id: <String as Fixture>::fixture(),
+candidate_id: <String as Fixture>::fixture(),
+approved_at_epoch: <u64 as Fixture>::fixture(),
+ });
+        f(Self::ValidatorAdmissionActivated { authorization: <Option<oasis7_agent_api::world_action::GovernanceAuthorizedActionV1> as Fixture>::fixture(),
+controller_account_id: <String as Fixture>::fixture(),
+candidate_id: <String as Fixture>::fixture(),
+activation_epoch: <u64 as Fixture>::fixture(),
+ });
+        f(Self::ValidatorAdmissionRevoked { authorization: <Option<oasis7_agent_api::world_action::GovernanceAuthorizedActionV1> as Fixture>::fixture(),
+controller_account_id: <String as Fixture>::fixture(),
+candidate_id: <String as Fixture>::fixture(),
+node_id: <String as Fixture>::fixture(),
+revoked_at_epoch: <u64 as Fixture>::fixture(),
+reason: <String as Fixture>::fixture(),
+ });
+    }
+}
+
 // Original: crates/oasis7_agent_api/src/world_action/support.rs :: GovernanceFinalityCertificate
 impl Fixture for oasis7_agent_api::world_action::GovernanceFinalityCertificate {
     fn fixture() -> Self {
@@ -270,6 +1953,22 @@ impl Fixture for oasis7_agent_api::world_action::GovernanceFinalityCertificate {
             min_unique_signers: <u16 as Fixture>::fixture(),
             threshold: <u16 as Fixture>::fixture(),
             signatures: <std::collections::BTreeMap<String, String> as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/governance.rs :: GovernanceFinalityEpochSnapshot
+impl Fixture for crate::governance::GovernanceFinalityEpochSnapshot {
+    fn fixture() -> Self {
+        Self {
+            epoch_id: <u64 as Fixture>::fixture(),
+            threshold_bps: <u16 as Fixture>::fixture(),
+            min_unique_signers: <u16 as Fixture>::fixture(),
+            validator_set_hash: <String as Fixture>::fixture(),
+            stake_root: <String as Fixture>::fixture(),
+            threshold: <u16 as Fixture>::fixture(),
+            signer_node_ids: <Vec<String> as Fixture>::fixture(),
+            validator_stakes: <std::collections::BTreeMap<String, u64> as Fixture>::fixture(),
         }
     }
 }
@@ -329,6 +2028,28 @@ impl Fixture for oasis7_agent_api::world_action::IndustrialRefV1 {
     }
 }
 
+// Original: crates/oasis7_world_state/src/state/industry_state.rs :: LocationAnchorV1
+impl Fixture for crate::state::LocationAnchorV1 {
+    fn fixture() -> Self {
+        Self {
+            location_id: <String as Fixture>::fixture(),
+            active: <bool as Fixture>::fixture(),
+            authority_revision: <u64 as Fixture>::fixture(),
+            effective_at: <u64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/events/domain_event.rs :: LogisticsOwnerPayout
+impl Fixture for crate::events::LogisticsOwnerPayout {
+    fn fixture() -> Self {
+        Self {
+            owner_agent_id: <String as Fixture>::fixture(),
+            electricity: <i64 as Fixture>::fixture(),
+        }
+    }
+}
+
 // Original: crates/oasis7_agent_api/src/world_action/main_token.rs :: MainTokenBurnPolicy
 impl Fixture for oasis7_agent_api::world_action::MainTokenBurnPolicy {
     fn fixture() -> Self {
@@ -354,6 +2075,22 @@ impl Fixture for oasis7_agent_api::world_action::MainTokenConfig {
                 <oasis7_agent_api::world_action::MainTokenIssuanceSplitPolicy as Fixture>::fixture(),
             burn_policy: <oasis7_agent_api::world_action::MainTokenBurnPolicy as Fixture>::fixture(
             ),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/main_token.rs :: MainTokenGenesisAllocationBucketState
+impl Fixture for crate::main_token::MainTokenGenesisAllocationBucketState {
+    fn fixture() -> Self {
+        Self {
+            bucket_id: <String as Fixture>::fixture(),
+            ratio_bps: <u32 as Fixture>::fixture(),
+            recipient: <String as Fixture>::fixture(),
+            cliff_epochs: <u64 as Fixture>::fixture(),
+            linear_unlock_epochs: <u64 as Fixture>::fixture(),
+            start_epoch: <u64 as Fixture>::fixture(),
+            allocated_amount: <u64 as Fixture>::fixture(),
+            claimed_amount: <u64 as Fixture>::fixture(),
         }
     }
 }
@@ -398,12 +2135,89 @@ impl Fixture for oasis7_agent_api::world_action::MainTokenIssuanceSplitPolicy {
     }
 }
 
+// Original: crates/oasis7_world_state/src/main_token.rs :: MainTokenNodePointsBridgeDistribution
+impl Fixture for crate::main_token::MainTokenNodePointsBridgeDistribution {
+    fn fixture() -> Self {
+        Self {
+            node_id: <String as Fixture>::fixture(),
+            account_id: <String as Fixture>::fixture(),
+            amount: <u64 as Fixture>::fixture(),
+        }
+    }
+}
+
 // Original: crates/oasis7_agent_api/src/world_action/main_token.rs :: MainTokenTreasuryDistribution
 impl Fixture for oasis7_agent_api::world_action::MainTokenTreasuryDistribution {
     fn fixture() -> Self {
         Self {
             account_id: <String as Fixture>::fixture(),
             amount: <u64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/manifest.rs :: Manifest
+impl Fixture for crate::manifest::Manifest {
+    fn fixture() -> Self {
+        Self {
+            version: <u64 as Fixture>::fixture(),
+            content: <serde_json::Value as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/manifest.rs :: ManifestPatch
+impl Fixture for crate::manifest::ManifestPatch {
+    fn fixture() -> Self {
+        Self {
+            base_manifest_hash: <String as Fixture>::fixture(),
+            ops: <Vec<crate::manifest::ManifestPatchOp> as Fixture>::fixture(),
+            new_version: <Option<u64> as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/manifest.rs :: ManifestPatchOp
+impl Fixture for crate::manifest::ManifestPatchOp {
+    fn fixture() -> Self {
+        Self::Set {
+            path: <crate::types::PatchPath as Fixture>::fixture(),
+            value: <serde_json::Value as Fixture>::fixture(),
+        }
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::Set {
+            path: <crate::types::PatchPath as Fixture>::fixture(),
+            value: <serde_json::Value as Fixture>::fixture(),
+        });
+        f(Self::Remove {
+            path: <crate::types::PatchPath as Fixture>::fixture(),
+        });
+    }
+}
+
+// Original: crates/oasis7_world_state/src/manifest.rs :: ManifestUpdate
+impl Fixture for crate::manifest::ManifestUpdate {
+    fn fixture() -> Self {
+        Self {
+            manifest: <crate::manifest::Manifest as Fixture>::fixture(),
+            manifest_hash: <String as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/events.rs :: MaterialMarketQuote
+impl Fixture for crate::events::MaterialMarketQuote {
+    fn fixture() -> Self {
+        Self {
+            kind: <String as Fixture>::fixture(),
+            requested_amount: <i64 as Fixture>::fixture(),
+            local_available_amount: <i64 as Fixture>::fixture(),
+            world_available_amount: <i64 as Fixture>::fixture(),
+            local_deficit_amount: <i64 as Fixture>::fixture(),
+            transit_loss_bps: <i64 as Fixture>::fixture(),
+            governance_tax_bps: <u16 as Fixture>::fixture(),
+            effective_cost_index_ppm: <i64 as Fixture>::fixture(),
         }
     }
 }
@@ -418,6 +2232,26 @@ impl Fixture for oasis7_agent_api::world_action::ModuleInstallTarget {
         f(Self::LocationInfrastructure {
             location_id: <String as Fixture>::fixture(),
         });
+    }
+}
+
+// Original: crates/oasis7_world_state/src/world_event.rs :: ModuleRuntimeChargeEvent
+impl Fixture for crate::world_event::ModuleRuntimeChargeEvent {
+    fn fixture() -> Self {
+        Self {
+            module_id: <String as Fixture>::fixture(),
+            trace_id: <String as Fixture>::fixture(),
+            payer_agent_id: <String as Fixture>::fixture(),
+            compute_fee_kind: <oasis7_agent_api::world_action::ResourceKind as Fixture>::fixture(),
+            compute_fee_amount: <i64 as Fixture>::fixture(),
+            electricity_fee_kind:
+                <oasis7_agent_api::world_action::ResourceKind as Fixture>::fixture(),
+            electricity_fee_amount: <i64 as Fixture>::fixture(),
+            input_bytes: <u64 as Fixture>::fixture(),
+            output_bytes: <u64 as Fixture>::fixture(),
+            effect_count: <u32 as Fixture>::fixture(),
+            emit_count: <u32 as Fixture>::fixture(),
+        }
     }
 }
 
@@ -458,6 +2292,266 @@ impl Fixture for oasis7_agent_api::world_action::NodeSettlement {
     }
 }
 
+// Original: crates/oasis7_world_state/src/effect.rs :: OriginKind
+impl Fixture for crate::effect::OriginKind {
+    fn fixture() -> Self {
+        Self::Reducer
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::Reducer);
+        f(Self::Plan);
+        f(Self::Module);
+        f(Self::System);
+    }
+}
+
+// Original: crates/oasis7_world_state/src/service_admission/participant.rs :: ParticipantEntryPolicyV1
+impl Fixture for crate::service_admission::participant::ParticipantEntryPolicyV1 {
+    fn fixture() -> Self {
+        Self {
+            api_rev: <u32 as Fixture>::fixture(),
+            world_id: <String as Fixture>::fixture(),
+            genesis_digest: <String as Fixture>::fixture(),
+            identity_namespace:
+                <oasis7_agent_api::game::GameIdentityNamespaceV1 as Fixture>::fixture(),
+            issuer_public_key: <String as Fixture>::fixture(),
+            generation: <u64 as Fixture>::fixture(),
+            max_grant_ticks: <u64 as Fixture>::fixture(),
+            max_participants: <u64 as Fixture>::fixture(),
+            registry_complete: <bool as Fixture>::fixture(),
+            enabled: <bool as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: ParticipantMigrationBindingV1
+impl Fixture for crate::service_admission::participant_policy::ParticipantMigrationBindingV1 {
+    fn fixture() -> Self {
+        Self {
+            registration: <oasis7_agent_api::game::GameParticipantRegisterV1 as Fixture>::fixture(),
+            agent_id: <String as Fixture>::fixture(),
+            owner_binding: <String as Fixture>::fixture(),
+            owner_generation: <u64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: ParticipantMigrationManifestV1
+impl Fixture for crate::service_admission::participant_policy::ParticipantMigrationManifestV1 {
+    fn fixture() -> Self {
+        Self {
+            api_rev: <u32 as Fixture>::fixture(),
+            policy_digest: <String as Fixture>::fixture(),
+            world_id: <String as Fixture>::fixture(),
+            genesis_digest: <String as Fixture>::fixture(),
+            branch_id: <String as Fixture>::fixture(),
+            reorg_epoch: <u64 as Fixture>::fixture(),
+            identity_namespace:
+                <oasis7_agent_api::game::GameIdentityNamespaceV1 as Fixture>::fixture(),
+            source_snapshot_epoch: <u64 as Fixture>::fixture(),
+            source_watermark: <String as Fixture>::fixture(),
+            source_snapshot_digest: <String as Fixture>::fixture(),
+            complete: <bool as Fixture>::fixture(),
+            previous_registry_digest: <String as Fixture>::fixture(),
+            legacy_owner_state_digest: <String as Fixture>::fixture(),
+            entries: <Vec<
+                crate::service_admission::SignedReadRequest<
+                    crate::service_admission::participant_policy::ParticipantMigrationBindingV1,
+                >,
+            > as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/service_admission/participant_policy.rs :: ParticipantPolicyProofV1
+impl Fixture for crate::service_admission::participant_policy::ParticipantPolicyProofV1 {
+    fn fixture() -> Self {
+        Self {
+            manifest: <crate::service_admission::SignedReadRequest<
+                crate::service_admission::participant_policy::ParticipantMigrationManifestV1,
+            > as Fixture>::fixture(),
+            certificate:
+                <oasis7_agent_api::world_action::GovernanceFinalityCertificate as Fixture>::fixture(
+                ),
+            signatures: <std::collections::BTreeMap<String, String> as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/policy.rs :: PolicyDecision
+impl Fixture for crate::policy::PolicyDecision {
+    fn fixture() -> Self {
+        Self::Allow
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::Allow);
+        f(Self::Deny {
+            reason: <String as Fixture>::fixture(),
+        });
+    }
+}
+
+// Original: crates/oasis7_world_state/src/policy.rs :: PolicyDecisionRecord
+impl Fixture for crate::policy::PolicyDecisionRecord {
+    fn fixture() -> Self {
+        Self {
+            intent_id: <String as Fixture>::fixture(),
+            decision: <crate::policy::PolicyDecision as Fixture>::fixture(),
+            effect_kind: <String as Fixture>::fixture(),
+            cap_ref: <String as Fixture>::fixture(),
+            origin_kind: <crate::effect::OriginKind as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/state/industry_state.rs :: ProductValidationAttemptV1
+impl Fixture for crate::state::ProductValidationAttemptV1 {
+    fn fixture() -> Self {
+        Self {
+            job_id: <u64 as Fixture>::fixture(),
+            validation_index: <Option<u32> as Fixture>::fixture(),
+            requester_agent_id: <String as Fixture>::fixture(),
+            module_id: <String as Fixture>::fixture(),
+            stack: <oasis7_wasm_abi::MaterialStack as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/state.rs :: ProductValidationDeliveryCursor
+impl Fixture for crate::state::ProductValidationDeliveryCursor {
+    fn fixture() -> Self {
+        Self {
+            routed_through_event_id: <u64 as Fixture>::fixture(),
+            event_id_era: <u64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/state/industry_state.rs :: ProductValidationReceiptV1
+impl Fixture for crate::state::ProductValidationReceiptV1 {
+    fn fixture() -> Self {
+        Self {
+            job_id: <u64 as Fixture>::fixture(),
+            validation_index: <Option<u32> as Fixture>::fixture(),
+            requester_agent_id: <String as Fixture>::fixture(),
+            module_id: <String as Fixture>::fixture(),
+            stack: <oasis7_wasm_abi::MaterialStack as Fixture>::fixture(),
+            decision: <oasis7_wasm_abi::ProductValidationDecision as Fixture>::fixture(),
+            failure_detail: <Option<String> as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/governance.rs :: ProposalDecision
+impl Fixture for crate::governance::ProposalDecision {
+    fn fixture() -> Self {
+        Self::Approve
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::Approve);
+        f(Self::Reject {
+            reason: <String as Fixture>::fixture(),
+        });
+    }
+}
+
+// Original: crates/oasis7_world_state/src/effect.rs :: ReceiptParticipantSignature
+impl Fixture for crate::effect::ReceiptParticipantSignature {
+    fn fixture() -> Self {
+        Self {
+            signer_node_id: <String as Fixture>::fixture(),
+            signature_hex: <String as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/effect.rs :: ReceiptSignature
+impl Fixture for crate::effect::ReceiptSignature {
+    fn fixture() -> Self {
+        Self {
+            algorithm: <crate::effect::SignatureAlgorithm as Fixture>::fixture(),
+            signature_hex: <String as Fixture>::fixture(),
+            signer_node_id: <Option<String> as Fixture>::fixture(),
+            threshold: <Option<u16> as Fixture>::fixture(),
+            participants: <Vec<String> as Fixture>::fixture(),
+            consensus_height: <Option<u64> as Fixture>::fixture(),
+            receipts_root: <Option<String> as Fixture>::fixture(),
+            participant_signatures:
+                <Vec<crate::effect::ReceiptParticipantSignature> as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_agent_api/src/world_quote/authority.rs :: RejectReason
+impl Fixture for oasis7_agent_api::world_quote::RejectReason {
+    fn fixture() -> Self {
+        Self::AgentAlreadyExists {
+            agent_id: <String as Fixture>::fixture(),
+        }
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::AgentAlreadyExists {
+            agent_id: <String as Fixture>::fixture(),
+        });
+        f(Self::AgentNotFound {
+            agent_id: <String as Fixture>::fixture(),
+        });
+        f(Self::AgentsNotCoLocated {
+            agent_id: <String as Fixture>::fixture(),
+            other_agent_id: <String as Fixture>::fixture(),
+        });
+        f(Self::InvalidAmount {
+            amount: <i64 as Fixture>::fixture(),
+        });
+        f(Self::InsufficientResource {
+            agent_id: <String as Fixture>::fixture(),
+            kind: <oasis7_agent_api::world_action::ResourceKind as Fixture>::fixture(),
+            requested: <i64 as Fixture>::fixture(),
+            available: <i64 as Fixture>::fixture(),
+        });
+        f(
+            Self::InsufficientResources {
+                deficits: <std::collections::BTreeMap<
+                    oasis7_agent_api::world_action::ResourceKind,
+                    i64,
+                > as Fixture>::fixture(),
+            },
+        );
+        f(Self::InsufficientMaterial {
+            material_kind: <String as Fixture>::fixture(),
+            requested: <i64 as Fixture>::fixture(),
+            available: <i64 as Fixture>::fixture(),
+        });
+        f(Self::MaterialTransferDistanceExceeded {
+            distance_km: <i64 as Fixture>::fixture(),
+            max_distance_km: <i64 as Fixture>::fixture(),
+        });
+        f(Self::MaterialTransitCapacityExceeded {
+            in_flight: <usize as Fixture>::fixture(),
+            max_in_flight: <usize as Fixture>::fixture(),
+        });
+        f(Self::FactoryNotFound {
+            factory_id: <String as Fixture>::fixture(),
+        });
+        f(Self::FactoryBusy {
+            factory_id: <String as Fixture>::fixture(),
+            active_jobs: <usize as Fixture>::fixture(),
+            recipe_slots: <u16 as Fixture>::fixture(),
+        });
+        f(Self::RuleDenied {
+            notes: <Vec<String> as Fixture>::fixture(),
+        });
+    }
+}
+
+// Original: crates/oasis7_world_state/src/rules.rs :: ResourceDelta
+impl Fixture for crate::rules::ResourceDelta {
+    fn fixture() -> Self {
+        Self { entries: <std::collections::BTreeMap<oasis7_agent_api::world_action::ResourceKind, i64> as Fixture>::fixture(),
+ }
+    }
+}
+
 // Original: crates/oasis7_domain_types/src/world_resource.rs :: ResourceKind
 impl Fixture for oasis7_agent_api::world_action::ResourceKind {
     fn fixture() -> Self {
@@ -466,6 +2560,35 @@ impl Fixture for oasis7_agent_api::world_action::ResourceKind {
     fn each(mut f: impl FnMut(Self)) {
         f(Self::Electricity);
         f(Self::Data);
+    }
+}
+
+// Original: crates/oasis7_world_state/src/main_token.rs :: RestrictedStarterClaimRefundSink
+impl Fixture for crate::main_token::RestrictedStarterClaimRefundSink {
+    fn fixture() -> Self {
+        Self::BeneficiaryRestrictedBalance
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::BeneficiaryRestrictedBalance);
+        f(Self::SourceTreasuryBucket);
+    }
+}
+
+// Original: crates/oasis7_world_state/src/snapshot.rs :: RollbackEvent
+impl Fixture for crate::snapshot::RollbackEvent {
+    fn fixture() -> Self {
+        Self {
+            snapshot_hash: <String as Fixture>::fixture(),
+            snapshot_journal_len: <usize as Fixture>::fixture(),
+            prior_journal_len: <usize as Fixture>::fixture(),
+            reason: <String as Fixture>::fixture(),
+            rollback_ticket: <String as Fixture>::fixture(),
+            on_call_approver: <String as Fixture>::fixture(),
+            governance_approver: <String as Fixture>::fixture(),
+            on_call_authority_id: <String as Fixture>::fixture(),
+            governance_authority_id: <String as Fixture>::fixture(),
+            authorization_nonce: <String as Fixture>::fixture(),
+        }
     }
 }
 
@@ -493,5 +2616,228 @@ impl Fixture for oasis7_agent_api::world_action::RootOperationV1 {
                 oasis7_agent_api::world_action::IndustrialInputSlotV1,
             > as Fixture>::fixture(),
         }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/rules.rs :: RuleDecisionRecord
+impl Fixture for crate::rules::RuleDecisionRecord {
+    fn fixture() -> Self {
+        Self {
+            action_id: <u64 as Fixture>::fixture(),
+            module_id: <String as Fixture>::fixture(),
+            stage: <oasis7_wasm_abi::ModuleSubscriptionStage as Fixture>::fixture(),
+            verdict: <crate::rules::RuleVerdict as Fixture>::fixture(),
+            override_action: <Option<oasis7_agent_api::world_action::Action> as Fixture>::fixture(),
+            cost: <crate::rules::ResourceDelta as Fixture>::fixture(),
+            notes: <Vec<String> as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/rules.rs :: RuleVerdict
+impl Fixture for crate::rules::RuleVerdict {
+    fn fixture() -> Self {
+        Self::Allow
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::Allow);
+        f(Self::Deny);
+        f(Self::Modify);
+    }
+}
+
+// Original: crates/oasis7_client_api/src/safe_alternative.rs :: SafeAlternativeCommandV1
+impl Fixture for oasis7_client_api::safe_alternative::SafeAlternativeCommandV1 {
+    fn fixture() -> Self {
+        Self { api_rev: <u32 as Fixture>::fixture(),
+client_operation_id: <String as Fixture>::fixture(),
+world_id: <String as Fixture>::fixture(),
+genesis_digest: <String as Fixture>::fixture(),
+branch_id: <String as Fixture>::fixture(),
+reorg_epoch: <u64 as Fixture>::fixture(),
+agent_id: <String as Fixture>::fixture(),
+owner_binding: <String as Fixture>::fixture(),
+owner_generation: <u64 as Fixture>::fixture(),
+operation: <oasis7_client_api::safe_alternative::SafeAlternativeOperationV1 as Fixture>::fixture(),
+ }
+    }
+}
+
+// Original: crates/oasis7_client_api/src/safe_alternative.rs :: SafeAlternativeOperationV1
+impl Fixture for oasis7_client_api::safe_alternative::SafeAlternativeOperationV1 {
+    fn fixture() -> Self {
+        Self::Propose {
+            request_id: <String as Fixture>::fixture(),
+            original:
+                <oasis7_client_api::safe_alternative::FineGrainedMoveRequestV1 as Fixture>::fixture(
+                ),
+            valid_until_tick: <u64 as Fixture>::fixture(),
+            predecessor_request_id: <Option<String> as Fixture>::fixture(),
+        }
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::Propose {
+            request_id: <String as Fixture>::fixture(),
+            original:
+                <oasis7_client_api::safe_alternative::FineGrainedMoveRequestV1 as Fixture>::fixture(
+                ),
+            valid_until_tick: <u64 as Fixture>::fixture(),
+            predecessor_request_id: <Option<String> as Fixture>::fixture(),
+        });
+        f(Self::Reevaluate {
+            request_id: <String as Fixture>::fixture(),
+            valid_until_tick: <u64 as Fixture>::fixture(),
+        });
+        f(Self::Confirm {
+            request_id: <String as Fixture>::fixture(),
+            generation: <u64 as Fixture>::fixture(),
+            candidate_id: <String as Fixture>::fixture(),
+            candidate_digest: <String as Fixture>::fixture(),
+            confirmation_id: <String as Fixture>::fixture(),
+            valid_until_tick: <u64 as Fixture>::fixture(),
+        });
+        f(Self::Execute {
+            request_id: <String as Fixture>::fixture(),
+            authorization_id: <String as Fixture>::fixture(),
+            execution_id: <String as Fixture>::fixture(),
+        });
+        f(Self::Cancel {
+            request_id: <String as Fixture>::fixture(),
+        });
+        f(Self::Read {
+            request_id: <String as Fixture>::fixture(),
+        });
+    }
+}
+
+// Original: crates/oasis7_world_state/src/effect.rs :: SignatureAlgorithm
+impl Fixture for crate::effect::SignatureAlgorithm {
+    fn fixture() -> Self {
+        Self::HmacSha256
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::HmacSha256);
+        f(Self::Ed25519);
+        f(Self::ThresholdEd25519);
+    }
+}
+
+// Original: crates/oasis7_client_api/src/world_service.rs :: SignedReadRequest
+impl<T: Fixture> Fixture for crate::service_admission::SignedReadRequest<T> {
+    fn fixture() -> Self {
+        Self {
+            request: <T as Fixture>::fixture(),
+            subject_public_key: <String as Fixture>::fixture(),
+            signature_hex: <String as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/snapshot.rs :: SnapshotMeta
+impl Fixture for crate::snapshot::SnapshotMeta {
+    fn fixture() -> Self {
+        Self {
+            journal_len: <usize as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/task_terminal_v2.rs :: TaskTerminalRecordV2
+impl Fixture for crate::task_terminal_v2::TaskTerminalRecordV2 {
+    fn fixture() -> Self {
+        Self {
+            schema_revision: <u32 as Fixture>::fixture(),
+            original: <crate::service_admission::SignedReadRequest<
+                oasis7_agent_api::game::GameTaskRevokeAndCloseV2,
+            > as Fixture>::fixture(),
+            committed_height: <u64 as Fixture>::fixture(),
+            committed_at_unix_ms: <u64 as Fixture>::fixture(),
+            stop_predecessor_canonical_cbor: <Option<Vec<u8>> as Fixture>::fixture(),
+            closed: <oasis7_agent_api::game::GameTaskClosedV2 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/gameplay_state.rs :: WarParticipantOutcome
+impl Fixture for crate::gameplay_state::WarParticipantOutcome {
+    fn fixture() -> Self {
+        Self {
+            agent_id: <String as Fixture>::fixture(),
+            electricity_delta: <i64 as Fixture>::fixture(),
+            data_delta: <i64 as Fixture>::fixture(),
+            reputation_delta: <i64 as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/world_event.rs :: WorldEvent
+impl Fixture for crate::world_event::WorldEvent {
+    fn fixture() -> Self {
+        Self {
+            id: <u64 as Fixture>::fixture(),
+            time: <u64 as Fixture>::fixture(),
+            caused_by: <Option<crate::events::CausedBy> as Fixture>::fixture(),
+            body: <crate::world_event::WorldEventBody as Fixture>::fixture(),
+        }
+    }
+}
+
+// Original: crates/oasis7_world_state/src/world_event.rs :: WorldEventBody
+impl Fixture for crate::world_event::WorldEventBody {
+    fn fixture() -> Self {
+        Self::Domain(<crate::events::DomainEvent as Fixture>::fixture())
+    }
+    fn each(mut f: impl FnMut(Self)) {
+        f(Self::Domain(
+            <crate::events::DomainEvent as Fixture>::fixture(),
+        ));
+        f(Self::EffectQueued(
+            <crate::effect::EffectIntent as Fixture>::fixture(),
+        ));
+        f(Self::ReceiptAppended(
+            <crate::effect::EffectReceipt as Fixture>::fixture(),
+        ));
+        f(Self::CapabilityAuthorization(
+            <crate::world_event::CapabilityAuthorizationEvent as Fixture>::fixture(),
+        ));
+        f(Self::PolicyDecisionRecorded(
+            <crate::policy::PolicyDecisionRecord as Fixture>::fixture(),
+        ));
+        f(Self::RuleDecisionRecorded(
+            <crate::rules::RuleDecisionRecord as Fixture>::fixture(),
+        ));
+        f(Self::ActionOverridden(
+            <crate::rules::ActionOverrideRecord as Fixture>::fixture(),
+        ));
+        f(Self::Governance(
+            <crate::governance::GovernanceEvent as Fixture>::fixture(),
+        ));
+        f(Self::ModuleEvent(
+            <oasis7_wasm_abi::ModuleEvent as Fixture>::fixture(),
+        ));
+        f(Self::ModuleCallFailed(
+            <oasis7_wasm_abi::ModuleCallFailure as Fixture>::fixture(),
+        ));
+        f(Self::ModuleEmitted(
+            <oasis7_wasm_abi::ModuleEmitEvent as Fixture>::fixture(),
+        ));
+        f(Self::ModuleStateUpdated(
+            <oasis7_wasm_abi::ModuleStateUpdate as Fixture>::fixture(),
+        ));
+        f(Self::ModuleRuntimeCharged(
+            <crate::world_event::ModuleRuntimeChargeEvent as Fixture>::fixture(),
+        ));
+        f(Self::ProductValidationDeliveryCursorUpdated(
+            <crate::state::ProductValidationDeliveryCursor as Fixture>::fixture(),
+        ));
+        f(Self::SnapshotCreated(
+            <crate::snapshot::SnapshotMeta as Fixture>::fixture(),
+        ));
+        f(Self::ManifestUpdated(
+            <crate::manifest::ManifestUpdate as Fixture>::fixture(),
+        ));
+        f(Self::RollbackApplied(
+            <crate::snapshot::RollbackEvent as Fixture>::fixture(),
+        ));
     }
 }
