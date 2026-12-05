@@ -356,7 +356,7 @@ impl TrustedCommandStage<'_> {
         self.add_resource_update(charge.electricity_fee_kind, charge.electricity_fee_amount);
         Ok(())
     }
-    fn merge_indexed_fee(&mut self, mut fee: MemoryReservation) -> Result<()> {
+    pub(super) fn merge_indexed_fee(&mut self, mut fee: MemoryReservation) -> Result<()> {
         self.indexed_allocations
             .as_mut()
             .ok_or(WorldError::JournalMismatch)?
