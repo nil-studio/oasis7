@@ -51,7 +51,14 @@ pub(super) struct CommandSeed {
     pub cache: oasis7_wasm_abi::ModuleCache,
     pub visuals: BTreeMap<String, ModuleVisualEntity>,
     pub schedule: BTreeMap<String, WorldTime>,
+    pub fees: CommandSeedFees,
     pub fee: MemoryReservation,
+}
+pub(in crate::world) struct CommandSeedFees {
+    pub cache: MemoryReservation,
+    pub visuals: MemoryReservation,
+    pub schedule: MemoryReservation,
+    pub resources: MemoryReservation,
 }
 impl CommandSeed {
     pub(super) fn new(base: &World, io: &dyn CommandEffectBackend) -> Result<Self> {
@@ -73,14 +80,10 @@ impl CommandSeed {
         // The actual cache owns three BTree maps. The iterator does not clone
         // an Arc or touch recency; cloning below preserves all three maps and
         // the next-recency counter rather than reconstructing their contents.
-        let mut bytes = size_of::<Self>();
+        let mut bytes = 0;
         bytes = add(bytes, tree::<String, ModuleArtifact>(n)?)?;
         bytes = add(bytes, tree::<String, u128>(n)?)?;
         bytes = add(bytes, tree::<u128, String>(n)?)?;
-        // ResourceKind is closed to two variants; these scalar destination
-        // updates are admitted before the first insertion, not hidden in an
-        // unrelated visual/cache backing allowance.
-        bytes = add(bytes, tree::<ResourceKind, i64>(2)?)?;
         for (key, artifact) in base.module_cache.iter() {
             bytes = add(bytes, mul(text(io, key, 2)?, 3)?)?;
             bytes = add(bytes, text(io, &artifact.wasm_hash, 2)?)?;
@@ -90,25 +93,29 @@ impl CommandSeed {
             bytes = add(bytes, add(artifact.bytes.len(), 2 * size_of::<usize>())?)?;
             io.charge_work_at_depth(1, artifact.bytes.len() as u64, 2)?;
         }
-        bytes = add(
-            bytes,
-            tree::<String, ModuleVisualEntity>(base.state.module_visual_entities.len())?,
-        )?;
+        let cache_fee = io.reserve_owned(bytes)?;
+        bytes = tree::<String, ModuleVisualEntity>(base.state.module_visual_entities.len())?;
         for (key, value) in &base.state.module_visual_entities {
             bytes = add(bytes, add(text(io, key, 1)?, visual(io, value)?)?)?;
         }
-        bytes = add(
-            bytes,
-            tree::<String, WorldTime>(base.module_tick_schedule.len())?,
-        )?;
+        let visual_fee = io.reserve_owned(bytes)?;
+        bytes = tree::<String, WorldTime>(base.module_tick_schedule.len())?;
         for key in base.module_tick_schedule.keys() {
             bytes = add(bytes, text(io, key, 1)?)?;
         }
-        let fee = io.reserve_owned(bytes)?;
+        let schedule_fee = io.reserve_owned(bytes)?;
+        let resource_fee = io.reserve_owned(tree::<ResourceKind, i64>(2)?)?;
+        let fee = io.reserve_owned(size_of::<Self>())?;
         Ok(Self {
             cache: base.module_cache.clone(),
             visuals: base.state.module_visual_entities.clone(),
             schedule: base.module_tick_schedule.clone(),
+            fees: CommandSeedFees {
+                cache: cache_fee,
+                visuals: visual_fee,
+                schedule: schedule_fee,
+                resources: resource_fee,
+            },
             fee,
         })
     }
@@ -129,6 +136,7 @@ pub(in crate::world) struct IndexedCommandParts {
     pub next_intent_id: u64,
     pub next_intent_id_era: u64,
     pub events: Vec<WorldEvent>,
+    pub seed_fees: CommandSeedFees,
     pub fee: MemoryReservation,
 }
 impl<'a> TrustedCommandStage<'a> {
@@ -140,6 +148,7 @@ impl<'a> TrustedCommandStage<'a> {
             cache,
             visuals,
             schedule,
+            fees,
             fee,
         } = CommandSeed::new(base, backend)?;
         Ok(Self {
@@ -161,6 +170,7 @@ impl<'a> TrustedCommandStage<'a> {
             module_tick_schedule: schedule,
             module_tick_routing_sample: None,
             indexed_allocations: Some(fee),
+            indexed_seed_fees: Some(fees),
         })
     }
     pub(in crate::world) fn into_indexed_parts(self) -> Result<IndexedCommandParts> {
@@ -179,6 +189,7 @@ impl<'a> TrustedCommandStage<'a> {
             next_intent_id: self.next_intent_id,
             next_intent_id_era: self.next_intent_id_era,
             events: self.events,
+            seed_fees: self.indexed_seed_fees.ok_or(WorldError::JournalMismatch)?,
             fee: self
                 .indexed_allocations
                 .ok_or(WorldError::JournalMismatch)?,
@@ -437,5 +448,15 @@ impl TrustedCommandStage<'_> {
             ));
         }
         Ok(intent)
+    }
+}
+
+impl IndexedCommandParts {
+    pub(in crate::world) fn reserved_owned_bytes(&self) -> usize {
+        self.fee.bytes()
+            + self.seed_fees.cache.bytes()
+            + self.seed_fees.visuals.bytes()
+            + self.seed_fees.schedule.bytes()
+            + self.seed_fees.resources.bytes()
     }
 }
