@@ -502,7 +502,7 @@ class WorkflowCorePart9(unittest.TestCase):
         job = JOBS['viewer-js-required']
         self.assertIn('uses: ./.github/actions/setup-ci-browser', job)
         self.assertIn('browser: agent', job)
-        self.assertIn("node-version: '24'", job)
+        self.assertIn("node-version: '26'", job)
         self.assertNotIn('cache-mode: write', job)
         group = re.search(r'^    viewer_js_required\) (.*?) ;;$',
                           (ROOT / 'scripts/ci-tests.sh').read_text(), re.M).group(1)
@@ -512,7 +512,7 @@ class WorkflowCorePart9(unittest.TestCase):
     def test_signed_read_codegen_runs_in_support_and_full(self):
         job = JOBS['workspace-support-other']
         self.assertIn('actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1', job)
-        self.assertIn("node-version: '22'", job)
+        self.assertIn("node-version: '26'", job)
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
         function = driver.split('run_signed_read_protocol_contract_tests() {', 1)[1].split('\n}', 1)[0]
         self.assertIn('protocol_codegen/generate.py check', function)
@@ -537,7 +537,7 @@ class WorkflowCorePart9(unittest.TestCase):
             performance = JOBS['viewer-performance-report']
             self.assertIn('uses: ./.github/actions/setup-ci-browser', performance)
             self.assertIn('browser: agent', performance)
-            self.assertIn("node-version: '24'", performance)
+            self.assertIn("node-version: '26'", performance)
             self.assertLess(performance.index('Install pinned performance browser'), performance.index('Execute selected group'))
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
         for job, forbidden in [('net', 'Verify pinned network source'),
@@ -669,7 +669,7 @@ class WorkflowCorePart9(unittest.TestCase):
         oss_leaf = ROOT / 'docker/ci-base/ecs-oss/Dockerfile'
         if oss_leaf.is_file():
             leaf = oss_leaf.read_text()
-            self.assertIn('FROM ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:ba7c763f7b634b672c6dccef1384bce4daf7abd44a65d613696a748891e3c0ed AS api-base\n', leaf)
+            self.assertIn('FROM ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:379cad4f95a2b71df92e7138c01d9332cbb558d92e3b02ea58bd41d59dbbd95e AS api-base\n', leaf)
             self.assertIn('FROM api-base AS ecs-oss-publisher\n', leaf)
             self.assertIn('RUN --network=none python3 /opt/oss-build/prepare.py install /tmp/oss-distributions\n', leaf)
             self.assertIn('COPY --from=sdk-builder /opt/oasis7-oss /opt/oasis7-oss\n', leaf)

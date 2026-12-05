@@ -125,7 +125,7 @@ class WorkflowCorePart12(unittest.TestCase):
             if job not in JOBS:
                 continue
             self.assertIn('uses: ./.github/actions/setup-ci-browser', JOBS[job])
-            self.assertIn("node-version: '24'", JOBS[job])
+            self.assertIn("node-version: '26'", JOBS[job])
             self.assertNotIn('cache-mode: write', JOBS[job])
         lock = json.loads((ROOT / 'scripts/ci-browser-tools/package-lock.json').read_text())
         for name, version in (('agent-browser', '0.43.0'), ('@agent-browser/cli-linux-x64-gnu', '0.43.0'),

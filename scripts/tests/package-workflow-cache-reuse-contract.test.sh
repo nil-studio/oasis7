@@ -860,7 +860,7 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
             assert "pkg-config --exists wayland-client x11 alsa libudev openssl" in before_cache
         default = env["RUST_TOOLCHAIN"]
         toolchains.add(default)
-    web_image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5'
+    web_image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef'
     image_lane = (name == 'web-wasm-cache' and '      image: ' + web_image + '\n' in body) or image_web
     if image_lane:
         before_cache = body[:cache.start()]

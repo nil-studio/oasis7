@@ -88,7 +88,7 @@ jobs:
     container:
       image: >-
         ${{ (inputs.ordinary_build_image || inputs.ordinary_candidate_image) == 'true' &&
-            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8' || '' }}
+            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd' || '' }}
       options: --user 1001:1001 --init --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
       volumes:
         - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
@@ -128,7 +128,7 @@ jobs:
           SOURCE_SHA: ${{ inputs.source_sha }}
           EXPECTED_TESTED_SHA: ${{ inputs.tested_sha }}
           SELECTION_SHA256: ${{ inputs.selection_sha256 }}
-          EXPECTED_ORDINARY_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8
+          EXPECTED_ORDINARY_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd
         run: |
           set -euo pipefail
           export ORDINARY_ARTIFACT_CHECKOUT=/home/runner/work/oasis7/oasis7
@@ -410,9 +410,9 @@ jobs:
     env:
       ImageOS: ubuntu24
       ORDINARY_ARTIFACT_CHECKOUT: /home/runner/work/oasis7/oasis7
-      ORDINARY_BUILD_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8
+      ORDINARY_BUILD_IMAGE: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8
+      image: ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd
       volumes:
         - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
       credentials:

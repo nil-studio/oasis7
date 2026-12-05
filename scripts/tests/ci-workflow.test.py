@@ -925,7 +925,7 @@ class Workflow(unittest.TestCase):
     runs-on: ubuntu-24.04
     timeout-minutes: 210
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a
       options: >-
         --user 1001:1001 --init
     steps:
@@ -1783,7 +1783,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     self.assertIn(marker, all_jobs[job_name])
         self.assertEqual(node_jobs, expected)
         if 'launcher-web' in all_jobs: self.assertNotIn('oasis7_viewer', all_jobs['launcher-web'])
-        if 'site-quality' in all_jobs: self.assertIn("node-version: '24'", all_jobs['site-quality'])
+        if 'site-quality' in all_jobs: self.assertIn("node-version: '26'", all_jobs['site-quality'])
         for name in node_jobs - {'site-quality','workspace-support-legacy','workspace-support-other'}:
             self.assertIn('cache: npm',all_jobs[name])
             self.assertIn('cache-dependency-path: crates/oasis7_viewer/package-lock.json',all_jobs[name])

@@ -139,7 +139,7 @@ def inside(phase):
                                                      int(os.environ['OASIS7_FULL_WORKSPACE_INODE']))):
         raise ValueError('image source or workspace bind identity mismatch')
     env = os.environ.copy()
-    env['PATH'] = f'/opt/oasis7-node22/bin:{Path(env["RUNNER_TEMP"]) / "tools"}:{TEMP / "ci-tools/bin"}:' + env['PATH']
+    env['PATH'] = f'/opt/oasis7-node26/bin:{Path(env["RUNNER_TEMP"]) / "tools"}:{TEMP / "ci-tools/bin"}:' + env['PATH']
     if phase == 'npm':
         return subprocess.run(['npm', 'ci', '--prefix', 'crates/oasis7_viewer'], env=env, check=False).returncode
     if phase == 'full':

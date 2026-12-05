@@ -96,7 +96,7 @@ ORIGINAL_PUBLISHER = r'''  publish-preview:
           python3 scripts/ecs-preview-release.py "${args[@]}"
 '''
 PUBLISHER_CONTAINER = r'''    container:
-      image: ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:524d6cd5cbeb5190ade258a4f4e6ae0c63dc6839fa84b6700f58f99884ae99a4
+      image: ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher@sha256:9e424461fe706e7632fe31ef2296196675ba47e05805a2da1f123563a31877c7
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -114,7 +114,7 @@ PUBLISHER_PREFLIGHT = r'''      - name: Verify the preinstalled OSS publisher an
           test "$(id -u):$(id -g)" = 1001:1001
           test "$(command -v python3)" = /opt/oasis7-oss/bin/python3
           test ! -w /opt/oasis7-oss
-          /usr/local/bin/node -e 'require("node:assert/strict").equal(process.versions.node.split(".")[0], "24")'
+          /usr/local/bin/node -e 'require("node:assert/strict").equal(process.versions.node.split(".")[0], "26")'
           gh --version | grep -E '^gh version 2[.]105[.]0( |$)'
           python3 -I -B /opt/oasis7-oss-proof/smoke.py
           python3 -I -B -c 'import importlib; engine=importlib.import_module("crcmod.crcmod"); native=importlib.import_module("crcmod._crcfunext"); assert engine._usingExtension is True and engine._crcfun is native'
