@@ -124,6 +124,7 @@ fn consuming_replay_preserves_original_signed_ack_ids_prefix_and_tick_consensus(
     drop(snapshot);
     drop(cold);
     drop(sealed);
+    drop(guard);
     drop(ctx);
     drop(p);
     assert_eq!(memory.used(), 0);
@@ -157,6 +158,7 @@ fn consuming_replay_rejects_changed_retained_prefix_and_poison_prevents_seal() {
     assert!(ctx.is_poisoned());
     let guard = tx.guard();
     assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+    drop(guard);
     drop(error);
     drop(ctx);
     drop(p);
@@ -208,6 +210,7 @@ fn consuming_replay_cannot_install_a_sealed_old_simulation_tick() {
     assert!(ctx.is_poisoned());
     drop(error);
     drop(sealed);
+    drop(guard);
     drop(ctx);
     drop(p);
     assert_eq!(memory.used(), 0);
@@ -302,6 +305,7 @@ fn consuming_replay_cancel_or_panic_after_real_immutable_output_never_returns_a_
         assert_eq!(journal, unchanged);
         let guard = tx.guard();
         assert!(tx.seal_with_binding(&guard, &fence, 1).is_err());
+        drop(guard);
         drop(sink);
         drop(ctx);
         drop(p);
@@ -362,6 +366,7 @@ fn consuming_replay_late_unknown_ack_preserves_paid_error_and_cannot_seal() {
     assert_eq!(journal, unchanged);
     let guard = tx.guard();
     assert!(tx.seal_with_binding(&guard, &fence, 1).is_err());
+    drop(guard);
     drop(ctx);
     drop(p);
     assert!(memory.used() >= missing.len());
@@ -550,6 +555,7 @@ fn consuming_replay_full_original_activity_without_its_commit_is_rejected_like_h
         tx.seal_with_binding(&guard, &fence, produced.state.time)
             .is_err()
     );
+    drop(guard);
     drop(error);
     drop(ctx);
     drop(p);
