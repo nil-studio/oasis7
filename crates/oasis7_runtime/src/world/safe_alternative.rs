@@ -362,8 +362,9 @@ impl World {
             })
             .ok_or("candidate_stale")?;
         self.validate_alternative_scope(record, candidate, now)?;
-        let mut allocator = self.clone();
-        let action_id = allocator.allocate_next_action_id();
+        let mut next_id = self.next_action_id;
+        let mut era = self.next_action_id_era;
+        let action_id = Self::allocate_rolling_sequence_id(&mut next_id, &mut era);
         record["authorization"]["execution_id"] = json!(execution_id);
         record["authorization"]["action_id"] = json!(action_id);
         record["authorization"]["state"] = json!("bound");
@@ -816,4 +817,4 @@ impl World {
 
 #[cfg(test)]
 #[path = "safe_alternative_tests.rs"]
-mod tests;
+pub(crate) mod tests;
