@@ -29,6 +29,26 @@ artifacts = module('ci-test-artifacts')
 
 
 class BuildAndBundles(unittest.TestCase):
+    def test_worker_declaration_is_required_on_role_use_not_unrelated_helpers(self):
+        # The actual bare-selector import is covered by ci-support-profiles.
+        # Every worker-aware use must still fail before I/O for absent,
+        # ambiguous or malformed declarations, even on a non-worker manifest.
+        manifest = dict(target_triple='x86_64-unknown-linux-gnu', binaries={})
+        for declarations in ([], artifacts._WORKER_DECLARATIONS * 2):
+            with self.subTest(declarations=declarations), patch.object(artifacts, '_WORKER_DECLARATIONS', declarations):
+                for operation in (lambda: artifacts.worker_build_variant(),
+                                  lambda: artifacts.runtime_worker_harness({}),
+                                  lambda: artifacts.validate_runtime_worker(manifest),
+                                  lambda: artifacts.load(Path('/must-not-read-worker-fixture'))):
+                    with self.assertRaisesRegex(ValueError, 'exactly one declared'):
+                        operation()
+        for changes in (dict(package='missing-provider'), dict(features=[]),
+                        dict(features=['feature', 'feature']), dict(logical='wrong-role'),
+                        dict(env='invalid-env'), dict(extra=True)):
+            with self.subTest(changes=changes), patch.object(artifacts, '_WORKER_SPEC', artifacts._WORKER_SPEC | changes):
+                with self.assertRaisesRegex(ValueError, 'invalid declared'):
+                    artifacts.worker_build_variant()
+
     def test_runtime_worker_role_rejects_missing_or_incorrect_executables(self):
         import copy
         runtime = dict(package='oasis7_runtime', target='oasis7_runtime', target_kind=['lib'],
