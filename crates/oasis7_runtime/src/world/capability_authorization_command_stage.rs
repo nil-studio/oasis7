@@ -446,6 +446,43 @@ impl<'a> TrustedCommandStage<'a> {
             .map_err(|error| super::capability_authorization::deny(format!("state hash: {error}")))
     }
 
+    /// The paid opt-in command uses the original canonical-CBOR state hash,
+    /// with the same real overlays and retained-history validation.
+    pub(in crate::world) fn indexed_state_hash<R, W, C>(
+        &self,
+        control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    ) -> Result<
+        oasis7_proto::memory_budget::ReservedValue<String>,
+        crate::world::effect_event_stage::StageError,
+    >
+    where
+        R: oasis7_formal_protocol::incremental_state::MerkleNodeReader
+            + oasis7_formal_protocol::incremental_value::ValueNodeReader,
+        W: oasis7_formal_protocol::incremental_value::ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        use crate::world::effect_event_stage::StageError;
+        control.with_io(|_, _, _, ctx| {
+            ctx.contribute(|ctx| {
+                let validation =
+                    World::admit_state_rotation_validation(&self.base.state, ctx, 1, 0)?;
+                let overlay = CommandStateOverlay {
+                    module_states: &self.module_states,
+                    resources: &self.resource_updates,
+                    agents: &self.agent_updates,
+                };
+                let projection = WorldStateProjection::borrowed(validation.state())
+                    .with_command_overlay(overlay)
+                    .with_module_visual_entities_overlay(&self.module_visual_entities)
+                    .with_command_agent_resources(&self.agent_resource_updates);
+                let result = ctx
+                    .canonical_sha256(&projection)
+                    .map_err(StageError::Control);
+                validation.finish(result)
+            })
+        })
+    }
+
     pub(super) fn consensus_state_root_hash(&self) -> Result<String, WorldError> {
         if self.control.is_indexed() {
             return self.base.state_root_hash_with_indexed_command_overlay(
