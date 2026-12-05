@@ -935,4 +935,6 @@ Effects Emit 返回的 PolicyDenied 保留原可提交事件、allocator 与幂�
 
 验收至少包含同序的队列贡献→raw command1→handoff→签名 receipt→raw command2：后项必须看见前项 nonce、预算、模块 state、资源及 receipt 的真实变化，核连续 ID/era、全部最终 state/auth root、一次 seal 和实际费用寿命。原 Hot producer 的相同有序输入提供独立结果预期。重复 nonce、晚预算不足、后项坏签名、末 TC/资源错误、取消和 panic 分别核原业务/fatal分类；fatal 不安装任何前项。保原单项、whole-command、原件 replay 与真实 Linux worker 银行。组件预算与晚 drop 不代全进程 RSS、完整 E/Host/Checkpoint、性能或实玩资格。
 
+单 TC 的独立测试 oracle 在 World 内部测试模块使用原 Hot prepare 和字段应用接缝：原 prepare_trusted_module_command_with_staged_context 仍完整验证并生成临时 consensus 候选，只调用其 apply_fields_infallible，不安装任何中间 consensus_record；Effects handoff 使用原 take_next_effect。receipt 在原 effects 模块机械提取原 install 的字段应用部分，供原生产 install 与内部测试共用，保原 prepare/签名验证、closure-before-ACK 和赋值次序，不复制字段或另造验证器。最后仅调用原 record_tick_consensus_for_tick 安装一次实际 TC。不得循环公开 install 后删除中间 TC 冒充等价；此内部测试接缝不授生产 RootDriver 权限。
+
 Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39；本节只细化同 World、mixed-prefix 与唯一封板的当前组件，剩余义务继续见 #8159 / #7865 / #7990 / #8021。
