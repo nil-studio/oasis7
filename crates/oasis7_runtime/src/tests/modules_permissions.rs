@@ -361,6 +361,22 @@ fn step_with_modules_routes_post_action_with_effective_action_and_result_event()
     world.step_with_modules(&mut sandbox).unwrap();
 
     assert_eq!(sandbox.requests.len(), 2);
+    let rule_input: ModuleCallInput =
+        serde_cbor::from_slice(&sandbox.requests[0].input).expect("decode rule input");
+    assert_eq!(rule_input.ctx.stage.as_deref(), Some("pre_action"));
+    let original: ActionEnvelope = serde_cbor::from_slice(
+        rule_input.action.as_deref().expect("pre_action action bytes"),
+    )
+    .expect("decode original action");
+    assert_eq!(original.id, action_id);
+    assert_eq!(
+        original.action,
+        Action::MoveAgent {
+            agent_id: "agent-1".to_string(),
+            to: pos(1, 0),
+        }
+    );
+
     let observer_input: ModuleCallInput =
         serde_cbor::from_slice(&sandbox.requests[1].input).expect("decode observer input");
     assert_eq!(observer_input.ctx.stage.as_deref(), Some("post_action"));
@@ -372,6 +388,8 @@ fn step_with_modules_routes_post_action_with_effective_action_and_result_event()
     )
     .expect("decode effective action");
     assert_eq!(observed_action.id, action_id);
+    assert!(observed_action.governance_authorization.is_none());
+    assert!(observed_action.committed_recipe_origin.is_none());
     match observed_action.action {
         Action::MoveAgent { agent_id, to } => {
             assert_eq!(agent_id, "agent-1");
