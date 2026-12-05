@@ -564,7 +564,7 @@ impl TrustedCommandStage<'_> {
                     fee,
                 ));
             };
-            let retained = add(bytes.len(), 2 * std::mem::size_of::<usize>())?;
+            let retained = super::indexed_memory::artifact_backing_bytes(bytes.len())?;
             let mut retained_fee = io.reserve_owned(retained)?;
             self.indexed_seed_fees
                 .as_mut()
