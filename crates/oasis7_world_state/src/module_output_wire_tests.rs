@@ -22,6 +22,108 @@ fn no_io() -> ValueIoBudget {
     }
 }
 
+fn effect_wire(params: Vec<u8>, kind: Vec<u8>, cap: Vec<u8>) -> Vec<u8> {
+    let effect = map(
+        &[("kind", kind), ("params", params), ("cap_ref", cap)],
+        false,
+    );
+    let mut effects = vec![0x81];
+    effects.extend(effect);
+    map(&[("effects", effects), ("output_bytes", vec![0])], false)
+}
+
+#[test]
+fn module_output_wire_paid_byte_strings_and_duplicate_json_release_old_graph() {
+    let bytes = effect_wire(
+        vec![0xa1, 0x61, b'k', 0x61, b'v'],
+        vec![0x43, b'k', b'i', b'n'],
+        vec![0x43, b'c', b'a', b'p'],
+    );
+    let mut duplicates = vec![0xa2, 0x61, b'k'];
+    duplicates.extend(text(&"old graph".repeat(1024)));
+    duplicates.extend([0x61, b'k', 0]);
+    let duplicate = effect_wire(duplicates, text("kind"), text("cap"));
+    let only_final = effect_wire(vec![0xa1, 0x61, b'k', 0], text("kind"), text("cap"));
+    let mut final_fees = Vec::new();
+    for raw in [bytes, duplicate, only_final] {
+        let mut original = serde_cbor::from_slice::<ModuleOutput>(&raw).unwrap();
+        original.output_bytes = raw.len() as u64;
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = no_io();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, allowance(), 1000, || false).unwrap();
+        let paid = ctx
+            .try_decode_module_output_wire(&raw, 1 << 20)
+            .unwrap()
+            .unwrap();
+        assert_eq!(paid.output(), &original);
+        final_fees.push(paid.reserved_owned_bytes());
+        drop(ctx);
+        assert_eq!(memory.used(), paid.reserved_owned_bytes());
+        drop(paid);
+        assert_eq!(memory.used(), 0);
+    }
+    assert_eq!(
+        final_fees[1], final_fees[2],
+        "replaced JSON graph must not stay charged"
+    );
+}
+
+#[test]
+fn module_output_wire_paid_cancellation_is_sticky_and_releases_partial_graph() {
+    use std::cell::Cell;
+    let raw = effect_wire(
+        serde_cbor::to_vec(&serde_json::json!({"long":"x".repeat(8193),"array":[1,2,3]})).unwrap(),
+        text("kind"),
+        text("cap"),
+    );
+    let run = |cutoff: usize| {
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = no_io();
+        let polls = Cell::new(0);
+        let armed = Cell::new(false);
+        let mut ctx = ControlPageContext::new(&memory, &mut io, allowance(), 1000, || {
+            if !armed.get() {
+                return false;
+            }
+            polls.set(polls.get() + 1);
+            polls.get() >= cutoff
+        })
+        .unwrap();
+        let baseline = memory.used();
+        armed.set(true);
+        match ctx.try_decode_module_output_wire(&raw, 1 << 20) {
+            Ok(Some(value)) if cutoff == usize::MAX => drop(value),
+            Err(error @ ControlPageError::Value(ValueTreeError::Cancelled)) => {
+                assert!(ctx.is_poisoned());
+                assert_eq!(memory.used(), baseline);
+                drop(ctx);
+                assert_eq!(
+                    memory.used(),
+                    0,
+                    "holding the original cancellation must retain no graph"
+                );
+                assert!(matches!(
+                    error,
+                    ControlPageError::Value(ValueTreeError::Cancelled)
+                ));
+                return polls.get();
+            }
+            _ => panic!("expected original cancellation cause"),
+        }
+        assert!(!ctx.is_poisoned());
+        assert_eq!(memory.used(), baseline);
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+        polls.get()
+    };
+    let total = run(usize::MAX);
+    assert!(total > 4);
+    for cutoff in [1, total / 2, total] {
+        assert_eq!(run(cutoff), cutoff);
+    }
+}
+
 #[test]
 fn module_output_wire_paid_values_and_malformed_recovery_match_original_codec() {
     for (name, raw, _) in wire_cases() {
@@ -165,6 +267,15 @@ fn wire_cases() -> Vec<(&'static str, Vec<u8>, bool)> {
     trailing.push(0);
     vec![
         ("SDK named", serde_cbor::to_vec(&sample).unwrap(), true),
+        (
+            "JSON byte string key",
+            effect_wire(
+                vec![0xa1, 0x41, b'k', 0x61, b'v'],
+                text("kind"),
+                text("cap"),
+            ),
+            false,
+        ),
         (
             "packed",
             serde_cbor::ser::to_vec_packed(&packed_sample).unwrap(),
