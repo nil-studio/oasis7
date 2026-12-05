@@ -230,19 +230,58 @@ impl ReadyCommandFields {
     }
 }
 
-/// Legacy JSON state commitment, over borrowed old values plus the actual
-/// command deltas. The Cold control roots remain separate from this Hot body.
+/// Legacy JSON commitments share the original three hashes. Neither entry
+/// point grants the remaining Hot body an owned-memory qualification.
 pub(super) fn command_state_root<C: FnMut() -> bool>(
     world: &World,
     parts: &IndexedCommandParts,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<String>, PagedActionError> {
+    use oasis7_world_state::state::{CommandStateOverlay, WorldStateProjection};
+    ctx.contribute(|ctx| {
+        let validation = World::admit_state_rotation_validation(&world.state, ctx, 1, 1)
+            .map_err(super::super::effects::stage_error)?;
+        let projection = WorldStateProjection::borrowed(validation.state())
+            .with_command_overlay(CommandStateOverlay {
+                module_states: &parts.module_states,
+                resources: &parts.resource_updates,
+                agents: &parts.agent_updates,
+            })
+            .with_module_visual_entities_overlay(&parts.module_visual_entities)
+            .with_command_agent_resources(&parts.agent_resource_updates);
+        let result = hash_projection(world, &projection, ctx);
+        validation
+            .finish(result)
+            .map_err(super::super::effects::stage_error)
+    })
+}
+/// The consuming replay candidate uses this exact kernel with its real World;
+/// no empty command projection, second World, or bare legacy hash is created.
+pub(in crate::world) fn plain_state_root<C: FnMut() -> bool>(
+    world: &World,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<ReservedValue<String>, PagedActionError> {
+    use oasis7_world_state::state::WorldStateProjection;
+    ctx.contribute(|ctx| {
+        let validation = World::admit_state_rotation_validation(&world.state, ctx, 1, 1)
+            .map_err(super::super::effects::stage_error)?;
+        let projection = WorldStateProjection::borrowed(validation.state());
+        let result = hash_projection(world, &projection, ctx);
+        validation
+            .finish(result)
+            .map_err(super::super::effects::stage_error)
+    })
+}
+fn hash_projection<C: FnMut() -> bool>(
+    world: &World,
+    projection: &oasis7_world_state::state::WorldStateProjection<'_>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<ReservedValue<String>, crate::world::effect_event_stage::StageError> {
     use crate::world::effect_event_stage::StageError;
+    use oasis7_world_state::codec::StateRootProjection;
     use oasis7_world_state::util::{JsonHashWorkErrorV1, hash_json_with_work_v1};
-    use oasis7_world_state::{
-        codec::StateRootProjection,
-        state::{CommandStateOverlay, WorldStateProjection},
-    };
+    // These three concrete serializers are the only inputs. The rotation
+    // holder above separately pays their actual retained-history validation.
     fn hash<T: serde::Serialize + ?Sized, C: FnMut() -> bool>(
         value: &T,
         ctx: &mut ControlPageContext<'_, C>,
@@ -257,27 +296,14 @@ pub(super) fn command_state_root<C: FnMut() -> bool>(
             })?;
         Ok(fee.retain(value))
     }
-    let manifest = hash(&world.manifest, ctx).map_err(super::super::effects::stage_error)?;
-    let policy = hash(&world.policies, ctx).map_err(super::super::effects::stage_error)?;
-    let validation = World::admit_state_rotation_validation(&world.state, ctx, 1, 1)
-        .map_err(super::super::effects::stage_error)?;
-    let projection = WorldStateProjection::borrowed(validation.state())
-        .with_command_overlay(CommandStateOverlay {
-            module_states: &parts.module_states,
-            resources: &parts.resource_updates,
-            agents: &parts.agent_updates,
-        })
-        .with_module_visual_entities_overlay(&parts.module_visual_entities)
-        .with_command_agent_resources(&parts.agent_resource_updates);
-    let result = hash(
+    let manifest = hash(&world.manifest, ctx)?;
+    let policy = hash(&world.policies, ctx)?;
+    hash(
         &StateRootProjection {
-            state: &projection,
+            state: projection,
             manifest_hash: &manifest,
             policy_hash: &policy,
         },
         ctx,
-    );
-    validation
-        .finish(result)
-        .map_err(super::super::effects::stage_error)
+    )
 }
