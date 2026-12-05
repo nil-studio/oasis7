@@ -626,3 +626,72 @@ fn rotation_serialization_signed_inner_context_checks_depth_before_its_text() {
         assert_eq!(io.nodes_remaining, 0);
     }
 }
+
+#[test]
+fn budget_key_preimage_keeps_three_subjects_original_bytes_and_whitespace_rules() {
+    use crate::world::capability_authorization_state::{
+        capability_budget_key, capability_budget_key_input,
+    };
+    use oasis7_wasm_abi::{CapabilitySubject, canonical_hash};
+    // The pre-extraction grammar is an independent local old-wire oracle.
+    #[derive(serde::Serialize)]
+    struct Original<'a> {
+        subject: &'a CapabilitySubject,
+        grant_id: &'a str,
+    }
+    let subjects = [
+        CapabilitySubject::Agent {
+            agent_id: "Agent/世界".repeat(128),
+            owner_binding: "保留绑定".repeat(128),
+            generation: 7,
+        },
+        CapabilitySubject::Module {
+            module_id: "µ".repeat(200),
+            module_version: "1.2.3".into(),
+            instance_id: "起点".into(),
+        },
+        CapabilitySubject::System {
+            system_id: "system/世界".repeat(128),
+            epoch: 11,
+        },
+    ];
+    for subject in &subjects {
+        for id in ["id", " id ", "\t世界/id\n"] {
+            let expected = canonical_hash(&Original {
+                subject,
+                grant_id: id,
+            })
+            .unwrap();
+            assert_eq!(capability_budget_key(subject, id).unwrap(), expected);
+            let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+            let mut io = io();
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+            let actual = ctx
+                .canonical_sha256(&capability_budget_key_input(subject, id))
+                .unwrap();
+            assert_eq!(actual.as_str(), expected);
+            if id != id.trim() {
+                assert_ne!(
+                    expected,
+                    canonical_hash(&Original {
+                        subject,
+                        grant_id: id.trim()
+                    })
+                    .unwrap()
+                );
+            }
+            drop(ctx);
+            assert!(memory.used() > 0);
+            drop(actual);
+            assert_eq!(memory.used(), 0);
+        }
+        for id in ["", " ", "\t\n"] {
+            let error = capability_budget_key(subject, id).unwrap_err();
+            assert!(
+                matches!(error, WorldError::CapabilityAuthorizationDenied { reason }
+                if reason == "capability budget grant id is required")
+            );
+        }
+    }
+}
