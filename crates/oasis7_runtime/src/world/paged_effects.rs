@@ -273,21 +273,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     }
                 }
             }
-            let (mut next, mut era) = (self.state().world.next_event_id, self.state().world.next_event_id_era);
-            let mut count = 0u64;
-            for event in stage.events() {
-                ctx.charge_work(1, 0)?;
-                let (id, new_next, new_era) = World::preview_next_event_id(next, era);
-                if event.id != id || event.time != self.state().world.state.time { return Err(PagedActionError::Invalid("Effects event prefix")); }
-                next = new_next; era = new_era; count += 1;
-            }
-            let mut hash = EventHash { hash: blake3::Hasher::new(), ctx, error: None };
-            let encoded = serde_cbor::to_writer(&mut hash, &EventRefs(&stage));
-            if let Some(error) = hash.error { return Err(error.into()); }
-            encoded.map_err(ControlPageError::Decode)?;
-            metadata.next_event_id = next; metadata.next_event_era = era;
-            metadata.event_batch_count = count;
-            metadata.event_batch_hash = *hash.hash.finalize().as_bytes();
+            metadata = bind_event_metadata(&self.state().world, &stage, metadata, ctx)?;
             write_effect_owner_metadata(tx, &*self.state().source, sink, ctx, metadata)?;
             Ok((metadata, stage, receipts, outcomes, fee))
         }))?;
@@ -405,3 +391,27 @@ impl<R> ReadyPagedEffectInstall<'_, R> {
 #[cfg(test)]
 #[path = "paged_effects_tests.rs"]
 mod tests;
+
+pub(super) fn bind_event_metadata<C: FnMut() -> bool>(world: &World,
+    stage: &EffectEventStage, mut metadata: EffectOwnerMetadata,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<EffectOwnerMetadata, PagedActionError> {
+    let (mut next, mut era) = (world.next_event_id, world.next_event_id_era);
+    let mut count = 0u64;
+    for event in stage.events() {
+        ctx.charge_work(1, 0)?;
+        let (id, new_next, new_era) = World::preview_next_event_id(next, era);
+        if event.id != id || event.time != world.state.time {
+            return Err(PagedActionError::Invalid("Effects event prefix"));
+        }
+        next = new_next; era = new_era; count += 1;
+    }
+    let mut hash = EventHash { hash: blake3::Hasher::new(), ctx, error: None };
+    let encoded = serde_cbor::to_writer(&mut hash, &EventRefs(stage));
+    if let Some(error) = hash.error { return Err(error.into()); }
+    encoded.map_err(ControlPageError::Decode)?;
+    metadata.next_event_id = next; metadata.next_event_era = era;
+    metadata.event_batch_count = count;
+    metadata.event_batch_hash = *hash.hash.finalize().as_bytes();
+    Ok(metadata)
+}

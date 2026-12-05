@@ -195,3 +195,49 @@ impl ReadyCommandFields {
         previous.agent_slots = Some(self.slots_fee);
     }
 }
+
+/// Legacy JSON state commitment, over borrowed old values plus the actual
+/// command deltas. The Cold control roots remain separate from this Hot body.
+pub(super) fn command_state_root<C: FnMut() -> bool>(
+    world: &World,
+    parts: &IndexedCommandParts,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<ReservedValue<String>, PagedActionError> {
+    use oasis7_world_state::util::{JsonHashWorkErrorV1, hash_json_with_work_v1};
+    use oasis7_world_state::{
+        codec::StateRootProjection,
+        state::{CommandStateOverlay, WorldStateProjection},
+    };
+    fn hash<T: serde::Serialize + ?Sized, C: FnMut() -> bool>(
+        value: &T,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ReservedValue<String>, PagedActionError> {
+        let fee = ctx.memory_budget().reserve(128, MemoryClass::Ordinary)?;
+        let value =
+            hash_json_with_work_v1(value, &mut |v, b| ctx.charge_work(v, b)).map_err(|error| {
+                match error {
+                    JsonHashWorkErrorV1::Work(error) => PagedActionError::Page(error),
+                    JsonHashWorkErrorV1::Codec(error) => PagedActionError::World(error.into()),
+                }
+            })?;
+        Ok(fee.retain(value))
+    }
+    let manifest = hash(&world.manifest, ctx)?;
+    let policy = hash(&world.policies, ctx)?;
+    let projection = WorldStateProjection::borrowed(&world.state)
+        .with_command_overlay(CommandStateOverlay {
+            module_states: &parts.module_states,
+            resources: &parts.resource_updates,
+            agents: &parts.agent_updates,
+        })
+        .with_module_visual_entities_overlay(&parts.module_visual_entities)
+        .with_command_agent_resources(&parts.agent_resource_updates);
+    hash(
+        &StateRootProjection {
+            state: &projection,
+            manifest_hash: &manifest,
+            policy_hash: &policy,
+        },
+        ctx,
+    )
+}
