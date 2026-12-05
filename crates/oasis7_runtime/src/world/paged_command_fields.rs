@@ -2,9 +2,9 @@
 //! World values remain in place until the unique Ready boundary.
 use super::super::{ControlPageContext, PagedActionError};
 use super::authorization::{Admitted, MapAllocations, PreparedMap, Update, Updates};
-use crate::WorldEvent;
 use crate::world::World;
 use crate::world::capability_authorization_command_stage::IndexedCommandParts;
+use crate::world::effect_event_stage::StageOwnedEvents;
 
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_entity::ModuleVisualEntity;
@@ -65,7 +65,7 @@ impl ReadyCommandFields {
         previous: &CommandFieldAllocations,
         mut parts: IndexedCommandParts,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<(Self, ReservedValue<Vec<WorldEvent>>), PagedActionError> {
+    ) -> Result<(Self, StageOwnedEvents), PagedActionError> {
         ctx.qualify_owned_control_allocations()?;
         if !parts.agent_updates.is_empty() || parts.module_tick_routing_sample.is_some() {
             return Err(PagedActionError::Invalid("command non-control producer"));
@@ -202,7 +202,7 @@ impl ReadyCommandFields {
                 .merge(&mut event_fee)
                 .map_err(PagedActionError::Invalid)?;
         }
-        let events = parts.fee.retain(parts.events);
+        let events = StageOwnedEvents::from_prepared(parts.events, parts.fee);
         Ok((
             Self {
                 module_states,
