@@ -23,6 +23,11 @@ impl std::error::Error for PagedEffectFailure {}
 pub(super) fn stage_error(error: StageError) -> PagedActionError {
     PagedActionError::Effects(PagedEffectFailure(error))
 }
+impl From<StageError> for PagedActionError {
+    fn from(error: StageError) -> Self {
+        stage_error(error)
+    }
+}
 pub enum PagedEffectRequest<'a> {
     Emit {
         kind: &'a str,
