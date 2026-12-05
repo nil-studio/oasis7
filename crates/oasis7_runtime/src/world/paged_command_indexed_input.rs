@@ -1059,3 +1059,7 @@ fn read_unattached_context<C: FnMut() -> bool>(
         }
     })
 }
+
+#[cfg(test)]
+#[path = "paged_command_subject_tests.rs"]
+mod subject_tests;

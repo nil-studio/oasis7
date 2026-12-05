@@ -130,6 +130,8 @@ fn organization_fixture() -> WorldState {
     state
 }
 
+#[path = "tests/industrial_fixture.rs"]
+pub(crate) mod industrial_fixture;
 #[cfg(feature = "test_tier_full")]
 mod industrial_tests;
 #[cfg(feature = "test_tier_full")]
