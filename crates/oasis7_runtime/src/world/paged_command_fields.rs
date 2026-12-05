@@ -19,6 +19,8 @@ use std::{collections::BTreeMap, mem::size_of};
 mod replay;
 #[path = "paged_command_replay_resources.rs"]
 mod replay_resources;
+#[path = "paged_command_resource_backing.rs"]
+mod resource_backing;
 #[path = "paged_command_replay_modules.rs"]
 mod replay_modules;
 
