@@ -285,3 +285,100 @@ fn raw_command_wire_limits_preserve_the_original_vm_error_priority() {
         assert_eq!(memory.used(), 0);
     }
 }
+
+#[test]
+fn raw_command_public_entry_distinguishes_host_and_same_pool_resource_failure() {
+    use crate::tests::capability_command_raw_publication_transaction_regressions::indexed_command_fixture;
+    use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+    use std::sync::atomic::AtomicBool;
+    for resource in [false, true] {
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let p = pages(&memory);
+        let (world, grant, catalog, response) = indexed_command_fixture(4, 4);
+        let owner = bootstrap(world, &p);
+        let mut q = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+        let mut owner = owner
+            .bootstrap_effects(&mut p.clone(), &mut ctx)
+            .map_err(|(_, e)| e)
+            .unwrap();
+        let original = owner.state().world.snapshot();
+        let original_roots = owner.roots().clone();
+        let address = std::ptr::from_ref(&*owner.state().world);
+        let base = parent(owner.roots().clone());
+        let fence = base.fence().unwrap();
+        let tick = base.roots.simulation_tick;
+        let mut tx = ExecutionTransaction::begin(base, [8; 32], &p, &memory, limits()).unwrap();
+        let stop = AtomicBool::new(false);
+        // The resource branch must stop before even inspecting this external
+        // file as a native executable. It claims no native lease qualification.
+        let input = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
+        let executable = if resource {
+            WorkerExecutableV1::SealedFd(&input)
+        } else {
+            WorkerExecutableV1::FixturePath(std::path::Path::new("/never-execute-worker"))
+        };
+        let error = owner
+            .prepare_trusted_command_raw(
+                &mut tx,
+                &mut p.clone(),
+                &mut ctx,
+                PagedRawCommandRequest {
+                    grant: &grant,
+                    catalog: &catalog,
+                    response: &response,
+                    staged_context: None,
+                    executable,
+                    worker_limits: WorkerLimitsV1 {
+                        address_space_bytes: 512 << 20,
+                        max_request_bytes: 4 << 20,
+                        max_output_bytes: 1 << 20,
+                        wall_time_ms: 10_000,
+                    },
+                    cancelled: &stop,
+                    maximum_output_owned_bytes: 1 << 20,
+                },
+                PagedCommandLimits {
+                    maximum_grant_owned_bytes: 1 << 20,
+                    maximum_effect_original_bytes: 1 << 20,
+                },
+            )
+            .err()
+            .expect("invalid raw worker returned Prepared");
+        if resource {
+            assert!(
+                matches!(
+                    &error,
+                    PagedActionError::Page(ControlPageError::Execution(ExecutionError::Memory(_)))
+                ),
+                "{error:?}"
+            );
+        } else {
+            let PagedActionError::Worker(failure) = &error else {
+                panic!("Host category lost: {error:?}")
+            };
+            assert_eq!(
+                failure.failure().legacy_failure().code,
+                ModuleCallErrorCode::SandboxUnavailable
+            );
+        }
+        assert!(ctx.is_poisoned());
+        let guard = tx.guard();
+        assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+        assert_eq!(std::ptr::from_ref(&*owner.state().world), address);
+        assert_eq!(owner.state().world.snapshot(), original);
+        assert_eq!(owner.roots(), &original_roots);
+        drop(guard);
+        drop(ctx);
+        drop(owner);
+        drop(p);
+        // In particular, the Host carrier retains its own diagnostic backing
+        // after the originating context and candidate preparation have exited.
+        if !resource {
+            assert!(memory.used() > 0);
+        }
+        drop(error);
+        assert_eq!(memory.used(), 0);
+    }
+}

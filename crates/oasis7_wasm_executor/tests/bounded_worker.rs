@@ -313,6 +313,74 @@ fn real_vm_executes_exact_kernel_sealed_fixture_fd() {
             .is_empty()
     );
     assert_eq!(pool.used.load(Ordering::Acquire), before);
+    let mut write_sink = Sink {
+        bytes: vec![],
+        calls: 0,
+    };
+    let mut denied_write = false;
+    assert!(matches!(
+        sandbox.call_to_typed_with_work_v1(
+            &request(false),
+            &mut write_sink,
+            &mut || false,
+            &mut |visits, bytes| {
+                if visits == 1 && bytes > 0 {
+                    denied_write = true;
+                    return false;
+                }
+                true
+            }
+        ),
+        Err(WorkerExecutionErrorV1::Host(_))
+    ));
+    assert!(denied_write);
+    assert_eq!(write_sink.calls, 0);
+    assert!(
+        std::fs::read_to_string(&children)
+            .unwrap()
+            .trim()
+            .is_empty()
+    );
+    assert_eq!(pool.used.load(Ordering::Acquire), before);
+    let seen_child = std::cell::Cell::new(false);
+    let mut denied_header = false;
+    let mut read_sink = Sink {
+        bytes: vec![],
+        calls: 0,
+    };
+    assert!(matches!(
+        sandbox.call_to_typed_with_work_v1(
+            &request(false),
+            &mut read_sink,
+            &mut || {
+                seen_child.set(
+                    seen_child.get()
+                        || !std::fs::read_to_string(&children)
+                            .unwrap()
+                            .trim()
+                            .is_empty(),
+                );
+                false
+            },
+            &mut |_, bytes| {
+                if seen_child.get() && bytes == 9 {
+                    denied_header = true;
+                    return false;
+                }
+                true
+            }
+        ),
+        Err(WorkerExecutionErrorV1::Host(_))
+    ));
+    assert!(seen_child.get() && denied_header);
+    assert_eq!(read_sink.calls, 0);
+    assert!(
+        std::fs::read_to_string(&children)
+            .unwrap()
+            .trim()
+            .is_empty()
+    );
+    assert_eq!(pool.used.load(Ordering::Acquire), before);
     drop(sealed);
     drop(charge);
     assert_eq!(pool.used.load(Ordering::Acquire), 0);
@@ -494,6 +562,47 @@ fn native_bound_invocation_never_falls_back_without_actual_capture_hook() {
         sandbox.call_to_typed_v1(&request(false), &mut sink),
         Err(WorkerExecutionErrorV1::Host(_))
     ));
+    assert_eq!(sink.calls, 0);
+    assert_eq!(pool.used.load(Ordering::Acquire), 0);
+}
+
+#[test]
+fn typed_work_rejection_does_not_construct_unadmitted_diagnostics() {
+    let pool = Pool {
+        used: AtomicUsize::new(0),
+        limit: 0,
+    };
+    let allocator = Allocator(&pool);
+    let stop = AtomicBool::new(false);
+    let mut host = BoundedWorkerSandboxV1 {
+        executable: WorkerExecutableV1::FixturePath(executable()),
+        allocator: &allocator,
+        limits: limits(512 << 20),
+        cancelled: &stop,
+    };
+    let mut sink = Sink {
+        bytes: vec![],
+        calls: 0,
+    };
+    let mut calls = 0;
+    let result = host.call_to_typed_with_work_v1(
+        &request(false),
+        &mut sink,
+        &mut || false,
+        &mut |visits, bytes| {
+            calls += 1;
+            assert!(visits > 0 && bytes > 0);
+            false
+        },
+    );
+    let Err(WorkerExecutionErrorV1::Host(failure)) = result else {
+        panic!("work rejection lost Host category")
+    };
+    assert_eq!(calls, 1);
+    let failure = failure.legacy_failure();
+    assert!(
+        failure.module_id.is_empty() && failure.trace_id.is_empty() && failure.detail.is_empty()
+    );
     assert_eq!(sink.calls, 0);
     assert_eq!(pool.used.load(Ordering::Acquire), 0);
 }
