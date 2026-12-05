@@ -917,7 +917,7 @@ Linux Runtime 真接线银行从受检 artifact 路径获取实际 worker，再�
 
 ### 同一 World 的有序 trusted-command 与控制贡献 frame
 
-本节规定后继 #8393 / #8394 的 opt-in mixed frame；交付状态以该任务的实际代码、测试和合入为准。输入范围为既有 Actions 队列贡献、Effects handoff/receipt 与 trusted raw command，不执行治理、模块安装或任意业务 Action。队列仍可按原 API 存入所有原先合法的 ActionEnvelope（包括治理类）；原件的 DATA 资格不授 Selected、actor、Rule、Accepted 或 Executed 权限。完整生产 RootDriver、StageS1RuntimeHost 与父项默认切流继续独立验收。
+本节规定后继 #8393 / #8394 的 opt-in mixed frame；交付状态以该任务的实际代码、测试和合入为准。输入范围为既有 Actions 队列贡献、Effects Emit/Handoff/Receipt 与 trusted raw command，不执行治理、模块安装或任意业务 Action。Effects 的三种请求共用原同核，Emit 内部按原规则淘汰；不新增独立淘汰操作。队列仍可按原 API 存入所有原先合法的 ActionEnvelope（包括治理类）；原件的 DATA 资格不授 Selected、actor、Rule、Accepted 或 Executed 权限。完整生产 RootDriver、StageS1RuntimeHost 与父项默认切流继续独立验收。
 
 frame 独占既有 opaque owner，并持同一真实 ExecutionTransaction、ControlPageContext 与 pool。入口一次核 parent/root/pool/guard、owned-prefix 和 event counter；贡献按调用顺序执行，子项不自行 seal、qualify 或 install。既有单项公开 prepare 入口保留签名与成功域，委托同一内部贡献核。不得通过循环旧公开 prepare、提前安装子候选、重造 World、完整复制旧授权图或另建持久 schema 拼接本批事务。
 
@@ -931,7 +931,7 @@ WorldState 的授权 root 继续使用唯一七字段 canonical encoder，扩展
 
 finish 仅产生一个 PreparedMixed 候选。外部准确一次 seal_with_binding 后，qualify 核完整候选的最终 root、height、simulation tick 与绑定，所有可能失败的验证和分配仍在持久提交前完成。Ready 安装只做已准备值与 ledger 的纯 move，不进行 hash、IO、clone、insert、分配或 fallible callback；本节不因提供 Ready 就声称生产 WAL durable/ACK 边界已接通。
 
-业务 deny 保留原可提交事件、allocator 与幂等语义。seal 前的结构错误、资源不足、取消、Host 或 panic 保原 typed 首因，使 TX/ctx 双 latch 不可继续封板，并析构全部 frame 候选。seal 后的 binding/TC/qualify 错误使 ctx 失败并禁止产生 Ready 或安装，已 sealed 的结果不授本 frame 的发布资格；此时不再持有可变 TX，不声称撤销外部 seal。两阶段失败均保持原 owner 的逻辑状态、原件、根及 retained fees 不变。provider 调用仍在短借控制对象之外，raw/typed/运行期取消沿既有唯一 worker 核。这里的回滚仅覆盖本 frame 的 World/事务候选，不承诺撤销 provider 自行产生的外部 IO；正常模块 effects 仍以意图贡献，按原外部派发提交边界处理。
+Effects Emit 返回的 PolicyDenied 保留原可提交事件、allocator 与幂等语义，后项可以继续。原 command 核返回的权限、预算或 sandbox VM Err 则保原 typed 错误分类，并使整个 frame 不可提交；不得清除已失败的 latch 或把 Err 改为可提交 outcome。seal 前的结构错误、资源不足、取消、Host 或 panic 同样保首因，使 TX/ctx 双 latch 不可继续封板，并析构全部 frame 候选。seal 后的 binding/TC/qualify 错误使 ctx 失败并禁止产生 Ready 或安装，已 sealed 的结果不授本 frame 的发布资格；此时不再持有可变 TX，不声称撤销外部 seal。两阶段失败均保持原 owner 的逻辑状态、原件、根及 retained fees 不变。provider 调用仍在短借控制对象之外，raw/typed/运行期取消沿既有唯一 worker 核。这里的回滚仅覆盖本 frame 的 World/事务候选，不承诺撤销 provider 自行产生的外部 IO；正常模块 effects 仍以意图贡献，按原外部派发提交边界处理。
 
 验收至少包含同序的队列贡献→raw command1→handoff→签名 receipt→raw command2：后项必须看见前项 nonce、预算、模块 state、资源及 receipt 的真实变化，核连续 ID/era、全部最终 state/auth root、一次 seal 和实际费用寿命。原 Hot producer 的相同有序输入提供独立结果预期。重复 nonce、晚预算不足、后项坏签名、末 TC/资源错误、取消和 panic 分别核原业务/fatal分类；fatal 不安装任何前项。保原单项、whole-command、原件 replay 与真实 Linux worker 银行。组件预算与晚 drop 不代全进程 RSS、完整 E/Host/Checkpoint、性能或实玩资格。
 
