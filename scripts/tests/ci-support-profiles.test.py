@@ -905,7 +905,7 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
 
     def test_old_full_plan_consumes_candidate_action_tool_and_all_five_configurations(self):
         # The trusted JSON intentionally predates this candidate root member.
-        # Exercise the real dispatcher and real sequential feature driver. Cargo
+        # Exercise the real dispatcher in serial and parallel feature modes. Cargo
         # is the explicit executable double; this is wiring, not Rust evidence.
         plan = dict(groups=['workspace_support'], scope='full', test_policy_changed=True,
                     workspace_support_profile_version=1,
@@ -950,26 +950,36 @@ run_selected_workspace_support
 ''')
             expected = ['tool-test', 'tool-clippy', 'normal', 'raw_value',
                         'preserve_order', 'arbitrary_precision', 'unknown_rustc']
-            for fail in ['', *expected]:
-                with self.subTest(fail=fail):
-                    calls.unlink(missing_ok=True)
-                    environment = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
-                                       ACTION_CALLS=str(calls), ACTION_FAIL=fail)
-                    result = subprocess.run(['bash', '-c', script, 'test', sys.executable,
-                                             str(ROOT / 'scripts'), 'plan:' + json.dumps(plan)],
-                                            text=True, capture_output=True, cwd=ROOT,
-                                            env=environment, timeout=90)
-                    events = [json.loads(line) for line in calls.read_text().splitlines()] if calls.exists() else []
-                    actual = [e[1] if e[0] == 'fixture' else e[0] for e in events]
-                    self.assertEqual(actual, expected[:expected.index(fail) + 1] if fail else expected,
-                                     result.stdout + result.stderr)
-                    self.assertEqual(result.returncode == 0, not fail, result.stdout + result.stderr)
-                    self.assertEqual('+ support profile completed: action_seed_codegen' in result.stdout, not fail)
-                    for event in events:
-                        if event[0] == 'fixture':
-                            self.assertEqual(event[2][:3], ['test', '--locked', '--manifest-path'])
-                            self.assertIn('--exact', event[2])
-                            self.assertEqual(event[2][-1], '--test-threads=1')
+            for workers in (1, 3):
+                for fail in ['', *expected]:
+                    with self.subTest(workers=workers, fail=fail):
+                        calls.unlink(missing_ok=True)
+                        environment = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
+                                           ACTION_CALLS=str(calls), ACTION_FAIL=fail,
+                                           OASIS7_ACTION_JSON_FEATURES_WORKERS=str(workers),
+                                           OASIS7_LOCAL_CHECK='0')
+                        result = subprocess.run(['bash', '-c', script, 'test', sys.executable,
+                                                 str(ROOT / 'scripts'), 'plan:' + json.dumps(plan)],
+                                                text=True, capture_output=True, cwd=ROOT,
+                                                env=environment, timeout=90)
+                        events = [json.loads(line) for line in calls.read_text().splitlines()] if calls.exists() else []
+                        actual = [e[1] if e[0] == 'fixture' else e[0] for e in events]
+                        if workers == 1 or fail in ('tool-test', 'tool-clippy'):
+                            self.assertEqual(actual, expected[:expected.index(fail) + 1] if fail else expected,
+                                             result.stdout + result.stderr)
+                        else:
+                            self.assertEqual(actual[:2], expected[:2], result.stdout + result.stderr)
+                            self.assertCountEqual(actual[2:], expected[2:], result.stdout + result.stderr)
+                            targets = [event[2][event[2].index('--target-dir') + 1]
+                                       for event in events if event[0] == 'fixture']
+                            self.assertEqual(len(set(targets)), 5, 'parallel configurations need isolated targets')
+                        self.assertEqual(result.returncode == 0, not fail, result.stdout + result.stderr)
+                        self.assertEqual('+ support profile completed: action_seed_codegen' in result.stdout, not fail)
+                        for event in events:
+                            if event[0] == 'fixture':
+                                self.assertEqual(event[2][:3], ['test', '--locked', '--manifest-path'])
+                                self.assertIn('--exact', event[2])
+                                self.assertEqual(event[2][-1], '--test-threads=1')
 
     def test_full_inventory_preserves_packages_and_special_commands(self):
         import importlib.util
