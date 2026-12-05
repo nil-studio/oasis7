@@ -178,8 +178,9 @@ impl World {
                     ctx.charge_work(1, agent.len() as u64)?;
                     let fee = ctx.memory_budget().reserve(size(agent.len(), 1, std::mem::size_of::<ActionEnvelope>())?, MemoryClass::Ordinary)?;
                     let original = ActionEnvelope { id, action: Action::MoveAgent { agent_id: agent.into(), to }, governance_authorization: None, committed_recipe_origin: None };
-                    if let Action::MoveAgent { agent_id, .. } = &original.action {
-                        if agent_id.capacity() != agent.len() { return Err(PagedActionError::Invalid("safe alternative String capacity")); }
+                    if let Action::MoveAgent { agent_id, .. } = &original.action
+                        && agent_id.capacity() != agent.len() {
+                        return Err(PagedActionError::Invalid("safe alternative String capacity"));
                     }
                     scheduler(ctx, |ctx| edit_indexed_actions(tx, source, sink, ctx, IndexedActionEdit::Append(&original), maximum_original))?;
                     metadata.next_id = next; metadata.era = era;
