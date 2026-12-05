@@ -272,3 +272,237 @@ fn whole_command_handoff_signed_receipt_and_snapshot_share_one_owner_and_fee_led
     }
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn whole_command_visual_mutations_match_hot_and_refund_replaced_children() {
+    let memory = MemoryBudget::new(512 << 20, 0).unwrap();
+    {
+        let p = pages(&memory);
+        let (mut hot, grant, catalog, response) = indexed_command_fixture(4, 8);
+        let mut cold = owner(hot.clone(), &p);
+        let entity = |id: &str, label: &str, anchor: serde_json::Value| json!({"entity":{"entity_id":id,"module_id":"module.weather","kind":" marker ","label":label,"anchor":anchor}});
+        let emits = vec![
+            ModuleEmit {
+                kind: "ModuleVisualEntityUpserted".into(),
+                payload: entity(
+                    "visible-one",
+                    "old-label",
+                    json!({"type":"agent","data":{"agent_id":"agent-7"}}),
+                ),
+            },
+            ModuleEmit {
+                kind: "module_visual_entity_upserted".into(),
+                payload: entity(
+                    "visible-one",
+                    "updated-é",
+                    json!({"type":"absolute","data":{"pos":{"x_cm":12.0,"y_cm":-7,"z_cm":0}}}),
+                ),
+            },
+            ModuleEmit {
+                kind: "module_visual_entity_upserted".into(),
+                payload: entity(
+                    "visible-two",
+                    "kept",
+                    json!({"type":"agent","data":{"agent_id":"agent-7"}}),
+                ),
+            },
+            ModuleEmit {
+                kind: "module_visual_entity_removed".into(),
+                payload: json!({"entity_id":"visible-one"}),
+            },
+        ];
+        let output = ModuleOutput {
+            new_state: None,
+            effects: Vec::new(),
+            emits,
+            tick_lifecycle: None,
+            output_bytes: 1024,
+        };
+        let mut hot_sandbox = Sandbox {
+            output: output.clone(),
+            calls: 0,
+        };
+        let mut cold_sandbox = Sandbox { output, calls: 0 };
+        let expected = hot
+            .execute_trusted_module_command(
+                grant.clone(),
+                catalog.clone(),
+                response.clone(),
+                &mut (),
+                &mut hot_sandbox,
+            )
+            .unwrap();
+        let actual = apply(
+            &mut cold,
+            &p,
+            PagedCommandRequest {
+                grant: &grant,
+                catalog: &catalog,
+                response: &response,
+                sandbox: &mut cold_sandbox,
+                staged_context: None,
+            },
+        );
+        assert_eq!(*actual, expected);
+        assert_eq!(
+            cold.state().world.state.module_visual_entities,
+            hot.state.module_visual_entities
+        );
+        assert_eq!(cold.state().world.state.module_visual_entities.len(), 1);
+        assert_eq!(
+            cold.state().world.state.module_visual_entities["visible-two"]
+                .label
+                .as_deref(),
+            Some("kept")
+        );
+        assert_eq!(cold.state().world.journal, hot.journal);
+        assert_eq!(
+            cold.state().world.tick_consensus_records,
+            hot.tick_consensus_records
+        );
+    }
+    assert_eq!(memory.used(), 0);
+}
+#[test]
+fn whole_command_structural_visual_error_and_short_work_poison_without_install() {
+    for short in [false, true] {
+        let memory = MemoryBudget::new(512 << 20, 0).unwrap();
+        {
+            let p = pages(&memory);
+            let (mut hot, grant, catalog, response) = indexed_command_fixture(4, 8);
+            let mut cold = owner(hot.clone(), &p);
+            let before = cold.state().world.snapshot();
+            let before_roots = cold.roots().clone();
+            let output = ModuleOutput {
+                new_state: Some(vec![7]),
+                effects: Vec::new(),
+                emits: vec![ModuleEmit {
+                    kind: "module_visual_entity_upserted".into(),
+                    payload: json!({"entity":null}),
+                }],
+                tick_lifecycle: None,
+                output_bytes: 64,
+            };
+            let mut sandbox = Sandbox {
+                output: output.clone(),
+                calls: 0,
+            };
+            if !short {
+                let mut old = Sandbox { output, calls: 0 };
+                let error = hot
+                    .execute_trusted_module_command(
+                        grant.clone(),
+                        catalog.clone(),
+                        response.clone(),
+                        &mut (),
+                        &mut old,
+                    )
+                    .unwrap_err();
+                assert!(matches!(error, crate::WorldError::Serde(_)));
+            }
+            let base = parent(cold.roots().clone());
+            let tick = base.roots.simulation_tick;
+            let fence = base.fence().unwrap();
+            let mut tx =
+                ExecutionTransaction::begin(base, [83; 32], &p, &memory, limits()).unwrap();
+            let mut q = quota();
+            let mut counter = work();
+            if short {
+                counter.visits_remaining = 0;
+            }
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut q, counter, 1_000_000, || false).unwrap();
+            let error = match cold.prepare_trusted_command(
+                &mut tx,
+                &mut p.clone(),
+                &mut ctx,
+                PagedCommandRequest {
+                    grant: &grant,
+                    catalog: &catalog,
+                    response: &response,
+                    sandbox: &mut sandbox,
+                    staged_context: None,
+                },
+                PagedCommandLimits {
+                    maximum_grant_owned_bytes: 1 << 20,
+                    maximum_effect_original_bytes: 1 << 20,
+                },
+            ) {
+                Err(error) => error,
+                Ok(_) => panic!("bad command prepared"),
+            };
+            assert!(ctx.is_poisoned());
+            assert!(matches!(
+                tx.is_staged_branch_v1(),
+                Err(ExecutionError::Aborted)
+            ));
+            if short {
+                assert_eq!(sandbox.calls, 0);
+            } else {
+                assert!(format!("{error:?}").contains("Serde"));
+            }
+            assert_eq!(cold.state().world.snapshot(), before);
+            assert_eq!(cold.roots(), &before_roots);
+            let guard = tx.guard();
+            assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+        }
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn whole_command_sandbox_panic_aborts_the_same_frame_without_install() {
+    struct Panics(usize);
+    impl oasis7_wasm_abi::ModuleSandbox for Panics {
+        fn call(&mut self, _: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
+            self.0 += 1;
+            panic!("real external sandbox panic");
+        }
+    }
+    let memory = MemoryBudget::new(512 << 20, 0).unwrap();
+    {
+        let p = pages(&memory);
+        let (world, grant, catalog, response) = indexed_command_fixture(4, 4);
+        let mut cold = owner(world, &p);
+        let original = cold.state().world.snapshot();
+        let original_roots = cold.roots().clone();
+        let base = parent(cold.roots().clone());
+        let fence = base.fence().unwrap();
+        let tick = base.roots.simulation_tick;
+        let mut tx = ExecutionTransaction::begin(base, [84; 32], &p, &memory, limits()).unwrap();
+        let mut q = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+        let mut sandbox = Panics(0);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = cold.prepare_trusted_command(
+                &mut tx,
+                &mut p.clone(),
+                &mut ctx,
+                PagedCommandRequest {
+                    grant: &grant,
+                    catalog: &catalog,
+                    response: &response,
+                    sandbox: &mut sandbox,
+                    staged_context: None,
+                },
+                PagedCommandLimits {
+                    maximum_grant_owned_bytes: 1 << 20,
+                    maximum_effect_original_bytes: 1 << 20,
+                },
+            );
+        }));
+        assert!(result.is_err());
+        assert_eq!(sandbox.0, 1);
+        assert!(ctx.is_poisoned());
+        assert!(matches!(
+            tx.is_staged_branch_v1(),
+            Err(ExecutionError::Aborted)
+        ));
+        assert_eq!(cold.state().world.snapshot(), original);
+        assert_eq!(cold.roots(), &original_roots);
+        let guard = tx.guard();
+        assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+    }
+    assert_eq!(memory.used(), 0);
+}
