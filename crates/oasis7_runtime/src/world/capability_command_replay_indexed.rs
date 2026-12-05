@@ -295,11 +295,19 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
         self.lookup(world.module_registry.active.len(), id)?;
         let version = world.module_registry.active.get(id);
         let key_bytes = add(add(id.len(), version.map_or(0, String::len))?, 1)?;
-        // The original record_key/format! path can grow its String. Qualified
-        // RawVec doubling needs at most twice the final text plus its 8-byte
-        // minimum. Preserve that real helper and its diagnostic ordering.
+        // The original two format! buffers may reallocate while their old
+        // allocations remain live. Once growth happens, old <= final and new
+        // <= 2*final; 4*final+8 also covers the qualified minimum-capacity
+        // cases. Credit both buffers simultaneously, not only their final
+        // capacities. This is a concrete byte-buffer bound, not a typed graph
+        // estimate derived from an encoded length.
         let reason_bytes = add(key_bytes, "module record missing ".len())?;
-        self.reserve(add(add(twice(key_bytes)?, 8)?, twice(reason_bytes)?)?)?;
+        let format_peak = |n: usize| {
+            n.checked_mul(4)
+                .and_then(|n| n.checked_add(8))
+                .ok_or(StageError::Invalid("raw manifest buffer peak"))
+        };
+        self.reserve(add(format_peak(key_bytes)?, format_peak(reason_bytes)?)?)?;
         self.charge(4, add(twice(key_bytes)?, twice(reason_bytes)?)?)?;
         self.lookup(world.module_registry.active.len(), id)?;
         self.control.with_io(|_, _, _, ctx| {
