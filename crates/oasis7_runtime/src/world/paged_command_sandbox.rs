@@ -137,7 +137,7 @@ impl World {
     ) -> Result<CommandSandboxOutput, StageError> {
         use std::fmt::Write;
         if !std::ptr::eq(self, staged.base) {
-            return Err(StageError::Invalid("command World mismatch").into());
+            return Err(StageError::Invalid("command World mismatch"));
         }
         let prepared = staged.prepare_indexed_sandbox_input(io, &input)?;
         if let Some(shortage) = self.module_runtime_resource_shortage_with_work(
@@ -186,7 +186,7 @@ impl World {
                 .retain_world_error(WorldError::ModuleChangeInvalid { reason }, fee)
                 .into());
         }
-        staged.reserve_indexed_output_events(&output)?;
+        staged.reserve_indexed_output_events(output)?;
         let vector_bytes = output
             .effects
             .len()
@@ -196,7 +196,7 @@ impl World {
         let _intents_fee = io.reserve_owned(vector_bytes)?;
         let mut intents = Vec::with_capacity(output.effects.len());
         if intents.capacity() > output.effects.len() {
-            return Err(StageError::Invalid("command intent Vec capacity").into());
+            return Err(StageError::Invalid("command intent Vec capacity"));
         }
         for effect in &output.effects {
             let reference = resolve_cap(input.manifest, effect, io)?;
@@ -220,7 +220,7 @@ impl World {
             input.manifest,
             &prepared.trace,
             prepared.bytes.len() as u64,
-            &output,
+            output,
         )?;
         if let Some(state) = &output.new_state {
             let bytes = add(

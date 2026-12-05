@@ -109,7 +109,7 @@ impl World {
         let actual = budget_operation(control, || {
             crate::world::capability_authorization_state::capability_actual_units(
                 response.envelope.payload.len(),
-                &output,
+                output,
             )
         })?;
         let budget_after = budget_operation(control, || {

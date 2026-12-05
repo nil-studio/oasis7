@@ -350,7 +350,9 @@ fn raw_command_public_entry_distinguishes_host_and_same_pool_resource_failure() 
             assert!(
                 matches!(
                     &error,
-                    PagedActionError::Page(ControlPageError::Execution(ExecutionError::Memory(_)))
+                    PagedActionError::Page(ControlPageError::Value(
+                        oasis7_formal_protocol::incremental_value::ValueTreeError::Memory(_)
+                    ))
                 ),
                 "{error:?}"
             );
