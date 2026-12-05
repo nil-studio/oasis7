@@ -1,5 +1,8 @@
 //! Opt-in pending-actions owner. This does not implement a World tick or ACK.
 use super::World;
+#[path="paged_replay.rs"]
+mod replay;
+pub use replay::{PagedReplayLimits,PreparedPagedReplay,ReadyPagedReplay};
 #[path = "paged_command.rs"]
 pub(in crate::world) mod commands;
 pub use commands::{PagedCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall};

@@ -131,7 +131,7 @@ impl CommandAllocations {
         result
     }
 }
-fn refresh_recorded_root<
+pub(in crate::world) fn refresh_recorded_root<
     R: oasis7_formal_protocol::incremental_state::MerkleNodeReader
         + oasis7_formal_protocol::incremental_value::ValueNodeReader,
     W: oasis7_formal_protocol::incremental_value::ValueNodeWriter,

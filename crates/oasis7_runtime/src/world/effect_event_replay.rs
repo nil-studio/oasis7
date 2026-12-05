@@ -7,15 +7,15 @@ use oasis7_world_state::control_page_cbor::OwnedWorldEvent;
 #[path = "effect_event_replay_tests.rs"]
 mod tests;
 
-pub(super) struct ReplayJournal {
+pub(in crate::world) struct ReplayJournal {
     identity: usize,
     total: usize,
     memory: MemoryBudget,
 }
 #[derive(Clone, Copy)]
-pub(super) struct OriginalLimits {
-    pub(super) encoded: usize,
-    pub(super) owned: usize,
+pub(in crate::world) struct OriginalLimits {
+    pub(in crate::world) encoded: usize,
+    pub(in crate::world) owned: usize,
 }
 struct AdoptedEvent {
     value: OwnedWorldEvent,
@@ -229,7 +229,7 @@ fn check_ledger<C: FnMut() -> bool>(
 impl ReplayJournal {
     /// The caller has already checked its retained prefix. Only the candidate
     /// is mutated; on later failure the sole candidate is destroyed, not returned.
-    pub(super) fn begin<C: FnMut() -> bool>(
+    pub(in crate::world) fn begin<C: FnMut() -> bool>(
         world: &mut World,
         ledger: &mut EventStageAllocations,
         memory: &MemoryBudget,
@@ -277,7 +277,7 @@ impl ReplayJournal {
         }
         Ok(())
     }
-    pub(super) fn append<C: FnMut() -> bool>(
+    pub(in crate::world) fn append<C: FnMut() -> bool>(
         &self,
         world: &mut World,
         ledger: &mut EventStageAllocations,
@@ -298,7 +298,7 @@ impl ReplayJournal {
             Ok(())
         })
     }
-    pub(super) fn record_tick<C: FnMut() -> bool>(
+    pub(in crate::world) fn record_tick<C: FnMut() -> bool>(
         &self,
         world: &mut World,
         ledger: &mut EventStageAllocations,
@@ -352,7 +352,7 @@ impl ReplayJournal {
 
     /// The old Hot limit trims only after the complete tail/history checks.
     /// Compact both fixed vectors here, avoiding a retained full-tail backing.
-    pub(super) fn finish<C: FnMut() -> bool>(
+    pub(in crate::world) fn finish<C: FnMut() -> bool>(
         self,
         world: &mut World,
         ledger: &mut EventStageAllocations,

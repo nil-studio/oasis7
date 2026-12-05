@@ -884,4 +884,6 @@ Effects namespace 内固定 nodeID 的私有 AVL 页承接有序存储，窄复�
 
 replay 保留原事件 ID、era、time、cause、body 和签名；沿原事件 dispatcher 校验原授权事件，不重跑 sandbox、live Emit 或重新签名。pending/inflight/identity/link 更新进入同一 owner 的实际 indexed transaction，不能查已清空 Hot 控制表作为回退。每个 tick 的原 TC 及全尾每个 `(grant, nonce)` activity→commit 闭包、最终 history/root 检查均须完成后才返回 owner。错误、资源不足、取消或 panic 销毁整候选，不返回部分 World；内部中间 Root 不对外发布。旧 Hot 恢复入口仍委托同一原件验证规则。
 
+入口借用原 Journal DTO，以同一 ctx 的 canonical DATA 编码和唯一 generated WorldEvent reader 建立逐行 paid owned 原件；这不是生产 WAL 原 wire 解码器。原 retained prefix commitment 与完整 Journal 的旧读取 head 语义保持，原件行、临时消费行与编码峰值同时计费。调用者提供真实 TX，整尾只贡献一次；Prepared 仅提供最终逻辑 simulation tick，外层单次 seal 后，qualify 必须核 after.simulation_tick 与候选实际 WorldTime 相同，外部提交 height 不与 WorldTime 混用。
+
 此组件沿当前 StageS1 profile；旧 attached BFT history profile 保持明确不支持并在迁移/IO 前拒绝。checkpoint/tail 可信来源、durable floor、Host 安装与可服务判定仍由外层承担；DATA Root、prefix carrier 或内部 replay 成功不能替代这些资格。新增冷 owned 输出继续使用同 pool/Ordinary、连续 work/IO/取消和 value-first/fee-last 生命周期；剩余 legacy Hot 状态不因此取得全 H 或 RSS 资格。

@@ -18,6 +18,10 @@ impl World {
         Ok(())
     }
     pub(crate) fn validate_participant_policy_proof(&self,policy:&ParticipantEntryPolicyV1,proof:&ParticipantPolicyProofV1,install:bool)->Result<(),WorldError> {
+        self.validate_participant_policy_proof_with_finality(policy,proof,install,&mut |p,h,e,c| self.validate_governance_finality_certificate(p,h,e,c))
+    }
+    pub(super) fn validate_participant_policy_proof_with_finality(&self,policy:&ParticipantEntryPolicyV1,proof:&ParticipantPolicyProofV1,install:bool,
+        finality:&mut impl FnMut(crate::ProposalId,&str,u64,&crate::GovernanceFinalityCertificate)->Result<(),WorldError>)->Result<(),WorldError> {
         let c=&proof.certificate;
         if !self.governance_finality_epoch_snapshots.contains_key(&c.epoch_id) {return Err(error("participant policy historical finality snapshot missing"));}
         let proposal=self.proposals.get(&c.proposal_id).ok_or_else(||error("participant policy finality proposal missing"))?;
@@ -28,7 +32,7 @@ impl World {
         if crate::util::hash_json(&proposal.manifest)? != *hash {
             return Err(error("participant policy approved proposal manifest hash mismatch"));
         }
-        self.validate_governance_finality_certificate(c.proposal_id,hash,c.epoch_id,c)?;
+        finality(c.proposal_id,hash,c.epoch_id,c)?;
         if proposal.manifest.content.get("participant_policy_authorization") != Some(&policy_proposal_commitment(policy,&proof.manifest).map_err(error)?) {
             return Err(error("participant policy proof is not committed by its approved proposal"));
         }
@@ -61,6 +65,10 @@ impl World {
         Ok(())
     }
     pub(crate) fn validate_participant_policy_history(&self) -> Result<(), WorldError> {
+        self.validate_participant_policy_history_with_finality(&mut |p,h,e,c| self.validate_governance_finality_certificate(p,h,e,c))
+    }
+    pub(super) fn validate_participant_policy_history_with_finality(&self,
+        finality:&mut impl FnMut(crate::ProposalId,&str,u64,&crate::GovernanceFinalityCertificate)->Result<(),WorldError>) -> Result<(), WorldError> {
         let registry = &self.capability_revocation_state.participants;
         if self.devlocal_participant_authority.is_some() {
             self.validate_devlocal_participant_context()?;
@@ -96,7 +104,7 @@ impl World {
                 .iter()
                 .enumerate()
                 .map(|(i, a)| {
-                    self.validate_participant_policy_proof(&a.policy, &a.proof, i == 0)?;
+                    self.validate_participant_policy_proof_with_finality(&a.policy, &a.proof, i == 0, finality)?;
                     Ok((&a.policy, &a.proof.manifest))
                 })
                 .collect::<Result<_, WorldError>>()?
@@ -175,11 +183,17 @@ pub(super) fn project_policy(
     policy: &ParticipantEntryPolicyV1,
     proof: &ParticipantPolicyProofV1,
 ) -> Result<(), WorldError> {
+    project_policy_with_finality(world,registry,policy,proof,&mut |p,h,e,c| world.validate_governance_finality_certificate(p,h,e,c))
+}
+pub(super) fn project_policy_with_finality(
+    world:&World,registry:&mut CapabilityRevocationState,policy:&ParticipantEntryPolicyV1,proof:&ParticipantPolicyProofV1,
+    finality:&mut impl FnMut(crate::ProposalId,&str,u64,&crate::GovernanceFinalityCertificate)->Result<(),WorldError>,
+)->Result<(),WorldError>{
     if !registry.participants.devlocal_policy_history.is_empty() {
         return Err(error("local participant authority cannot become governed"));
     }
     let install = registry.participants.policy.is_none();
-    world.validate_participant_policy_proof(policy, proof, install)?;
+    world.validate_participant_policy_proof_with_finality(policy, proof, install, finality)?;
     project_authorized_policy(world, registry, policy, &proof.manifest)?;
     registry
         .participants

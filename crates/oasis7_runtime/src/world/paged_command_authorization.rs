@@ -21,11 +21,12 @@ mod recorded;
 use crate::world::World;
 use crate::world::paged_actions::effects::{PreparedAuditData, ReceiptAllocations};
 pub(in crate::world) use event_memory::{
-    audit as command_audit_allocation, budget as command_budget_allocation,
-    grant as command_grant_allocation, nonce as command_nonce_allocation,
+    audience as command_audience_allocation, command_event_allocation,
+    context as command_context_allocation, subject as command_subject_allocation,
 };
 pub(in crate::world) use event_memory::{
-    command_event_allocation, context as command_context_allocation,
+    audit as command_audit_allocation, budget as command_budget_allocation,
+    grant as command_grant_allocation, nonce as command_nonce_allocation,
 };
 pub(in crate::world) use json::{
     PaidCommandJson, audience as command_audience_json, grant as command_grant_json,
@@ -36,6 +37,7 @@ use oasis7_world_state::capability_authorization::{
     CapabilityAuthorizationAuditReceipt, CapabilityAuthorizationNonceRecord,
     CapabilityBudgetAccount,
 };
+pub(in crate::world) use recorded::refresh_recorded_root as refresh_replayed_root;
 use serde_json::Value;
 
 /// One actual proposed authorization replacement, retaining all old map values

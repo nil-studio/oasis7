@@ -1,6 +1,9 @@
 //! The one original-event replay fold, shared by Hot and indexed owners.
 use super::*;
 use crate::{CapabilityAuthorizationAuditReceipt, CapabilityAuthorizationNonceRecord};
+#[path = "event_replay_tracking.rs"]
+mod tracking;
+use tracking::{Tracking, trace_matches};
 
 /// Internal replay effects. The original event fold owns ordering and the
 /// per-context activity/commit closure for both Hot and indexed consumers.
@@ -17,7 +20,17 @@ pub(in crate::world) trait ReplayEventControl {
     where
         Self: Sized,
         F: FnOnce(&mut Self, &mut World, &WorldEvent) -> Result<T, WorldError>;
-    fn admit_tracking(&mut self, world: &World, events: &[WorldEvent]) -> Result<(), WorldError>;
+    fn tracking_work(&mut self, visits: u64, bytes: u64) -> Result<(), WorldError>;
+    fn tracking_reserve(
+        &mut self,
+        bytes: usize,
+    ) -> Result<Option<oasis7_proto::memory_budget::MemoryReservation>, WorldError>;
+    fn compare_context(
+        &mut self,
+        context: &CapabilityInvocationContext,
+        event: &WorldEvent,
+        grant: Option<&oasis7_wasm_abi::CapabilityGrantV2>,
+    ) -> Result<(), WorldError>;
     fn before_event(&mut self, world: &World, event: &WorldEvent) -> Result<(), WorldError>;
     fn context_completed(
         &mut self,
@@ -58,7 +71,21 @@ impl ReplayEventControl for HotReplayControl {
     {
         apply(self, world, original)
     }
-    fn admit_tracking(&mut self, _: &World, _: &[WorldEvent]) -> Result<(), WorldError> {
+    fn tracking_work(&mut self, _: u64, _: u64) -> Result<(), WorldError> {
+        Ok(())
+    }
+    fn tracking_reserve(
+        &mut self,
+        _: usize,
+    ) -> Result<Option<oasis7_proto::memory_budget::MemoryReservation>, WorldError> {
+        Ok(None)
+    }
+    fn compare_context(
+        &mut self,
+        _: &CapabilityInvocationContext,
+        _: &WorldEvent,
+        _: Option<&oasis7_wasm_abi::CapabilityGrantV2>,
+    ) -> Result<(), WorldError> {
         Ok(())
     }
     fn before_event(&mut self, _: &World, _: &WorldEvent) -> Result<(), WorldError> {
@@ -105,7 +132,7 @@ impl World {
         events: &[WorldEvent],
         control: &mut T,
     ) -> Result<(), WorldError> {
-        control.admit_tracking(self, events)?;
+        let mut tracking = Tracking::default();
         let mut replaying_tick: Option<WorldTime> = None;
         let mut previous_event_time = self.state.time;
         // A stale snapshot can contain historical receipts and more than one
@@ -114,17 +141,15 @@ impl World {
         // command commit, even when another nonce already has a receipt or a
         // commit in the same journal tail.  Keep the identity pair rather than
         // the hashed map key so this also covers legacy grant-id map entries.
-        let mut pending_capability_contexts: BTreeSet<(String, String)> = BTreeSet::new();
+        tracking::iteration(self.capability_invocation_contexts.len(), control)?;
         for context in self.capability_invocation_contexts.values() {
+            control.tracking_work(1, 0)?;
             if !control.context_completed(self, context)? {
-                pending_capability_contexts
-                    .insert((context.grant_id.clone(), context.response_nonce.clone()));
+                let identity =
+                    tracking.identity(&context.grant_id, &context.response_nonce, control)?;
+                tracking.pending.insert(identity, control)?;
             }
         }
-        let mut capability_command_activity: BTreeSet<(String, String)> = BTreeSet::new();
-        let mut capability_command_commits: BTreeSet<(String, String)> = BTreeSet::new();
-        let mut replayed_intent_sequences: BTreeSet<u64> = BTreeSet::new();
-        let mut replayed_action_ids: BTreeSet<ActionId> = BTreeSet::new();
         for original in events {
             control.with_original(self, original, |control, world, event| {
                 control.before_event(world, event)?;
@@ -141,13 +166,10 @@ impl World {
                 {
                     control.finish_tick(world, tick)?;
                 }
-                world.reconcile_replayed_action_event(event, &mut replayed_action_ids)?;
+                tracking.action(world, event, control)?;
                 match &event.body {
                     WorldEventBody::PolicyDecisionRecorded(record) => {
-                        world.reconcile_replayed_intent_allocator(
-                            record.intent_id.as_str(),
-                            &mut replayed_intent_sequences,
-                        );
+                        tracking.intent(world, record.intent_id.as_str(), control)?;
                     }
                     WorldEventBody::ModuleStateUpdated(update) => {
                         // ModuleStateUpdated is also emitted by ordinary module
@@ -155,15 +177,23 @@ impl World {
                         // trace/module identity of a pending trusted invocation
                         // context indicates a capability command that may have
                         // crashed before its CommandCommitted journal event.
+                        tracking::iteration(world.capability_invocation_contexts.len(), control)?;
                         for context in world.capability_invocation_contexts.values() {
-                            let identity =
-                                (context.grant_id.clone(), context.response_nonce.clone());
-                            if pending_capability_contexts.contains(&identity)
+                            control.compare_context(context, event, None)?;
+                            let identity = tracking.identity(
+                                &context.grant_id,
+                                &context.response_nonce,
+                                control,
+                            )?;
+                            if tracking.pending.contains(&identity, control)?
                                 && context.module_id == update.module_id
-                                && update.trace_id
-                                    == format!("trusted-command-{}", context.response_nonce)
+                                && trace_matches(
+                                    &update.trace_id,
+                                    &context.response_nonce,
+                                    control,
+                                )?
                             {
-                                capability_command_activity.insert(identity);
+                                tracking.activity.insert(identity, control)?;
                                 break;
                             }
                         }
@@ -173,24 +203,29 @@ impl World {
                         // output events.  Treat that charge as command activity
                         // so an effect-only or emit-only tail cannot be replayed
                         // without the following CommandCommitted event.
+                        tracking::iteration(world.capability_invocation_contexts.len(), control)?;
                         for context in world.capability_invocation_contexts.values() {
-                            let identity =
-                                (context.grant_id.clone(), context.response_nonce.clone());
-                            if pending_capability_contexts.contains(&identity)
+                            control.compare_context(context, event, None)?;
+                            let identity = tracking.identity(
+                                &context.grant_id,
+                                &context.response_nonce,
+                                control,
+                            )?;
+                            if tracking.pending.contains(&identity, control)?
                                 && context.module_id == charge.module_id
-                                && charge.trace_id
-                                    == format!("trusted-command-{}", context.response_nonce)
+                                && trace_matches(
+                                    &charge.trace_id,
+                                    &context.response_nonce,
+                                    control,
+                                )?
                             {
-                                capability_command_activity.insert(identity);
+                                tracking.activity.insert(identity, control)?;
                                 break;
                             }
                         }
                     }
                     WorldEventBody::EffectQueued(intent) => {
-                        world.reconcile_replayed_intent_allocator(
-                            intent.intent_id.as_str(),
-                            &mut replayed_intent_sequences,
-                        );
+                        tracking.intent(world, intent.intent_id.as_str(), control)?;
                         // EffectIntent does not carry the command nonce, so use
                         // the durable v2 effect grant and its audience/subject
                         // binding to distinguish a trusted command effect from a
@@ -201,36 +236,52 @@ impl World {
                             && let Some(effect_grant) =
                                 control.effect_grant(world, &intent.cap_ref)?
                         {
+                            tracking::iteration(
+                                world.capability_invocation_contexts.len(),
+                                control,
+                            )?;
                             for context in world.capability_invocation_contexts.values() {
-                                let identity =
-                                    (context.grant_id.clone(), context.response_nonce.clone());
-                                if pending_capability_contexts.contains(&identity)
+                                control.compare_context(context, event, Some(&effect_grant))?;
+                                let identity = tracking.identity(
+                                    &context.grant_id,
+                                    &context.response_nonce,
+                                    control,
+                                )?;
+                                if tracking.pending.contains(&identity, control)?
                                     && module_id == &context.module_id
                                     && effect_grant.scope.object_kind == "effect"
                                     && effect_grant.scope.module_id == context.module_id
                                     && effect_grant.subject == context.subject
                                     && effect_grant.audience == context.audience
                                 {
-                                    capability_command_activity.insert(identity);
+                                    tracking.activity.insert(identity, control)?;
                                     break;
                                 }
                             }
                         }
                     }
-                    WorldEventBody::ModuleEmitted(event) => {
+                    WorldEventBody::ModuleEmitted(emitted) => {
                         // ModuleEmitted carries the same host-bound trusted trace
                         // as state updates.  It is therefore independently
                         // sufficient to identify a command tail that still needs
                         // its durable authorization commit.
+                        tracking::iteration(world.capability_invocation_contexts.len(), control)?;
                         for context in world.capability_invocation_contexts.values() {
-                            let identity =
-                                (context.grant_id.clone(), context.response_nonce.clone());
-                            if pending_capability_contexts.contains(&identity)
-                                && context.module_id == event.module_id
-                                && event.trace_id
-                                    == format!("trusted-command-{}", context.response_nonce)
+                            control.compare_context(context, event, None)?;
+                            let identity = tracking.identity(
+                                &context.grant_id,
+                                &context.response_nonce,
+                                control,
+                            )?;
+                            if tracking.pending.contains(&identity, control)?
+                                && context.module_id == emitted.module_id
+                                && trace_matches(
+                                    &emitted.trace_id,
+                                    &context.response_nonce,
+                                    control,
+                                )?
                             {
-                                capability_command_activity.insert(identity);
+                                tracking.activity.insert(identity, control)?;
                                 break;
                             }
                         }
@@ -243,9 +294,10 @@ impl World {
                         },
                     ) => {
                         if let Some(response_nonce) = receipt.response_nonce.as_deref() {
-                            let identity = (grant.grant_id.clone(), response_nonce.to_string());
-                            if pending_capability_contexts.contains(&identity) {
-                                capability_command_commits.insert(identity);
+                            let identity =
+                                tracking.identity(&grant.grant_id, response_nonce, control)?;
+                            if tracking.pending.contains(&identity, control)? {
+                                tracking.commits.insert(identity, control)?;
                             }
                         }
                     }
@@ -259,9 +311,13 @@ impl World {
                         // Include that context once its durable installation is
                         // replayed so a later state update cannot bypass the
                         // per-context crash-window check.
-                        let identity = (context.grant_id.clone(), context.response_nonce.clone());
+                        let identity = tracking.identity(
+                            &context.grant_id,
+                            &context.response_nonce,
+                            control,
+                        )?;
                         if !control.context_completed(world, context)? {
-                            pending_capability_contexts.insert(identity);
+                            tracking.pending.insert(identity, control)?;
                         }
                     }
                     _ => {}
@@ -291,10 +347,7 @@ impl World {
         if let Some(tick) = replaying_tick {
             control.finish_tick(self, tick)?;
         }
-        if capability_command_activity
-            .iter()
-            .any(|identity| !capability_command_commits.contains(identity))
-        {
+        if tracking.unfinished(control)? {
             return Err(WorldError::JournalMismatch);
         }
         Ok(())

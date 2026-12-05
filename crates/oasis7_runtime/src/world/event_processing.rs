@@ -68,7 +68,7 @@ use publication::PreparedEventStateDelta;
 #[path = "event_replay.rs"]
 mod replay;
 pub(super) use replay::{
-    CompletionJson, capability_context_completion_matches,
+    CompletionJson, ReplayEventControl, ReplayGrant, capability_context_completion_matches,
 };
 
 impl World {
@@ -807,7 +807,7 @@ impl World {
         }
     }
 
-    fn apply_event_body_at(
+    pub(in crate::world) fn apply_event_body_at(
         &mut self,
         body: &WorldEventBody,
         time: WorldTime,

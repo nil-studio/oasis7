@@ -407,6 +407,16 @@ pub(in crate::world::paged_actions) fn validate_binding<C: FnMut() -> bool>(
     let valid = match intent.birth_era {
         None => receipt.world.is_none() && receipt.intent_payload_digest.is_none(),
         Some(_) => {
+            let mut bytes = 0usize;
+            for scope in [receipt.world.as_ref(), world.effect_world_scope()].into_iter().flatten() {
+                let oasis7_formal_protocol::controlled_authority::formal::FormalWorldIdentityV1 {
+                    world_id, chain_id, genesis_digest,
+                } = scope;
+                for text in [world_id, chain_id, genesis_digest] {
+                    bytes = add(bytes, text.len())?;
+                }
+            }
+            ctx.charge_work(6, bytes as u64)?;
             if receipt.world.as_ref() != world.effect_world_scope() || receipt.world.is_none() {
                 false
             } else {
@@ -439,8 +449,10 @@ pub(in crate::world::paged_actions) fn validate_binding<C: FnMut() -> bool>(
                     return Err(error.into());
                 }
                 result.map_err(|_| PagedActionError::Invalid("effect binding encoding"))?;
-                receipt.intent_payload_digest.as_deref()
-                    == Some(hash.hash.finalize().to_hex().as_str())
+                let digest = hash.hash.finalize().to_hex();
+                let bytes = add(receipt.intent_payload_digest.as_ref().map_or(0, String::len), digest.len())?;
+                hash.ctx.charge_work(1, bytes as u64)?;
+                receipt.intent_payload_digest.as_deref() == Some(digest.as_str())
             }
         }
     };
@@ -492,3 +504,7 @@ impl ReceiptAllocations {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "paged_effects_receipt_binding_tests.rs"]
+mod binding_work_tests;

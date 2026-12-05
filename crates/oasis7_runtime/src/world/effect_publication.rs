@@ -29,22 +29,33 @@ impl World {
         intent_id: &str,
         seen_sequences: &mut BTreeSet<u64>,
     ) {
+        self.reconcile_replayed_intent_allocator_with(intent_id, &mut |id| {
+            Ok(seen_sequences.insert(id))
+        })
+        .expect("Hot seen insertion is infallible");
+    }
+    pub(super) fn reconcile_replayed_intent_allocator_with(
+        &mut self,
+        intent_id: &str,
+        seen_sequences: &mut impl FnMut(u64) -> Result<bool, WorldError>,
+    ) -> Result<(), WorldError> {
         let Some(raw_sequence) = intent_id.strip_prefix("intent-") else {
-            return;
+            return Ok(());
         };
         let Ok(sequence) = raw_sequence.parse::<u64>() else {
-            return;
+            return Ok(());
         };
-        if !seen_sequences.insert(sequence) {
-            return;
+        if !seen_sequences(sequence)? {
+            return Ok(());
         }
         let (allocated, next_intent_id, next_intent_id_era) =
             Self::preview_next_intent_seq(self.next_intent_id, self.next_intent_id_era);
         if sequence != allocated {
-            return;
+            return Ok(());
         }
         self.next_intent_id = next_intent_id;
         self.next_intent_id_era = next_intent_id_era;
+        Ok(())
     }
 
     /// Atomically publish the public effect audit and queue transition.

@@ -162,7 +162,7 @@ impl World {
         )
     }
 
-    pub(super) fn resolve_finality_registry_with_admission<C: FnMut() -> bool>(
+    pub(in crate::world) fn resolve_finality_registry_with_admission<C: FnMut() -> bool>(
         &self,
         admissions: &BTreeMap<String, GovernanceValidatorAdmissionRecord>,
         effective_epoch: u64,

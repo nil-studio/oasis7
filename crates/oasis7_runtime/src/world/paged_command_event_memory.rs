@@ -57,7 +57,7 @@ fn list<C: FnMut() -> bool>(
             add(n, text(s, d + 1, c)?)
         })
 }
-pub(super) fn subject<C: FnMut() -> bool>(
+pub(in crate::world) fn subject<C: FnMut() -> bool>(
     s: &CapabilitySubject,
     d: usize,
     c: &mut ControlPageContext<'_, C>,
@@ -80,7 +80,7 @@ pub(super) fn subject<C: FnMut() -> bool>(
         } => text(system_id, d + 1, c),
     }
 }
-pub(super) fn audience<C: FnMut() -> bool>(
+pub(in crate::world) fn audience<C: FnMut() -> bool>(
     s: &CapabilityAudience,
     d: usize,
     c: &mut ControlPageContext<'_, C>,
