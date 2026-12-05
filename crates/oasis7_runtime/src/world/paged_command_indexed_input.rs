@@ -563,26 +563,10 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
         w: &World,
         k: &str,
     ) -> Result<Option<oasis7_agent_api::CapabilityInvocationContext>> {
-        if w.formal_history_reader.is_some() {
-            return Err(PagedActionError::Unsupported(
-                "legacy Formal/BFT Effects profile",
-            ));
-        }
-        self.control.with_io(|_, _, _, ctx| {
-            let fee = ctx
-                .memory_budget()
-                .reserve(retained_error_bytes()?, MemoryClass::Ordinary)?;
-            match w.read_retained_capability_invocation_context(k) {
-                Err(error) => Err(stage_error(StageError::PaidWorld {
-                    error: error.into(),
-                    _fee: fee,
-                })),
-                Ok(_) => Err(PagedActionError::Invalid(
-                    "unattached retained reader contract",
-                )),
-            }
-        })
+        self.control
+            .with_io(|_, _, _, ctx| read_unattached_context(w, k, ctx))
     }
+
     fn context_fields(
         &mut self,
         v: &oasis7_agent_api::CapabilityInvocationContext,
@@ -672,6 +656,7 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
             let phase = subject_admission(w, s, m, ctx)?;
             const MESSAGE: &str =
                 "module subject instance does not match the active module identity";
+            ctx.charge_work(1, MESSAGE.len() as u64)?;
             let fee = ctx
                 .memory_budget()
                 .reserve(MESSAGE.len(), MemoryClass::Ordinary)?;
@@ -698,6 +683,7 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
     ) -> Result<&'w ModuleManifest> {
         self.lookup(w.module_registry.active.len(), id)?;
         let version = w.module_registry.active.get(id);
+        self.lookup(w.module_registry.active.len(), id)?;
         let key_len = add(add(id.len(), version.map_or(0, String::len))?, 1)?;
         self.authority
             .charge(2, key_len as u64)
@@ -922,6 +908,7 @@ fn subject_admission<C: FnMut() -> bool>(
                 if let Some(identity) = w.capability_revocation_state.agent_identities.get(agent_id)
                 {
                     phase = identity.owner_binding.len();
+                    ctx.charge_work(1, identity.owner_binding.len() as u64)?;
                     pair_work(ctx, &identity.owner_binding, owner_binding)?;
                 }
             } else {
@@ -958,7 +945,7 @@ fn subject_admission<C: FnMut() -> bool>(
                             "oasis7-world-rule-world-v1".len() + 8 + 3 + 2,
                         )?;
                         ctx.charge_work(
-                            add(json.div_ceil(64), 32)? as u64,
+                            add(add(mul(json, 4)?, json.div_ceil(64))?, 32)? as u64,
                             add(mul(json, 2)?, 64)? as u64,
                         )?;
                         phase = add(phase, 64)?;
@@ -993,6 +980,12 @@ fn subject_admission<C: FnMut() -> bool>(
                             )?;
                             phase = add(phase, root.public_key.as_ref().map_or(0, String::len))?;
                             phase = add(phase, add(mul("manufactured_claim:".len() + 64, 4)?, 8)?)?;
+                            let cloned = add(
+                                add(source.root_agent_id.len(), source.player_id.len())?,
+                                root.public_key.as_ref().map_or(0, String::len),
+                            )?;
+                            let formatted = "manufactured_claim:".len() + 64;
+                            ctx.charge_work(4, add(cloned, mul(formatted, 2)?)? as u64)?;
                             pair_work(ctx, &source.player_id, &source.player_id)?; // rev root binding
                             pair_work(ctx, &source.player_id, owner_binding)?; // final identity binding
                         }
@@ -1031,4 +1024,38 @@ fn subject_admission<C: FnMut() -> bool>(
         )?,
     }
     Ok(ctx.memory_budget().reserve(phase, MemoryClass::Ordinary)?)
+}
+
+#[cfg(test)]
+#[path = "paged_command_indexed_input_tests.rs"]
+mod tests;
+
+fn read_unattached_context<C: FnMut() -> bool>(
+    world: &World,
+    key: &str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<oasis7_agent_api::CapabilityInvocationContext>> {
+    if world.formal_history_reader.is_some() {
+        return Err(PagedActionError::Unsupported(
+            "legacy Formal/BFT Effects profile",
+        ));
+    }
+    ctx.contribute(|ctx| {
+        ctx.qualify_owned_control_allocations()?;
+        const SOURCE: &str = "verified formal history reader is not attached";
+        const PREFIX: &str = "retained history unavailable: ";
+        ctx.charge_work(2, add(mul(SOURCE.len(), 2)?, PREFIX.len())? as u64)?;
+        let fee = ctx
+            .memory_budget()
+            .reserve(retained_error_bytes()?, MemoryClass::Ordinary)?;
+        match world.read_retained_capability_invocation_context(key) {
+            Err(error) => Err(stage_error(StageError::PaidWorld {
+                error: error.into(),
+                _fee: fee,
+            })),
+            Ok(_) => Err(PagedActionError::Invalid(
+                "unattached retained reader contract",
+            )),
+        }
+    })
 }
