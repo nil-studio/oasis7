@@ -25,6 +25,7 @@ pub(super) enum StageError {
         _fee: MemoryReservation,
     },
     Signer(crate::signer::ReceiptAdmissionError),
+    Worker(crate::world::capability_authorization_command_stage::PaidCommandWorkerFailure),
 }
 impl std::fmt::Display for StageError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -34,6 +35,7 @@ impl std::fmt::Display for StageError {
             Self::Control(error) => std::fmt::Display::fmt(error, f),
             Self::World(error) | Self::PaidWorld { error, .. } => write!(f, "{error:?}"),
             Self::Signer(error) => std::fmt::Display::fmt(error, f),
+            Self::Worker(error) => write!(f, "{error:?}"),
         }
     }
 }

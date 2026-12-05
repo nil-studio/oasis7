@@ -109,6 +109,9 @@ impl<'a, 'tx, 'ctx, R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C
         })
     }
     /// The outer contribution must prefer this cause over its no-heap marker.
+    pub(in crate::world) fn has_failure(&self) -> bool {
+        self.failure.borrow().is_some() || self.owned_failure.borrow().is_some()
+    }
     pub(in crate::world) fn take_failure(&self) -> Option<ControlPageError> {
         self.failure.borrow_mut().take()
     }
