@@ -914,3 +914,25 @@ worker 主机侧的请求编码、response header/diagnostic/raw buffer 初始�
 Linux Runtime 真接线银行从受检 artifact 路径获取实际 worker，再建立测试 sealed lease；不假定依赖包提供 CARGO_BIN_EXE。producer 根据实际编译 Runtime lib 的 wasmtime feature 构建并收集对应非 test worker，沿原 executable hash/mode/target/feature 与闭包校验分发；consumer 清除外部同名变量，只导出已验证选中 worker 的 OASIS7_WASM_WORKER_TEST_BIN。缺失、角色错误或损坏均明确失败，不跳过真执行，也不新增生产 executable 授权。
 
 原 codec 差分、预算 N/N-1、部分错误/panic、输出晚释放、五种 JSON 配置、真实 SDK/WAT 与 sealed Linux worker、同一 raw command→handoff→签名 receipt→snapshot/replay均由本片验收。Mac mock、只编译或零测试不代 Linux 真执行；部署 lease、完整 Host/E/WAL/Checkpoint、512MiB/RSS与玩法仍由原父项承担。Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39；实现与完整验收见 #8360 / #8388，剩余父义务见 #7865 / #7867。
+
+### 同一 World 的有序 trusted-command 与控制贡献 frame
+
+本节规定后继 #8393 / #8394 的 opt-in mixed frame；交付状态以该任务的实际代码、测试和合入为准。输入范围为既有 Actions 队列贡献、Effects handoff/receipt 与 trusted raw command，不包含治理、模块安装或任意业务 Action 执行。队列原件的 DATA 资格不授 Selected、actor、Rule、Accepted 或 Executed 权限；完整生产 RootDriver、StageS1RuntimeHost 与父项默认切流继续独立验收。
+
+frame 独占既有 opaque owner，并持同一真实 ExecutionTransaction、ControlPageContext 与 pool。入口一次核 parent/root/pool/guard、owned-prefix 和 event counter；贡献按调用顺序执行，子项不自行 seal、qualify 或 install。既有单项公开 prepare 入口保留签名与成功域，委托同一内部贡献核。不得通过循环旧公开 prepare、提前安装子候选、重造 World、完整复制旧授权图或另建持久 schema 拼接本批事务。
+
+本批当前值由具体私有 CommandReadView 表达：借用唯一原 World 的不变域，叠加已预付且属于本 frame 的最新更新。nonce、预算、audit、invocation context、receipt、模块 state、资源、Agent 的资源与 last_active、visual、cache-LRU 与 tick schedule 的所有前置和晚校验均读取该视图；同 key 后写覆盖前写，幂等判断也看本批最新值。Agent 身份及其未变 children 仍借原 Cell，不为资源投影复制整个 Cell。manifest、module registry/instances/artifact、policy、authority/revocation、owner 与保留归档在本输入范围不变，只借原 owner；增加会修改这些域的贡献须另核完整消费边界。
+
+Actions/Effects 队列、inflight、identity/link 和 eligible 索引直接读取同 TX 的最新控制页，不创建 Hot 控制表镜像。frame 仅持一份当前 Actions/Effects 元数据和逻辑 journal prefix；height、current head、最后事件及 event/intent id 与 era 连续推进，子 stage 不从旧 base 的 journal 长度或序号重新起步。一次付费 seed 的 cache/schedule 与同一 event stage 持续存在，各 command 的局部事件与 audit 范围分别记录。
+
+WorldState 的授权 root 继续使用唯一七字段 canonical encoder，扩展为排序的多 key 最新更新与 receipt closure 的合并输入，不复制编码规则。新 command 的 audit 随后收到 receipt，或多个 receipt 命中同 audit 时，first/Set 及链接闭合均读最新贡献；receipt closure 不排斥本批 command 更新。state root 同样使用既有 borrowed WorldStateProjection 与原字段 encoder，包含全部贡献的最终视图，不能只哈希最后 command 的 overlay。
+
+所有 owned patch、key、typed graph、容器增长和暂存扫描在实际操作前沿同 ctx 收费及检查取消。新旧值同时存活时分别保费；替换旧值先析构值再退款，保留图不得借 provider、另一 pool 或早已释放的 fee。最终 map slots、字段候选、audit/receipt 分配槽和新旧费用 ledger 在 prepare 阶段完整构造，不将多个单项 Ready.install 串起来充当本批准备。
+
+finish 仅产生一个 PreparedMixed 候选。外部准确一次 seal_with_binding 后，qualify 核完整候选的最终 root、height、simulation tick 与绑定，所有可能失败的验证和分配仍在持久提交前完成。Ready 安装只做已准备值与 ledger 的纯 move，不进行 hash、IO、clone、insert、分配或 fallible callback；本节不因提供 Ready 就声称生产 WAL durable/ACK 边界已接通。
+
+业务 deny 保留原可提交事件、allocator 与幂等语义。结构错误、资源不足、取消、错误 seal/TC、Host 或 panic 保原 typed 首因，使 TX/ctx 双 latch 不可继续封板，并析构全部 frame 候选；原 owner 的逻辑状态、原件、根及 retained fees 不变。provider 调用仍在短借控制对象之外，raw/typed/运行期取消沿既有唯一 worker 核。这里的回滚仅覆盖本 frame 的 World/事务候选，不承诺撤销 provider 自行产生的外部 IO；正常模块 effects 仍以意图贡献，按原外部派发提交边界处理。
+
+验收至少包含同序的队列贡献→raw command1→handoff→签名 receipt→raw command2：后项必须看见前项 nonce、预算、模块 state、资源及 receipt 的真实变化，核连续 ID/era、全部最终 state/auth root、一次 seal 和实际费用寿命。原 Hot producer 的相同有序输入提供独立结果预期。重复 nonce、晚预算不足、后项坏签名、末 TC/资源错误、取消和 panic 分别核原业务/fatal分类；fatal 不安装任何前项。保原单项、whole-command、原件 replay 与真实 Linux worker 银行。组件预算与晚 drop 不代全进程 RSS、完整 E/Host/Checkpoint、性能或实玩资格。
+
+Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39；本节只细化同 World、mixed-prefix 与唯一封板的当前组件，剩余义务继续见 #8159 / #7865 / #7990 / #8021。
