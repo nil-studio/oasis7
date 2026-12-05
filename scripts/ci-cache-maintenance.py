@@ -73,6 +73,7 @@ DEPENDENCY_PLATFORMS = {
     'oasis7-package-native-Linux-native-packaging-trusted-v2': frozenset({('Linux', 'x64')}),
     'oasis7-package-native-linux-x64-packaging-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63':
         frozenset({('Linux', 'x64')}),
+    'ci-rust-windows-qualification-v1': frozenset({('Windows_NT', 'x64')}),
     'release-packages-package-native-Windows-native-trusted-v2': frozenset({('Windows_NT', 'x64')}),
     'release-packages-package-native-macOS-x86_64-apple-darwin-trusted-v2':
         frozenset({('Darwin', 'arm64'), ('Darwin', 'x64')}),
@@ -131,6 +132,15 @@ RETIRED_NAMESPACES = {
     'oasis7-package-native-linux-x64-packaging-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
         'oasis7-package-native-linux-x64-packaging-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
 }
+IMAGE_DIGEST_NAMESPACE_SUFFIX = re.compile(r'-[0-9a-f]{64}\Z', re.ASCII)
+RETIRED_IMAGE_NAMESPACES = frozenset(
+    old for old, new in RETIRED_NAMESPACES.items()
+    if IMAGE_DIGEST_NAMESPACE_SUFFIX.search(old) and IMAGE_DIGEST_NAMESPACE_SUFFIX.search(new)
+)
+# Mass base-image rotation needs room for both the ordinary rotation reserve
+# (3 GB) and an incoming cold image dependency archive (~3 GB) before the new
+# image namespace has saved its first replacement snapshot.
+RETIRED_IMAGE_PRE_EVICTION_HEADROOM_BYTES = max(policy.DEPENDENCY_ROTATION_HEADROOM_BYTES, 6 * 1000 ** 3)
 # This list is intentionally explicit. A current format with a different
 # compiler/environment hash is never a bootstrap retirement candidate.
 RETIRED_WORKSPACE_SCHEMAS = {
@@ -709,6 +719,32 @@ def plan_recovery(entries, run_started_at, *, repository_limit_bytes, current_ke
             dependencies['environment_lineage'].append(dict(
                 retired_id=identifier, recovery_id=successor['id'],
                 namespace=rust_namespace(old)))
+    retired['pre_evicted_ids'] = []
+    image_rotation_target = max(0, repository_limit_bytes - RETIRED_IMAGE_PRE_EVICTION_HEADROOM_BYTES)
+    already_deleting = {entry['id'] for entry in deletions}
+    if projected > image_rotation_target:
+        retired_image_candidates = [
+            entry for entry in entries
+            if rust_namespace(entry) in RETIRED_IMAGE_NAMESPACES
+            and entry['id'] not in already_deleting
+            and entry['id'] not in dependencies['protected_ids']
+            and entry['size_in_bytes'] > 0
+            and not protected_by_activity(entry, cutoff)
+        ]
+        retired_image_candidates.sort(
+            key=lambda item: (timestamp(item['last_accessed_at']), timestamp(item['created_at']), item['id'])
+        )
+        for old in retired_image_candidates:
+            if projected <= image_rotation_target:
+                break
+            replacement = RETIRED_NAMESPACES[rust_namespace(old)]
+            deletions.append(dict(
+                old,
+                reason='high-watermark retired image pre-eviction',
+                superseded_by_family=replacement,
+            ))
+            projected -= old['size_in_bytes']
+            retired['pre_evicted_ids'].append(old['id'])
     deletions.sort(key=lambda entry: (timestamp(entry['created_at']), entry['id']))
     deleted_ids = {entry['id'] for entry in deletions}
     workspaces['protected_ids'] = sorted(set(workspaces['protected_ids']) - deleted_ids)
@@ -728,6 +764,10 @@ def plan_recovery(entries, run_started_at, *, repository_limit_bytes, current_ke
     dependencies['projected_bytes'] = sum(entry['size_in_bytes'] for entry in entries
                                           if rust_namespace(entry) in DEPENDENCY_NAMESPACES
                                           and entry['id'] not in deleted_ids)
+    retired['delete'] = [entry for entry in deletions if rust_namespace(entry) in RETIRED_NAMESPACES]
+    retired['projected_bytes'] = sum(entry['size_in_bytes'] for entry in entries
+                                     if rust_namespace(entry) in RETIRED_NAMESPACES
+                                     and entry['id'] not in deleted_ids)
     families = {}
     for name, specification in policy.FAMILIES.items():
         owned = [entry for entry in entries if managed(entry) and policy.family_for_key(entry['key']) == name]
@@ -749,6 +789,8 @@ def plan_recovery(entries, run_started_at, *, repository_limit_bytes, current_ke
         workspace_recovery=workspaces, dependencies=dependencies, retired_namespaces=retired, delete=deletions,
         rotation=dict(effective_repository_budget_bytes=repository_limit_bytes,
             dependency_headroom_target_bytes=headroom, resident_target_bytes=resident_target,
+            retired_image_pre_eviction_headroom_bytes=RETIRED_IMAGE_PRE_EVICTION_HEADROOM_BYTES,
+            retired_image_target_bytes=image_rotation_target,
             observed_repository_bytes=observed, projected_repository_bytes=projected,
             projected_available_repository_bytes=max(0, repository_limit_bytes - projected),
             projected_headroom_deficit_bytes=max(0, projected + headroom - repository_limit_bytes)))
