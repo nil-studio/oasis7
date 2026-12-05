@@ -178,6 +178,7 @@ pub(super) struct TrustedCommandStage<'a> {
     module_tick_routing_sample: Option<PreparedModuleTickRoutingSample>,
     indexed_allocations: Option<oasis7_proto::memory_budget::MemoryReservation>,
     indexed_seed_fees: Option<indexed_memory::CommandSeedFees>,
+    indexed_event_fee: Option<oasis7_proto::memory_budget::MemoryReservation>,
 }
 
 impl<'a> TrustedCommandStage<'a> {
@@ -202,6 +203,7 @@ impl<'a> TrustedCommandStage<'a> {
             module_tick_routing_sample: None,
             indexed_allocations: None,
             indexed_seed_fees: None,
+            indexed_event_fee: None,
         })
     }
 
@@ -521,6 +523,7 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     pub(super) fn append_event(&mut self, body: WorldEventBody) -> Result<u64, WorldError> {
+        self.ensure_indexed_event_capacity(1)?;
         match &body {
             WorldEventBody::CapabilityAuthorization(
                 CapabilityAuthorizationEvent::CommandCommitted { .. }
@@ -541,6 +544,31 @@ impl<'a> TrustedCommandStage<'a> {
                 }
             }
             WorldEventBody::ModuleStateUpdated(update) => {
+                if let CommandControl::Indexed(io) = self.control {
+                    let entries = self
+                        .module_states
+                        .len()
+                        .checked_add(1)
+                        .ok_or(WorldError::JournalMismatch)?;
+                    let height = usize::BITS as usize - entries.leading_zeros() as usize;
+                    let probes = (height + 2)
+                        .checked_mul(12)
+                        .ok_or(WorldError::JournalMismatch)?;
+                    let work = probes
+                        .checked_mul(update.module_id.len())
+                        .and_then(|n| n.checked_mul(2))
+                        .and_then(|n| n.checked_add(update.state.len()))
+                        .ok_or(WorldError::JournalMismatch)?;
+                    io.charge_work_at_depth(probes as u64, work as u64, 2)?;
+                    let bytes =
+                        oasis7_proto::memory_budget::requested_btree_bytes::<String, Vec<u8>>(
+                            entries,
+                        )
+                        .and_then(|n| n.checked_add(update.module_id.len()))
+                        .and_then(|n| n.checked_add(update.state.len()))
+                        .ok_or(WorldError::JournalMismatch)?;
+                    self.merge_indexed_fee(io.reserve_owned(bytes)?)?;
+                }
                 self.module_states
                     .insert(update.module_id.clone(), update.state.clone());
             }

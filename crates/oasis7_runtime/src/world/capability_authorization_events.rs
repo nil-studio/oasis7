@@ -1159,14 +1159,11 @@ struct AuthorizationNonceKey<'a> {
     nonce: &'a str,
 }
 
-pub(super) fn authorization_nonce_key(
-    grant: &CapabilityGrantV2,
-    response_nonce: &str,
-) -> Result<String, WorldError> {
-    if response_nonce.trim().is_empty() {
-        return Err(deny("authorization response nonce is required"));
-    }
-    canonical_hash(&AuthorizationNonceKey {
+pub(in crate::world) fn authorization_nonce_key_input<'a>(
+    grant: &'a CapabilityGrantV2,
+    response_nonce: &'a str,
+) -> impl Serialize + 'a {
+    AuthorizationNonceKey {
         subject: &grant.subject,
         issuer_id: &grant.issuer.issuer_id,
         issuer_key_epoch: grant.issuer.issuer_key_epoch,
@@ -1175,8 +1172,18 @@ pub(super) fn authorization_nonce_key(
         branch_id: &grant.audience.branch_id,
         finality_epoch: grant.audience.finality_epoch,
         nonce: response_nonce,
-    })
-    .map_err(|error| deny(format!("authorization nonce key: {error}")))
+    }
+}
+
+pub(super) fn authorization_nonce_key(
+    grant: &CapabilityGrantV2,
+    response_nonce: &str,
+) -> Result<String, WorldError> {
+    if response_nonce.trim().is_empty() {
+        return Err(deny("authorization response nonce is required"));
+    }
+    canonical_hash(&authorization_nonce_key_input(grant, response_nonce))
+        .map_err(|error| deny(format!("authorization nonce key: {error}")))
 }
 
 pub(super) fn capability_invocation_context_key(
@@ -1188,6 +1195,16 @@ pub(super) fn capability_invocation_context_key(
     )
 }
 
+pub(in crate::world) fn invocation_context_key_input<'a>(
+    grant_id: &'a str,
+    response_nonce: &'a str,
+) -> impl Serialize + 'a {
+    InvocationContextKey {
+        grant_id,
+        response_nonce,
+    }
+}
+
 pub(super) fn capability_invocation_context_key_for_values(
     grant_id: &str,
     response_nonce: &str,
@@ -1197,11 +1214,8 @@ pub(super) fn capability_invocation_context_key_for_values(
             "invocation context grant id and response nonce are required",
         ));
     }
-    canonical_hash(&InvocationContextKey {
-        grant_id,
-        response_nonce,
-    })
-    .map_err(|error| deny(format!("invocation context key: {error}")))
+    canonical_hash(&invocation_context_key_input(grant_id, response_nonce))
+        .map_err(|error| deny(format!("invocation context key: {error}")))
 }
 
 pub(super) fn audience_matches(grant: &CapabilityGrantV2, audience: &CapabilityAudience) -> bool {
@@ -1233,93 +1247,7 @@ pub(super) fn scope_matches_command(
 /// target-less payload is denied instead of being interpreted as an implicit
 /// wildcard.  Selector lists are allowlists; an omitted (`None`) selector
 /// authorizes only an un-targeted value for that dimension.
-pub(super) fn scope_selectors_match_json(
-    scope: &oasis7_wasm_abi::CapabilityScope,
-    payload: &serde_json::Value,
-) -> bool {
-    if !canonical_target_payload(payload) {
-        return false;
-    }
-    selector_matches_json(scope.entity_selector.as_deref(), payload, "entity_id")
-        && selector_matches_json(scope.resource_selector.as_deref(), payload, "resource_id")
-}
-
-/// Commands and effects use a deliberately small target schema.  Arbitrary
-/// `*_id`/recipient/target fields are not accepted as an implicit target: a
-/// producer must use `entity_id` and/or `resource_id`, and the grant must
-/// carry the corresponding selector.  Walk nested JSON too, otherwise a
-/// provider could hide an opaque target under a metadata object.
-fn canonical_target_payload(payload: &serde_json::Value) -> bool {
-    match payload {
-        serde_json::Value::Object(fields) => fields.iter().all(|(field, value)| {
-            let normalized = field.to_ascii_lowercase();
-            let allowed = matches!(normalized.as_str(), "entity_id" | "resource_id");
-            let target_bearing = allowed
-                || normalized == "target"
-                || normalized == "target_id"
-                || normalized == "target_ids"
-                || normalized == "object_id"
-                || normalized == "object_ids"
-                || normalized == "recipient"
-                || normalized == "recipient_id"
-                || normalized == "recipient_ids"
-                || normalized == "owner_id"
-                || normalized == "owner_ids"
-                || normalized == "destination_id"
-                || normalized == "destination_ids"
-                || normalized.ends_with("_id")
-                || normalized.ends_with("_ids");
-            (!target_bearing || allowed && value.is_string()) && canonical_target_payload(value)
-        }),
-        serde_json::Value::Array(values) => values.iter().all(canonical_target_payload),
-        _ => true,
-    }
-}
-
-fn selector_matches_json(
-    selectors: Option<&[String]>,
-    payload: &serde_json::Value,
-    field: &str,
-) -> bool {
-    let mut target_values = Vec::new();
-    collect_target_values(payload, field, &mut target_values);
-
-    match selectors {
-        // An omitted selector is not an implicit wildcard.  It can authorize
-        // an un-targeted payload, but must reject a payload that attempts to
-        // supply a target without a corresponding grant allowlist.
-        None => target_values.is_empty(),
-        Some(selectors) => {
-            !target_values.is_empty()
-                && target_values
-                    .iter()
-                    .all(|value| selectors.iter().any(|selector| selector == value))
-        }
-    }
-}
-
-fn collect_target_values<'a>(
-    payload: &'a serde_json::Value,
-    field: &str,
-    values: &mut Vec<&'a str>,
-) {
-    match payload {
-        serde_json::Value::Object(fields) => {
-            for (name, value) in fields {
-                if name.eq_ignore_ascii_case(field) {
-                    if let Some(value) = value.as_str() {
-                        values.push(value);
-                    }
-                } else {
-                    collect_target_values(value, field, values);
-                }
-            }
-        }
-        serde_json::Value::Array(values_array) => {
-            for value in values_array {
-                collect_target_values(value, field, values);
-            }
-        }
-        _ => {}
-    }
-}
+#[path = "capability_authorization_selectors.rs"]
+mod selectors;
+pub(super) use selectors::scope_selectors_match_json;
+pub(in crate::world) use selectors::scope_selectors_match_json_with_work;

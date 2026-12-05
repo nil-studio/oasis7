@@ -226,9 +226,24 @@ impl EffectEventStage {
         ctx: &mut ControlPageContext<'_, C>,
         maximum_events: usize,
     ) -> StageResult<Self> {
+        if maximum_events > 256 {
+            Self::validate_profile(world)?;
+            ctx.qualify_owned_control_allocations()?;
+            return Err(StageError::Invalid("effect event batch bound"));
+        }
+        Self::new_command(world, ctx, maximum_events)
+    }
+    /// A whole command reserves for its actual checked output count, never
+    /// the manifest's possibly unbounded declared maximum. The separate
+    /// bounded request API above retains its existing 256-event contract.
+    pub(in crate::world) fn new_command<C: FnMut() -> bool>(
+        world: &World,
+        ctx: &mut ControlPageContext<'_, C>,
+        maximum_events: usize,
+    ) -> StageResult<Self> {
         Self::validate_profile(world)?;
         ctx.qualify_owned_control_allocations()?;
-        if maximum_events == 0 || maximum_events > 256 {
+        if maximum_events == 0 {
             return Err(StageError::Invalid("effect event batch bound"));
         }
         ctx.charge_work(1, 0)?;

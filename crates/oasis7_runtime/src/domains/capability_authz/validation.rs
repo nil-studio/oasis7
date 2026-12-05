@@ -134,59 +134,79 @@ impl World {
         tick: u64,
         work: &mut K,
     ) -> Result<(), K::Error> {
-        work.charge(1, 0)?;
-        let Some(parent_id) = &grant.parent_grant_id else {
-            return Ok(());
-        };
-        if !work.insert_visited(visited, parent_id)? {
-            return Err(work.denied("delegated grant parent chain contains a cycle"));
+        enum Cursor<'a, T> {
+            Initial(&'a CapabilityGrantV2),
+            Owned(T),
         }
-        work.lookup(self.capability_grants_v2.len(), parent_id)?;
-        let encoded = self
-            .capability_grants_v2
-            .get(parent_id)
-            .ok_or_else(|| work.denied("parent grant is not in the durable registry"))?;
-        let parent = work.parent(encoded)?;
-        work.validate_parent(&parent)?;
-        if !work.parent_hash_valid(&parent)? {
-            return Err(work.denied("parent grant canonical body hash or id mismatch"));
+        impl<T: std::ops::Deref<Target = CapabilityGrantV2>> Cursor<'_, T> {
+            fn value(&self) -> &CapabilityGrantV2 {
+                match self {
+                    Self::Initial(grant) => grant,
+                    Self::Owned(grant) => grant,
+                }
+            }
         }
-        work.charge(5, 0)?;
-        if parent.expires_at_tick.is_none()
-            || parent.expires_at_tick.is_some_and(|expiry| tick > expiry)
-            || parent.issued_at_tick > tick
-        {
-            return Err(work.denied("parent grant lifetime is not currently valid"));
+        let mut cursor: Cursor<'_, K::Grant> = Cursor::Initial(grant);
+        loop {
+            let grant = cursor.value();
+            work.charge(1, 0)?;
+            let Some(parent_id) = &grant.parent_grant_id else {
+                return Ok(());
+            };
+            if !work.insert_visited(visited, parent_id)? {
+                return Err(work.denied("delegated grant parent chain contains a cycle"));
+            }
+            work.lookup(self.capability_grants_v2.len(), parent_id)?;
+            let encoded = self
+                .capability_grants_v2
+                .get(parent_id)
+                .ok_or_else(|| work.denied("parent grant is not in the durable registry"))?;
+            let parent = work.parent(encoded)?;
+            work.validate_parent(&parent)?;
+            if !work.parent_hash_valid(&parent)? {
+                return Err(work.denied("parent grant canonical body hash or id mismatch"));
+            }
+            work.charge(5, 0)?;
+            if parent.expires_at_tick.is_none()
+                || parent.expires_at_tick.is_some_and(|expiry| tick > expiry)
+                || parent.issued_at_tick > tick
+            {
+                return Err(work.denied("parent grant lifetime is not currently valid"));
+            }
+            self.verify_issuer_with_validation(rev, &parent, work)?;
+            Self::verify_revocation_with_validation(rev, &parent, work)?;
+            work.parent_binding_work(&parent, grant)?;
+            if parent.subject != grant.subject
+                || parent.audience != grant.audience
+                || parent.issuer.issuer_id != grant.issuer.issuer_id
+                || parent.issuer.issuer_kind != grant.issuer.issuer_kind
+                || parent.issuer.governance_epoch != grant.issuer.governance_epoch
+                || parent.issuer.finalized_receipt_id != grant.issuer.finalized_receipt_id
+                || parent.issuer.key_id != grant.issuer.key_id
+                || parent.issuer.issuer_key_epoch != grant.issuer.issuer_key_epoch
+                || parent.issuer.authority_rotation_receipt_id
+                    != grant.issuer.authority_rotation_receipt_id
+            {
+                return Err(work.denied(
+                    "delegated grant child issuer, subject, or audience is not parent-bound",
+                ));
+            }
+            work.charge(6, 0)?;
+            let expiry_attenuates = match (parent.expires_at_tick, grant.expires_at_tick) {
+                (Some(parent_expiry), Some(child_expiry)) => child_expiry <= parent_expiry,
+                _ => false,
+            };
+            if parent.status != "verified"
+                || parent.delegation_depth <= grant.delegation_depth
+                || !expiry_attenuates
+                || !work.scope_subset(&parent.scope, &grant.scope)?
+            {
+                return Err(work.denied("delegated grant does not attenuate its parent"));
+            }
+            // A parent is fully checked before it replaces the current child.
+            // Its concrete paid holder survives into the next step; the previous
+            // owned child is destroyed before that child's reservation returns.
+            cursor = Cursor::Owned(parent);
         }
-        self.verify_issuer_with_validation(rev, &parent, work)?;
-        Self::verify_revocation_with_validation(rev, &parent, work)?;
-        work.parent_binding_work(&parent, grant)?;
-        if parent.subject != grant.subject
-            || parent.audience != grant.audience
-            || parent.issuer.issuer_id != grant.issuer.issuer_id
-            || parent.issuer.issuer_kind != grant.issuer.issuer_kind
-            || parent.issuer.governance_epoch != grant.issuer.governance_epoch
-            || parent.issuer.finalized_receipt_id != grant.issuer.finalized_receipt_id
-            || parent.issuer.key_id != grant.issuer.key_id
-            || parent.issuer.issuer_key_epoch != grant.issuer.issuer_key_epoch
-            || parent.issuer.authority_rotation_receipt_id
-                != grant.issuer.authority_rotation_receipt_id
-        {
-            return Err(work
-                .denied("delegated grant child issuer, subject, or audience is not parent-bound"));
-        }
-        work.charge(6, 0)?;
-        let expiry_attenuates = match (parent.expires_at_tick, grant.expires_at_tick) {
-            (Some(parent_expiry), Some(child_expiry)) => child_expiry <= parent_expiry,
-            _ => false,
-        };
-        if parent.status != "verified"
-            || parent.delegation_depth <= grant.delegation_depth
-            || !expiry_attenuates
-            || !work.scope_subset(&parent.scope, &grant.scope)?
-        {
-            return Err(work.denied("delegated grant does not attenuate its parent"));
-        }
-        self.verify_parent_chain_inner_with_validation(&parent, rev, visited, tick, work)
     }
 }

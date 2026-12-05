@@ -65,6 +65,8 @@ struct PagedOwnerState<R> {
     world: Box<World>,
     event_allocations: super::effect_event_stage::EventStageAllocations,
     receipt_allocations: effects::ReceiptAllocations,
+    command_allocations: commands::authorization::CommandAllocations,
+    command_fields: commands::fields::CommandFieldAllocations,
     effects: Option<EffectOwnerMetadata>,
     roots: Arc<ReservedValue<RootSetV1>>,
     source: Arc<R>,
@@ -101,6 +103,14 @@ pub enum PagedActionRequest {
     Recipe(Action, CommittedRecipeOrigin),
     ConsumeFront,
     RemoveId(ActionId),
+}
+/// Resource bounds for the opt-in command consumer. A stored original's
+/// encoded length is distinct from a decoded Grant's requested allocations;
+/// neither limit is an authorization fact or a caller-supplied heap model.
+#[derive(Clone, Copy, Debug)]
+pub struct PagedCommandLimits {
+    pub maximum_grant_owned_bytes: usize,
+    pub maximum_effect_original_bytes: usize,
 }
 pub enum PagedActionOutcome {
     Submitted(ActionId),
@@ -155,6 +165,8 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     world,
                     event_allocations: Default::default(),
                     receipt_allocations: Default::default(),
+                    command_allocations: Default::default(),
+                    command_fields: Default::default(),
                     effects: None,
                     roots,
                     source,

@@ -10,3 +10,6 @@ pub(in crate::world) struct PreparedIndexedCommand {
     pub(in crate::world) audit: ReservedValue<CapabilityAuthorizationAuditReceipt>,
     pub(in crate::world) contribution: Option<(IndexedCommandParts, PreparedCommandAuthorization)>,
 }
+
+#[path = "paged_command_fields.rs"]
+pub(super) mod fields;
