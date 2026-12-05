@@ -73,7 +73,15 @@ impl World {
                 let _ = authorization::command_audit_allocation(input.receipt, 4, ctx)?;
                 let _ = authorization::command_budget_allocation(input.budget_account, 4, ctx)?;
                 let _ = authorization::command_nonce_allocation(input.nonce_record, 4, ctx)?;
-                ctx.charge_work(2, (input.budget_key.len() + input.nonce_key.len()) as u64)?;
+                ctx.charge_work(
+                    2,
+                    input
+                        .budget_key
+                        .len()
+                        .checked_add(input.nonce_key.len())
+                        .ok_or(PagedActionError::Invalid("projected command width"))?
+                        as u64,
+                )?;
             }
             ctx.charge_work(128, 0)?;
             Ok::<_, PagedActionError>(())
@@ -267,6 +275,7 @@ fn validate<K: RawCommandWork>(
     {
         return Err(ops.denied("capability authorization receipt changed"));
     }
+    ops.lookup(world.capability_budget_accounts.len(), budget_key)?;
     if let Some(existing) = world.capability_budget_accounts.get(budget_key)
         && (existing.remaining_units < budget_account.remaining_units
             || existing.spent_units > budget_account.spent_units)
