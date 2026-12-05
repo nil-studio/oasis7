@@ -4728,7 +4728,6 @@ def validate_artifact_manifest(manifest, suite=None, shard=None, plan=None, ordi
         ordinary_partition_targets(plan, ordinary_partition)
     if manifest.get('execution_plan') != fast_plan(plan):
         raise ValueError('artifact execution plan mismatch')
-    validate_ordinary_selection(manifest)
     if manifest.get('scope') in ('formal', 'storage') and (
             type(manifest.get('schema_version')) is not int or manifest['schema_version'] != 2):
         raise ValueError('expected schema 2 ' + manifest['scope'] + ' artifact')
@@ -4743,6 +4742,8 @@ def validate_artifact_manifest(manifest, suite=None, shard=None, plan=None, ordi
     for key, value in expected.items():
         if manifest.get(key) != value:
             raise ValueError(f'artifact identity mismatch: {key}')
+    # Reject foreign authority before inspecting any executable or worker role.
+    validate_ordinary_selection(manifest)
     included = set(manifest.get('included_binaries', manifest['binaries']))
     if suite or shard:
         selection = {'shard': shard} if shard else {'suite': suite}

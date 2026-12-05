@@ -933,8 +933,8 @@ fi
         records = result['groups'][0]['commands']
         calls = [args[0] for args in self.recorded_calls() if args[0] != 'metadata']
         self.assertEqual(calls, ['test', 'clippy', 'test', 'clippy'])
-        self.assertEqual(records[2]['tests_expected'], 5)
-        self.assertEqual(records[2]['tests_executed'], 5)
+        self.assertEqual(records[2]['tests_expected'], 6)
+        self.assertEqual(records[2]['tests_executed'], 6)
         self.assertEqual(records[2]['business_tests_executed'], 0)
         self.assertFalse(entry.support_complete(records[:2], ['action_seed_codegen'], self.root))
         self.assertFalse(entry.support_complete([records[2], *records[:2]], ['action_seed_codegen'], self.root))
