@@ -813,3 +813,161 @@ fn mixed_frame_late_nonce_conflict_keeps_live_world_and_holds_error_fee_after_co
     }
     assert_eq!(memory.used(), 0);
 }
+
+struct LateFaultSandbox {
+    inner: StateSandbox,
+    mode: u8,
+    stop: std::rc::Rc<std::cell::Cell<bool>>,
+    memory: MemoryBudget,
+    limit: usize,
+    pressure: Option<MemoryReservation>,
+}
+impl ModuleSandbox for LateFaultSandbox {
+    fn call(&mut self, request: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
+        let output = self.inner.call(request)?;
+        match self.mode {
+            0 => self.stop.set(true),
+            1 => {
+                // This is an actual same-pool competing reservation, acquired
+                // only after two complete prefix contributions, not a reset.
+                self.pressure = Some(
+                    self.memory
+                        .reserve(self.limit - self.memory.used(), MemoryClass::Ordinary)
+                        .unwrap(),
+                );
+            }
+            2 => panic!("actual late third sandbox panic"),
+            _ => unreachable!(),
+        }
+        Ok(output)
+    }
+}
+#[test]
+fn mixed_frame_late_cancel_memory_and_panic_never_install_prior_command_prefixes() {
+    use crate::world::paged_actions::tests::source_page_charge;
+    use std::{
+        cell::Cell,
+        panic::{AssertUnwindSafe, catch_unwind},
+        rc::Rc,
+    };
+    for mode in 0..3 {
+        let limit = 640 << 20;
+        let memory = MemoryBudget::new(limit, 0).unwrap();
+        {
+            let p = pages(&memory);
+            let (mut hot, grant, catalog1, response1) = indexed_command_fixture(4, 4);
+            let original = hot.clone();
+            let mut cold = owner(original.clone(), &p);
+            let snapshot_before = cold.state().world.snapshot();
+            let roots_before = cold.roots().clone();
+            let mut hot1 = sandbox(&hot, &response1, output(vec![11]), false);
+            hot_command(&mut hot, &grant, &catalog1, &response1, &mut hot1, None);
+            let (catalog2, response2, context2) =
+                next_invocation(&hot, &grant, &response1, "fault-second-nonce");
+            let mut hot2 = sandbox(&hot, &response2, output(vec![13]), true);
+            let state2 = hot2.state.clone();
+            let height2 = hot2.height;
+            hot_command(
+                &mut hot,
+                &grant,
+                &catalog2,
+                &response2,
+                &mut hot2,
+                Some(&context2),
+            );
+            let (catalog3, response3, context3) =
+                next_invocation(&hot, &grant, &response2, "fault-third-nonce");
+            let stop = Rc::new(Cell::new(false));
+            let mut third = LateFaultSandbox {
+                inner: sandbox(&hot, &response3, output(vec![17]), true),
+                mode,
+                stop: stop.clone(),
+                memory: memory.clone(),
+                limit,
+                pressure: None,
+            };
+            let before = memory.used() - source_page_charge(&p);
+            let base = parent(cold.roots().clone());
+            let tick = base.roots.simulation_tick;
+            let fence = base.fence().unwrap();
+            let mut tx =
+                ExecutionTransaction::begin(base, [95; 32], &p, &memory, limits()).unwrap();
+            let mut q = quota();
+            let cancel = stop.clone();
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut q, work(), 1_000_000, move || cancel.get())
+                    .unwrap();
+            let mut cold1 = sandbox(&original, &response1, output(vec![11]), false);
+            let mut cold2 = StateSandbox {
+                state: state2,
+                height: height2,
+                output: output(vec![13]),
+                calls: 0,
+            };
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                cold.prepare_mixed_legacy(
+                    &mut tx,
+                    &mut p.clone(),
+                    &mut ctx,
+                    [
+                        PagedMixedLegacyRequest::Command(PagedCommandRequest {
+                            grant: &grant,
+                            catalog: &catalog1,
+                            response: &response1,
+                            sandbox: &mut cold1,
+                            staged_context: None,
+                        }),
+                        PagedMixedLegacyRequest::Command(PagedCommandRequest {
+                            grant: &grant,
+                            catalog: &catalog2,
+                            response: &response2,
+                            sandbox: &mut cold2,
+                            staged_context: Some(&context2),
+                        }),
+                        PagedMixedLegacyRequest::Command(PagedCommandRequest {
+                            grant: &grant,
+                            catalog: &catalog3,
+                            response: &response3,
+                            sandbox: &mut third,
+                            staged_context: Some(&context3),
+                        }),
+                    ],
+                    mixed_limits(),
+                )
+                .map(drop)
+            }));
+            assert_eq!((cold1.calls, cold2.calls, third.inner.calls), (1, 1, 1));
+            if mode == 2 {
+                assert!(result.is_err());
+            } else {
+                let error = result
+                    .unwrap()
+                    .err()
+                    .expect("late failure cannot return a Prepared/Ready");
+                let text = format!("{error:?}");
+                assert!(
+                    !text.contains("PaidWorld"),
+                    "resource/cancel must not become business errors: {text}"
+                );
+                assert!(
+                    text.contains(if mode == 0 { "Cancelled" } else { "Memory" }),
+                    "original typed cause: {text}"
+                );
+                drop(error);
+            }
+            assert!(ctx.is_poisoned());
+            let guard = tx.guard();
+            assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+            drop(guard);
+            assert_eq!(cold.state().world.snapshot(), snapshot_before);
+            assert_eq!(cold.roots(), &roots_before);
+            drop(tx);
+            drop(ctx);
+            drop(third);
+            assert_eq!(memory.used() - source_page_charge(&p), before);
+            drop(cold);
+            drop(p);
+        }
+        assert_eq!(memory.used(), 0);
+    }
+}
