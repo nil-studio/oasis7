@@ -733,6 +733,92 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
             self.assertCountEqual(all_covered, expected)
             self.assertEqual(len(all_covered), len(set(all_covered)))
 
+    def test_cost_aware_lib_sharding_balances_heavy_cases_without_omission_or_duplication(self):
+        heavy_cases = [
+            'world::incremental_action_physical::tests::fixed::real_rooted_pending_fixed_children_bind_all_seven_actions_and_enforce_work',
+            'tests::storage_footprint_fixture::storage_footprint_fixture_baseline_covers_2500_ticks',
+            'tests::agent_default_modules::scenario_modules_replay_keeps_state_consistent',
+            'tests::agent_delegation::world_rule_budget::case_a',
+            'tests::agent_delegation::world_rule_budget::case_b',
+            'tests::economy_bootstrap::case_a',
+            'tests::economy_bootstrap::case_b',
+            'tests::gameplay_bootstrap::case_a',
+        ]
+        light_cases = [f'tests::fast::case_{i}' for i in range(16)]
+        runtime_cases = heavy_cases + light_cases
+        plan = {
+            'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
+            'ordinary_artifact_partition_version': 2, 'ordinary_artifact_delivery_version': 2,
+            'ordinary_controls_in_rust_baseline_version': 1, 'ordinary_universal_sharding_version': 1,
+            'ordinary_clippy_group': 'rust_baseline', 'ordinary_wasm_group': 'rust_baseline',
+            'ordinary_partitions': ['native-0', 'native-1', 'native-2', 'native-3'],
+            'groups': ['baseline', 'rust_baseline', 'oasis7_required'],
+            'oasis7_required_packages': ['oasis7_chain_runtime', 'oasis7_runtime'],
+            'oasis7_required_wasm_packages': [], 'test_policy_changed': False,
+            'fast_plan_exceptions': [], 'formal_suites': [],
+            'ordinary_harness_costs': {
+                'version': 1,
+                'fallback_ms': 1000,
+                'evidence': {
+                    'run_id': 1, 'run_attempt': 1,
+                    'source_sha': 'a' * 40, 'tested_sha': 'b' * 40, 'policy_sha': 'c' * 40,
+                },
+                'harnesses': [
+                    {'package': 'oasis7_runtime', 'target_kind': 'lib', 'target_name': 'oasis7_runtime',
+                     'variant': 'required', 'mode': 'exact',
+                     'selector': heavy_cases[0], 'elapsed_ms': 85000},
+                    {'package': 'oasis7_runtime', 'target_kind': 'lib', 'target_name': 'oasis7_runtime',
+                     'variant': 'required', 'mode': 'exact',
+                     'selector': heavy_cases[1], 'elapsed_ms': 90000},
+                    {'package': 'oasis7_runtime', 'target_kind': 'lib', 'target_name': 'oasis7_runtime',
+                     'variant': 'required', 'mode': 'exact',
+                     'selector': heavy_cases[2], 'elapsed_ms': 75000},
+                    {'package': 'oasis7_runtime', 'target_kind': 'lib', 'target_name': 'oasis7_runtime',
+                     'variant': 'required', 'mode': 'filter',
+                     'selector': 'tests::agent_delegation::world_rule_budget::', 'elapsed_ms': 70000},
+                    {'package': 'oasis7_runtime', 'target_kind': 'lib', 'target_name': 'oasis7_runtime',
+                     'variant': 'required', 'mode': 'filter',
+                     'selector': 'tests::economy_bootstrap::', 'elapsed_ms': 70000},
+                    {'package': 'oasis7_runtime', 'target_kind': 'lib', 'target_name': 'oasis7_runtime',
+                     'variant': 'required', 'mode': 'filter',
+                     'selector': 'tests::gameplay_bootstrap::', 'elapsed_ms': 70000},
+                ],
+            },
+        }
+        manifest = {
+            'scope': 'ordinary',
+            'execution_plan': plan,
+            'binaries': {
+                'runtime-tests': {
+                    'package': 'oasis7_chain_runtime', 'target': 'oasis7_chain_runtime',
+                    'target_kind': ['lib'], 'variant': 'required', 'ordinary': True,
+                    'tests': [f'chain_{i}' for i in range(8)] + sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases()),
+                    'ignored_tests': [],
+                    'test': True, 'default_features': True, 'features': ['test_tier_required'],
+                },
+                'required-test-oasis7_runtime-lib-oasis7_runtime': {
+                    'package': 'oasis7_runtime', 'target': 'oasis7_runtime',
+                    'target_kind': ['lib'], 'variant': 'required', 'ordinary': True,
+                    'tests': runtime_cases, 'ignored_tests': [],
+                },
+            },
+        }
+        all_rt = []
+        heavy_set = set(heavy_cases)
+        for owner in ('native-0', 'native-1', 'native-2', 'native-3'):
+            entries = artifacts.targeted_ordinary_artifact_entries(manifest, owner, plan=plan)
+            rt_entries = [e for e in entries if e['binary'] == 'required-test-oasis7_runtime-lib-oasis7_runtime']
+            self.assertEqual(len(rt_entries), 2)
+            shard_heavy_counts = []
+            for e in rt_entries:
+                selected = set(runtime_cases) - set(e.get('skip', ())) - set(e.get('skip_exact', ()))
+                all_rt.extend(selected)
+                shard_heavy_counts.append(len(selected & heavy_set))
+            # 8 heavy cases across 4 shards x 2 sub-batches => exactly 1 heavy case per sub-batch!
+            self.assertEqual(shard_heavy_counts, [1, 1], f'{owner}: {shard_heavy_counts}')
+        self.assertCountEqual(all_rt, runtime_cases)
+        self.assertEqual(len(all_rt), len(set(all_rt)))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -343,23 +343,25 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
             2 << 20,
             self.ctx,
         )?;
-        bootstrap::put_delta(&delta, self.sink, self.ctx)?;
+        bootstrap::put_delta(delta.delta(), self.sink, self.ctx)?;
         self.roots
             .state
             .iter_mut()
             .find(|r| r.namespace == NS)
             .ok_or_else(|| bad("Scheduler namespace"))?
-            .clone_from(&delta.after);
+            .clone_from(&delta.delta().after);
         Ok(())
     }
 }
-fn original<R: ValueNodeReader, C: FnMut() -> bool>(
+fn original_record<T, R: ValueNodeReader, C: FnMut() -> bool>(
     source: &R,
     p: &ControlQueuePage,
     loc: &ControlQueueLocator,
     ctx: &mut ControlPageContext<'_, C>,
     maximum: usize,
-) -> Result<action_reader::PaidAction> {
+    family: ControlFamilyV1,
+    decode: reader::OriginalDecoder<C, T>,
+) -> Result<action_reader::PaidAction<T>> {
     action_reader::qualify_allocations()?;
     // Value reads receive the caller's Ordinary allocation contract. range()
     // verifies each actual node's pool, charge, capacity, length and digest;
@@ -370,10 +372,7 @@ fn original<R: ValueNodeReader, C: FnMut() -> bool>(
         .iter()
         .find(|r| r.slot == loc.slot && r.sequence == loc.sequence && r.hash == loc.hash)
         .ok_or_else(|| bad("action original locator"))?;
-    if loc.scope != p.domain
-        || loc.family != ControlFamilyV1::PendingActions
-        || loc.page != p.meta.page
-    {
+    if loc.scope != p.domain || loc.family != family || loc.page != p.meta.page {
         return Err(bad("action original binding"));
     }
     let len = usize::try_from(row.len).map_err(|_| bad("action original size"))?;
@@ -399,8 +398,43 @@ fn original<R: ValueNodeReader, C: FnMut() -> bool>(
     if out.len() != len || blake3::hash(&out).as_bytes() != &row.hash {
         return Err(bad("action original digest"));
     }
-    action_reader::decode_owned(&out, ctx, maximum)
+    decode(&out, ctx, maximum)
 }
+fn original<R: ValueNodeReader, C: FnMut() -> bool>(
+    source: &R,
+    p: &ControlQueuePage,
+    loc: &ControlQueueLocator,
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+) -> Result<action_reader::PaidAction> {
+    original_record(
+        source,
+        p,
+        loc,
+        ctx,
+        maximum,
+        ControlFamilyV1::PendingActions,
+        action_reader::decode_owned,
+    )
+}
+pub(super) fn effect_original<R: ValueNodeReader, C: FnMut() -> bool>(
+    source: &R,
+    p: &ControlQueuePage,
+    loc: &ControlQueueLocator,
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+) -> Result<action_reader::PaidAction<EffectIntent>> {
+    original_record(
+        source,
+        p,
+        loc,
+        ctx,
+        maximum,
+        ControlFamilyV1::PendingEffects,
+        action_reader::decode_effect_owned,
+    )
+}
+
 fn front<M: MerkleNodeReader, R: ValueNodeReader, C: FnMut() -> bool>(
     tx: &mut ExecutionTransaction<'_, M>,
     source: &R,
@@ -648,7 +682,7 @@ pub fn bootstrap_indexed_actions<
         let charge = ctx
             .memory
             .reserve(8192 + parent.world_id.len(), MemoryClass::Ordinary)?;
-        let _workspace = ctx.memory.reserve(12 << 20, MemoryClass::Ordinary)?;
+        let _workspace = ctx.memory.reserve(128 << 10, MemoryClass::Ordinary)?;
         let mut roots = (*bootstrap_control_queue(
             parent,
             ControlQueueInput::Actions(actions),
@@ -720,6 +754,7 @@ pub fn bootstrap_indexed_actions<
 }
 /// Complete cold originals; all children are destroyed before their aggregate charge.
 pub struct IndexedActionSnapshot {
+    root: [u8; 32],
     actions: Vec<ActionEnvelope>,
     fee: MemoryReservation,
 }
@@ -731,6 +766,7 @@ impl std::ops::Deref for IndexedActionSnapshot {
 }
 /// Cold output charge only; remaining Hot DTO allocations keep their old contract.
 pub struct PagedActionSnapshot {
+    root: [u8; 32],
     snapshot: crate::snapshot::Snapshot,
     _actions: MemoryReservation,
 }
@@ -740,11 +776,29 @@ impl std::ops::Deref for PagedActionSnapshot {
         &self.snapshot
     }
 }
+impl PagedActionSnapshot {
+    /// Pair only DATA projected from the exact same RootSet. Both values and
+    /// their backing allocations remain owned until the combined DTO dies.
+    pub fn with_effects(mut self, effects: IndexedEffectSnapshot) -> Result<Self> {
+        if self.root != effects.root_digest() {
+            return Err(bad("mixed snapshot RootSet"));
+        }
+        effects.install_into(&mut self.snapshot, &mut self._actions)?;
+        Ok(self)
+    }
+    pub fn reserved_control_bytes(&self) -> usize {
+        self._actions.bytes()
+    }
+}
 impl IndexedActionSnapshot {
+    pub fn reserved_control_bytes(&self) -> usize {
+        self.fee.bytes()
+    }
     pub fn into_snapshot(self, mut snapshot: crate::snapshot::Snapshot) -> PagedActionSnapshot {
-        let Self { actions, fee } = self;
+        let Self { root, actions, fee } = self;
         snapshot.pending_actions = actions;
         PagedActionSnapshot {
+            root,
             snapshot,
             _actions: fee,
         }
@@ -791,6 +845,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
             }
             let fee = ctx.memory.reserve(vector_bytes, MemoryClass::Ordinary)?;
             let mut out = IndexedActionSnapshot {
+                root: cursor.scope,
                 actions: Vec::new(),
                 fee,
             };

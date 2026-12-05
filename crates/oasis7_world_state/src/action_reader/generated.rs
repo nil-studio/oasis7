@@ -5,7 +5,13 @@ use super::*;
 mod actions;
 #[path = "generated_commands.rs"]
 mod commands;
-#[path = "generated_support.rs"]
-mod support;
+#[path = "generated_support_001.rs"]
+mod support_001;
+#[path = "generated_support_002.rs"]
+mod support_002;
+#[path = "generated_support_003.rs"]
+mod support_003;
+#[path = "generated_support_004.rs"]
+mod support_004;
 #[path = "generated_wasm.rs"]
 mod wasm;

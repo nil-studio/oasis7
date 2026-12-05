@@ -9,7 +9,7 @@ impl Serialize for WorldState {
         serialize_world_state(
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            serializer,
+            None, serializer,
         )
     }
 }
@@ -28,11 +28,22 @@ impl Serialize for WorldStateProjection<'_> {
                 overlay.agent_id
             )));
         }
+        if self.command_agent_resources.is_some()
+            && self
+                .command_overlay
+                .as_ref()
+                .is_some_and(|overlay| !overlay.agents.is_empty())
+        {
+            return Err(serde::ser::Error::custom(
+                "conflicting command agent projections",
+            ));
+        }
         serialize_world_state(
             self.state,
             self.world_rule_overlay,
             self.body_overlay.as_ref(),
             self.command_overlay.as_ref(),
+            self.command_agent_resources,
             self.module_visual_entities_overlay,
             self.module_instance_overlay,
             self.module_release_overlay,

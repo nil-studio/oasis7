@@ -36,13 +36,22 @@ impl World {
     /// Transfer use event.caused_by without emitting ActionAccepted. One action
     /// can appear in multiple records; only the first matching ID advances the
     /// original rolling allocator. Do not infer gaps or synthesize a queue.
+    #[cfg(test)]
     pub(super) fn reconcile_replayed_action_allocator(
         &mut self,
         action_id: ActionId,
         seen: &mut std::collections::BTreeSet<ActionId>,
     ) {
-        if !seen.insert(action_id) {
-            return;
+        self.reconcile_replayed_action_allocator_with(action_id, &mut |id| Ok(seen.insert(id)))
+            .expect("Hot seen insertion is infallible");
+    }
+    fn reconcile_replayed_action_allocator_with(
+        &mut self,
+        action_id: ActionId,
+        seen: &mut impl FnMut(ActionId) -> Result<bool, crate::WorldError>,
+    ) -> Result<(), crate::WorldError> {
+        if !seen(action_id)? {
+            return Ok(());
         }
         let (expected, next, era) =
             Self::preview_rolling_sequence_id(self.next_action_id, self.next_action_id_era);
@@ -50,16 +59,17 @@ impl World {
             self.next_action_id = next;
             self.next_action_id_era = era;
         }
+        Ok(())
     }
 
     /// Reconcile one authenticated C-to-T event with the original action
     /// allocator. Ordinary Move/Transfer can have a causal action without
     /// the optional accepted/rejected disposition; both carriers agree when
     /// present. A missing ID or gap cannot synthesize a queued action.
-    pub(super) fn reconcile_replayed_action_event(
+    pub(super) fn reconcile_replayed_action_event_with(
         &mut self,
         event: &crate::WorldEvent,
-        seen: &mut std::collections::BTreeSet<ActionId>,
+        seen: &mut impl FnMut(ActionId) -> Result<bool, crate::WorldError>,
     ) -> Result<(), crate::WorldError> {
         if let Some(crate::CausedBy::Action(causal_id)) = &event.caused_by {
             if let crate::WorldEventBody::Domain(
@@ -76,14 +86,14 @@ impl World {
                 // no-gap allocator rule below ignores both distant IDs.
                 return Err(crate::WorldError::JournalMismatch);
             }
-            self.reconcile_replayed_action_allocator(*causal_id, seen);
+            self.reconcile_replayed_action_allocator_with(*causal_id, seen)?;
         }
         if let crate::WorldEventBody::Domain(
             crate::DomainEvent::ActionAccepted { action_id, .. }
             | crate::DomainEvent::ActionRejected { action_id, .. },
         ) = &event.body
         {
-            self.reconcile_replayed_action_allocator(*action_id, seen);
+            self.reconcile_replayed_action_allocator_with(*action_id, seen)?;
         }
         Ok(())
     }
