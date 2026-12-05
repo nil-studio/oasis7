@@ -15,9 +15,9 @@ pub(in crate::world) struct PreparedIndexedCommand {
 pub(super) mod fields;
 
 use super::*;
-use crate::world::capability_authorization_command::IndexedCommandRequest;
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
 use crate::world::effect_event_stage::{EffectEventStage, ReadyEffectEventStage, StageError};
+use authorization::IndexedCommandRequest;
 use authorization::ReadyCommandAuthorization;
 
 /// Borrowed external command candidates. Their prior construction belongs to
