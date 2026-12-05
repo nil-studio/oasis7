@@ -76,6 +76,7 @@ fn read<C: FnMut() -> bool>(
         .map_err(|error| match error {
             PilotError::Cancelled => ValueTreeError::Cancelled.into(),
             PilotError::Work => ValueTreeError::ResourceLimited("pilot work").into(),
+            PilotError::CompareResource => ValueTreeError::ResourceLimited("pilot compare").into(),
             _ => ControlPageError::Invalid("cross-crate pilot"),
         })
     })
@@ -206,7 +207,144 @@ fn actual_raw_typed_compare_peak_is_exact_and_continuous() {
             lo = mid;
         }
     }
-    assert!(hi > 1024 + bytes.len() + std::mem::size_of::<ActionEnvelope>());
+    assert!(hi > 1024 + bytes.len() + std::mem::size_of::<ActionEnvelope>() + "agent-1".len());
     assert!(attempt(hi, &bytes));
     assert!(!attempt(hi - 1, &bytes));
+}
+
+fn snapshot(memory: &MemoryBudget) -> crate::snapshot_view::SnapshotView<tests::Pages> {
+    use oasis7_formal_protocol::incremental_execution::RootSetV1;
+    use std::sync::Arc;
+
+    let store = tests::Pages::new(memory);
+    let parent = tests::parent(RootSetV1::empty("pilot".into(), [9; 32]).unwrap());
+    let live = parent.fence().unwrap();
+    let mut tx =
+        ExecutionTransaction::begin(parent, [6; 32], &store, memory, tests::limits()).unwrap();
+    let mut sink = store.clone();
+    let mut io = tests::io();
+    let mut ctx = ControlPageContext::new(memory, &mut io, tests::work(), 10_000, || false)
+        .unwrap();
+    capture_pending_actions(
+        &mut tx,
+        &store,
+        &mut sink,
+        &mut ctx,
+        &VecDeque::from([expected()]),
+    )
+    .unwrap();
+    let guard = tx.guard();
+    let sealed = tx.seal(&guard, &live, 1).unwrap();
+    for node in &sealed.new_nodes {
+        let bytes = node.bytes.clone();
+        let value = memory
+            .reserve(bytes.len(), MemoryClass::Ordinary)
+            .unwrap()
+            .retain(bytes);
+        sink.put_node(
+            *blake3::Hash::from_hex(&node.digest).unwrap().as_bytes(),
+            value,
+        )
+        .unwrap();
+    }
+    crate::snapshot_view::SnapshotView::new(Arc::new(sealed.record.after.clone()), Arc::new(store))
+        .unwrap()
+}
+
+#[test]
+fn actual_control_page_io_and_shared_root_use_one_caller_context() {
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let view = snapshot(&memory);
+    let mut io = tests::io();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, tests::work(), 10_000, || false)
+        .unwrap();
+    let initial_nodes = ctx.io.nodes_remaining;
+    let initial_read = ctx.io.read_bytes_remaining;
+    let page = view
+        .read_control_page(ControlFamilyV1::PendingActions, 0, &mut ctx)
+        .unwrap();
+    let expected_bytes = wire();
+    // Charge the exact buffer before allocation, then stream into a bounded
+    // slice. The stream cannot enlarge the retained raw owner.
+    let charge = memory
+        .reserve(expected_bytes.len(), MemoryClass::Ordinary)
+        .unwrap();
+    let mut bytes = Vec::new();
+    bytes.try_reserve_exact(expected_bytes.len()).unwrap();
+    assert_eq!(bytes.capacity(), expected_bytes.len());
+    bytes.resize(expected_bytes.len(), 0);
+    let mut cursor = std::io::Cursor::new(bytes.as_mut_slice());
+    let completion = view
+        .stream_control_record(&page, 0, &mut ctx, &mut cursor)
+        .unwrap();
+    assert_eq!(cursor.position(), expected_bytes.len() as u64);
+    assert_eq!(completion.byte_len(), expected_bytes.len() as u64);
+    assert_eq!(completion.blake3(), *blake3::hash(&expected_bytes).as_bytes());
+    assert_eq!(bytes, expected_bytes);
+    assert!(ctx.io.nodes_remaining < initial_nodes);
+    assert!(ctx.io.read_bytes_remaining < initial_read);
+    let nodes_after_raw = ctx.io.nodes_remaining;
+    let bytes_after_raw = ctx.io.read_bytes_remaining;
+    let work_after_raw = ctx.work.as_ref().unwrap().bytes_remaining;
+    let raw = charge.retain(bytes);
+    let result = read(&raw, &mut ctx, build).unwrap();
+    assert_eq!(&*result, &expected());
+    assert_eq!(ctx.io.nodes_remaining, nodes_after_raw);
+    assert_eq!(ctx.io.read_bytes_remaining, bytes_after_raw);
+    assert!(ctx.work.as_ref().unwrap().bytes_remaining < work_after_raw);
+    let old = view.read_action_original(&page, 0, expected_bytes.len(), &mut ctx).unwrap();
+    assert_eq!(&*old, &*result);
+    assert!(ctx.io.nodes_remaining < nodes_after_raw);
+    drop((old, result, raw, page, ctx, view));
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn actual_root_cancellation_and_work_difference_one_are_fatal() {
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let raw = charged_raw(&memory, &wire()).unwrap();
+    let mut io = tests::io();
+    let polls = std::cell::Cell::new(0);
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1, || {
+        polls.set(polls.get() + 1);
+        false
+    })
+    .unwrap();
+    drop(read(&raw, &mut ctx, build).unwrap());
+    let used_bytes = work().bytes_remaining - ctx.work.as_ref().unwrap().bytes_remaining;
+    let used_visits = work().visits_remaining - ctx.work.as_ref().unwrap().visits_remaining;
+    let poll_count = polls.get();
+    drop(ctx);
+
+    for (bytes, visits) in [(used_bytes, used_visits), (used_bytes - 1, used_visits), (used_bytes, used_visits - 1)] {
+        let mut allowance = work();
+        allowance.bytes_remaining = bytes;
+        allowance.visits_remaining = visits;
+        let mut io = tests::io();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, allowance, 1, || false).unwrap();
+        let before = memory.used();
+        let result = read(&raw, &mut ctx, build);
+        assert_eq!(result.is_ok(), bytes == used_bytes && visits == used_visits);
+        if result.is_err() {
+            assert!(ctx.is_poisoned());
+        }
+        drop(result);
+        assert_eq!(memory.used(), before);
+    }
+
+    for cancel_at in 1..=poll_count {
+        let polls = std::cell::Cell::new(0);
+        let mut io = tests::io();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1, || {
+            polls.set(polls.get() + 1);
+            polls.get() == cancel_at
+        })
+        .unwrap();
+        let before = memory.used();
+        assert!(read(&raw, &mut ctx, build).is_err());
+        assert!(ctx.is_poisoned());
+        assert_eq!(memory.used(), before);
+    }
+    drop(raw);
+    assert_eq!(memory.used(), 0);
 }

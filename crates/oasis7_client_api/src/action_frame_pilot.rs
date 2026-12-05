@@ -21,6 +21,7 @@ pub enum PilotError {
     Invalid,
     Memory,
     Work,
+    CompareResource,
     Cancelled,
     ForeignPool,
     Verify,
@@ -265,7 +266,11 @@ pub fn decode_root<R: Serialize>(
     );
     let result = compare_canonical_cbor_v1(&value, raw, &mut compare);
     *frame.work = compare.work;
-    if !result.map_err(|_| PilotError::Verify)? {
+    if !result.map_err(|error| match error {
+        CanonicalCborStreamError::Cancelled => PilotError::Cancelled,
+        CanonicalCborStreamError::ResourceLimited(_) => PilotError::CompareResource,
+        _ => PilotError::Verify,
+    })? {
         return Err(PilotError::Verify);
     }
     frame.check()?;
