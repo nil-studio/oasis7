@@ -445,3 +445,56 @@ fn independent_industry_and_starter_command_wire() {
             .collect()
     );
 }
+
+const MODULE_RESOURCE_ECONOMY_V2: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../fixtures/action_serde_v2/action_module_resource_economy.json"
+));
+const MODULE_RESOURCE_ECONOMY_SHA256: &str =
+    "2856407ca52ca0429b6a9c03d3097a5f77f6bb06c8bd6aee22bed3de6e85c65a";
+
+#[test]
+fn independent_module_resource_economy_nested_wire() {
+    assert_eq!(
+        sha256_hex(MODULE_RESOURCE_ECONOMY_V2),
+        MODULE_RESOURCE_ECONOMY_SHA256
+    );
+    let oracle: Value = serde_json::from_slice(MODULE_RESOURCE_ECONOMY_V2).unwrap();
+    assert_eq!(oracle["format"], "action-abi-v2-module-resource-economy");
+    let samples = oracle["samples"].as_array().unwrap();
+    assert_eq!(samples.len(), 17);
+    let mut counts = std::collections::BTreeMap::<String, usize>::new();
+    for sample in samples {
+        let json = sample["wire_json"].as_str().unwrap();
+        let action: Action = serde_json::from_str(json).unwrap();
+        let value = serde_json::to_value(&action).unwrap();
+        assert_eq!(value["type"], sample["kind"]);
+        *counts
+            .entry(sample["kind"].as_str().unwrap().to_owned())
+            .or_default() += 1;
+        assert_eq!(serde_json::to_string(&action).unwrap(), json);
+        assert_eq!(
+            hex::encode(serde_cbor::to_vec(&action).unwrap()),
+            sample["ordinary_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex::encode(serde_cbor::ser::to_vec_packed(&action).unwrap()),
+            sample["packed_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex::encode(oasis7_wasm_abi::encode_canonical_cbor(&action).unwrap()),
+            sample["canonical_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(record_public_serde_calls(&action).unwrap()).unwrap(),
+            sample["trace"]
+        );
+    }
+    assert_eq!(counts["InstallModuleToTargetFromArtifact"], 5);
+    assert_eq!(counts["TransferResource"], 2);
+    assert_eq!(counts["SettleMainTokenFee"], 3);
+    assert_eq!(counts["RegisterLogisticsRoute"], 2);
+    assert_eq!(counts["OpenEconomicContract"], 2);
+    assert_eq!(counts["GovernMaterialProfile"], 3);
+    assert_eq!(counts.len(), 6);
+}
