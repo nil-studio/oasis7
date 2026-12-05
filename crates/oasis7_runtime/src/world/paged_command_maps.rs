@@ -105,6 +105,9 @@ pub(in super::super) struct PreparedMap<V> {
     _updates_fee: Option<MemoryReservation>,
 }
 impl<V> PreparedMap<V> {
+    pub(super) fn updates_mut(&mut self) -> impl Iterator<Item = &mut Update<V>> {
+        self.update.iter_mut().chain(&mut self.additional)
+    }
     pub(super) fn proposal(&self) -> (&str, &V) {
         assert!(self.additional.is_empty(), "single command proposal");
         let update = self.update.as_ref().expect("prepared command proposal");
