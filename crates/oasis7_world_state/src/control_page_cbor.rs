@@ -635,3 +635,5 @@ pub use queue::*;
 // dark: #8159 — bounded original DATA reader, no execution authority.
 #[path = "action_reader/mod.rs"]
 mod action_reader;
+#[path = "grant_json_reader.rs"]
+mod grant_json_reader;
