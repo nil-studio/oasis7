@@ -225,6 +225,20 @@ impl<'a> CommandReadView<'a> {
             .map(|v| &v.value)
             .or_else(|| self.base.capability_authorization_receipts.get(key))
     }
+    pub(in crate::world) fn paid_audit<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&CapabilityAuthorizationAuditReceipt>, PagedActionError> {
+        for count in self.audit_reads().into_iter().flatten() {
+            let comparisons = tree_comparisons(count, 1)?;
+            ctx.charge_work(
+                comparisons as u64,
+                mul(mul(comparisons, key.len())?, 2)? as u64,
+            )?;
+        }
+        Ok(self.audit(key))
+    }
     pub(in crate::world) fn budget(&self, key: &str) -> Option<&CapabilityBudgetAccount> {
         self.updates
             .and_then(|u| u.budgets.get(key))

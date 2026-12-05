@@ -335,7 +335,7 @@ impl World {
         })
     }
 
-    fn finish_indexed_command_contribution<R, W, C, A>(
+    pub(super) fn finish_indexed_command_contribution<R, W, C, A>(
         &self,
         control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         staged: &mut Option<TrustedCommandStage<'_>>,

@@ -71,6 +71,136 @@ fn mul(a: usize, b: usize) -> StageResult<usize> {
 fn sum(values: &[usize]) -> StageResult<usize> {
     values.iter().try_fold(0, |a, b| add(a, *b))
 }
+/// A signed receipt and its cause stay attached to their actual payer until
+/// one of the two real event stages takes both values and the reservation.
+pub(super) struct PaidSignedReceipt {
+    receipt: Option<crate::EffectReceipt>,
+    cause: Option<CausedBy>,
+    fee: Option<MemoryReservation>,
+}
+impl PaidSignedReceipt {
+    fn into_event(mut self, id: u64, tick: u64) -> PaidEvent {
+        PaidEvent {
+            value: Some(WorldEvent {
+                id,
+                time: tick,
+                caused_by: self.cause.take(),
+                body: WorldEventBody::ReceiptAppended(
+                    self.receipt.take().expect("paid signed receipt"),
+                ),
+            }),
+            fee: self.fee.take(),
+        }
+    }
+    pub(super) fn append_into(
+        mut self,
+        stage: &mut super::capability_authorization_command_stage::TrustedCommandStage<'_>,
+    ) -> Result<u64, WorldError> {
+        stage
+            .merge_indexed_authorization_fee(self.fee.as_mut().expect("paid signed receipt fee"))?;
+        stage.append_event_with_cause(
+            WorldEventBody::ReceiptAppended(self.receipt.take().expect("paid signed receipt")),
+            self.cause.take(),
+        )
+    }
+}
+
+/// The iterator is the caller's actual retained journal prefix after each
+/// append's trim. The original signer kernel is reused without a second stage
+/// or an independent event allocator.
+pub(super) fn prepare_receipt_for_prefix<'a, C, I>(
+    world: &World,
+    receipt: &crate::EffectReceipt,
+    prefix: I,
+    scan_length: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> StageResult<PaidSignedReceipt>
+where
+    C: FnMut() -> bool,
+    I: Iterator<Item = &'a WorldEvent> + Clone,
+{
+    let memory = ctx.memory_budget().clone();
+    let children = memory::receipt(receipt, &mut Admission { ctx })?;
+    ctx.charge_work(1, children as u64)?;
+    let identity_len = add(
+        receipt.intent_id.len(),
+        receipt.birth_era.map_or(0, |era| {
+            "effect:v2:".len() + 1 + era.checked_ilog10().map_or(1, |v| v as usize + 1)
+        }),
+    )?;
+    let mut fee = memory.reserve(
+        sum(&[size_of::<WorldEvent>(), children, identity_len])?,
+        MemoryClass::Ordinary,
+    )?;
+    let mut receipt = receipt.clone();
+    let _prefix = memory.reserve(4 * 64, MemoryClass::Ordinary)?;
+    ctx.charge_work(scan_length as u64, 0)?;
+    let height = (prefix.clone().count() as u64)
+        .checked_add(1)
+        .ok_or(StageError::Invalid("receipt height overflow"))?;
+    let root = match world.compute_next_receipts_root_for_event_refs(
+        &receipt,
+        height,
+        prefix.clone(),
+        &mut |v, b| {
+            ctx.charge_work(v, b)
+                .map_err(|e| WorldError::ResourceBalanceInvalid {
+                    reason: e.to_string(),
+                })
+        },
+    ) {
+        Ok(root) => root,
+        Err(error) => return Err(StageError::PaidWorld { error, _fee: fee }),
+    };
+    if let Some(signer) = &world.receipt_signer {
+        let mut signature_fee = signer.admit_receipt_operation(
+            &receipt,
+            height,
+            &root,
+            &world.state.node_identity_bindings,
+            ctx,
+        )?;
+        fee.merge(&mut signature_fee).map_err(StageError::Invalid)?;
+        if let Some(signature) = &receipt.signature {
+            if let Err(error) = signer.verify_with_work(
+                &receipt,
+                signature,
+                &world.state.node_identity_bindings,
+                height,
+                &root,
+                &mut |v, b| {
+                    ctx.charge_work(v, b)
+                        .map_err(|e| WorldError::ResourceBalanceInvalid {
+                            reason: e.to_string(),
+                        })
+                },
+            ) {
+                return Err(StageError::PaidWorld { error, _fee: fee });
+            }
+        } else {
+            receipt.signature = Some(
+                match signer.sign_with_work(&receipt, height, &root, &mut |v, b| {
+                    ctx.charge_work(v, b)
+                        .map_err(|e| WorldError::ResourceBalanceInvalid {
+                            reason: e.to_string(),
+                        })
+                }) {
+                    Ok(value) => value,
+                    Err(error) => return Err(StageError::PaidWorld { error, _fee: fee }),
+                },
+            );
+        }
+    }
+    let cause = Some(CausedBy::Effect {
+        intent_id: receipt.identity_key(),
+    });
+    Ok(PaidSignedReceipt {
+        receipt: Some(receipt),
+        cause,
+        fee: Some(fee),
+    })
+}
+
 struct Admission<'a, 'io, C> {
     ctx: &'a mut ControlPageContext<'io, C>,
 }
@@ -371,91 +501,15 @@ impl EffectEventStage {
         if self.events.len() == self.maximum_events {
             return Err(StageError::Invalid("effect event batch full"));
         }
-        let children = memory::receipt(receipt, &mut Admission { ctx })?;
-        ctx.charge_work(1, children as u64)?;
-        let identity_len = add(
-            receipt.intent_id.len(),
-            receipt.birth_era.map_or(0, |era| {
-                "effect:v2:".len() + 1 + era.checked_ilog10().map_or(1, |v| v as usize + 1)
-            }),
-        )?;
-        let mut fee = self.memory.reserve(
-            sum(&[size_of::<WorldEvent>(), children, identity_len])?,
-            MemoryClass::Ordinary,
-        )?;
-        let mut receipt = receipt.clone();
-        let _prefix = self.memory.reserve(4 * 64, MemoryClass::Ordinary)?;
-        let total = add(self.base.journal, self.events.len())?;
-        ctx.charge_work(total as u64, 0)?;
-        let height = (self.prefix(world).count() as u64)
-            .checked_add(1)
-            .ok_or(StageError::Invalid("receipt height overflow"))?;
-        let root = match world.compute_next_receipts_root_for_event_refs(
-            &receipt,
-            height,
+        let prepared = prepare_receipt_for_prefix(
+            world,
+            receipt,
             self.prefix(world),
-            &mut |v, b| {
-                ctx.charge_work(v, b)
-                    .map_err(|e| WorldError::ResourceBalanceInvalid {
-                        reason: e.to_string(),
-                    })
-            },
-        ) {
-            Ok(root) => root,
-            Err(error) => return Err(StageError::PaidWorld { error, _fee: fee }),
-        };
-        if let Some(signer) = &world.receipt_signer {
-            let mut signature_fee = signer.admit_receipt_operation(
-                &receipt,
-                height,
-                &root,
-                &world.state.node_identity_bindings,
-                ctx,
-            )?;
-            fee.merge(&mut signature_fee).map_err(StageError::Invalid)?;
-            if let Some(signature) = &receipt.signature {
-                if let Err(error) = signer.verify_with_work(
-                    &receipt,
-                    signature,
-                    &world.state.node_identity_bindings,
-                    height,
-                    &root,
-                    &mut |v, b| {
-                        ctx.charge_work(v, b)
-                            .map_err(|e| WorldError::ResourceBalanceInvalid {
-                                reason: e.to_string(),
-                            })
-                    },
-                ) {
-                    return Err(StageError::PaidWorld { error, _fee: fee });
-                }
-            } else {
-                receipt.signature = Some(
-                    match signer.sign_with_work(&receipt, height, &root, &mut |v, b| {
-                        ctx.charge_work(v, b)
-                            .map_err(|e| WorldError::ResourceBalanceInvalid {
-                                reason: e.to_string(),
-                            })
-                    }) {
-                        Ok(value) => value,
-                        Err(error) => return Err(StageError::PaidWorld { error, _fee: fee }),
-                    },
-                );
-            }
-        }
+            add(self.base.journal, self.events.len())?,
+            ctx,
+        )?;
         let (id, next, era) = World::preview_next_event_id(self.next, self.era);
-        let cause = Some(CausedBy::Effect {
-            intent_id: receipt.identity_key(),
-        });
-        self.events.push(PaidEvent {
-            value: Some(WorldEvent {
-                id,
-                time: self.base.tick,
-                caused_by: cause,
-                body: WorldEventBody::ReceiptAppended(receipt),
-            }),
-            fee: Some(fee),
-        });
+        self.events.push(prepared.into_event(id, self.base.tick));
         self.next = next;
         self.era = era;
         self.failed = false;

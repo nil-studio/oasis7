@@ -714,7 +714,7 @@ impl TrustedCommandStage<'_> {
             stage: Some("trusted_module_command".to_owned()),
             world_config_hash: Some(json_hash(&self.base.manifest, io)?),
             manifest_hash: Some(json_hash(*manifest, io)?),
-            journal_height: Some(self.prefix_journal_len() as u64),
+            journal_height: Some(self.prefix_journal_len()? as u64),
             module_version: Some(manifest.version.clone()),
             module_kind: Some(
                 match manifest.kind {
