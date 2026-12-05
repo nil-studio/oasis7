@@ -581,7 +581,7 @@ mod hash_source_tests {
         let mut hit = false;
         let error = hash_refs(std::iter::once(&event), &mut |_, bytes| {
             assert!(!hit, "JSON output continued after source work rejection");
-            if bytes == 128 << 10 {
+            if bytes >= 8192 {
                 hit = true;
                 return Err(WorldError::SignatureKeyInvalid);
             }
