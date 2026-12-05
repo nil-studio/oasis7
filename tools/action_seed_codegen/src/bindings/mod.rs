@@ -86,6 +86,7 @@ pub(super) struct Graph {
     roots: BTreeMap<String, String>,
     dependencies: BTreeMap<(String, String), Dependency>,
     locked: Vec<toml::Value>,
+    locked_by_name: BTreeMap<String, Vec<usize>>,
     workspace: toml::Value,
     owner_versions: BTreeMap<String, String>,
     contracts: RefCell<BTreeMap<String, String>>,
@@ -93,6 +94,9 @@ pub(super) struct Graph {
     semantic_nodes: RefCell<BTreeSet<String>>,
     effect_types: RefCell<BTreeSet<Identity>>,
     effect_methods: RefCell<BTreeMap<String, BTreeSet<String>>>,
+    pinned_macro_sources: RefCell<BTreeSet<(String, String)>>,
+    lookup_miss_cache: RefCell<BTreeSet<(String, String, bool)>>,
+    lookup_cycle_hits: Cell<u64>,
     recording: Cell<bool>,
     loading: BTreeSet<PathBuf>,
 }
@@ -265,6 +269,7 @@ impl Graph {
             roots: BTreeMap::new(),
             dependencies: BTreeMap::new(),
             locked: Vec::new(),
+            locked_by_name: BTreeMap::new(),
             workspace: toml::Value::Table(Default::default()),
             owner_versions: BTreeMap::new(),
             contracts: RefCell::new(BTreeMap::new()),
@@ -272,6 +277,9 @@ impl Graph {
             semantic_nodes: RefCell::new(BTreeSet::new()),
             effect_types: RefCell::new(BTreeSet::new()),
             effect_methods: RefCell::new(BTreeMap::new()),
+            pinned_macro_sources: RefCell::new(BTreeSet::new()),
+            lookup_miss_cache: RefCell::new(BTreeSet::new()),
+            lookup_cycle_hits: Cell::new(0),
             recording: Cell::new(true),
             loading: BTreeSet::new(),
         };
@@ -377,11 +385,11 @@ impl Graph {
     }
 
     fn load_dependencies(&mut self) -> Result<(), String> {
-        let workspace: toml::Value = toml::from_str(
+        let workspace = parse_toml_value(
             &std::fs::read_to_string(self.root.join("Cargo.toml")).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
-        let lock: toml::Value = toml::from_str(
+        let lock = parse_toml_value(
             &std::fs::read_to_string(self.root.join("Cargo.lock")).map_err(|e| e.to_string())?,
         )
         .map_err(|e| e.to_string())?;
@@ -391,11 +399,20 @@ impl Graph {
             .and_then(|value| value.as_array())
             .cloned()
             .unwrap_or_default();
+        self.locked_by_name.clear();
+        for (index, entry) in self.locked.iter().enumerate() {
+            if let Some(name) = entry.get("name").and_then(|value| value.as_str()) {
+                self.locked_by_name
+                    .entry(name.to_owned())
+                    .or_default()
+                    .push(index);
+            }
+        }
         for owner in OWNERS {
             let manifest = PathBuf::from(format!("crates/{owner}/Cargo.toml"));
             let text =
                 std::fs::read_to_string(self.root.join(&manifest)).map_err(|e| e.to_string())?;
-            let cargo = toml::from_str::<toml::Value>(&text).map_err(|e| e.to_string())?;
+            let cargo = parse_toml_value(&text).map_err(|e| e.to_string())?;
             if cargo["package"]["name"].as_str() != Some(owner)
                 || cargo
                     .get("lib")
@@ -514,7 +531,7 @@ impl Graph {
             return Err("module escapes its package".into());
         }
         let parsed =
-            syn::parse_file(&std::fs::read_to_string(&absolute).map_err(|e| e.to_string())?)
+            parse_rust_file(&std::fs::read_to_string(&absolute).map_err(|e| e.to_string())?)
                 .map_err(|e| format!("{}: {e}", file.display()))?;
         if parsed.attrs.iter().any(|attribute| {
             !["doc", "allow", "warn", "deny", "forbid", "expect", "cfg"]
@@ -756,7 +773,16 @@ impl Graph {
         export: bool,
         seen: &mut BTreeSet<String>,
     ) -> Result<Option<Target>, String> {
-        self.candidate(|| self.lookup_inner(key, name, export, seen))
+        let cache_key = (key.to_owned(), name.to_owned(), export);
+        if self.lookup_miss_cache.borrow().contains(&cache_key) {
+            return Ok(None);
+        }
+        let cycles_before = self.lookup_cycle_hits.get();
+        let result = self.candidate(|| self.lookup_inner(key, name, export, seen))?;
+        if result.is_none() && self.lookup_cycle_hits.get() == cycles_before {
+            self.lookup_miss_cache.borrow_mut().insert(cache_key);
+        }
+        Ok(result)
     }
 
     fn lookup_inner(
@@ -768,6 +794,7 @@ impl Graph {
     ) -> Result<Option<Target>, String> {
         let visit = format!("lookup:{key}:{name}:{export}");
         if !seen.insert(visit.clone()) {
+            self.lookup_cycle_hits.set(self.lookup_cycle_hits.get() + 1);
             return Ok(None);
         }
         self.touch_module(key)?;
