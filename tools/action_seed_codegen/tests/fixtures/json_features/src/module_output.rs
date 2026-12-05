@@ -96,4 +96,113 @@ pub(super) fn exercise_contract(unsupported: bool) {
         drop(paid);
         assert_eq!(memory.used(), 0);
     }
+    if !unsupported && !cfg!(feature = "float_roundtrip") {
+        paired_raw_contract(&regular);
+    }
+}
+
+// One aggregate oracle, consumed by the existing exact fixture test. It uses
+// actual serde-CBOR/Value semantics under each unified dependency feature set.
+fn paired_raw_contract(template: &ModuleOutput) {
+    const TOKEN: &str = "$serde_json::private::RawValue";
+    let json = serde_json::to_string(&serde_json::json!({
+        "large": "escaped\n原件".repeat(1024), "nested": [true, -0.0, {"n": 1.25}]
+    }))
+    .unwrap();
+    let wire = |text: &str, nonfirst: bool| {
+        let mut object = serde_json::Map::new();
+        if nonfirst {
+            object.insert("!before-private-key".into(), true.into());
+        }
+        object.insert(TOKEN.into(), serde_json::Value::String(text.into()));
+        let mut value = template.clone();
+        value.effects[0].params = object.into();
+        serde_cbor::to_vec(&value).unwrap()
+    };
+    let raw = wire(&json, false);
+    for candidate in [
+        &raw,
+        &wire(&json, true),
+        &wire("{\"partial\":[1,", false),
+        &wire("{} true", false),
+    ] {
+        let original = serde_cbor::from_slice::<ModuleOutput>(candidate);
+        let memory = MemoryBudget::new(32 << 20, 0).unwrap();
+        let mut quota = io();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut quota, work(), 100_000_000, || false).unwrap();
+        let baseline = memory.used();
+        let actual = ctx
+            .try_decode_module_output_wire(candidate, 4 << 20)
+            .unwrap();
+        match (original, actual) {
+            (Ok(mut original), Some(actual)) => {
+                original.output_bytes = candidate.len() as u64;
+                assert_eq!(actual.output(), &original);
+                assert_eq!(
+                    serde_cbor::to_vec(actual.output()).unwrap(),
+                    serde_cbor::to_vec(&original).unwrap()
+                );
+                drop(ctx);
+                assert_eq!(memory.used(), actual.reserved_owned_bytes());
+                drop(actual);
+            }
+            (Err(_), None) => {
+                assert!(!ctx.is_poisoned());
+                assert_eq!(memory.used(), baseline);
+                assert!(
+                    ctx.try_decode_module_output_wire(b"\xa1\x6coutput_bytes\x00", 4096)
+                        .unwrap()
+                        .is_some()
+                );
+                drop(ctx);
+            }
+            _ => panic!("raw private-key success domain differs from the original codec"),
+        }
+        assert_eq!(memory.used(), 0);
+    }
+    let mut original: ModuleOutput = serde_cbor::from_slice(&raw).unwrap();
+    original.output_bytes = raw.len() as u64;
+    let attempt = |maximum| {
+        let memory = MemoryBudget::new(32 << 20, 0).unwrap();
+        let mut quota = io();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut quota, work(), 100_000_000, || false).unwrap();
+        let accepted = match ctx.try_decode_module_output_wire(&raw, maximum) {
+            Ok(Some(actual)) => {
+                assert_eq!(
+                    serde_cbor::to_vec(actual.output()).unwrap(),
+                    serde_cbor::to_vec(&original).unwrap()
+                );
+                let retained = actual.reserved_owned_bytes();
+                drop(ctx);
+                assert_eq!(memory.used(), retained);
+                drop(actual);
+                true
+            }
+            Err(ControlPageError::Value(ValueTreeError::ResourceLimited(
+                "ModuleOutput allocation",
+            ))) => {
+                assert!(ctx.is_poisoned());
+                drop(ctx);
+                false
+            }
+            _ => panic!("unexpected owned-graph admission result"),
+        };
+        assert_eq!(memory.used(), 0);
+        accepted
+    };
+    let (mut low, mut high) = (0, 4 << 20);
+    assert!(attempt(high));
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if attempt(middle) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    assert!(low > 0);
+    assert!(attempt(low));
+    assert!(!attempt(low - 1));
 }
