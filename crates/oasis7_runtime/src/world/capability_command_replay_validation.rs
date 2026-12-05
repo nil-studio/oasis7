@@ -4,7 +4,7 @@ use super::*;
 use oasis7_wasm_abi::{CapabilityPresenter, CapabilitySubject};
 use serde_json::Value;
 
-pub(super) trait RawJson {
+pub(in crate::world) trait RawJson {
     fn value(&self) -> &Value;
 }
 impl RawJson for Value {
@@ -12,7 +12,7 @@ impl RawJson for Value {
         self
     }
 }
-pub(super) trait RawHash {
+pub(in crate::world) trait RawHash {
     fn text(&self) -> &str;
 }
 impl RawHash for String {
@@ -23,7 +23,7 @@ impl RawHash for String {
 
 /// Operations of the original retained-event validator. Both implementations
 /// execute this one set of business checks; neither is a live catalog check.
-pub(super) trait RawCommandWork {
+pub(in crate::world) trait RawCommandWork {
     type Error;
     type Json: RawJson;
     type Hash: RawHash;
@@ -84,7 +84,7 @@ pub(super) trait RawCommandWork {
         link: &CapabilityEffectReceiptLink,
     ) -> Result<bool, Self::Error>;
 }
-struct Hot;
+pub(in crate::world) struct Hot;
 impl RawCommandWork for Hot {
     type Error = WorldError;
     type Json = Value;
@@ -180,6 +180,7 @@ impl RawCommandWork for Hot {
 
 #[path = "capability_command_replay_indexed.rs"]
 mod indexed;
+pub(in crate::world) use indexed::Indexed;
 
 #[derive(Clone, Copy)]
 pub(in crate::world) struct RawCommandCommit<'a> {
@@ -500,4 +501,46 @@ impl World {
         }
         result
     }
+}
+
+impl super::receipt_validation::ReceiptCommitWork for Hot {
+    fn receipt_nonempty(&mut self, value: &str) -> Result<bool, WorldError> {
+        Ok(!value.trim().is_empty())
+    }
+    fn receipt_link_matches(
+        &mut self,
+        world: &World,
+        identity: &str,
+        audit: &str,
+    ) -> Result<Option<bool>, WorldError> {
+        Ok(world
+            .capability_effect_receipt_links
+            .get(identity)
+            .map(|link| link.authorization_receipt_id == audit))
+    }
+    fn receipt_already_committed(
+        &mut self,
+        world: &World,
+        audit: &str,
+        effect: &str,
+    ) -> Result<bool, WorldError> {
+        Ok(world
+            .capability_authorization_receipts
+            .get(audit)
+            .is_some_and(|row| {
+                row.committed_effect_receipt_ids.contains(effect)
+                    || row.committed_effect_receipt_id.as_deref() == Some(effect)
+            }))
+    }
+    fn receipt_audit_exists(&mut self, world: &World, audit: &str) -> Result<bool, WorldError> {
+        Ok(world.capability_authorization_receipts.contains_key(audit))
+    }
+}
+pub(super) fn validate_recorded_receipt(
+    world: &World,
+    identity: &str,
+    audit: &str,
+    effect: &str,
+) -> Result<bool, WorldError> {
+    super::receipt_validation::validate(world, identity, audit, effect, &mut Hot)
 }

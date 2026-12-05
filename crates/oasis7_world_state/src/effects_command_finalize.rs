@@ -3,7 +3,7 @@
 use super::*;
 use crate::CapabilityEffectReceiptLink;
 
-fn protect_pending<
+pub(super) fn set_pending_eligibility<
     M: MerkleNodeReader,
     R: ValueNodeReader,
     W: ValueNodeWriter,
@@ -15,6 +15,7 @@ fn protect_pending<
     id: &str,
     reference: &str,
     maximum: usize,
+    eligible: bool,
 ) -> Result<()> {
     identity::visit_parts(io, birth, id, head.8, |io, loc| {
         let original = operations::original(io, head, &loc, maximum)?;
@@ -51,7 +52,7 @@ fn protect_pending<
         io.put(
             std::str::from_utf8(&key).map_err(|_| bad("command pending key"))?,
             node.payload,
-            false,
+            eligible,
         )
     })?;
     Ok(())
@@ -126,7 +127,9 @@ pub fn finalize_indexed_command_effects<
                         return Err(bad("command immutable link"));
                     }
                 }
-                protect_pending(&mut io, &head, None, reference, reference, maximum)?;
+                set_pending_eligibility(
+                    &mut io, &head, None, reference, reference, maximum, false,
+                )?;
                 if let Some((era, id)) = reference
                     .strip_prefix("effect:v2:")
                     .and_then(|s| s.split_once(':'))
@@ -136,7 +139,15 @@ pub fn finalize_indexed_command_effects<
                     && era.bytes().all(|b| b.is_ascii_digit())
                     && let Ok(era) = era.parse::<u64>()
                 {
-                    protect_pending(&mut io, &head, Some(era), id, reference, maximum)?;
+                    set_pending_eligibility(
+                        &mut io,
+                        &head,
+                        Some(era),
+                        id,
+                        reference,
+                        maximum,
+                        false,
+                    )?;
                 }
                 io.kind = OrderKind::Links;
                 let payload = writer::small(link, io.sink, io.ctx)?;

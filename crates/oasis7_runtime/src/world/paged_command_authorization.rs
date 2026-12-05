@@ -4,18 +4,26 @@
 pub(in crate::world) mod authority;
 #[path = "paged_command_event_memory.rs"]
 mod event_memory;
-#[path = "paged_command_input.rs"]
-pub(in crate::world) mod input;
 #[path = "paged_command_indexed_input.rs"]
 mod indexed_input;
+#[path = "paged_command_input.rs"]
+pub(in crate::world) mod input;
 #[path = "paged_command_json.rs"]
 mod json;
 #[path = "paged_command_owned.rs"]
 mod owned;
 #[path = "paged_command_payload.rs"]
 mod payload;
+#[path = "paged_command_recorded.rs"]
+mod recorded;
+#[path = "paged_command_prepare.rs"]
+mod prepare;
 use crate::world::World;
 use crate::world::paged_actions::effects::{PreparedAuditData, ReceiptAllocations};
+pub(in crate::world) use event_memory::{
+    audit as command_audit_allocation, budget as command_budget_allocation,
+    grant as command_grant_allocation, nonce as command_nonce_allocation,
+};
 pub(in crate::world) use event_memory::{
     command_event_allocation, context as command_context_allocation,
 };

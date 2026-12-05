@@ -302,25 +302,22 @@ fn verify_tick_consensus_record_slice(records: &[TickConsensusRecord]) -> Result
 /// Only the recovery consumer may advance the returned original-event slice.
 pub(super) struct RecoveryJournalPrefix<'a> {
     tail: &'a [WorldEvent],
+    prefix_len: usize,
 }
 impl<'a> RecoveryJournalPrefix<'a> {
     pub(super) fn tail(&self) -> &'a [WorldEvent] {
         self.tail
+    }
+    pub(super) fn prefix_len(&self) -> usize {
+        self.prefix_len
     }
 }
 pub(super) fn validate_recovery_journal_prefix<'a>(
     snapshot: &Snapshot,
     journal: &'a Journal,
 ) -> Result<RecoveryJournalPrefix<'a>, WorldError> {
-    if snapshot.journal_len > journal.len() {
-        return Err(WorldError::JournalMismatch);
-    }
-    validate_journal_event_sequence(&journal)?;
-    if snapshot.journal_len > 0
-        && journal.events[snapshot.journal_len - 1].id != snapshot.last_event_id
-    {
-        return Err(WorldError::JournalMismatch);
-    }
+    let prefix =
+        validate_recovery_journal_structure(journal, snapshot.journal_len, snapshot.last_event_id)?;
     if !snapshot.journal_commitment.is_empty() {
         let actual = oasis7_world_state::codec::journal_events_json_hash(
             &journal.events[..snapshot.journal_len],
@@ -329,8 +326,26 @@ pub(super) fn validate_recovery_journal_prefix<'a>(
             return Err(WorldError::JournalMismatch);
         }
     }
+    Ok(prefix)
+}
+/// Only original ID routing facts. The consuming recovery entry must separately
+/// compare the exact retained-prefix JSON commitment on its actual context.
+/// This grants no event validation, execution, or source/service authority.
+pub(super) fn validate_recovery_journal_structure(
+    journal: &Journal,
+    prefix_len: usize,
+    last_event_id: u64,
+) -> Result<RecoveryJournalPrefix<'_>, WorldError> {
+    if prefix_len > journal.len() {
+        return Err(WorldError::JournalMismatch);
+    }
+    validate_journal_event_sequence(&journal)?;
+    if prefix_len > 0 && journal.events[prefix_len - 1].id != last_event_id {
+        return Err(WorldError::JournalMismatch);
+    }
     Ok(RecoveryJournalPrefix {
-        tail: &journal.events[snapshot.journal_len..],
+        tail: &journal.events[prefix_len..],
+        prefix_len,
     })
 }
 

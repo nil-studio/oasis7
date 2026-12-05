@@ -2,6 +2,7 @@
 use super::World;
 #[path = "paged_command.rs"]
 pub(in crate::world) mod commands;
+pub use commands::{PagedCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall};
 use crate::{Action, ActionEnvelope, ActionId, CommittedRecipeOrigin};
 use oasis7_formal_protocol::{
     incremental_execution::{

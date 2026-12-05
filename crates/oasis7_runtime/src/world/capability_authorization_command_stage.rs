@@ -36,6 +36,9 @@ mod indexed_memory;
 pub(super) use indexed_memory::IndexedCommandParts;
 #[path = "paged_command_sandbox.rs"]
 mod indexed_sandbox;
+#[path = "paged_command_visual.rs"]
+mod indexed_visual;
+pub(in crate::world) use indexed_visual::{PaidVisualTarget, admit_visual_target, apply_paid_visual_event};
 pub(super) use indexed_sandbox::IndexedCommandInput;
 
 const MODULE_RUNTIME_FEE_BYTES_PER_UNIT: u64 = 1_024;
@@ -179,6 +182,7 @@ pub(super) struct TrustedCommandStage<'a> {
     indexed_allocations: Option<oasis7_proto::memory_budget::MemoryReservation>,
     indexed_seed_fees: Option<indexed_memory::CommandSeedFees>,
     indexed_event_fee: Option<oasis7_proto::memory_budget::MemoryReservation>,
+    indexed_visual_extent: usize,
 }
 
 impl<'a> TrustedCommandStage<'a> {
@@ -204,6 +208,7 @@ impl<'a> TrustedCommandStage<'a> {
             indexed_allocations: None,
             indexed_seed_fees: None,
             indexed_event_fee: None,
+            indexed_visual_extent: base.state.module_visual_entities.len(),
         })
     }
 
@@ -265,6 +270,9 @@ impl<'a> TrustedCommandStage<'a> {
 
     pub(super) fn effect_is_durable(&self, reference: &str) -> Result<bool, WorldError> {
         self.control.contains(reference, self.base)
+    }
+    pub(in crate::world) fn queued_effect_scan_len(&self) -> usize {
+        self.events.len()
     }
     pub(super) fn queued_effects(&self) -> impl Iterator<Item = &EffectIntent> {
         self.events.iter().filter_map(|event| match &event.body {
@@ -446,6 +454,43 @@ impl<'a> TrustedCommandStage<'a> {
             .map_err(|error| super::capability_authorization::deny(format!("state hash: {error}")))
     }
 
+    /// The paid opt-in command uses the original canonical-CBOR state hash,
+    /// with the same real overlays and retained-history validation.
+    pub(in crate::world) fn indexed_state_hash<R, W, C>(
+        &self,
+        control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    ) -> Result<
+        oasis7_proto::memory_budget::ReservedValue<String>,
+        crate::world::effect_event_stage::StageError,
+    >
+    where
+        R: oasis7_formal_protocol::incremental_state::MerkleNodeReader
+            + oasis7_formal_protocol::incremental_value::ValueNodeReader,
+        W: oasis7_formal_protocol::incremental_value::ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        use crate::world::effect_event_stage::StageError;
+        control.with_io(|_, _, _, ctx| {
+            ctx.contribute(|ctx| {
+                let validation =
+                    World::admit_state_rotation_validation(&self.base.state, ctx, 1, 0)?;
+                let overlay = CommandStateOverlay {
+                    module_states: &self.module_states,
+                    resources: &self.resource_updates,
+                    agents: &self.agent_updates,
+                };
+                let projection = WorldStateProjection::borrowed(validation.state())
+                    .with_command_overlay(overlay)
+                    .with_module_visual_entities_overlay(&self.module_visual_entities)
+                    .with_command_agent_resources(&self.agent_resource_updates);
+                let result = ctx
+                    .canonical_sha256(&projection)
+                    .map_err(StageError::Control);
+                validation.finish(result)
+            })
+        })
+    }
+
     pub(super) fn consensus_state_root_hash(&self) -> Result<String, WorldError> {
         if self.control.is_indexed() {
             return self.base.state_root_hash_with_indexed_command_overlay(
@@ -531,7 +576,9 @@ impl<'a> TrustedCommandStage<'a> {
             ) => {}
             WorldEventBody::PolicyDecisionRecorded(_) => {}
             WorldEventBody::ModuleEmitted(event) => {
-                if let Some(next) = self
+                if self.control.is_indexed() {
+                    self.apply_indexed_visual_event(event)?;
+                } else if let Some(next) = self
                     .base
                     .state
                     .prepare_module_visual_event_at_with_entities(

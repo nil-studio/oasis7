@@ -60,7 +60,7 @@ fn ack_removes_all_originals_but_only_closure_removes_the_link() {
     )
     .unwrap();
     drop(ctx);
-    for closure in [false, true] {
+    for mode in 0..4 {
         let base = parent((*roots).clone());
         let live = base.fence().unwrap();
         let mut tx = ExecutionTransaction::begin(
@@ -81,9 +81,82 @@ fn ack_removes_all_originals_but_only_closure_removes_the_link() {
             read_bytes_remaining: 1 << 34,
             write_bytes_remaining: 1 << 34,
         };
+        let mut allowance = work();
+        if mode == 3 {
+            allowance.visits_remaining = 0;
+        }
         let mut ctx =
-            ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
-        if closure {
+            ControlPageContext::new(&memory, &mut quota, allowance, 1_000_000, || false).unwrap();
+        if mode == 3 {
+            assert!(
+                remove_indexed_effect_receipt_link(
+                    &mut tx,
+                    &pages,
+                    &mut pages.clone(),
+                    &mut ctx,
+                    Some(7),
+                    "ack",
+                    1 << 20
+                )
+                .is_err()
+            );
+            assert!(ctx.is_poisoned());
+            let guard = tx.guard();
+            assert!(tx.seal(&guard, &live, 1).is_err());
+            continue;
+        }
+        if mode == 2 {
+            {
+                let mut sink = pages.clone();
+                let mut tree =
+                    OrderIo::new(&mut tx, &pages, &mut sink, &mut ctx, OrderKind::Pending).unwrap();
+                assert!(tree.first_eligible().unwrap().is_none());
+            }
+            remove_indexed_effect_receipt_link(
+                &mut tx,
+                &pages,
+                &mut pages.clone(),
+                &mut ctx,
+                Some(7),
+                "ack",
+                1 << 20,
+            )
+            .unwrap();
+            assert!(
+                super::super::receipt_data::read_indexed_effect_original(
+                    &mut tx,
+                    &pages,
+                    &mut pages.clone(),
+                    &mut ctx,
+                    Some(7),
+                    "ack",
+                    1 << 20
+                )
+                .unwrap()
+                .is_some()
+            );
+            assert!(
+                read_indexed_effect_receipt_link(
+                    &mut tx,
+                    &pages,
+                    &mut pages.clone(),
+                    &mut ctx,
+                    Some(7),
+                    "ack",
+                    1 << 20
+                )
+                .unwrap()
+                .is_none()
+            );
+            {
+                let mut sink = pages.clone();
+                let mut tree =
+                    OrderIo::new(&mut tx, &pages, &mut sink, &mut ctx, OrderKind::Pending).unwrap();
+                assert!(tree.first_eligible().unwrap().is_some());
+            }
+            // The later original ACK is still meaningful after closure.
+        }
+        if mode == 1 {
             remove_indexed_effect_receipt_state(
                 &mut tx,
                 &pages,
@@ -129,7 +202,7 @@ fn ack_removes_all_originals_but_only_closure_removes_the_link() {
             1 << 20,
         )
         .unwrap();
-        if closure {
+        if mode != 0 {
             assert!(retained.is_none());
         } else {
             assert_eq!(&**retained.as_ref().unwrap(), &link);

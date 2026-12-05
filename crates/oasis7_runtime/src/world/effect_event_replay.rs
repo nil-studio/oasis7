@@ -1,0 +1,276 @@
+//! Journal/TC allocation adoption for the consuming private recovery candidate.
+//! This does not validate a tail, install a RootSet, or authorize serving it.
+use super::*;
+use oasis7_world_state::control_page_cbor::OwnedWorldEvent;
+
+pub(super) struct ReplayJournal {
+    identity: usize,
+    total: usize,
+    memory: MemoryBudget,
+}
+struct Destinations {
+    journal: Vec<WorldEvent>,
+    journal_fees: Vec<Option<MemoryReservation>>,
+    consensus: Vec<TickConsensusRecord>,
+    consensus_fees: Vec<Option<MemoryReservation>>,
+    journal_capacity: MemoryReservation,
+    consensus_capacity: MemoryReservation,
+    tracking_capacity: MemoryReservation,
+}
+impl Destinations {
+    fn new<C: FnMut() -> bool>(
+        journal: usize,
+        consensus: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<Self> {
+        ctx.qualify_owned_control_allocations()?;
+        let memory = ctx.memory_budget();
+        let journal_capacity = memory.reserve(
+            mul(journal, size_of::<WorldEvent>())?,
+            MemoryClass::Ordinary,
+        )?;
+        let consensus_capacity = memory.reserve(
+            mul(consensus, size_of::<TickConsensusRecord>())?,
+            MemoryClass::Ordinary,
+        )?;
+        let tracking_capacity = memory.reserve(
+            mul(
+                add(journal, consensus)?,
+                size_of::<Option<MemoryReservation>>(),
+            )?,
+            MemoryClass::Ordinary,
+        )?;
+        let result = Self {
+            journal: Vec::with_capacity(journal),
+            journal_fees: Vec::with_capacity(journal),
+            consensus: Vec::with_capacity(consensus),
+            consensus_fees: Vec::with_capacity(consensus),
+            journal_capacity,
+            consensus_capacity,
+            tracking_capacity,
+        };
+        if result.journal.capacity() != journal
+            || result.journal_fees.capacity() != journal
+            || result.consensus.capacity() != consensus
+            || result.consensus_fees.capacity() != consensus
+        {
+            return Err(StageError::Invalid("replay destination capacity"));
+        }
+        Ok(result)
+    }
+    /// All fallible work/admission precedes the first move. Every old buffer
+    /// and removed value dies before the corresponding old reservation.
+    fn install(self, world: &mut World, ledger: &mut EventStageAllocations, skip: usize) {
+        let mut target = self;
+        let mut row_fees = std::mem::take(&mut ledger.journal).into_iter();
+        for (index, value) in std::mem::take(&mut world.journal.events)
+            .into_iter()
+            .enumerate()
+        {
+            let fee = row_fees.next().flatten();
+            if index < skip {
+                drop(value);
+                drop(fee);
+            } else {
+                target.journal.push(value);
+                target.journal_fees.push(fee);
+            }
+        }
+        drop(row_fees);
+        let mut row_fees = std::mem::take(&mut ledger.consensus).into_iter();
+        for value in std::mem::take(&mut world.tick_consensus_records) {
+            let fee = row_fees.next().flatten();
+            target.consensus.push(value);
+            target.consensus_fees.push(fee);
+        }
+        drop(row_fees);
+        world.journal.events = target.journal;
+        world.tick_consensus_records = target.consensus;
+        ledger.journal = target.journal_fees;
+        ledger.consensus = target.consensus_fees;
+        ledger.journal_capacity = Some(target.journal_capacity);
+        ledger.consensus_capacity = Some(target.consensus_capacity);
+        ledger.tracking_capacity = Some(target.tracking_capacity);
+    }
+}
+fn check_ledger<C: FnMut() -> bool>(
+    world: &World,
+    ledger: &EventStageAllocations,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> StageResult<()> {
+    ctx.charge_work(add(ledger.journal.len(), ledger.consensus.len())? as u64, 0)?;
+    if (!ledger.journal.is_empty() && ledger.journal.len() != world.journal.events.len())
+        || (!ledger.consensus.is_empty()
+            && ledger.consensus.len() != world.tick_consensus_records.len())
+    {
+        return Err(StageError::Invalid("replay row ledger"));
+    }
+    for fee in ledger
+        .journal
+        .iter()
+        .chain(&ledger.consensus)
+        .flatten()
+        .chain(ledger.journal_capacity.iter())
+        .chain(ledger.consensus_capacity.iter())
+        .chain(ledger.tracking_capacity.iter())
+    {
+        if !fee.uses_budget(ctx.memory_budget()) {
+            return Err(StageError::Invalid("replay ledger pool"));
+        }
+    }
+    Ok(())
+}
+impl ReplayJournal {
+    /// The caller has already checked its retained prefix. Only the candidate
+    /// is mutated; on later failure the sole candidate is destroyed, not returned.
+    pub(super) fn begin<C: FnMut() -> bool>(
+        world: &mut World,
+        ledger: &mut EventStageAllocations,
+        memory: &MemoryBudget,
+        total: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<Self> {
+        ctx.contribute(|ctx| {
+            EffectEventStage::validate_profile(world)?;
+            if !memory.same_pool(ctx.memory_budget()) {
+                return Err(StageError::Invalid("replay context pool"));
+            }
+            check_ledger(world, ledger, ctx)?;
+            let tail = total
+                .checked_sub(world.journal.events.len())
+                .ok_or(StageError::Invalid("replay prefix length"))?;
+            let consensus = add(world.tick_consensus_records.len(), tail)?;
+            let destinations = Destinations::new(total, consensus, ctx)?;
+            ctx.charge_work(
+                add(
+                    world.journal.events.len(),
+                    world.tick_consensus_records.len(),
+                )? as u64,
+                0,
+            )?;
+            destinations.install(world, ledger, 0);
+            Ok(Self {
+                identity: std::ptr::from_ref(world) as usize,
+                total,
+                memory: memory.clone(),
+            })
+        })
+    }
+    fn check<C: FnMut() -> bool>(
+        &self,
+        world: &World,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<()> {
+        ctx.charge_work(1, 0)?;
+        if self.identity != std::ptr::from_ref(world) as usize
+            || !self.memory.same_pool(ctx.memory_budget())
+        {
+            return Err(StageError::Invalid("replay candidate identity"));
+        }
+        Ok(())
+    }
+    pub(super) fn append<C: FnMut() -> bool>(
+        &self,
+        world: &mut World,
+        ledger: &mut EventStageAllocations,
+        event: OwnedWorldEvent,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<()> {
+        ctx.contribute(|ctx| {
+            self.check(world, ctx)?;
+            if world.journal.events.len() >= self.total
+                || ledger.journal.len() != world.journal.events.len()
+                || ledger.journal.len() == ledger.journal.capacity()
+            {
+                return Err(StageError::Invalid("replay journal admission"));
+            }
+            let mut row = self.memory.reserve(0, MemoryClass::Ordinary)?;
+            event.append_into(&mut world.journal.events, &mut row)?;
+            ledger.journal.push(Some(row));
+            Ok(())
+        })
+    }
+    pub(super) fn record_tick<C: FnMut() -> bool>(
+        &self,
+        world: &mut World,
+        ledger: &mut EventStageAllocations,
+        tick: u64,
+        state_root: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<()> {
+        ctx.contribute(|ctx| {
+            self.check(world, ctx)?;
+            if ledger.consensus.len() != world.tick_consensus_records.len() {
+                return Err(StageError::Invalid("replay consensus ledger"));
+            }
+            ctx.charge_work(world.tick_consensus_records.len() as u64, 0)?;
+            let replace = world
+                .tick_consensus_records
+                .iter()
+                .position(|r| r.block.header.tick == tick);
+            if replace.is_none()
+                && (world.tick_consensus_records.len() == world.tick_consensus_records.capacity()
+                    || ledger.consensus.len() == ledger.consensus.capacity())
+            {
+                return Err(StageError::Invalid("replay consensus admission"));
+            }
+            let candidate = super::consensus::prepare(
+                world,
+                super::consensus::Inputs {
+                    tick,
+                    events: world
+                        .journal
+                        .events
+                        .iter()
+                        .filter(|event| event.time == tick),
+                    scan_events: world.journal.events.len(),
+                    state_root,
+                },
+                &self.memory,
+                ctx,
+            )?;
+            if let Some(index) = replace {
+                candidate.replace_at(
+                    &mut world.tick_consensus_records,
+                    &mut ledger.consensus,
+                    index,
+                );
+            } else {
+                candidate.append_into(&mut world.tick_consensus_records, &mut ledger.consensus);
+            }
+            Ok(())
+        })
+    }
+
+    /// The old Hot limit trims only after the complete tail/history checks.
+    /// Compact both fixed vectors here, avoiding a retained full-tail backing.
+    pub(super) fn finish<C: FnMut() -> bool>(
+        self,
+        world: &mut World,
+        ledger: &mut EventStageAllocations,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<()> {
+        ctx.contribute(|ctx| {
+            self.check(world, ctx)?;
+            if world.journal.events.len() != self.total {
+                return Err(StageError::Invalid("incomplete replay journal"));
+            }
+            check_ledger(world, ledger, ctx)?;
+            let keep = self
+                .total
+                .min(world.runtime_memory_limits.max_journal_events.max(1));
+            let skip = self.total - keep;
+            let destinations = Destinations::new(keep, world.tick_consensus_records.len(), ctx)?;
+            ctx.charge_work(
+                add(self.total, world.tick_consensus_records.len())? as u64,
+                0,
+            )?;
+            destinations.install(world, ledger, skip);
+            world.runtime_backpressure_stats.journal_events_evicted = world
+                .runtime_backpressure_stats
+                .journal_events_evicted
+                .saturating_add(skip as u64);
+            Ok(())
+        })
+    }
+}

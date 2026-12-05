@@ -12,6 +12,16 @@ fn add(a: usize, b: usize) -> Result<usize> {
 fn mul(a: usize, b: usize) -> Result<usize> {
     a.checked_mul(b).ok_or(WorldError::JournalMismatch)
 }
+pub(super) fn artifact_backing_bytes(length: usize) -> Result<usize> {
+    // Qualified std Arc<[u8]>: two usize counters, then the byte slice,
+    // including the actual allocation layout's trailing alignment padding.
+    let payload =
+        std::alloc::Layout::array::<u8>(length).map_err(|_| WorldError::JournalMismatch)?;
+    let (layout, _) = std::alloc::Layout::new::<[usize; 2]>()
+        .extend(payload)
+        .map_err(|_| WorldError::JournalMismatch)?;
+    Ok(layout.pad_to_align().size())
+}
 fn tree<K, V>(n: usize) -> Result<usize> {
     requested_btree_bytes::<K, V>(n).ok_or(WorldError::JournalMismatch)
 }
@@ -90,7 +100,7 @@ impl CommandSeed {
             // The cloned cache retains the artifact Arc through installation.
             // Charge its byte allocation as well as the two Arc counters;
             // do not assume that a shared Hot reference pays a new owner.
-            bytes = add(bytes, add(artifact.bytes.len(), 2 * size_of::<usize>())?)?;
+            bytes = add(bytes, artifact_backing_bytes(artifact.bytes.len())?)?;
             io.charge_work_at_depth(1, artifact.bytes.len() as u64, 2)?;
         }
         let cache_fee = io.reserve_owned(bytes)?;
@@ -173,6 +183,7 @@ impl<'a> TrustedCommandStage<'a> {
             indexed_allocations: Some(fee),
             indexed_seed_fees: Some(fees),
             indexed_event_fee: None,
+            indexed_visual_extent: base.state.module_visual_entities.len(),
         })
     }
     pub(in crate::world) fn into_indexed_parts(mut self) -> Result<IndexedCommandParts> {
@@ -202,7 +213,7 @@ impl<'a> TrustedCommandStage<'a> {
                     mul(text(backend, key, 2)?, 3)?,
                     add(
                         text(backend, &artifact.wasm_hash, 2)?,
-                        add(artifact.bytes.len(), 2 * size_of::<usize>())?,
+                        artifact_backing_bytes(artifact.bytes.len())?,
                     )?,
                 )?,
             )?;
@@ -212,7 +223,7 @@ impl<'a> TrustedCommandStage<'a> {
                 bytes,
                 add(
                     mul(text(backend, &artifact.wasm_hash, 2)?, 4)?,
-                    add(artifact.bytes.len(), 2 * size_of::<usize>())?,
+                    artifact_backing_bytes(artifact.bytes.len())?,
                 )?,
             )?;
         }
@@ -393,20 +404,20 @@ impl TrustedCommandStage<'_> {
             (charge.compute_fee_kind, charge.compute_fee_amount),
             (charge.electricity_fee_kind, charge.electricity_fee_amount),
         ] {
-            if amount > 0 {
-                if let Err(error) = resources.remove(kind, amount) {
-                    let bytes = add(charge.payer_agent_id.len(), 384)?;
-                    io.charge_work_at_depth(1, bytes as u64, 1)?;
-                    let fee = io.reserve_owned(add(size_of::<WorldError>(), bytes)?)?;
-                    let mut reason = String::with_capacity(bytes);
-                    use std::fmt::Write;
-                    // The second debit can fail when both configured kinds
-                    // are identical. Preserve the old typed StockError text.
-                    write!(&mut reason, "module runtime electricity fee debit failed: payer={} kind={:?} amount={} err={error:?}", charge.payer_agent_id, kind, amount).expect("String write");
-                    return Err(
-                        io.retain_world_error(WorldError::ResourceBalanceInvalid { reason }, fee)
-                    );
-                }
+            if amount > 0
+                && let Err(error) = resources.remove(kind, amount)
+            {
+                let bytes = add(charge.payer_agent_id.len(), 384)?;
+                io.charge_work_at_depth(1, bytes as u64, 1)?;
+                let fee = io.reserve_owned(add(size_of::<WorldError>(), bytes)?)?;
+                let mut reason = String::with_capacity(bytes);
+                use std::fmt::Write;
+                // The second debit can fail when both configured kinds
+                // are identical. Preserve the old typed StockError text.
+                write!(&mut reason, "module runtime electricity fee debit failed: payer={} kind={:?} amount={} err={error:?}", charge.payer_agent_id, kind, amount).expect("String write");
+                return Err(
+                    io.retain_world_error(WorldError::ResourceBalanceInvalid { reason }, fee)
+                );
             }
         }
         self.agent_resource_updates.insert(
@@ -572,6 +583,7 @@ impl TrustedCommandStage<'_> {
 }
 
 impl IndexedCommandParts {
+    #[cfg(test)]
     pub(in crate::world) fn reserved_owned_bytes(&self) -> usize {
         self.fee.bytes()
             + self.event_fee.as_ref().map_or(0, MemoryReservation::bytes)

@@ -231,3 +231,5 @@ fn indexed_command_cannot_escape_failure_latches_through_hot_only_paths() {
 
 #[path = "captured_command_control_tests.rs"]
 mod captured;
+#[path = "recorded_command_control_tests.rs"]
+mod recorded;
