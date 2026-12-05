@@ -20,9 +20,7 @@ use super::super::capability_authorization::{
 use super::super::governance::{GovernanceFinalityCertificate, ProposalStatus};
 use super::super::{CapabilityAuthorizationEvent, WorldError, WorldTime};
 use super::World;
-use super::capability_authorization::{
-    deny, validate_authority_record, validate_invocation_context,
-};
+use super::capability_authorization::{deny, validate_invocation_context};
 use super::capability_authorization_state::{capability_budget_key, validate_budget_account};
 
 impl World {
@@ -395,144 +393,25 @@ impl World {
     }
 }
 
+#[path = "capability_authority_record_replay.rs"]
+mod authority_record_replay;
 fn apply_authority_record(
     world: &mut World,
     record: &CapabilityAuthorityRecord,
     proof: &CapabilityAuthorityFinalityProof,
 ) -> Result<(), WorldError> {
-    validate_authority_record(record)?;
-    world.verify_capability_authority_finality_proof(record, proof)?;
-    if world.chain_resource_manifest.world_id != "unbound"
-        && world.chain_resource_manifest.world_id != record.world_id
-    {
-        return Err(deny("authority record world does not match live world"));
-    }
-    if let Some(existing) = world
-        .capability_revocation_state
-        .authority_records
-        .get(&record.issuer_id)
-        && existing != record
-    {
-        validate_authority_record_transition(existing, record)?;
-    }
-    if let Some(existing) = world
-        .capability_revocation_state
-        .authority_finality_proofs
-        .get(&record.issuer_id)
-        && existing != proof
-        && world
-            .capability_revocation_state
-            .authority_records
-            .get(&record.issuer_id)
-            == Some(record)
-    {
-        return Err(deny("authority finality proof is immutable"));
-    }
-    world.capability_revocation_state.epoch = world
-        .capability_revocation_state
-        .epoch
-        .max(record.revocation_epoch);
-    world
-        .capability_revocation_state
-        .revoked_grant_ids
-        .extend(record.revoked_grant_ids.iter().cloned());
-    world
-        .capability_revocation_state
-        .superseded_by
-        .extend(record.superseded_by.clone());
-    world.capability_revocation_state.finalized_receipt_id =
-        Some(record.finalized_receipt_id.clone());
-    world
-        .capability_revocation_state
-        .authority_records
-        .insert(record.issuer_id.clone(), record.clone());
-    world
-        .capability_revocation_state
-        .authority_finality_proofs
-        .insert(record.issuer_id.clone(), proof.clone());
-    Ok(())
+    authority_record_replay::apply_hot(world, record, proof)
 }
-
-/// Authority updates are themselves governed transitions.  A proof over a
-/// replacement record is not enough on its own: replay must also establish
-/// that the replacement did not erase a prior revocation/supersession or
-/// silently change an issuer's governance context.
+/// The same original governed-transition checks for Hot callers.
 pub(super) fn validate_authority_record_transition(
     previous: &CapabilityAuthorityRecord,
     next: &CapabilityAuthorityRecord,
 ) -> Result<(), WorldError> {
-    if previous.issuer_id != next.issuer_id
-        || previous.issuer_kind != next.issuer_kind
-        || previous.world_id != next.world_id
-        || previous.branch_id != next.branch_id
-        || previous.finality_epoch != next.finality_epoch
-        || previous.finality_block_hash != next.finality_block_hash
-        || previous.finality_status != next.finality_status
-    {
-        return Err(deny(
-            "authority transition changes its finalized governance context",
-        ));
-    }
-    let key_rotation = previous.issuer_key_epoch != next.issuer_key_epoch
-        || previous.key_id != next.key_id
-        || previous.public_key_hex != next.public_key_hex;
-    if key_rotation {
-        if next.issuer_key_epoch <= previous.issuer_key_epoch
-            || next.authority_rotation_receipt_id.is_none()
-            || next.authority_rotation_receipt_id == previous.authority_rotation_receipt_id
-            || next.governance_epoch < previous.governance_epoch
-        {
-            return Err(deny(
-                "authority key rotation requires a strictly newer key epoch and receipt",
-            ));
-        }
-    } else if previous.authority_rotation_receipt_id != next.authority_rotation_receipt_id
-        || previous.governance_epoch != next.governance_epoch
-        || previous.finalized_receipt_id != next.finalized_receipt_id
-    {
-        return Err(deny(
-            "authority rotation or governance receipt changed without a key rotation",
-        ));
-    }
-    if next.revocation_epoch < previous.revocation_epoch
-        || !next
-            .revoked_grant_ids
-            .is_superset(&previous.revoked_grant_ids)
-    {
-        return Err(deny("authority transition regressed revocation state"));
-    }
-    let revocation_changed = next.revoked_grant_ids != previous.revoked_grant_ids
-        || next.superseded_by != previous.superseded_by;
-    if revocation_changed && !key_rotation && next.revocation_epoch <= previous.revocation_epoch {
-        return Err(deny(
-            "revocation or supersession transition requires a newer registry epoch",
-        ));
-    }
-    for (grant_id, replacement_id) in &previous.superseded_by {
-        if next.superseded_by.get(grant_id) != Some(replacement_id) {
-            return Err(deny("authority transition erased supersession state"));
-        }
-    }
-    for (grant_id, replacement_id) in &next.superseded_by {
-        if grant_id == replacement_id
-            || !is_sha256_hex(grant_id)
-            || !is_sha256_hex(replacement_id)
-            || next.revoked_grant_ids.contains(replacement_id)
-        {
-            return Err(deny(
-                "authority transition contains an invalid supersession target",
-            ));
-        }
-        let mut cursor = replacement_id.as_str();
-        let mut visited = BTreeSet::new();
-        while let Some(next_target) = next.superseded_by.get(cursor) {
-            if !visited.insert(cursor.to_string()) || next_target == grant_id {
-                return Err(deny("authority supersession graph contains a cycle"));
-            }
-            cursor = next_target.as_str();
-        }
-    }
-    Ok(())
+    authority_record_replay::transition(
+        previous,
+        next,
+        &mut crate::world::capability_authorization::validation_work::HotAuthorityValidation,
+    )
 }
 
 #[path = "capability_agent_identity_events.rs"]
@@ -697,8 +576,10 @@ mod receipt_validation;
 
 #[path = "capability_command_replay_validation.rs"]
 mod command_validation;
-pub(in crate::world) use command_validation::{RawCommandWork, RawJson, RawHash, Hot as HotRawCommandWork, Indexed as IndexedRawCommandWork};
 use command_validation::RawCommandCommit;
+pub(in crate::world) use command_validation::{
+    Hot as HotRawCommandWork, Indexed as IndexedRawCommandWork, RawCommandWork, RawHash, RawJson,
+};
 
 fn apply_command_commit(
     world: &World,

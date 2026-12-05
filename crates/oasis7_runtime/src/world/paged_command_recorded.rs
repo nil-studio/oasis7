@@ -97,7 +97,7 @@ impl CommandAllocations {
             C,
         >,
         receipts: &mut ReceiptAllocations,
-        maximum: usize,
+        limits: crate::world::paged_actions::PagedCommandLimits,
     ) -> Result<(), PagedActionError> {
         let result = (|| {
             let crate::WorldEventBody::CapabilityAuthorization(event) = &original.body else {
@@ -109,10 +109,15 @@ impl CommandAllocations {
                 event,
                 original.time,
                 control,
-                maximum,
+                limits.maximum_grant_owned_bytes,
             )?;
             control.with_io(|_, _, _, ctx| self.apply_recorded(world, event, encoded, ctx))?;
-            refresh_recorded_root(world, control, receipts, maximum)
+            refresh_recorded_root(
+                world,
+                control,
+                receipts,
+                limits.maximum_effect_original_bytes,
+            )
         })();
         if result.is_err() {
             let _ = control.with_control::<()>(|_, _, _, _| {
@@ -182,4 +187,67 @@ fn refresh_recorded_root<
             Ok(())
         })
     })
+}
+
+impl ReceiptAllocations {
+    /// Replay the original closure event independently of its subsequent ACK.
+    /// Keep the pending/inflight originals until ReceiptAppended validates them.
+    pub(in crate::world) fn apply_recorded_effect_receipt<
+        R: oasis7_formal_protocol::incremental_state::MerkleNodeReader
+            + oasis7_formal_protocol::incremental_value::ValueNodeReader,
+        W: oasis7_formal_protocol::incremental_value::ValueNodeWriter,
+        C: FnMut() -> bool,
+    >(
+        &mut self,
+        world: &mut World,
+        original: &crate::WorldEvent,
+        control: &crate::world::capability_authorization_command_stage::IndexedCommandControl<
+            '_,
+            '_,
+            '_,
+            R,
+            W,
+            C,
+        >,
+        maximum: usize,
+    ) -> Result<(), PagedActionError> {
+        let result = (|| {
+            let crate::WorldEventBody::CapabilityAuthorization(
+                event @ crate::CapabilityAuthorizationEvent::EffectReceiptCommitted {
+                    intent_id,
+                    authorization_receipt_id,
+                    effect_receipt_id,
+                },
+            ) = &original.body
+            else {
+                return Err(PagedActionError::Invalid("recorded receipt original kind"));
+            };
+            if world.validate_indexed_recorded_receipt(event, control, maximum)? {
+                control.with_io(|_, _, _, ctx| {
+                    self.apply_recorded_closure(
+                        world,
+                        authorization_receipt_id,
+                        effect_receipt_id,
+                        ctx,
+                    )
+                })?;
+                control.with_control(|tx, source, sink, ctx| {
+                    oasis7_world_state::control_page_cbor::remove_indexed_effect_receipt_link(
+                        tx, source, sink, ctx, None, intent_id, maximum,
+                    )
+                })?;
+            }
+            refresh_recorded_root(world, control, self, maximum)
+        })();
+        if result.is_err() {
+            let _ = control.with_control::<()>(|_, _, _, _| {
+                Err(
+                    oasis7_world_state::control_page_cbor::ControlPageError::Invalid(
+                        "recorded receipt install rejected",
+                    ),
+                )
+            });
+        }
+        result
+    }
 }

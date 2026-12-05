@@ -70,7 +70,10 @@ fn roundtrip(mut world: World, event: CapabilityAuthorizationEvent) {
                 &event,
                 &backend,
                 &mut state.receipt_allocations,
-                4 << 20,
+                PagedCommandLimits {
+                    maximum_grant_owned_bytes: 4 << 20,
+                    maximum_effect_original_bytes: 4 << 20,
+                },
             )
             .unwrap();
         assert!(backend.take_failure().is_none());
@@ -181,7 +184,10 @@ fn recorded_context_invalid_enum_preserves_owned_error_and_poison() {
                 &event,
                 &backend,
                 &mut state.receipt_allocations,
-                4 << 20,
+                PagedCommandLimits {
+                    maximum_grant_owned_bytes: 4 << 20,
+                    maximum_effect_original_bytes: 4 << 20,
+                },
             )
             .unwrap_err();
         assert!(backend.finish(1, 0).is_err());
