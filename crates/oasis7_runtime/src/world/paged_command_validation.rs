@@ -46,7 +46,9 @@ impl World {
             if let Some(receipt_id) = &record.committed_receipt_id {
                 work.lookup(self.capability_authorization_receipts.len(), receipt_id)?;
                 if let Some(receipt) = self.capability_authorization_receipts.get(receipt_id) {
-                    return Ok(CommandPreflight::Idempotent(work.idempotent(receipt)?));
+                    return Ok(CommandPreflight::Idempotent(Box::new(
+                        work.idempotent(receipt)?,
+                    )));
                 }
             }
             return Err(work.denied("committed nonce has no durable receipt"));
@@ -54,10 +56,10 @@ impl World {
 
         // A committed nonce may have been moved to the authenticated archive.
         // Treat an unavailable archive as an error; never rerun its module call.
-        if self.state.retained_history_root.is_some() {
-            if let Some(receipt) = work.retained_nonce(self, &nonce_key_hash, &request_hash)? {
-                return Ok(CommandPreflight::Idempotent(receipt));
-            }
+        if self.state.retained_history_root.is_some()
+            && let Some(receipt) = work.retained_nonce(self, &nonce_key_hash, &request_hash)?
+        {
+            return Ok(CommandPreflight::Idempotent(Box::new(receipt)));
         }
         work.compare(&[&grant.status, "verified"], 1)?;
 
@@ -252,12 +254,12 @@ impl World {
         let key = work.context_key(&grant.grant_id, &response.response_nonce)?;
         work.lookup(self.capability_invocation_contexts.len(), &key)?;
         let mut hot_context = self.capability_invocation_contexts.get(&key);
-        if hot_context.is_none() {
-            if let Some((staged_key, value)) = staged_context {
-                work.compare(&[staged_key, &key], 1)?;
-                if staged_key == key {
-                    hot_context = Some(value);
-                }
+        if hot_context.is_none()
+            && let Some((staged_key, value)) = staged_context
+        {
+            work.compare(&[staged_key, &key], 1)?;
+            if staged_key == key {
+                hot_context = Some(value);
             }
         }
         if hot_context.is_none() {

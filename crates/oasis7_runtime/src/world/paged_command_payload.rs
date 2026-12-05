@@ -326,7 +326,7 @@ fn error_scratch() -> usize {
     // below never pass input text into Error::custom. Lexical parser errors
     // use unit codes. Include doubling/old-buffer overlap for this message.
     let text = "invalid type: 128-bit unsigned integer ``, expected raw JSON text".len() + 40;
-    8 * size_of::<usize>() + 4 * text
+    size_of::<[usize; 8]>() + 4 * text
 }
 struct Raw<'a, 'b, 'ctx, C> {
     m: &'a mut Measure<'b, 'ctx, C>,

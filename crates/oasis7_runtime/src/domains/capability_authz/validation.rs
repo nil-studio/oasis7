@@ -2,7 +2,6 @@ use oasis7_wasm_abi::{AgentCommandResponse, CapabilityCatalogSnapshot, Capabilit
 
 use super::super::WorldError;
 use super::World;
-use super::capability_authorization::deny;
 
 impl World {
     /// Resolve the audience against runtime-owned chain and target state at
