@@ -220,13 +220,19 @@
       {"package": "oasis7_provider_tools", "target_kind": "bin", "target_name": "oasis7_llm_provider_probe", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 145},
       {"package": "oasis7_provider_tools", "target_kind": "bin", "target_name": "oasis7_provider_parity_bench", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 135},
       {"package": "oasis7_runtime", "target_kind": "lib", "target_name": "oasis7_runtime", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 173194},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_diplomacy_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 121307},
+      {"package": "oasis7_runtime", "target_kind": "lib", "target_name": "oasis7_runtime", "variant": "required", "mode": "exact", "selector": "world::incremental_action_physical::tests::fixed::real_rooted_pending_fixed_children_bind_all_seven_actions_and_enforce_work", "elapsed_ms": 85000},
+      {"package": "oasis7_runtime", "target_kind": "lib", "target_name": "oasis7_runtime", "variant": "required", "mode": "exact", "selector": "tests::storage_footprint_fixture::storage_footprint_fixture_baseline_covers_2500_ticks", "elapsed_ms": 90000},
+      {"package": "oasis7_runtime", "target_kind": "lib", "target_name": "oasis7_runtime", "variant": "required", "mode": "exact", "selector": "tests::agent_default_modules::scenario_modules_replay_keeps_state_consistent", "elapsed_ms": 75000},
+      {"package": "oasis7_runtime", "target_kind": "lib", "target_name": "oasis7_runtime", "variant": "required", "mode": "filter", "selector": "tests::agent_delegation::world_rule_budget::", "elapsed_ms": 70000},
+      {"package": "oasis7_runtime", "target_kind": "lib", "target_name": "oasis7_runtime", "variant": "required", "mode": "filter", "selector": "tests::economy_bootstrap::", "elapsed_ms": 70000},
+      {"package": "oasis7_runtime", "target_kind": "lib", "target_name": "oasis7_runtime", "variant": "required", "mode": "filter", "selector": "tests::gameplay_bootstrap::", "elapsed_ms": 70000},
+      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_diplomacy_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 157544},
       {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_factory_authority_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 88962},
       {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_full_scales", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 52049},
       {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_full_scales", "variant": "required-risk-0", "mode": "batch", "selector": "", "elapsed_ms": 170257},
       {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_main_token_policy_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 53790},
       {"package": "oasis7_runtime", "target_kind": "test", "target_name": "incremental_reward_budget_records", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 128954},
-      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "pr_fast_incremental", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 26571},
+      {"package": "oasis7_runtime", "target_kind": "test", "target_name": "pr_fast_incremental", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 50173},
       {"package": "oasis7_runtime", "target_kind": "test", "target_name": "pr_fast_runtime", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 121},
       {"package": "oasis7_runtime_host", "target_kind": "lib", "target_name": "oasis7_runtime_host", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 3178},
       {"package": "oasis7_runtime_host", "target_kind": "test", "target_name": "provider_loopback_http", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 1069},
@@ -2509,7 +2515,8 @@
     ],
     "oasis7_agent_api": [
       "crates/oasis7_game_client/src/game_read_api*.rs",
-      "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
+      "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json",
+      "fixtures/action_serde_v2/**"
     ],
     "oasis7_game_client": [
       "fixtures/orthogonal-blob-download/**",
@@ -2567,6 +2574,15 @@
       "scripts/stage-wasm-summary-imports.sh",
       "scripts/wasm-release-evidence-report.sh",
       "scripts/wasm-summary-bundle-smoke.sh"
+    ]
+  },
+  "workspace_member_non_cargo_support_paths": {
+    "oasis7_agent_api": [
+      "crates/oasis7_agent_api/protocol_conformance/**"
+    ],
+    "oasis7_dev_test_worker": [
+      "crates/oasis7_dev_test_worker/package.json",
+      "crates/oasis7_dev_test_worker/package-lock.json"
     ]
   },
   "rules": [
@@ -3653,6 +3669,13 @@
         "workflow_governance"
       ],
       "reason": "llm_baseline_fixtures"
+    },
+    {
+      "match": [
+        "fixtures/action_serde_v2/**"
+      ],
+      "groups": [],
+      "reason": "independent_action_abi_oracle_fixtures"
     },
     {
       "match": [

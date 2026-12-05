@@ -9,7 +9,9 @@ use oasis7_wasm_abi::{
     ModuleSandbox, canonical_hash,
 };
 use serde_json::Value as JsonValue;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
+#[cfg(test)]
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,6 +28,22 @@ use super::prepared_base_head::WorldPreparedBaseHead;
 use super::transition::{RootInstallContext, SubsystemDelta};
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_entity::ModuleVisualEntity;
+
+#[path = "command_control.rs"]
+mod command_control;
+use command_control::CommandControl;
+pub(super) use command_control::{CommandEffectBackend, IndexedCommandControl};
+#[path = "capability_authorization_command_memory.rs"]
+mod indexed_memory;
+pub(super) use indexed_memory::IndexedCommandParts;
+#[path = "paged_command_sandbox.rs"]
+mod indexed_sandbox;
+#[path = "paged_command_visual.rs"]
+mod indexed_visual;
+pub(super) use indexed_sandbox::IndexedCommandInput;
+pub(in crate::world) use indexed_visual::{
+    PaidVisualTarget, admit_visual_target, apply_paid_visual_event,
+};
 
 const MODULE_RUNTIME_FEE_BYTES_PER_UNIT: u64 = 1_024;
 
@@ -55,10 +73,10 @@ pub(super) trait ModuleCallTarget {
     ) -> Result<(), ModuleCallFailure>;
     fn build_effect_intent_for_call(
         &mut self,
-        kind: String,
-        params: serde_json::Value,
-        cap_ref: String,
-        origin: EffectOrigin,
+        kind: &str,
+        params: &serde_json::Value,
+        cap_ref: &str,
+        module_id: &str,
     ) -> Result<EffectIntent, WorldError>;
 }
 
@@ -149,14 +167,15 @@ pub(crate) struct PreparedTrustedCommand {
 /// A command-local overlay over immutable canonical state.
 pub(super) struct TrustedCommandStage<'a> {
     base: &'a World,
-    base_head: WorldPreparedBaseHead,
+    base_head: Option<WorldPreparedBaseHead>,
     module_cache: oasis7_wasm_abi::ModuleCache,
     module_cache_additions: Vec<ModuleArtifact>,
     module_states: BTreeMap<String, Vec<u8>>,
     module_visual_entities: BTreeMap<String, ModuleVisualEntity>,
     agent_updates: BTreeMap<String, super::super::agent_cell::AgentCell>,
+    agent_resource_updates: BTreeMap<String, super::super::state::CommandAgentResourceUpdate>,
     resource_updates: BTreeMap<ResourceKind, i64>,
-    control: HotControlProjection<'a>,
+    control: CommandControl<'a>,
     next_event_id: u64,
     next_event_id_era: u64,
     next_intent_id: u64,
@@ -164,20 +183,25 @@ pub(super) struct TrustedCommandStage<'a> {
     events: Vec<WorldEvent>,
     module_tick_schedule: BTreeMap<String, WorldTime>,
     module_tick_routing_sample: Option<PreparedModuleTickRoutingSample>,
+    indexed_allocations: Option<oasis7_proto::memory_budget::MemoryReservation>,
+    indexed_seed_fees: Option<indexed_memory::CommandSeedFees>,
+    indexed_event_fee: Option<oasis7_proto::memory_budget::MemoryReservation>,
+    indexed_visual_extent: usize,
 }
 
 impl<'a> TrustedCommandStage<'a> {
     pub(super) fn new(base: &'a World) -> Result<Self, WorldError> {
         Ok(Self {
             base,
-            base_head: WorldPreparedBaseHead::capture(base)?,
+            base_head: Some(WorldPreparedBaseHead::capture(base)?),
             module_cache: base.module_cache.clone(),
             module_cache_additions: Vec::new(),
             module_states: BTreeMap::new(),
             module_visual_entities: base.state.module_visual_entities.clone(),
             agent_updates: BTreeMap::new(),
+            agent_resource_updates: BTreeMap::new(),
             resource_updates: BTreeMap::new(),
-            control: HotControlProjection::new(base),
+            control: CommandControl::hot(base),
             next_event_id: base.next_event_id,
             next_event_id_era: base.next_event_id_era,
             next_intent_id: base.next_intent_id,
@@ -185,6 +209,10 @@ impl<'a> TrustedCommandStage<'a> {
             events: Vec::new(),
             module_tick_schedule: base.module_tick_schedule.clone(),
             module_tick_routing_sample: None,
+            indexed_allocations: None,
+            indexed_seed_fees: None,
+            indexed_event_fee: None,
+            indexed_visual_extent: base.state.module_visual_entities.len(),
         })
     }
 
@@ -240,8 +268,22 @@ impl<'a> TrustedCommandStage<'a> {
             .collect()
     }
 
+    #[cfg(test)]
     pub(super) fn pending_effects(&self) -> &VecDeque<EffectIntent> {
-        self.control.effects()
+        self.control.hot_effects()
+    }
+
+    pub(super) fn effect_is_durable(&self, reference: &str) -> Result<bool, WorldError> {
+        self.control.contains(reference, self.base)
+    }
+    pub(in crate::world) fn queued_effect_scan_len(&self) -> usize {
+        self.events.len()
+    }
+    pub(super) fn queued_effects(&self) -> impl Iterator<Item = &EffectIntent> {
+        self.events.iter().filter_map(|event| match &event.body {
+            WorldEventBody::EffectQueued(intent) => Some(intent),
+            _ => None,
+        })
     }
 
     pub(super) fn reserve_capability_budget(
@@ -405,15 +447,67 @@ impl<'a> TrustedCommandStage<'a> {
             resources: &self.resource_updates,
             agents: &self.agent_updates,
         };
-        canonical_hash(
-            &WorldStateProjection::borrowed(&self.base.state)
-                .with_command_overlay(overlay)
-                .with_module_visual_entities_overlay(&self.module_visual_entities),
-        )
-        .map_err(|error| super::capability_authorization::deny(format!("state hash: {error}")))
+        let projection = WorldStateProjection::borrowed(&self.base.state)
+            .with_command_overlay(overlay)
+            .with_module_visual_entities_overlay(&self.module_visual_entities);
+        let projection = if self.control.is_indexed() {
+            projection.with_command_agent_resources(&self.agent_resource_updates)
+        } else {
+            projection
+        };
+        canonical_hash(&projection)
+            .map_err(|error| super::capability_authorization::deny(format!("state hash: {error}")))
+    }
+
+    /// The paid opt-in command uses the original canonical-CBOR state hash,
+    /// with the same real overlays and retained-history validation.
+    pub(in crate::world) fn indexed_state_hash<R, W, C>(
+        &self,
+        control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    ) -> Result<
+        oasis7_proto::memory_budget::ReservedValue<String>,
+        crate::world::effect_event_stage::StageError,
+    >
+    where
+        R: oasis7_formal_protocol::incremental_state::MerkleNodeReader
+            + oasis7_formal_protocol::incremental_value::ValueNodeReader,
+        W: oasis7_formal_protocol::incremental_value::ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        use crate::world::effect_event_stage::StageError;
+        control.with_io(|_, _, _, ctx| {
+            ctx.contribute(|ctx| {
+                let validation =
+                    World::admit_state_rotation_validation(&self.base.state, ctx, 1, 0)?;
+                let overlay = CommandStateOverlay {
+                    module_states: &self.module_states,
+                    resources: &self.resource_updates,
+                    agents: &self.agent_updates,
+                };
+                let projection = WorldStateProjection::borrowed(validation.state())
+                    .with_command_overlay(overlay)
+                    .with_module_visual_entities_overlay(&self.module_visual_entities)
+                    .with_command_agent_resources(&self.agent_resource_updates);
+                let result = ctx
+                    .canonical_sha256(&projection)
+                    .map_err(StageError::Control);
+                validation.finish(result)
+            })
+        })
     }
 
     pub(super) fn consensus_state_root_hash(&self) -> Result<String, WorldError> {
+        if self.control.is_indexed() {
+            return self.base.state_root_hash_with_indexed_command_overlay(
+                CommandStateOverlay {
+                    module_states: &self.module_states,
+                    resources: &self.resource_updates,
+                    agents: &self.agent_updates,
+                },
+                &self.module_visual_entities,
+                &self.agent_resource_updates,
+            );
+        }
         self.base
             .state_root_hash_with_command_and_module_visual_overlay(
                 CommandStateOverlay {
@@ -479,6 +573,7 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     pub(super) fn append_event(&mut self, body: WorldEventBody) -> Result<u64, WorldError> {
+        self.ensure_indexed_event_capacity(1)?;
         match &body {
             WorldEventBody::CapabilityAuthorization(
                 CapabilityAuthorizationEvent::CommandCommitted { .. }
@@ -486,7 +581,9 @@ impl<'a> TrustedCommandStage<'a> {
             ) => {}
             WorldEventBody::PolicyDecisionRecorded(_) => {}
             WorldEventBody::ModuleEmitted(event) => {
-                if let Some(next) = self
+                if self.control.is_indexed() {
+                    self.apply_indexed_visual_event(event)?;
+                } else if let Some(next) = self
                     .base
                     .state
                     .prepare_module_visual_event_at_with_entities(
@@ -499,6 +596,31 @@ impl<'a> TrustedCommandStage<'a> {
                 }
             }
             WorldEventBody::ModuleStateUpdated(update) => {
+                if let CommandControl::Indexed(io) = self.control {
+                    let entries = self
+                        .module_states
+                        .len()
+                        .checked_add(1)
+                        .ok_or(WorldError::JournalMismatch)?;
+                    let height = usize::BITS as usize - entries.leading_zeros() as usize;
+                    let probes = (height + 2)
+                        .checked_mul(12)
+                        .ok_or(WorldError::JournalMismatch)?;
+                    let work = probes
+                        .checked_mul(update.module_id.len())
+                        .and_then(|n| n.checked_mul(2))
+                        .and_then(|n| n.checked_add(update.state.len()))
+                        .ok_or(WorldError::JournalMismatch)?;
+                    io.charge_work_at_depth(probes as u64, work as u64, 2)?;
+                    let bytes =
+                        oasis7_proto::memory_budget::requested_btree_bytes::<String, Vec<u8>>(
+                            entries,
+                        )
+                        .and_then(|n| n.checked_add(update.module_id.len()))
+                        .and_then(|n| n.checked_add(update.state.len()))
+                        .ok_or(WorldError::JournalMismatch)?;
+                    self.merge_indexed_fee(io.reserve_owned(bytes)?)?;
+                }
                 self.module_states
                     .insert(update.module_id.clone(), update.state.clone());
             }
@@ -506,7 +628,7 @@ impl<'a> TrustedCommandStage<'a> {
                 self.apply_module_runtime_charge(charge)?;
             }
             WorldEventBody::EffectQueued(intent) => {
-                self.push_pending_effect(intent.clone())?;
+                self.push_pending_effect(intent)?;
             }
             WorldEventBody::Domain(crate::DomainEvent::ModuleTickScheduleUpdated {
                 instance_id,
@@ -620,7 +742,7 @@ impl<'a> TrustedCommandStage<'a> {
         Ok(())
     }
 
-    fn push_pending_effect(&mut self, intent: EffectIntent) -> Result<(), WorldError> {
+    fn push_pending_effect(&mut self, intent: &EffectIntent) -> Result<(), WorldError> {
         self.control.push_effect(intent)
     }
 
@@ -628,6 +750,9 @@ impl<'a> TrustedCommandStage<'a> {
         &mut self,
         charge: &ModuleRuntimeChargeEvent,
     ) -> Result<(), WorldError> {
+        if self.control.is_indexed() {
+            return self.apply_indexed_module_runtime_charge(charge);
+        }
         if charge.compute_fee_amount < 0 || charge.electricity_fee_amount < 0 {
             return Err(WorldError::ResourceBalanceInvalid {
                 reason: format!(
@@ -712,6 +837,7 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     pub(super) fn prepare(self, state_root: String) -> Result<PreparedTrustedCommand, WorldError> {
+        self.control.require_hot()?;
         let (journal_events, overflow) = self.journal_projection();
         let tick_events: Vec<WorldEvent> = journal_events
             .iter()
@@ -730,13 +856,13 @@ impl<'a> TrustedCommandStage<'a> {
                 state_root.as_str(),
             )?;
         Ok(PreparedTrustedCommand {
-            base_head: self.base_head,
+            base_head: self.base_head.ok_or(WorldError::JournalMismatch)?,
             module_cache_additions: self.module_cache_additions,
             module_states: self.module_states,
             module_visual_entities: self.module_visual_entities,
             agent_updates: self.agent_updates,
             resource_updates: self.resource_updates,
-            control: self.control.finish(),
+            control: self.control.finish_hot()?,
             next_event_id: self.next_event_id,
             next_event_id_era: self.next_event_id_era,
             next_intent_id: self.next_intent_id,
@@ -754,19 +880,20 @@ impl<'a> TrustedCommandStage<'a> {
         self,
         routed: Result<usize, WorldError>,
     ) -> Result<Option<(usize, PreparedTrustedCommand)>, WorldError> {
+        self.control.require_hot()?;
         match routed {
             Ok(invoked) => {
                 let (journal_events, overflow) = self.journal_projection();
                 Ok(Some((
                     invoked,
                     PreparedTrustedCommand {
-                        base_head: self.base_head,
+                        base_head: self.base_head.ok_or(WorldError::JournalMismatch)?,
                         module_cache_additions: self.module_cache_additions,
                         module_states: self.module_states,
                         module_visual_entities: self.module_visual_entities,
                         agent_updates: self.agent_updates,
                         resource_updates: self.resource_updates,
-                        control: self.control.finish(),
+                        control: self.control.finish_hot()?,
                         next_event_id: self.next_event_id,
                         next_event_id_era: self.next_event_id_era,
                         next_intent_id: self.next_intent_id,
@@ -853,12 +980,22 @@ impl ModuleCallTarget for TrustedCommandStage<'_> {
 
     fn build_effect_intent_for_call(
         &mut self,
-        kind: String,
-        params: serde_json::Value,
-        cap_ref: String,
-        origin: EffectOrigin,
+        kind: &str,
+        params: &serde_json::Value,
+        cap_ref: &str,
+        module_id: &str,
     ) -> Result<EffectIntent, WorldError> {
-        self.build_effect_intent(kind, params, cap_ref, origin)
+        if self.control.is_indexed() {
+            return self.build_indexed_effect_intent_parts(kind, params, cap_ref, module_id);
+        }
+        self.build_effect_intent(
+            kind.to_owned(),
+            params.clone(),
+            cap_ref.to_owned(),
+            EffectOrigin::Module {
+                module_id: module_id.to_owned(),
+            },
+        )
     }
 }
 

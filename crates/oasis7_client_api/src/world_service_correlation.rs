@@ -579,6 +579,7 @@ mod participant_tests {
 
 #[path = "world_service_correlation_trace_work.rs"]
 pub(crate) mod trace_work;
+pub use trace_work::prepay_json_source_scan_v1;
 #[path = "world_service_correlation_work.rs"]
 pub(crate) mod work;
 pub use work::PaidRequestCorrelationDataV1;

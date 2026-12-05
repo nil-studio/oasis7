@@ -239,6 +239,15 @@ impl ModuleCache {
         self.artifacts.is_empty()
     }
 
+    /// Borrow the cached keys and artifacts without refreshing their LRU order.
+    /// The iterator is in key order and does not clone artifact byte owners.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, &ModuleArtifact)> {
+        self.artifacts
+            .cache
+            .iter()
+            .map(|(key, artifact)| (key.as_str(), artifact))
+    }
+
     pub fn set_max_cached_modules(&mut self, max_cached_modules: usize) {
         self.artifacts.set_capacity(max_cached_modules);
     }

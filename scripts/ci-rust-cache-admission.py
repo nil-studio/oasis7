@@ -34,44 +34,47 @@ DENIED = 78
 ORDINARY_IMAGE_REPOSITORY = 'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder'
 
 FAMILIES = {
-    'ordinary-image': ('ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8',
+    'ordinary-image': ('ci-ordinary-image-33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd',
                        '.github/workflows/rust.yml', 'oasis7-test-build-trusted'),
-    'rust-image-native': ('ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+    'rust-image-native': ('ci-rust-build-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
                           '.github/workflows/rust-cache.yml',
                           'rust-image-native-cache'),
-    'rust-image-components': ('ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+    'rust-image-components': ('ci-rust-build-components-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
                              '.github/workflows/rust-cache.yml', 'rust-image-component-cache'),
-    'rust-image-net': ('ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6',
+    'rust-image-net': ('ci-rust-wasm-build-5e3dc8fb747a34365bee2111549e2f81c00dbc78e418d98c2bef8d5c8821d35c',
                       '.github/workflows/rust-cache.yml', 'rust-image-component-cache'),
-    'rust-image-support': ('ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf',
+    'rust-image-support': ('ci-rust-package-runtime-9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b',
                            '.github/workflows/rust-cache.yml', 'rust-image-component-cache'),
+    'windows-qualification': ('ci-rust-windows-qualification-v1',
+                              '.github/workflows/rust-cache.yml', 'windows-qualification-cache'),
     'shared-native': ('ci-shared-native-trusted-v4', '.github/workflows/rust-cache.yml', 'shared-native-cache'),
     'formal-debug': ('ci-formal-debug-deps-trusted-v1', '.github/workflows/rust.yml', 'formal-debug-build-trusted'),
     'formal-endpoint': ('ci-formal-endpoint-deps-trusted-v1', '.github/workflows/rust.yml', 'formal-endpoint-build-trusted'),
-    'formal-debug-image': ('ci-formal-debug-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+    'formal-debug-image': ('ci-formal-debug-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
                             '.github/workflows/rust.yml', 'formal-debug-build-trusted'),
-    'formal-endpoint-image': ('ci-formal-endpoint-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+    'formal-endpoint-image': ('ci-formal-endpoint-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
                             '.github/workflows/rust.yml', 'formal-endpoint-build-trusted'),
     'ecs': ('oasis7-ecs-native-linux-ecs-v2', '.github/workflows/ecs-packages.yml', 'native-trusted'),
-    'ecs-image': ('oasis7-ecs-native-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+    'ecs-image': ('oasis7-ecs-native-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
                   '.github/workflows/ecs-packages.yml', 'native-trusted'),
-    'release-web-image': ('ci-rust-release-web-1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5',
+    'release-web-image': ('ci-rust-release-web-c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef',
                           '.github/workflows/rust-cache.yml', 'web-wasm-cache'),
     'release-web': ('release-packages-web-wasm-trusted-v3', '.github/workflows/rust-cache.yml', 'web-wasm-cache'),
     'release-linux': ('oasis7-package-native-Linux-native-packaging-trusted-v2', '.github/workflows/release-packages.yml', 'package-native'),
-    'release-linux-image': ('oasis7-package-native-linux-x64-packaging-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+    'release-linux-image': ('oasis7-package-native-linux-x64-packaging-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
                             '.github/workflows/release-packages.yml', 'package-native'),
     'release-windows': ('release-packages-package-native-Windows-native-trusted-v2', '.github/workflows/release-packages.yml', 'package-native'),
     'release-macos': ('release-packages-package-native-macOS-x86_64-apple-darwin-trusted-v2', '.github/workflows/release-packages.yml', 'package-native'),
     'hosted-login-release': (
-        'hosted-login-linux-x86-64-ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+        'hosted-login-linux-x86-64-ci-rust-build-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
         '.github/workflows/hosted-login-linux-build.yml', 'warm-linux-release-deps'),
     'testnet-linux': ('oasis7-package-native-Linux-native-packaging-trusted-v2', '.github/workflows/testnet-packages.yml', 'package-native-trusted'),
-    'testnet-linux-image': ('oasis7-package-native-linux-x64-packaging-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+    'testnet-linux-image': ('oasis7-package-native-linux-x64-packaging-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
                             '.github/workflows/testnet-packages.yml', 'package-native-trusted'),
 }
 COMPONENT_IMAGE_FAMILIES = frozenset(('rust-image-components', 'rust-image-net', 'rust-image-support'))
 PLATFORMS = {name: (('Linux', 'X64'),) for name in FAMILIES}
+PLATFORMS['windows-qualification'] = (('Windows', 'X64'),)
 PLATFORMS['release-windows'] = (('Windows', 'X64'),)
 PLATFORMS['release-macos'] = (('macOS', 'ARM64'), ('macOS', 'X64'))
 
@@ -147,11 +150,21 @@ def trusted_writer(environment, api):
     sha, event, run_id = (environment.get(name, '') for name in
                          ('GITHUB_SHA', 'GITHUB_EVENT_NAME', 'GITHUB_RUN_ID'))
     formal_image = family in ('formal-debug-image', 'formal-endpoint-image')
-    rust_full = formal_image or family in ('shared-native', 'formal-debug', 'formal-endpoint', 'release-web', 'release-web-image')
+    rust_full = formal_image or family in ('shared-native', 'windows-qualification', 'formal-debug', 'formal-endpoint', 'release-web', 'release-web-image')
     component_image = family in COMPONENT_IMAGE_FAMILIES
     ordinary_image = family == 'ordinary-image'
     events = (('push', 'schedule', 'workflow_dispatch') if ordinary_image else
               ('schedule', 'workflow_dispatch') if rust_full or component_image or family == 'rust-image-native' else ('workflow_dispatch',))
+    dual_rust_workflows = (
+        (ordinary_image or formal_image or family in ('formal-debug', 'formal-endpoint'))
+        and event != 'push'
+    )
+    allowed_workflows = maintenance.RUST_WORKFLOW_PATHS if dual_rust_workflows else (workflow,)
+    matched_workflow = next(
+        (wf for wf in allowed_workflows
+         if environment.get('GITHUB_WORKFLOW_REF') == f'{api.repository}/{wf}@refs/heads/main'),
+        None,
+    )
     if (environment.get('GITHUB_ACTIONS') != 'true'
             or (environment.get('RUNNER_OS'), environment.get('RUNNER_ARCH')) not in PLATFORMS[family]
             or environment.get('GITHUB_REF') != maintenance.MAIN_REF
@@ -159,7 +172,7 @@ def trusted_writer(environment, api):
             or environment.get('GITHUB_WORKFLOW_SHA') != sha
             or environment.get('GITHUB_JOB') != job or event not in events
             or environment.get('INPUT_SHARED-KEY') != namespace
-            or environment.get('GITHUB_WORKFLOW_REF') != f'{api.repository}/{workflow}@refs/heads/main'
+            or matched_workflow is None
             or not re.fullmatch(r'[0-9a-f]{40}', sha) or not re.fullmatch(r'[1-9][0-9]*', run_id)):
         raise AdmissionError('dependency upload requires the current trusted main writer identity')
     if (rust_full or component_image or ordinary_image or family == 'rust-image-native') and event == 'workflow_dispatch':
@@ -201,7 +214,9 @@ def trusted_writer(environment, api):
         expected_image = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + namespace.rsplit('-image-', 1)[1]
         if environment.get('RUST_PACKAGE_NATIVE_IMAGE') != expected_image:
             raise AdmissionError('native package dependency upload requires its exact image')
-    if component_image or ordinary_image or formal_image or family in ('shared-native', 'rust-image-native', 'ecs-image') or package_source:
+    if (component_image or ordinary_image or formal_image
+            or family in ('formal-debug', 'formal-endpoint', 'shared-native', 'windows-qualification', 'rust-image-native', 'ecs-image')
+            or package_source):
         try:
             # The plan must still describe the actual checkout after the build.
             git_environment = {key: value for key, value in environment.items()
@@ -231,7 +246,7 @@ def trusted_writer(environment, api):
             raise AdmissionError('Hosted Login dependency upload requires the trusted release-deps dispatch')
     run = api.request('GET', f'/actions/runs/{run_id}')
     if (not isinstance(run, dict) or run.get('id') != int(run_id) or run.get('head_sha') != sha
-            or run.get('head_branch') != 'main' or run.get('event') != event or run.get('path') != workflow
+            or run.get('head_branch') != 'main' or run.get('event') != event or run.get('path') != matched_workflow
             or not isinstance(run.get('repository'), dict)
             or run['repository'].get('full_name') != api.repository):
         raise AdmissionError('REST run identity does not match the trusted dependency writer')

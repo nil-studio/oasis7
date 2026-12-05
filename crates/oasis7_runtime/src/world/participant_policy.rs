@@ -6,7 +6,7 @@ use oasis7_client_api::world_service::private_goal::verify_owner_signature_stric
 use std::collections::BTreeSet;
 fn error(s:impl Into<String>)->WorldError {WorldError::DistributedValidationFailed {reason:s.into()}}
 impl World {
-    pub fn participant_registry_digest(&self)->Result<String,String> { request_digest("participant-registry",&self.capability_revocation_state.participants) }
+    pub fn participant_registry_digest(&self)->Result<String,String> { participant_registry_digest_with_state(&self.capability_revocation_state) }
     /// Pins every legacy control source, including unbound Agents, without inferring external accounts.
     pub fn participant_legacy_owner_state_digest(&self)->Result<String,String> {
         request_digest("participant-legacy-owner-state",&(&self.state.agents.keys().collect::<Vec<_>>(),&self.state.starter_oc_claims,
@@ -17,7 +17,8 @@ impl World {
         self.append_capability_authorization_event_batch(vec![CapabilityAuthorizationEvent::ParticipantPolicyInstalled {policy,proof:Some(proof)}])?;
         Ok(())
     }
-    pub(crate) fn validate_participant_policy_proof(&self,policy:&ParticipantEntryPolicyV1,proof:&ParticipantPolicyProofV1,install:bool)->Result<(),WorldError> {
+    pub(super) fn validate_participant_policy_proof_with_finality(&self,policy:&ParticipantEntryPolicyV1,proof:&ParticipantPolicyProofV1,install:bool,
+        finality:&mut impl FnMut(crate::ProposalId,&str,u64,&crate::GovernanceFinalityCertificate)->Result<(),WorldError>)->Result<(),WorldError> {
         let c=&proof.certificate;
         if !self.governance_finality_epoch_snapshots.contains_key(&c.epoch_id) {return Err(error("participant policy historical finality snapshot missing"));}
         let proposal=self.proposals.get(&c.proposal_id).ok_or_else(||error("participant policy finality proposal missing"))?;
@@ -28,7 +29,7 @@ impl World {
         if crate::util::hash_json(&proposal.manifest)? != *hash {
             return Err(error("participant policy approved proposal manifest hash mismatch"));
         }
-        self.validate_governance_finality_certificate(c.proposal_id,hash,c.epoch_id,c)?;
+        finality(c.proposal_id,hash,c.epoch_id,c)?;
         if proposal.manifest.content.get("participant_policy_authorization") != Some(&policy_proposal_commitment(policy,&proof.manifest).map_err(error)?) {
             return Err(error("participant policy proof is not committed by its approved proposal"));
         }
@@ -61,6 +62,10 @@ impl World {
         Ok(())
     }
     pub(crate) fn validate_participant_policy_history(&self) -> Result<(), WorldError> {
+        self.validate_participant_policy_history_with_finality(&mut |p,h,e,c| self.validate_governance_finality_certificate(p,h,e,c))
+    }
+    pub(super) fn validate_participant_policy_history_with_finality(&self,
+        finality:&mut impl FnMut(crate::ProposalId,&str,u64,&crate::GovernanceFinalityCertificate)->Result<(),WorldError>) -> Result<(), WorldError> {
         let registry = &self.capability_revocation_state.participants;
         if self.devlocal_participant_authority.is_some() {
             self.validate_devlocal_participant_context()?;
@@ -96,7 +101,7 @@ impl World {
                 .iter()
                 .enumerate()
                 .map(|(i, a)| {
-                    self.validate_participant_policy_proof(&a.policy, &a.proof, i == 0)?;
+                    self.validate_participant_policy_proof_with_finality(&a.policy, &a.proof, i == 0, finality)?;
                     Ok((&a.policy, &a.proof.manifest))
                 })
                 .collect::<Result<_, WorldError>>()?
@@ -175,11 +180,17 @@ pub(super) fn project_policy(
     policy: &ParticipantEntryPolicyV1,
     proof: &ParticipantPolicyProofV1,
 ) -> Result<(), WorldError> {
+    project_policy_with_finality(world,registry,policy,proof,&mut |p,h,e,c| world.validate_governance_finality_certificate(p,h,e,c))
+}
+pub(super) fn project_policy_with_finality(
+    world:&World,registry:&mut CapabilityRevocationState,policy:&ParticipantEntryPolicyV1,proof:&ParticipantPolicyProofV1,
+    finality:&mut impl FnMut(crate::ProposalId,&str,u64,&crate::GovernanceFinalityCertificate)->Result<(),WorldError>,
+)->Result<(),WorldError>{
     if !registry.participants.devlocal_policy_history.is_empty() {
         return Err(error("local participant authority cannot become governed"));
     }
     let install = registry.participants.policy.is_none();
-    world.validate_participant_policy_proof(policy, proof, install)?;
+    world.validate_participant_policy_proof_with_finality(policy, proof, install, finality)?;
     project_authorized_policy(world, registry, policy, &proof.manifest)?;
     registry
         .participants
@@ -198,9 +209,7 @@ pub(super) fn project_authorized_policy(
 ) -> Result<(), WorldError> {
     let binding = world.current_cognition_runtime_binding()?;
     let m = &manifest.request;
-    let mut projected = world.clone();
-    projected.capability_revocation_state = registry.clone();
-    if m.previous_registry_digest != projected.participant_registry_digest().map_err(error)?
+    if m.previous_registry_digest != participant_registry_digest_with_state(registry).map_err(error)?
         || m.legacy_owner_state_digest
             != world
                 .participant_legacy_owner_state_digest()
@@ -279,4 +288,27 @@ pub(super) fn project_authorized_policy(
         registry.participants.operations.insert(op,ParticipantOperationV1 {request:entry.registration,receipt});
     }
     Ok(())
+}
+
+// The signed predecessor preimage is unchanged; only the already-proposed
+// registry is borrowed instead of copying the entire Runtime World.
+fn participant_registry_digest_with_state(registry:&CapabilityRevocationState)->Result<String,String> {
+    request_digest("participant-registry",&registry.participants)
+}
+
+
+#[cfg(test)]
+mod borrowed_registry_tests {
+    use super::*;
+    #[test]
+    fn participant_policy_predecessor_digest_uses_the_exact_proposed_registry() {
+        let world = crate::world::participant_tests::fixture();
+        let mut proposed = world.capability_revocation_state.clone();
+        proposed.participants.policy = Some(crate::world::participant_tests::policy());
+        let mut old_projection = world.clone(); // Independent old oracle only.
+        old_projection.capability_revocation_state = proposed.clone();
+        assert_ne!(world.participant_registry_digest().unwrap(), old_projection.participant_registry_digest().unwrap());
+        assert_eq!(participant_registry_digest_with_state(&proposed).unwrap(), old_projection.participant_registry_digest().unwrap());
+        assert_eq!(world.current_cognition_runtime_binding().unwrap(), old_projection.current_cognition_runtime_binding().unwrap());
+    }
 }

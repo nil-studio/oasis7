@@ -287,7 +287,14 @@ writer也必须在任何构建/cache之前通过与reader相同的冻结image-so
 分支first checkout使用完整历史/内容以取得实际发布commit；历史host分支
 继续原depth1+sparse linker checkout。镜像source不匹配直接拒绝，不能静默
 跨ABI保存。当前完整Docker/build文件采用保守整体比对，相关材料变化
-须更新受审镜像/pin；不得用省略工具输入换取命中。
+须更新受审镜像/pin；不得用省略工具输入换取命中。Node.js 26 统一基线发布后，
+生产消费成套切至 `ci-rust-release-web@sha256:c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef`
+及其真实构建源 `c07add93dad91431870597ea9a476d8d8e2097dc`（可信发布
+`47366618439` / `145162155718`）：`rust-cache.yml::web-wasm-cache` 预检、
+`release-packages.yml::plan`（同时承接 `release` 与 `mainnet-readonly` 模式）
+及 `release-packages.yml::release_gate_web` 预检必须同步绑定同一冻结
+`image-source`，使 `c07add93...` 之前的历史 tag 继续回退宿主分支，而主干未重发镜像的
+`TOOL_INPUTS` 漂移继续在预检 fail-closed 拒绝。
 
 The trusted full-regression job uses the image for npm dependency
 installation, the original `full-extended` command, and the governance

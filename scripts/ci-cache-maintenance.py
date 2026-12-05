@@ -47,32 +47,33 @@ RUST_KEY = re.compile(r'v0-rust-(?P<family>[A-Za-z0-9_]+(?:-[A-Za-z0-9_]+)*)-'
                       r'(?P<platform>Linux|Windows_NT|Darwin)-(?P<arch>x64|arm64)-'
                       r'(?P<environment>[0-9a-f]{8})-[0-9a-f]{8}\Z', re.ASCII)
 LEGACY_DEPENDENCY_NAMESPACES = frozenset(('ci-shared-native-trusted-v4', 'oasis7-ecs-native-linux-ecs-v2'))
-RUST_IMAGE_DEPENDENCY_NAMESPACE = 'ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd'
+RUST_IMAGE_DEPENDENCY_NAMESPACE = 'ci-rust-build-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63'
 DEPENDENCY_PLATFORMS = {
-    'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8':
+    'ci-ordinary-image-33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd':
         frozenset({('Linux', 'x64')}),
     RUST_IMAGE_DEPENDENCY_NAMESPACE: frozenset({('Linux', 'x64')}),
     **{name: frozenset({('Linux', 'x64')}) for name in (
-        'ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
-        'ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6',
-        'ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf')},
+        'ci-rust-build-components-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+        'ci-rust-wasm-build-5e3dc8fb747a34365bee2111549e2f81c00dbc78e418d98c2bef8d5c8821d35c',
+        'ci-rust-package-runtime-9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b')},
     **{name: frozenset({('Linux', 'x64')}) for name in LEGACY_DEPENDENCY_NAMESPACES},
-    'oasis7-ecs-native-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+    'oasis7-ecs-native-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63':
         frozenset({('Linux', 'x64')}),
-    'hosted-login-linux-x86-64-ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+    'hosted-login-linux-x86-64-ci-rust-build-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63':
         frozenset({('Linux', 'x64')}),
     'ci-formal-debug-deps-trusted-v1': frozenset({('Linux', 'x64')}),
     'ci-formal-endpoint-deps-trusted-v1': frozenset({('Linux', 'x64')}),
-    'ci-formal-debug-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+    'ci-formal-debug-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63':
         frozenset({('Linux', 'x64')}),
-    'ci-formal-endpoint-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+    'ci-formal-endpoint-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63':
         frozenset({('Linux', 'x64')}),
     'release-packages-web-wasm-trusted-v3': frozenset({('Linux', 'x64')}),
-    'ci-rust-release-web-1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5':
+    'ci-rust-release-web-c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef':
         frozenset({('Linux', 'x64')}),
     'oasis7-package-native-Linux-native-packaging-trusted-v2': frozenset({('Linux', 'x64')}),
-    'oasis7-package-native-linux-x64-packaging-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+    'oasis7-package-native-linux-x64-packaging-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63':
         frozenset({('Linux', 'x64')}),
+    'ci-rust-windows-qualification-v1': frozenset({('Windows_NT', 'x64')}),
     'release-packages-package-native-Windows-native-trusted-v2': frozenset({('Windows_NT', 'x64')}),
     'release-packages-package-native-macOS-x86_64-apple-darwin-trusted-v2':
         frozenset({('Darwin', 'arm64'), ('Darwin', 'x64')}),
@@ -87,7 +88,9 @@ RETIRED_NAMESPACES = {
     'oasis7-ecs-native-linux-packaging-v1': 'oasis7-ecs-native-linux-ecs-v2',
     'oasis7-ecs-native-linux-ecs-v1': 'oasis7-ecs-native-linux-ecs-v2',
     'ci-ordinary-image-f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c':
-        'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8',
+        'ci-ordinary-image-33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd',
+    'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8':
+        'ci-ordinary-image-33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd',
     'ci-rust-build-0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3':
         RUST_IMAGE_DEPENDENCY_NAMESPACE,
     'ci-rust-build-822b05e151a77828e600b742ac3ec80449fbc41be107fcd724b20ce01a5afbf2':
@@ -96,19 +99,48 @@ RETIRED_NAMESPACES = {
         RUST_IMAGE_DEPENDENCY_NAMESPACE,
     'ci-rust-build-d35b866df7219a041165b3da463865465f8c3ab481a315c2b9a5afe23c92cecc':
         RUST_IMAGE_DEPENDENCY_NAMESPACE,
+    'ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+        RUST_IMAGE_DEPENDENCY_NAMESPACE,
     'ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f':
-        'ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+        'ci-rust-build-components-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+    'ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+        'ci-rust-build-components-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+    'ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6':
+        'ci-rust-wasm-build-5e3dc8fb747a34365bee2111549e2f81c00dbc78e418d98c2bef8d5c8821d35c',
+    'ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf':
+        'ci-rust-package-runtime-9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b',
+    'ci-rust-release-web-1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5':
+        'ci-rust-release-web-c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef',
     'oasis7-ecs-native-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
-        'oasis7-ecs-native-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+        'oasis7-ecs-native-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+    'oasis7-ecs-native-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+        'oasis7-ecs-native-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
     'hosted-login-linux-x86-64-ci-rust-build-068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb':
-        'hosted-login-linux-x86-64-ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+        'hosted-login-linux-x86-64-ci-rust-build-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+    'hosted-login-linux-x86-64-ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+        'hosted-login-linux-x86-64-ci-rust-build-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
     'ci-formal-debug-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
-        'ci-formal-debug-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+        'ci-formal-debug-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+    'ci-formal-debug-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+        'ci-formal-debug-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
     'ci-formal-endpoint-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
-        'ci-formal-endpoint-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+        'ci-formal-endpoint-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+    'ci-formal-endpoint-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+        'ci-formal-endpoint-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
     'oasis7-package-native-linux-x64-packaging-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
-        'oasis7-package-native-linux-x64-packaging-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+        'oasis7-package-native-linux-x64-packaging-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+    'oasis7-package-native-linux-x64-packaging-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+        'oasis7-package-native-linux-x64-packaging-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
 }
+IMAGE_DIGEST_NAMESPACE_SUFFIX = re.compile(r'-[0-9a-f]{64}\Z', re.ASCII)
+RETIRED_IMAGE_NAMESPACES = frozenset(
+    old for old, new in RETIRED_NAMESPACES.items()
+    if IMAGE_DIGEST_NAMESPACE_SUFFIX.search(old) and IMAGE_DIGEST_NAMESPACE_SUFFIX.search(new)
+)
+# Mass base-image rotation needs room for both the ordinary rotation reserve
+# (3 GB) and an incoming cold image dependency archive (~3 GB) before the new
+# image namespace has saved its first replacement snapshot.
+RETIRED_IMAGE_PRE_EVICTION_HEADROOM_BYTES = max(policy.DEPENDENCY_ROTATION_HEADROOM_BYTES, 6 * 1000 ** 3)
 # This list is intentionally explicit. A current format with a different
 # compiler/environment hash is never a bootstrap retirement candidate.
 RETIRED_WORKSPACE_SCHEMAS = {
@@ -687,6 +719,32 @@ def plan_recovery(entries, run_started_at, *, repository_limit_bytes, current_ke
             dependencies['environment_lineage'].append(dict(
                 retired_id=identifier, recovery_id=successor['id'],
                 namespace=rust_namespace(old)))
+    retired['pre_evicted_ids'] = []
+    image_rotation_target = max(0, repository_limit_bytes - RETIRED_IMAGE_PRE_EVICTION_HEADROOM_BYTES)
+    already_deleting = {entry['id'] for entry in deletions}
+    if projected > image_rotation_target:
+        retired_image_candidates = [
+            entry for entry in entries
+            if rust_namespace(entry) in RETIRED_IMAGE_NAMESPACES
+            and entry['id'] not in already_deleting
+            and entry['id'] not in dependencies['protected_ids']
+            and entry['size_in_bytes'] > 0
+            and not protected_by_activity(entry, cutoff)
+        ]
+        retired_image_candidates.sort(
+            key=lambda item: (timestamp(item['last_accessed_at']), timestamp(item['created_at']), item['id'])
+        )
+        for old in retired_image_candidates:
+            if projected <= image_rotation_target:
+                break
+            replacement = RETIRED_NAMESPACES[rust_namespace(old)]
+            deletions.append(dict(
+                old,
+                reason='high-watermark retired image pre-eviction',
+                superseded_by_family=replacement,
+            ))
+            projected -= old['size_in_bytes']
+            retired['pre_evicted_ids'].append(old['id'])
     deletions.sort(key=lambda entry: (timestamp(entry['created_at']), entry['id']))
     deleted_ids = {entry['id'] for entry in deletions}
     workspaces['protected_ids'] = sorted(set(workspaces['protected_ids']) - deleted_ids)
@@ -706,6 +764,10 @@ def plan_recovery(entries, run_started_at, *, repository_limit_bytes, current_ke
     dependencies['projected_bytes'] = sum(entry['size_in_bytes'] for entry in entries
                                           if rust_namespace(entry) in DEPENDENCY_NAMESPACES
                                           and entry['id'] not in deleted_ids)
+    retired['delete'] = [entry for entry in deletions if rust_namespace(entry) in RETIRED_NAMESPACES]
+    retired['projected_bytes'] = sum(entry['size_in_bytes'] for entry in entries
+                                     if rust_namespace(entry) in RETIRED_NAMESPACES
+                                     and entry['id'] not in deleted_ids)
     families = {}
     for name, specification in policy.FAMILIES.items():
         owned = [entry for entry in entries if managed(entry) and policy.family_for_key(entry['key']) == name]
@@ -727,6 +789,8 @@ def plan_recovery(entries, run_started_at, *, repository_limit_bytes, current_ke
         workspace_recovery=workspaces, dependencies=dependencies, retired_namespaces=retired, delete=deletions,
         rotation=dict(effective_repository_budget_bytes=repository_limit_bytes,
             dependency_headroom_target_bytes=headroom, resident_target_bytes=resident_target,
+            retired_image_pre_eviction_headroom_bytes=RETIRED_IMAGE_PRE_EVICTION_HEADROOM_BYTES,
+            retired_image_target_bytes=image_rotation_target,
             observed_repository_bytes=observed, projected_repository_bytes=projected,
             projected_available_repository_bytes=max(0, repository_limit_bytes - projected),
             projected_headroom_deficit_bytes=max(0, projected + headroom - repository_limit_bytes)))

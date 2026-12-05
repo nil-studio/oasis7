@@ -11,8 +11,14 @@ use super::World;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "tick_consensus_effect_stage.rs"]
+mod effect_stage;
+pub(super) use effect_stage::EventTickBlockInputs;
 #[path = "tick_consensus_events.rs"]
 mod retained_events;
+
+#[path = "tick_consensus_chain.rs"]
+mod chain;
 
 const TICK_CONSENSUS_EPOCH_LEN: u64 = 360;
 pub(super) const TICK_CONSENSUS_GENESIS_PARENT_HASH: &str = "genesis";
@@ -35,110 +41,7 @@ impl World {
     }
 
     pub fn first_tick_consensus_drift(&self) -> Option<TickConsensusDriftReport> {
-        let boundary = match self.formal_tick_consensus_boundary() {
-            Ok(boundary) => boundary,
-            Err(err) => {
-                return Some(TickConsensusDriftReport {
-                    tick: self.state.time,
-                    reason: format!("{err:?}"),
-                });
-            }
-        };
-        let mut expected_parent = boundary
-            .as_ref()
-            .map(|r| r.certificate.block_hash.clone())
-            .unwrap_or_else(|| TICK_CONSENSUS_GENESIS_PARENT_HASH.to_string());
-        let Some(mut expected_height) = self.formal_archived_tick_consensus_count.checked_add(1)
-        else {
-            return Some(TickConsensusDriftReport {
-                tick: self.state.time,
-                reason: "Tick height overflow".into(),
-            });
-        };
-        for record in &self.tick_consensus_records {
-            if let Err(err) = self.validate_tick_consensus_record_metadata(record) {
-                return Some(TickConsensusDriftReport {
-                    tick: record.block.header.tick,
-                    reason: format!("{err:?}"),
-                });
-            }
-            if record.block.header.parent_hash != expected_parent {
-                return Some(TickConsensusDriftReport {
-                    tick: record.block.header.tick,
-                    reason: format!(
-                        "tick consensus parent hash mismatch tick={} expected={} found={}",
-                        record.block.header.tick, expected_parent, record.block.header.parent_hash
-                    ),
-                });
-            }
-            if record.certificate.consensus_height != expected_height {
-                return Some(TickConsensusDriftReport {
-                    tick: record.block.header.tick,
-                    reason: format!(
-                        "tick consensus height mismatch tick={} expected={} found={}",
-                        record.block.header.tick,
-                        expected_height,
-                        record.certificate.consensus_height
-                    ),
-                });
-            }
-            let block_hash = record.block.block_hash();
-            if record.certificate.block_hash != block_hash {
-                return Some(TickConsensusDriftReport {
-                    tick: record.block.header.tick,
-                    reason: format!(
-                        "tick consensus block hash mismatch tick={} expected={} found={}",
-                        record.block.header.tick, block_hash, record.certificate.block_hash
-                    ),
-                });
-            }
-            let events_hash = match self.hash_tick_events_from_ids(
-                record.block.header.tick,
-                &record.block.ordered_event_ids,
-            ) {
-                Ok(value) => value,
-                Err(err) => {
-                    return Some(TickConsensusDriftReport {
-                        tick: record.block.header.tick,
-                        reason: format!("{err:?}"),
-                    });
-                }
-            };
-            if events_hash != record.block.header.events_hash {
-                return Some(TickConsensusDriftReport {
-                    tick: record.block.header.tick,
-                    reason: format!(
-                        "tick events hash mismatch tick={} expected={} found={}",
-                        record.block.header.tick, events_hash, record.block.header.events_hash
-                    ),
-                });
-            }
-            expected_parent = record.certificate.block_hash.clone();
-            expected_height = expected_height.saturating_add(1);
-        }
-        if let Some(record) = self.tick_consensus_records.last() {
-            let current_state_root = match self.current_state_root_hash() {
-                Ok(value) => value,
-                Err(err) => {
-                    return Some(TickConsensusDriftReport {
-                        tick: record.block.header.tick,
-                        reason: format!("{err:?}"),
-                    });
-                }
-            };
-            if record.block.header.state_root != current_state_root {
-                return Some(TickConsensusDriftReport {
-                    tick: record.block.header.tick,
-                    reason: format!(
-                        "latest state root mismatch tick={} expected={} found={}",
-                        record.block.header.tick,
-                        current_state_root,
-                        record.block.header.state_root
-                    ),
-                });
-            }
-        }
-        None
+        chain::hot(self)
     }
 
     pub fn set_tick_consensus_authority_source(
@@ -300,72 +203,18 @@ impl World {
         tick_events: &[WorldEvent],
         state_root: String,
     ) -> Result<TickConsensusRecord, WorldError> {
-        let ordered_event_ids: Vec<WorldEventId> =
-            tick_events.iter().map(|event| event.id).collect();
-        let ordered_action_ids = Self::extract_ordered_action_ids(tick_events);
-        let events_hash = self.hash_tick_events(tick_events)?;
-        let parent_hash = self.parent_hash_for_tick(tick)?;
-        let executor_version = env!("CARGO_PKG_VERSION").to_string();
-        let randomness_seed = Self::derive_tick_randomness_seed(parent_hash.as_str(), tick);
-        let consensus_height = self.consensus_height_for_tick(tick)?;
-        let header = TickBlockHeader {
-            schema_version: committed_context
-                .map(|_| TICK_BLOCK_HEADER_SCHEMA_V2)
-                .unwrap_or(TICK_BLOCK_HEADER_SCHEMA_V1),
-            epoch: tick / TICK_CONSENSUS_EPOCH_LEN,
-            tick,
-            parent_hash,
-            events_hash: events_hash.clone(),
-            state_root: state_root.clone(),
-            executor_version,
-            randomness_seed,
-            chain_height: committed_context.map(|context| context.height),
-            chain_slot: committed_context.map(|context| context.slot),
-            chain_epoch: committed_context.map(|context| context.epoch),
-            node_block_hash: committed_context.and_then(|context| {
-                let node_block_hash = context.node_block_hash.trim();
-                (!node_block_hash.is_empty()).then(|| node_block_hash.to_string())
-            }),
-            action_root: committed_context.map(|context| context.action_root.clone()),
-            committed_at_unix_ms: committed_context.map(|context| context.committed_at_unix_ms),
-        };
-        let execution_digest = TickExecutionDigest {
-            action_batch_hash: committed_context
-                .map(|context| Ok(context.action_root.clone()))
-                .unwrap_or_else(|| hash_json(&ordered_action_ids))?,
-            domain_events_hash: Self::hash_tick_domain_events(tick_events)?,
-            state_projection_hash: state_root,
-        };
-        let block = TickBlock {
-            header,
-            ordered_action_ids,
-            ordered_event_ids: ordered_event_ids.clone(),
-            event_count: ordered_event_ids.len() as u32,
-            execution_digest,
-        };
-        let block_hash = block.block_hash();
-        let mut signatures = BTreeMap::new();
-        signatures.insert(
-            source_node_id.to_string(),
-            format!(
-                "{}{}",
-                TICK_CERT_SIGNATURE_PREFIX,
-                sha256_hex(format!("tickcert:v1|{}|{}", source_node_id, block_hash).as_bytes())
-            ),
-        );
-        let candidate = TickConsensusRecord {
-            block,
-            certificate: TickCertificate {
-                block_hash,
-                consensus_height,
-                threshold: 1,
-                authority_source: source_node_id.to_string(),
+        self.build_tick_consensus_record_from_event_refs(
+            EventTickBlockInputs {
+                tick,
+                source_node_id,
                 submission_role,
-                signatures,
+                committed_context,
+                state_root,
             },
-        };
-        self.validate_formal_tick_immutability(&candidate)?;
-        Ok(candidate)
+            tick_events.iter(),
+            None,
+            &mut |_, _| Ok(()),
+        )
     }
 
     pub(crate) fn validate_tick_consensus_candidate_for_prepared_publication(
@@ -374,137 +223,13 @@ impl World {
         prepared_tick_events: &[WorldEvent],
         prepared_state_root: &str,
     ) -> Result<(), WorldError> {
-        self.validate_formal_tick_immutability(candidate)?;
-        // This candidate is an internal, authority-only publication assembled
-        // from the validated configured authority source.  It is never an
-        // externally submitted candidate, so a failed check aborts the
-        // prepared transaction instead of emitting the mutable rejection
-        // audit used by the propagation/submission path.  The source, role,
-        // signature, prepared journal, and projected root are all checked
-        // before the first canonical install below.
-        self.validate_tick_consensus_record_metadata(candidate)?;
-        let source = candidate.certificate.authority_source.trim();
-        if candidate.certificate.submission_role == TickConsensusSubmissionRole::Authority
-            && source != self.tick_consensus_authority_source
-        {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: format!(
-                    "authority submission source mismatch: expected={} found={source}",
-                    self.tick_consensus_authority_source
-                ),
-            });
-        }
-
-        let expected_event_ids: Vec<WorldEventId> =
-            prepared_tick_events.iter().map(|event| event.id).collect();
-        if candidate.block.ordered_event_ids != expected_event_ids {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: format!(
-                    "prepared tick event ids mismatch tick={}",
-                    candidate.block.header.tick
-                ),
-            });
-        }
-        let expected_action_ids = Self::extract_ordered_action_ids(prepared_tick_events);
-        if candidate.block.ordered_action_ids != expected_action_ids {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: format!(
-                    "prepared tick action ids mismatch tick={}",
-                    candidate.block.header.tick
-                ),
-            });
-        }
-        let expected_action_batch_hash = hash_json(&expected_action_ids)?;
-        if candidate.block.execution_digest.action_batch_hash != expected_action_batch_hash {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: format!(
-                    "prepared tick action batch hash mismatch tick={}",
-                    candidate.block.header.tick
-                ),
-            });
-        }
-        let expected_events_hash = self.hash_tick_events(prepared_tick_events)?;
-        if candidate.block.header.events_hash != expected_events_hash {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: format!(
-                    "prepared tick events hash mismatch tick={}",
-                    candidate.block.header.tick
-                ),
-            });
-        }
-        if candidate.block.header.state_root != prepared_state_root
-            || candidate.block.execution_digest.state_projection_hash != prepared_state_root
-        {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: format!(
-                    "prepared tick state root mismatch tick={}",
-                    candidate.block.header.tick
-                ),
-            });
-        }
-        let expected_domain_events_hash = Self::hash_tick_domain_events(prepared_tick_events)?;
-        if candidate.block.execution_digest.domain_events_hash != expected_domain_events_hash {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: format!(
-                    "prepared tick domain events hash mismatch tick={}",
-                    candidate.block.header.tick
-                ),
-            });
-        }
-        if candidate.block.event_count != expected_event_ids.len() as u32
-            || candidate.certificate.block_hash != candidate.block.block_hash()
-        {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: format!(
-                    "prepared tick block integrity mismatch tick={}",
-                    candidate.block.header.tick
-                ),
-            });
-        }
-
-        if candidate.certificate.consensus_height <= self.formal_archived_tick_consensus_count {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: "cannot submit an archived Tick slot".into(),
-            });
-        }
-        let Some(existing) = self
-            .tick_consensus_records
-            .iter()
-            .find(|record| record.block.header.tick == candidate.block.header.tick)
-        else {
-            return Ok(());
-        };
-        if existing.certificate.submission_role == TickConsensusSubmissionRole::Authority {
-            if candidate.certificate.submission_role != TickConsensusSubmissionRole::Authority {
-                return Err(WorldError::DistributedValidationFailed {
-                    reason: format!(
-                        "non-authoritative submission rejected at tick {} because authoritative commitment already exists",
-                        candidate.block.header.tick
-                    ),
-                });
-            }
-            if existing.certificate.authority_source != candidate.certificate.authority_source {
-                return Err(WorldError::DistributedValidationFailed {
-                    reason: format!(
-                        "conflicting authority sources at tick {}: existing={} attempted={}",
-                        candidate.block.header.tick,
-                        existing.certificate.authority_source,
-                        candidate.certificate.authority_source
-                    ),
-                });
-            }
-        } else if candidate.certificate.submission_role == TickConsensusSubmissionRole::Propagation
-            && existing.certificate.authority_source != candidate.certificate.authority_source
-            && existing.certificate.block_hash != candidate.certificate.block_hash
-        {
-            return Err(WorldError::DistributedValidationFailed {
-                reason: format!(
-                    "propagation conflict at tick {} requires authoritative adjudication",
-                    candidate.block.header.tick
-                ),
-            });
-        }
-        Ok(())
+        self.validate_tick_consensus_candidate_for_event_refs(
+            candidate,
+            prepared_tick_events.iter(),
+            prepared_state_root,
+            None,
+            &mut |_, _| Ok(()),
+        )
     }
 
     pub(super) fn install_prepared_tick_consensus_record(
@@ -758,10 +483,6 @@ impl World {
         Ok(())
     }
 
-    fn hash_tick_events(&self, events: &[WorldEvent]) -> Result<String, WorldError> {
-        self.hash_tick_event_refs(events.iter())
-    }
-
     fn hash_tick_event_refs<'a>(
         &self,
         events: impl IntoIterator<Item = &'a WorldEvent>,
@@ -775,33 +496,6 @@ impl World {
             })
             .collect();
         hash_json(&inputs)
-    }
-
-    fn hash_tick_domain_events(events: &[WorldEvent]) -> Result<String, WorldError> {
-        let inputs: Vec<TickEventHashInput<'_>> = events
-            .iter()
-            .filter(|event| matches!(event.body, WorldEventBody::Domain(_)))
-            .map(|event| TickEventHashInput {
-                id: event.id,
-                caused_by: &event.caused_by,
-                body: &event.body,
-            })
-            .collect();
-        hash_json(&inputs)
-    }
-
-    fn extract_ordered_action_ids(events: &[WorldEvent]) -> Vec<u64> {
-        let mut seen = BTreeSet::new();
-        let mut ordered = Vec::new();
-        for event in events {
-            let Some(CausedBy::Action(action_id)) = &event.caused_by else {
-                continue;
-            };
-            if seen.insert(*action_id) {
-                ordered.push(*action_id);
-            }
-        }
-        ordered
     }
 
     pub(super) fn state_root_hash_with_body_overlay(
@@ -870,6 +564,28 @@ impl World {
             policy_hash: policy_hash.as_str(),
         };
         state_root_hash(&projection)
+    }
+
+    pub(super) fn state_root_hash_with_indexed_command_overlay(
+        &self,
+        command_overlay: CommandStateOverlay<'_>,
+        module_visual_entities: &BTreeMap<
+            String,
+            oasis7_agent_api::world_entity::ModuleVisualEntity,
+        >,
+        agent_resources: &BTreeMap<String, super::super::state::CommandAgentResourceUpdate>,
+    ) -> Result<String, WorldError> {
+        let manifest_hash = self.current_manifest_hash()?;
+        let policy_hash = hash_json(&self.policies)?;
+        let state_projection = WorldStateProjection::borrowed(&self.state)
+            .with_command_overlay(command_overlay)
+            .with_module_visual_entities_overlay(module_visual_entities)
+            .with_command_agent_resources(agent_resources);
+        state_root_hash(&StateRootProjection {
+            state: &state_projection,
+            manifest_hash: &manifest_hash,
+            policy_hash: &policy_hash,
+        })
     }
 
     pub(super) fn state_root_hash_with_module_visual_overlay(

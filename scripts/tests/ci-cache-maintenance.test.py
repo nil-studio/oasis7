@@ -436,10 +436,10 @@ class DependencyRetentionTests(unittest.TestCase):
 
     def test_component_image_namespaces_cannot_replace_other_images_linkers_or_versions(self):
         namespaces = (
-            'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8',
-            'ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
-            'ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6',
-            'ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf',
+            'ci-ordinary-image-33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd',
+            'ci-rust-build-components-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+            'ci-rust-wasm-build-5e3dc8fb747a34365bee2111549e2f81c00dbc78e418d98c2bef8d5c8821d35c',
+            'ci-rust-package-runtime-9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b',
         )
         for namespace in namespaces:
             with self.subTest(namespace=namespace):
@@ -452,7 +452,7 @@ class DependencyRetentionTests(unittest.TestCase):
                 self.assertEqual(set(plan['dependencies']['recovery_ids']), {2, 3, 4, 5})
 
     def test_release_web_image_and_legacy_host_recovery_remain_separate(self):
-        image = 'ci-rust-release-web-1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5'
+        image = 'ci-rust-release-web-c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef'
         host = 'release-packages-web-wasm-trusted-v3'
         entries = [self.dependency(1, image), self.dependency(2, host)]
         plan = maintenance.plan_recovery(entries, START, repository_limit_bytes=1)
@@ -656,7 +656,9 @@ class RetiredNamespaceTests(unittest.TestCase):
         'oasis7-ecs-native-linux-packaging-v1': 'oasis7-ecs-native-linux-ecs-v2',
         'oasis7-ecs-native-linux-ecs-v1': 'oasis7-ecs-native-linux-ecs-v2',
         'ci-ordinary-image-f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c':
-            'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8',
+            'ci-ordinary-image-33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd',
+        'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8':
+            'ci-ordinary-image-33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd',
         'ci-rust-build-0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3':
             maintenance.RUST_IMAGE_DEPENDENCY_NAMESPACE,
         'ci-rust-build-822b05e151a77828e600b742ac3ec80449fbc41be107fcd724b20ce01a5afbf2':
@@ -665,21 +667,42 @@ class RetiredNamespaceTests(unittest.TestCase):
             maintenance.RUST_IMAGE_DEPENDENCY_NAMESPACE,
         'ci-rust-build-d35b866df7219a041165b3da463865465f8c3ab481a315c2b9a5afe23c92cecc':
             maintenance.RUST_IMAGE_DEPENDENCY_NAMESPACE,
+        'ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+            maintenance.RUST_IMAGE_DEPENDENCY_NAMESPACE,
         'ci-rust-build-bc886637f7bf153dfb60df5c8f56e82949a8f4d9ec2ffd571750eae2fe1a795f':
-            'ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+            'ci-rust-build-components-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+        'ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+            'ci-rust-build-components-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+        'ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6':
+            'ci-rust-wasm-build-5e3dc8fb747a34365bee2111549e2f81c00dbc78e418d98c2bef8d5c8821d35c',
+        'ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf':
+            'ci-rust-package-runtime-9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b',
+        'ci-rust-release-web-1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5':
+            'ci-rust-release-web-c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef',
         'oasis7-ecs-native-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
-            'oasis7-ecs-native-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+            'oasis7-ecs-native-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+        'oasis7-ecs-native-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+            'oasis7-ecs-native-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
         'hosted-login-linux-x86-64-ci-rust-build-068f6982d684c23a39e4b52e56f35f307da388c5893c7837c10b5882ec7dd9fb':
-            'hosted-login-linux-x86-64-ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+            'hosted-login-linux-x86-64-ci-rust-build-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+        'hosted-login-linux-x86-64-ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+            'hosted-login-linux-x86-64-ci-rust-build-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
         'ci-formal-debug-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
-            'ci-formal-debug-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+            'ci-formal-debug-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+        'ci-formal-debug-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+            'ci-formal-debug-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
         'ci-formal-endpoint-deps-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
-            'ci-formal-endpoint-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+            'ci-formal-endpoint-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+        'ci-formal-endpoint-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+            'ci-formal-endpoint-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
         'oasis7-package-native-linux-x64-packaging-image-68c879968b0a578cbb76874d236998ef1c0b3369e456995ecad7f79ce1f4ba42':
-            'oasis7-package-native-linux-x64-packaging-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd',
+            'oasis7-package-native-linux-x64-packaging-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+        'oasis7-package-native-linux-x64-packaging-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd':
+            'oasis7-package-native-linux-x64-packaging-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
     }
 
     def test_only_enumerated_namespaces_retire_after_their_replacement_exists(self):
+        self.assertEqual(self.migrations, maintenance.RETIRED_NAMESPACES)
         self.assertTrue(set(maintenance.DEPENDENCY_PLATFORMS).isdisjoint(maintenance.RETIRED_NAMESPACES))
         self.assertLessEqual(set(maintenance.RETIRED_NAMESPACES.values()), set(maintenance.DEPENDENCY_PLATFORMS))
         for old, new in self.migrations.items():
@@ -1820,6 +1843,106 @@ class DormantDependencyEnvironmentRecoveryTests(unittest.TestCase):
         self.assertEqual(report['stable_dependency_recovery_ids'], [2])
         self.assertEqual(report['rotation_after']['headroom_deficit_bytes'], 0)
         api.delete_cache.assert_called_once_with(1)
+
+
+class RetiredImageHighWatermarkPreEvictionTests(unittest.TestCase):
+    RUN_START = '2026-12-05T12:00:00Z'
+    OLD_ORDINARY = 'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8'
+    OLD_NATIVE = 'ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd'
+    OLD_WASM = 'ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6'
+    ACTIVE_PACKAGE = 'ci-rust-package-runtime-9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b'
+
+    def test_pre_evicts_oldest_retired_image_caches_only_above_high_watermark(self):
+        retired_oldest = rust_cache(
+            1, self.OLD_NATIVE, size=3_000_000_000,
+            created='2026-12-01T00:00:00Z', accessed='2026-12-02T00:00:00Z',
+        )
+        retired_middle = rust_cache(
+            2, self.OLD_ORDINARY, size=3_000_000_000,
+            created='2026-12-02T00:00:00Z', accessed='2026-12-03T00:00:00Z',
+        )
+        retired_newest = rust_cache(
+            3, self.OLD_WASM, size=1_500_000_000,
+            created='2026-12-03T00:00:00Z', accessed='2026-12-04T00:00:00Z',
+        )
+        active_dep = rust_cache(
+            4, self.ACTIVE_PACKAGE, size=8_500_000_000,
+            created='2026-12-05T08:00:00Z', accessed='2026-12-05T11:00:00Z',
+        )
+        entries = [retired_newest, retired_oldest, retired_middle, active_dep]  # 16.0 GB total, no replacements yet.
+
+        # Below high watermark (e.g. 22 GB limit -> 16 GB target): zero pre-evictions without replacement.
+        ample = maintenance.plan_recovery(entries, self.RUN_START, repository_limit_bytes=22_000_000_000)
+        self.assertEqual(ample['delete'], [])
+        self.assertEqual(ample['retired_namespaces']['pre_evicted_ids'], [])
+
+        # At 20 GB limit (target = 14 GB, observed = 16 GB): evicts ONLY oldest-accessed retired image (ID 1, 3 GB -> 13 GB <= 14 GB).
+        bounded = maintenance.plan_recovery(entries, self.RUN_START, repository_limit_bytes=20_000_000_000)
+        self.assertEqual([item['id'] for item in bounded['delete']], [1])
+        self.assertEqual(bounded['delete'][0]['reason'], 'high-watermark retired image pre-eviction')
+        self.assertEqual(bounded['delete'][0]['superseded_by_family'], maintenance.RUST_IMAGE_DEPENDENCY_NAMESPACE)
+        self.assertNotIn('replacement_family', bounded['delete'][0])
+        self.assertEqual(bounded['retired_namespaces']['pre_evicted_ids'], [1])
+        self.assertEqual(bounded['rotation']['projected_repository_bytes'], 13_000_000_000)
+
+        # Under tighter 18 GB limit (target = 12 GB): evicts IDs 1 and 2 (16 - 6 = 10 GB <= 12 GB), keeping ID 3 and active ID 4.
+        tighter = maintenance.plan_recovery(entries, self.RUN_START, repository_limit_bytes=18_000_000_000)
+        self.assertEqual([item['id'] for item in tighter['delete']], [1, 2])
+        self.assertEqual(tighter['retired_namespaces']['pre_evicted_ids'], [1, 2])
+
+    def test_never_pre_evicts_legacy_host_active_other_refs_zero_byte_or_active_read_entries(self):
+        legacy_host = rust_cache(1, 'ci-shared-native-trusted-v3', size=4_000_000_000,
+                                 created='2026-12-01T00:00:00Z', accessed='2026-12-01T01:00:00Z')
+        legacy_web = rust_cache(2, 'release-packages-web-wasm-trusted-v2', size=4_000_000_000,
+                                created='2026-12-01T00:00:00Z', accessed='2026-12-01T01:00:00Z')
+        other_ref = rust_cache(3, self.OLD_ORDINARY, ref='refs/tags/v1.0.0', size=4_000_000_000,
+                               created='2026-12-01T00:00:00Z', accessed='2026-12-01T01:00:00Z')
+        zero_bytes = rust_cache(4, self.OLD_ORDINARY, size=0,
+                                created='2026-12-01T00:00:00Z', accessed='2026-12-01T01:00:00Z')
+        active_read = rust_cache(5, self.OLD_NATIVE, size=4_000_000_000,
+                                 created='2026-12-01T00:00:00Z', accessed=self.RUN_START)
+        active_ns = rust_cache(6, 'ci-formal-debug-deps-trusted-v1', size=4_000_000_000,
+                               created='2026-12-01T00:00:00Z', accessed='2026-12-01T01:00:00Z')
+        plan = maintenance.plan_recovery(
+            [legacy_host, legacy_web, other_ref, zero_bytes, active_read, active_ns],
+            self.RUN_START, repository_limit_bytes=20_000_000_000,
+        )
+        self.assertEqual(plan['delete'], [])
+        self.assertEqual(plan['retired_namespaces']['pre_evicted_ids'], [])
+
+    def test_maintain_applies_pre_eviction_and_cancels_on_revalidation_activity(self):
+        retired = rust_cache(
+            1, self.OLD_ORDINARY, size=3_500_000_000,
+            created='2026-12-01T00:00:00Z', accessed='2026-12-02T00:00:00Z',
+        )
+        active_dep = rust_cache(
+            2, 'ci-shared-native-trusted-v4', size=14_000_000_000,
+            created='2026-12-04T00:00:00Z', accessed='2026-12-05T10:00:00Z',
+        )
+        first = [retired, active_dep]  # 17.5 GB > 14.0 GB target
+
+        # Revalidation sees recent access -> cancels deletion.
+        accessed_second = [dict(retired, last_accessed_at=self.RUN_START), active_dep]
+        api_cancel = api_with(first, accessed_second, accessed_second)
+        api_cancel.request.return_value = {'max_cache_size_gb': 20}
+        cancelled = maintenance.maintain(
+            api_cancel, run_started_at=self.RUN_START, recover=True, apply=True,
+            repository_budget_bytes=20_000_000_000,
+        )
+        self.assertEqual(cancelled['deleted_ids'], [])
+        api_cancel.delete_cache.assert_not_called()
+
+        # Stable two-inventory revalidation -> deletes ID 1 without needing replacement present, unlocking cold admission.
+        api_ok = api_with(first, first, [active_dep])
+        api_ok.request.return_value = {'max_cache_size_gb': 20}
+        completed = maintenance.maintain(
+            api_ok, run_started_at=self.RUN_START, recover=True, apply=True,
+            repository_budget_bytes=20_000_000_000,
+        )
+        self.assertEqual(completed['status'], 'completed')
+        self.assertEqual(completed['deleted_ids'], [1])
+        self.assertEqual(completed['deleted_namespace_ids'], [1])
+        api_ok.delete_cache.assert_called_once_with(1)
 
 
 if __name__ == '__main__':

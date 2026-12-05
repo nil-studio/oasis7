@@ -301,7 +301,7 @@ class WorkflowCorePart5(unittest.TestCase):
             self.assertIn(required, header)
         self.assertNotIn('needs:', header)
         image = '    container:' in header
-        image_ref = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5'
+        image_ref = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef'
         if image:
             self.assertIn('      image: ' + image_ref + '\n', header)
             self.assertIn('      options: --user 1001:1001 --init\n', header)
@@ -346,7 +346,7 @@ class WorkflowCorePart5(unittest.TestCase):
             preflight = next(step for step in steps if 'name: Verify the fixed Release Web image and main source\n' in step)
             self.assertEqual(preflight, '      - name: Verify the fixed Release Web image and main source\n'
                 '        run: python3 scripts/ci-release-web-image.py --preflight --image-source '
-                '0549bd1d6e256c57104149948864748d940428d3 --source "$GITHUB_SHA"\n')
+                'c07add93dad91431870597ea9a476d8d8e2097dc --source "$GITHUB_SHA"\n')
             self.assertEqual(writer.count(preflight), 1)
             self.assertLess(steps.index(preflight), steps.index(source))
             self.assertLess(writer.index(preflight), writer.index('npm ci'))
@@ -595,6 +595,62 @@ exit "$WEB_CACHE_FIXTURE_TRUNK_EXIT"
                 with self.subTest(viewer=viewer_exit):
                     self.assertEqual(result.returncode, viewer_exit, result.stdout + result.stderr)
                     self.assertEqual(trace.read_text().splitlines(), expected_calls)
+
+    def test_rust_image_native_cache_warm_commands_reference_existing_packages_and_features(self):
+        import shlex
+        import tomllib
+
+        workspace_toml = tomllib.loads((ROOT / 'Cargo.toml').read_text(encoding='utf-8'))
+        packages: dict[str, set[str]] = {}
+        for member in workspace_toml['workspace']['members']:
+            manifest = tomllib.loads((ROOT / member / 'Cargo.toml').read_text(encoding='utf-8'))
+            pkg_name = manifest['package']['name']
+            declared_features = set(manifest.get('features', {}).keys())
+            for dep_table in ('dependencies', 'dev-dependencies', 'build-dependencies'):
+                for dep_name, spec in manifest.get(dep_table, {}).items():
+                    if isinstance(spec, dict) and spec.get('optional') is True:
+                        declared_features.add(dep_name)
+            packages[pkg_name] = declared_features
+
+        def validate_warm_commands(step_body: str) -> int:
+            checked = 0
+            for raw_line in step_body.splitlines():
+                line = raw_line.strip()
+                if not line or line.startswith('#'):
+                    continue
+                tokens = shlex.split(line)
+                if 'cargo' not in tokens:
+                    continue
+                cargo_args = tokens[tokens.index('cargo') + 1:]
+                selected_pkgs = [cargo_args[i + 1] for i, tok in enumerate(cargo_args[:-1]) if tok in ('-p', '--package')]
+                selected_features: list[str] = []
+                for i, tok in enumerate(cargo_args[:-1]):
+                    if tok == '--features':
+                        selected_features.extend(f for f in re.split(r'[\s,]+', cargo_args[i + 1]) if f)
+                self.assertTrue(selected_pkgs, f'expected -p/--package in warm command: {line}')
+                for pkg in selected_pkgs:
+                    self.assertIn(pkg, packages, f'unknown workspace package {pkg!r} in warm command: {line}')
+                    for feat in selected_features:
+                        self.assertIn(
+                            feat,
+                            packages[pkg],
+                            f'package {pkg!r} has no feature {feat!r} in warm command: {line}',
+                        )
+                checked += 1
+            return checked
+
+        jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text(encoding='utf-8'))
+        warm_step = jobs['rust-image-native-cache'].split(
+            '      - name: Warm the exact pixel-world bridge and rust-baseline dependency contexts\n', 1
+        )[1].split('\n      - ', 1)[0]
+        warm_run = warm_step.split('        run: |\n', 1)[1]
+        self.assertGreaterEqual(validate_warm_commands(warm_run), 15)
+
+        with self.assertRaisesRegex(AssertionError, "package 'oasis7_protocol_tools' has no feature 'test_tier_required'"):
+            validate_warm_commands(
+                warm_run
+                + '\n          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_protocol_tools --features test_tier_required --tests\n'
+            )
 
 
 if __name__ == '__main__':

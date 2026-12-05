@@ -91,12 +91,21 @@ class SourceCompatibility(unittest.TestCase):
 
 class WorkflowRouting(unittest.TestCase):
     ROOT = globals()['ROOT']
-    IMAGE = "ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5"
-    KEY = "ci-rust-release-web-1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5"
+    IMAGE = "ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef"
+    IMAGE_SOURCE = "c07add93dad91431870597ea9a476d8d8e2097dc"
+    KEY = "ci-rust-release-web-c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef"
 
     @staticmethod
     def job(text, name):
         return re.search(r"(?ms)^  " + name + r":\n.*?(?=^  [A-Za-z0-9_-]+:\n|\Z)", text)[0]
+
+    @classmethod
+    def plan_contract(cls, plan_job):
+        assert "webImageCompatible: ${{ steps.source.outputs.webImageCompatible }}\n" in plan_job
+        assert ("REQUESTED_MODE: ${{ github.event_name == 'workflow_dispatch' && "
+                "(inputs.mode || 'release') || 'release' }}\n") in plan_job
+        assert ("run: python3 scripts/package-source-plan.py --release --mode \"$REQUESTED_MODE\" "
+                "--release-web-image-source " + cls.IMAGE_SOURCE + "\n") in plan_job
 
     @classmethod
     def reader_contract(cls, job):
@@ -109,7 +118,7 @@ class WorkflowRouting(unittest.TestCase):
         assert 'ref: ${{ github.workflow_sha }}' in body
         assert "fetch-depth: ${{ env.RELEASE_WEB_IMAGE_COMPATIBLE == 'true' && '0' || '1' }}" in body
         assert "sparse-checkout: ${{ env.RELEASE_WEB_IMAGE_COMPATIBLE != 'true' && '.github/actions/setup-linux-mold' || '' }}" in body
-        assert '--preflight --image-source 0549bd1d6e256c57104149948864748d940428d3 --source' in body
+        assert '--preflight --image-source ' + cls.IMAGE_SOURCE + ' --source' in body
         assert 'ref: ${{ needs.plan.outputs.checkoutSha }}' in body
         assert 'test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"' in body
         assert body.index('Verify the fixed Release Web image from trusted workflow tools') < body.index('Configure pinned mold')
@@ -129,6 +138,7 @@ class WorkflowRouting(unittest.TestCase):
     def test_two_readers_keep_host_route_and_bind_readonly_image_cache(self):
         for filename in ('release-packages.yml',):
             text = (self.ROOT / '.github/workflows' / filename).read_text()
+            plan_job = self.job(text, 'plan')
             job = self.job(text, 'release_gate_web')
             with self.subTest(filename=filename):
                 if self.IMAGE not in job:
@@ -146,10 +156,20 @@ class WorkflowRouting(unittest.TestCase):
                     self.assertIn('exec ./scripts/release-gate.sh', helper)
                     self.assertIn('--web-headed', helper)
                     continue
+                self.assertIn('- mainnet-readonly\n', text.split('\njobs:\n', 1)[0])
+                self.plan_contract(plan_job)
+                for bad_plan in (
+                    plan_job.replace('--release-web-image-source ' + self.IMAGE_SOURCE,
+                                     '--release-web-image-source ' + '0' * 40),
+                    plan_job.replace('--mode "$REQUESTED_MODE" ', ''),
+                ):
+                    with self.assertRaises(AssertionError):
+                        self.plan_contract(bad_plan)
                 self.reader_contract(job)
                 for bad in (job.replace("save-if: false", "save-if: true"),
                             job.replace("env.RELEASE_WEB_IMAGE_COMPATIBLE == 'true'", "always()"),
                             job.replace(self.KEY, 'release-packages-web-wasm-trusted-v3'),
+                            job.replace('--image-source ' + self.IMAGE_SOURCE, '--image-source ' + '0' * 40),
                             job.replace("      RELEASE_WEB_IMAGE_COMPATIBLE:", "      RUST_RELEASE_WEB_IMAGE: injected\n      RELEASE_WEB_IMAGE_COMPATIBLE:")):
                     with self.assertRaises(AssertionError):
                         self.reader_contract(bad)
@@ -170,7 +190,7 @@ class WorkflowRouting(unittest.TestCase):
         self.assertIn('image: ' + self.IMAGE, job)
         self.assertIn('RUST_RELEASE_WEB_IMAGE: ' + self.IMAGE, job)
         self.assertIn('fetch-depth: 0', job)
-        self.assertIn('--preflight --image-source 0549bd1d6e256c57104149948864748d940428d3 --source', job)
+        self.assertIn('--preflight --image-source ' + self.IMAGE_SOURCE + ' --source', job)
         self.assertIn("github.ref == 'refs/heads/main' && github.workflow_sha == github.sha", job)
         self.assertIn('OASIS7_DEPENDENCY_CACHE_FAMILY: release-web-image', job)
         self.assertIn('shared-key: ' + self.KEY, job)

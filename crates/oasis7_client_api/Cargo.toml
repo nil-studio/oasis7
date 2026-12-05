@@ -9,7 +9,7 @@ path = "src/lib.rs"
 
 [features]
 signature-metrics = []
-# A2 development-only experiment; never enabled by production consumers.
+# A2 development-only experiment; retire with #8334.
 action-frame-pilot = []
 
 [dependencies]

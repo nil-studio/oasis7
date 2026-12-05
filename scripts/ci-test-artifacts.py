@@ -2329,6 +2329,8 @@ class UnitProfile:
         self.current = None
         self.failed = False
         self.package_labels = {}
+        self.host_triples = {}
+        self.host_triple = self.explicit_target = None
         header = {'event': 'run', 'schema_version': 1, 'partition': partition,
                    **{k: (plan or {}).get(k) for k in ('source_sha', 'tested_sha', 'policy_sha')},
                    'run': os.environ.get('GITHUB_RUN_ID'), 'attempt': os.environ.get('GITHUB_RUN_ATTEMPT'),
@@ -2352,7 +2354,66 @@ class UnitProfile:
             self.failed = True
             self.dropped += 1
 
-    def begin(self, variant, command, *, warmup=False):
+    def compiler_host(self, env):
+        """Query the standard rustc, never an unverified compiler override."""
+        if env is None:
+            return None
+        try:
+            compiler = shutil.which('rustc', path=env.get('PATH'))
+            if not compiler or any(env.get(key) not in (None, '', compiler)
+                                   for key in ('RUSTC', 'CARGO_BUILD_RUSTC')):
+                return None
+            if any(env.get(key) for key in ('RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER',
+                                           'CARGO_BUILD_RUSTC_WRAPPER', 'CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER')):
+                return None
+            key = (compiler, env.get('PATH'), env.get('RUSTUP_TOOLCHAIN'), env.get('RUSTUP_HOME'))
+            if key not in self.host_triples:
+                result = subprocess.run([compiler, '-vV'], cwd=self.root, env=env,
+                                        capture_output=True, text=True, timeout=3, check=True)
+                hosts = re.findall(r'^host: ([a-z0-9_]+(?:-[a-z0-9_]+){2,4})$', result.stdout, re.M)
+                self.host_triples[key] = hosts[0] if len(hosts) == 1 else None
+            return self.host_triples[key]
+        except (OSError, ValueError, TypeError, subprocess.SubprocessError):
+            return None
+
+    def artifact_target_identity(self, filenames, kinds):
+        """Infer physical compilation layout, not a full rustc Unit or dependency role."""
+        host_kind = bool(set(kinds) & {'proc-macro', 'custom-build'})
+        unknown = ('host' if host_kind else 'unknown', None, 'partial')
+        if not self.host_triple or not filenames:
+            return unknown
+        layouts = set()
+        try:
+            target = self.root / 'target'
+            if target.resolve(strict=True) != target:
+                return unknown
+            for filename in filenames:
+                file = Path(filename)
+                if not file.is_absolute() or file.resolve(strict=True) != file or not file.is_file():
+                    return unknown
+                parts = file.relative_to(target).parts
+                if len(parts) >= 2 and parts[0] in ('debug', 'release'):
+                    layouts.add(('host', self.host_triple))
+                elif (len(parts) >= 3 and parts[0] == self.explicit_target
+                      and self.explicit_target in (self.host_triple, 'wasm32-unknown-unknown')
+                      and parts[1] in ('debug', 'release') and not host_kind):
+                    layouts.add(('target', self.explicit_target))
+                else:
+                    return unknown
+            if len(layouts) == 1:
+                kind, triple = layouts.pop()
+                return kind, triple, 'path_inferred'
+        except (OSError, ValueError, TypeError):
+            pass
+        return unknown
+
+    def begin(self, variant, command, *, warmup=False, env=None):
+        self.host_triple = self.compiler_host(env)
+        explicit = [command[i + 1] for i, token in enumerate(command[:-1]) if token == '--target']
+        explicit += [token.partition('=')[2] for token in command if token.startswith('--target=')]
+        if not explicit and env is not None and env.get('CARGO_BUILD_TARGET'):
+            explicit = [env['CARGO_BUILD_TARGET']]
+        self.explicit_target = explicit[0] if len(explicit) == 1 else None
         self.index += 1
         self.current = (self.index, time.monotonic())
         if self.timing is not None:
@@ -2360,8 +2421,8 @@ class UnitProfile:
         self.emit({'event': 'invocation', 'id': self.index, 'variant': variant, 'warmup': warmup,
                    'command_sha256': hashlib.sha256(json.dumps(
                        [arg for arg in command if arg != '--timings']).encode()).hexdigest(),
-                   'explicit_target': next((command[i+1] for i, token in enumerate(command[:-1])
-                                            if token == '--target'), None),
+                   'explicit_target': self.explicit_target if self.explicit_target in
+                                      (self.host_triple, 'wasm32-unknown-unknown') else None,
                    'default_features': '--no-default-features' not in command})
 
     def package_label(self, package_id, manifest):
@@ -2420,6 +2481,7 @@ class UnitProfile:
                 if stat.S_ISREG(info.st_mode) and inode not in inodes:
                     inodes.add(inode)
                     size += info.st_size
+            compile_kind, target_triple, confidence = self.artifact_target_identity(artifact['filenames'], kinds)
             self.emit({'event': 'unit', 'invocation': self.current[0], 'package': package,
                        'package_label': label, 'local': local,
                        'target': target['name'], 'kind': kinds, 'crate_types': sorted(target.get('crate_types', [])),
@@ -2427,10 +2489,10 @@ class UnitProfile:
                        'profile': {key: profile.get(key) for key in
                                    ('test', 'opt_level', 'debuginfo', 'debug_assertions', 'overflow_checks')},
                        'fresh': artifact['fresh'] is True,
-                       'compile_kind': 'host' if set(kinds) & {'proc-macro', 'custom-build'} else 'unknown',
-                       'target_triple': None, 'fingerprint': next(iter(hashes)) if len(hashes) == 1 else None,
+                       'compile_kind': compile_kind, 'target_triple': target_triple,
+                       'fingerprint': next(iter(hashes)) if len(hashes) == 1 else None,
                        'artifact_bytes': size if inodes else None, 'duration_ms': None,
-                       'timing_source': 'unknown', 'identity_confidence': 'partial'})
+                       'timing_source': 'unknown', 'identity_confidence': confidence})
         except (OSError, ValueError, TypeError, KeyError, AttributeError):
             self.dropped += 1
 
@@ -2660,7 +2722,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             command.append('--timings')
         print('+ ' + ' '.join(command), flush=True)
         if unit_profile is not None:
-            unit_profile.begin(variant, command)
+            unit_profile.begin(variant, command, env=variant_env)
         with BuildObservation(variant, diagnostics_dir, timing_directory) as observation, \
                 subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT) as process:
             observation.attach(process)
@@ -2909,7 +2971,7 @@ def _warm_ordinary_targeted_cache(cache_state, env, variants, *, plan=None, unit
     local_units = local_fresh = dependency_units = dependency_fresh = 0
     print('+ ' + ' '.join(command), flush=True)
     if unit_profile is not None:
-        unit_profile.begin('targeted-cache-warmup', command, warmup=True)
+        unit_profile.begin('targeted-cache-warmup', command, warmup=True, env=env)
     try:
         with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env, cwd=ROOT) as process:
             for line in process.stdout:
@@ -5055,10 +5117,49 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         entry_cases = set(binary['tests']) - set(binary['ignored_tests']) - skipped
         if len(entry_cases) < len(owners):
             raise ValueError('targeted ordinary runtime partitions must each execute behavior tests')
-        # No per-case duration history exists yet. Hash ordering avoids clustering
-        # names from one module, then round-robin balances counts deterministically.
+        # Hash ordering avoids clustering names from one module deterministically.
         ordered = sorted(entry_cases, key=lambda name: (hashlib.sha256(name.encode()).digest(), name))
-        entry_selected = {owner: set(ordered[index::len(owners)]) for index, owner in enumerate(owners)}
+        target_prefix = (binary['package'], '-'.join(binary['target_kind']), binary['target'], binary['variant'])
+        exact_case_costs = {
+            selector: ms for (pkg, kind, tgt, var, mode, selector), ms in costs.items()
+            if (pkg, kind, tgt, var) == target_prefix and mode == 'exact'
+        }
+        filter_case_costs = sorted(
+            ((selector, ms) for (pkg, kind, tgt, var, mode, selector), ms in costs.items()
+             if (pkg, kind, tgt, var) == target_prefix and mode == 'filter'),
+            key=lambda item: (-len(item[0]), item[0]),
+        )
+
+        def case_cost(case_name):
+            if case_name in exact_case_costs:
+                return exact_case_costs[case_name]
+            for prefix, ms in filter_case_costs:
+                if case_name.startswith(prefix):
+                    return ms
+            return 0
+
+        case_weights = {name: case_cost(name) for name in ordered}
+        has_case_costs = any(case_weights.values())
+        if has_case_costs:
+            # Place heaviest known cases first by LPT across owners, then fill
+            # unmeasured cases round-robin to keep counts and loads balanced.
+            owner_lists = {owner: [] for owner in owners}
+            owner_loads = {owner: 0 for owner in owners}
+            heavy = sorted((name for name in ordered if case_weights[name] > 0),
+                           key=lambda name: (-case_weights[name], hashlib.sha256(name.encode()).digest(), name))
+            light = [name for name in ordered if case_weights[name] == 0]
+            for name in heavy:
+                target_owner = min(owners, key=lambda o: (owner_loads[o], len(owner_lists[o]), owners.index(o)))
+                owner_lists[target_owner].append(name)
+                owner_loads[target_owner] += case_weights[name]
+            for name in light:
+                target_owner = min(owners, key=lambda o: (len(owner_lists[o]), owner_loads[o], owners.index(o)))
+                owner_lists[target_owner].append(name)
+            entry_selected = {owner: set(owner_lists[owner]) for owner in owners}
+        else:
+            owner_lists = {owner: ordered[index::len(owners)] for index, owner in enumerate(owners)}
+            owner_loads = {owner: 0 for owner in owners}
+            entry_selected = {owner: set(owner_lists[owner]) for owner in owners}
         if (set.union(*entry_selected.values()) != entry_cases
                 or sum(map(len, entry_selected.values())) != len(entry_cases)
                 or any(not names for names in entry_selected.values())):
@@ -5067,8 +5168,23 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         for index, owner in enumerate(owners):
             names = entry_selected[owner]
             if sub_batch:
-                owner_ordered = ordered[index::len(owners)]
-                halves = (set(owner_ordered[0::2]), set(owner_ordered[1::2]))
+                owner_ordered = owner_lists[owner]
+                if has_case_costs:
+                    sub_lists = ([], [])
+                    sub_loads = [0, 0]
+                    sub_heavy = sorted((name for name in owner_ordered if case_weights[name] > 0),
+                                       key=lambda name: (-case_weights[name], hashlib.sha256(name.encode()).digest(), name))
+                    sub_light = [name for name in owner_ordered if case_weights[name] == 0]
+                    for name in sub_heavy:
+                        sub_idx = min((0, 1), key=lambda i: (sub_loads[i], len(sub_lists[i]), i))
+                        sub_lists[sub_idx].append(name)
+                        sub_loads[sub_idx] += case_weights[name]
+                    for name in sub_light:
+                        sub_idx = min((0, 1), key=lambda i: (len(sub_lists[i]), sub_loads[i], i))
+                        sub_lists[sub_idx].append(name)
+                    halves = (set(sub_lists[0]), set(sub_lists[1]))
+                else:
+                    halves = (set(owner_ordered[0::2]), set(owner_ordered[1::2]))
                 buckets[owner].extend(
                     dict(split_entry, skip_exact=sorted(set(split_entry.get('skip_exact', ())) | (entry_cases - half)),
                          count=len(half), batch_label=f"{split_entry['binary']}[{sub_index}/2]")
@@ -5079,7 +5195,9 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
                     dict(split_entry, skip_exact=sorted(set(split_entry.get('skip_exact', ())) | (entry_cases - names)),
                          count=len(names))
                 )
-            if split_entry is parent and profile is None:
+            if has_case_costs and profile is not None:
+                loads[owner] += owner_loads[owner]
+            elif split_entry is parent and profile is None:
                 loads[owner] += len(names)
             counts[owner] += len(names)
         if split_entry is parent:

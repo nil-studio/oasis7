@@ -1,0 +1,3965 @@
+{
+  "format": "action-abi-v2-world-rule-services-organizations",
+  "baseline": "8189377e34dd745ce83cf680e578a890fede428a",
+  "coverage": {
+    "EmergencySupplyCommandV1": 12,
+    "MinimumServiceCommandV1": 1,
+    "OrganizationContinuityCommandV1": 15,
+    "OrganizationVoluntaryCaseKindV1": 2,
+    "OrganizationRemedyKindV1": 2,
+    "OrganizationRemedyOutcomeV1": 4,
+    "OrganizationEstateOperationV1": 6
+  },
+  "samples": [
+    {
+      "family": "EmergencySupply",
+      "family_index": 4,
+      "kind": "Observe",
+      "variant_index": 0,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-1\",\"command\":{\"kind\":\"EmergencySupply\",\"data\":{\"command\":{\"kind\":\"Observe\",\"data\":{\"region_id\":\"region-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d3167636f6d6d616e64a2646b696e646f456d657267656e6379537570706c796464617461a167636f6d6d616e64a2646b696e64674f6273657276656464617461a169726567696f6e5f696468726567696f6e2d31",
+      "packed_hex": "a2000001a300676167656e742d61016b64656c6567617465642d3102a2000401a100a2000001a10068726567696f6e2d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a169726567696f6e5f696468726567696f6e2d31646b696e64674f627365727665646b696e646f456d657267656e6379537570706c79686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d31647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-1",
+            "command": {
+              "kind": "EmergencySupply",
+              "data": {
+                "command": {
+                  "kind": "Observe",
+                  "data": {
+                    "region_id": "region-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-1"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "EmergencySupply",
+            "data": {
+              "command": {
+                "kind": "Observe",
+                "data": {
+                  "region_id": "region-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "EmergencySupply",
+      "family_index": 4,
+      "kind": "RegisterService",
+      "variant_index": 1,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-2\",\"command\":{\"kind\":\"EmergencySupply\",\"data\":{\"command\":{\"kind\":\"RegisterService\",\"data\":{\"proposal_key\":\"proposal-1\",\"registration\":{\"obligation_id\":\"obligation-1\",\"beneficiary_id\":\"agent-a\",\"controller_id\":\"agent-b\",\"region_id\":\"region-1\",\"location_id\":\"site-1\",\"registered_at\":12,\"electricity_per_interval\":15,\"public_critical\":true,\"recipe_ids\":[\"recipe-a\",\"recipe-b\"],\"source_ref\":\"source-1\"}}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d3267636f6d6d616e64a2646b696e646f456d657267656e6379537570706c796464617461a167636f6d6d616e64a2646b696e646f5265676973746572536572766963656464617461a26c70726f706f73616c5f6b65796a70726f706f73616c2d316c726567697374726174696f6eaa6d6f626c69676174696f6e5f69646c6f626c69676174696f6e2d316e62656e65666963696172795f6964676167656e742d616d636f6e74726f6c6c65725f6964676167656e742d6269726567696f6e5f696468726567696f6e2d316b6c6f636174696f6e5f696466736974652d316d726567697374657265645f61740c7818656c6563747269636974795f7065725f696e74657276616c0f6f7075626c69635f637269746963616cf56a7265636970655f69647382687265636970652d61687265636970652d626a736f757263655f72656668736f757263652d31",
+      "packed_hex": "a2000001a300676167656e742d61016b64656c6567617465642d3202a2000401a100a2000101a2006a70726f706f73616c2d3101aa006c6f626c69676174696f6e2d3101676167656e742d6102676167656e742d620368726567696f6e2d310466736974652d31050c060f07f50882687265636970652d61687265636970652d620968736f757263652d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a26c70726f706f73616c5f6b65796a70726f706f73616c2d316c726567697374726174696f6eaa69726567696f6e5f696468726567696f6e2d316a7265636970655f69647382687265636970652d61687265636970652d626a736f757263655f72656668736f757263652d316b6c6f636174696f6e5f696466736974652d316d636f6e74726f6c6c65725f6964676167656e742d626d6f626c69676174696f6e5f69646c6f626c69676174696f6e2d316d726567697374657265645f61740c6e62656e65666963696172795f6964676167656e742d616f7075626c69635f637269746963616cf57818656c6563747269636974795f7065725f696e74657276616c0f646b696e646f526567697374657253657276696365646b696e646f456d657267656e6379537570706c79686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d32647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-2",
+            "command": {
+              "kind": "EmergencySupply",
+              "data": {
+                "command": {
+                  "kind": "RegisterService",
+                  "data": {
+                    "proposal_key": "proposal-1",
+                    "registration": {
+                      "obligation_id": "obligation-1",
+                      "beneficiary_id": "agent-a",
+                      "controller_id": "agent-b",
+                      "region_id": "region-1",
+                      "location_id": "site-1",
+                      "registered_at": 12,
+                      "electricity_per_interval": 15,
+                      "public_critical": true,
+                      "recipe_ids": [
+                        "recipe-a",
+                        "recipe-b"
+                      ],
+                      "source_ref": "source-1"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-2"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "EmergencySupply",
+            "data": {
+              "command": {
+                "kind": "RegisterService",
+                "data": {
+                  "proposal_key": "proposal-1",
+                  "registration": {
+                    "obligation_id": "obligation-1",
+                    "beneficiary_id": "agent-a",
+                    "controller_id": "agent-b",
+                    "region_id": "region-1",
+                    "location_id": "site-1",
+                    "registered_at": 12,
+                    "electricity_per_interval": 15,
+                    "public_critical": true,
+                    "recipe_ids": [
+                      "recipe-a",
+                      "recipe-b"
+                    ],
+                    "source_ref": "source-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "EmergencySupply",
+      "family_index": 4,
+      "kind": "PublishEvidence",
+      "variant_index": 2,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-3\",\"command\":{\"kind\":\"EmergencySupply\",\"data\":{\"command\":{\"kind\":\"PublishEvidence\",\"data\":{\"proposal_key\":\"proposal-1\",\"evidence\":{\"region_id\":\"region-1\",\"region_budget_lineage\":\"lineage-1\",\"observations\":[{\"window_start\":10,\"world_root\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"obligation_ids\":[\"obligation-1\",\"obligation-2\"],\"normal_coverage\":{\"obligation-1\":12,\"obligation-2\":0}}],\"source_ref\":\"source-1\"}}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d3367636f6d6d616e64a2646b696e646f456d657267656e6379537570706c796464617461a167636f6d6d616e64a2646b696e646f5075626c69736845766964656e63656464617461a26c70726f706f73616c5f6b65796a70726f706f73616c2d316865766964656e6365a469726567696f6e5f696468726567696f6e2d3175726567696f6e5f6275646765745f6c696e65616765696c696e656167652d316c6f62736572766174696f6e7381a46c77696e646f775f73746172740a6a776f726c645f726f6f747840646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646e6f626c69676174696f6e5f696473826c6f626c69676174696f6e2d316c6f626c69676174696f6e2d326f6e6f726d616c5f636f766572616765a26c6f626c69676174696f6e2d310c6c6f626c69676174696f6e2d32006a736f757263655f72656668736f757263652d31",
+      "packed_hex": "a2000001a300676167656e742d61016b64656c6567617465642d3302a2000401a100a2000201a2006a70726f706f73616c2d3101a40068726567696f6e2d3101696c696e656167652d310281a4000a0178406464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646402826c6f626c69676174696f6e2d316c6f626c69676174696f6e2d3203a26c6f626c69676174696f6e2d310c6c6f626c69676174696f6e2d32000368736f757263652d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a26865766964656e6365a469726567696f6e5f696468726567696f6e2d316a736f757263655f72656668736f757263652d316c6f62736572766174696f6e7381a46a776f726c645f726f6f747840646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646464646c77696e646f775f73746172740a6e6f626c69676174696f6e5f696473826c6f626c69676174696f6e2d316c6f626c69676174696f6e2d326f6e6f726d616c5f636f766572616765a26c6f626c69676174696f6e2d310c6c6f626c69676174696f6e2d320075726567696f6e5f6275646765745f6c696e65616765696c696e656167652d316c70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e646f5075626c69736845766964656e6365646b696e646f456d657267656e6379537570706c79686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d33647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-3",
+            "command": {
+              "kind": "EmergencySupply",
+              "data": {
+                "command": {
+                  "kind": "PublishEvidence",
+                  "data": {
+                    "proposal_key": "proposal-1",
+                    "evidence": {
+                      "region_id": "region-1",
+                      "region_budget_lineage": "lineage-1",
+                      "observations": [
+                        {
+                          "window_start": 10,
+                          "world_root": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                          "obligation_ids": [
+                            "obligation-1",
+                            "obligation-2"
+                          ],
+                          "normal_coverage": {
+                            "obligation-1": 12,
+                            "obligation-2": 0
+                          }
+                        }
+                      ],
+                      "source_ref": "source-1"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-3"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "EmergencySupply",
+            "data": {
+              "command": {
+                "kind": "PublishEvidence",
+                "data": {
+                  "proposal_key": "proposal-1",
+                  "evidence": {
+                    "region_id": "region-1",
+                    "region_budget_lineage": "lineage-1",
+                    "observations": [
+                      {
+                        "window_start": 10,
+                        "world_root": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+                        "obligation_ids": [
+                          "obligation-1",
+                          "obligation-2"
+                        ],
+                        "normal_coverage": {
+                          "obligation-1": 12,
+                          "obligation-2": 0
+                        }
+                      }
+                    ],
+                    "source_ref": "source-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "EmergencySupply",
+      "family_index": 4,
+      "kind": "Authorize",
+      "variant_index": 3,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-4\",\"command\":{\"kind\":\"EmergencySupply\",\"data\":{\"command\":{\"kind\":\"Authorize\",\"data\":{\"proposal_key\":\"proposal-1\",\"evidence_id\":\"evidence-1\",\"reviewer_id\":\"agent-b\",\"starts_at\":15,\"expires_at\":60,\"quantity\":200}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d3467636f6d6d616e64a2646b696e646f456d657267656e6379537570706c796464617461a167636f6d6d616e64a2646b696e6469417574686f72697a656464617461a66c70726f706f73616c5f6b65796a70726f706f73616c2d316b65766964656e63655f69646a65766964656e63652d316b72657669657765725f6964676167656e742d62697374617274735f61740f6a657870697265735f6174183c687175616e7469747918c8",
+      "packed_hex": "a2000001a300676167656e742d61016b64656c6567617465642d3402a2000401a100a2000301a6006a70726f706f73616c2d31016a65766964656e63652d3102676167656e742d62030f04183c0518c8",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a6687175616e7469747918c8697374617274735f61740f6a657870697265735f6174183c6b65766964656e63655f69646a65766964656e63652d316b72657669657765725f6964676167656e742d626c70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e6469417574686f72697a65646b696e646f456d657267656e6379537570706c79686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d34647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-4",
+            "command": {
+              "kind": "EmergencySupply",
+              "data": {
+                "command": {
+                  "kind": "Authorize",
+                  "data": {
+                    "proposal_key": "proposal-1",
+                    "evidence_id": "evidence-1",
+                    "reviewer_id": "agent-b",
+                    "starts_at": 15,
+                    "expires_at": 60,
+                    "quantity": 200
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-4"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "EmergencySupply",
+            "data": {
+              "command": {
+                "kind": "Authorize",
+                "data": {
+                  "proposal_key": "proposal-1",
+                  "evidence_id": "evidence-1",
+                  "reviewer_id": "agent-b",
+                  "starts_at": 15,
+                  "expires_at": 60,
+                  "quantity": 200
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "EmergencySupply",
+      "family_index": 4,
+      "kind": "RefreshEvidence",
+      "variant_index": 4,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-5\",\"command\":{\"kind\":\"EmergencySupply\",\"data\":{\"command\":{\"kind\":\"RefreshEvidence\",\"data\":{\"authorization_id\":\"auth-1\",\"evidence_id\":\"evidence-2\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d3567636f6d6d616e64a2646b696e646f456d657267656e6379537570706c796464617461a167636f6d6d616e64a2646b696e646f5265667265736845766964656e63656464617461a270617574686f72697a6174696f6e5f696466617574682d316b65766964656e63655f69646a65766964656e63652d32",
+      "packed_hex": "a2000001a300676167656e742d61016b64656c6567617465642d3502a2000401a100a2000401a20066617574682d31016a65766964656e63652d32",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a26b65766964656e63655f69646a65766964656e63652d3270617574686f72697a6174696f6e5f696466617574682d31646b696e646f5265667265736845766964656e6365646b696e646f456d657267656e6379537570706c79686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d35647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-5",
+            "command": {
+              "kind": "EmergencySupply",
+              "data": {
+                "command": {
+                  "kind": "RefreshEvidence",
+                  "data": {
+                    "authorization_id": "auth-1",
+                    "evidence_id": "evidence-2"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-5"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "EmergencySupply",
+            "data": {
+              "command": {
+                "kind": "RefreshEvidence",
+                "data": {
+                  "authorization_id": "auth-1",
+                  "evidence_id": "evidence-2"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "EmergencySupply",
+      "family_index": 4,
+      "kind": "Request",
+      "variant_index": 5,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-6\",\"command\":{\"kind\":\"EmergencySupply\",\"data\":{\"command\":{\"kind\":\"Request\",\"data\":{\"authorization_id\":\"auth-1\",\"needs\":[{\"obligation_id\":\"obligation-1\",\"interval_start\":20}]}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d3667636f6d6d616e64a2646b696e646f456d657267656e6379537570706c796464617461a167636f6d6d616e64a2646b696e6467526571756573746464617461a270617574686f72697a6174696f6e5f696466617574682d31656e6565647381a26d6f626c69676174696f6e5f69646c6f626c69676174696f6e2d316e696e74657276616c5f737461727414",
+      "packed_hex": "a2000001a300676167656e742d61016b64656c6567617465642d3602a2000401a100a2000501a20066617574682d310181a2006c6f626c69676174696f6e2d310114",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a2656e6565647381a26d6f626c69676174696f6e5f69646c6f626c69676174696f6e2d316e696e74657276616c5f73746172741470617574686f72697a6174696f6e5f696466617574682d31646b696e646752657175657374646b696e646f456d657267656e6379537570706c79686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d36647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-6",
+            "command": {
+              "kind": "EmergencySupply",
+              "data": {
+                "command": {
+                  "kind": "Request",
+                  "data": {
+                    "authorization_id": "auth-1",
+                    "needs": [
+                      {
+                        "obligation_id": "obligation-1",
+                        "interval_start": 20
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-6"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "EmergencySupply",
+            "data": {
+              "command": {
+                "kind": "Request",
+                "data": {
+                  "authorization_id": "auth-1",
+                  "needs": [
+                    {
+                      "obligation_id": "obligation-1",
+                      "interval_start": 20
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "EmergencySupply",
+      "family_index": 4,
+      "kind": "Freeze",
+      "variant_index": 6,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-7\",\"command\":{\"kind\":\"EmergencySupply\",\"data\":{\"command\":{\"kind\":\"Freeze\",\"data\":{\"authorization_id\":\"auth-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d3767636f6d6d616e64a2646b696e646f456d657267656e6379537570706c796464617461a167636f6d6d616e64a2646b696e6466467265657a656464617461a170617574686f72697a6174696f6e5f696466617574682d31",
+      "packed_hex": "a2000001a300676167656e742d61016b64656c6567617465642d3702a2000401a100a2000601a10066617574682d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a170617574686f72697a6174696f6e5f696466617574682d31646b696e6466467265657a65646b696e646f456d657267656e6379537570706c79686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d37647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-7",
+            "command": {
+              "kind": "EmergencySupply",
+              "data": {
+                "command": {
+                  "kind": "Freeze",
+                  "data": {
+                    "authorization_id": "auth-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-7"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "EmergencySupply",
+            "data": {
+              "command": {
+                "kind": "Freeze",
+                "data": {
+                  "authorization_id": "auth-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "EmergencySupply",
+      "family_index": 4,
+      "kind": "Allocate",
+      "variant_index": 7,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-8\",\"command\":{\"kind\":\"EmergencySupply\",\"data\":{\"command\":{\"kind\":\"Allocate\",\"data\":{\"batch_id\":\"batch-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d3867636f6d6d616e64a2646b696e646f456d657267656e6379537570706c796464617461a167636f6d6d616e64a2646b696e6468416c6c6f636174656464617461a16862617463685f69646762617463682d31",
+      "packed_hex": "a2000001a300676167656e742d61016b64656c6567617465642d3802a2000401a100a2000701a1006762617463682d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a16862617463685f69646762617463682d31646b696e6468416c6c6f63617465646b696e646f456d657267656e6379537570706c79686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d38647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-8",
+            "command": {
+              "kind": "EmergencySupply",
+              "data": {
+                "command": {
+                  "kind": "Allocate",
+                  "data": {
+                    "batch_id": "batch-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-8"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "EmergencySupply",
+            "data": {
+              "command": {
+                "kind": "Allocate",
+                "data": {
+                  "batch_id": "batch-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "EmergencySupply",
+      "family_index": 4,
+      "kind": "Deliver",
+      "variant_index": 8,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-9\",\"command\":{\"kind\":\"EmergencySupply\",\"data\":{\"command\":{\"kind\":\"Deliver\",\"data\":{\"batch_id\":\"batch-1\",\"need_id\":\"need-1\",\"quantity\":15}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d3967636f6d6d616e64a2646b696e646f456d657267656e6379537570706c796464617461a167636f6d6d616e64a2646b696e646744656c697665726464617461a36862617463685f69646762617463682d31676e6565645f6964666e6565642d31687175616e746974790f",
+      "packed_hex": "a2000001a300676167656e742d61016b64656c6567617465642d3902a2000401a100a2000801a3006762617463682d3101666e6565642d31020f",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a3676e6565645f6964666e6565642d316862617463685f69646762617463682d31687175616e746974790f646b696e646744656c69766572646b696e646f456d657267656e6379537570706c79686163746f725f6964676167656e742d616a726571756573745f69646b64656c6567617465642d39647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-9",
+            "command": {
+              "kind": "EmergencySupply",
+              "data": {
+                "command": {
+                  "kind": "Deliver",
+                  "data": {
+                    "batch_id": "batch-1",
+                    "need_id": "need-1",
+                    "quantity": 15
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-9"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "EmergencySupply",
+            "data": {
+              "command": {
+                "kind": "Deliver",
+                "data": {
+                  "batch_id": "batch-1",
+                  "need_id": "need-1",
+                  "quantity": 15
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "EmergencySupply",
+      "family_index": 4,
+      "kind": "OpenReview",
+      "variant_index": 9,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-10\",\"command\":{\"kind\":\"EmergencySupply\",\"data\":{\"command\":{\"kind\":\"OpenReview\",\"data\":{\"batch_id\":\"batch-1\",\"need_id\":\"need-1\",\"reason_ref\":\"reason-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d313067636f6d6d616e64a2646b696e646f456d657267656e6379537570706c796464617461a167636f6d6d616e64a2646b696e646a4f70656e5265766965776464617461a36862617463685f69646762617463682d31676e6565645f6964666e6565642d316a726561736f6e5f72656668726561736f6e2d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d313002a2000401a100a2000901a3006762617463682d3101666e6565642d310268726561736f6e2d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a3676e6565645f6964666e6565642d316862617463685f69646762617463682d316a726561736f6e5f72656668726561736f6e2d31646b696e646a4f70656e526576696577646b696e646f456d657267656e6379537570706c79686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3130647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-10",
+            "command": {
+              "kind": "EmergencySupply",
+              "data": {
+                "command": {
+                  "kind": "OpenReview",
+                  "data": {
+                    "batch_id": "batch-1",
+                    "need_id": "need-1",
+                    "reason_ref": "reason-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-10"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "EmergencySupply",
+            "data": {
+              "command": {
+                "kind": "OpenReview",
+                "data": {
+                  "batch_id": "batch-1",
+                  "need_id": "need-1",
+                  "reason_ref": "reason-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "EmergencySupply",
+      "family_index": 4,
+      "kind": "DecideReview",
+      "variant_index": 10,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-11\",\"command\":{\"kind\":\"EmergencySupply\",\"data\":{\"command\":{\"kind\":\"DecideReview\",\"data\":{\"proposal_key\":\"proposal-1\",\"review_id\":\"review-1\",\"cancel_unsettled\":true}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d313167636f6d6d616e64a2646b696e646f456d657267656e6379537570706c796464617461a167636f6d6d616e64a2646b696e646c4465636964655265766965776464617461a36c70726f706f73616c5f6b65796a70726f706f73616c2d31697265766965775f6964687265766965772d317063616e63656c5f756e736574746c6564f5",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d313102a2000401a100a2000a01a3006a70726f706f73616c2d3101687265766965772d3102f5",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a3697265766965775f6964687265766965772d316c70726f706f73616c5f6b65796a70726f706f73616c2d317063616e63656c5f756e736574746c6564f5646b696e646c446563696465526576696577646b696e646f456d657267656e6379537570706c79686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3131647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-11",
+            "command": {
+              "kind": "EmergencySupply",
+              "data": {
+                "command": {
+                  "kind": "DecideReview",
+                  "data": {
+                    "proposal_key": "proposal-1",
+                    "review_id": "review-1",
+                    "cancel_unsettled": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-11"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "EmergencySupply",
+            "data": {
+              "command": {
+                "kind": "DecideReview",
+                "data": {
+                  "proposal_key": "proposal-1",
+                  "review_id": "review-1",
+                  "cancel_unsettled": true
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "EmergencySupply",
+      "family_index": 4,
+      "kind": "Close",
+      "variant_index": 11,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-12\",\"command\":{\"kind\":\"EmergencySupply\",\"data\":{\"command\":{\"kind\":\"Close\",\"data\":{\"authorization_id\":\"auth-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d313267636f6d6d616e64a2646b696e646f456d657267656e6379537570706c796464617461a167636f6d6d616e64a2646b696e6465436c6f73656464617461a170617574686f72697a6174696f6e5f696466617574682d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d313202a2000401a100a2000b01a10066617574682d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a170617574686f72697a6174696f6e5f696466617574682d31646b696e6465436c6f7365646b696e646f456d657267656e6379537570706c79686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3132647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-12",
+            "command": {
+              "kind": "EmergencySupply",
+              "data": {
+                "command": {
+                  "kind": "Close",
+                  "data": {
+                    "authorization_id": "auth-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-12"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "EmergencySupply",
+            "data": {
+              "command": {
+                "kind": "Close",
+                "data": {
+                  "authorization_id": "auth-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "MinimumService",
+      "family_index": 2,
+      "kind": "Register",
+      "variant_index": 0,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-13\",\"command\":{\"kind\":\"MinimumService\",\"data\":{\"command\":{\"kind\":\"Register\",\"data\":{\"registration\":{\"obligation_id\":\"obligation-1\",\"beneficiary_id\":\"agent-a\",\"controller_id\":\"agent-b\",\"region_id\":\"region-1\",\"location_id\":\"site-1\",\"registered_at\":12,\"electricity_per_interval\":15,\"public_critical\":true,\"recipe_ids\":[\"recipe-a\",\"recipe-b\"],\"source_ref\":\"source-1\"},\"region_budget_lineage\":\"lineage-1\",\"certificate\":{\"proposal_id\":9,\"manifest_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"consensus_height\":12,\"epoch_id\":2,\"validator_set_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"stake_root\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"threshold_bps\":6700,\"min_unique_signers\":2,\"threshold\":3,\"signatures\":{\"node-a\":\"signature-a\",\"node-b\":\"signature-b\"}}}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d313367636f6d6d616e64a2646b696e646e4d696e696d756d536572766963656464617461a167636f6d6d616e64a2646b696e646852656769737465726464617461a36c726567697374726174696f6eaa6d6f626c69676174696f6e5f69646c6f626c69676174696f6e2d316e62656e65666963696172795f6964676167656e742d616d636f6e74726f6c6c65725f6964676167656e742d6269726567696f6e5f696468726567696f6e2d316b6c6f636174696f6e5f696466736974652d316d726567697374657265645f61740c7818656c6563747269636974795f7065725f696e74657276616c0f6f7075626c69635f637269746963616cf56a7265636970655f69647382687265636970652d61687265636970652d626a736f757263655f72656668736f757263652d3175726567696f6e5f6275646765745f6c696e65616765696c696e656167652d316b6365727469666963617465aa6b70726f706f73616c5f6964096d6d616e69666573745f6861736878406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616170636f6e73656e7375735f6865696768740c6865706f63685f6964027276616c696461746f725f7365745f686173687840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626a7374616b655f726f6f747840636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636d7468726573686f6c645f627073191a2c726d696e5f756e697175655f7369676e65727302697468726573686f6c64036a7369676e617475726573a2666e6f64652d616b7369676e61747572652d61666e6f64652d626b7369676e61747572652d62",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d313302a2000201a100a2000001a300aa006c6f626c69676174696f6e2d3101676167656e742d6102676167656e742d620368726567696f6e2d310466736974652d31050c060f07f50882687265636970652d61687265636970652d620968736f757263652d3101696c696e656167652d3102aa000901784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161020c0302047840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262620578406363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636306191a2c0702080309a2666e6f64652d616b7369676e61747572652d61666e6f64652d626b7369676e61747572652d62",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a36b6365727469666963617465aa6865706f63685f696402697468726573686f6c64036a7369676e617475726573a2666e6f64652d616b7369676e61747572652d61666e6f64652d626b7369676e61747572652d626a7374616b655f726f6f747840636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636b70726f706f73616c5f6964096d6d616e69666573745f686173687840616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616d7468726573686f6c645f627073191a2c70636f6e73656e7375735f6865696768740c726d696e5f756e697175655f7369676e657273027276616c696461746f725f7365745f686173687840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626c726567697374726174696f6eaa69726567696f6e5f696468726567696f6e2d316a7265636970655f69647382687265636970652d61687265636970652d626a736f757263655f72656668736f757263652d316b6c6f636174696f6e5f696466736974652d316d636f6e74726f6c6c65725f6964676167656e742d626d6f626c69676174696f6e5f69646c6f626c69676174696f6e2d316d726567697374657265645f61740c6e62656e65666963696172795f6964676167656e742d616f7075626c69635f637269746963616cf57818656c6563747269636974795f7065725f696e74657276616c0f75726567696f6e5f6275646765745f6c696e65616765696c696e656167652d31646b696e64685265676973746572646b696e646e4d696e696d756d53657276696365686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3133647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-13",
+            "command": {
+              "kind": "MinimumService",
+              "data": {
+                "command": {
+                  "kind": "Register",
+                  "data": {
+                    "registration": {
+                      "obligation_id": "obligation-1",
+                      "beneficiary_id": "agent-a",
+                      "controller_id": "agent-b",
+                      "region_id": "region-1",
+                      "location_id": "site-1",
+                      "registered_at": 12,
+                      "electricity_per_interval": 15,
+                      "public_critical": true,
+                      "recipe_ids": [
+                        "recipe-a",
+                        "recipe-b"
+                      ],
+                      "source_ref": "source-1"
+                    },
+                    "region_budget_lineage": "lineage-1",
+                    "certificate": {
+                      "proposal_id": 9,
+                      "manifest_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "consensus_height": 12,
+                      "epoch_id": 2,
+                      "validator_set_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                      "stake_root": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                      "threshold_bps": 6700,
+                      "min_unique_signers": 2,
+                      "threshold": 3,
+                      "signatures": {
+                        "node-a": "signature-a",
+                        "node-b": "signature-b"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-13"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "MinimumService",
+            "data": {
+              "command": {
+                "kind": "Register",
+                "data": {
+                  "registration": {
+                    "obligation_id": "obligation-1",
+                    "beneficiary_id": "agent-a",
+                    "controller_id": "agent-b",
+                    "region_id": "region-1",
+                    "location_id": "site-1",
+                    "registered_at": 12,
+                    "electricity_per_interval": 15,
+                    "public_critical": true,
+                    "recipe_ids": [
+                      "recipe-a",
+                      "recipe-b"
+                    ],
+                    "source_ref": "source-1"
+                  },
+                  "region_budget_lineage": "lineage-1",
+                  "certificate": {
+                    "proposal_id": 9,
+                    "manifest_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "consensus_height": 12,
+                    "epoch_id": 2,
+                    "validator_set_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "stake_root": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                    "threshold_bps": 6700,
+                    "min_unique_signers": 2,
+                    "threshold": 3,
+                    "signatures": {
+                      "node-a": "signature-a",
+                      "node-b": "signature-b"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "enable",
+      "variant_index": 0,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-14\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"enable\",\"data\":{\"organization_id\":\"org-1\",\"expected_charter_hash\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"governance_proposal_key\":\"proposal-1\",\"designated_successors\":[\"agent-a\"],\"neutral_maintainers\":[\"agent-b\"],\"appointment_authorities\":[\"agent-a\",\"agent-b\"],\"remedy_adjudicators\":[\"agent-c\"],\"residual_share_bps\":{\"agent-a\":5000,\"agent-b\":5000}}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d313467636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e6466656e61626c656464617461a86f6f7267616e697a6174696f6e5f6964656f72672d317565787065637465645f636861727465725f6861736878406565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656577676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d317564657369676e617465645f737563636573736f727381676167656e742d61736e65757472616c5f6d61696e7461696e65727381676167656e742d62776170706f696e746d656e745f617574686f72697469657382676167656e742d61676167656e742d627372656d6564795f61646a7564696361746f727381676167656e742d6372726573696475616c5f73686172655f627073a2676167656e742d61191388676167656e742d62191388",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d313402a2000301a100a2000001a800656f72672d3101784065656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565026a70726f706f73616c2d310381676167656e742d610481676167656e742d620582676167656e742d61676167656e742d620681676167656e742d6307a2676167656e742d61191388676167656e742d62191388",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a86f6f7267616e697a6174696f6e5f6964656f72672d3172726573696475616c5f73686172655f627073a2676167656e742d61191388676167656e742d62191388736e65757472616c5f6d61696e7461696e65727381676167656e742d627372656d6564795f61646a7564696361746f727381676167656e742d637564657369676e617465645f737563636573736f727381676167656e742d617565787065637465645f636861727465725f68617368784065656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565776170706f696e746d656e745f617574686f72697469657382676167656e742d61676167656e742d6277676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e6466656e61626c65646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3134647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-14",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "enable",
+                  "data": {
+                    "organization_id": "org-1",
+                    "expected_charter_hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                    "governance_proposal_key": "proposal-1",
+                    "designated_successors": [
+                      "agent-a"
+                    ],
+                    "neutral_maintainers": [
+                      "agent-b"
+                    ],
+                    "appointment_authorities": [
+                      "agent-a",
+                      "agent-b"
+                    ],
+                    "remedy_adjudicators": [
+                      "agent-c"
+                    ],
+                    "residual_share_bps": {
+                      "agent-a": 5000,
+                      "agent-b": 5000
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-14"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "enable",
+                "data": {
+                  "organization_id": "org-1",
+                  "expected_charter_hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                  "governance_proposal_key": "proposal-1",
+                  "designated_successors": [
+                    "agent-a"
+                  ],
+                  "neutral_maintainers": [
+                    "agent-b"
+                  ],
+                  "appointment_authorities": [
+                    "agent-a",
+                    "agent-b"
+                  ],
+                  "remedy_adjudicators": [
+                    "agent-c"
+                  ],
+                  "residual_share_bps": {
+                    "agent-a": 5000,
+                    "agent-b": 5000
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "register_activity_contract",
+      "variant_index": 1,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-15\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"register_activity_contract\",\"data\":{\"organization_id\":\"org-1\",\"contract_id\":\"contract-1\",\"expected_terms_hash\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"governance_proposal_key\":\"proposal-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d313567636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e64781a72656769737465725f61637469766974795f636f6e74726163746464617461a46f6f7267616e697a6174696f6e5f6964656f72672d316b636f6e74726163745f69646a636f6e74726163742d317365787065637465645f7465726d735f6861736878406666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666677676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d313502a2000301a100a2000101a400656f72672d31016a636f6e74726163742d3102784066666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666036a70726f706f73616c2d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a46b636f6e74726163745f69646a636f6e74726163742d316f6f7267616e697a6174696f6e5f6964656f72672d317365787065637465645f7465726d735f6861736878406666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666666677676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e64781a72656769737465725f61637469766974795f636f6e7472616374646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3135647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-15",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "register_activity_contract",
+                  "data": {
+                    "organization_id": "org-1",
+                    "contract_id": "contract-1",
+                    "expected_terms_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                    "governance_proposal_key": "proposal-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-15"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "register_activity_contract",
+                "data": {
+                  "organization_id": "org-1",
+                  "contract_id": "contract-1",
+                  "expected_terms_hash": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+                  "governance_proposal_key": "proposal-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "record_availability",
+      "variant_index": 2,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-16\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"record_availability\",\"data\":{\"organization_id\":\"org-1\",\"from_world_tick\":10,\"through_world_tick\":20,\"world_writes_available\":true,\"notice_available\":false,\"remedy_available\":true,\"certificate\":{\"proposal_id\":9,\"manifest_hash\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"consensus_height\":12,\"epoch_id\":2,\"validator_set_hash\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"stake_root\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"threshold_bps\":6700,\"min_unique_signers\":2,\"threshold\":3,\"signatures\":{\"node-a\":\"signature-a\",\"node-b\":\"signature-b\"}}}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d313667636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e64737265636f72645f617661696c6162696c6974796464617461a76f6f7267616e697a6174696f6e5f6964656f72672d316f66726f6d5f776f726c645f7469636b0a727468726f7567685f776f726c645f7469636b1476776f726c645f7772697465735f617661696c61626c65f5706e6f746963655f617661696c61626c65f47072656d6564795f617661696c61626c65f56b6365727469666963617465aa6b70726f706f73616c5f6964096d6d616e69666573745f6861736878406161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616170636f6e73656e7375735f6865696768740c6865706f63685f6964027276616c696461746f725f7365745f686173687840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626a7374616b655f726f6f747840636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636d7468726573686f6c645f627073191a2c726d696e5f756e697175655f7369676e65727302697468726573686f6c64036a7369676e617475726573a2666e6f64652d616b7369676e61747572652d61666e6f64652d626b7369676e61747572652d62",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d313602a2000301a100a2000201a700656f72672d31010a021403f504f405f506aa000901784061616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161020c0302047840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262620578406363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636306191a2c0702080309a2666e6f64652d616b7369676e61747572652d61666e6f64652d626b7369676e61747572652d62",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a76b6365727469666963617465aa6865706f63685f696402697468726573686f6c64036a7369676e617475726573a2666e6f64652d616b7369676e61747572652d61666e6f64652d626b7369676e61747572652d626a7374616b655f726f6f747840636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636363636b70726f706f73616c5f6964096d6d616e69666573745f686173687840616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616d7468726573686f6c645f627073191a2c70636f6e73656e7375735f6865696768740c726d696e5f756e697175655f7369676e657273027276616c696461746f725f7365745f686173687840626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626262626f66726f6d5f776f726c645f7469636b0a6f6f7267616e697a6174696f6e5f6964656f72672d31706e6f746963655f617661696c61626c65f47072656d6564795f617661696c61626c65f5727468726f7567685f776f726c645f7469636b1476776f726c645f7772697465735f617661696c61626c65f5646b696e64737265636f72645f617661696c6162696c697479646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3136647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-16",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "record_availability",
+                  "data": {
+                    "organization_id": "org-1",
+                    "from_world_tick": 10,
+                    "through_world_tick": 20,
+                    "world_writes_available": true,
+                    "notice_available": false,
+                    "remedy_available": true,
+                    "certificate": {
+                      "proposal_id": 9,
+                      "manifest_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                      "consensus_height": 12,
+                      "epoch_id": 2,
+                      "validator_set_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                      "stake_root": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                      "threshold_bps": 6700,
+                      "min_unique_signers": 2,
+                      "threshold": 3,
+                      "signatures": {
+                        "node-a": "signature-a",
+                        "node-b": "signature-b"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-16"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "record_availability",
+                "data": {
+                  "organization_id": "org-1",
+                  "from_world_tick": 10,
+                  "through_world_tick": 20,
+                  "world_writes_available": true,
+                  "notice_available": false,
+                  "remedy_available": true,
+                  "certificate": {
+                    "proposal_id": 9,
+                    "manifest_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                    "consensus_height": 12,
+                    "epoch_id": 2,
+                    "validator_set_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+                    "stake_root": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+                    "threshold_bps": 6700,
+                    "min_unique_signers": 2,
+                    "threshold": 3,
+                    "signatures": {
+                      "node-a": "signature-a",
+                      "node-b": "signature-b"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "finalize_availability_unknown",
+      "variant_index": 3,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-17\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"finalize_availability_unknown\",\"data\":{\"organization_id\":\"org-1\",\"through_world_tick\":21}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d313767636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e64781d66696e616c697a655f617661696c6162696c6974795f756e6b6e6f776e6464617461a26f6f7267616e697a6174696f6e5f6964656f72672d31727468726f7567685f776f726c645f7469636b15",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d313702a2000301a100a2000301a200656f72672d310115",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a26f6f7267616e697a6174696f6e5f6964656f72672d31727468726f7567685f776f726c645f7469636b15646b696e64781d66696e616c697a655f617661696c6162696c6974795f756e6b6e6f776e646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3137647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-17",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "finalize_availability_unknown",
+                  "data": {
+                    "organization_id": "org-1",
+                    "through_world_tick": 21
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-17"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "finalize_availability_unknown",
+                "data": {
+                  "organization_id": "org-1",
+                  "through_world_tick": 21
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "close_activity_tick",
+      "variant_index": 4,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-18\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"close_activity_tick\",\"data\":{\"organization_id\":\"org-1\",\"through_world_tick\":21,\"previous_close_hash\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"source_catalog_root\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"through_event_id\":4,\"through_event_hash\":\"3333333333333333333333333333333333333333333333333333333333333333\",\"close_hash\":\"4444444444444444444444444444444444444444444444444444444444444444\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d313867636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e6473636c6f73655f61637469766974795f7469636b6464617461a76f6f7267616e697a6174696f6e5f6964656f72672d31727468726f7567685f776f726c645f7469636b157370726576696f75735f636c6f73655f6861736878403131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313173736f757263655f636174616c6f675f726f6f74784032323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232707468726f7567685f6576656e745f696404727468726f7567685f6576656e745f686173687840333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333336a636c6f73655f68617368784034343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d313802a2000301a100a2000401a700656f72672d310115027840313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131310378403232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323204040578403333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333306784034343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a76a636c6f73655f686173687840343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434346f6f7267616e697a6174696f6e5f6964656f72672d31707468726f7567685f6576656e745f696404727468726f7567685f6576656e745f68617368784033333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333727468726f7567685f776f726c645f7469636b157370726576696f75735f636c6f73655f6861736878403131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313131313173736f757263655f636174616c6f675f726f6f74784032323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232646b696e6473636c6f73655f61637469766974795f7469636b646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3138647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-18",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "close_activity_tick",
+                  "data": {
+                    "organization_id": "org-1",
+                    "through_world_tick": 21,
+                    "previous_close_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+                    "source_catalog_root": "2222222222222222222222222222222222222222222222222222222222222222",
+                    "through_event_id": 4,
+                    "through_event_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+                    "close_hash": "4444444444444444444444444444444444444444444444444444444444444444"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-18"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "close_activity_tick",
+                "data": {
+                  "organization_id": "org-1",
+                  "through_world_tick": 21,
+                  "previous_close_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+                  "source_catalog_root": "2222222222222222222222222222222222222222222222222222222222222222",
+                  "through_event_id": 4,
+                  "through_event_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+                  "close_hash": "4444444444444444444444444444444444444444444444444444444444444444"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "close_activity_tick",
+      "variant_index": 4,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-19\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"close_activity_tick\",\"data\":{\"organization_id\":\"org-1\",\"through_world_tick\":21,\"previous_close_hash\":null,\"source_catalog_root\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"through_event_id\":4,\"through_event_hash\":\"3333333333333333333333333333333333333333333333333333333333333333\",\"close_hash\":\"4444444444444444444444444444444444444444444444444444444444444444\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d313967636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e6473636c6f73655f61637469766974795f7469636b6464617461a76f6f7267616e697a6174696f6e5f6964656f72672d31727468726f7567685f776f726c645f7469636b157370726576696f75735f636c6f73655f68617368f673736f757263655f636174616c6f675f726f6f74784032323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232707468726f7567685f6576656e745f696404727468726f7567685f6576656e745f686173687840333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333336a636c6f73655f68617368784034343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d313902a2000301a100a2000401a700656f72672d31011502f60378403232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323204040578403333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333306784034343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a76a636c6f73655f686173687840343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434343434346f6f7267616e697a6174696f6e5f6964656f72672d31707468726f7567685f6576656e745f696404727468726f7567685f6576656e745f68617368784033333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333333727468726f7567685f776f726c645f7469636b157370726576696f75735f636c6f73655f68617368f673736f757263655f636174616c6f675f726f6f74784032323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232323232646b696e6473636c6f73655f61637469766974795f7469636b646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3139647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-19",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "close_activity_tick",
+                  "data": {
+                    "organization_id": "org-1",
+                    "through_world_tick": 21,
+                    "previous_close_hash": null,
+                    "source_catalog_root": "2222222222222222222222222222222222222222222222222222222222222222",
+                    "through_event_id": 4,
+                    "through_event_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+                    "close_hash": "4444444444444444444444444444444444444444444444444444444444444444"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-19"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "close_activity_tick",
+                "data": {
+                  "organization_id": "org-1",
+                  "through_world_tick": 21,
+                  "previous_close_hash": null,
+                  "source_catalog_root": "2222222222222222222222222222222222222222222222222222222222222222",
+                  "through_event_id": 4,
+                  "through_event_hash": "3333333333333333333333333333333333333333333333333333333333333333",
+                  "close_hash": "4444444444444444444444444444444444444444444444444444444444444444"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "open_dormancy_case",
+      "variant_index": 5,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-20\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"open_dormancy_case\",\"data\":{\"organization_id\":\"org-1\",\"expected_manifest_root\":\"5555555555555555555555555555555555555555555555555555555555555555\",\"trigger_activity_receipt\":\"receipt-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d323067636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e64726f70656e5f646f726d616e63795f636173656464617461a36f6f7267616e697a6174696f6e5f6964656f72672d317665787065637465645f6d616e69666573745f726f6f747840353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535357818747269676765725f61637469766974795f7265636569707469726563656970742d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d323002a2000301a100a2000501a300656f72672d31017840353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535350269726563656970742d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a36f6f7267616e697a6174696f6e5f6964656f72672d317665787065637465645f6d616e69666573745f726f6f747840353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535357818747269676765725f61637469766974795f7265636569707469726563656970742d31646b696e64726f70656e5f646f726d616e63795f63617365646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3230647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-20",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "open_dormancy_case",
+                  "data": {
+                    "organization_id": "org-1",
+                    "expected_manifest_root": "5555555555555555555555555555555555555555555555555555555555555555",
+                    "trigger_activity_receipt": "receipt-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-20"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "open_dormancy_case",
+                "data": {
+                  "organization_id": "org-1",
+                  "expected_manifest_root": "5555555555555555555555555555555555555555555555555555555555555555",
+                  "trigger_activity_receipt": "receipt-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "open_dormancy_case",
+      "variant_index": 5,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-21\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"open_dormancy_case\",\"data\":{\"organization_id\":\"org-1\",\"expected_manifest_root\":\"5555555555555555555555555555555555555555555555555555555555555555\",\"trigger_activity_receipt\":null}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d323167636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e64726f70656e5f646f726d616e63795f636173656464617461a36f6f7267616e697a6174696f6e5f6964656f72672d317665787065637465645f6d616e69666573745f726f6f747840353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535357818747269676765725f61637469766974795f72656365697074f6",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d323102a2000301a100a2000501a300656f72672d310178403535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353502f6",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a36f6f7267616e697a6174696f6e5f6964656f72672d317665787065637465645f6d616e69666573745f726f6f747840353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535353535357818747269676765725f61637469766974795f72656365697074f6646b696e64726f70656e5f646f726d616e63795f63617365646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3231647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-21",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "open_dormancy_case",
+                  "data": {
+                    "organization_id": "org-1",
+                    "expected_manifest_root": "5555555555555555555555555555555555555555555555555555555555555555",
+                    "trigger_activity_receipt": null
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-21"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "open_dormancy_case",
+                "data": {
+                  "organization_id": "org-1",
+                  "expected_manifest_root": "5555555555555555555555555555555555555555555555555555555555555555",
+                  "trigger_activity_receipt": null
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "open_voluntary_case",
+      "variant_index": 6,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-22\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"open_voluntary_case\",\"data\":{\"organization_id\":\"org-1\",\"expected_charter_hash\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"governance_proposal_key\":\"proposal-1\",\"kind\":\"dissolution\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d323267636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e64736f70656e5f766f6c756e746172795f636173656464617461a46f6f7267616e697a6174696f6e5f6964656f72672d317565787065637465645f636861727465725f6861736878406565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656577676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e646b646973736f6c7574696f6e",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d323202a2000301a100a2000601a400656f72672d3101784065656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565026a70726f706f73616c2d310300",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a4646b696e646b646973736f6c7574696f6e6f6f7267616e697a6174696f6e5f6964656f72672d317565787065637465645f636861727465725f6861736878406565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656577676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e64736f70656e5f766f6c756e746172795f63617365646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3232647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-22",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "open_voluntary_case",
+                  "data": {
+                    "organization_id": "org-1",
+                    "expected_charter_hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                    "governance_proposal_key": "proposal-1",
+                    "kind": "dissolution"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-22"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "open_voluntary_case",
+                "data": {
+                  "organization_id": "org-1",
+                  "expected_charter_hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                  "governance_proposal_key": "proposal-1",
+                  "kind": "dissolution"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "open_voluntary_case",
+      "variant_index": 6,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-23\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"open_voluntary_case\",\"data\":{\"organization_id\":\"org-1\",\"expected_charter_hash\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"governance_proposal_key\":\"proposal-1\",\"kind\":\"reorganization\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d323367636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e64736f70656e5f766f6c756e746172795f636173656464617461a46f6f7267616e697a6174696f6e5f6964656f72672d317565787065637465645f636861727465725f6861736878406565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656577676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e646e72656f7267616e697a6174696f6e",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d323302a2000301a100a2000601a400656f72672d3101784065656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565026a70726f706f73616c2d310301",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a4646b696e646e72656f7267616e697a6174696f6e6f6f7267616e697a6174696f6e5f6964656f72672d317565787065637465645f636861727465725f6861736878406565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656565656577676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e64736f70656e5f766f6c756e746172795f63617365646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3233647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-23",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "open_voluntary_case",
+                  "data": {
+                    "organization_id": "org-1",
+                    "expected_charter_hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                    "governance_proposal_key": "proposal-1",
+                    "kind": "reorganization"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-23"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "open_voluntary_case",
+                "data": {
+                  "organization_id": "org-1",
+                  "expected_charter_hash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                  "governance_proposal_key": "proposal-1",
+                  "kind": "reorganization"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "advance_phase",
+      "variant_index": 7,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-24\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"advance_phase\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d323467636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e646d616476616e63655f70686173656464617461a267636173655f696466636173652d317165787065637465645f7265766973696f6e03",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d323402a2000301a100a2000701a20066636173652d310103",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a267636173655f696466636173652d317165787065637465645f7265766973696f6e03646b696e646d616476616e63655f7068617365646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3234647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-24",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "advance_phase",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-24"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "advance_phase",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "publish_notice",
+      "variant_index": 8,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-25\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"publish_notice\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"recipient_ids\":[\"agent-a\",\"agent-b\"],\"scope_refs\":[\"asset-a\",\"asset-b\"],\"reason_code\":\"reason\",\"trigger_fact_ref\":\"fact-1\",\"evidence_refs\":[\"evidence-1\"],\"allowed_actions\":[\"read\"],\"restricted_actions\":[\"write\"]}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d323567636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e646e7075626c6973685f6e6f746963656464617461a967636173655f696466636173652d317165787065637465645f7265766973696f6e036d726563697069656e745f69647382676167656e742d61676167656e742d626a73636f70655f72656673826761737365742d616761737365742d626b726561736f6e5f636f646566726561736f6e70747269676765725f666163745f72656666666163742d316d65766964656e63655f72656673816a65766964656e63652d316f616c6c6f7765645f616374696f6e7381647265616472726573747269637465645f616374696f6e7381657772697465",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d323502a2000301a100a2000801a90066636173652d3101030282676167656e742d61676167656e742d6203826761737365742d616761737365742d620466726561736f6e0566666163742d3106816a65766964656e63652d31078164726561640881657772697465",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a967636173655f696466636173652d316a73636f70655f72656673826761737365742d616761737365742d626b726561736f6e5f636f646566726561736f6e6d65766964656e63655f72656673816a65766964656e63652d316d726563697069656e745f69647382676167656e742d61676167656e742d626f616c6c6f7765645f616374696f6e7381647265616470747269676765725f666163745f72656666666163742d317165787065637465645f7265766973696f6e0372726573747269637465645f616374696f6e7381657772697465646b696e646e7075626c6973685f6e6f74696365646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3235647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-25",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "publish_notice",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "recipient_ids": [
+                      "agent-a",
+                      "agent-b"
+                    ],
+                    "scope_refs": [
+                      "asset-a",
+                      "asset-b"
+                    ],
+                    "reason_code": "reason",
+                    "trigger_fact_ref": "fact-1",
+                    "evidence_refs": [
+                      "evidence-1"
+                    ],
+                    "allowed_actions": [
+                      "read"
+                    ],
+                    "restricted_actions": [
+                      "write"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-25"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "publish_notice",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "recipient_ids": [
+                    "agent-a",
+                    "agent-b"
+                  ],
+                  "scope_refs": [
+                    "asset-a",
+                    "asset-b"
+                  ],
+                  "reason_code": "reason",
+                  "trigger_fact_ref": "fact-1",
+                  "evidence_refs": [
+                    "evidence-1"
+                  ],
+                  "allowed_actions": [
+                    "read"
+                  ],
+                  "restricted_actions": [
+                    "write"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "submit_successor",
+      "variant_index": 9,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-26\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"submit_successor\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"candidate_id\":\"candidate-1\",\"scope_refs\":[\"asset-a\",\"asset-b\"],\"budget_ref\":\"budget-1\",\"qualification_receipts\":[\"receipt-1\"],\"conflict_disclosures\":[\"conflict-1\"],\"acceptance_receipt\":\"receipt-2\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d323667636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e64707375626d69745f737563636573736f726464617461a867636173655f696466636173652d317165787065637465645f7265766973696f6e036c63616e6469646174655f69646b63616e6469646174652d316a73636f70655f72656673826761737365742d616761737365742d626a6275646765745f726566686275646765742d31767175616c696669636174696f6e5f72656365697074738169726563656970742d3174636f6e666c6963745f646973636c6f7375726573816a636f6e666c6963742d3172616363657074616e63655f7265636569707469726563656970742d32",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d323602a2000301a100a2000901a80066636173652d310103026b63616e6469646174652d3103826761737365742d616761737365742d6204686275646765742d31058169726563656970742d3106816a636f6e666c6963742d310769726563656970742d32",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a867636173655f696466636173652d316a6275646765745f726566686275646765742d316a73636f70655f72656673826761737365742d616761737365742d626c63616e6469646174655f69646b63616e6469646174652d317165787065637465645f7265766973696f6e0372616363657074616e63655f7265636569707469726563656970742d3274636f6e666c6963745f646973636c6f7375726573816a636f6e666c6963742d31767175616c696669636174696f6e5f72656365697074738169726563656970742d31646b696e64707375626d69745f737563636573736f72646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3236647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-26",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "submit_successor",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "candidate_id": "candidate-1",
+                    "scope_refs": [
+                      "asset-a",
+                      "asset-b"
+                    ],
+                    "budget_ref": "budget-1",
+                    "qualification_receipts": [
+                      "receipt-1"
+                    ],
+                    "conflict_disclosures": [
+                      "conflict-1"
+                    ],
+                    "acceptance_receipt": "receipt-2"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-26"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "submit_successor",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "candidate_id": "candidate-1",
+                  "scope_refs": [
+                    "asset-a",
+                    "asset-b"
+                  ],
+                  "budget_ref": "budget-1",
+                  "qualification_receipts": [
+                    "receipt-1"
+                  ],
+                  "conflict_disclosures": [
+                    "conflict-1"
+                  ],
+                  "acceptance_receipt": "receipt-2"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "commit_handoff",
+      "variant_index": 10,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-27\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"commit_handoff\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"candidate_id\":\"candidate-1\",\"scope_refs\":[\"asset-a\",\"asset-b\"],\"governance_proposal_key\":\"proposal-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d323767636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e646e636f6d6d69745f68616e646f66666464617461a567636173655f696466636173652d317165787065637465645f7265766973696f6e036c63616e6469646174655f69646b63616e6469646174652d316a73636f70655f72656673826761737365742d616761737365742d6277676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d323702a2000301a100a2000a01a50066636173652d310103026b63616e6469646174652d3103826761737365742d616761737365742d62046a70726f706f73616c2d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a567636173655f696466636173652d316a73636f70655f72656673826761737365742d616761737365742d626c63616e6469646174655f69646b63616e6469646174652d317165787065637465645f7265766973696f6e0377676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e646e636f6d6d69745f68616e646f6666646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3237647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-27",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "commit_handoff",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "candidate_id": "candidate-1",
+                    "scope_refs": [
+                      "asset-a",
+                      "asset-b"
+                    ],
+                    "governance_proposal_key": "proposal-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-27"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "commit_handoff",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "candidate_id": "candidate-1",
+                  "scope_refs": [
+                    "asset-a",
+                    "asset-b"
+                  ],
+                  "governance_proposal_key": "proposal-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "submit_remedy",
+      "variant_index": 11,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-28\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"submit_remedy\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"request_id\":\"request-1\",\"kind\":\"reclaim\",\"scope_refs\":[\"asset-a\",\"asset-b\"],\"fact_ref\":\"fact-1\",\"evidence_refs\":[\"evidence-1\"]}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d323867636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e646d7375626d69745f72656d6564796464617461a767636173655f696466636173652d317165787065637465645f7265766973696f6e036a726571756573745f696469726571756573742d31646b696e64677265636c61696d6a73636f70655f72656673826761737365742d616761737365742d6268666163745f72656666666163742d316d65766964656e63655f72656673816a65766964656e63652d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d323802a2000301a100a2000b01a70066636173652d3101030269726571756573742d31030004826761737365742d616761737365742d620566666163742d3106816a65766964656e63652d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a7646b696e64677265636c61696d67636173655f696466636173652d3168666163745f72656666666163742d316a726571756573745f696469726571756573742d316a73636f70655f72656673826761737365742d616761737365742d626d65766964656e63655f72656673816a65766964656e63652d317165787065637465645f7265766973696f6e03646b696e646d7375626d69745f72656d656479646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3238647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-28",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "submit_remedy",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "request_id": "request-1",
+                    "kind": "reclaim",
+                    "scope_refs": [
+                      "asset-a",
+                      "asset-b"
+                    ],
+                    "fact_ref": "fact-1",
+                    "evidence_refs": [
+                      "evidence-1"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-28"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "submit_remedy",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "request_id": "request-1",
+                  "kind": "reclaim",
+                  "scope_refs": [
+                    "asset-a",
+                    "asset-b"
+                  ],
+                  "fact_ref": "fact-1",
+                  "evidence_refs": [
+                    "evidence-1"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "submit_remedy",
+      "variant_index": 11,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-29\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"submit_remedy\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"request_id\":\"request-1\",\"kind\":\"appeal\",\"scope_refs\":[\"asset-a\",\"asset-b\"],\"fact_ref\":\"fact-1\",\"evidence_refs\":[\"evidence-1\"]}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d323967636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e646d7375626d69745f72656d6564796464617461a767636173655f696466636173652d317165787065637465645f7265766973696f6e036a726571756573745f696469726571756573742d31646b696e646661707065616c6a73636f70655f72656673826761737365742d616761737365742d6268666163745f72656666666163742d316d65766964656e63655f72656673816a65766964656e63652d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d323902a2000301a100a2000b01a70066636173652d3101030269726571756573742d31030104826761737365742d616761737365742d620566666163742d3106816a65766964656e63652d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a7646b696e646661707065616c67636173655f696466636173652d3168666163745f72656666666163742d316a726571756573745f696469726571756573742d316a73636f70655f72656673826761737365742d616761737365742d626d65766964656e63655f72656673816a65766964656e63652d317165787065637465645f7265766973696f6e03646b696e646d7375626d69745f72656d656479646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3239647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-29",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "submit_remedy",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "request_id": "request-1",
+                    "kind": "appeal",
+                    "scope_refs": [
+                      "asset-a",
+                      "asset-b"
+                    ],
+                    "fact_ref": "fact-1",
+                    "evidence_refs": [
+                      "evidence-1"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-29"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "submit_remedy",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "request_id": "request-1",
+                  "kind": "appeal",
+                  "scope_refs": [
+                    "asset-a",
+                    "asset-b"
+                  ],
+                  "fact_ref": "fact-1",
+                  "evidence_refs": [
+                    "evidence-1"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "resolve_remedy",
+      "variant_index": 12,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-30\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"resolve_remedy\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"request_id\":\"request-1\",\"outcome\":\"rejected\",\"supported_scope_refs\":[\"asset-a\",\"asset-b\"],\"adjudication_ref\":\"adjudication-1\",\"governance_proposal_key\":\"proposal-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d333067636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e646e7265736f6c76655f72656d6564796464617461a767636173655f696466636173652d317165787065637465645f7265766973696f6e036a726571756573745f696469726571756573742d31676f7574636f6d656872656a656374656474737570706f727465645f73636f70655f72656673826761737365742d616761737365742d627061646a756469636174696f6e5f7265666e61646a756469636174696f6e2d3177676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d333002a2000301a100a2000c01a70066636173652d3101030269726571756573742d31030004826761737365742d616761737365742d62056e61646a756469636174696f6e2d31066a70726f706f73616c2d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a767636173655f696466636173652d31676f7574636f6d656872656a65637465646a726571756573745f696469726571756573742d317061646a756469636174696f6e5f7265666e61646a756469636174696f6e2d317165787065637465645f7265766973696f6e0374737570706f727465645f73636f70655f72656673826761737365742d616761737365742d6277676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e646e7265736f6c76655f72656d656479646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3330647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-30",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "resolve_remedy",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "request_id": "request-1",
+                    "outcome": "rejected",
+                    "supported_scope_refs": [
+                      "asset-a",
+                      "asset-b"
+                    ],
+                    "adjudication_ref": "adjudication-1",
+                    "governance_proposal_key": "proposal-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-30"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "resolve_remedy",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "request_id": "request-1",
+                  "outcome": "rejected",
+                  "supported_scope_refs": [
+                    "asset-a",
+                    "asset-b"
+                  ],
+                  "adjudication_ref": "adjudication-1",
+                  "governance_proposal_key": "proposal-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "resolve_remedy",
+      "variant_index": 12,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-31\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"resolve_remedy\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"request_id\":\"request-1\",\"outcome\":\"withdrawn\",\"supported_scope_refs\":[\"asset-a\",\"asset-b\"],\"adjudication_ref\":\"adjudication-1\",\"governance_proposal_key\":\"proposal-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d333167636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e646e7265736f6c76655f72656d6564796464617461a767636173655f696466636173652d317165787065637465645f7265766973696f6e036a726571756573745f696469726571756573742d31676f7574636f6d656977697468647261776e74737570706f727465645f73636f70655f72656673826761737365742d616761737365742d627061646a756469636174696f6e5f7265666e61646a756469636174696f6e2d3177676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d333102a2000301a100a2000c01a70066636173652d3101030269726571756573742d31030104826761737365742d616761737365742d62056e61646a756469636174696f6e2d31066a70726f706f73616c2d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a767636173655f696466636173652d31676f7574636f6d656977697468647261776e6a726571756573745f696469726571756573742d317061646a756469636174696f6e5f7265666e61646a756469636174696f6e2d317165787065637465645f7265766973696f6e0374737570706f727465645f73636f70655f72656673826761737365742d616761737365742d6277676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e646e7265736f6c76655f72656d656479646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3331647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-31",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "resolve_remedy",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "request_id": "request-1",
+                    "outcome": "withdrawn",
+                    "supported_scope_refs": [
+                      "asset-a",
+                      "asset-b"
+                    ],
+                    "adjudication_ref": "adjudication-1",
+                    "governance_proposal_key": "proposal-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-31"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "resolve_remedy",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "request_id": "request-1",
+                  "outcome": "withdrawn",
+                  "supported_scope_refs": [
+                    "asset-a",
+                    "asset-b"
+                  ],
+                  "adjudication_ref": "adjudication-1",
+                  "governance_proposal_key": "proposal-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "resolve_remedy",
+      "variant_index": 12,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-32\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"resolve_remedy\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"request_id\":\"request-1\",\"outcome\":\"supported\",\"supported_scope_refs\":[\"asset-a\",\"asset-b\"],\"adjudication_ref\":\"adjudication-1\",\"governance_proposal_key\":\"proposal-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d333267636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e646e7265736f6c76655f72656d6564796464617461a767636173655f696466636173652d317165787065637465645f7265766973696f6e036a726571756573745f696469726571756573742d31676f7574636f6d6569737570706f7274656474737570706f727465645f73636f70655f72656673826761737365742d616761737365742d627061646a756469636174696f6e5f7265666e61646a756469636174696f6e2d3177676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d333202a2000301a100a2000c01a70066636173652d3101030269726571756573742d31030204826761737365742d616761737365742d62056e61646a756469636174696f6e2d31066a70726f706f73616c2d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a767636173655f696466636173652d31676f7574636f6d6569737570706f727465646a726571756573745f696469726571756573742d317061646a756469636174696f6e5f7265666e61646a756469636174696f6e2d317165787065637465645f7265766973696f6e0374737570706f727465645f73636f70655f72656673826761737365742d616761737365742d6277676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e646e7265736f6c76655f72656d656479646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3332647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-32",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "resolve_remedy",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "request_id": "request-1",
+                    "outcome": "supported",
+                    "supported_scope_refs": [
+                      "asset-a",
+                      "asset-b"
+                    ],
+                    "adjudication_ref": "adjudication-1",
+                    "governance_proposal_key": "proposal-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-32"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "resolve_remedy",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "request_id": "request-1",
+                  "outcome": "supported",
+                  "supported_scope_refs": [
+                    "asset-a",
+                    "asset-b"
+                  ],
+                  "adjudication_ref": "adjudication-1",
+                  "governance_proposal_key": "proposal-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "resolve_remedy",
+      "variant_index": 12,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-33\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"resolve_remedy\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"request_id\":\"request-1\",\"outcome\":\"partially_supported\",\"supported_scope_refs\":[\"asset-a\",\"asset-b\"],\"adjudication_ref\":\"adjudication-1\",\"governance_proposal_key\":\"proposal-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d333367636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e646e7265736f6c76655f72656d6564796464617461a767636173655f696466636173652d317165787065637465645f7265766973696f6e036a726571756573745f696469726571756573742d31676f7574636f6d65737061727469616c6c795f737570706f7274656474737570706f727465645f73636f70655f72656673826761737365742d616761737365742d627061646a756469636174696f6e5f7265666e61646a756469636174696f6e2d3177676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d333302a2000301a100a2000c01a70066636173652d3101030269726571756573742d31030304826761737365742d616761737365742d62056e61646a756469636174696f6e2d31066a70726f706f73616c2d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a767636173655f696466636173652d31676f7574636f6d65737061727469616c6c795f737570706f727465646a726571756573745f696469726571756573742d317061646a756469636174696f6e5f7265666e61646a756469636174696f6e2d317165787065637465645f7265766973696f6e0374737570706f727465645f73636f70655f72656673826761737365742d616761737365742d6277676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e646e7265736f6c76655f72656d656479646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3333647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-33",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "resolve_remedy",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "request_id": "request-1",
+                    "outcome": "partially_supported",
+                    "supported_scope_refs": [
+                      "asset-a",
+                      "asset-b"
+                    ],
+                    "adjudication_ref": "adjudication-1",
+                    "governance_proposal_key": "proposal-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-33"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "resolve_remedy",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "request_id": "request-1",
+                  "outcome": "partially_supported",
+                  "supported_scope_refs": [
+                    "asset-a",
+                    "asset-b"
+                  ],
+                  "adjudication_ref": "adjudication-1",
+                  "governance_proposal_key": "proposal-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "advance_disposition",
+      "variant_index": 13,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-34\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"advance_disposition\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"governance_proposal_key\":\"proposal-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d333467636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e6473616476616e63655f646973706f736974696f6e6464617461a367636173655f696466636173652d317165787065637465645f7265766973696f6e0377676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d333402a2000301a100a2000d01a30066636173652d310103026a70726f706f73616c2d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a367636173655f696466636173652d317165787065637465645f7265766973696f6e0377676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e6473616476616e63655f646973706f736974696f6e646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3334647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-34",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "advance_disposition",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "governance_proposal_key": "proposal-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-34"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "advance_disposition",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "governance_proposal_key": "proposal-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "settle_estate_asset",
+      "variant_index": 14,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-35\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"settle_estate_asset\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"asset_ref\":\"asset-1\",\"expected_asset_version\":2,\"operation\":\"return_custody\",\"amount\":30,\"allocations\":{\"agent-a\":10,\"agent-b\":20},\"effect_ref\":\"effect-1\",\"governance_proposal_key\":\"proposal-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d333567636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e6473736574746c655f6573746174655f61737365746464617461a967636173655f696466636173652d317165787065637465645f7265766973696f6e036961737365745f7265666761737365742d317665787065637465645f61737365745f76657273696f6e02696f7065726174696f6e6e72657475726e5f637573746f647966616d6f756e74181e6b616c6c6f636174696f6e73a2676167656e742d610a676167656e742d62146a6566666563745f726566686566666563742d3177676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d333502a2000301a100a2000e01a90066636173652d310103026761737365742d310302040005181e06a2676167656e742d610a676167656e742d621407686566666563742d31086a70726f706f73616c2d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a966616d6f756e74181e67636173655f696466636173652d316961737365745f7265666761737365742d31696f7065726174696f6e6e72657475726e5f637573746f64796a6566666563745f726566686566666563742d316b616c6c6f636174696f6e73a2676167656e742d610a676167656e742d62147165787065637465645f7265766973696f6e037665787065637465645f61737365745f76657273696f6e0277676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e6473736574746c655f6573746174655f6173736574646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3335647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-35",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "settle_estate_asset",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "asset_ref": "asset-1",
+                    "expected_asset_version": 2,
+                    "operation": "return_custody",
+                    "amount": 30,
+                    "allocations": {
+                      "agent-a": 10,
+                      "agent-b": 20
+                    },
+                    "effect_ref": "effect-1",
+                    "governance_proposal_key": "proposal-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-35"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "settle_estate_asset",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "asset_ref": "asset-1",
+                  "expected_asset_version": 2,
+                  "operation": "return_custody",
+                  "amount": 30,
+                  "allocations": {
+                    "agent-a": 10,
+                    "agent-b": 20
+                  },
+                  "effect_ref": "effect-1",
+                  "governance_proposal_key": "proposal-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "settle_estate_asset",
+      "variant_index": 14,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-36\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"settle_estate_asset\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"asset_ref\":\"asset-1\",\"expected_asset_version\":2,\"operation\":\"pay_secured_claim\",\"amount\":30,\"allocations\":{\"agent-a\":10,\"agent-b\":20},\"effect_ref\":\"effect-1\",\"governance_proposal_key\":\"proposal-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d333667636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e6473736574746c655f6573746174655f61737365746464617461a967636173655f696466636173652d317165787065637465645f7265766973696f6e036961737365745f7265666761737365742d317665787065637465645f61737365745f76657273696f6e02696f7065726174696f6e717061795f736563757265645f636c61696d66616d6f756e74181e6b616c6c6f636174696f6e73a2676167656e742d610a676167656e742d62146a6566666563745f726566686566666563742d3177676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d333602a2000301a100a2000e01a90066636173652d310103026761737365742d310302040105181e06a2676167656e742d610a676167656e742d621407686566666563742d31086a70726f706f73616c2d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a966616d6f756e74181e67636173655f696466636173652d316961737365745f7265666761737365742d31696f7065726174696f6e717061795f736563757265645f636c61696d6a6566666563745f726566686566666563742d316b616c6c6f636174696f6e73a2676167656e742d610a676167656e742d62147165787065637465645f7265766973696f6e037665787065637465645f61737365745f76657273696f6e0277676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e6473736574746c655f6573746174655f6173736574646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3336647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-36",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "settle_estate_asset",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "asset_ref": "asset-1",
+                    "expected_asset_version": 2,
+                    "operation": "pay_secured_claim",
+                    "amount": 30,
+                    "allocations": {
+                      "agent-a": 10,
+                      "agent-b": 20
+                    },
+                    "effect_ref": "effect-1",
+                    "governance_proposal_key": "proposal-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-36"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "settle_estate_asset",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "asset_ref": "asset-1",
+                  "expected_asset_version": 2,
+                  "operation": "pay_secured_claim",
+                  "amount": 30,
+                  "allocations": {
+                    "agent-a": 10,
+                    "agent-b": 20
+                  },
+                  "effect_ref": "effect-1",
+                  "governance_proposal_key": "proposal-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "settle_estate_asset",
+      "variant_index": 14,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-37\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"settle_estate_asset\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"asset_ref\":\"asset-1\",\"expected_asset_version\":2,\"operation\":\"pay_approved_preservation_cost\",\"amount\":30,\"allocations\":{\"agent-a\":10,\"agent-b\":20},\"effect_ref\":\"effect-1\",\"governance_proposal_key\":\"proposal-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d333767636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e6473736574746c655f6573746174655f61737365746464617461a967636173655f696466636173652d317165787065637465645f7265766973696f6e036961737365745f7265666761737365742d317665787065637465645f61737365745f76657273696f6e02696f7065726174696f6e781e7061795f617070726f7665645f707265736572766174696f6e5f636f737466616d6f756e74181e6b616c6c6f636174696f6e73a2676167656e742d610a676167656e742d62146a6566666563745f726566686566666563742d3177676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d333702a2000301a100a2000e01a90066636173652d310103026761737365742d310302040205181e06a2676167656e742d610a676167656e742d621407686566666563742d31086a70726f706f73616c2d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a966616d6f756e74181e67636173655f696466636173652d316961737365745f7265666761737365742d31696f7065726174696f6e781e7061795f617070726f7665645f707265736572766174696f6e5f636f73746a6566666563745f726566686566666563742d316b616c6c6f636174696f6e73a2676167656e742d610a676167656e742d62147165787065637465645f7265766973696f6e037665787065637465645f61737365745f76657273696f6e0277676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e6473736574746c655f6573746174655f6173736574646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3337647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-37",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "settle_estate_asset",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "asset_ref": "asset-1",
+                    "expected_asset_version": 2,
+                    "operation": "pay_approved_preservation_cost",
+                    "amount": 30,
+                    "allocations": {
+                      "agent-a": 10,
+                      "agent-b": 20
+                    },
+                    "effect_ref": "effect-1",
+                    "governance_proposal_key": "proposal-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-37"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "settle_estate_asset",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "asset_ref": "asset-1",
+                  "expected_asset_version": 2,
+                  "operation": "pay_approved_preservation_cost",
+                  "amount": 30,
+                  "allocations": {
+                    "agent-a": 10,
+                    "agent-b": 20
+                  },
+                  "effect_ref": "effect-1",
+                  "governance_proposal_key": "proposal-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "settle_estate_asset",
+      "variant_index": 14,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-38\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"settle_estate_asset\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"asset_ref\":\"asset-1\",\"expected_asset_version\":2,\"operation\":\"pay_ordinary_claim\",\"amount\":30,\"allocations\":{\"agent-a\":10,\"agent-b\":20},\"effect_ref\":\"effect-1\",\"governance_proposal_key\":\"proposal-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d333867636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e6473736574746c655f6573746174655f61737365746464617461a967636173655f696466636173652d317165787065637465645f7265766973696f6e036961737365745f7265666761737365742d317665787065637465645f61737365745f76657273696f6e02696f7065726174696f6e727061795f6f7264696e6172795f636c61696d66616d6f756e74181e6b616c6c6f636174696f6e73a2676167656e742d610a676167656e742d62146a6566666563745f726566686566666563742d3177676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d333802a2000301a100a2000e01a90066636173652d310103026761737365742d310302040305181e06a2676167656e742d610a676167656e742d621407686566666563742d31086a70726f706f73616c2d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a966616d6f756e74181e67636173655f696466636173652d316961737365745f7265666761737365742d31696f7065726174696f6e727061795f6f7264696e6172795f636c61696d6a6566666563745f726566686566666563742d316b616c6c6f636174696f6e73a2676167656e742d610a676167656e742d62147165787065637465645f7265766973696f6e037665787065637465645f61737365745f76657273696f6e0277676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e6473736574746c655f6573746174655f6173736574646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3338647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-38",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "settle_estate_asset",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "asset_ref": "asset-1",
+                    "expected_asset_version": 2,
+                    "operation": "pay_ordinary_claim",
+                    "amount": 30,
+                    "allocations": {
+                      "agent-a": 10,
+                      "agent-b": 20
+                    },
+                    "effect_ref": "effect-1",
+                    "governance_proposal_key": "proposal-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-38"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "settle_estate_asset",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "asset_ref": "asset-1",
+                  "expected_asset_version": 2,
+                  "operation": "pay_ordinary_claim",
+                  "amount": 30,
+                  "allocations": {
+                    "agent-a": 10,
+                    "agent-b": 20
+                  },
+                  "effect_ref": "effect-1",
+                  "governance_proposal_key": "proposal-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "settle_estate_asset",
+      "variant_index": 14,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-39\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"settle_estate_asset\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"asset_ref\":\"asset-1\",\"expected_asset_version\":2,\"operation\":\"transfer_business\",\"amount\":30,\"allocations\":{\"agent-a\":10,\"agent-b\":20},\"effect_ref\":\"effect-1\",\"governance_proposal_key\":\"proposal-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d333967636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e6473736574746c655f6573746174655f61737365746464617461a967636173655f696466636173652d317165787065637465645f7265766973696f6e036961737365745f7265666761737365742d317665787065637465645f61737365745f76657273696f6e02696f7065726174696f6e717472616e736665725f627573696e65737366616d6f756e74181e6b616c6c6f636174696f6e73a2676167656e742d610a676167656e742d62146a6566666563745f726566686566666563742d3177676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d333902a2000301a100a2000e01a90066636173652d310103026761737365742d310302040405181e06a2676167656e742d610a676167656e742d621407686566666563742d31086a70726f706f73616c2d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a966616d6f756e74181e67636173655f696466636173652d316961737365745f7265666761737365742d31696f7065726174696f6e717472616e736665725f627573696e6573736a6566666563745f726566686566666563742d316b616c6c6f636174696f6e73a2676167656e742d610a676167656e742d62147165787065637465645f7265766973696f6e037665787065637465645f61737365745f76657273696f6e0277676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e6473736574746c655f6573746174655f6173736574646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3339647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-39",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "settle_estate_asset",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "asset_ref": "asset-1",
+                    "expected_asset_version": 2,
+                    "operation": "transfer_business",
+                    "amount": 30,
+                    "allocations": {
+                      "agent-a": 10,
+                      "agent-b": 20
+                    },
+                    "effect_ref": "effect-1",
+                    "governance_proposal_key": "proposal-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-39"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "settle_estate_asset",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "asset_ref": "asset-1",
+                  "expected_asset_version": 2,
+                  "operation": "transfer_business",
+                  "amount": 30,
+                  "allocations": {
+                    "agent-a": 10,
+                    "agent-b": 20
+                  },
+                  "effect_ref": "effect-1",
+                  "governance_proposal_key": "proposal-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    },
+    {
+      "family": "OrganizationContinuity",
+      "family_index": 3,
+      "kind": "settle_estate_asset",
+      "variant_index": 14,
+      "wire_json": "{\"type\":\"WorldRule\",\"data\":{\"actor_id\":\"agent-a\",\"request_id\":\"delegated-40\",\"command\":{\"kind\":\"OrganizationContinuity\",\"data\":{\"command\":{\"kind\":\"settle_estate_asset\",\"data\":{\"case_id\":\"case-1\",\"expected_revision\":3,\"asset_ref\":\"asset-1\",\"expected_asset_version\":2,\"operation\":\"distribute_residual\",\"amount\":30,\"allocations\":{\"agent-a\":10,\"agent-b\":20},\"effect_ref\":\"effect-1\",\"governance_proposal_key\":\"proposal-1\"}}}}}}",
+      "ordinary_hex": "a2647479706569576f726c6452756c656464617461a3686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d343067636f6d6d616e64a2646b696e64764f7267616e697a6174696f6e436f6e74696e756974796464617461a167636f6d6d616e64a2646b696e6473736574746c655f6573746174655f61737365746464617461a967636173655f696466636173652d317165787065637465645f7265766973696f6e036961737365745f7265666761737365742d317665787065637465645f61737365745f76657273696f6e02696f7065726174696f6e73646973747269627574655f726573696475616c66616d6f756e74181e6b616c6c6f636174696f6e73a2676167656e742d610a676167656e742d62146a6566666563745f726566686566666563742d3177676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31",
+      "packed_hex": "a2000001a300676167656e742d61016c64656c6567617465642d343002a2000301a100a2000e01a90066636173652d310103026761737365742d310302040505181e06a2676167656e742d610a676167656e742d621407686566666563742d31086a70726f706f73616c2d31",
+      "canonical_hex": "a26464617461a367636f6d6d616e64a26464617461a167636f6d6d616e64a26464617461a966616d6f756e74181e67636173655f696466636173652d316961737365745f7265666761737365742d31696f7065726174696f6e73646973747269627574655f726573696475616c6a6566666563745f726566686566666563742d316b616c6c6f636174696f6e73a2676167656e742d610a676167656e742d62147165787065637465645f7265766973696f6e037665787065637465645f61737365745f76657273696f6e0277676f7665726e616e63655f70726f706f73616c5f6b65796a70726f706f73616c2d31646b696e6473736574746c655f6573746174655f6173736574646b696e64764f7267616e697a6174696f6e436f6e74696e75697479686163746f725f6964676167656e742d616a726571756573745f69646c64656c6567617465642d3430647479706569576f726c6452756c65",
+      "trace": [
+        {
+          "op": "struct_start",
+          "name": "Action",
+          "len": 2
+        },
+        {
+          "op": "field",
+          "name": "type",
+          "value": "WorldRule"
+        },
+        {
+          "op": "unit_variant",
+          "enum_name": "Action",
+          "variant_index": 0,
+          "variant_name": "WorldRule"
+        },
+        {
+          "op": "field",
+          "name": "data",
+          "value": {
+            "actor_id": "agent-a",
+            "request_id": "delegated-40",
+            "command": {
+              "kind": "OrganizationContinuity",
+              "data": {
+                "command": {
+                  "kind": "settle_estate_asset",
+                  "data": {
+                    "case_id": "case-1",
+                    "expected_revision": 3,
+                    "asset_ref": "asset-1",
+                    "expected_asset_version": 2,
+                    "operation": "distribute_residual",
+                    "amount": 30,
+                    "allocations": {
+                      "agent-a": 10,
+                      "agent-b": 20
+                    },
+                    "effect_ref": "effect-1",
+                    "governance_proposal_key": "proposal-1"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_start",
+          "name": "WorldRule",
+          "len": 3
+        },
+        {
+          "op": "field",
+          "name": "actor_id",
+          "value": "agent-a"
+        },
+        {
+          "op": "field",
+          "name": "request_id",
+          "value": "delegated-40"
+        },
+        {
+          "op": "field",
+          "name": "command",
+          "value": {
+            "kind": "OrganizationContinuity",
+            "data": {
+              "command": {
+                "kind": "settle_estate_asset",
+                "data": {
+                  "case_id": "case-1",
+                  "expected_revision": 3,
+                  "asset_ref": "asset-1",
+                  "expected_asset_version": 2,
+                  "operation": "distribute_residual",
+                  "amount": 30,
+                  "allocations": {
+                    "agent-a": 10,
+                    "agent-b": 20
+                  },
+                  "effect_ref": "effect-1",
+                  "governance_proposal_key": "proposal-1"
+                }
+              }
+            }
+          }
+        },
+        {
+          "op": "struct_end"
+        },
+        {
+          "op": "struct_end"
+        }
+      ]
+    }
+  ]
+}
