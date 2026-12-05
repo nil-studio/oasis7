@@ -13,6 +13,7 @@ pub(in crate::world) struct PreparedIndexedCommand {
 
 #[path = "paged_command_fields.rs"]
 pub(super) mod fields;
+pub(in crate::world) use fields::plain_state_root;
 
 use super::*;
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
