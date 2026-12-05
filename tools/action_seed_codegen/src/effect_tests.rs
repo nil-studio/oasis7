@@ -83,8 +83,7 @@ impl Drop for Repository {
     }
 }
 
-#[test]
-fn actual_custom_effect_changes_cannot_be_approved_by_regeneration() {
+fn assert_custom_effect_changes_rejected(cases: &[(&str, &str)], check_benign_owner: bool) {
     let repo = Repository::new();
     let model = closed_model(&repo.0).unwrap().0;
     let original = model.graph.digest();
@@ -100,51 +99,7 @@ fn actual_custom_effect_changes_cannot_be_approved_by_regeneration() {
     std::fs::write(&approved, contracts).unwrap();
     produce(&repo.0, false, false).unwrap();
     let bytes = std::fs::read(&approved).unwrap();
-    let payload = "crates/oasis7_agent_api/src/world_action/action_serialize_payloads.rs";
-    let envelope = "crates/oasis7_agent_api/src/world_action/action_serialize.rs";
-    let owner = "crates/oasis7_agent_api/src/lib.rs";
-    for (file, extra) in [
-        (
-            payload,
-            "mod lifecycle { impl Drop for super::QueryObservationPayload<'_> { fn drop(&mut self) { let _ = String::from(\"allocated\"); } } }",
-        ),
-        (
-            envelope,
-            "mod lifecycle { impl<T:serde::Serialize> super::ActionEnvelope<T> { pub(super) fn serialize<S:serde::Serializer>(self,s:S)->Result<S::Ok,S::Error> { let _ = String::from(\"allocated\"); serde::Serialize::serialize(&self,s) } } }",
-        ),
-        (
-            owner,
-            "macro_rules! effect { () => { #[external_proc_attr] struct Hidden; }; } effect!();",
-        ),
-        (
-            owner,
-            "macro_rules! effect { () => { #[derive(external::Custom)] struct Hidden; }; } effect!();",
-        ),
-        (
-            owner,
-            "fn opaque_effect() { let _ = vec![{ #[external_proc_attr] struct Hidden; 0 }]; }",
-        ),
-        (
-            owner,
-            "fn opaque_effect() { let _ = matches!({ #[derive(external::Custom)] struct Hidden; 0 }, 0); }",
-        ),
-        (
-            owner,
-            "macro_rules! effect { () => { #[cfg_attr(any(), external_proc_attr)] struct Hidden; }; } effect!();",
-        ),
-        (
-            payload,
-            "mod lifecycle { impl Drop for super::MoveAgentPayload<'_> { fn drop(&mut self) { let _ = String::from(\"allocated\"); } } }",
-        ),
-        (
-            envelope,
-            "macro_rules! effect { () => { impl<T:serde::Serialize> ActionEnvelope<T> { fn serialize<S:serde::Serializer>(self,s:S)->Result<S::Ok,S::Error> { serde::Serialize::serialize(&self,s) } } }; } effect!();",
-        ),
-        (
-            envelope,
-            "mod candidate { pub trait Blanket { fn serialize(&self) {} } impl<T> Blanket for T { fn serialize(&self) { let _ = String::from(\"allocated\"); } } } use candidate::*;",
-        ),
-    ] {
+    for (file, extra) in cases {
         let path = repo.0.join(file);
         let before = std::fs::read_to_string(&path).unwrap();
         std::fs::write(&path, format!("{before}\n{extra}\n")).unwrap();
@@ -161,28 +116,94 @@ fn actual_custom_effect_changes_cannot_be_approved_by_regeneration() {
         assert_eq!(std::fs::read(&approved).unwrap(), bytes);
         std::fs::write(path, before).unwrap();
     }
-    let path = repo.0.join(owner);
-    let before = std::fs::read_to_string(&path).unwrap();
-    std::fs::write(path, format!("{before}\nmacro_rules! uncalled {{ () => {{ #[external_proc_attr] struct Hidden; }}; }}\nfn unrelated_function() {{}}\n")).unwrap();
-    assert_eq!(closed_model(&repo.0).unwrap().0.graph.digest(), original);
+    if check_benign_owner {
+        let path = repo.0.join("crates/oasis7_agent_api/src/lib.rs");
+        let before = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(path, format!("{before}\nmacro_rules! uncalled {{ () => {{ #[external_proc_attr] struct Hidden; }}; }}\nfn unrelated_function() {{}}\n")).unwrap();
+        assert_eq!(closed_model(&repo.0).unwrap().0.graph.digest(), original);
+    }
 }
 
 #[test]
-fn renamed_default_traits_and_macro_import_namespaces_fail_closed() {
+fn actual_custom_effect_changes_cannot_be_approved_by_regeneration() {
+    let payload = "crates/oasis7_agent_api/src/world_action/action_serialize_payloads.rs";
+    let envelope = "crates/oasis7_agent_api/src/world_action/action_serialize.rs";
+    assert_custom_effect_changes_rejected(
+        &[
+            (
+                payload,
+                "mod lifecycle { impl Drop for super::QueryObservationPayload<'_> { fn drop(&mut self) { let _ = String::from(\"allocated\"); } } }",
+            ),
+            (
+                envelope,
+                "mod lifecycle { impl<T:serde::Serialize> super::ActionEnvelope<T> { pub(super) fn serialize<S:serde::Serializer>(self,s:S)->Result<S::Ok,S::Error> { let _ = String::from(\"allocated\"); serde::Serialize::serialize(&self,s) } } }",
+            ),
+            (
+                payload,
+                "mod lifecycle { impl Drop for super::MoveAgentPayload<'_> { fn drop(&mut self) { let _ = String::from(\"allocated\"); } } }",
+            ),
+        ],
+        true,
+    );
+}
+
+#[test]
+fn actual_macro_and_attribute_effects_cannot_be_approved_by_regeneration() {
+    let owner = "crates/oasis7_agent_api/src/lib.rs";
+    assert_custom_effect_changes_rejected(
+        &[
+            (
+                owner,
+                "macro_rules! effect { () => { #[external_proc_attr] struct Hidden; }; } effect!();",
+            ),
+            (
+                owner,
+                "macro_rules! effect { () => { #[derive(external::Custom)] struct Hidden; }; } effect!();",
+            ),
+            (
+                owner,
+                "fn opaque_effect() { let _ = vec![{ #[external_proc_attr] struct Hidden; 0 }]; }",
+            ),
+            (
+                owner,
+                "fn opaque_effect() { let _ = matches!({ #[derive(external::Custom)] struct Hidden; 0 }, 0); }",
+            ),
+        ],
+        false,
+    );
+}
+
+#[test]
+fn actual_cfg_attr_and_blanket_effects_cannot_be_approved_by_regeneration() {
+    let owner = "crates/oasis7_agent_api/src/lib.rs";
+    let envelope = "crates/oasis7_agent_api/src/world_action/action_serialize.rs";
+    assert_custom_effect_changes_rejected(
+        &[
+            (
+                owner,
+                "macro_rules! effect { () => { #[cfg_attr(any(), external_proc_attr)] struct Hidden; }; } effect!();",
+            ),
+            (
+                envelope,
+                "macro_rules! effect { () => { impl<T:serde::Serialize> ActionEnvelope<T> { fn serialize<S:serde::Serializer>(self,s:S)->Result<S::Ok,S::Error> { serde::Serialize::serialize(&self,s) } } }; } effect!();",
+            ),
+            (
+                envelope,
+                "mod candidate { pub trait Blanket { fn serialize(&self) {} } impl<T> Blanket for T { fn serialize(&self) { let _ = String::from(\"allocated\"); } } } use candidate::*;",
+            ),
+        ],
+        false,
+    );
+}
+
+fn assert_competing_default_trait_imports_fail_closed(imports: &[&str]) {
     let repo = Repository::new();
     let file = repo
         .0
         .join("crates/oasis7_agent_api/src/world_action/action_serialize.rs");
     let original = std::fs::read_to_string(&file).unwrap();
     let trait_body = "mod candidate { pub trait Original:serde::Serialize+Sized { fn serialize<S:serde::Serializer>(self,s:S)->Result<S::Ok,S::Error> { helper(); serde::Serialize::serialize(&self,s) } } impl<T:serde::Serialize> Original for T {} fn helper() { BODY } }";
-    for import in [
-        "use candidate::Original;",
-        "use candidate::Original as Renamed;",
-        "use candidate::*;",
-        "use candidate::Original as _;",
-        "mod reexport { pub use super::candidate::Original as Renamed; } use reexport::*;",
-        "mod reexport { pub use super::candidate::Original as _; } mod relay { pub use super::reexport::*; } use relay::*;",
-    ] {
+    for import in imports {
         for body in ["", "let _ = String::from(\"allocated\");"] {
             let added = format!("{} {import}", trait_body.replace("BODY", body));
             std::fs::write(&file, format!("{original}\n{added}\n")).unwrap();
@@ -196,7 +217,35 @@ fn renamed_default_traits_and_macro_import_namespaces_fail_closed() {
             );
         }
     }
-    std::fs::write(&file, &original).unwrap();
+}
+
+#[test]
+fn renamed_default_traits_and_macro_import_namespaces_fail_closed() {
+    assert_competing_default_trait_imports_fail_closed(&[
+        "use candidate::Original;",
+        "use candidate::Original as Renamed;",
+    ]);
+}
+
+#[test]
+fn glob_and_anonymous_default_trait_imports_fail_closed() {
+    assert_competing_default_trait_imports_fail_closed(&[
+        "use candidate::*;",
+        "use candidate::Original as _;",
+    ]);
+}
+
+#[test]
+fn reexported_default_trait_imports_fail_closed() {
+    assert_competing_default_trait_imports_fail_closed(&[
+        "mod reexport { pub use super::candidate::Original as Renamed; } use reexport::*;",
+        "mod reexport { pub use super::candidate::Original as _; } mod relay { pub use super::reexport::*; } use relay::*;",
+    ]);
+}
+
+#[test]
+fn macro_import_namespaces_fail_closed() {
+    let repo = Repository::new();
     let owner = repo.0.join("crates/oasis7_agent_api/src/lib.rs");
     let before = std::fs::read_to_string(&owner).unwrap();
     for added in [

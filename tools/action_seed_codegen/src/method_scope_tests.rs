@@ -32,6 +32,13 @@ fn restricted_and_same_scope_anonymous_trait_imports_reach_the_real_requester() 
         std::fs::write(&file, format!("{original}\n{added}\n")).unwrap();
         rejects(&repo, visibility);
     }
+}
+
+#[test]
+fn same_scope_anonymous_trait_imports_reach_the_real_requester() {
+    let repo = Repository::new();
+    let file = repo.0.join(ENVELOPE);
+    let original = std::fs::read_to_string(&file).unwrap();
     for visibility in ["", "pub(self)", "pub(in crate::world_action::action)"] {
         let added = format!("{TRAIT} {visibility} use candidate::Original as _;");
         std::fs::write(&file, format!("{original}\n{added}\n")).unwrap();
@@ -60,6 +67,14 @@ fn inaccessible_imports_are_ignored_but_unproved_external_names_are_rejected() {
             "{visibility}"
         );
     }
+}
+
+#[test]
+fn unproved_external_names_are_rejected_and_crate_root_module_is_ignored() {
+    let repo = Repository::new();
+    let baseline = closed_model(&repo.0).unwrap().0.graph.digest();
+    let file = repo.0.join(ENVELOPE);
+    let original = std::fs::read_to_string(&file).unwrap();
     for import in [
         "use blake3::Hasher;",
         "use unicode_normalization::UnicodeNormalization;",
