@@ -875,3 +875,11 @@ Effects namespace 内固定 nodeID 的私有 AVL 页承接有序存储，窄复�
 唯一 reader/generator 有限扩根到 EffectIntent、EffectOrigin 和 CapabilityEffectReceiptLink，沿真实声明、绑定和 semantic manifest 验证 default/custom/config；所有动态 key/link/原件/返回值均保 paid children 与临时峰值。固定 metadata 解码也必须保费用到值真正 drop，不允许裸 Serde 脱 phase。legacy intent payload digest 继续使用原 serde_cbor serializer 的同一字节像，经 metered Write 流入 BLAKE3；不改用 canonical 页字节或另一哈希域。
 
 纵向样板先证明真实 bootstrap→linked emit→handoff→receipt 的 Hot snapshot/root 字节等价、业务 deny 提交 audit、结构失败/drop 零安装，以及 AVL 顺序/长 key/真实费用，再扩完整银行。原世界执行、唯一 seal、Host、检查点、恢复、gateway、Windows 与 M1 实玩仍由原父项承接。Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39；适用要求与验收见 #8344 / #8159 / #7990。
+
+### 消费唯一 Cold owner 的原件 replay
+
+沿本页既有 StageS1/World 控制状态合同，恢复入口消费现有 opaque Cold owner，整个 journal tail 仅在该唯一私有候选上贡献；不得暴露 World 引用、构造第二 World 或先用 legacy Snapshot 水合已冷移的控制表。原 persistence 的事件序列、checkpoint prefix 长度/末 ID/commitment 检查抽取为私有 routing-prefix carrier，并立即由恢复消费者使用。carrier 只证明前缀和路由，不证明 tail 业务已获授权，也不授可服务恢复资格。
+
+replay 保留原事件 ID、era、time、cause、body 和签名；沿原事件 dispatcher 校验原授权事件，不重跑 sandbox、live Emit 或重新签名。pending/inflight/identity/link 更新进入同一 owner 的实际 indexed transaction，不能查已清空 Hot 控制表作为回退。每个 tick 的原 TC 及全尾每个 `(grant, nonce)` activity→commit 闭包、最终 history/root 检查均须完成后才返回 owner。错误、资源不足、取消或 panic 销毁整候选，不返回部分 World；内部中间 Root 不对外发布。旧 Hot 恢复入口仍委托同一原件验证规则。
+
+此组件沿当前 StageS1 profile；旧 attached BFT history profile 保持明确不支持并在迁移/IO 前拒绝。checkpoint/tail 可信来源、durable floor、Host 安装与可服务判定仍由外层承担；DATA Root、prefix carrier 或内部 replay 成功不能替代这些资格。新增冷 owned 输出继续使用同 pool/Ordinary、连续 work/IO/取消和 value-first/fee-last 生命周期；剩余 legacy Hot 状态不因此取得全 H 或 RSS 资格。

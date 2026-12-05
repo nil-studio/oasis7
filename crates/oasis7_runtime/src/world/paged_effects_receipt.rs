@@ -1,5 +1,8 @@
 //! Receipt contribution to the sole cold Effects frame; no independent commit.
 use super::*;
+#[path = "paged_effects_receipt_allocations.rs"]
+mod allocations;
+pub(in super::super) use allocations::PreparedAuditData;
 use oasis7_world_state::{
     commitment_envelope::AuthorizationRootCommitmentView,
     control_page_cbor::{ReceiptClosure, indexed_effect_authorization_root},

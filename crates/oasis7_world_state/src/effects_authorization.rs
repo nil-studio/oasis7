@@ -1,6 +1,7 @@
 //! Canonical authorization bytes from the actual transaction prefix.
 //! Only the link map is cold here; this does not qualify the other Hot fields.
 use super::*;
+use std::collections::BTreeMap;
 use crate::commitment_envelope::AuthorizationRootCommitmentView;
 use serde::ser::{Error as _, Impossible, SerializeMap, SerializeStruct};
 
@@ -20,7 +21,7 @@ where
     let cache_on_entry = order.cache.is_some();
     let state_on_entry = order.prefix.ctx.state_data.is_some();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        stream(order, view, &[], max_link_bytes, output)
+        stream(order, view, &[], None, max_link_bytes, output)
     }));
     // New read workspace belongs to this operation, including its error and
     // unwind paths. Preserve a cache already owned by the caller on entry.
@@ -43,6 +44,29 @@ where
         }
     }
 }
+/// Borrowed proposals only: the actual owner validates authorization and
+/// installs these values after the same transaction has qualified.
+pub struct CommandAuthorizationOverlay<'a> {
+    pub grant: (&'a str, &'a serde_json::Value),
+    pub nonce: (&'a str, &'a crate::CapabilityAuthorizationNonceRecord),
+    pub budget: (&'a str, &'a crate::CapabilityBudgetAccount),
+    pub audit: (&'a str, &'a crate::CapabilityAuthorizationAuditReceipt),
+    pub context: Option<(&'a str, &'a crate::CapabilityInvocationContext)>,
+}
+pub fn indexed_command_authorization_root<R, C>(
+    tx: &ExecutionTransaction<'_, R>,
+    source: &R,
+    ctx: &mut ControlPageContext<'_, C>,
+    view: &AuthorizationRootCommitmentView<'_>,
+    overlay: &CommandAuthorizationOverlay<'_>,
+    maximum: usize,
+) -> Result<[u8; 32]>
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    C: FnMut() -> bool,
+{
+    indexed_authorization_root(tx, source, ctx, view, &[], Some(overlay), maximum)
+}
 /// Current transaction DATA root with prepared two-field audit replacements.
 /// Overrides must name existing distinct audits; no authority or ACK is granted.
 pub fn indexed_effect_authorization_root<R, C>(
@@ -51,6 +75,21 @@ pub fn indexed_effect_authorization_root<R, C>(
     ctx: &mut ControlPageContext<'_, C>,
     view: &AuthorizationRootCommitmentView<'_>,
     closures: &[&ReceiptClosure],
+    maximum: usize,
+) -> Result<[u8; 32]>
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    C: FnMut() -> bool,
+{
+    indexed_authorization_root(tx, source, ctx, view, closures, None, maximum)
+}
+fn indexed_authorization_root<R, C>(
+    tx: &ExecutionTransaction<'_, R>,
+    source: &R,
+    ctx: &mut ControlPageContext<'_, C>,
+    view: &AuthorizationRootCommitmentView<'_>,
+    closures: &[&ReceiptClosure],
+    command: Option<&CommandAuthorizationOverlay<'_>>,
     maximum: usize,
 ) -> Result<[u8; 32]>
 where
@@ -91,6 +130,15 @@ where
                     )? as u64,
                 )?;
             }
+            if let Some(command) = command {
+                update_work(ctx, view.grants, command.grant.0)?;
+                update_work(ctx, view.nonce_records, command.nonce.0)?;
+                update_work(ctx, view.budget_accounts, command.budget.0)?;
+                update_work(ctx, view.receipts, command.audit.0)?;
+                if let Some((key, _)) = command.context {
+                    update_work(ctx, view.invocation_contexts, key)?;
+                }
+            }
             for (i, closure) in closures.iter().enumerate() {
                 if !view.receipts.keys().any(|k| k == &closure.receipt_id)
                     || closures[..i]
@@ -106,7 +154,7 @@ where
             let mut order = prefix.order(OrderKind::Links);
             let cache_on_entry = order.cache.is_some();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                stream(&mut order, view, closures, maximum, &mut hash)
+                stream(&mut order, view, closures, command, maximum, &mut hash)
             }));
             if !cache_on_entry {
                 drop(order.cache.take());
@@ -138,6 +186,7 @@ fn stream<M, R, C>(
     order: &mut FrozenOrder<'_, '_, '_, '_, M, R, C>,
     view: &AuthorizationRootCommitmentView<'_>,
     closures: &[&ReceiptClosure],
+    command: Option<&CommandAuthorizationOverlay<'_>>,
     max_link_bytes: usize,
     output: &mut impl Write,
 ) -> Result<()>
@@ -186,28 +235,67 @@ where
     // Canonical CBOR orders these text keys by encoded length, then bytes.
     // Exhaustive view destructuring makes a new root component a compile error.
     map_header(order.prefix.ctx, 7, output)?;
-    field(order.prefix.ctx, "grants", grants, output)?;
     field(
         order.prefix.ctx,
-        "receipts",
-        &ReceiptMap {
-            base: receipts,
-            closures,
+        "grants",
+        &UpdatedMap {
+            base: grants,
+            update: command.map(|c| c.grant),
         },
         output,
     )?;
+    if let Some(command) = command {
+        field(
+            order.prefix.ctx,
+            "receipts",
+            &UpdatedMap {
+                base: receipts,
+                update: Some(command.audit),
+            },
+            output,
+        )?;
+    } else {
+        field(
+            order.prefix.ctx,
+            "receipts",
+            &ReceiptMap {
+                base: receipts,
+                closures,
+            },
+            output,
+        )?;
+    }
     field(
         order.prefix.ctx,
         "revocation",
         &WithoutResults(revocation),
         output,
     )?;
-    field(order.prefix.ctx, "nonce_records", nonce_records, output)?;
-    field(order.prefix.ctx, "budget_accounts", budget_accounts, output)?;
+    field(
+        order.prefix.ctx,
+        "nonce_records",
+        &UpdatedMap {
+            base: nonce_records,
+            update: command.map(|c| c.nonce),
+        },
+        output,
+    )?;
+    field(
+        order.prefix.ctx,
+        "budget_accounts",
+        &UpdatedMap {
+            base: budget_accounts,
+            update: command.map(|c| c.budget),
+        },
+        output,
+    )?;
     field(
         order.prefix.ctx,
         "invocation_contexts",
-        invocation_contexts,
+        &UpdatedMap {
+            base: invocation_contexts,
+            update: command.and_then(|c| c.context),
+        },
         output,
     )?;
     value(order.prefix.ctx, &"effect_receipt_links", 1, output)?;
@@ -628,4 +716,52 @@ fn text_lengths<'a, C: FnMut() -> bool>(
         };
         total = add(total, value.len())?;
     }
+}
+
+// Std iteration and borrowed Eq only: no second map or value graph is built.
+struct UpdatedMap<'a, T> {
+    base: &'a BTreeMap<String, T>,
+    update: Option<(&'a str, &'a T)>,
+}
+impl<T: Serialize> Serialize for UpdatedMap<'_, T> {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        let Some((key, value)) = self.update else {
+            return self.base.serialize(serializer);
+        };
+        let exists = self.base.keys().any(|k| k == key);
+        let len = self
+            .base
+            .len()
+            .checked_add(usize::from(!exists))
+            .ok_or_else(|| S::Error::custom("command map length"))?;
+        let mut map = serializer.serialize_map(Some(len))?;
+        for (k, v) in self.base {
+            if k == key {
+                map.serialize_entry(k, value)?
+            } else {
+                map.serialize_entry(k, v)?
+            }
+        }
+        if !exists {
+            map.serialize_entry(key, value)?;
+        }
+        map.end()
+    }
+}
+fn update_work<T, C: FnMut() -> bool>(
+    ctx: &mut ControlPageContext<'_, C>,
+    base: &BTreeMap<String, T>,
+    key: &str,
+) -> Result<()> {
+    let n = base.len();
+    let keys = text_lengths(ctx, base.keys().map(String::as_str))?;
+    // Each canonical n+1 key replay may invoke both the count and entry walks.
+    // Also allow the newly inserted key and the initial key collection pass.
+    let passes = add(n, 3)?;
+    let comparisons = mul(mul(n, 2)?, passes)?;
+    let bytes = mul(mul(add(keys, mul(n, key.len())?)?, 2)?, passes)?;
+    ctx.charge_work(comparisons as u64, bytes as u64)
 }

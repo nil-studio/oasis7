@@ -6,8 +6,7 @@
 
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use oasis7_wasm_abi::{
-    CapabilityAudience, CapabilityCatalogEntry, CapabilityGrantV2, ModuleCallCaller,
-    canonical_hash, capability_scope_hash,
+    CapabilityAudience, CapabilityCatalogEntry, CapabilityGrantV2, ModuleCallCaller, canonical_hash,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,19 +52,21 @@ impl World {
         };
         apply_command_commit(
             self,
-            event,
-            budget_key,
-            *budget_before_remaining_units,
-            *budget_before_spent_units,
-            state_hash_before,
-            receipt_hash,
-            budget_account,
-            grant,
-            nonce_key,
-            nonce_record,
-            receipt,
-            effect_receipt_links,
-            time,
+            RawCommandCommit {
+                event,
+                budget_key,
+                budget_before_remaining_units: *budget_before_remaining_units,
+                budget_before_spent_units: *budget_before_spent_units,
+                state_hash_before,
+                receipt_hash,
+                budget_account,
+                grant,
+                nonce_key,
+                nonce_record,
+                receipt,
+                effect_receipt_links,
+                time,
+            },
         )
     }
 
@@ -100,48 +101,90 @@ impl World {
         record: &CapabilityAuthorityRecord,
         certificate: &GovernanceFinalityCertificate,
     ) -> Result<(), WorldError> {
-        if !self
+        self.verify_authority_finality_with_admission(
+            record,
+            certificate,
+            &mut crate::world::governance::FinalityAdmission::hot(),
+        )
+    }
+    fn verify_authority_finality_with_admission<C: FnMut() -> bool>(
+        &self,
+        record: &CapabilityAuthorityRecord,
+        certificate: &GovernanceFinalityCertificate,
+        work: &mut crate::world::governance::FinalityAdmission<'_, '_, C>,
+    ) -> Result<(), WorldError> {
+        work.lookup(self.governance_finality_epoch_snapshots.len(), 8)?;
+        let Some(snapshot) = self
             .governance_finality_epoch_snapshots
-            .contains_key(&certificate.epoch_id)
-        {
-            return Err(deny(
+            .get(&certificate.epoch_id)
+        else {
+            return Err(work.authorization_error(format_args!(
                 "authority finality requires a historical governance epoch snapshot",
-            ));
-        }
+            )));
+        };
+        work.lookup(self.proposals.len(), 8)?;
         let proposal = self
             .proposals
             .get(&certificate.proposal_id)
-            .ok_or_else(|| deny("authority finality proposal is not known"))?;
+            .ok_or_else(|| {
+                work.authorization_error(format_args!("authority finality proposal is not known"))
+            })?;
         let proposal_manifest_hash = match &proposal.status {
             ProposalStatus::Approved { manifest_hash, .. }
             | ProposalStatus::Applied { manifest_hash } => manifest_hash,
-            _ => return Err(deny("authority finality proposal is not approved")),
+            _ => {
+                return Err(work.authorization_error(format_args!(
+                    "authority finality proposal is not approved"
+                )));
+            }
         };
-        if proposal_manifest_hash != &certificate.manifest_hash {
-            return Err(deny("authority finality proposal manifest hash mismatch"));
+        if !work.eq(proposal_manifest_hash, &certificate.manifest_hash)? {
+            return Err(work.authorization_error(format_args!(
+                "authority finality proposal manifest hash mismatch"
+            )));
         }
-        self.validate_governance_finality_certificate(
+        self.validate_finality_certificate_with_admission(
             certificate.proposal_id,
             certificate.manifest_hash.as_str(),
             certificate.epoch_id,
             certificate,
+            // The original authority entry already requires this exact map
+            // member before any certificate/proof verification. No paid
+            // fallback policy or caller-reported snapshot is introduced.
+            snapshot,
+            work,
         )
-        .map_err(|error| deny(format!("authority finality certificate: {error:?}")))?;
+        .map_err(|error| {
+            work.authorization_error(format_args!("authority finality certificate: {error:?}"))
+        })?;
         if record.finality_epoch != certificate.epoch_id {
-            return Err(deny("authority finality epoch does not match certificate"));
+            return Err(work.authorization_error(format_args!(
+                "authority finality epoch does not match certificate"
+            )));
         }
+        work.lookup(certificate.signatures.len(), record.issuer_id.len())?;
         if !certificate.signatures.contains_key(&record.issuer_id) {
-            return Err(deny(
+            return Err(work.authorization_error(format_args!(
                 "authority issuer identity is not one of the finality signers",
-            ));
+            )));
         }
+        work.lookup(
+            self.state.node_identity_bindings.len(),
+            record.issuer_id.len(),
+        )?;
         let signer_public_key = self
             .node_identity_public_key(record.issuer_id.as_str())
-            .ok_or_else(|| deny("authority issuer identity is not trusted"))?;
+            .ok_or_else(|| {
+                work.authorization_error(format_args!("authority issuer identity is not trusted"))
+            })?;
+        work.work(
+            1,
+            (signer_public_key.len() + record.public_key_hex.len()) as u64,
+        )?;
         if !signer_public_key.eq_ignore_ascii_case(record.public_key_hex.trim()) {
-            return Err(deny(
+            return Err(work.authorization_error(format_args!(
                 "authority issuer key does not match its finality signer identity",
-            ));
+            )));
         }
         Ok(())
     }
@@ -151,77 +194,118 @@ impl World {
         record: &CapabilityAuthorityRecord,
         proof: &CapabilityAuthorityFinalityProof,
     ) -> Result<(), WorldError> {
+        self.verify_authority_proof_with_admission(
+            record,
+            proof,
+            &mut crate::world::governance::FinalityAdmission::hot(),
+        )
+    }
+    pub(in crate::world) fn verify_indexed_capability_authority_finality_proof<
+        C: FnMut() -> bool,
+    >(
+        &self,
+        record: &CapabilityAuthorityRecord,
+        proof: &CapabilityAuthorityFinalityProof,
+        ctx: &mut oasis7_world_state::control_page_cbor::ControlPageContext<'_, C>,
+    ) -> Result<(), super::effect_event_stage::StageError> {
+        ctx.contribute(|ctx| {
+            let mut work = crate::world::governance::FinalityAdmission::paid(ctx)?;
+            let result = self.verify_authority_proof_with_admission(record, proof, &mut work);
+            work.finish(result)
+        })
+    }
+    fn verify_authority_proof_with_admission<C: FnMut() -> bool>(
+        &self,
+        record: &CapabilityAuthorityRecord,
+        proof: &CapabilityAuthorityFinalityProof,
+        work: &mut crate::world::governance::FinalityAdmission<'_, '_, C>,
+    ) -> Result<(), WorldError> {
+        work.work(1, 0)?;
         if proof.proof_version != CapabilityAuthorityFinalityProof::PROOF_VERSION_V1 {
-            return Err(deny(
+            return Err(work.authorization_error(format_args!(
                 "capability authority finality proof version is unsupported",
-            ));
+            )));
         }
-        let expected_binding = CapabilityAuthorityFinalityBinding::from_record(record)
-            .map_err(|error| deny(format!("capability authority binding: {error}")))?;
-        if proof.binding != expected_binding {
-            return Err(deny(
-                "capability authority finality proof does not match authority record",
-            ));
+        if !matches_authority_binding(record, &proof.binding, work)? {
+            return Err(work.authorization_error(format_args!(
+                "capability authority finality proof does not match authority record"
+            )));
         }
-        self.verify_capability_authority_finality(record, &proof.certificate)?;
-        let certificate_signers: BTreeSet<&String> = proof.certificate.signatures.keys().collect();
-        let proof_signers: BTreeSet<&String> = proof.signatures.keys().collect();
-        if proof_signers != certificate_signers {
-            return Err(deny(
-                "capability authority finality proof signer set does not match certificate",
-            ));
+        self.verify_authority_finality_with_admission(record, &proof.certificate, work)?;
+        if proof.signatures.len() != proof.certificate.signatures.len() {
+            return Err(work.authorization_error(format_args!(
+                "capability authority finality proof signer set does not match certificate"
+            )));
+        }
+        for (left, right) in proof
+            .signatures
+            .keys()
+            .zip(proof.certificate.signatures.keys())
+        {
+            if !work.eq(left, right)? {
+                return Err(work.authorization_error(format_args!(
+                    "capability authority finality proof signer set does not match certificate"
+                )));
+            }
         }
         for (node_id, signature_with_prefix) in &proof.signatures {
+            work.work(1, signature_with_prefix.len() as u64)?;
             let signature_hex = signature_with_prefix
                 .strip_prefix(CapabilityAuthorityFinalityProof::SIGNATURE_PREFIX_ED25519_V1)
                 .ok_or_else(|| {
-                    deny(format!(
+                    work.authorization_error(format_args!(
                         "capability authority proof signature prefix mismatch for {node_id}"
                     ))
                 })?;
+            work.lookup(self.state.node_identity_bindings.len(), node_id.len())?;
             let signer_public_key =
                 self.node_identity_public_key(node_id.as_str())
                     .ok_or_else(|| {
-                        deny(format!(
+                        work.authorization_error(format_args!(
                             "capability authority proof signer is not trusted: {node_id}"
                         ))
                     })?;
+            work.hex(signer_public_key)?;
             let public_key_bytes: [u8; 32] = hex::decode(signer_public_key)
                 .map_err(|_| {
-                    deny(format!(
+                    work.authorization_error(format_args!(
                         "capability authority proof signer key is invalid: {node_id}"
                     ))
                 })?
                 .try_into()
                 .map_err(|_| {
-                    deny(format!(
+                    work.authorization_error(format_args!(
                         "capability authority proof signer key length is invalid: {node_id}"
                     ))
                 })?;
+            work.hex(signature_hex)?;
             let signature_bytes: [u8; 64] = hex::decode(signature_hex)
                 .map_err(|_| {
-                    deny(format!(
+                    work.authorization_error(format_args!(
                         "capability authority proof signature is invalid: {node_id}"
                     ))
                 })?
                 .try_into()
                 .map_err(|_| {
-                    deny(format!(
+                    work.authorization_error(format_args!(
                         "capability authority proof signature length is invalid: {node_id}"
                     ))
                 })?;
+            work.work(1, 32)?;
             let verifying_key = VerifyingKey::from_bytes(&public_key_bytes).map_err(|_| {
-                deny(format!(
+                work.authorization_error(format_args!(
                     "capability authority proof signer key is invalid: {node_id}"
                 ))
             })?;
-            let payload = proof
-                .signing_payload_v1(node_id.as_str())
-                .map_err(|error| deny(format!("capability authority proof payload: {error}")))?;
+            let payload = work.canonical(&proof.signing_payload_input_v1(node_id))?;
+            work.work(
+                1 + (payload.as_ref().len() as u64).div_ceil(64),
+                payload.as_ref().len() as u64,
+            )?;
             verifying_key
-                .verify(payload.as_slice(), &Signature::from_bytes(&signature_bytes))
+                .verify(payload.as_ref(), &Signature::from_bytes(&signature_bytes))
                 .map_err(|_| {
-                    deny(format!(
+                    work.authorization_error(format_args!(
                         "capability authority proof signature failed: {node_id}"
                     ))
                 })?;
@@ -525,244 +609,107 @@ pub(super) use grant_projection::{
     validate_and_project_registered_grant_with_revocation_state,
 };
 
-#[allow(clippy::too_many_arguments)]
+fn matches_authority_binding<C: FnMut() -> bool>(
+    record: &CapabilityAuthorityRecord,
+    binding: &CapabilityAuthorityFinalityBinding,
+    work: &mut crate::world::governance::FinalityAdmission<'_, '_, C>,
+) -> Result<bool, WorldError> {
+    let CapabilityAuthorityFinalityBinding {
+        authority_record_hash,
+        issuer_id,
+        issuer_kind,
+        key_id,
+        issuer_public_key_hex,
+        issuer_key_epoch,
+        governance_epoch,
+        finalized_receipt_id,
+        authority_rotation_receipt_id,
+        world_id,
+        branch_id,
+        finality_epoch,
+        finality_block_hash,
+        finality_status,
+    } = binding;
+    let expected_hash = work.hash(record)?;
+    if !work.eq(authority_record_hash, &expected_hash)? {
+        return Ok(false);
+    }
+    for (left, right) in [
+        (issuer_id, &record.issuer_id),
+        (issuer_kind, &record.issuer_kind),
+        (key_id, &record.key_id),
+        (issuer_public_key_hex, &record.public_key_hex),
+    ] {
+        if !work.eq(left, right)? {
+            return Ok(false);
+        }
+    }
+    work.work(2, 0)?;
+    if *issuer_key_epoch != record.issuer_key_epoch || *governance_epoch != record.governance_epoch
+    {
+        return Ok(false);
+    }
+    if !work.eq(finalized_receipt_id, &record.finalized_receipt_id)? {
+        return Ok(false);
+    }
+    match (
+        authority_rotation_receipt_id,
+        &record.authority_rotation_receipt_id,
+    ) {
+        (Some(left), Some(right)) => {
+            if !work.eq(left, right)? {
+                return Ok(false);
+            }
+        }
+        (None, None) => {}
+        _ => return Ok(false),
+    }
+    for (left, right) in [(world_id, &record.world_id), (branch_id, &record.branch_id)] {
+        if !work.eq(left, right)? {
+            return Ok(false);
+        }
+    }
+    work.work(1, 0)?;
+    if *finality_epoch != record.finality_epoch {
+        return Ok(false);
+    }
+    Ok(work.eq(finality_block_hash, &record.finality_block_hash)?
+        && work.eq(finality_status, &record.finality_status)?)
+}
+
+#[path = "capability_command_replay_validation.rs"]
+mod command_validation;
+use command_validation::RawCommandCommit;
+
 fn apply_command_commit(
     world: &World,
-    event: &CapabilityAuthorizationEvent,
-    budget_key: &str,
-    budget_before_remaining_units: i64,
-    budget_before_spent_units: i64,
-    state_hash_before: &str,
-    receipt_hash: &str,
-    budget_account: &CapabilityBudgetAccount,
-    grant: &CapabilityGrantV2,
-    nonce_key: &str,
-    nonce_record: &CapabilityAuthorizationNonceRecord,
-    receipt: &CapabilityAuthorizationAuditReceipt,
-    effect_receipt_links: &std::collections::BTreeMap<String, CapabilityEffectReceiptLink>,
-    time: WorldTime,
+    input: RawCommandCommit<'_>,
 ) -> Result<super::capability_authz::command_projection::PreparedCapabilityCommandCommit, WorldError>
 {
+    // The one original validator runs before any projected map is allocated.
+    // No live catalog/sandbox logic is substituted for retained-event checks.
+    let encoded = command_validation::validate(world, &input)?;
+    let RawCommandCommit {
+        event,
+        budget_key,
+        budget_account,
+        grant,
+        nonce_key,
+        nonce_record,
+        receipt,
+        effect_receipt_links,
+        ..
+    } = input;
     let mut capability_grants_v2 = world.capability_grants_v2.clone();
     let mut capability_nonce_records = world.capability_nonce_records.clone();
     let mut capability_authorization_receipts = world.capability_authorization_receipts.clone();
     let mut capability_budget_accounts = world.capability_budget_accounts.clone();
     let mut capability_effect_receipt_links = world.capability_effect_receipt_links.clone();
-    validate_grant_body(grant, time)?;
-    world.verify_issuer(grant)?;
-    world.verify_live_revocation(grant)?;
-    world.verify_parent_chain(grant)?;
-    validate_budget_account(budget_account)?;
-    if state_hash_before != receipt.state_hash_before
-        || !is_sha256_hex(receipt_hash)
-        || authorization_receipt_hash(receipt)? != receipt_hash
-    {
-        return Err(deny(
-            "capability authorization receipt integrity check failed",
-        ));
-    }
-    if capability_budget_key(&budget_account.subject, &budget_account.grant_id)? != budget_key
-        || budget_account.subject != grant.subject
-        || budget_account.grant_id != grant.grant_id
-        || budget_before_remaining_units < 0
-        || budget_before_spent_units < 0
-        || budget_account.reserved_units != 0
-    {
-        return Err(deny("capability command budget binding is invalid"));
-    }
-    if receipt.budget_before != budget_before_remaining_units
-        || receipt.budget_after != Some(budget_account.remaining_units)
-        || budget_account.spent_units < budget_before_spent_units
-        || budget_account.remaining_units
-            != budget_before_remaining_units
-                .saturating_sub(budget_account.spent_units - budget_before_spent_units)
-    {
-        return Err(deny("capability command budget transition is invalid"));
-    }
-    if let Some(existing) = world.capability_budget_accounts.get(budget_key)
-        && existing != budget_account
-        && (existing.remaining_units != budget_before_remaining_units
-            || existing.reserved_units != 0
-            || existing.spent_units != budget_before_spent_units)
-    {
-        return Err(deny("capability command budget predecessor is invalid"));
-    }
-    if nonce_record.state != "committed"
-        || nonce_record.request_hash.trim().is_empty()
-        || nonce_record.outcome_hash.trim().is_empty()
-        || nonce_record.committed_receipt_id.as_deref() != Some(receipt.receipt_id.as_str())
-        || nonce_record.request_hash != receipt.canonical_request_hash
-        || nonce_record.outcome_hash != receipt.canonical_result_hash
-    {
-        return Err(deny("capability command nonce journal record is invalid"));
-    }
-    let response_nonce = receipt
-        .response_nonce
-        .as_deref()
-        .ok_or_else(|| deny("capability command receipt nonce is required"))?;
-    if authorization_nonce_key(grant, response_nonce)? != nonce_key {
-        return Err(deny("capability command nonce key is not canonical"));
-    }
-    let context_key =
-        capability_invocation_context_key_for_values(grant.grant_id.as_str(), response_nonce)?;
-    let context = world
-        .capability_invocation_contexts
-        .get(&context_key)
-        .or_else(|| world.capability_invocation_contexts.get(&grant.grant_id))
-        .ok_or_else(|| deny("capability command invocation context is missing"))?;
-    let context_presenter = serde_json::to_value(&context.presenter)?;
-    if context.grant_id != grant.grant_id
-        || context.subject != grant.subject
-        || context.audience != grant.audience
-        || context.module_id != grant.scope.module_id
-        || context.module_version != grant.scope.module_version
-        || context.response_nonce != response_nonce
-        || context_presenter != receipt.presenter.clone().unwrap_or_default()
-        || context.catalog_snapshot_id != receipt.catalog_snapshot_id.clone().unwrap_or_default()
-    {
-        return Err(deny(
-            "capability command receipt invocation context binding is invalid",
-        ));
-    }
-    if receipt.grant_id.as_deref() != Some(grant.grant_id.as_str())
-        || receipt.authorization_nonce_key_hash.as_deref() != Some(nonce_key)
-        || receipt.decision != "accepted"
-        || receipt.receipt_id.trim().is_empty()
-        || receipt.canonical_request_hash.trim().is_empty()
-        || receipt.canonical_result_hash.trim().is_empty()
-        || receipt.subject != serde_json::to_value(&grant.subject)?
-        || receipt.audience != serde_json::to_value(&grant.audience)?
-        || receipt.presenter.is_none()
-        || receipt.scope_hash
-            != capability_scope_hash(&grant.scope)
-                .map_err(|error| deny(format!("scope hash: {error}")))?
-        || receipt.module_id.as_deref() != Some(grant.scope.module_id.as_str())
-        || receipt.module_version.as_deref() != Some(grant.scope.module_version.as_str())
-        || receipt
-            .catalog_snapshot_id
-            .as_deref()
-            .is_none_or(str::is_empty)
-        || receipt.state_hash_before.trim().is_empty()
-        || receipt
-            .state_hash_after
-            .as_deref()
-            .is_none_or(str::is_empty)
-        || !is_sha256_hex(receipt.state_hash_before.as_str())
-        || !is_sha256_hex(receipt.state_hash_after.as_deref().unwrap_or_default())
-        || !is_sha256_hex(receipt.canonical_request_hash.as_str())
-        || !is_sha256_hex(receipt.canonical_result_hash.as_str())
-    {
-        return Err(deny(
-            "capability command receipt journal binding is invalid",
-        ));
-    }
-    let authority = world
-        .capability_revocation_state
-        .authority_records
-        .get(&grant.issuer.issuer_id)
-        .ok_or_else(|| deny("capability command receipt issuer authority is missing"))?;
-    if receipt.branch_id != authority.branch_id
-        || receipt.finality_epoch != authority.finality_epoch
-        || receipt.finality_status != "verified"
-        || receipt.finality_block_hash.as_deref() != Some(authority.finality_block_hash.as_str())
-    {
-        return Err(deny(
-            "capability command receipt finality binding is invalid",
-        ));
-    }
-    let active_manifest = world
-        .active_module_manifest(grant.scope.module_id.as_str())
-        .map_err(|error| {
-            deny(format!(
-                "capability command receipt module is missing: {error:?}"
-            ))
-        })?;
-    let manifest_hash = canonical_hash(&active_manifest)
-        .map_err(|error| deny(format!("capability command receipt manifest hash: {error}")))?;
-    if receipt.manifest_hash.as_deref() != Some(manifest_hash.as_str())
-        || receipt.state_hash_after.as_deref()
-            != Some(
-                canonical_hash(&world.state)
-                    .map_err(|error| {
-                        deny(format!("capability command receipt state hash: {error}"))
-                    })?
-                    .as_str(),
-            )
-    {
-        return Err(deny(
-            "capability command receipt state or manifest hash is invalid",
-        ));
-    }
-    // Sandbox output events are journaled between the preflight head and the
-    // authorization commit, so the current tail is not necessarily the
-    // receipt's `world_head_before`.  Validate ordering and bind the after
-    // head to the event id allocated for this commit in both live and replay
-    // paths.
-    let current_head = world
-        .journal
-        .events
-        .last()
-        .map(|event| event.id)
-        .unwrap_or(0);
-    if receipt.world_head_before > current_head
-        || receipt.world_head_after != Some(world.next_event_id)
-        || receipt.world_head_before >= world.next_event_id
-    {
-        return Err(deny(
-            "capability command receipt journal head binding is invalid",
-        ));
-    }
-    let encoded = serde_json::to_value(grant)?;
-    if let Some(existing) = world.capability_grants_v2.get(&grant.grant_id)
-        && existing != &encoded
-    {
-        return Err(deny("immutable grant body changed"));
-    }
     capability_grants_v2.insert(grant.grant_id.clone(), encoded);
-
-    if let Some(existing) = world.capability_nonce_records.get(nonce_key)
-        && existing != nonce_record
-    {
-        return Err(deny("capability nonce journal record changed"));
-    }
     capability_nonce_records.insert(nonce_key.to_string(), nonce_record.clone());
-
-    if let Some(existing) = world
-        .capability_authorization_receipts
-        .get(&receipt.receipt_id)
-        && existing != receipt
-    {
-        return Err(deny("capability authorization receipt changed"));
-    }
     capability_authorization_receipts.insert(receipt.receipt_id.clone(), receipt.clone());
-
-    if let Some(existing) = world.capability_budget_accounts.get(budget_key)
-        && (existing.remaining_units < budget_account.remaining_units
-            || existing.spent_units > budget_account.spent_units)
-    {
-        return Err(deny("capability budget journal transition regressed"));
-    }
     capability_budget_accounts.insert(budget_key.to_string(), budget_account.clone());
-
     for (intent_id, link) in effect_receipt_links {
-        if intent_id.trim().is_empty() || link.authorization_receipt_id != receipt.receipt_id {
-            return Err(deny("capability effect receipt journal binding is invalid"));
-        }
-        let effect_is_durable = world
-            .pending_effects
-            .iter()
-            .any(|intent| intent.identity_key() == *intent_id)
-            || world.inflight_effects.contains_key(intent_id);
-        if !effect_is_durable {
-            return Err(deny(
-                "capability authorization-linked effect is missing from durable queues",
-            ));
-        }
-        if let Some(existing) = world.capability_effect_receipt_links.get(intent_id)
-            && existing != link
-        {
-            return Err(deny("capability effect receipt link changed"));
-        }
         capability_effect_receipt_links.insert(intent_id.clone(), link.clone());
     }
     let capability_authorization_root = world
@@ -1008,14 +955,11 @@ struct AuthorizationNonceKey<'a> {
     nonce: &'a str,
 }
 
-pub(super) fn authorization_nonce_key(
-    grant: &CapabilityGrantV2,
-    response_nonce: &str,
-) -> Result<String, WorldError> {
-    if response_nonce.trim().is_empty() {
-        return Err(deny("authorization response nonce is required"));
-    }
-    canonical_hash(&AuthorizationNonceKey {
+pub(in crate::world) fn authorization_nonce_key_input<'a>(
+    grant: &'a CapabilityGrantV2,
+    response_nonce: &'a str,
+) -> impl Serialize + 'a {
+    AuthorizationNonceKey {
         subject: &grant.subject,
         issuer_id: &grant.issuer.issuer_id,
         issuer_key_epoch: grant.issuer.issuer_key_epoch,
@@ -1024,8 +968,18 @@ pub(super) fn authorization_nonce_key(
         branch_id: &grant.audience.branch_id,
         finality_epoch: grant.audience.finality_epoch,
         nonce: response_nonce,
-    })
-    .map_err(|error| deny(format!("authorization nonce key: {error}")))
+    }
+}
+
+pub(super) fn authorization_nonce_key(
+    grant: &CapabilityGrantV2,
+    response_nonce: &str,
+) -> Result<String, WorldError> {
+    if response_nonce.trim().is_empty() {
+        return Err(deny("authorization response nonce is required"));
+    }
+    canonical_hash(&authorization_nonce_key_input(grant, response_nonce))
+        .map_err(|error| deny(format!("authorization nonce key: {error}")))
 }
 
 pub(super) fn capability_invocation_context_key(
@@ -1037,6 +991,16 @@ pub(super) fn capability_invocation_context_key(
     )
 }
 
+pub(in crate::world) fn invocation_context_key_input<'a>(
+    grant_id: &'a str,
+    response_nonce: &'a str,
+) -> impl Serialize + 'a {
+    InvocationContextKey {
+        grant_id,
+        response_nonce,
+    }
+}
+
 pub(super) fn capability_invocation_context_key_for_values(
     grant_id: &str,
     response_nonce: &str,
@@ -1046,11 +1010,8 @@ pub(super) fn capability_invocation_context_key_for_values(
             "invocation context grant id and response nonce are required",
         ));
     }
-    canonical_hash(&InvocationContextKey {
-        grant_id,
-        response_nonce,
-    })
-    .map_err(|error| deny(format!("invocation context key: {error}")))
+    canonical_hash(&invocation_context_key_input(grant_id, response_nonce))
+        .map_err(|error| deny(format!("invocation context key: {error}")))
 }
 
 pub(super) fn audience_matches(grant: &CapabilityGrantV2, audience: &CapabilityAudience) -> bool {
@@ -1082,93 +1043,7 @@ pub(super) fn scope_matches_command(
 /// target-less payload is denied instead of being interpreted as an implicit
 /// wildcard.  Selector lists are allowlists; an omitted (`None`) selector
 /// authorizes only an un-targeted value for that dimension.
-pub(super) fn scope_selectors_match_json(
-    scope: &oasis7_wasm_abi::CapabilityScope,
-    payload: &serde_json::Value,
-) -> bool {
-    if !canonical_target_payload(payload) {
-        return false;
-    }
-    selector_matches_json(scope.entity_selector.as_deref(), payload, "entity_id")
-        && selector_matches_json(scope.resource_selector.as_deref(), payload, "resource_id")
-}
-
-/// Commands and effects use a deliberately small target schema.  Arbitrary
-/// `*_id`/recipient/target fields are not accepted as an implicit target: a
-/// producer must use `entity_id` and/or `resource_id`, and the grant must
-/// carry the corresponding selector.  Walk nested JSON too, otherwise a
-/// provider could hide an opaque target under a metadata object.
-fn canonical_target_payload(payload: &serde_json::Value) -> bool {
-    match payload {
-        serde_json::Value::Object(fields) => fields.iter().all(|(field, value)| {
-            let normalized = field.to_ascii_lowercase();
-            let allowed = matches!(normalized.as_str(), "entity_id" | "resource_id");
-            let target_bearing = allowed
-                || normalized == "target"
-                || normalized == "target_id"
-                || normalized == "target_ids"
-                || normalized == "object_id"
-                || normalized == "object_ids"
-                || normalized == "recipient"
-                || normalized == "recipient_id"
-                || normalized == "recipient_ids"
-                || normalized == "owner_id"
-                || normalized == "owner_ids"
-                || normalized == "destination_id"
-                || normalized == "destination_ids"
-                || normalized.ends_with("_id")
-                || normalized.ends_with("_ids");
-            (!target_bearing || allowed && value.is_string()) && canonical_target_payload(value)
-        }),
-        serde_json::Value::Array(values) => values.iter().all(canonical_target_payload),
-        _ => true,
-    }
-}
-
-fn selector_matches_json(
-    selectors: Option<&[String]>,
-    payload: &serde_json::Value,
-    field: &str,
-) -> bool {
-    let mut target_values = Vec::new();
-    collect_target_values(payload, field, &mut target_values);
-
-    match selectors {
-        // An omitted selector is not an implicit wildcard.  It can authorize
-        // an un-targeted payload, but must reject a payload that attempts to
-        // supply a target without a corresponding grant allowlist.
-        None => target_values.is_empty(),
-        Some(selectors) => {
-            !target_values.is_empty()
-                && target_values
-                    .iter()
-                    .all(|value| selectors.iter().any(|selector| selector == value))
-        }
-    }
-}
-
-fn collect_target_values<'a>(
-    payload: &'a serde_json::Value,
-    field: &str,
-    values: &mut Vec<&'a str>,
-) {
-    match payload {
-        serde_json::Value::Object(fields) => {
-            for (name, value) in fields {
-                if name.eq_ignore_ascii_case(field) {
-                    if let Some(value) = value.as_str() {
-                        values.push(value);
-                    }
-                } else {
-                    collect_target_values(value, field, values);
-                }
-            }
-        }
-        serde_json::Value::Array(values_array) => {
-            for value in values_array {
-                collect_target_values(value, field, values);
-            }
-        }
-        _ => {}
-    }
-}
+#[path = "capability_authorization_selectors.rs"]
+mod selectors;
+pub(super) use selectors::scope_selectors_match_json;
+pub(in crate::world) use selectors::scope_selectors_match_json_with_work;

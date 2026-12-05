@@ -33,6 +33,8 @@ pub const CONTROL_PAGE_RECORDS: usize = 32;
 const META_MAX: usize = 8192;
 const PHASE_BYTES: usize = 512 << 10;
 const DOMAIN: &[u8] = b"oasis7.control-queue.v1\0";
+#[path = "control_cbor_output.rs"]
+mod paid_output;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlFamilyV1 {
     PendingActions,
@@ -308,33 +310,7 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
             if length > maximum {
                 return Err(ValueTreeError::ResourceLimited("canonical output bound").into());
             }
-            let bytes = length
-                .checked_add(std::mem::size_of::<Vec<u8>>())
-                .ok_or(ControlPageError::Invalid("canonical output size"))?;
-            let fee = ctx.memory.reserve(bytes, MemoryClass::Ordinary)?;
-            struct Bounded {
-                value: Vec<u8>,
-                maximum: usize,
-            }
-            impl Write for Bounded {
-                fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-                    if bytes.len() > self.maximum.saturating_sub(self.value.len()) {
-                        return Err(io::Error::other("canonical output changed"));
-                    }
-                    self.value.extend_from_slice(bytes);
-                    Ok(bytes.len())
-                }
-                fn flush(&mut self) -> io::Result<()> {
-                    Ok(())
-                }
-            }
-            let mut output = Bounded {
-                value: Vec::with_capacity(length),
-                maximum: length,
-            };
-            if output.value.capacity() > length {
-                return Err(ControlPageError::Invalid("canonical output capacity"));
-            }
+            let mut output = paid_output::PaidBytes::new(ctx.memory, length)?;
             let actual = canonical(
                 ctx.memory,
                 &mut ctx.work,
@@ -342,10 +318,10 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
                 value,
                 &mut output,
             )?;
-            if actual != length as u64 || output.value.len() != length {
+            if actual != length as u64 || output.len() != length {
                 return Err(ControlPageError::Invalid("canonical output changed"));
             }
-            Ok(fee.retain(output.value))
+            Ok(output.finish())
         })
     }
 

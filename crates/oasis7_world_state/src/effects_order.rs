@@ -6,7 +6,10 @@ const NONE: u64 = u64::MAX;
 const MAX_PATH: usize = 128;
 #[path = "effects_prefix.rs"]
 mod prefix;
-pub use prefix::{IndexedEffectSnapshot, ReceiptClosure, indexed_effect_authorization_root};
+pub use prefix::{
+    CommandAuthorizationOverlay, IndexedEffectSnapshot, ReceiptClosure,
+    indexed_command_authorization_root, indexed_effect_authorization_root,
+};
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
 #[serde(try_from = "[u64; 17]", into = "[u64; 17]")]
@@ -849,3 +852,6 @@ pub use receipt_data::read_indexed_effect_original;
 #[path = "effects_command_data.rs"]
 mod command_data;
 pub use command_data::contains_indexed_effect_reference;
+#[path = "effects_command_finalize.rs"]
+mod command_finalize;
+pub use command_finalize::finalize_indexed_command_effects;

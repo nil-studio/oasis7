@@ -9,7 +9,7 @@ use std::{fmt::Write as _, io::Write, mem::size_of};
 
 #[path = "paged_effects_receipt.rs"]
 mod receipt;
-pub(super) use receipt::ReceiptAllocations;
+pub(super) use receipt::{ReceiptAllocations, PreparedAuditData};
 use receipt::{ReceiptFrameState, ReadyReceiptFrame, ReceiptIo};
 #[derive(Debug)]
 pub struct PagedEffectFailure(StageError);
@@ -20,8 +20,13 @@ impl std::fmt::Display for PagedEffectFailure {
 }
 impl std::error::Error for PagedEffectFailure {}
 
-fn stage_error(error: StageError) -> PagedActionError {
+pub(super) fn stage_error(error: StageError) -> PagedActionError {
     PagedActionError::Effects(PagedEffectFailure(error))
+}
+impl From<StageError> for PagedActionError {
+    fn from(error: StageError) -> Self {
+        stage_error(error)
+    }
 }
 pub enum PagedEffectRequest<'a> {
     Emit {

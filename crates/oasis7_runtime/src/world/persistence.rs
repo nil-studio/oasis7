@@ -298,6 +298,42 @@ fn verify_tick_consensus_record_slice(records: &[TickConsensusRecord]) -> Result
     }
     Ok(())
 }
+/// A checked routing prefix, not authorization of any tail event.
+/// Only the recovery consumer may advance the returned original-event slice.
+pub(super) struct RecoveryJournalPrefix<'a> {
+    tail: &'a [WorldEvent],
+}
+impl<'a> RecoveryJournalPrefix<'a> {
+    pub(super) fn tail(&self) -> &'a [WorldEvent] {
+        self.tail
+    }
+}
+pub(super) fn validate_recovery_journal_prefix<'a>(
+    snapshot: &Snapshot,
+    journal: &'a Journal,
+) -> Result<RecoveryJournalPrefix<'a>, WorldError> {
+    if snapshot.journal_len > journal.len() {
+        return Err(WorldError::JournalMismatch);
+    }
+    validate_journal_event_sequence(&journal)?;
+    if snapshot.journal_len > 0
+        && journal.events[snapshot.journal_len - 1].id != snapshot.last_event_id
+    {
+        return Err(WorldError::JournalMismatch);
+    }
+    if !snapshot.journal_commitment.is_empty() {
+        let actual = oasis7_world_state::codec::journal_events_json_hash(
+            &journal.events[..snapshot.journal_len],
+        )?;
+        if actual != snapshot.journal_commitment {
+            return Err(WorldError::JournalMismatch);
+        }
+    }
+    Ok(RecoveryJournalPrefix {
+        tail: &journal.events[snapshot.journal_len..],
+    })
+}
+
 impl World {
     // ---------------------------------------------------------------------
     // Persistence
@@ -819,23 +855,7 @@ impl World {
                 reason: "RecoveryRequired: observer needs a complete checkpoint".to_string(),
             });
         }
-        if snapshot.journal_len > journal.len() {
-            return Err(WorldError::JournalMismatch);
-        }
-        validate_journal_event_sequence(&journal)?;
-        if snapshot.journal_len > 0
-            && journal.events[snapshot.journal_len - 1].id != snapshot.last_event_id
-        {
-            return Err(WorldError::JournalMismatch);
-        }
-        if !snapshot.journal_commitment.is_empty() {
-            let actual = oasis7_world_state::codec::journal_events_json_hash(
-                &journal.events[..snapshot.journal_len],
-            )?;
-            if actual != snapshot.journal_commitment {
-                return Err(WorldError::JournalMismatch);
-            }
-        }
+        let _prefix = validate_recovery_journal_prefix(&snapshot, &journal)?;
         snapshot.rollback_authority_registry.validate()?;
         if let Some(root) = snapshot.state.retained_history_root.as_ref() {
             root.validate()

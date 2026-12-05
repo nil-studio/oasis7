@@ -551,8 +551,9 @@ pub use indexed_actions::*;
 mod effects_order;
 
 pub use effects_order::{
-    EffectBootstrapView, EffectOwnerMetadata, IndexedEffectSnapshot, ReceiptClosure,
-    bootstrap_indexed_effects, indexed_effect_authorization_root,
+    CommandAuthorizationOverlay, EffectBootstrapView, EffectOwnerMetadata, IndexedEffectSnapshot,
+    ReceiptClosure, bootstrap_indexed_effects, indexed_command_authorization_root,
+    indexed_effect_authorization_root,
 };
 
 pub use effects_order::{
@@ -564,3 +565,4 @@ pub use effects_order::read_indexed_effect_original;
 pub use effects_order::{read_indexed_effect_receipt_link, remove_indexed_effect_receipt_state};
 
 pub use effects_order::contains_indexed_effect_reference;
+pub use effects_order::finalize_indexed_command_effects;

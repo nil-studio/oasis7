@@ -154,12 +154,10 @@ pub(super) fn process_module_output_for_target<T: ModuleCallTarget + ?Sized>(
     let mut intents = Vec::new();
     for (effect, resolved_cap_ref) in output.effects.iter().zip(resolved_caps) {
         let intent = match target.build_effect_intent_for_call(
-            effect.kind.clone(),
-            effect.params.clone(),
-            resolved_cap_ref,
-            EffectOrigin::Module {
-                module_id: module_id.to_string(),
-            },
+            &effect.kind,
+            &effect.params,
+            &resolved_cap_ref,
+            module_id,
         ) {
             Ok(intent) => intent,
             Err(err) => {
@@ -505,22 +503,31 @@ impl World {
         emit_count: usize,
         output_bytes: u64,
     ) -> Result<(), WorldError> {
-        if count_exceeds_limit(effect_count, limits.max_effects) {
+        if let Some(reason) =
+            Self::module_output_limit_reason(limits, effect_count, emit_count, output_bytes)
+        {
             return Err(WorldError::ModuleChangeInvalid {
-                reason: format!("module output effects exceeded {module_id}"),
-            });
-        }
-        if count_exceeds_limit(emit_count, limits.max_emits) {
-            return Err(WorldError::ModuleChangeInvalid {
-                reason: format!("module output emits exceeded {module_id}"),
-            });
-        }
-        if output_bytes > limits.max_output_bytes {
-            return Err(WorldError::ModuleChangeInvalid {
-                reason: format!("module output bytes exceeded {module_id}"),
+                reason: format!("{reason}{module_id}"),
             });
         }
         Ok(())
+    }
+    pub(super) fn module_output_limit_reason(
+        limits: &ModuleLimits,
+        effect_count: usize,
+        emit_count: usize,
+        output_bytes: u64,
+    ) -> Option<&'static str> {
+        if count_exceeds_limit(effect_count, limits.max_effects) {
+            return Some("module output effects exceeded ");
+        }
+        if count_exceeds_limit(emit_count, limits.max_emits) {
+            return Some("module output emits exceeded ");
+        }
+        if output_bytes > limits.max_output_bytes {
+            return Some("module output bytes exceeded ");
+        }
+        None
     }
 
     #[cfg(test)]
@@ -953,11 +960,18 @@ impl ModuleCallTarget for World {
 
     fn build_effect_intent_for_call(
         &mut self,
-        kind: String,
-        params: serde_json::Value,
-        cap_ref: String,
-        origin: EffectOrigin,
+        kind: &str,
+        params: &serde_json::Value,
+        cap_ref: &str,
+        module_id: &str,
     ) -> Result<super::super::EffectIntent, WorldError> {
-        self.build_effect_intent(kind, params, cap_ref, origin)
+        self.build_effect_intent(
+            kind.to_owned(),
+            params.clone(),
+            cap_ref.to_owned(),
+            EffectOrigin::Module {
+                module_id: module_id.to_owned(),
+            },
+        )
     }
 }

@@ -181,9 +181,24 @@ pub(super) fn visit<
     io: &mut OrderIo<'_, '_, '_, M, R, W, C>,
     intent: &EffectIntent,
     birth: [u8; 32],
+    visitor: impl FnMut(&mut OrderIo<'_, '_, '_, M, R, W, C>, ControlQueueLocator) -> Result<()>,
+) -> Result<u64> {
+    visit_parts(io, intent.birth_era, &intent.intent_id, birth, visitor)
+}
+
+pub(super) fn visit_parts<
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+>(
+    io: &mut OrderIo<'_, '_, '_, M, R, W, C>,
+    birth_era: Option<u64>,
+    intent_id: &str,
+    birth: [u8; 32],
     mut visitor: impl FnMut(&mut OrderIo<'_, '_, '_, M, R, W, C>, ControlQueueLocator) -> Result<()>,
 ) -> Result<u64> {
-    let id = identity(intent, io.ctx)?;
+    let id = identity_parts(birth_era, intent_id, io.ctx)?;
     let Some(head): Option<Head> = load(io, &key(&id, None))? else {
         return Ok(0);
     };

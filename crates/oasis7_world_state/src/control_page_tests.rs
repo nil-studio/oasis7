@@ -1062,3 +1062,51 @@ fn canonical_data_bytes_match_the_old_envelope_without_unpaid_vec_growth() {
     }
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn raw_cbor_message_keeps_declaration_order_and_paid_failure_boundaries() {
+    #[derive(serde::Serialize)]
+    struct Message {
+        long_key: u64,
+        z: Vec<u8>,
+    }
+    let value = Message {
+        long_key: 9,
+        z: (0..=255).collect(),
+    };
+    let expected = serde_cbor::to_vec(&value).unwrap();
+    assert_ne!(
+        expected,
+        oasis7_wasm_abi::encode_canonical_cbor(&value).unwrap()
+    );
+    let memory = MemoryBudget::new(4 << 20, 0).unwrap();
+    let mut io = ValueIoBudget {
+        nodes_remaining: 0,
+        read_bytes_remaining: 0,
+        write_bytes_remaining: 0,
+    };
+    {
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+        let baseline = memory.used();
+        let bytes = ctx.serde_cbor_bytes(&value, expected.len()).unwrap();
+        assert_eq!(&**bytes, &expected);
+        assert_eq!(bytes.capacity(), expected.len());
+        assert_eq!(memory.used(), baseline + bytes.reserved_bytes());
+    }
+    assert_eq!(memory.used(), 0);
+    for short_work in [false, true] {
+        let mut allowance = work();
+        if short_work {
+            allowance.bytes_remaining = 0;
+        }
+        let mut ctx = ControlPageContext::new(&memory, &mut io, allowance, 1000, || false).unwrap();
+        let baseline = memory.used();
+        assert!(
+            ctx.serde_cbor_bytes(&value, expected.len() - usize::from(!short_work))
+                .is_err()
+        );
+        assert!(ctx.is_poisoned());
+        assert_eq!(memory.used(), baseline);
+    }
+    assert_eq!(memory.used(), 0);
+}

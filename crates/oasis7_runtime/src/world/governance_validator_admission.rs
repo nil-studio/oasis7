@@ -155,6 +155,22 @@ impl World {
         admissions: &BTreeMap<String, GovernanceValidatorAdmissionRecord>,
         effective_epoch: u64,
     ) -> Result<Option<GovernanceFinalitySignerRegistry>, WorldError> {
+        self.resolve_finality_registry_with_admission(
+            admissions,
+            effective_epoch,
+            &mut crate::world::governance::FinalityAdmission::hot(),
+        )
+    }
+
+    pub(super) fn resolve_finality_registry_with_admission<C: FnMut() -> bool>(
+        &self,
+        admissions: &BTreeMap<String, GovernanceValidatorAdmissionRecord>,
+        effective_epoch: u64,
+        work: &mut crate::world::governance::FinalityAdmission<'_, '_, C>,
+    ) -> Result<Option<GovernanceFinalitySignerRegistry>, WorldError> {
+        if let Some(registry) = &self.state.governance_finality_signer_registry {
+            work.registry(registry)?;
+        }
         let Some(mut registry) = self.state.governance_finality_signer_registry.clone() else {
             if !self
                 .state
@@ -168,12 +184,25 @@ impl World {
             }
             return Ok(None);
         };
+        let maximum = registry
+            .signer_bindings
+            .len()
+            .checked_add(admissions.len())
+            .ok_or(WorldError::JournalMismatch)?;
+        work.tree::<String, String>(maximum)?;
+        work.tree::<String, u64>(maximum)?;
+        work.tree::<String, &GovernanceValidatorAdmissionRecord>(admissions.len())?;
+        for record in admissions.values() {
+            work.lookup(admissions.len(), record.node_id.len())?;
+            work.text(&record.node_id)?;
+        }
         // Administrative progress must not shadow the last effective authority
         // decision. In particular, a newer application cannot remove a prior
         // revocation and thereby restore a bootstrap binding from the base.
         let authority_records =
             Self::governance_validator_authority_records_at_epoch(admissions, effective_epoch);
         for record in authority_records.values() {
+            work.lookup(maximum, record.node_id.len())?;
             match record.status {
                 GovernanceValidatorAdmissionStatus::Revoked => {
                     registry.signer_bindings.remove(record.node_id.as_str());
@@ -183,6 +212,9 @@ impl World {
                 | GovernanceValidatorAdmissionStatus::Active => {
                     let activation_epoch = record.activation_epoch.unwrap_or(effective_epoch);
                     if activation_epoch <= effective_epoch {
+                        work.text(&record.node_id)?;
+                        work.text(&record.finality_signer_public_key)?;
+                        work.text(&record.node_id)?;
                         registry.signer_bindings.insert(
                             record.node_id.clone(),
                             record.finality_signer_public_key.clone(),
@@ -196,18 +228,20 @@ impl World {
                 | GovernanceValidatorAdmissionStatus::ApprovedCandidate => {}
             }
         }
-        self.project_finality_key_rotations(
+        self.project_finality_key_rotations_with_admission(
             &mut registry,
             admissions,
             &authority_records,
             effective_epoch,
+            work,
         )?;
-        self.project_bootstrap_finality_key_rotations(
+        self.project_bootstrap_finality_key_rotations_with_admission(
             &mut registry,
             &authority_records,
             effective_epoch,
+            work,
         )?;
-        self.validate_governance_finality_signer_registry(registry)
+        self.validate_finality_registry_with_admission(registry, work)
             .map(Some)
     }
 

@@ -1,0 +1,255 @@
+//! The one original-event replay fold, shared by Hot and indexed owners.
+use super::*;
+
+/// Internal replay effects. The original event fold owns ordering and the
+/// per-context activity/commit closure for both Hot and indexed consumers.
+pub(in crate::world) trait ReplayEventControl {
+    fn admit_tracking(&mut self, world: &World, events: &[WorldEvent]) -> Result<(), WorldError>;
+    fn before_event(&mut self, world: &World, event: &WorldEvent) -> Result<(), WorldError>;
+    fn effect_grant(
+        &mut self,
+        world: &World,
+        cap_ref: &str,
+    ) -> Result<Option<ReplayGrant>, WorldError>;
+    fn apply(&mut self, world: &mut World, event: &WorldEvent) -> Result<(), WorldError>;
+    fn finish_tick(&mut self, world: &mut World, tick: WorldTime) -> Result<(), WorldError>;
+}
+pub(in crate::world) enum ReplayGrant {
+    Hot(oasis7_wasm_abi::CapabilityGrantV2),
+    Paid(oasis7_proto::memory_budget::ReservedValue<oasis7_wasm_abi::CapabilityGrantV2>),
+}
+impl std::ops::Deref for ReplayGrant {
+    type Target = oasis7_wasm_abi::CapabilityGrantV2;
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Hot(value) => value,
+            Self::Paid(value) => value,
+        }
+    }
+}
+struct HotReplayControl;
+impl ReplayEventControl for HotReplayControl {
+    fn admit_tracking(&mut self, _: &World, _: &[WorldEvent]) -> Result<(), WorldError> {
+        Ok(())
+    }
+    fn before_event(&mut self, _: &World, _: &WorldEvent) -> Result<(), WorldError> {
+        Ok(())
+    }
+    fn effect_grant(
+        &mut self,
+        world: &World,
+        cap_ref: &str,
+    ) -> Result<Option<ReplayGrant>, WorldError> {
+        Ok(world
+            .capability_grants_v2
+            .get(cap_ref)
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
+            .map(ReplayGrant::Hot))
+    }
+    fn apply(&mut self, world: &mut World, event: &WorldEvent) -> Result<(), WorldError> {
+        world.apply_event_body_at(&event.body, event.time, Some(event.id))
+    }
+    fn finish_tick(&mut self, world: &mut World, tick: WorldTime) -> Result<(), WorldError> {
+        world.record_tick_consensus_for_tick(tick)
+    }
+}
+
+impl World {
+    pub(in crate::world) fn replay_from_inner(
+        &mut self,
+        start_index: usize,
+    ) -> Result<(), WorldError> {
+        let start_index = start_index.min(self.journal.events.len());
+        let events: Vec<WorldEvent> = self.journal.events[start_index..].to_vec();
+        self.replay_original_events(&events, &mut HotReplayControl)
+    }
+
+    pub(in crate::world) fn replay_original_events<T: ReplayEventControl>(
+        &mut self,
+        events: &[WorldEvent],
+        control: &mut T,
+    ) -> Result<(), WorldError> {
+        control.admit_tracking(self, events)?;
+        let mut replaying_tick: Option<WorldTime> = None;
+        let mut previous_event_time = self.state.time;
+        // A stale snapshot can contain historical receipts and more than one
+        // pending invocation context.  Recovery must not use either of those
+        // facts as a global gate: a state update for one nonce needs its own
+        // command commit, even when another nonce already has a receipt or a
+        // commit in the same journal tail.  Keep the identity pair rather than
+        // the hashed map key so this also covers legacy grant-id map entries.
+        let mut pending_capability_contexts: BTreeSet<(String, String)> = self
+            .capability_invocation_contexts
+            .values()
+            .filter(|context| !self.capability_context_has_durable_completion(context))
+            .map(|context| (context.grant_id.clone(), context.response_nonce.clone()))
+            .collect();
+        let mut capability_command_activity: BTreeSet<(String, String)> = BTreeSet::new();
+        let mut capability_command_commits: BTreeSet<(String, String)> = BTreeSet::new();
+        let mut replayed_intent_sequences: BTreeSet<u64> = BTreeSet::new();
+        let mut replayed_action_ids: BTreeSet<ActionId> = BTreeSet::new();
+        for event in events {
+            control.before_event(self, event)?;
+            if event.time < previous_event_time {
+                return Err(WorldError::ResourceBalanceInvalid {
+                    reason: format!(
+                        "journal event time {} cannot precede prior event time {}",
+                        event.time, previous_event_time
+                    ),
+                });
+            }
+            if let Some(tick) = replaying_tick
+                && event.time != tick
+            {
+                control.finish_tick(self, tick)?;
+            }
+            self.reconcile_replayed_action_event(&event, &mut replayed_action_ids)?;
+            match &event.body {
+                WorldEventBody::PolicyDecisionRecorded(record) => {
+                    self.reconcile_replayed_intent_allocator(
+                        record.intent_id.as_str(),
+                        &mut replayed_intent_sequences,
+                    );
+                }
+                WorldEventBody::ModuleStateUpdated(update) => {
+                    // ModuleStateUpdated is also emitted by ordinary module
+                    // ticks and commands.  Only a state update carrying the
+                    // trace/module identity of a pending trusted invocation
+                    // context indicates a capability command that may have
+                    // crashed before its CommandCommitted journal event.
+                    for context in self.capability_invocation_contexts.values() {
+                        let identity = (context.grant_id.clone(), context.response_nonce.clone());
+                        if pending_capability_contexts.contains(&identity)
+                            && context.module_id == update.module_id
+                            && update.trace_id
+                                == format!("trusted-command-{}", context.response_nonce)
+                        {
+                            capability_command_activity.insert(identity);
+                            break;
+                        }
+                    }
+                }
+                WorldEventBody::ModuleRuntimeCharged(charge) => {
+                    // Trusted commands charge runtime resources before their
+                    // output events.  Treat that charge as command activity
+                    // so an effect-only or emit-only tail cannot be replayed
+                    // without the following CommandCommitted event.
+                    for context in self.capability_invocation_contexts.values() {
+                        let identity = (context.grant_id.clone(), context.response_nonce.clone());
+                        if pending_capability_contexts.contains(&identity)
+                            && context.module_id == charge.module_id
+                            && charge.trace_id
+                                == format!("trusted-command-{}", context.response_nonce)
+                        {
+                            capability_command_activity.insert(identity);
+                            break;
+                        }
+                    }
+                }
+                WorldEventBody::EffectQueued(intent) => {
+                    self.reconcile_replayed_intent_allocator(
+                        intent.intent_id.as_str(),
+                        &mut replayed_intent_sequences,
+                    );
+                    // EffectIntent does not carry the command nonce, so use
+                    // the durable v2 effect grant and its audience/subject
+                    // binding to distinguish a trusted command effect from a
+                    // legacy or unrelated module effect.  This covers hosts
+                    // without an artifact owner (and therefore without a
+                    // ModuleRuntimeCharged event).
+                    if let crate::EffectOrigin::Module { module_id } = &intent.origin
+                        && let Some(effect_grant) = control.effect_grant(self, &intent.cap_ref)?
+                    {
+                        for context in self.capability_invocation_contexts.values() {
+                            let identity =
+                                (context.grant_id.clone(), context.response_nonce.clone());
+                            if pending_capability_contexts.contains(&identity)
+                                && module_id == &context.module_id
+                                && effect_grant.scope.object_kind == "effect"
+                                && effect_grant.scope.module_id == context.module_id
+                                && effect_grant.subject == context.subject
+                                && effect_grant.audience == context.audience
+                            {
+                                capability_command_activity.insert(identity);
+                                break;
+                            }
+                        }
+                    }
+                }
+                WorldEventBody::ModuleEmitted(event) => {
+                    // ModuleEmitted carries the same host-bound trusted trace
+                    // as state updates.  It is therefore independently
+                    // sufficient to identify a command tail that still needs
+                    // its durable authorization commit.
+                    for context in self.capability_invocation_contexts.values() {
+                        let identity = (context.grant_id.clone(), context.response_nonce.clone());
+                        if pending_capability_contexts.contains(&identity)
+                            && context.module_id == event.module_id
+                            && event.trace_id
+                                == format!("trusted-command-{}", context.response_nonce)
+                        {
+                            capability_command_activity.insert(identity);
+                            break;
+                        }
+                    }
+                }
+                WorldEventBody::CapabilityAuthorization(
+                    crate::CapabilityAuthorizationEvent::CommandCommitted {
+                        grant, receipt, ..
+                    },
+                ) => {
+                    if let Some(response_nonce) = receipt.response_nonce.as_deref() {
+                        let identity = (grant.grant_id.clone(), response_nonce.to_string());
+                        if pending_capability_contexts.contains(&identity) {
+                            capability_command_commits.insert(identity);
+                        }
+                    }
+                }
+                WorldEventBody::CapabilityAuthorization(
+                    crate::CapabilityAuthorizationEvent::InvocationContextInstalled {
+                        context, ..
+                    },
+                ) => {
+                    // A snapshot may precede the context-install event itself.
+                    // Include that context once its durable installation is
+                    // replayed so a later state update cannot bypass the
+                    // per-context crash-window check.
+                    let identity = (context.grant_id.clone(), context.response_nonce.clone());
+                    if !self.capability_context_has_durable_completion(context) {
+                        pending_capability_contexts.insert(identity);
+                    }
+                }
+                _ => {}
+            }
+            control.apply(self, event)?;
+            self.state.time = event.time;
+            let (expected_event_id, next_event_id, next_event_id_era) =
+                Self::preview_next_event_id(self.next_event_id, self.next_event_id_era);
+            if expected_event_id == event.id {
+                self.next_event_id = next_event_id;
+                self.next_event_id_era = next_event_id_era;
+            } else {
+                // Legacy snapshots did not persist enough allocator context
+                // to prove the first event in a tail.  Preserve the old
+                // monotonic recovery fallback, while still advancing the era
+                // when a replayed event is the rolling maximum.
+                self.next_event_id = event.id.saturating_add(1).max(1);
+                if event.id == u64::MAX {
+                    self.next_event_id_era = self.next_event_id_era.saturating_add(1);
+                }
+            }
+            replaying_tick = Some(event.time);
+            previous_event_time = event.time;
+        }
+        if let Some(tick) = replaying_tick {
+            control.finish_tick(self, tick)?;
+        }
+        if capability_command_activity
+            .iter()
+            .any(|identity| !capability_command_commits.contains(identity))
+        {
+            return Err(WorldError::JournalMismatch);
+        }
+        Ok(())
+    }
+}
