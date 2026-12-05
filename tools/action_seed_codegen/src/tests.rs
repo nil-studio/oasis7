@@ -29,6 +29,63 @@ fn all_current_types_close_and_an_original_new_variant_is_not_a_handwritten_whit
     assert!(generated.contains("Vec<oasis7_agent_api::world_action::Observation>"));
 }
 #[test]
+fn grant_json_uses_the_original_declarations_and_rejects_unreviewed_representation_changes() {
+    let m = model();
+    assert_eq!(m.closure().unwrap().len(), 103);
+    assert_eq!(m.closure_from(&["CapabilityGrantV2"]).unwrap().len(), 5);
+    assert_eq!(m.source_closure().unwrap().len(), 108);
+    let mut extended = m.clone();
+    let (_, Decl::Struct(grant)) = extended.types.get_mut("CapabilityGrantV2").unwrap() else {
+        panic!("Grant declaration")
+    };
+    let candidate: syn::ItemStruct =
+        syn::parse_str("struct Extra { #[serde(default)] pub extra_note: Option<String> }")
+            .unwrap();
+    let Fields::Named(fields) = &mut grant.fields else {
+        panic!("named Grant fields")
+    };
+    fields
+        .named
+        .push(candidate.fields.iter().next().unwrap().clone());
+    assert!(
+        extended
+            .generate_grant_json()
+            .unwrap()
+            .contains("extra_note")
+    );
+    let mut strict = m.clone();
+    let (_, Decl::Struct(grant)) = strict.types.get_mut("CapabilityGrantV2").unwrap() else {
+        panic!("Grant declaration")
+    };
+    grant
+        .attrs
+        .push(syn::parse_quote!(#[serde(deny_unknown_fields)]));
+    assert!(
+        strict
+            .generate_grant_json()
+            .unwrap_err()
+            .contains("representation")
+    );
+    let mut implicit = m;
+    let (_, Decl::Struct(grant)) = implicit.types.get_mut("CapabilityGrantV2").unwrap() else {
+        panic!("Grant declaration")
+    };
+    let candidate: syn::ItemStruct =
+        syn::parse_str("struct Extra { pub tail: Option<String> }").unwrap();
+    let Fields::Named(fields) = &mut grant.fields else {
+        panic!("named Grant fields")
+    };
+    fields
+        .named
+        .push(candidate.fields.iter().next().unwrap().clone());
+    assert!(
+        implicit
+            .generate_grant_json()
+            .unwrap_err()
+            .contains("sequence default")
+    );
+}
+#[test]
 fn unsupported_attributes_types_and_manual_deserializers_never_fallback() {
     for field in [
         "#[serde(flatten)] pub future: String",
