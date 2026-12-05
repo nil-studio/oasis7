@@ -6,6 +6,8 @@ pub(in crate::world) mod authority;
 mod event_memory;
 #[path = "paged_command_input.rs"]
 pub(in crate::world) mod input;
+#[path = "paged_command_indexed_input.rs"]
+mod indexed_input;
 #[path = "paged_command_json.rs"]
 mod json;
 #[path = "paged_command_owned.rs"]
