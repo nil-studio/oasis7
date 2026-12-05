@@ -144,6 +144,11 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                         control.history(&state.world)?;
                     }
                 }
+                // Preserve the original recovery boundary: history first,
+                // then journal retention, then rotation and final TC checks.
+                backend.with_io(|_, _, _, ctx| {
+                    adopter.finish(&mut state.world, &mut state.event_allocations, ctx)
+                })?;
                 if !state
                     .world
                     .state
@@ -170,12 +175,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                         })
                     })?;
                 }
-                // Validate the complete original tail and retained TC chain
-                // before the old journal retention limit can trim its inputs.
                 state.world.verify_indexed_tick_consensus_chain(&backend)?;
-                backend.with_io(|_, _, _, ctx| {
-                    adopter.finish(&mut state.world, &mut state.event_allocations, ctx)
-                })?;
                 let mut metadata =
                     backend.finish(state.world.next_intent_id, state.world.next_intent_id_era)?;
                 metadata.next_event_id = state.world.next_event_id;
@@ -225,7 +225,28 @@ impl<R> PreparedPagedReplay<R> {
             if after.simulation_tick != self.simulation_tick() {
                 return Err(PagedActionError::Invalid("replay simulation tick"));
             }
-            ctx.charge_work(16, after.world_id.len() as u64)?;
+            let RootSetV1 {
+                world_id,
+                genesis_config: _,
+                height: _,
+                simulation_tick: _,
+                state,
+            } = after;
+            ctx.charge_work(
+                1 + state.len() as u64,
+                std::mem::size_of::<RootSetV1>() as u64,
+            )?;
+            let clone_bytes = state.iter().try_fold(world_id.len(), |bytes, root| {
+                let oasis7_formal_protocol::incremental_state::StateRootV1 {
+                    namespace: _,
+                    node_root,
+                    leaf_count: _,
+                } = root;
+                bytes
+                    .checked_add(node_root.len())
+                    .ok_or(PagedActionError::Invalid("replay root work"))
+            })?;
+            ctx.charge_work(1, clone_bytes as u64)?;
             let fee = ctx.memory_budget().reserve(
                 8192usize
                     .checked_add(after.world_id.len())
@@ -722,8 +743,8 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
     fn participant_policy(
         &mut self,
         world: &mut World,
-        policy: &oasis7_agent_api::game::ParticipantEntryPolicyV1,
-        proof: &oasis7_agent_api::game::ParticipantPolicyProofV1,
+        policy: &crate::service_admission::participant::ParticipantEntryPolicyV1,
+        proof: &crate::service_admission::participant_policy::ParticipantPolicyProofV1,
     ) -> Result<(), PagedActionError> {
         // Registry candidates retain their pre-existing Hot allocation
         // contract. Only the actual finality operation uses Cold admission;
@@ -775,34 +796,45 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
 #[path = "paged_replay_tests.rs"]
 mod tests;
 
-impl<R:MerkleNodeReader+ValueNodeReader,W:ValueNodeWriter,C:FnMut()->bool>
-    ColdReplay<'_,'_,'_,'_,R,W,C>{
-    fn action_counters(world:&World)->ActionOwnerMetadata{
-        ActionOwnerMetadata{next_id:world.next_action_id,era:world.next_action_id_era,
-            evicted:world.runtime_backpressure_stats.pending_actions_evicted}
+impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>
+    ColdReplay<'_, '_, '_, '_, R, W, C>
+{
+    fn action_counters(world: &World) -> ActionOwnerMetadata {
+        ActionOwnerMetadata {
+            next_id: world.next_action_id,
+            era: world.next_action_id_era,
+            evicted: world.runtime_backpressure_stats.pending_actions_evicted,
+        }
     }
-    fn synchronize_actions(&mut self,world:&World)->Result<(),PagedActionError>{
-        let next=Self::action_counters(world);
-        self.backend.with_io(|_,_,_,ctx|ctx.charge_work(3,6*std::mem::size_of::<u64>() as u64))?;
-        if next==self.actions{return Ok(())}
-        self.backend.with_io(|tx,source,sink,ctx|{
-            let actual=read_action_owner_metadata(tx,source,ctx)?;
-            ctx.charge_work(3,6*std::mem::size_of::<u64>() as u64)?;
-            if actual!=self.actions{return Err(PagedActionError::Invalid("replay action prefix changed"))}
-            write_action_owner_metadata(tx,source,sink,ctx,next)?;
+    fn synchronize_actions(&mut self, world: &World) -> Result<(), PagedActionError> {
+        let next = Self::action_counters(world);
+        self.backend
+            .with_io(|_, _, _, ctx| ctx.charge_work(3, 6 * std::mem::size_of::<u64>() as u64))?;
+        if next == self.actions {
+            return Ok(());
+        }
+        self.backend.with_io(|tx, source, sink, ctx| {
+            let actual = read_action_owner_metadata(tx, source, ctx)?;
+            ctx.charge_work(3, 6 * std::mem::size_of::<u64>() as u64)?;
+            if actual != self.actions {
+                return Err(PagedActionError::Invalid("replay action prefix changed"));
+            }
+            write_action_owner_metadata(tx, source, sink, ctx, next)?;
             Ok(())
         })?;
-        self.actions=next;
+        self.actions = next;
         Ok(())
     }
-    fn accept_actions(&mut self,world:&World)->Result<(),PagedActionError>{
-        let actual=self.backend.with_io(|tx,source,_,ctx|{
-            let actual=read_action_owner_metadata(tx,source,ctx)?;
-            ctx.charge_work(3,6*std::mem::size_of::<u64>() as u64)?;
-            if actual!=Self::action_counters(world){return Err(PagedActionError::Invalid("replay action result binding"))}
+    fn accept_actions(&mut self, world: &World) -> Result<(), PagedActionError> {
+        let actual = self.backend.with_io(|tx, source, _, ctx| {
+            let actual = read_action_owner_metadata(tx, source, ctx)?;
+            ctx.charge_work(3, 6 * std::mem::size_of::<u64>() as u64)?;
+            if actual != Self::action_counters(world) {
+                return Err(PagedActionError::Invalid("replay action result binding"));
+            }
             Ok(actual)
         })?;
-        self.actions=actual;
+        self.actions = actual;
         Ok(())
     }
 }

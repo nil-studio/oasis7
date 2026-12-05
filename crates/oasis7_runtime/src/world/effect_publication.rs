@@ -5,7 +5,6 @@ use super::super::{
 use super::World;
 use super::control_prepare::{HotControlProjection, PreparedControlDelta};
 use super::transition::RootInstallContext;
-use std::collections::BTreeSet;
 
 struct PreparedNoStateEventBatch {
     events: Vec<WorldEvent>,
@@ -24,16 +23,6 @@ impl World {
     /// numeric sequence is de-duplicated before advancing the rolling
     /// allocator.  When the max value is replayed, the shared preview helper
     /// advances the era exactly as live allocation does.
-    pub(super) fn reconcile_replayed_intent_allocator(
-        &mut self,
-        intent_id: &str,
-        seen_sequences: &mut BTreeSet<u64>,
-    ) {
-        self.reconcile_replayed_intent_allocator_with(intent_id, &mut |id| {
-            Ok(seen_sequences.insert(id))
-        })
-        .expect("Hot seen insertion is infallible");
-    }
     pub(super) fn reconcile_replayed_intent_allocator_with(
         &mut self,
         intent_id: &str,

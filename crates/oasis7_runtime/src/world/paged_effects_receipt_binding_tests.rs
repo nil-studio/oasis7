@@ -37,15 +37,21 @@ fn receipt_binding_scope_comparison_is_admitted_before_structural_rejection() {
     let memory = MemoryBudget::new(1 << 20, 0).unwrap();
     let mut quota = io_quota();
     let mut work = allowance();
-    work.bytes_remaining = 1;
+    // Enough for the old constant denial/error path, insufficient for the
+    // actual long scope operands. Without the pre-Eq admission this returns
+    // PaidWorld instead of the resource cause asserted below.
+    work.bytes_remaining = 64;
     let mut ctx = ControlPageContext::new(&memory, &mut quota, work, 100, || false).unwrap();
     let error = validate_binding(&world, &intent, &receipt, &mut ctx).unwrap_err();
-    assert!(matches!(
-        &error,
-        PagedActionError::Page(ControlPageError::Value(ValueTreeError::ResourceLimited(
-            "control consumer bytes"
-        )))
-    ));
+    assert!(
+        matches!(
+            &error,
+            PagedActionError::Page(ControlPageError::Value(ValueTreeError::ResourceLimited(
+                "control consumer bytes"
+            )))
+        ),
+        "{error:?}"
+    );
     assert!(ctx.is_poisoned());
     drop(error);
     drop(ctx);
@@ -58,9 +64,19 @@ fn receipt_binding_scope_comparison_is_admitted_before_structural_rejection() {
         error:WorldError::ResourceBalanceInvalid{reason},..
     })) if reason=="effect receipt world/birth/payload binding")
     );
-    assert!(memory.used() > 0);
-    drop(error);
+    let expected = match &error {
+        PagedActionError::Effects(PagedEffectFailure(StageError::PaidWorld {
+            error: WorldError::ResourceBalanceInvalid { reason },
+            _fee,
+        })) => {
+            assert!(_fee.bytes() >= std::mem::size_of::<WorldError>() + reason.len());
+            _fee.bytes()
+        }
+        _ => unreachable!(),
+    };
     drop(ctx);
+    assert_eq!(memory.used(), expected);
+    drop(error);
     assert_eq!(memory.used(), 0);
 }
 #[test]

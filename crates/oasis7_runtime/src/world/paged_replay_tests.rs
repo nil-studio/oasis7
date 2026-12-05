@@ -459,3 +459,100 @@ fn consuming_replay_original_trusted_command_closes_its_pending_context_on_the_r
     drop(p);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn consuming_replay_full_original_command_activity_has_its_own_nonce_commit() {
+    let (baseline,produced)=crate::tests::capability_command_raw_publication_transaction_regressions::captured_command_full_tail();
+    let prefix = baseline.journal.events.len();
+    let journal = produced.journal.clone();
+    assert!(
+        journal.events[prefix..]
+            .iter()
+            .any(|e| matches!(&e.body, WorldEventBody::ModuleStateUpdated(_)))
+    );
+    assert!(
+        journal.events[prefix..]
+            .iter()
+            .any(|e| matches!(&e.body, WorldEventBody::EffectQueued(_)))
+    );
+    assert!(matches!(
+        journal.events.last().map(|e| &e.body),
+        Some(WorldEventBody::CapabilityAuthorization(
+            AuthEvent::CommandCommitted { .. }
+        ))
+    ));
+    let hot = World::from_snapshot(baseline.snapshot(), journal.clone())
+        .expect("original full replay oracle");
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let cold = owner(baseline, &p);
+    let address = std::ptr::from_ref(&*cold.state().world);
+    let cold = install_original(cold, &p, &journal);
+    assert_eq!(std::ptr::from_ref(&*cold.state().world), address);
+    assert!(cold.state().world.pending_effects.is_empty());
+    assert!(cold.state().world.inflight_effects.is_empty());
+    assert!(
+        cold.state()
+            .world
+            .capability_effect_receipt_links
+            .is_empty()
+    );
+    assert_eq!(cold.state().world.journal, hot.journal);
+    assert_eq!(
+        cold.state().world.tick_consensus_records,
+        hot.tick_consensus_records
+    );
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let snapshot = cold.snapshot(&mut ctx, 32 << 20).unwrap();
+    assert_eq!(&*snapshot, &hot.snapshot());
+    assert!(!snapshot.capability_nonce_records.is_empty());
+    assert!(!snapshot.capability_effect_receipt_links.is_empty());
+    drop(snapshot);
+    drop(cold);
+    drop(ctx);
+    drop(p);
+    assert_eq!(memory.used(), 0);
+}
+#[test]
+fn consuming_replay_full_original_activity_without_its_commit_is_rejected_like_hot() {
+    let (baseline,produced)=crate::tests::capability_command_raw_publication_transaction_regressions::captured_command_full_tail();
+    let mut journal = produced.journal.clone();
+    let removed = journal.events.pop().unwrap();
+    assert!(matches!(
+        removed.body,
+        WorldEventBody::CapabilityAuthorization(AuthEvent::CommandCommitted { .. })
+    ));
+    let expected = World::from_snapshot(baseline.snapshot(), journal.clone())
+        .err()
+        .expect("Hot accepted incomplete command");
+    assert!(matches!(expected, WorldError::JournalMismatch));
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let cold = owner(baseline, &p);
+    let parent = parent(cold.roots().clone());
+    let fence = parent.fence().unwrap();
+    let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let error = cold
+        .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, &journal, replay_limits())
+        .err()
+        .expect("Cold accepted incomplete command");
+    assert!(matches!(
+        &error,
+        PagedActionError::World(WorldError::JournalMismatch)
+    ));
+    assert!(ctx.is_poisoned());
+    let guard = tx.guard();
+    assert!(
+        tx.seal_with_binding(&guard, &fence, produced.state.time)
+            .is_err()
+    );
+    drop(error);
+    drop(ctx);
+    drop(p);
+    assert_eq!(memory.used(), 0);
+}

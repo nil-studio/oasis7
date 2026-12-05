@@ -17,9 +17,6 @@ impl World {
         self.append_capability_authorization_event_batch(vec![CapabilityAuthorizationEvent::ParticipantPolicyInstalled {policy,proof:Some(proof)}])?;
         Ok(())
     }
-    pub(crate) fn validate_participant_policy_proof(&self,policy:&ParticipantEntryPolicyV1,proof:&ParticipantPolicyProofV1,install:bool)->Result<(),WorldError> {
-        self.validate_participant_policy_proof_with_finality(policy,proof,install,&mut |p,h,e,c| self.validate_governance_finality_certificate(p,h,e,c))
-    }
     pub(super) fn validate_participant_policy_proof_with_finality(&self,policy:&ParticipantEntryPolicyV1,proof:&ParticipantPolicyProofV1,install:bool,
         finality:&mut impl FnMut(crate::ProposalId,&str,u64,&crate::GovernanceFinalityCertificate)->Result<(),WorldError>)->Result<(),WorldError> {
         let c=&proof.certificate;

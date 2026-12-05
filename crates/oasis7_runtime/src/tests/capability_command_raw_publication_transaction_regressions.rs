@@ -2,7 +2,7 @@ use super::super::*;
 use oasis7_wasm_abi::{ModuleEffectIntent, ModuleOutput};
 use serde_json::json;
 
-pub(crate) fn captured_command() -> (World, CapabilityAuthorizationEvent) {
+pub(crate) fn captured_command_full_tail() -> (World, World) {
     let mut world = super::capability_grant_v2::fixture_world();
     let grant =
         super::capability_grant_v2::signed_grant(super::capability_grant_v2::grant_json(json!({})));
@@ -13,8 +13,7 @@ pub(crate) fn captured_command() -> (World, CapabilityAuthorizationEvent) {
         super::capability_grant_v2::response_json(json!({})),
     );
     super::capability_grant_v2::install_invocation_context(&mut world, &grant, &catalog, &response);
-    let mut precommit = world.clone();
-    let command_start = world.journal().events.len();
+    let baseline = world.clone();
     let mut sandbox = super::capability_grant_v2::ConfiguredSandbox {
         calls: 0,
         output: ModuleOutput {
@@ -38,6 +37,12 @@ pub(crate) fn captured_command() -> (World, CapabilityAuthorizationEvent) {
         &mut sandbox,
     )
     .expect("capture valid trusted command");
+    (baseline, world)
+}
+
+pub(crate) fn captured_command() -> (World, CapabilityAuthorizationEvent) {
+    let (mut precommit, world) = captured_command_full_tail();
+    let command_start = precommit.journal().events.len();
     let command_events = &world.journal().events[command_start..];
     let event = command_events
         .last()

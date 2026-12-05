@@ -36,6 +36,7 @@ impl World {
     /// Transfer use event.caused_by without emitting ActionAccepted. One action
     /// can appear in multiple records; only the first matching ID advances the
     /// original rolling allocator. Do not infer gaps or synthesize a queue.
+    #[cfg(test)]
     pub(super) fn reconcile_replayed_action_allocator(
         &mut self,
         action_id: ActionId,
@@ -65,13 +66,6 @@ impl World {
     /// allocator. Ordinary Move/Transfer can have a causal action without
     /// the optional accepted/rejected disposition; both carriers agree when
     /// present. A missing ID or gap cannot synthesize a queued action.
-    pub(super) fn reconcile_replayed_action_event(
-        &mut self,
-        event: &crate::WorldEvent,
-        seen: &mut std::collections::BTreeSet<ActionId>,
-    ) -> Result<(), crate::WorldError> {
-        self.reconcile_replayed_action_event_with(event, &mut |id| Ok(seen.insert(id)))
-    }
     pub(super) fn reconcile_replayed_action_event_with(
         &mut self,
         event: &crate::WorldEvent,
