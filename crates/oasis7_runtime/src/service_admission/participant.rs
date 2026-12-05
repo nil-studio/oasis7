@@ -11,6 +11,20 @@ pub fn validate_admission(
     current_branch: &str,
     current_reorg: u64,
 ) -> Result<(), String> {
+    validate_admission_with_registry(world, world.capability_revocation_state(), owner,
+        admission, current_branch, current_reorg)
+}
+
+/// The same admission checks against the registry already proposed by the
+/// original event batch. All other immutable inputs remain the real World.
+pub(crate) fn validate_admission_with_registry(
+    world: &World,
+    registry: &crate::capability_authorization::CapabilityRevocationState,
+    owner: &SignedReadRequest<GameParticipantRegisterV1>,
+    admission: &SignedReadRequest<GameParticipantAdmissionV1>,
+    current_branch: &str,
+    current_reorg: u64,
+) -> Result<(), String> {
     let r = &owner.request;
     r.validate()?;
     if owner.subject_public_key != r.owner_public_key {
@@ -28,8 +42,7 @@ pub fn validate_admission(
         &admission.subject_public_key,
         &admission.signature_hex,
     )?;
-    let policy = world
-        .capability_revocation_state()
+    let policy = registry
         .participants
         .policy
         .as_ref()
@@ -39,7 +52,7 @@ pub fn validate_admission(
     let binding = world
         .current_cognition_runtime_binding()
         .map_err(|e| format!("{e:?}"))?;
-    if !namespace_was_authorized(world, &r.identity_namespace) {
+    if !namespace_was_authorized_in_state(registry, &r.identity_namespace) {
         return Err("participant request namespace epoch unavailable".into());
     }
     if !policy.registry_complete
@@ -73,17 +86,16 @@ pub fn validate_admission(
     {
         return Err("participant admission policy, identity, history or tick mismatch".into());
     }
-    if let Some(old) = world
-        .capability_revocation_state()
+    if let Some(old) = registry
         .participants
         .bindings
         .get(&account_key(r)?)
     {
         let identity = world
-            .current_agent_identity(&old.agent_id)
+            .current_agent_identity_with_revocation_state(registry, &old.agent_id)
             .ok_or("participant identity unavailable")?;
         let current_owner = world
-            .current_agent_owner(&old.agent_id)
+            .current_agent_owner_with_revocation_state(registry, &old.agent_id)
             .ok_or("participant canonical owner unavailable")?;
         if old.owner_public_key != r.owner_public_key
             || identity.owner_binding != old.owner_binding

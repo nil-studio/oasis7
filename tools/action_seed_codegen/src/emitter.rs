@@ -1,113 +1,40 @@
-//! Emit the reviewed Action decoder and fixture modules from the closed model.
-use super::{Decl, Model, Site, closed_model, site_attrs, validate_semantic_contracts};
+//! Emit the reviewed Action, WorldEvent and Grant decoders from the same closed model.
+use super::{
+    Attrs, Decl, Model, Site, attrs, closed_model, site_attrs, validate_semantic_contracts,
+};
 use quote::ToTokens;
-use std::{collections::BTreeMap, path::Path};
-use syn::Fields;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+use syn::{Fields, Type};
 
 impl Model {
-    fn field(&self, p: &Path, f: &syn::Field, indent: usize) -> Result<String, String> {
-        let a = site_attrs(&f.attrs, Site::Field)?;
-        if let Some(predicate) = &a.predicate {
-            self.graph.verify_predicate(p, predicate)?;
-        }
-        self.container_contracts(&f.ty)?;
-        if a.default == Some(None) {
-            self.default_type(&f.ty)?;
-        }
-        let n = f
-            .ident
-            .as_ref()
-            .ok_or("tuple field needs explicit adapter")?
-            .to_string();
-        let wire = a.rename.unwrap_or(n.clone());
-        let ty = self.ty_at(p, &f.ty)?;
-        let mode = if let Some(custom) = a.custom {
-            if n != "signatures"
-                || custom != "unique_signatures"
-                || !p.ends_with("governance_authorization.rs")
+    pub(super) fn generate_grant_json(&self) -> Result<String, String> {
+        let closure = self.closure_from(&["CapabilityGrantV2"])?;
+        for name in &closure {
+            let (_, declaration) = &self.types[name];
+            let a = attrs(declaration.attributes())?;
+            // The JSON reader preserves these declarations' unknown-field
+            // policy. A future stricter schema needs an explicit adapter.
+            if a.deny_unknown
+                || matches!(declaration, Decl::Enum(_)) && (a.tag.is_none() || a.content.is_some())
             {
-                return Err(format!("unreviewed custom {custom}"));
+                return Err(format!("unreviewed Grant JSON representation {name}"));
             }
-            self.graph.verify_function(p, &custom)?;
-            "unique_signatures".into()
-        } else if let Some(Some(fun)) = a.default.clone() {
-            self.graph.verify_function(p, &fun)?;
-            let e = self
-                .defaults
-                .get(&(p.to_owned(), fun.clone()))
-                .ok_or_else(|| format!("unclosed scalar default {fun}"))?;
-            self.graph.verify_scalar_reference(p, e)?;
-            let s = match e {
-                syn::Expr::Lit(l) if matches!(l.lit, syn::Lit::Int(_) | syn::Lit::Bool(_)) => {
-                    e.to_token_stream().to_string()
+            for field in declaration.fields() {
+                let field_attrs = site_attrs(&field.attrs, Site::Field)?;
+                if self.ty(&field.ty)?.starts_with("Option<") && field_attrs.default.is_none() {
+                    return Err(format!("unreviewed Grant JSON sequence default {name}"));
                 }
-                syn::Expr::Path(x)
-                    if x.path.segments.len() == 2
-                        && ["u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64"]
-                            .contains(&x.path.segments[0].ident.to_string().as_str())
-                        && ["MAX", "MIN"]
-                            .contains(&x.path.segments[1].ident.to_string().as_str()) =>
-                {
-                    e.to_token_stream().to_string()
-                }
-                _ => {
-                    return Err(format!(
-                        "default {fun} is not a pure supported scalar expression"
-                    ));
-                }
-            };
-            format!("scalar({s})")
-        } else if a.default.is_some() || ty.starts_with("Option<") {
-            let last = ty.rsplit("::").next().unwrap_or(&ty);
-            if ![
-                "u8",
-                "u16",
-                "u32",
-                "u64",
-                "i8",
-                "i16",
-                "i32",
-                "i64",
-                "bool",
-                "String",
-                "ModuleInstallTarget",
-                "ModuleProfileChanges",
-                "ModuleRole",
-                "ModuleAbiContract",
-                "ModuleLimits",
-                "ModuleSchemaDeclarations",
-                "GameplayContract",
-                "MaterialTransitPriority",
-                "EconomicContractFulfillmentKind",
-                "MaterialTransportLossClass",
-                "MaterialDefaultPriority",
-            ]
-            .contains(&last)
-                && ![
-                    "Vec<",
-                    "Option<",
-                    "std::collections::BTreeMap<",
-                    "std::collections::BTreeSet<",
-                ]
-                .iter()
-                .any(|p| ty.starts_with(p))
-            {
-                return Err(format!("unreviewed default layout {ty}"));
             }
-            "default".into()
-        } else {
-            "required".into()
-        };
-        let pad = " ".repeat(indent);
-        let line = format!("{pad}{n}: ({wire:?}, {ty}, {mode}),\n");
-        Ok(if line.len() <= 101 {
-            line
-        } else {
-            format!("{pad}{n}: (\n{pad}    {wire:?},\n{pad}    {ty},\n{pad}    {mode}\n{pad}),\n")
-        })
+        }
+        self.generate_types(closure)
     }
     pub(super) fn generate(&self) -> Result<String, String> {
-        let closure = self.closure()?;
+        self.generate_types(self.closure()?)
+    }
+    fn generate_types(&self, closure: BTreeSet<String>) -> Result<String, String> {
         let mut s = String::from(
             "// Generated by tools/action_seed_codegen; do not edit.\n// Original declarations remain the sole wire ABI.\nuse super::*;\n\n",
         );
@@ -122,16 +49,27 @@ impl Model {
                     Decl::Enum(_) => Site::Enum(&n),
                 },
             )?;
-            if n != "GeoPos" && !Self::derived(d, "Deserialize") {
+            if !["GeoPos", "DecimalU64"].contains(&n.as_str()) && !Self::derived(d, "Deserialize") {
                 return Err(format!("unreviewed manual Deserialize {n}"));
             }
-            if !["Action", "MaterialLedgerId"].contains(&n.as_str())
+            if !["Action", "MaterialLedgerId", "DecimalU64", "DomainEvent"].contains(&n.as_str())
                 && !Self::derived(d, "Serialize")
             {
                 return Err(format!("unreviewed manual Serialize {n}"));
             }
             if self.manual_drop.contains(&n) {
                 return Err(format!("unreviewed Drop {n}"));
+            }
+            if n == "DecimalU64" {
+                let Decl::Struct(st) = d else {
+                    return Err("decimal representation changed".into());
+                };
+                if p != Path::new("crates/oasis7_agent_api/src/game.rs")
+                    || !matches!(&st.fields, Fields::Unnamed(fields) if fields.unnamed.len() == 1 && fields.unnamed[0].ty.to_token_stream().to_string() == "u64")
+                {
+                    return Err("decimal representation changed".into());
+                }
+                continue;
             }
             if n == "MaterialLedgerId" {
                 if a.try_from.as_deref() != Some("String") {
@@ -148,11 +86,67 @@ impl Model {
                     if !matches!(st.fields, Fields::Named(_)) {
                         return Err(format!("unsupported struct shape {n}"));
                     }
-                    s += &format!(
-                        "decode_struct!({}, roundtrip_{} {{\n",
-                        self.name(&n)?,
-                        rename(&n, Some("snake_case"))
-                    );
+                    let flattened = st
+                        .fields
+                        .iter()
+                        .filter(|f| attrs(&f.attrs).is_ok_and(|a| a.flatten))
+                        .collect::<Vec<_>>();
+                    if !flattened.is_empty() {
+                        if n != "ModuleEvent"
+                            || p != Path::new("crates/oasis7_wasm_abi/src/lib.rs")
+                            || flattened.len() != 1
+                            || st.fields.len() != 2
+                        {
+                            return Err(format!("unreviewed flattened declaration {n}"));
+                        }
+                        let flat = flattened[0];
+                        if site_attrs(&flat.attrs, Site::Field)?
+                            != (Attrs {
+                                flatten: true,
+                                ..Attrs::default()
+                            })
+                        {
+                            return Err(format!("unreviewed flattened field semantics {n}"));
+                        }
+                        let ordinary = st
+                            .fields
+                            .iter()
+                            .find(|f| !attrs(&f.attrs).unwrap().flatten)
+                            .unwrap();
+                        let Type::Path(path) = &flat.ty else {
+                            return Err("flattened type shape".into());
+                        };
+                        let child = path.path.segments.last().unwrap().ident.to_string();
+                        let Some((_, Decl::Enum(child_decl))) = self.types.get(&child) else {
+                            return Err("flattened child is not an enum".into());
+                        };
+                        let child_attrs = attrs(&child_decl.attrs)?;
+                        let (Some(tag), Some(content)) = (child_attrs.tag, child_attrs.content)
+                        else {
+                            return Err("flattened enum is not adjacent".into());
+                        };
+                        let flat_type = self.ty_at(p, &flat.ty)?;
+                        let flat_name = flat.ident.as_ref().unwrap();
+                        s += &format!(
+                            "decode_flattened_struct!({}, roundtrip_{} {{\n",
+                            self.name(&n)?,
+                            rename(&n, Some("snake_case"))
+                        );
+                        s += &self.field(p, ordinary, 4)?;
+                        s += &format!(
+                            "    {flat_name}: ({flat_type}, {tag:?}, {content:?})\n}});\n\n"
+                        );
+                        continue;
+                    }
+                    if self.generic_struct(&n)? {
+                        s += &format!("decode_generic_struct!({}, T {{\n", self.name(&n)?);
+                    } else {
+                        s += &format!(
+                            "decode_struct!({}, roundtrip_{} {{\n",
+                            self.name(&n)?,
+                            rename(&n, Some("snake_case"))
+                        );
+                    }
                     for f in &st.fields {
                         s += &self.field(p, f, 4)?;
                     }
@@ -193,7 +187,21 @@ impl Model {
                                 }
                                 s += "    },\n";
                             }
-                            _ => return Err(format!("newtype enum {n} needs reviewed adapter")),
+                            Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {
+                                if kind == "internal" {
+                                    return Err(format!(
+                                        "internal newtype {n} needs reviewed adapter"
+                                    ));
+                                }
+                                let field = &fields.unnamed[0];
+                                if !field.attrs.is_empty() {
+                                    return Err(format!("newtype field attributes {n}"));
+                                }
+                                self.container_contracts(&field.ty)?;
+                                let ty = self.ty_at(p, &field.ty)?;
+                                s += &format!("    {wire:?} => {ident} ({ty}),\n");
+                            }
+                            _ => return Err(format!("tuple enum {n} needs reviewed adapter")),
                         }
                     }
                     s += "});\n\n";
@@ -219,7 +227,7 @@ fn rename(s: &str, rule: Option<&str>) -> String {
         Some(x) => panic!("unsupported rename_all {x}"),
     }
 }
-fn save_generated(path: &Path, source: &str, check: bool) -> Result<(), String> {
+fn format_generated(source: &str) -> Result<String, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
     let mut formatter = Command::new("rustfmt")
@@ -239,7 +247,11 @@ fn save_generated(path: &Path, source: &str, check: bool) -> Result<(), String> 
     if !result.status.success() {
         return Err(String::from_utf8_lossy(&result.stderr).into_owned());
     }
-    let output = String::from_utf8(result.stdout).map_err(|e| e.to_string())?;
+    String::from_utf8(result.stdout).map_err(|e| e.to_string())
+}
+
+fn save_generated(path: &Path, source: &str, check: bool) -> Result<(), String> {
+    let output = format_generated(source)?;
     if check {
         if std::fs::read_to_string(path).map_err(|e| e.to_string())? != output {
             return Err(format!(
@@ -254,6 +266,84 @@ fn save_generated(path: &Path, source: &str, check: bool) -> Result<(), String> 
     Ok(())
 }
 
+// Leave headroom below the repository's 1200-line source-file limit.
+const GENERATED_SHARD_LINES: usize = 1100;
+
+fn declaration_shards(
+    group: &str,
+    source: &str,
+    marker: &str,
+) -> Result<Vec<(String, String)>, String> {
+    let source = format_generated(source)?;
+    if source.lines().count() <= GENERATED_SHARD_LINES {
+        return Ok(vec![(group.to_owned(), source)]);
+    }
+    let (header, _) = source
+        .split_once(marker)
+        .ok_or("missing declaration marker")?;
+    let mut shards = Vec::new();
+    let mut current = header.to_owned();
+    for block in source.split(marker).skip(1) {
+        let declaration = format!("{marker}{block}");
+        if header.lines().count() + declaration.lines().count() > GENERATED_SHARD_LINES {
+            return Err(format!(
+                "generated declaration exceeds shard limit: {group}"
+            ));
+        }
+        if current.lines().count() + declaration.lines().count() > GENERATED_SHARD_LINES {
+            shards.push(current);
+            current = header.to_owned();
+        }
+        current.push_str(&declaration);
+    }
+    if current != header {
+        shards.push(current);
+    }
+    Ok(shards
+        .into_iter()
+        .enumerate()
+        .map(|(index, text)| (format!("{group}_{:03}", index + 1), text))
+        .collect())
+}
+
+fn remove_obsolete_outlets(
+    directory: &Path,
+    prefix: &str,
+    expected: &BTreeSet<String>,
+    check: bool,
+) -> Result<(), String> {
+    for entry in std::fs::read_dir(directory).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(stem) = name
+            .strip_prefix(prefix)
+            .and_then(|s| s.strip_suffix(".rs"))
+        else {
+            continue;
+        };
+        let owned = ["actions", "wasm", "commands", "support"]
+            .iter()
+            .any(|group| {
+                stem == *group
+                    || stem
+                        .strip_prefix(&format!("{group}_"))
+                        .is_some_and(|suffix| {
+                            suffix.len() >= 3 && suffix.bytes().all(|b| b.is_ascii_digit())
+                        })
+            });
+        if owned && !expected.contains(&name) {
+            if check {
+                return Err(format!(
+                    "obsolete generated outlet: {}",
+                    entry.path().display()
+                ));
+            }
+            std::fs::remove_file(entry.path()).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
     let (model, source) = closed_model(root)?;
     validate_semantic_contracts(root, &model, inspect)?;
@@ -262,7 +352,7 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
     }
     let mut manifest =
         String::from("# Type\tSource declaration\tBLAKE3 of normalized declaration AST\n");
-    for name in model.closure()? {
+    for name in model.source_closure()? {
         let (path, decl) = &model.types[&name];
         let ast = match decl {
             Decl::Struct(s) => s.to_token_stream(),
@@ -310,27 +400,36 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
     }
     let mut index = header.to_owned();
     let directory = root.join("crates/oasis7_world_state/src/action_reader");
+    let mut outlets = BTreeSet::new();
     for (group, source) in groups {
-        index += &format!("#[path = \"generated_{group}.rs\"]\nmod {group};\n");
-        save_generated(
-            &directory.join(format!("generated_{group}.rs")),
-            &source,
-            check,
-        )?;
+        for (shard, source) in declaration_shards(group, &source, "// Source: ")? {
+            let filename = format!("generated_{shard}.rs");
+            index += &format!("#[path = \"{filename}\"]\nmod {shard};\n");
+            save_generated(&directory.join(&filename), &source, check)?;
+            outlets.insert(filename);
+        }
     }
+    remove_obsolete_outlets(&directory, "generated_", &outlets, check)?;
     save_generated(&directory.join("generated.rs"), &index, check)?;
+    save_generated(
+        &root.join("crates/oasis7_world_state/src/grant_json_generated.rs"),
+        &model.generate_grant_json()?,
+        check,
+    )?;
     let fixture_directory =
         root.join("tools/action_seed_codegen/tests/fixtures/json_features/src/constructions");
     let mut fixture_index =
         String::from("// Generated by tools/action_seed_codegen; do not edit.\n");
+    let mut fixture_outlets = BTreeSet::new();
     for (group, source) in model.generate_fixtures()? {
-        fixture_index += &format!("#[path = \"{group}.rs\"]\nmod {group};\n");
-        save_generated(
-            &fixture_directory.join(format!("{group}.rs")),
-            &source,
-            check,
-        )?;
+        for (shard, source) in declaration_shards(group, &source, "// Original: ")? {
+            let filename = format!("{shard}.rs");
+            fixture_index += &format!("#[path = \"{filename}\"]\nmod {shard};\n");
+            save_generated(&fixture_directory.join(&filename), &source, check)?;
+            fixture_outlets.insert(filename);
+        }
     }
+    remove_obsolete_outlets(&fixture_directory, "", &fixture_outlets, check)?;
     save_generated(
         &fixture_directory.join("generated.rs"),
         &fixture_index,
@@ -341,4 +440,74 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
         model.closure()?.len()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod shard_tests {
+    use super::*;
+
+    #[test]
+    fn declaration_shards_preserve_every_item_in_order_and_enforce_the_line_bound() {
+        let mut source = String::from("// Generated test fixture\nuse super::*;\n\n");
+        for index in 0..600 {
+            source += &format!(
+                "// Source: fixture :: Item{index}\nstruct Item{index} {{ value: u64 }}\n"
+            );
+        }
+        let shards = declaration_shards("support", &source, "// Source: ").unwrap();
+        assert!(shards.len() > 1);
+        assert_eq!(
+            shards,
+            declaration_shards("support", &source, "// Source: ").unwrap()
+        );
+        let old = syn::parse_file(&format_generated(&source).unwrap()).unwrap();
+        let mut items = Vec::new();
+        for (index, (name, text)) in shards.iter().enumerate() {
+            assert_eq!(name, &format!("support_{:03}", index + 1));
+            assert!(text.lines().count() <= GENERATED_SHARD_LINES);
+            let parsed = syn::parse_file(text).unwrap();
+            items.extend(parsed.items.into_iter().skip(1));
+        }
+        let old_items: Vec<_> = old.items.into_iter().skip(1).collect();
+        assert_eq!(
+            quote::quote!(#(#items)*).to_string(),
+            quote::quote!(#(#old_items)*).to_string()
+        );
+        let huge = format!(
+            "// Source: fixture :: Huge\nstruct Huge {{ {} }}",
+            (0..1200)
+                .map(|i| format!("field{i}: u64,"))
+                .collect::<String>()
+        );
+        assert!(declaration_shards("support", &huge, "// Source: ").is_err());
+    }
+
+    #[test]
+    fn obsolete_outlets_are_rejected_then_removed_without_touching_other_files() {
+        let directory =
+            std::env::temp_dir().join(format!("oasis7-codegen-shards-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        for name in [
+            "generated_support.rs",
+            "generated_support_001.rs",
+            "generated_custom.rs",
+            "notes.rs",
+        ] {
+            std::fs::write(directory.join(name), "").unwrap();
+        }
+        let expected = BTreeSet::from(["generated_support_001.rs".to_owned()]);
+        assert!(remove_obsolete_outlets(&directory, "generated_", &expected, true).is_err());
+        assert!(directory.join("generated_support.rs").exists());
+        remove_obsolete_outlets(&directory, "generated_", &expected, false).unwrap();
+        assert!(!directory.join("generated_support.rs").exists());
+        for name in [
+            "generated_support_001.rs",
+            "generated_custom.rs",
+            "notes.rs",
+        ] {
+            assert!(directory.join(name).exists());
+        }
+        remove_obsolete_outlets(&directory, "generated_", &expected, true).unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 }

@@ -848,3 +848,42 @@ owned读取复用原decoder，每次最多16KiB且只有一个输出credit；不
 16路8MiB仅表示完整Ordinary admission账闭合，不将其或正常输入测量冒称TLS/HPACK全输入、C分配/栈/内核/RSS完整上界；生产gateway实际消费者及Host/Control/Continue仍独立验收。Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1。
 
 已提交但仍被phase持有的publication仍计入容量预留，故entries与publications之和是保守上界而非精确未安装数；达到或超过MAX_VERIFIED_BLOBS一律拒绝新publication，释放phase不能为已满索引凭空增加条目容量，只有实际过期回收/恢复后才恢复相应准入。
+
+
+#### Opt-in Actions 与 Effects 的同一 World 控制 owner
+
+有序节点、identity 原件和 payload 各自是同一 Effects namespace 的直属 State 叶：固定 node ID 的 tag 区分 metadata/key/payload，后两叶直接指向 ValueRoot。metadata 不隐藏二级 ValueRoot 边；equal update 复用既有 ID，旋转只更新 metadata，两子删除保留提位 successor 的直属叶并删除原移除 ID 的三叶。普通 State/Value closure 遍历即足以复制和保留新旧不可变 root，不依赖识别 CBOR 内 CID 或外部 pin。
+
+私有 ordered-v1 节点采用精确 17 项 CBOR u64 数组：id/left/right/parent/height/count/eligible_count/eligible_flag/key_UTF8_bytes，再各四项 big-endian u64 绑定 key/payload 直属叶的 expected digest。flag 只接受 0/1，数组长度与所有整数类型严格匹配；域版本由固定 namespace key 前缀绑定。digest 只用于核对直属叶，不产生隐藏闭包边。固定数组避免每次读写重复排序 metadata 字段名，不削连续 work/IO 计费或旧 canonical authorization 字节。
+
+路径编辑使用事务 read-set；完整 flat authorization hash 不将全部 links 节点注册为普通 point-read。root 流使用同 TX 的不可变 frozen-prefix DATA view，先后核 `validate_read_source_guard` 与原 live fence，只借 parent StateRoot 加已准入的 pending writes；有界 delta 的排序查找表与复制键在同 pool 预付，不 capture 全表或逐节点重扫 delta。该 view 不授写入或封板资格，任何写入、fact 或 prefix 改动均使旧 guard 失效；所有 parent/Value 读取、比较、输出和取消仍扣同份连续 work/IO。默认 8192 项大表的小 delta 不因此挤爆 4096 point-read 上限；新测试必须证明这一实际路径，不以小表计数代签。
+
+Runtime 的新 event stage 通过同一 `ControlPageContext::charge_work` 扣实际循环/字节工作，不复制、重置或自报额度；任何不足或取消沿原 context 失败 latch。owned clone 前只复用 `qualify_owned_control_allocations` 的既有 pinned allocator/JSON 资格，仍须分别预付实际新增 children 与峰值；该门面不给数据、来源或执行权，也不将其余 Hot 字段泛称为内存已资格。
+
+#8344 在 #8260 的 opaque `PagedActionWorld` 内接管 pending/inflight Effects 与 receipt links：只有一个 Box<World>，不提供 World 引用、into_inner 或 snapshot→World 重建。一次 fallible bootstrap 先把全部原件、完整 identity 索引和 metadata 写入隔离 RootSet，完整成功才清空三个旧 Hot 容器；失败返还原 owner，Actions v1 schema/key 保持。旧 Hot API 与未迁移字段保原合同；完整旧 DTO 和 commitment 仅由显式 fallible、有输出预算的快照路径重建，不作每 Tick capture。
+
+当前 Cold Effects profile 适用于 Stage S1 普通 World。新 opt-in bootstrap 在任何迁移 IO、owned 分配或 Hot 清空前，拒绝仍附带 legacy formal-history reader、非零归档计数及相应旧正式执行 parent/tick 的 profile，并完整返还原 owner；计数为零也不把 attached reader 视为空来源。旧 Hot formal API 不变。该边界不授旧 BFT 归档 reader 内存资格，也不将其迁移列作 M1 前置；新的 RootSet 检查点、重放和恢复义务仍保留。
+
+同 owner 的 batch frame 独占唯一借用，并使 Action、Effect、link 与索引贡献使用同 parent/root/pool/guard 的 ExecutionTransaction。子贡献不自行 seal；准备返回的全部候选及其 owned children 保费用，最终准确 seal binding 校验与分配均在持久提交前完成，ready install 无 IO、分配或 fallible callback。此结构只是 DATA/control 候选，不授 mixed E、Host/WAL/ACK 或恢复资格。PolicyDenied 保原 audit、allocator 和事件顺序，是可提交业务 outcome；结构错误、费用不足、取消及 panic 使事务不可 seal。
+
+新 opt-in Cold command 的结构错误保留 `WorldError::Serde` 类别、双重 poison 与零安装；诊断文字不是旧 Hot API 的逐字 ABI。visual 借用核与 Hot 共用接受域和最终值，Cold 失败不调用旧 Serde 私有 Content 路径；原 Hot 入口仅在失败时按需调用原诊断生成器，保其既有文字及多错误优先级。grant、policy 与 runtime 的三类业务拒绝继续保原错误码和提交语义，不以这一结构诊断边界变更。
+
+真实 emit、handoff、receipt、可信 capability command/stage 与原事件 replay 必须读取同一 cold prefix。identity 包含 birth era，索引列出全部同 identity pending locator；receipt 比对 pending/inflight 全部匹配原件，存在不同 payload 则拒绝 ambiguous。handoff 只看 FIFO 队首，队首已 inflight 返回 None，不借 eligible 索引跳队；pending 淘汰选择 FIFO 首个未 linked，inflight 淘汰保持原字典序首个 eligible。link 仅由已验证 command、receipt 或 replay 内部贡献，保护全部匹配项，不新增公开任意 setter。links 同时参与旧 capability authorization root，不能清空 Hot map 后继续以空 map 算根。
+
+Effects namespace 内固定 nodeID 的私有 AVL 页承接有序存储，窄复用现 marketplace index 的纯旋转与 summary 不变量，不改其活跃路径或引入通用存储 framework。links 按 UTF8 字节长度再字节比较，inflight 按字节比较并保 eligible subtree count；pending eligibility 按 queue sequence。SMT 只负责固定定位与认证，不把其 digest 顺序当作业务顺序。节点 metadata 只保存固定 ID、height/count、摘要及 ValueDAG locator；任意 legacy identity 和 receipt ID 均按真实 record/output/work 预算读取，不假定64字节或受1024B state key限制。key 比较分块读，cursor 验 parent/child、严格顺序、实际数量与头 count，完整逻辑 inorder 为 O(S)，插删只改路径与旋转；所有实际 IO、比较、临时 metadata 与输出均同池连续收费。
+
+授权 root 的七字段结构需穷尽匹配，除 cold links 外的 Hot 组件仅借用；复用现 canonical encoder，按真实 canonical String-key 顺序流 links，保旧 definite CBOR 字节和 SHA256，不建立全 links/keys map，也不使用 O(S²)多遍选择。root 计算本身扫描 S 条链接，不能因索引小 delta 声称 hash O(delta)；超预算或任何错误不返回 digest。world_service_results 不是权限，按既有权威要求排除，已确认的旧 Hot 根错误由 #8342 独立修复；其余 Hot 组件旧合同不因此成为完整 M1/H/RSS 资格。
+
+唯一 reader/generator 有限扩根到 EffectIntent、EffectOrigin 和 CapabilityEffectReceiptLink，沿真实声明、绑定和 semantic manifest 验证 default/custom/config；所有动态 key/link/原件/返回值均保 paid children 与临时峰值。固定 metadata 解码也必须保费用到值真正 drop，不允许裸 Serde 脱 phase。legacy intent payload digest 继续使用原 serde_cbor serializer 的同一字节像，经 metered Write 流入 BLAKE3；不改用 canonical 页字节或另一哈希域。
+
+纵向样板先证明真实 bootstrap→linked emit→handoff→receipt 的 Hot snapshot/root 字节等价、业务 deny 提交 audit、结构失败/drop 零安装，以及 AVL 顺序/长 key/真实费用，再扩完整银行。原世界执行、唯一 seal、Host、检查点、恢复、gateway、Windows 与 M1 实玩仍由原父项承接。Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39；适用要求与验收见 #8344 / #8159 / #7990。
+
+### 消费唯一 Cold owner 的原件 replay
+
+沿本页既有 StageS1/World 控制状态合同，恢复入口消费现有 opaque Cold owner，整个 journal tail 仅在该唯一私有候选上贡献；不得暴露 World 引用、构造第二 World 或先用 legacy Snapshot 水合已冷移的控制表。原 persistence 的事件序列、checkpoint prefix 长度/末 ID/commitment 检查抽取为私有 routing-prefix carrier，并立即由恢复消费者使用。carrier 只证明前缀和路由，不证明 tail 业务已获授权，也不授可服务恢复资格。
+
+replay 保留原事件 ID、era、time、cause、body 和签名；沿原事件 dispatcher 校验原授权事件，不重跑 sandbox、live Emit 或重新签名。pending/inflight/identity/link 更新进入同一 owner 的实际 indexed transaction，不能查已清空 Hot 控制表作为回退。每个 tick 的原 TC 及全尾每个 `(grant, nonce)` activity→commit 闭包、最终 history/root 检查均须完成后才返回 owner。错误、资源不足、取消或 panic 销毁整候选，不返回部分 World；内部中间 Root 不对外发布。旧 Hot 恢复入口仍委托同一原件验证规则。
+
+入口借用原 Journal DTO，以同一 ctx 的 canonical DATA 编码和唯一 generated WorldEvent reader 建立逐行 paid owned 原件；这不是生产 WAL 原 wire 解码器。原 retained prefix commitment 与完整 Journal 的旧读取 head 语义保持，原件行、临时消费行与编码峰值同时计费。调用者提供真实 TX，整尾只贡献一次；Prepared 仅提供最终逻辑 simulation tick，外层单次 seal 后，qualify 必须核 after.simulation_tick 与候选实际 WorldTime 相同，外部提交 height 不与 WorldTime 混用。
+
+此组件沿当前 StageS1 profile；旧 attached BFT history profile 保持明确不支持并在迁移/IO 前拒绝。checkpoint/tail 可信来源、durable floor、Host 安装与可服务判定仍由外层承担；DATA Root、prefix carrier 或内部 replay 成功不能替代这些资格。新增冷 owned 输出继续使用同 pool/Ordinary、连续 work/IO/取消和 value-first/fee-last 生命周期；剩余 legacy Hot 状态不因此取得全 H 或 RSS 资格。

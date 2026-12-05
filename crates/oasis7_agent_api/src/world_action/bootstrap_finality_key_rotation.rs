@@ -91,9 +91,7 @@ impl BootstrapFinalityKeyRotationBodyV1 {
     pub fn validate_authorization(&self, outer: &GovernanceAuthorizationV1) -> Result<(), String> {
         self.validate()?;
         outer.validate()?;
-        let mut unsigned = outer.clone();
-        unsigned.signatures.clear();
-        if unsigned != self.authorization {
+        if !outer.same_unsigned_context(&self.authorization) {
             return Err("rotation body differs from outer controller context".into());
         }
         Ok(())

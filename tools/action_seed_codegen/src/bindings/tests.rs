@@ -386,3 +386,213 @@ fn private_and_restricted_anonymous_imports_are_visible_to_descendant_requesters
     graph.pin_semantic_item(file, &parsed.items[1]).unwrap();
     graph.audit_closed_effects(BTreeSet::new()).unwrap();
 }
+
+#[test]
+fn qualified_module_alias_and_value_namespace_preserve_original_identity() {
+    let repo = Repository::new();
+    repo.write(
+        "crates/oasis7_agent_api/src/lib.rs",
+        "pub mod model; pub use model::{self as alias}; pub use alias::Observation;",
+    );
+    repo.write(
+        "crates/oasis7_agent_api/src/model.rs",
+        "use std::fmt; pub fn fmt() {} pub struct Observation { pub text: String }",
+    );
+    let graph = repo.graph();
+    graph
+        .verify_export(
+            Path::new("crates/oasis7_agent_api/src/model.rs"),
+            "Observation",
+            "oasis7_agent_api::Observation",
+        )
+        .unwrap();
+    let target = graph
+        .resolve(
+            "oasis7_agent_api::model",
+            &["fmt".into(), "Formatter".into()],
+            &mut BTreeSet::new(),
+        )
+        .unwrap();
+    assert_eq!(target, Target::Builtin("std::fmt::Formatter".into()));
+    repo.write(
+        "crates/oasis7_agent_api/src/lib.rs",
+        "pub mod model; pub mod other; pub use other::{self as alias}; pub use alias::Observation;",
+    );
+    repo.write(
+        "crates/oasis7_agent_api/src/other.rs",
+        "pub struct Observation { pub text: String }",
+    );
+    assert!(
+        repo.graph()
+            .verify_export(
+                Path::new("crates/oasis7_agent_api/src/model.rs"),
+                "Observation",
+                "oasis7_agent_api::Observation"
+            )
+            .unwrap_err()
+            .contains("redirected")
+    );
+}
+
+#[test]
+fn same_source_callback_body_is_part_of_the_explicit_binding_contract() {
+    let repo = Repository::new();
+    let path = "crates/oasis7_agent_api/src/model.rs";
+    repo.write(
+        path,
+        "pub struct Observation { pub text: String } fn default_limit()->u64{1}",
+    );
+    let before = repo.graph();
+    before
+        .verify_function(Path::new(path), "default_limit")
+        .unwrap();
+    let before = before.digest();
+    repo.write(
+        path,
+        "pub struct Observation { pub text: String } fn default_limit()->u64{2}",
+    );
+    let after = repo.graph();
+    after
+        .verify_function(Path::new(path), "default_limit")
+        .unwrap();
+    assert_ne!(before, after.digest());
+}
+
+fn nested_drop_repository(outer: &str) -> Repository {
+    let repo = Repository::new();
+    repo.write("crates/oasis7_agent_api/src/model.rs", &format!(
+        "pub struct Observation {{ pub text: String }} macro_rules! evil {{ () => {{{{ impl Drop for Observation {{ fn drop(&mut self) {{}} }} 0u8 }}}}; }} {outer}"
+    ));
+    repo
+}
+#[test]
+fn thread_local_cannot_hide_a_nested_sensitive_macro() {
+    let repo = nested_drop_repository("thread_local! { static X: u8 = evil!(); }");
+    assert!(
+        repo.audit().is_err(),
+        "nested thread_local Drop escaped qualification"
+    );
+}
+#[test]
+fn vector_expression_cannot_hide_a_nested_sensitive_macro() {
+    let repo = nested_drop_repository("fn invoke(){let _=vec![evil!()];}");
+    assert!(
+        repo.audit().is_err(),
+        "nested vec Drop escaped qualification"
+    );
+}
+
+fn json_macro_repository(outer: &str) -> Repository {
+    let repo = nested_drop_repository(outer);
+    let cargo = "crates/oasis7_agent_api/Cargo.toml";
+    let mut manifest = std::fs::read_to_string(repo.0.join(cargo)).unwrap();
+    manifest.push_str("serde_json=\"1\"\n");
+    repo.write(cargo, &manifest);
+    let mut lock: toml::Value =
+        toml::from_str(&std::fs::read_to_string(repo.0.join("Cargo.lock")).unwrap()).unwrap();
+    let packages = lock.get_mut("package").unwrap().as_array_mut().unwrap();
+    let owner = packages
+        .iter_mut()
+        .find(|p| p["name"].as_str() == Some("oasis7_agent_api"))
+        .unwrap();
+    owner
+        .get_mut("dependencies")
+        .unwrap()
+        .as_array_mut()
+        .unwrap()
+        .push(toml::Value::String("serde_json".into()));
+    let package: toml::Value = toml::from_str(&format!("name=\"serde_json\"\nversion=\"1.0.154\"\nsource=\"registry+https://github.com/rust-lang/crates.io-index\"\nchecksum={:?}\ndependencies=[]\n", "c".repeat(64))).unwrap();
+    packages.push(package);
+    repo.write("Cargo.lock", &toml::to_string(&lock).unwrap());
+    repo
+}
+#[test]
+fn json_expression_cannot_hide_a_nested_sensitive_macro_and_benign_expressions_remain_valid() {
+    let benign = json_macro_repository(
+        "thread_local! {static X:u8=0;} fn invoke(){let _=vec![1u8];let _=serde_json::json!({\"ok\":1});}",
+    );
+    benign.audit().unwrap();
+    let malicious =
+        json_macro_repository("fn invoke(){let _=serde_json::json!({\"value\":evil!()});}");
+    assert!(
+        malicious.audit().is_err(),
+        "nested JSON Drop escaped qualification"
+    );
+}
+
+#[test]
+fn lookup_miss_cache_keeps_qualifier_and_value_namespaces_separate() {
+    let repo = Repository::new();
+    repo.write(
+        "crates/oasis7_agent_api/src/model.rs",
+        "pub const VALUE: u8 = 0;",
+    );
+    for qualifier_first in [true, false] {
+        let graph = repo.graph();
+        let key = module_key("oasis7_agent_api", &["model".into()]);
+        for qualifier in [qualifier_first, !qualifier_first] {
+            let found = graph
+                .lookup_namespace(&key, "VALUE", false, &mut BTreeSet::new(), qualifier)
+                .unwrap();
+            assert_eq!(found.is_none(), qualifier);
+        }
+        assert!(graph.lookup_miss_cache.borrow().contains(&(
+            key.clone(),
+            "VALUE".into(),
+            false,
+            true
+        )));
+        assert!(!graph.lookup_miss_cache.borrow().contains(&(
+            key.clone(),
+            "VALUE".into(),
+            false,
+            false
+        )));
+        assert!(
+            graph
+                .lookup(&key, "VALUE", false, &mut BTreeSet::new())
+                .unwrap()
+                .is_some()
+        );
+    }
+}
+
+#[test]
+fn lookup_cycle_shortcut_is_not_cached_as_an_independent_miss() {
+    let repo = Repository::new();
+    let graph = repo.graph();
+    let key = module_key("oasis7_agent_api", &["model".into()]);
+    let cycles_before = graph.lookup_cycle_hits.get();
+    let mut active = BTreeSet::from([format!("lookup:{key}:Observation:false:true")]);
+    assert!(
+        graph
+            .lookup_namespace(&key, "Observation", false, &mut active, true)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(graph.lookup_cycle_hits.get(), cycles_before + 1);
+    assert!(!graph.lookup_miss_cache.borrow().contains(&(
+        key.clone(),
+        "Observation".into(),
+        false,
+        true
+    )));
+    assert!(
+        graph
+            .lookup_namespace(&key, "Observation", false, &mut BTreeSet::new(), true)
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        graph
+            .lookup_namespace(&key, "MISSING", false, &mut BTreeSet::new(), true)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        graph
+            .lookup_miss_cache
+            .borrow()
+            .contains(&(key, "MISSING".into(), false, true))
+    );
+}

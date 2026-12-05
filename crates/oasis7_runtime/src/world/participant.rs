@@ -95,9 +95,8 @@ pub(super) fn project_event(world: &World, registry: &mut crate::capability_auth
             registry.participants.policy=Some(policy.clone());
         }
         CapabilityAuthorizationEvent::ParticipantRegistered {owner,admission,receipt} => {
-            let mut projected=world.clone(); projected.capability_revocation_state=registry.clone();
-            let binding=projected.current_cognition_runtime_binding().map_err(|e|deny(format!("{e:?}")))?;
-            validate_admission(&projected,owner,admission,&binding.branch_id,binding.reorg_epoch).map_err(deny)?;
+            let binding=world.current_cognition_runtime_binding().map_err(|e|deny(format!("{e:?}")))?;
+            validate_admission_with_registry(world,registry,owner,admission,&binding.branch_id,binding.reorg_epoch).map_err(deny)?;
             let r=&owner.request;
             let key=account_key(r).map_err(deny)?;
             let op=operation_key(r).map_err(deny)?;
