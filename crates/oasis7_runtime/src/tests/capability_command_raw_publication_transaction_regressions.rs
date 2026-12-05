@@ -256,3 +256,28 @@ fn raw_command_commit_retry_preserves_cause_and_replays_projection() {
         world.current_state_root_hash().expect("live root")
     );
 }
+
+/// Real signed command and catalog inputs shared by the Cold whole-frame banks.
+/// Limits and balances are fixture inputs; both Hot and Cold validate the same
+/// live registry and derive fresh catalog/response commitments afterwards.
+pub(crate) fn indexed_command_fixture(max_effects: u32, max_emits: u32) -> (
+    World, oasis7_wasm_abi::CapabilityGrantV2,
+    oasis7_wasm_abi::CapabilityCatalogSnapshot, oasis7_wasm_abi::AgentCommandResponse,
+) {
+    use oasis7_agent_api::world_action::ResourceKind;
+    let mut world = super::capability_grant_v2::fixture_world_with_revocations_and_budget(
+        std::collections::BTreeSet::new(), i64::MAX);
+    for record in world.module_registry.records.values_mut() {
+        record.manifest.limits.max_effects = max_effects;
+        record.manifest.limits.max_emits = max_emits;
+        record.manifest.limits.max_output_bytes = 1 << 20;
+    }
+    for kind in [ResourceKind::Data, ResourceKind::Electricity] {
+        world.set_agent_resource_balance("agent-7", kind, i64::MAX).unwrap();
+    }
+    let grant=super::capability_grant_v2::signed_grant(super::capability_grant_v2::grant_json(json!({})));
+    let (catalog,response)=super::capability_grant_v2::prepared_invocation(&world,&grant,
+        super::capability_grant_v2::catalog_json(json!({})),super::capability_grant_v2::response_json(json!({})));
+    super::capability_grant_v2::install_invocation_context(&mut world,&grant,&catalog,&response);
+    (world,grant,catalog,response)
+}

@@ -271,3 +271,7 @@ impl<R> ReadyPagedCommandInstall<'_, R> {
         audit
     }
 }
+
+#[cfg(test)]
+#[path = "paged_command_tests.rs"]
+mod tests;

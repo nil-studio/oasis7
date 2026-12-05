@@ -12,6 +12,16 @@ fn add(a: usize, b: usize) -> Result<usize> {
 fn mul(a: usize, b: usize) -> Result<usize> {
     a.checked_mul(b).ok_or(WorldError::JournalMismatch)
 }
+pub(super) fn artifact_backing_bytes(length: usize) -> Result<usize> {
+    // Qualified std Arc<[u8]>: two usize counters, then the byte slice,
+    // including the actual allocation layout's trailing alignment padding.
+    let payload =
+        std::alloc::Layout::array::<u8>(length).map_err(|_| WorldError::JournalMismatch)?;
+    let (layout, _) = std::alloc::Layout::new::<[usize; 2]>()
+        .extend(payload)
+        .map_err(|_| WorldError::JournalMismatch)?;
+    Ok(layout.pad_to_align().size())
+}
 fn tree<K, V>(n: usize) -> Result<usize> {
     requested_btree_bytes::<K, V>(n).ok_or(WorldError::JournalMismatch)
 }
@@ -90,7 +100,7 @@ impl CommandSeed {
             // The cloned cache retains the artifact Arc through installation.
             // Charge its byte allocation as well as the two Arc counters;
             // do not assume that a shared Hot reference pays a new owner.
-            bytes = add(bytes, add(artifact.bytes.len(), 2 * size_of::<usize>())?)?;
+            bytes = add(bytes, artifact_backing_bytes(artifact.bytes.len())?)?;
             io.charge_work_at_depth(1, artifact.bytes.len() as u64, 2)?;
         }
         let cache_fee = io.reserve_owned(bytes)?;
@@ -203,7 +213,7 @@ impl<'a> TrustedCommandStage<'a> {
                     mul(text(backend, key, 2)?, 3)?,
                     add(
                         text(backend, &artifact.wasm_hash, 2)?,
-                        add(artifact.bytes.len(), 2 * size_of::<usize>())?,
+                        artifact_backing_bytes(artifact.bytes.len())?,
                     )?,
                 )?,
             )?;
@@ -213,7 +223,7 @@ impl<'a> TrustedCommandStage<'a> {
                 bytes,
                 add(
                     mul(text(backend, &artifact.wasm_hash, 2)?, 4)?,
-                    add(artifact.bytes.len(), 2 * size_of::<usize>())?,
+                    artifact_backing_bytes(artifact.bytes.len())?,
                 )?,
             )?;
         }

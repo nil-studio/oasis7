@@ -109,7 +109,7 @@ impl TrustedCommandStage<'_> {
         // diagnostic; 1024 covers its fixed field/f64 error, Box and String.
         let _diagnostic = io.reserve_owned(1024)?;
         let mutation = match parse_module_visual_emit_borrowed(event, &mut |v, b, d| {
-            io.charge_work_at_depth(v, b, d)
+            io.charge_work_at_depth(v, b, d + 2)
         }) {
             Ok(value) => value,
             Err(VisualParseError::Work(error)) => return Err(error),
