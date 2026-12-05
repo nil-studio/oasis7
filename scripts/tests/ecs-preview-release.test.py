@@ -384,7 +384,7 @@ class ReleaseTests(unittest.TestCase):
         validate_publisher_image(text)
         publisher = text.split('  publish-preview:\n', 1)[1]
         for old, new in (
-            ('524d6cd5cbeb5190ade258a4f4e6ae0c63dc6839fa84b6700f58f99884ae99a4', '0' * 64),
+            ('9e424461fe706e7632fe31ef2296196675ba47e05805a2da1f123563a31877c7', '0' * 64),
             ('--user 1001:1001 --init', '--privileged'),
             ('packages: read', 'packages: write'),
             ('timeout-minutes: 10', 'timeout-minutes: 11'),

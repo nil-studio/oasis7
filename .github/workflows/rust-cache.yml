@@ -216,7 +216,7 @@ jobs:
         id: cache-idempotency
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci-rust-cache-idempotency.py --key-prefix ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+        run: python3 scripts/ci-rust-cache-idempotency.py --key-prefix ci-rust-build-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
       - name: Stabilize Rust cache toolchains
         if: steps.cache-idempotency.outputs.skip != 'true'
         run: python3 scripts/ci-rust-cache-toolchains.py "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"
@@ -233,7 +233,7 @@ jobs:
           OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
           GH_TOKEN: ${{ github.token }}
         with:
-          shared-key: ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+          shared-key: ci-rust-build-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-provider: github
@@ -280,19 +280,19 @@ jobs:
           - profile: native
             family: rust-image-components
             image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
-            namespace: ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+            namespace: ci-rust-build-components-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
             options: ''
             mold-dir: ''
           - profile: net
             family: rust-image-net
             image: ghcr.io/nil-studio/oasis7/ci-rust-wasm-build@sha256:5e3dc8fb747a34365bee2111549e2f81c00dbc78e418d98c2bef8d5c8821d35c
-            namespace: ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6
+            namespace: ci-rust-wasm-build-5e3dc8fb747a34365bee2111549e2f81c00dbc78e418d98c2bef8d5c8821d35c
             options: --user 1001:1001
             mold-dir: oasis7-net-mold
           - profile: support
             family: rust-image-support
             image: ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b
-            namespace: ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf
+            namespace: ci-rust-package-runtime-9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b
             options: ''
             mold-dir: ''
     runs-on: ubuntu-24.04
@@ -412,7 +412,7 @@ jobs:
         id: cache-idempotency
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 scripts/ci-rust-cache-idempotency.py --key-prefix ci-rust-release-web-1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5
+        run: python3 scripts/ci-rust-cache-idempotency.py --key-prefix ci-rust-release-web-c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef
       - name: Install viewer web dependencies
         if: steps.cache-idempotency.outputs.skip != 'true'
         run: npm ci --prefix crates/oasis7_viewer
@@ -433,7 +433,7 @@ jobs:
           OASIS7_DEPENDENCY_CACHE_BUDGET_BYTES: ${{ env.CI_CACHE_REPOSITORY_BUDGET_BYTES }}
           GH_TOKEN: ${{ github.token }}
         with:
-          shared-key: ci-rust-release-web-1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5
+          shared-key: ci-rust-release-web-c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST
           save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full')) }}

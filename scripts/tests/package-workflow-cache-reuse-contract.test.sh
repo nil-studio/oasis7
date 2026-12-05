@@ -785,7 +785,7 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
     assert len(matches) == 1, (name, "expected one selected Rust cache")
     cache = matches[0]
     inputs = values(cache[2], 10)
-    sync_digest = '714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8'
+    sync_digest = '33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd'
     if name == 'release_gate_runtime_sync' and '    container:' in body:
         key = 'ci-ordinary-image-' + sync_digest
         assert inputs['shared-key'] == key
@@ -796,7 +796,7 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
         assert inputs['save-if'] == inputs['cache-on-failure'] == 'false'
     elif name in ('release_gate_runtime_core', 'release_gate_runtime_support') and '    container:' in body:
         assert not image_sync
-        package_digest = 'bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf'
+        package_digest = '9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b'
         family = 'ci-package-runtime-image-' + package_digest
         assert inputs['shared-key'] == "${{ job.container.id && '" + family + "' || 'ci-shared-native-trusted-v4' }}"
         assert ("image: ${{ needs.plan.outputs.runtimePackageImage == 'true' && "
@@ -1053,16 +1053,16 @@ for workflow in (release,):
     for name in ('release_gate_runtime_core', 'release_gate_runtime_support'):
         if '    container:' in job_body(workflow, name):
             image = cache_identity(workflow, name, image_package=True)
-            assert image['shared-key'] == 'ci-package-runtime-image-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf'
+            assert image['shared-key'] == 'ci-package-runtime-image-9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b'
             with_image = job_body(workflow, name)
-            invalid = workflow.replace(with_image, with_image.replace('bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf', '0' * 64))
+            invalid = workflow.replace(with_image, with_image.replace('9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b', '0' * 64))
             try:
                 cache_identity(invalid, name, image_package=True)
             except AssertionError:
                 pass
             else:
                 raise AssertionError('wrong package image accepted')
-    assert cache_identity(workflow, 'release_gate_runtime_sync')['shared-key'] == 'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8'
+    assert cache_identity(workflow, 'release_gate_runtime_sync')['shared-key'] == 'ci-ordinary-image-33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd'
     assert "save-if: false" in job_body(workflow, 'release_gate_runtime_sync')
     assert "    cache-mode: read\n" in job_body(workflow, 'release_gate_runtime_sync')
 for wf_label, wf_text, allow_candidate in (
@@ -1522,7 +1522,7 @@ if "Select runtime sync image" in release or "Select runtime core image" in rele
 
 # The whole sync job now executes in the fixed image; old toolchains still take
 # the original host path. Validate preflight order before any source execution.
-sync_pin = '714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8'
+sync_pin = '33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd'
 
 def sync_container_contract(workflow):
     body = job_body(workflow, 'release_gate_runtime_sync')
