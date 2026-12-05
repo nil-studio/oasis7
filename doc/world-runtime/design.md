@@ -937,4 +937,6 @@ Effects Emit 返回的 PolicyDenied 保留原可提交事件、allocator 与幂�
 
 单 TC 的独立测试 oracle 在 World 内部测试模块使用原 Hot prepare 和字段应用接缝：原 prepare_trusted_module_command_with_staged_context 仍完整验证并生成临时 consensus 候选，只调用其 apply_fields_infallible，不安装任何中间 consensus_record；Effects handoff 使用原 take_next_effect。receipt 在原 effects 模块机械提取原 install 的字段应用部分，供原生产 install 与内部测试共用，保原 prepare/签名验证、closure-before-ACK 和赋值次序，不复制字段或另造验证器。最后仅调用原 record_tick_consensus_for_tick 安装一次实际 TC。不得循环公开 install 后删除中间 TC 冒充等价；此内部测试接缝不授生产 RootDriver 权限。
 
+公开 mixed command 保持真实 Raw worker 输入。Mac 连续业务回归可使用仅 cfg(test)、World 内部的 Legacy mixed driver，直接委托同一内部贡献核并保旧单项兼容；它不新增公开 Legacy mixed API，也不证明 Raw 解码、worker 或分配资格。正式 Linux 必须另跑公开 Raw 两 command 的真实跨 prefix 正控，覆盖 nonce、预算、模块 state 与 receipt，不以单次 smoke 或本地 Legacy 结果代签。
+
 Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39；本节只细化同 World、mixed-prefix 与唯一封板的当前组件，剩余义务继续见 #8159 / #7865 / #7990 / #8021。
