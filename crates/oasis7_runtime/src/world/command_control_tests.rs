@@ -172,7 +172,7 @@ fn indexed_command_seed_preserves_cache_order_and_pays_until_its_values_drop() {
         assert!(memory.used() > before);
         let parts = stage.into_indexed_parts().unwrap();
         assert_eq!(parts.module_cache, cold.state().world.module_cache);
-        assert!(parts.fee.bytes() >= 8192);
+        assert!(parts.reserved_owned_bytes() >= 8192);
         drop(parts);
         assert_eq!(memory.used(), before);
         backend.finish(1, 0).unwrap();
