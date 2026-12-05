@@ -254,3 +254,67 @@ fn independent_rotation_abi_completes_the_92_top_level_oracle() {
     }
     assert_eq!(tags.len(), 92);
 }
+
+const WORLD_RULE_DIRECT_V2: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../fixtures/action_serde_v2/world_rule_direct.json"
+));
+const WORLD_RULE_DIRECT_SHA256: &str =
+    "0a8f870860feea1712ad615212921b1696d7c1c194b4b8cf47208594d87421c1";
+
+#[test]
+fn independent_world_rule_direct_variants_preserve_recursive_wire() {
+    assert_eq!(sha256_hex(WORLD_RULE_DIRECT_V2), WORLD_RULE_DIRECT_SHA256);
+    let oracle: Value = serde_json::from_slice(WORLD_RULE_DIRECT_V2).unwrap();
+    assert_eq!(oracle["format"], "action-abi-v2-world-rule-direct");
+    let samples = oracle["samples"].as_array().unwrap();
+    assert_eq!(samples.len(), 22);
+
+    let mut indices = std::collections::BTreeSet::new();
+    let mut optional_grants = std::collections::BTreeSet::new();
+    for sample in samples {
+        let json = sample["wire_json"].as_str().unwrap();
+        let action: Action = serde_json::from_str(json).unwrap();
+        let value = serde_json::to_value(&action).unwrap();
+        let command = &value["data"]["command"];
+        assert_eq!(command["kind"], sample["kind"]);
+        indices.insert(sample["variant_index"].as_u64().unwrap());
+        if command["kind"] == "GrantOrganizationScope" {
+            optional_grants.insert(command["data"]["replace_grant_id"].is_null());
+            let scopes = command["data"]["scopes"].as_array().unwrap();
+            let rights: Vec<_> = scopes
+                .iter()
+                .map(|scope| scope["right"].as_str().unwrap())
+                .collect();
+            assert_eq!(
+                rights,
+                [
+                    "preserve",
+                    "return_trust",
+                    "distribute_residual",
+                    "finalize_case",
+                    "advance_case"
+                ]
+            );
+        }
+        assert_eq!(serde_json::to_string(&action).unwrap(), json);
+        assert_eq!(
+            hex::encode(serde_cbor::to_vec(&action).unwrap()),
+            sample["ordinary_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex::encode(serde_cbor::ser::to_vec_packed(&action).unwrap()),
+            sample["packed_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex::encode(oasis7_wasm_abi::encode_canonical_cbor(&action).unwrap()),
+            sample["canonical_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(record_public_serde_calls(&action).unwrap()).unwrap(),
+            sample["trace"]
+        );
+    }
+    assert_eq!(indices, (5..=25).collect());
+    assert_eq!(optional_grants, [false, true].into_iter().collect());
+}
