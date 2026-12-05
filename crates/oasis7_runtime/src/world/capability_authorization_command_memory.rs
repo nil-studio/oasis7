@@ -175,10 +175,74 @@ impl<'a> TrustedCommandStage<'a> {
             indexed_event_fee: None,
         })
     }
-    pub(in crate::world) fn into_indexed_parts(self) -> Result<IndexedCommandParts> {
+    pub(in crate::world) fn into_indexed_parts(mut self) -> Result<IndexedCommandParts> {
         if self.base_head.is_some() {
             return Err(WorldError::JournalMismatch);
         }
+        // Execution-cache hits touch recency, but the legacy command install
+        // only applies cache misses to the original cache. Preserve that exact
+        // behavior; moving the execution cache would persist discarded hits.
+        let backend = match self.control {
+            CommandControl::Indexed(backend) => backend,
+            CommandControl::Hot(_) => return Err(WorldError::JournalMismatch),
+        };
+        let n = add(
+            self.base.module_cache.len(),
+            self.module_cache_additions.len(),
+        )?;
+        backend.charge_work_at_depth(add(mul(n, 2)?, 1)? as u64, 0, 1)?;
+        let mut bytes = add(
+            tree::<String, ModuleArtifact>(n)?,
+            add(tree::<String, u128>(n)?, tree::<u128, String>(n)?)?,
+        )?;
+        for (key, artifact) in self.base.module_cache.iter() {
+            bytes = add(
+                bytes,
+                add(
+                    mul(text(backend, key, 2)?, 3)?,
+                    add(
+                        text(backend, &artifact.wasm_hash, 2)?,
+                        add(artifact.bytes.len(), 2 * size_of::<usize>())?,
+                    )?,
+                )?,
+            )?;
+        }
+        for artifact in &self.module_cache_additions {
+            bytes = add(
+                bytes,
+                add(
+                    mul(text(backend, &artifact.wasm_hash, 2)?, 4)?,
+                    add(artifact.bytes.len(), 2 * size_of::<usize>())?,
+                )?,
+            )?;
+        }
+        // Includes the transient key/artifact copies and three-tree insert
+        // comparisons, even when an insertion immediately evicts an old key.
+        let height = usize::BITS as usize - n.max(1).leading_zeros() as usize;
+        let probes = mul(add(height, 2)?, 72)?;
+        for artifact in &self.module_cache_additions {
+            backend.charge_work_at_depth(
+                probes as u64,
+                mul(mul(probes, artifact.wasm_hash.len())?, 2)? as u64,
+                2,
+            )?;
+        }
+        let fee = backend.reserve_owned(bytes)?;
+        let mut installed = self.base.module_cache.clone();
+        for artifact in &self.module_cache_additions {
+            installed.insert(artifact.clone());
+        }
+        let execution = std::mem::replace(&mut self.module_cache, installed);
+        drop(execution);
+        let previous = std::mem::replace(
+            &mut self
+                .indexed_seed_fees
+                .as_mut()
+                .ok_or(WorldError::JournalMismatch)?
+                .cache,
+            fee,
+        );
+        drop(previous);
         Ok(IndexedCommandParts {
             module_cache: self.module_cache,
             module_states: self.module_states,
