@@ -92,9 +92,7 @@ impl<'bytes> DecodeFrame<'bytes, '_> {
             26 => u64::from(u32::from_be_bytes(
                 self.take(4)?.try_into().map_err(|_| PilotError::Invalid)?,
             )),
-            27 => u64::from_be_bytes(
-                self.take(8)?.try_into().map_err(|_| PilotError::Invalid)?,
-            ),
+            27 => u64::from_be_bytes(self.take(8)?.try_into().map_err(|_| PilotError::Invalid)?),
             _ => return Err(PilotError::Invalid),
         };
         Ok((major, value))

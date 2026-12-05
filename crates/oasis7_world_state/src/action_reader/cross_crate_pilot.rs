@@ -122,7 +122,10 @@ fn actual_envelope_and_shared_action_preserve_one_pool_and_bytes() {
         std::mem::size_of::<ActionEnvelope>() + "agent-1".len()
     );
     assert_eq!(memory.used(), before + decoded.reserved_bytes());
-    assert_eq!(oasis7_wasm_abi::encode_canonical_cbor(&*decoded).unwrap(), bytes);
+    assert_eq!(
+        oasis7_wasm_abi::encode_canonical_cbor(&*decoded).unwrap(),
+        bytes
+    );
     let remaining = ctx.work.as_ref().unwrap().bytes_remaining;
     assert!(remaining < work().bytes_remaining);
     drop(decoded);
@@ -261,8 +264,8 @@ fn snapshot(memory: &MemoryBudget) -> crate::snapshot_view::SnapshotView<tests::
         ExecutionTransaction::begin(parent, [6; 32], &store, memory, tests::limits()).unwrap();
     let mut sink = store.clone();
     let mut io = tests::io();
-    let mut ctx = ControlPageContext::new(memory, &mut io, tests::work(), 10_000, || false)
-        .unwrap();
+    let mut ctx =
+        ControlPageContext::new(memory, &mut io, tests::work(), 10_000, || false).unwrap();
     capture_pending_actions(
         &mut tx,
         &store,
@@ -294,8 +297,8 @@ fn actual_control_page_io_and_shared_root_use_one_caller_context() {
     let memory = MemoryBudget::new(128 << 20, 0).unwrap();
     let view = snapshot(&memory);
     let mut io = tests::io();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, tests::work(), 10_000, || false)
-        .unwrap();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut io, tests::work(), 10_000, || false).unwrap();
     let initial_nodes = ctx.io.nodes_remaining;
     let initial_read = ctx.io.read_bytes_remaining;
     let page = view
@@ -317,7 +320,10 @@ fn actual_control_page_io_and_shared_root_use_one_caller_context() {
         .unwrap();
     assert_eq!(cursor.position(), expected_bytes.len() as u64);
     assert_eq!(completion.byte_len(), expected_bytes.len() as u64);
-    assert_eq!(completion.blake3(), *blake3::hash(&expected_bytes).as_bytes());
+    assert_eq!(
+        completion.blake3(),
+        *blake3::hash(&expected_bytes).as_bytes()
+    );
     assert_eq!(bytes, expected_bytes);
     assert!(ctx.io.nodes_remaining < initial_nodes);
     assert!(ctx.io.read_bytes_remaining < initial_read);
