@@ -93,7 +93,8 @@ impl World {
             index.validate().map_err(deny)?;
         }
         if !capability_revocation_state.session_delegations.is_empty() {
-            capability_revocation_state.session_delegations
+            capability_revocation_state
+                .session_delegations
                 .validate(super::session_delegation::wire_id(self)?)
                 .map_err(|reason| deny(&reason))?;
         }
@@ -117,26 +118,28 @@ impl World {
 
     pub(super) fn compute_capability_authorization_root_with_effect_receipt_commit(
         &self,
+        audit_map_key: &str,
         authorization_receipt: &CapabilityAuthorizationAuditReceipt,
         intent_id: &str,
     ) -> Result<String, WorldError> {
         let mut receipts = self.capability_authorization_receipts.clone();
         receipts.insert(
-            authorization_receipt.receipt_id.clone(),
+            // Replay resolves this same link key; the record's inner id is
+            // preserved instead of being used to silently insert another row.
+            audit_map_key.to_owned(),
             authorization_receipt.clone(),
         );
         let mut effect_receipt_links = self.capability_effect_receipt_links.clone();
         effect_receipt_links.remove(intent_id);
-        canonical_hash(&CapabilityAuthorizationRootBody {
-            grants: &self.capability_grants_v2,
-            revocation: &self.capability_revocation_state,
-            invocation_contexts: &self.capability_invocation_contexts,
-            budget_accounts: &self.capability_budget_accounts,
-            nonce_records: &self.capability_nonce_records,
-            receipts: &receipts,
-            effect_receipt_links: &effect_receipt_links,
-        })
-        .map_err(|error| deny(format!("authorization root: {error}")))
+        self.compute_capability_authorization_root_with_full_projection(
+            &self.capability_grants_v2,
+            &self.capability_revocation_state,
+            &self.capability_invocation_contexts,
+            &self.capability_budget_accounts,
+            &self.capability_nonce_records,
+            &receipts,
+            &effect_receipt_links,
+        )
     }
 }
 

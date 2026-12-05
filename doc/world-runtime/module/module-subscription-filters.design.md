@@ -35,6 +35,10 @@
 - `eq`/`ne` 的显式 `null` 必须保留为操作数；JSON Pointer 转义必须完整校验。
 - 不在本专题支持复杂脚本型过滤逻辑。
 
+- Action 订阅的 `action_kinds` 是稳定公开标签：当前全部 92 类现有字符串（含异构子域前缀）须显式固定在类型 owner 的语义 metadata 中；同源派生不得按 Rust 变体名机械转 snake_case 或重编号。
+- 动作过滤继续消费公开 `ActionEnvelope` 的原 JSON 结构（含 `id`、`action.type`、`action.data` 及原有 optional 字段语义）。Runtime 内部归一领域命令不成为 filter 输入，不能改变 null/缺失与字段路径。Guest action bytes 与执行阶段由 [SDK wire](../wasm/wasm-sdk.design.md#sdk-wire-owner) 及 [Runtime 执行合同](../design-architecture-and-migration.md#runtime-action-schema-and-execution) 约束。
+- 同源标签/序列化切换前锁定原 92 标签、代表合法/非法 filters 与真实旧 .wasm 二进制；候选须实际通过原标签订阅、旧 JSON 路径匹配、Rule Modify 后动作与事件路由。仅生成标签表、编译旧 SDK 或原 fixture roundtrip 不证明真实订阅兼容。
+
 ## 5. 设计演进计划
 - 先固化 filters 结构。
 - 再补路由执行与非法配置拒收。

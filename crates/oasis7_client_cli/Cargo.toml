@@ -19,7 +19,7 @@ serde_json = "1"
 wasmtime = ["oasis7_chain_runtime/wasmtime"]
 viewer_live_integration = ["oasis7_chain_runtime/viewer_live_integration"]
 test_tier_required = ["oasis7_chain_runtime/test_tier_required"]
-test_tier_full = ["test_tier_required", "oasis7_chain_runtime/test_tier_full"]
+test_tier_full = ["oasis7_chain_runtime/test_tier_full"]
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

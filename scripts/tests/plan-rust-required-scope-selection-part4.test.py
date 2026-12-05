@@ -423,8 +423,8 @@ class SelectionPart4(unittest.TestCase):
         # exercise dependency closure; it cannot claim the production-only
         # strict Clippy handoff or its immutable three-package argv.
         for field in ('distfs_clippy_contract_version', 'distfs_clippy_target_keys',
-                      'distfs_clippy_commands'):
-            config.pop(field)
+                      'distfs_clippy_commands', 'distfs_clippy_featureless_target_keys'):
+            config.pop(field, None)
         # Keep the registered Runtime/World State target identities and input
         # rules; only their Rust bodies and minimum cases are miniature fixtures.
         target_keys = ('runtime-lib', 'runtime-incremental', 'world-state-lib', 'world-reducers')

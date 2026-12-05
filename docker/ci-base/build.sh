@@ -12,7 +12,7 @@ base=ubuntu:24.04
 digest=$(docker buildx imagetools inspect "$base" --format "{{json .Manifest}}" | jq -er .digest)
 [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
 image="oasis7-ci-${target}:candidate"
-node_base=node:24-bookworm-slim
+node_base=node:26-bookworm-slim
 node_digest=$(docker buildx imagetools inspect "$node_base" --format "{{json .Manifest}}" | jq -er .digest)
 [[ "$node_digest" =~ ^sha256:[0-9a-f]{64}$ ]] || {
   echo "Invalid Node base digest" >&2
@@ -32,7 +32,7 @@ if [[ "$target" == rust-viewer || "$target" == rust-release-web ]]; then
   options+=(--build-context "viewer-browser=$viewer_context")
 fi
 if [[ "$target" == rust-full-regression || "$target" == rust-release-web ]]; then
-  web_node_base=node:22-bookworm-slim
+  web_node_base=node:26-bookworm-slim
   web_node_digest=$(docker buildx imagetools inspect "$web_node_base" --format "{{json .Manifest}}" | jq -er .digest)
   [[ "$web_node_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
   options+=(--build-arg "WEB_NODE_BASE=${web_node_base}@${web_node_digest}"
@@ -92,7 +92,7 @@ docker run --rm --platform linux/amd64 --network none --user 1001:1001 \
     smoke=$(mktemp --suffix=.ts)
     trap "rm -- \"$smoke\"" EXIT
     cat > "$smoke" <<EOF
-const expectedMajor: number = 24;
+const expectedMajor: number = 26;
 if (Number(process.versions.node.split(".")[0]) !== expectedMajor || process.getuid() !== 1001) {
   process.exit(1);
 }
@@ -156,7 +156,7 @@ if [[ "$target" == rust-build || "$target" == rust-wasm-build ]]; then
       rustc +"$OASIS7_WASM_TOOLCHAIN" -vV
       cargo +"$RUST_TOOLCHAIN" clippy --version
       rustfmt +"$RUST_TOOLCHAIN" --version
-      node -e "if (!process.version.startsWith(\"v24.\")) process.exit(1)"
+      node -e "if (!process.version.startsWith(\"v26.\")) process.exit(1)"
       jq -e ".ready == true" <<< "{\"ready\":true}" >/dev/null
       python3 - <<PY
 import socket
@@ -257,10 +257,10 @@ fi
 if [[ "$target" == rust-full-regression ]]; then
   docker run --rm --platform linux/amd64 --network none --user 1001:1001 \
     --tmpfs /__w:uid=1001,gid=1001,mode=0700 --env HOME=/tmp "$image" bash -ec '
-      export PATH=/opt/oasis7-node22/bin:$PATH
+      export PATH=/opt/oasis7-node26/bin:$PATH
       test "$(id -u):$(id -g)" = 1001:1001
-      test "$(command -v node)" = /opt/oasis7-node22/bin/node
-      node -e "if (!process.version.startsWith(\"v22.\")) process.exit(1)"
+      test "$(command -v node)" = /opt/oasis7-node26/bin/node
+      node -e "if (!process.version.startsWith(\"v26.\")) process.exit(1)"
       npm --version
       npx --version
       test ! -w /.cache
@@ -330,9 +330,9 @@ fi
 if [[ "$target" == rust-release-web ]]; then
   docker run --rm --init --platform linux/amd64 --network none --user 1001:1001 \
     --env HOME=/tmp "$image" bash -euo pipefail -c '
-      export PATH=/opt/oasis7-node22/bin:$PATH
+      export PATH=/opt/oasis7-node26/bin:$PATH
       test "$(id -u):$(id -g)" = 1001:1001
-      node -e "if (!process.version.startsWith(\"v22.\")) process.exit(1)"
+      node -e "if (!process.version.startsWith(\"v26.\")) process.exit(1)"
       npm --version
       npx --version
       nc -h 2>&1 | grep -F "OpenBSD netcat"
@@ -342,8 +342,8 @@ if [[ "$target" == rust-release-web ]]; then
       work=$(mktemp -d)
       printf "pub fn smoke() {}\n" > "$work/smoke.rs"
       rustc +"$RUST_TOOLCHAIN" --target wasm32-unknown-unknown --crate-type lib "$work/smoke.rs" -o "$work/smoke.rlib"
-      # Browser tooling retains its existing Node24 contract; the release CLI
-      # and actual headed Playwright invocation below keep Node22.
+      # Browser tooling uses the Node26 contract; the release CLI
+      # and actual headed Playwright invocation below use Node26.
       PATH="/usr/local/bin:$PATH" python3 /opt/oasis7-viewer-browser/scripts/ci-browser-deps.py activate --prebuilt --browser agent \
         --work-dir "$work/browser" --github-env "$work/browser.env"
       set -a
