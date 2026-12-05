@@ -694,7 +694,7 @@ class WorkflowCorePart2(unittest.TestCase):
 
     def test_candidate_failure_diagnostics_preserve_exit_and_bound_capacity(self):
         reusable = (ROOT / '.github/workflows/_reusable-rust-ordinary-builds.yml').read_text()
-        job = reusable.split('\\n  oasis7-wasm-fixtures-candidate:', 1)[0]
+        job = reusable.split('\n  oasis7-wasm-fixtures-candidate:', 1)[0]
         build = job.index('name: Build ordinary test artifacts')
         upload = job.index('name: Upload failed ordinary build diagnostics')
         capacity = job.index('name: Report candidate build capacity on failure')
@@ -712,7 +712,7 @@ class WorkflowCorePart2(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             fake_python = root / 'python3'
-            fake_python.write_text('#!/bin/bash\\ncase "$2" in build) exit "${BUILD_RC}";; pack) exit "${PACK_RC}";; *) exit 99;; esac\\n')
+            fake_python.write_text('#!/bin/bash\ncase "$2" in build) exit "${BUILD_RC}";; pack) exit "${PACK_RC}";; *) exit 99;; esac\n')
             fake_python.chmod(0o755)
             status = root / 'ordinary-cache-build-status.json'
             for build_rc, pack_rc, phase in ((7, 0, 'build'), (0, 9, 'pack'), (0, 0, None)):
