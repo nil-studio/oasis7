@@ -5,7 +5,7 @@ mod replay;
 pub use replay::{PagedReplayLimits,PreparedPagedReplay,ReadyPagedReplay};
 #[path = "paged_command.rs"]
 pub(in crate::world) mod commands;
-pub use commands::{PagedCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall};
+pub use commands::{PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall};
 use crate::{Action, ActionEnvelope, ActionId, CommittedRecipeOrigin};
 use oasis7_formal_protocol::{
     incremental_execution::{
@@ -40,6 +40,7 @@ pub enum PagedActionError {
     Invalid(&'static str),
     Unsupported(&'static str),
     Effects(PagedEffectFailure),
+    Worker(crate::world::capability_authorization_command_stage::PaidCommandWorkerFailure),
 }
 impl From<ControlPageError> for PagedActionError {
     fn from(e: ControlPageError) -> Self {
@@ -530,3 +531,7 @@ mod command_control_tests;
 #[cfg(test)]
 #[path = "paged_safe_alternative_tests.rs"]
 mod safe_alternative_tests;
+
+#[cfg(test)]
+#[path = "paged_command_raw_tests.rs"]
+mod raw_command_tests;

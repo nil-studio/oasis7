@@ -578,6 +578,19 @@ pub(super) fn fixture_world_with_revocations_and_budget_and_effect_grant(
     budget_units: i64,
     effect_grant: CapabilityGrantV2,
 ) -> World {
+    fixture_world_with_artifact(
+        revoked_grant_ids,
+        budget_units,
+        effect_grant,
+        b"capability-grant-v2-module",
+    )
+}
+pub(super) fn fixture_world_with_artifact(
+    revoked_grant_ids: BTreeSet<String>,
+    budget_units: i64,
+    effect_grant: CapabilityGrantV2,
+    wasm_bytes: &[u8],
+) -> World {
     let mut world = World::new();
     world.set_policy(PolicySet::allow_all());
     world.submit_action(Action::RegisterAgent {
@@ -590,7 +603,6 @@ pub(super) fn fixture_world_with_revocations_and_budget_and_effect_grant(
     world
         .install_capability_agent_identity(SUBJECT_ID, "owner-7", 1)
         .expect("bind trusted capability subject identity");
-    let wasm_bytes = b"capability-grant-v2-module";
     let wasm_hash = util::sha256_hex(wasm_bytes);
     world
         .register_module_artifact(wasm_hash.clone(), wasm_bytes)

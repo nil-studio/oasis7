@@ -274,11 +274,41 @@ pub(crate) fn indexed_command_fixture(
     oasis7_wasm_abi::CapabilityCatalogSnapshot,
     oasis7_wasm_abi::AgentCommandResponse,
 ) {
-    use oasis7_agent_api::world_action::ResourceKind;
-    let mut world = super::capability_grant_v2::fixture_world_with_revocations_and_budget(
+    let world = super::capability_grant_v2::fixture_world_with_revocations_and_budget(
         std::collections::BTreeSet::new(),
         i64::MAX,
     );
+    indexed_command_fixture_from_world(world, max_effects, max_emits)
+}
+pub(crate) fn indexed_command_fixture_with_artifact(
+    max_effects: u32,
+    max_emits: u32,
+    wasm_bytes: &[u8],
+) -> (
+    World,
+    oasis7_wasm_abi::CapabilityGrantV2,
+    oasis7_wasm_abi::CapabilityCatalogSnapshot,
+    oasis7_wasm_abi::AgentCommandResponse,
+) {
+    let world = super::capability_grant_v2::fixture_world_with_artifact(
+        std::collections::BTreeSet::new(),
+        i64::MAX,
+        super::capability_grant_v2::signed_effect_grant(),
+        wasm_bytes,
+    );
+    indexed_command_fixture_from_world(world, max_effects, max_emits)
+}
+fn indexed_command_fixture_from_world(
+    mut world: World,
+    max_effects: u32,
+    max_emits: u32,
+) -> (
+    World,
+    oasis7_wasm_abi::CapabilityGrantV2,
+    oasis7_wasm_abi::CapabilityCatalogSnapshot,
+    oasis7_wasm_abi::AgentCommandResponse,
+) {
+    use oasis7_agent_api::world_action::ResourceKind;
     for record in world.module_registry.records.values_mut() {
         record.manifest.limits.max_effects = max_effects;
         record.manifest.limits.max_emits = max_emits;
