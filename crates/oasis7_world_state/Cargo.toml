@@ -27,11 +27,11 @@ ed25519-dalek = { version = "3", features = ["rand_core"] }
 windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
 
 [features]
-test_tier_required = []
 test_tier_full = []
 test-support = ["oasis7_formal_protocol/test-support"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+oasis7_client_api = { path = "../oasis7_client_api", features = ["action-frame-pilot"] }
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }
 oasis7_distfs = { path = "../oasis7_distfs" }
 

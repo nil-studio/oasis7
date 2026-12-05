@@ -34,6 +34,97 @@ TOOL_INPUTS = (
 )
 SHA = re.compile(r"[0-9a-f]{40}")
 
+# Audited single source of truth for published GHCR CI base images consumed by
+# workflows, scripts, derived leaf Dockerfiles, and image-bound cache families.
+# Candidate PRs editing docker/ci-base/** ahead of publication keep these pins
+# unchanged until a main CI Base Images run publishes the new digests.
+PUBLISHED_CI_BASE_IMAGES = {
+    "runtime": {
+        "repository": "ghcr.io/nil-studio/oasis7/ci-runtime",
+        "digest": "sha256:159486c1ab45ed380edc10703af0dd480df377be88d1420aa859cb141677dac6",
+        "image_source": "c07add93dad91431870597ea9a476d8d8e2097dc",
+        "publication_run_id": 47366618439,
+    },
+    "build": {
+        "repository": "ghcr.io/nil-studio/oasis7/ci-build",
+        "digest": "sha256:c43c5d66c0fb4d704fc691b2a8bfaeab2670b8bfa414fd1d3a8d6c62a0c9b33a",
+        "image_source": "c07add93dad91431870597ea9a476d8d8e2097dc",
+        "publication_run_id": 47366618439,
+    },
+    "browser": {
+        "repository": "ghcr.io/nil-studio/oasis7/ci-browser",
+        "digest": "sha256:982ff97748e93c543ac5690cf072ba4aa9a31e9b43534af5b54c8b98b783c351",
+        "image_source": "c07add93dad91431870597ea9a476d8d8e2097dc",
+        "publication_run_id": 47366618439,
+    },
+    "rust-build": {
+        "repository": "ghcr.io/nil-studio/oasis7/ci-rust-build",
+        "digest": "sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63",
+        "image_source": "c07add93dad91431870597ea9a476d8d8e2097dc",
+        "publication_run_id": 47366618439,
+    },
+    "rust-wasm-build": {
+        "repository": "ghcr.io/nil-studio/oasis7/ci-rust-wasm-build",
+        "digest": "sha256:5e3dc8fb747a34365bee2111549e2f81c00dbc78e418d98c2bef8d5c8821d35c",
+        "image_source": "c07add93dad91431870597ea9a476d8d8e2097dc",
+        "publication_run_id": 47366618439,
+    },
+    "codeql-rust": {
+        "repository": "ghcr.io/nil-studio/oasis7/ci-codeql-rust",
+        "digest": "sha256:40c2707b9489459155b040f6a027e0781ecfb1f59df793442321694a5057d748",
+        "image_source": "c07add93dad91431870597ea9a476d8d8e2097dc",
+        "publication_run_id": 47366618439,
+    },
+    "api-runtime": {
+        "repository": "ghcr.io/nil-studio/oasis7/ci-api-runtime",
+        "digest": "sha256:379cad4f95a2b71df92e7138c01d9332cbb558d92e3b02ea58bd41d59dbbd95e",
+        "image_source": "c07add93dad91431870597ea9a476d8d8e2097dc",
+        "publication_run_id": 47366618439,
+    },
+    "rust-ordinary-builder": {
+        "repository": "ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder",
+        "digest": "sha256:33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd",
+        "image_source": "c07add93dad91431870597ea9a476d8d8e2097dc",
+        "publication_run_id": 47366618439,
+    },
+    "rust-viewer": {
+        "repository": "ghcr.io/nil-studio/oasis7/ci-rust-viewer",
+        "digest": "sha256:ebe48aa4b037b2511ae85c929f603c1f70b6e4883544a5ff7c2b41e753d3f9b0",
+        "image_source": "c07add93dad91431870597ea9a476d8d8e2097dc",
+        "publication_run_id": 47366618439,
+    },
+    "rust-full-regression": {
+        "repository": "ghcr.io/nil-studio/oasis7/ci-rust-full-regression",
+        "digest": "sha256:31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a",
+        "image_source": "c07add93dad91431870597ea9a476d8d8e2097dc",
+        "publication_run_id": 47366618439,
+    },
+    "rust-release-web": {
+        "repository": "ghcr.io/nil-studio/oasis7/ci-rust-release-web",
+        "digest": "sha256:c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef",
+        "image_source": "c07add93dad91431870597ea9a476d8d8e2097dc",
+        "publication_run_id": 47366618439,
+    },
+    "ecs-oss-publisher": {
+        "repository": "ghcr.io/nil-studio/oasis7/ci-ecs-oss-publisher",
+        "digest": "sha256:9e424461fe706e7632fe31ef2296196675ba47e05805a2da1f123563a31877c7",
+        "image_source": "c07add93dad91431870597ea9a476d8d8e2097dc",
+        "publication_run_id": 47366618439,
+    },
+    "rust-package-runtime": {
+        "repository": "ghcr.io/nil-studio/oasis7/ci-rust-package-runtime",
+        "digest": "sha256:9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b",
+        "image_source": "c07add93dad91431870597ea9a476d8d8e2097dc",
+        "publication_run_id": 47366618439,
+    },
+    "workspace-support-fixture": {
+        "repository": "ghcr.io/nil-studio/oasis7/ci-workspace-support-fixture",
+        "digest": "sha256:3af6e7058ac5888ef48d7763d4957432c713d3690fab83984ac8c21770c420c0",
+        "image_source": "c07add93dad91431870597ea9a476d8d8e2097dc",
+        "publication_run_id": 47366618439,
+    },
+}
+
 
 def compatible(root, image_source, source):
     if not all(SHA.fullmatch(value or "") for value in (image_source, source)):
