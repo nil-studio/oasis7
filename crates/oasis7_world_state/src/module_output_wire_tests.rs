@@ -187,3 +187,67 @@ fn module_output_wire_original_lifecycle_ignores_inactive_fields() {
         );
     }
 }
+
+#[test]
+fn module_output_wire_original_float_and_unknown_depth_boundaries() {
+    let mut floats = vec![
+        ("negative zero", vec![0xf9, 0x80, 0], true),
+        ("half finite", vec![0xf9, 0x3e, 0], true),
+        ("infinity", vec![0xf9, 0x7c, 0], false),
+        ("negative infinity", vec![0xf9, 0xfc, 0], false),
+        ("NaN", vec![0xf9, 0x7e, 0], false),
+    ];
+    for (name, value, finite) in [
+        ("negative zero", -0.0_f64, true),
+        ("half finite", 1.5_f64, true),
+        ("infinity", f64::INFINITY, false),
+        ("negative infinity", f64::NEG_INFINITY, false),
+        ("NaN", f64::NAN, false),
+    ] {
+        let mut single = vec![0xfa];
+        single.extend((value as f32).to_bits().to_be_bytes());
+        floats.push((name, single, finite));
+        let mut double = vec![0xfb];
+        double.extend(value.to_bits().to_be_bytes());
+        floats.push((name, double, finite));
+    }
+    for (name, value, finite) in floats {
+        let emit = map(&[("kind", text(name)), ("payload", value)], false);
+        let mut emits = vec![0x81];
+        emits.extend(emit);
+        let raw = map(&[("output_bytes", vec![0]), ("emits", emits)], false);
+        let decoded = serde_cbor::from_slice::<ModuleOutput>(&raw).unwrap();
+        if finite {
+            let actual = decoded.emits[0].payload.as_f64().unwrap();
+            assert_eq!(
+                actual.to_bits(),
+                if name == "negative zero" {
+                    (-0.0_f64).to_bits()
+                } else {
+                    1.5_f64.to_bits()
+                }
+            );
+        } else {
+            assert!(decoded.emits[0].payload.is_null(), "{name}");
+        }
+    }
+    for (depth, accepted) in [(126, true), (127, false)] {
+        for prefix in [0x81, 0xc0] {
+            let mut value = vec![prefix; depth];
+            value.push(0);
+            let raw = with_unknown(value);
+            assert_eq!(
+                serde_cbor::from_slice::<ModuleOutput>(&raw).is_ok(),
+                accepted,
+                "outer map plus {depth} levels of {prefix:x}"
+            );
+        }
+    }
+    // A chunk is not an extra recursive serde container. At the same wire
+    // boundary, indefinite string chunks remain accepted by the old codec.
+    for value in [vec![0x7f, 0x61, b'x', 0xff], vec![0x5f, 0x41, 1, 0xff]] {
+        let mut nested = vec![0x81; 126];
+        nested.extend(value);
+        assert!(serde_cbor::from_slice::<ModuleOutput>(&with_unknown(nested)).is_ok());
+    }
+}
