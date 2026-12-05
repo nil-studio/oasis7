@@ -45,6 +45,8 @@ FAMILIES = {
                       '.github/workflows/rust-cache.yml', 'rust-image-component-cache'),
     'rust-image-support': ('ci-rust-package-runtime-9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b',
                            '.github/workflows/rust-cache.yml', 'rust-image-component-cache'),
+    'windows-qualification': ('ci-rust-windows-qualification-v1',
+                              '.github/workflows/rust-cache.yml', 'windows-qualification-cache'),
     'shared-native': ('ci-shared-native-trusted-v4', '.github/workflows/rust-cache.yml', 'shared-native-cache'),
     'formal-debug': ('ci-formal-debug-deps-trusted-v1', '.github/workflows/rust.yml', 'formal-debug-build-trusted'),
     'formal-endpoint': ('ci-formal-endpoint-deps-trusted-v1', '.github/workflows/rust.yml', 'formal-endpoint-build-trusted'),
@@ -72,6 +74,7 @@ FAMILIES = {
 }
 COMPONENT_IMAGE_FAMILIES = frozenset(('rust-image-components', 'rust-image-net', 'rust-image-support'))
 PLATFORMS = {name: (('Linux', 'X64'),) for name in FAMILIES}
+PLATFORMS['windows-qualification'] = (('Windows', 'X64'),)
 PLATFORMS['release-windows'] = (('Windows', 'X64'),)
 PLATFORMS['release-macos'] = (('macOS', 'ARM64'), ('macOS', 'X64'))
 
@@ -147,7 +150,7 @@ def trusted_writer(environment, api):
     sha, event, run_id = (environment.get(name, '') for name in
                          ('GITHUB_SHA', 'GITHUB_EVENT_NAME', 'GITHUB_RUN_ID'))
     formal_image = family in ('formal-debug-image', 'formal-endpoint-image')
-    rust_full = formal_image or family in ('shared-native', 'formal-debug', 'formal-endpoint', 'release-web', 'release-web-image')
+    rust_full = formal_image or family in ('shared-native', 'windows-qualification', 'formal-debug', 'formal-endpoint', 'release-web', 'release-web-image')
     component_image = family in COMPONENT_IMAGE_FAMILIES
     ordinary_image = family == 'ordinary-image'
     events = (('push', 'schedule', 'workflow_dispatch') if ordinary_image else
@@ -212,7 +215,7 @@ def trusted_writer(environment, api):
         if environment.get('RUST_PACKAGE_NATIVE_IMAGE') != expected_image:
             raise AdmissionError('native package dependency upload requires its exact image')
     if (component_image or ordinary_image or formal_image
-            or family in ('formal-debug', 'formal-endpoint', 'shared-native', 'rust-image-native', 'ecs-image')
+            or family in ('formal-debug', 'formal-endpoint', 'shared-native', 'windows-qualification', 'rust-image-native', 'ecs-image')
             or package_source):
         try:
             # The plan must still describe the actual checkout after the build.
