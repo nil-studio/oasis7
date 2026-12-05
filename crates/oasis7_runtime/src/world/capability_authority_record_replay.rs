@@ -36,7 +36,10 @@ fn record_read<K: AuthorityValidationWork>(
         revoked_grant_ids,
         superseded_by,
     } = r;
-    work.charge(16, 0)?;
+    let visits = 16u64
+        .checked_mul(passes)
+        .ok_or_else(|| work.denied("authority record visit overflow"))?;
+    work.charge(visits, 0)?;
     texts(
         &[
             issuer_id,
@@ -55,11 +58,18 @@ fn record_read<K: AuthorityValidationWork>(
     if let Some(value) = authority_rotation_receipt_id {
         texts(&[value], passes, work)?;
     }
-    work.charge(revoked_grant_ids.len() as u64, 0)?;
+    let visits = (revoked_grant_ids.len() as u64)
+        .checked_mul(passes)
+        .ok_or_else(|| work.denied("authority record visit overflow"))?;
+    work.charge(visits, 0)?;
     for id in revoked_grant_ids {
         texts(&[id], passes, work)?;
     }
-    work.charge(superseded_by.len() as u64, 0)?;
+    let visits = (superseded_by.len() as u64)
+        .checked_mul(passes)
+        .and_then(|n| n.checked_mul(2))
+        .ok_or_else(|| work.denied("authority record visit overflow"))?;
+    work.charge(visits, 0)?;
     for (k, v) in superseded_by {
         texts(&[k, v], passes, work)?;
     }

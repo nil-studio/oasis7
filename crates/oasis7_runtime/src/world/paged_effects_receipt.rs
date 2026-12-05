@@ -25,7 +25,7 @@ struct Slot {
 }
 /// Must outlive the World values it pays for.
 #[derive(Default)]
-pub(in super::super) struct ReceiptAllocations {
+pub(in crate::world) struct ReceiptAllocations {
     slots: Vec<Slot>,
     capacity: Option<MemoryReservation>,
     root: Option<MemoryReservation>,

@@ -339,7 +339,7 @@ pub(super) fn validate_recovery_journal_structure(
     if prefix_len > journal.len() {
         return Err(WorldError::JournalMismatch);
     }
-    validate_journal_event_sequence(&journal)?;
+    validate_journal_event_sequence(journal)?;
     if prefix_len > 0 && journal.events[prefix_len - 1].id != last_event_id {
         return Err(WorldError::JournalMismatch);
     }

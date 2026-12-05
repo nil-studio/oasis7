@@ -10,7 +10,6 @@ use std::{collections::BTreeMap, mem::size_of};
 
 #[path = "governance_state_validation.rs"]
 mod state_validation;
-pub(in crate::world) use state_validation::StateRotationValidation;
 
 pub(in crate::world) enum Message {
     Hot(Vec<u8>),
@@ -66,10 +65,10 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         if self.failure.is_some() {
             return Err(WorldError::JournalMismatch);
         }
-        if let Some(ctx) = &mut self.ctx {
-            if let Err(error) = ctx.charge_work(visits, bytes) {
-                return Err(self.fail(StageError::Control(error)));
-            }
+        if let Some(ctx) = &mut self.ctx
+            && let Err(error) = ctx.charge_work(visits, bytes)
+        {
+            return Err(self.fail(StageError::Control(error)));
         }
         Ok(())
     }
@@ -88,10 +87,10 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
         if self.failure.is_some() {
             return Err(WorldError::JournalMismatch);
         }
-        if let Some(ctx) = &mut self.ctx {
-            if let Err(error) = ctx.charge_work_at_depth(1, 0, depth) {
-                return Err(self.fail(StageError::Control(error)));
-            }
+        if let Some(ctx) = &mut self.ctx
+            && let Err(error) = ctx.charge_work_at_depth(1, 0, depth)
+        {
+            return Err(self.fail(StageError::Control(error)));
         }
         Ok(())
     }

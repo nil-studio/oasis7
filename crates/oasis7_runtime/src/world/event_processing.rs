@@ -68,7 +68,7 @@ use publication::PreparedEventStateDelta;
 #[path = "event_replay.rs"]
 mod replay;
 pub(super) use replay::{
-    CompletionJson, ReplayEventControl, ReplayGrant, capability_context_completion_matches,
+    CompletionJson, capability_context_completion_matches,
 };
 
 impl World {
