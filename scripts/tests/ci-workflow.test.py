@@ -925,7 +925,7 @@ class Workflow(unittest.TestCase):
     runs-on: ubuntu-24.04
     timeout-minutes: 210
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
       options: >-
         --user 1001:1001 --init
     steps:
