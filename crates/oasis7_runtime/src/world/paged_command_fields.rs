@@ -3,7 +3,8 @@
 use super::super::{ControlPageContext, PagedActionError};
 use super::authorization::{Admitted, MapAllocations, PreparedMap, Update};
 use crate::world::capability_authorization_command_stage::IndexedCommandParts;
-use crate::world::{World, WorldEvent};
+use crate::world::World;
+use crate::WorldEvent;
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_entity::ModuleVisualEntity;
 use oasis7_proto::memory_budget::{
