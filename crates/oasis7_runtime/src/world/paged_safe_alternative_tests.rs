@@ -372,9 +372,11 @@ fn safe_alternative_scheduler_reader_short_work_keeps_resource_and_bounded_io() 
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let p = pages(&memory);
     let cold = owner(World::new(), &p);
-    let mut tx =
-        ExecutionTransaction::begin(parent(cold.roots().clone()), [8; 32], &p, &memory, limits())
-            .unwrap();
+    let before = cold.state().world.snapshot();
+    let base = parent(cold.roots().clone());
+    let fence = base.fence().unwrap();
+    let tick = base.roots.simulation_tick;
+    let mut tx = ExecutionTransaction::begin(base, [8; 32], &p, &memory, limits()).unwrap();
     let mut q = quota();
     let mut short = work();
     short.visits_remaining = 0;
@@ -396,8 +398,11 @@ fn safe_alternative_scheduler_reader_short_work_keeps_resource_and_bounded_io() 
     // The TX path prepays its separate 257-node IO bound before CBOR work.
     let actual = p.reads.load(std::sync::atomic::Ordering::SeqCst) - reads;
     assert!(actual > 0 && actual <= 259, "metadata reads: {actual}");
+    assert_eq!(cold.state().world.snapshot(), before);
+    let guard = tx.guard();
+    assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+    drop(guard);
     drop(ctx);
-    drop(tx);
     drop(cold);
     drop(p);
     assert_eq!(memory.used(), 0);
