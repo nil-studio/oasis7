@@ -19,7 +19,7 @@ docker run --rm --platform linux/amd64 --network none --user 1001:1001 \
   "$image" bash -euo pipefail -c '
     test "$(command -v python3)" = /opt/oasis7-oss/bin/python3
     python3 /opt/oasis7-oss-proof/smoke.py
-    /usr/local/bin/node -e '\''require("node:assert/strict").equal(process.versions.node.split(".")[0], "24")'\''
+    /usr/local/bin/node -e '\''require("node:assert/strict").equal(process.versions.node.split(".")[0], "26")'\''
     test ! -w /usr/local/bin/gh
     gh --version | grep -E "^gh version 2[.]105[.]0( |$)"
   '

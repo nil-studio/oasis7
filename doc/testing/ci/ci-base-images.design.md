@@ -1,5 +1,8 @@
 # CI 基础镜像
 
+当前工具链基线统一为 Node.js 26：`NODE_BASE`、`WEB_NODE_BASE` 均使用 `node:26-bookworm-slim`，构建时解析并记录不可变 digest。新镜像的发布与回归 CLI 路径为 `/opt/oasis7-node26/bin`；镜像 smoke 与宿主 fallback 校验或安装 26。消费者的固定旧 digest、路径和断言须在新镜像发布后成套切换；浏览器工具同时兼容 Node24/26。下文带 Issue、固定 digest 的旧版本记录保留其历史事实，不能作为新镜像已构建、发布或部署的证据。
+
+
 - 状态：设计已采用，分批实施与验收中
 - 上游要求：[CI 分级执行 PRD](ci-tiered-execution.prd.md)
 - 控制与验证：[CI 分级执行设计](ci-tiered-execution.design.md)

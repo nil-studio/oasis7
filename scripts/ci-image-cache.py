@@ -81,6 +81,8 @@ def build_variants(root, profile):
         # client and local signer stay in their existing host cache family.
         cargo('context-test', 'test', ['-p', 'oasis7_context', '--all-targets'])
         cargo('wasm-executor-all-test', 'test', ['-p', 'oasis7_wasm_executor', '--features', 'wasmtime', '--all-targets'])
+        if (root / 'tools/action_seed_codegen/Cargo.toml').is_file():
+            native('action-seed-codegen', ['-p', 'action_seed_codegen', '--all-targets'])
         # Warm the heavy workspace-support-other (image) compile contexts that
         # otherwise cold-compile for 20+ minutes on every expanded PR.
         cargo('dev-test-worker-lib-test', 'test', ['-p', 'oasis7_dev_test_worker', '--lib'])
@@ -95,10 +97,15 @@ def build_variants(root, profile):
         cargo('browser-game-client-test', 'test', ['-p', 'oasis7_browser_game_client', '--lib'])
         cargo('client-storage-check', 'check', ['-p', 'oasis7_client_storage', '--all-targets'])
         cargo('client-storage-test', 'test', ['-p', 'oasis7_client_storage', '--lib'])
+        cargo('signer-protocol-check', 'check', ['-p', 'oasis7_signer_protocol', '--all-targets'])
+        cargo('signer-protocol-test', 'test', ['-p', 'oasis7_signer_protocol', '--lib'])
+        cargo('secure-envelope-test', 'test', ['-p', 'oasis7_secure_envelope', '--all-targets'])
         cargo('client-api-test', 'test', ['-p', 'oasis7_client_api', '--lib'])
         cargo('agent-api-check', 'check', ['-p', 'oasis7_agent_api', '--all-targets'])
         cargo('agent-api-test', 'test', ['-p', 'oasis7_agent_api'])
         cargo('private-fs-test', 'test', ['-p', 'oasis7_private_fs', '--lib'])
+        cargo('proto-test', 'test', ['-p', 'oasis7_proto', '--lib'])
+        cargo('wasm-build-test', 'test', ['-p', 'oasis7_wasm_build', '--lib'])
     else:
         # Tooling's real repository work resolves the standalone lockfiles.
         # Its temporary Rust fixtures are local and do not share root targets.

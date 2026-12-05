@@ -21,8 +21,8 @@ def output(*argv):
 
 
 assert output('rustc', '--version').startswith('rustc 1.96.0 ')
-assert output('/opt/oasis7-node22/bin/node', '--version').startswith('v22.')
-assert output('/usr/local/bin/node', '--version').startswith('v24.')
+assert output('/opt/oasis7-node26/bin/node', '--version').startswith('v26.')
+assert output('/usr/local/bin/node', '--version').startswith('v26.')
 assert output('worker-build', '--version') == '0.7.5'
 assert not os.access('/opt/oasis7-worker/bin/worker-build', os.W_OK)
 assert 'Docker version 28.5.2' in output('docker', '--version')

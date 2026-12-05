@@ -196,11 +196,12 @@ impl World {
                 .insert(identity_key.clone());
             capability_authorization_root = Some(
                 self.compute_capability_authorization_root_with_effect_receipt_commit(
+                    &authorization_receipt_id,
                     &audit_after,
                     identity_key.as_str(),
                 )?,
             );
-            authorization_receipt_update = Some(audit_after);
+            authorization_receipt_update = Some((authorization_receipt_id.clone(), audit_after));
             authorization_link_removed = Some(identity_key.clone());
             Some(WorldEventBody::CapabilityAuthorization(
                 CapabilityAuthorizationEvent::EffectReceiptCommitted {
@@ -219,9 +220,9 @@ impl World {
             control.remove_link(identity);
         }
         let control = control.finish();
-        let authorization_receipts = authorization_receipt_update.map(|audit| {
+        let authorization_receipts = authorization_receipt_update.map(|(audit_key, audit)| {
             let mut receipts = self.capability_authorization_receipts.clone();
-            receipts.insert(audit.receipt_id.clone(), audit);
+            receipts.insert(audit_key, audit);
             receipts
         });
 
