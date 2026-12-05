@@ -187,7 +187,12 @@ impl PreparedAuditBatch {
         &mut self,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<(), PagedActionError> {
-        ctx.charge_work(add(self.changes.len(), 1)? as u64, 0)?;
+        // Validation, into_ready's second change walk, and the future old-slot
+        // move are all paid before seal; install has no context or allocator.
+        ctx.charge_work(
+            add(add(mul(self.changes.len(), 2)?, self.slots.len())?, 1)? as u64,
+            0,
+        )?;
         for change in &self.changes {
             if !change.command_supplied && !change.closure_supplied {
                 return Err(PagedActionError::Invalid("mixed audit missing data"));
