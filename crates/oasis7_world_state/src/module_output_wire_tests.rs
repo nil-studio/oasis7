@@ -208,6 +208,79 @@ fn module_output_wire_paid_tag_depth_is_bounded_but_string_chunks_are_not_extra_
 }
 
 #[test]
+fn module_output_wire_paid_unit_variant_sequence_tail_matches_original_codec() {
+    for (indefinite, extra) in [
+        (false, None),
+        (false, Some(vec![0])),
+        (true, None),
+        (
+            true,
+            Some(vec![0x9f, 0xc0, 0, 0xbf, 0x61, b'x', 0xf6, 0xff, 0xff]),
+        ),
+    ] {
+        let mut lifecycle = vec![if indefinite {
+            0x9f
+        } else {
+            0x81 + u8::from(extra.is_some())
+        }];
+        lifecycle.extend(text("suspend"));
+        let accepted = extra.is_none();
+        if let Some(extra) = extra {
+            lifecycle.extend(extra);
+        }
+        if indefinite {
+            lifecycle.push(0xff);
+        }
+        let raw = map(
+            &[("output_bytes", vec![0]), ("tick_lifecycle", lifecycle)],
+            false,
+        );
+        let old = serde_cbor::from_slice::<ModuleOutput>(&raw);
+        assert_eq!(old.is_ok(), accepted);
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = no_io();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, allowance(), 1000, || false).unwrap();
+        let paid = ctx.try_decode_module_output_wire(&raw, 1 << 20).unwrap();
+        assert_eq!(paid.is_some(), accepted);
+        if let (Ok(mut old), Some(paid)) = (old, paid) {
+            assert_eq!(
+                old.tick_lifecycle,
+                Some(ModuleTickLifecycleDirective::Suspend)
+            );
+            old.output_bytes = raw.len() as u64;
+            assert_eq!(paid.output(), &old);
+            drop(ctx);
+            assert_eq!(memory.used(), paid.reserved_owned_bytes());
+            drop(paid);
+        } else {
+            assert!(!ctx.is_poisoned());
+            drop(ctx);
+        }
+        assert_eq!(memory.used(), 0);
+    }
+    let mut lifecycle = vec![0x83];
+    lifecycle.extend(text("wake_after_ticks"));
+    lifecycle.extend([7, 0]);
+    let raw = map(
+        &[("output_bytes", vec![0]), ("tick_lifecycle", lifecycle)],
+        false,
+    );
+    assert!(serde_cbor::from_slice::<ModuleOutput>(&raw).is_err());
+    let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+    let mut io = no_io();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, allowance(), 1000, || false).unwrap();
+    assert!(
+        ctx.try_decode_module_output_wire(&raw, 1 << 20)
+            .unwrap()
+            .is_none()
+    );
+    assert!(!ctx.is_poisoned());
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
 fn module_output_wire_paid_values_and_malformed_recovery_match_original_codec() {
     for (name, raw, _) in wire_cases() {
         let memory = MemoryBudget::new(8 << 20, 0).unwrap();
