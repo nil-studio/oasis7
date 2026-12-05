@@ -535,3 +535,7 @@ mod safe_alternative_tests;
 #[cfg(test)]
 #[path = "paged_command_raw_tests.rs"]
 mod raw_command_tests;
+
+#[cfg(all(test, target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"), feature = "wasmtime"))]
+#[path = "paged_command_raw_worker_tests.rs"]
+mod raw_command_worker_tests;

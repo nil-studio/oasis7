@@ -25,7 +25,7 @@ use raw::CommandSandboxOutput;
 pub use raw::PaidCommandWorkerFailure;
 #[cfg(test)]
 pub(in crate::world) use raw::run_raw_call;
-pub(super) use raw::{IndexedCommandSandbox, RawCommandWorker};
+pub(in crate::world) use raw::{IndexedCommandSandbox, RawCommandWorker};
 
 #[derive(serde::Serialize)]
 struct BorrowedInput<'a> {

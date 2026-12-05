@@ -280,6 +280,11 @@ pub(crate) fn indexed_command_fixture(
     );
     indexed_command_fixture_from_world(world, max_effects, max_emits)
 }
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
 pub(crate) fn indexed_command_fixture_with_artifact(
     max_effects: u32,
     max_emits: u32,

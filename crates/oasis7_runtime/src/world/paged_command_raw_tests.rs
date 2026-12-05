@@ -196,3 +196,86 @@ fn raw_command_paid_output_outlives_its_context_and_guest_shape_is_not_host() {
         assert_eq!(memory.used(), 0);
     }
 }
+
+#[test]
+fn raw_command_wire_limits_preserve_the_original_vm_error_priority() {
+    for (effects, emits, bytes, reason) in [
+        (0, 0, 0, "effects exceeded"),
+        (1, 0, 0, "emits exceeded"),
+        (1, 1, 0, "output bytes exceeded"),
+    ] {
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let p = pages(&memory);
+        let owner = bootstrap(World::new(), &p);
+        let mut q = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+        let owner = owner
+            .bootstrap_effects(&mut p.clone(), &mut ctx)
+            .map_err(|(_, e)| e)
+            .unwrap();
+        let base = parent(owner.roots().clone());
+        let fence = base.fence().unwrap();
+        let tick = base.roots.simulation_tick;
+        let mut tx = ExecutionTransaction::begin(base, [8; 32], &p, &memory, limits()).unwrap();
+        let mut request = request();
+        request.limits.max_effects = effects;
+        request.limits.max_emits = emits;
+        request.limits.max_output_bytes = bytes;
+        let raw = serde_cbor::to_vec(&ModuleOutput {
+            new_state: None,
+            effects: vec![oasis7_wasm_abi::ModuleEffectIntent {
+                kind: "test".into(),
+                params: serde_json::Value::Null,
+                cap_ref: "cap".into(),
+                cap_slot: None,
+            }],
+            emits: vec![oasis7_wasm_abi::ModuleEmit {
+                kind: "test".into(),
+                payload: serde_json::Value::Null,
+            }],
+            tick_lifecycle: None,
+            output_bytes: 0,
+        })
+        .unwrap();
+        let mut sink = p.clone();
+        let result = tx.contribute(|tx| {
+            ctx.contribute(|ctx| {
+                let control = IndexedCommandControl::new(tx, &p, &mut sink, ctx, 8192, 1 << 20)?;
+                let result =
+                    run_raw_call(&control, &request, 1 << 20, &mut |output, poll, charge| {
+                        output.consume_output(&raw).unwrap();
+                        assert!(!poll(), "guest limit must not become a Host cancellation");
+                        assert!(
+                            charge(1, 0),
+                            "guest limit must leave callback completion healthy"
+                        );
+                        Ok(())
+                    });
+                if let Some((error, fee)) = control.take_owned_failure() {
+                    return Err(PagedActionError::from(StageError::PaidWorld {
+                        error,
+                        _fee: fee,
+                    }));
+                }
+                if let Some(error) = control.take_failure() {
+                    return Err(error.into());
+                }
+                result.map_err(PagedActionError::from)
+            })
+        });
+        let error = result.err().expect("over-limit VM output accepted");
+        assert!(matches!(&error, PagedActionError::Effects(_)));
+        assert!(format!("{error:?}").contains(reason));
+        assert!(ctx.is_poisoned());
+        let guard = tx.guard();
+        assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+        drop(guard);
+        drop(error);
+        drop(sink);
+        drop(ctx);
+        drop(owner);
+        drop(p);
+        assert_eq!(memory.used(), 0);
+    }
+}
