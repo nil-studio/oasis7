@@ -59,13 +59,13 @@ fn verify_key_proof_with_admission<C: FnMut() -> bool>(
     let mut bytes = [0u8; 32];
     hex::decode_to_slice(public, &mut bytes)
         .map_err(|error| work.error(true, format_args!("{error}")))?;
+    work.work(1, 32)?;
     let key = VerifyingKey::from_bytes(&bytes)
         .map_err(|error| work.error(true, format_args!("{error}")))?;
     let mut signature = [0u8; 64];
     hex::decode_to_slice(&proof.signature_hex, &mut signature)
         .map_err(|error| work.error(true, format_args!("{error}")))?;
     let signature = Signature::from_bytes(&signature);
-    work.work(1, 32)?;
     if key.is_weak() {
         return Err(work.error(true, format_args!("rotation weak public key")));
     }
