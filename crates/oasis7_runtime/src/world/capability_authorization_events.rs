@@ -6,8 +6,7 @@
 
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use oasis7_wasm_abi::{
-    CapabilityAudience, CapabilityCatalogEntry, CapabilityGrantV2, ModuleCallCaller,
-    canonical_hash, capability_scope_hash,
+    CapabilityAudience, CapabilityCatalogEntry, CapabilityGrantV2, ModuleCallCaller, canonical_hash,
 };
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -53,19 +52,21 @@ impl World {
         };
         apply_command_commit(
             self,
-            event,
-            budget_key,
-            *budget_before_remaining_units,
-            *budget_before_spent_units,
-            state_hash_before,
-            receipt_hash,
-            budget_account,
-            grant,
-            nonce_key,
-            nonce_record,
-            receipt,
-            effect_receipt_links,
-            time,
+            RawCommandCommit {
+                event,
+                budget_key,
+                budget_before_remaining_units: *budget_before_remaining_units,
+                budget_before_spent_units: *budget_before_spent_units,
+                state_hash_before,
+                receipt_hash,
+                budget_account,
+                grant,
+                nonce_key,
+                nonce_record,
+                receipt,
+                effect_receipt_links,
+                time,
+            },
         )
     }
 
@@ -676,244 +677,39 @@ fn matches_authority_binding<C: FnMut() -> bool>(
         && work.eq(finality_status, &record.finality_status)?)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[path = "capability_command_replay_validation.rs"]
+mod command_validation;
+use command_validation::RawCommandCommit;
+
 fn apply_command_commit(
     world: &World,
-    event: &CapabilityAuthorizationEvent,
-    budget_key: &str,
-    budget_before_remaining_units: i64,
-    budget_before_spent_units: i64,
-    state_hash_before: &str,
-    receipt_hash: &str,
-    budget_account: &CapabilityBudgetAccount,
-    grant: &CapabilityGrantV2,
-    nonce_key: &str,
-    nonce_record: &CapabilityAuthorizationNonceRecord,
-    receipt: &CapabilityAuthorizationAuditReceipt,
-    effect_receipt_links: &std::collections::BTreeMap<String, CapabilityEffectReceiptLink>,
-    time: WorldTime,
+    input: RawCommandCommit<'_>,
 ) -> Result<super::capability_authz::command_projection::PreparedCapabilityCommandCommit, WorldError>
 {
-    validate_grant_body(grant, time)?;
-    world.verify_issuer(grant)?;
-    world.verify_live_revocation(grant)?;
-    world.verify_parent_chain(grant)?;
-    validate_budget_account(budget_account)?;
-    if state_hash_before != receipt.state_hash_before
-        || !is_sha256_hex(receipt_hash)
-        || authorization_receipt_hash(receipt)? != receipt_hash
-    {
-        return Err(deny(
-            "capability authorization receipt integrity check failed",
-        ));
-    }
-    if capability_budget_key(&budget_account.subject, &budget_account.grant_id)? != budget_key
-        || budget_account.subject != grant.subject
-        || budget_account.grant_id != grant.grant_id
-        || budget_before_remaining_units < 0
-        || budget_before_spent_units < 0
-        || budget_account.reserved_units != 0
-    {
-        return Err(deny("capability command budget binding is invalid"));
-    }
-    if receipt.budget_before != budget_before_remaining_units
-        || receipt.budget_after != Some(budget_account.remaining_units)
-        || budget_account.spent_units < budget_before_spent_units
-        || budget_account.remaining_units
-            != budget_before_remaining_units
-                .saturating_sub(budget_account.spent_units - budget_before_spent_units)
-    {
-        return Err(deny("capability command budget transition is invalid"));
-    }
-    if let Some(existing) = world.capability_budget_accounts.get(budget_key)
-        && existing != budget_account
-        && (existing.remaining_units != budget_before_remaining_units
-            || existing.reserved_units != 0
-            || existing.spent_units != budget_before_spent_units)
-    {
-        return Err(deny("capability command budget predecessor is invalid"));
-    }
-    if nonce_record.state != "committed"
-        || nonce_record.request_hash.trim().is_empty()
-        || nonce_record.outcome_hash.trim().is_empty()
-        || nonce_record.committed_receipt_id.as_deref() != Some(receipt.receipt_id.as_str())
-        || nonce_record.request_hash != receipt.canonical_request_hash
-        || nonce_record.outcome_hash != receipt.canonical_result_hash
-    {
-        return Err(deny("capability command nonce journal record is invalid"));
-    }
-    let response_nonce = receipt
-        .response_nonce
-        .as_deref()
-        .ok_or_else(|| deny("capability command receipt nonce is required"))?;
-    if authorization_nonce_key(grant, response_nonce)? != nonce_key {
-        return Err(deny("capability command nonce key is not canonical"));
-    }
-    let context_key =
-        capability_invocation_context_key_for_values(grant.grant_id.as_str(), response_nonce)?;
-    let context = world
-        .capability_invocation_contexts
-        .get(&context_key)
-        .or_else(|| world.capability_invocation_contexts.get(&grant.grant_id))
-        .ok_or_else(|| deny("capability command invocation context is missing"))?;
-    let context_presenter = serde_json::to_value(&context.presenter)?;
-    if context.grant_id != grant.grant_id
-        || context.subject != grant.subject
-        || context.audience != grant.audience
-        || context.module_id != grant.scope.module_id
-        || context.module_version != grant.scope.module_version
-        || context.response_nonce != response_nonce
-        || context_presenter != receipt.presenter.clone().unwrap_or_default()
-        || context.catalog_snapshot_id != receipt.catalog_snapshot_id.clone().unwrap_or_default()
-    {
-        return Err(deny(
-            "capability command receipt invocation context binding is invalid",
-        ));
-    }
-    if receipt.grant_id.as_deref() != Some(grant.grant_id.as_str())
-        || receipt.authorization_nonce_key_hash.as_deref() != Some(nonce_key)
-        || receipt.decision != "accepted"
-        || receipt.receipt_id.trim().is_empty()
-        || receipt.canonical_request_hash.trim().is_empty()
-        || receipt.canonical_result_hash.trim().is_empty()
-        || receipt.subject != serde_json::to_value(&grant.subject)?
-        || receipt.audience != serde_json::to_value(&grant.audience)?
-        || receipt.presenter.is_none()
-        || receipt.scope_hash
-            != capability_scope_hash(&grant.scope)
-                .map_err(|error| deny(format!("scope hash: {error}")))?
-        || receipt.module_id.as_deref() != Some(grant.scope.module_id.as_str())
-        || receipt.module_version.as_deref() != Some(grant.scope.module_version.as_str())
-        || receipt
-            .catalog_snapshot_id
-            .as_deref()
-            .is_none_or(str::is_empty)
-        || receipt.state_hash_before.trim().is_empty()
-        || receipt
-            .state_hash_after
-            .as_deref()
-            .is_none_or(str::is_empty)
-        || !is_sha256_hex(receipt.state_hash_before.as_str())
-        || !is_sha256_hex(receipt.state_hash_after.as_deref().unwrap_or_default())
-        || !is_sha256_hex(receipt.canonical_request_hash.as_str())
-        || !is_sha256_hex(receipt.canonical_result_hash.as_str())
-    {
-        return Err(deny(
-            "capability command receipt journal binding is invalid",
-        ));
-    }
-    let authority = world
-        .capability_revocation_state
-        .authority_records
-        .get(&grant.issuer.issuer_id)
-        .ok_or_else(|| deny("capability command receipt issuer authority is missing"))?;
-    if receipt.branch_id != authority.branch_id
-        || receipt.finality_epoch != authority.finality_epoch
-        || receipt.finality_status != "verified"
-        || receipt.finality_block_hash.as_deref() != Some(authority.finality_block_hash.as_str())
-    {
-        return Err(deny(
-            "capability command receipt finality binding is invalid",
-        ));
-    }
-    let active_manifest = world
-        .active_module_manifest(grant.scope.module_id.as_str())
-        .map_err(|error| {
-            deny(format!(
-                "capability command receipt module is missing: {error:?}"
-            ))
-        })?;
-    let manifest_hash = canonical_hash(&active_manifest)
-        .map_err(|error| deny(format!("capability command receipt manifest hash: {error}")))?;
-    if receipt.manifest_hash.as_deref() != Some(manifest_hash.as_str())
-        || receipt.state_hash_after.as_deref()
-            != Some(
-                canonical_hash(&world.state)
-                    .map_err(|error| {
-                        deny(format!("capability command receipt state hash: {error}"))
-                    })?
-                    .as_str(),
-            )
-    {
-        return Err(deny(
-            "capability command receipt state or manifest hash is invalid",
-        ));
-    }
-    // Sandbox output events are journaled between the preflight head and the
-    // authorization commit, so the current tail is not necessarily the
-    // receipt's `world_head_before`.  Validate ordering and bind the after
-    // head to the event id allocated for this commit in both live and replay
-    // paths.
-    let current_head = world
-        .journal
-        .events
-        .last()
-        .map(|event| event.id)
-        .unwrap_or(0);
-    if receipt.world_head_before > current_head
-        || receipt.world_head_after != Some(world.next_event_id)
-        || receipt.world_head_before >= world.next_event_id
-    {
-        return Err(deny(
-            "capability command receipt journal head binding is invalid",
-        ));
-    }
-    let encoded = serde_json::to_value(grant)?;
-    if let Some(existing) = world.capability_grants_v2.get(&grant.grant_id)
-        && existing != &encoded
-    {
-        return Err(deny("immutable grant body changed"));
-    }
+    // The one original validator runs before any projected map is allocated.
+    // No live catalog/sandbox logic is substituted for retained-event checks.
+    let encoded = command_validation::validate(world, &input)?;
+    let RawCommandCommit {
+        event,
+        budget_key,
+        budget_account,
+        grant,
+        nonce_key,
+        nonce_record,
+        receipt,
+        effect_receipt_links,
+        ..
+    } = input;
     let mut capability_grants_v2 = world.capability_grants_v2.clone();
     let mut capability_nonce_records = world.capability_nonce_records.clone();
     let mut capability_authorization_receipts = world.capability_authorization_receipts.clone();
     let mut capability_budget_accounts = world.capability_budget_accounts.clone();
     let mut capability_effect_receipt_links = world.capability_effect_receipt_links.clone();
     capability_grants_v2.insert(grant.grant_id.clone(), encoded);
-
-    if let Some(existing) = world.capability_nonce_records.get(nonce_key)
-        && existing != nonce_record
-    {
-        return Err(deny("capability nonce journal record changed"));
-    }
     capability_nonce_records.insert(nonce_key.to_string(), nonce_record.clone());
-
-    if let Some(existing) = world
-        .capability_authorization_receipts
-        .get(&receipt.receipt_id)
-        && existing != receipt
-    {
-        return Err(deny("capability authorization receipt changed"));
-    }
     capability_authorization_receipts.insert(receipt.receipt_id.clone(), receipt.clone());
-
-    if let Some(existing) = world.capability_budget_accounts.get(budget_key)
-        && (existing.remaining_units < budget_account.remaining_units
-            || existing.spent_units > budget_account.spent_units)
-    {
-        return Err(deny("capability budget journal transition regressed"));
-    }
     capability_budget_accounts.insert(budget_key.to_string(), budget_account.clone());
-
     for (intent_id, link) in effect_receipt_links {
-        if intent_id.trim().is_empty() || link.authorization_receipt_id != receipt.receipt_id {
-            return Err(deny("capability effect receipt journal binding is invalid"));
-        }
-        let effect_is_durable = world
-            .pending_effects
-            .iter()
-            .any(|intent| intent.identity_key() == *intent_id)
-            || world.inflight_effects.contains_key(intent_id);
-        if !effect_is_durable {
-            return Err(deny(
-                "capability authorization-linked effect is missing from durable queues",
-            ));
-        }
-        if let Some(existing) = world.capability_effect_receipt_links.get(intent_id)
-            && existing != link
-        {
-            return Err(deny("capability effect receipt link changed"));
-        }
         capability_effect_receipt_links.insert(intent_id.clone(), link.clone());
     }
     let capability_authorization_root = world
