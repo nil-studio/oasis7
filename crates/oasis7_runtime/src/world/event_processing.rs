@@ -65,6 +65,59 @@ pub(crate) mod publication;
 
 use publication::PreparedEventStateDelta;
 
+/// Internal replay effects. The original event fold owns ordering and the
+/// per-context activity/commit closure for both Hot and indexed consumers.
+pub(super) trait ReplayEventControl {
+    fn admit_tracking(&mut self, world: &World, events: &[WorldEvent]) -> Result<(), WorldError>;
+    fn before_event(&mut self, world: &World, event: &WorldEvent) -> Result<(), WorldError>;
+    fn effect_grant(
+        &mut self,
+        world: &World,
+        cap_ref: &str,
+    ) -> Result<Option<ReplayGrant>, WorldError>;
+    fn apply(&mut self, world: &mut World, event: &WorldEvent) -> Result<(), WorldError>;
+    fn finish_tick(&mut self, world: &mut World, tick: WorldTime) -> Result<(), WorldError>;
+}
+pub(super) enum ReplayGrant {
+    Hot(oasis7_wasm_abi::CapabilityGrantV2),
+    Paid(oasis7_proto::memory_budget::ReservedValue<oasis7_wasm_abi::CapabilityGrantV2>),
+}
+impl std::ops::Deref for ReplayGrant {
+    type Target = oasis7_wasm_abi::CapabilityGrantV2;
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Hot(value) => value,
+            Self::Paid(value) => value,
+        }
+    }
+}
+struct HotReplayControl;
+impl ReplayEventControl for HotReplayControl {
+    fn admit_tracking(&mut self, _: &World, _: &[WorldEvent]) -> Result<(), WorldError> {
+        Ok(())
+    }
+    fn before_event(&mut self, _: &World, _: &WorldEvent) -> Result<(), WorldError> {
+        Ok(())
+    }
+    fn effect_grant(
+        &mut self,
+        world: &World,
+        cap_ref: &str,
+    ) -> Result<Option<ReplayGrant>, WorldError> {
+        Ok(world
+            .capability_grants_v2
+            .get(cap_ref)
+            .and_then(|value| serde_json::from_value(value.clone()).ok())
+            .map(ReplayGrant::Hot))
+    }
+    fn apply(&mut self, world: &mut World, event: &WorldEvent) -> Result<(), WorldError> {
+        world.apply_event_body_at(&event.body, event.time, Some(event.id))
+    }
+    fn finish_tick(&mut self, world: &mut World, tick: WorldTime) -> Result<(), WorldError> {
+        world.record_tick_consensus_for_tick(tick)
+    }
+}
+
 impl World {
     // ---------------------------------------------------------------------
     // Internal helpers
@@ -176,6 +229,15 @@ impl World {
     pub(super) fn replay_from_inner(&mut self, start_index: usize) -> Result<(), WorldError> {
         let start_index = start_index.min(self.journal.events.len());
         let events: Vec<WorldEvent> = self.journal.events[start_index..].to_vec();
+        self.replay_original_events(&events, &mut HotReplayControl)
+    }
+
+    pub(super) fn replay_original_events<T: ReplayEventControl>(
+        &mut self,
+        events: &[WorldEvent],
+        control: &mut T,
+    ) -> Result<(), WorldError> {
+        control.admit_tracking(self, events)?;
         let mut replaying_tick: Option<WorldTime> = None;
         let mut previous_event_time = self.state.time;
         // A stale snapshot can contain historical receipts and more than one
@@ -195,6 +257,7 @@ impl World {
         let mut replayed_intent_sequences: BTreeSet<u64> = BTreeSet::new();
         let mut replayed_action_ids: BTreeSet<ActionId> = BTreeSet::new();
         for event in events {
+            control.before_event(self, event)?;
             if event.time < previous_event_time {
                 return Err(WorldError::ResourceBalanceInvalid {
                     reason: format!(
@@ -206,7 +269,7 @@ impl World {
             if let Some(tick) = replaying_tick
                 && event.time != tick
             {
-                self.record_tick_consensus_for_tick(tick)?;
+                control.finish_tick(self, tick)?;
             }
             self.reconcile_replayed_action_event(&event, &mut replayed_action_ids)?;
             match &event.body {
@@ -263,10 +326,7 @@ impl World {
                     // without an artifact owner (and therefore without a
                     // ModuleRuntimeCharged event).
                     if let super::super::EffectOrigin::Module { module_id } = &intent.origin
-                        && let Some(encoded_grant) = self.capability_grants_v2.get(&intent.cap_ref)
-                        && let Ok(effect_grant) = serde_json::from_value::<
-                            oasis7_wasm_abi::CapabilityGrantV2,
-                        >(encoded_grant.clone())
+                        && let Some(effect_grant) = control.effect_grant(self, &intent.cap_ref)?
                     {
                         for context in self.capability_invocation_contexts.values() {
                             let identity =
@@ -332,7 +392,7 @@ impl World {
                 }
                 _ => {}
             }
-            self.apply_event_body_at(&event.body, event.time, Some(event.id))?;
+            control.apply(self, event)?;
             self.state.time = event.time;
             let (expected_event_id, next_event_id, next_event_id_era) =
                 Self::preview_next_event_id(self.next_event_id, self.next_event_id_era);
@@ -353,7 +413,7 @@ impl World {
             previous_event_time = event.time;
         }
         if let Some(tick) = replaying_tick {
-            self.record_tick_consensus_for_tick(tick)?;
+            control.finish_tick(self, tick)?;
         }
         if capability_command_activity
             .iter()

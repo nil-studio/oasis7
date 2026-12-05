@@ -543,11 +543,6 @@ fn apply_command_commit(
     time: WorldTime,
 ) -> Result<super::capability_authz::command_projection::PreparedCapabilityCommandCommit, WorldError>
 {
-    let mut capability_grants_v2 = world.capability_grants_v2.clone();
-    let mut capability_nonce_records = world.capability_nonce_records.clone();
-    let mut capability_authorization_receipts = world.capability_authorization_receipts.clone();
-    let mut capability_budget_accounts = world.capability_budget_accounts.clone();
-    let mut capability_effect_receipt_links = world.capability_effect_receipt_links.clone();
     validate_grant_body(grant, time)?;
     world.verify_issuer(grant)?;
     world.verify_live_revocation(grant)?;
@@ -718,6 +713,11 @@ fn apply_command_commit(
     {
         return Err(deny("immutable grant body changed"));
     }
+    let mut capability_grants_v2 = world.capability_grants_v2.clone();
+    let mut capability_nonce_records = world.capability_nonce_records.clone();
+    let mut capability_authorization_receipts = world.capability_authorization_receipts.clone();
+    let mut capability_budget_accounts = world.capability_budget_accounts.clone();
+    let mut capability_effect_receipt_links = world.capability_effect_receipt_links.clone();
     capability_grants_v2.insert(grant.grant_id.clone(), encoded);
 
     if let Some(existing) = world.capability_nonce_records.get(nonce_key)
