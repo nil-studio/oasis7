@@ -1,7 +1,4 @@
-FROM node:26-bookworm-slim AS node26-tools
 FROM ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:379cad4f95a2b71df92e7138c01d9332cbb558d92e3b02ea58bd41d59dbbd95e AS api-base
-COPY --from=node26-tools /usr/local/bin/node /usr/local/bin/node
-RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 && rm -rf /var/lib/apt/lists/*
 
 FROM api-base AS sdk-builder
 RUN apt-get update \
