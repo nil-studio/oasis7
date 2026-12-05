@@ -37,12 +37,61 @@ pub(in crate::world) struct CommandAuthorizationUpdates {
     pub(super) contexts: BTreeMap<String, Update<CapabilityInvocationContext>>,
     structure: [LatestMapFee; 5],
 }
+pub(super) struct FinalAuthorizationUpdates {
+    pub(super) grants: Option<Updates<Value>>,
+    pub(super) nonces: Option<Updates<CapabilityAuthorizationNonceRecord>>,
+    pub(super) budgets: Option<Updates<CapabilityBudgetAccount>>,
+    pub(super) audits: Option<Updates<CapabilityAuthorizationAuditReceipt>>,
+    pub(super) contexts: Option<Updates<CapabilityInvocationContext>>,
+    pub(super) audit_count: usize,
+}
+fn final_updates<V, C: FnMut() -> bool>(
+    map: BTreeMap<String, Update<V>>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<Updates<V>>, PagedActionError> {
+    let count = map.len();
+    let height = (usize::BITS - count.max(1).leading_zeros()) as usize;
+    ctx.charge_work(add(add(mul(count, 2)?, height)?, 1)? as u64, 0)?;
+    if count == 0 {
+        return Ok(None);
+    }
+    let mut result = Updates::new(count, ctx)?;
+    for (key, mut value) in map {
+        if !value.key.is_empty() {
+            return Err(PagedActionError::Invalid("mixed latest key carrier"));
+        }
+        value.key = key;
+        result.push(value)?;
+    }
+    Ok(Some(result))
+}
 #[derive(Default)]
 struct LatestMapFee {
     bytes: usize,
     fee: Option<MemoryReservation>,
 }
 impl CommandAuthorizationUpdates {
+    pub(super) fn into_updates<C: FnMut() -> bool>(
+        mut self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<FinalAuthorizationUpdates, PagedActionError> {
+        let audit_count = self.audits.len();
+        // Keep self.structure alive while each real source tree is consumed.
+        // On any error, remaining maps drop before these node reservations.
+        let grants = final_updates(std::mem::take(&mut self.grants), ctx)?;
+        let nonces = final_updates(std::mem::take(&mut self.nonces), ctx)?;
+        let budgets = final_updates(std::mem::take(&mut self.budgets), ctx)?;
+        let audits = final_updates(std::mem::take(&mut self.audits), ctx)?;
+        let contexts = final_updates(std::mem::take(&mut self.contexts), ctx)?;
+        Ok(FinalAuthorizationUpdates {
+            grants,
+            nonces,
+            budgets,
+            audits,
+            contexts,
+            audit_count,
+        })
+    }
     pub(super) fn merge<C: FnMut() -> bool>(
         &mut self,
         values: CommandAuthorizationValues,

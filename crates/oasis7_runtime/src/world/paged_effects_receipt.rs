@@ -41,6 +41,12 @@ pub(in crate::world::paged_actions) struct ReceiptFrameState {
     root_fee: Option<MemoryReservation>,
     _capacity: MemoryReservation,
     maximum: usize,
+    ordered: bool,
+}
+/// The actual closure fields precede the batch that owns their funders in the
+/// mixed Ready carrier. No audit body or signature is reconstructed here.
+pub(in crate::world::paged_actions) struct ReadyMixedReceiptChanges {
+    state: ReceiptFrameState,
 }
 pub(super) struct ReadyReceiptFrame {
     state: ReceiptFrameState,
@@ -79,7 +85,7 @@ impl ReceiptFrameState {
         if maximum == 0 || maximum > 64 {
             return Err(PagedActionError::Invalid("receipt batch bound"));
         }
-        Self::allocate(ctx, maximum)
+        Self::allocate(ctx, maximum, false)
     }
     pub(in crate::world::paged_actions) fn new_mixed<C: FnMut() -> bool>(
         ctx: &mut ControlPageContext<'_, C>,
@@ -89,11 +95,12 @@ impl ReceiptFrameState {
         if maximum == 0 {
             return Err(PagedActionError::Invalid("receipt batch bound"));
         }
-        Self::allocate(ctx, maximum)
+        Self::allocate(ctx, maximum, true)
     }
     fn allocate<C: FnMut() -> bool>(
         ctx: &mut ControlPageContext<'_, C>,
         maximum: usize,
+        ordered: bool,
     ) -> Result<Self, PagedActionError> {
         let capacity = ctx
             .memory_budget()
@@ -108,12 +115,13 @@ impl ReceiptFrameState {
             root_fee: None,
             _capacity: capacity,
             maximum,
+            ordered,
         })
     }
     pub(in crate::world::paged_actions) fn closures<'a, C: FnMut() -> bool>(
         &'a self,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<impl ExactSizeIterator<Item = &'a ReceiptClosure> + Clone, PagedActionError> {
+    ) -> Result<impl ExactSizeIterator<Item = &'a ReceiptClosure> + Clone + use<'a, C>, PagedActionError> {
         ctx.charge_work(add(mul(self.changes.len(), 2)?, 1)? as u64, 0)?;
         Ok(self.changes.iter().map(|c| &c.closure))
     }
@@ -267,6 +275,21 @@ impl ReceiptFrameState {
         let candidate = Candidate { closure, key, data };
         if let Some(i) = previous {
             self.changes[i] = candidate;
+        } else if self.ordered {
+            // Only the new mixed constructor selects ordered storage. Original
+            // single-Effects candidates retain their existing append order.
+            let levels = (usize::BITS - self.changes.len().max(1).leading_zeros()) as usize;
+            let comparisons = mul(add(levels, 1)?, 2)?;
+            ctx.charge_work(
+                comparisons as u64,
+                mul(comparisons, mul(audit_id.len(), 2)?)? as u64,
+            )?;
+            let index = self
+                .changes
+                .binary_search_by(|c| c.closure.receipt_id.as_str().cmp(audit_id))
+                .expect_err("new mixed closure key");
+            ctx.charge_work((self.changes.len() - index) as u64, 0)?;
+            self.changes.insert(index, candidate);
         } else {
             self.changes.push(candidate);
         }
@@ -396,6 +419,24 @@ impl ReceiptFrameState {
         }
         stage.push_receipt(world, receipt, ctx).map_err(stage_error)
     }
+    pub(in crate::world::paged_actions) fn prepare_mixed<C: FnMut() -> bool>(
+        mut self,
+        audit_bound: usize,
+        ledger: &mut PreparedAuditBatch,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ReadyMixedReceiptChanges, PagedActionError> {
+        let levels = (usize::BITS - audit_bound.max(1).leading_zeros()) as usize;
+        let comparisons = mul(add(levels, 1)?, 12)?;
+        ctx.charge_work(add(self.changes.len(), 1)? as u64, 0)?;
+        for candidate in &mut self.changes {
+            ctx.charge_work(
+                comparisons as u64,
+                mul(comparisons, mul(candidate.closure.receipt_id.len(), 2)?)? as u64,
+            )?;
+            ledger.adopt(&candidate.closure.receipt_id, &mut candidate.data, ctx)?;
+        }
+        Ok(ReadyMixedReceiptChanges { state: self })
+    }
     pub(super) fn finish<C: FnMut() -> bool>(
         self,
         world: &World,
@@ -438,6 +479,27 @@ impl ReceiptFrameState {
             slots,
             capacity,
         })
+    }
+}
+impl ReadyMixedReceiptChanges {
+    pub(in crate::world::paged_actions) fn install(mut self, world: &mut World) {
+        for candidate in self.state.changes.drain(..) {
+            let Candidate { closure, key, data } = candidate;
+            let audit = world
+                .capability_authorization_receipts
+                .get_mut(&closure.receipt_id)
+                .expect("prepared mixed audit key");
+            let old_first =
+                std::mem::replace(&mut audit.committed_effect_receipt_id, closure.first);
+            let old_set =
+                std::mem::replace(&mut audit.committed_effect_receipt_ids, closure.committed);
+            drop((old_first, old_set));
+            // The real data reservation was already adopted by the final batch.
+            // These zero-sized source funders/key temporaries die only now.
+            drop(closure.receipt_id);
+            drop(key);
+            drop(data);
+        }
     }
 }
 impl ReadyReceiptFrame {
