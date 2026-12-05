@@ -133,6 +133,7 @@ def correlate_timings(header, invocations, finished, units, timing_rows, *, comp
         if not unit['fresh'] and unit['local'] and library(unit):
             local[(unit['invocation'], unit.get('package_label'))].append(unit)
     samples, seen, matched = 0, set(), []
+    edges = []
     unknown_samples = 0
     for event in timing_rows[1:-1]:
         invocation = event.get('invocation')
@@ -162,6 +163,15 @@ def correlate_timings(header, invocations, finished, units, timing_rows, *, comp
             # Other labels include tests, custom build scripts and executables.
             if item['target'] == '' and item['mode'] == 'todo':
                 labels[item['name'] + '@' + item['version']].append(item)
+        for item in event['units']:
+            for field in ('unblocked_units', 'unblocked_rmeta_units'):
+                destinations = item.get(field, [])
+                if (not isinstance(destinations, list)
+                        or any(type(index) is not int or index not in ids or index == item['i']
+                               for index in destinations)
+                        or len(set(destinations)) != len(destinations)):
+                    raise ValueError('invalid timing unblock indices')
+        matched_indices = {}
         for label, candidates in labels.items():
             observed = local.get((invocation, label), [])
             if len(candidates) != 1 or len(observed) != 1:
@@ -171,21 +181,43 @@ def correlate_timings(header, invocations, finished, units, timing_rows, *, comp
                 features = sample['features']
                 if not isinstance(features, list) or sorted(features) != sorted(unit['features']):
                     continue
-            matched.append({'invocation': invocation, 'variant': invocations[invocation]['variant'],
+            observation = {'invocation': invocation, 'variant': invocations[invocation]['variant'],
                             'warmup': invocations[invocation]['warmup'],
                             'package': unit['package'], 'target': unit['target'],
                             'features': sorted(unit['features']), 'fingerprint': unit.get('fingerprint'),
                             'duration_ms': sample['duration_ms'],
-                            'evidence': 'unique_rebuilt_library_label_in_same_invocation'})
+                            'evidence': 'unique_rebuilt_library_label_in_same_invocation'}
+            matched.append(observation)
+            if sample['duration_ms'] > 0:
+                matched_indices[sample['i']] = observation
+        for item in event['units']:
+            origin = matched_indices.get(item['i'])
+            if origin is None:
+                continue
+            for field, stage in (('unblocked_units', 'full'), ('unblocked_rmeta_units', 'rmeta')):
+                for index in item.get(field, []):
+                    destination = matched_indices.get(index)
+                    if destination is not None:
+                        edges.append({'invocation': invocation, 'variant': origin['variant'],
+                                      'warmup': origin['warmup'], 'stage': stage,
+                                      'origin': origin['package'], 'origin_features': origin['features'],
+                                      'destination': destination['package'],
+                                      'destination_features': destination['features'],
+                                      'origin_duration_ms': origin['duration_ms'],
+                                      'destination_duration_ms': destination['duration_ms']})
     if summary.get('samples') != samples or summary.get('missing') != unknown_samples:
         raise ValueError('timing summary does not match observed samples')
     matched.sort(key=lambda row: (-row['duration_ms'], row['package'], row['invocation']))
+    edges.sort(key=lambda edge: (edge['invocation'], edge['origin'], edge['destination'], edge['stage']))
     return {'status': 'measured_partial_identity', 'sampled_invocations': samples,
             'unknown_invocations': len(invocations) - samples,
             'matches': matched[:100], 'matched_rebuilt_libraries': len(matched),
             'unknown_rebuilt_libraries': sum(len(items) for items in local.values()) - len(matched),
             'measured_library_duration_ms_sum': sum(row['duration_ms'] for row in matched),
-            'duration_sum_is_wall_clock': False}
+            'duration_sum_is_wall_clock': False,
+            'observed_library_unblock_count': len(edges),
+            'observed_library_unblocks': edges[:100],
+            'unblock_evidence': 'observed_cargo_timing_edges_not_complete_dag'}
 
 
 
@@ -231,7 +263,7 @@ def analyze(rows, cold=None, timing_rows=None):
                 and footer.get('dropped') == 0 and footer.get('events') == len(rows) - 1)
     counts = defaultdict(Counter)
     groups = defaultdict(list)
-    matched = total_weight = fresh_weight = library_total = 0
+    matched = total_weight = fresh_weight = library_total = identity_eligible = 0
     for unit in units:
         inv = invocations[unit['invocation']]
         kind = 'library' if library(unit) else 'other'
@@ -240,7 +272,9 @@ def analyze(rows, cold=None, timing_rows=None):
         counts[key]['fresh' if unit['fresh'] else 'rebuilt'] += 1
         if not inv['warmup'] and unit['local'] and kind == 'library':
             library_total += 1
-            weight = weights.get(weight_identity(unit, inv))
+            identity = weight_identity(unit, inv)
+            identity_eligible += identity is not None
+            weight = weights.get(identity)
             if weight is not None:
                 matched += 1
                 total_weight += weight
@@ -273,6 +307,8 @@ def analyze(rows, cold=None, timing_rows=None):
         'observed_feature_split_count': len(splits), 'split_candidates': splits[:50],
         'weight_status': weight_status, 'local_library_observations': library_total,
         'cold_weight_matches': matched,
+        'cold_weight_identity_eligible': identity_eligible,
+        'cold_weight_identity_unknown': library_total - identity_eligible,
         'weighted_library_fresh': fresh_weight / total_weight if total_weight else None,
         'timing_evidence': correlate_timings(header, invocations, finished, units,
                                              timing_rows, complete=complete),

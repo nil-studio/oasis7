@@ -91,8 +91,8 @@ class SourceCompatibility(unittest.TestCase):
 
 class WorkflowRouting(unittest.TestCase):
     ROOT = globals()['ROOT']
-    IMAGE = "ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5"
-    KEY = "ci-rust-release-web-1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5"
+    IMAGE = "ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef"
+    KEY = "ci-rust-release-web-c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef"
 
     @staticmethod
     def job(text, name):

@@ -87,7 +87,9 @@ impl<C: FnMut() -> bool> SafeAlternativeWork for Work<'_, '_, C> {
             Value::Object(map) => {
                 self.ctx.charge_work(map.len() as u64 + 1, 0)?;
                 for key in map.keys() {
-                    self.ctx.charge_work(4, size(key.len(), 4, 0)? as u64)?;
+                    // Both the measuring iterator and the original derive iterator
+                    // traverse tree nodes; field dispatch and comparisons are additional.
+                    self.ctx.charge_work(16, size(key.len(), 4, 0)? as u64)?;
                 }
             }
             Value::Array(rows) => self.ctx.charge_work(rows.len().min(4) as u64 + 1, 0)?,

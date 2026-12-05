@@ -17,30 +17,8 @@ const _: fn(ResourceKind) = |kind| match kind {
     ResourceKind::Data | ResourceKind::Electricity => (),
 };
 
-fn lookup<C: FnMut() -> bool>(
-    ctx: &mut ControlPageContext<'_, C>,
-    count: usize,
-    key: &str,
-) -> Result<(), PagedActionError> {
-    let height = usize::BITS as usize - count.max(1).leading_zeros() as usize;
-    let comparisons = mul(add(height, 2)?, 12)?;
-    ctx.charge_work(
-        comparisons as u64,
-        mul(mul(comparisons, key.len())?, 2)? as u64,
-    )?;
-    Ok(())
-}
-fn iteration<C: FnMut() -> bool>(
-    ctx: &mut ControlPageContext<'_, C>,
-    count: usize,
-) -> Result<(), PagedActionError> {
-    let height = usize::BITS as usize - count.max(1).leading_zeros() as usize;
-    ctx.charge_work(add(add(count, height)?, 1)? as u64, 0)?;
-    Ok(())
-}
-fn tree<K, V>(n: usize) -> Result<usize, PagedActionError> {
-    requested_btree_bytes::<K, V>(n).ok_or(PagedActionError::Invalid("replayed resource tree"))
-}
+use super::resource_backing::{ReadyResourceSlots, lookup, tree};
+
 fn paid_error(error: crate::WorldError, fee: MemoryReservation) -> PagedActionError {
     StageError::PaidWorld { error, _fee: fee }.into()
 }
@@ -76,9 +54,10 @@ impl CommandFieldAllocations {
         // is bounded by 4*final+8, independent of the payer's length.
         let diagnostic = add(charge.payer_agent_id.len(), 256)?;
         ctx.charge_work(128, mul(diagnostic, 8)? as u64)?;
-        let error_fee = ctx
-            .memory_budget()
-            .reserve(add(mul(diagnostic, 4)?, 8)?, MemoryClass::Ordinary)?;
+        let error_fee = ctx.memory_budget().reserve(
+            add(size_of::<crate::WorldError>(), add(mul(diagnostic, 4)?, 8)?)?,
+            MemoryClass::Ordinary,
+        )?;
         if let Err(error) = crate::world::incremental_module_fee::validate_amounts(charge) {
             return Err(paid_error(error, error_fee));
         }
@@ -134,59 +113,7 @@ impl CommandFieldAllocations {
         treasury.extend(updates);
         drop(updates_fee);
 
-        for fee in self.resources.iter().chain(self.agent_slots.iter()) {
-            if !fee.uses_budget(ctx.memory_budget()) {
-                return Err(PagedActionError::Invalid("replayed resource ledger pool"));
-            }
-        }
-        iteration(ctx, self.agent_values.len())?;
-        let mut keys = 0;
-        let mut bytes = 0;
-        for (id, fee) in &self.agent_values {
-            if let Some(fee) = fee
-                && !fee.uses_budget(ctx.memory_budget())
-            {
-                return Err(PagedActionError::Invalid("replayed stock ledger pool"));
-            }
-            lookup(ctx, world.state.agents.len(), id)?;
-            if world.state.agents.contains_key(id) {
-                keys = add(keys, 1)?;
-                bytes = add(bytes, id.len())?;
-            }
-        }
-        lookup(ctx, self.agent_values.len(), &charge.payer_agent_id)?;
-        let existing = self.agent_values.contains_key(&charge.payer_agent_id);
-        if !existing {
-            keys = add(keys, 1)?;
-            bytes = add(bytes, charge.payer_agent_id.len())?;
-        }
-        let slots_fee = ctx.memory_budget().reserve(
-            add(tree::<String, Option<MemoryReservation>>(keys)?, bytes)?,
-            MemoryClass::Ordinary,
-        )?;
-        let mut slots = BTreeMap::new();
-        iteration(ctx, self.agent_values.len())?;
-        for id in self.agent_values.keys() {
-            lookup(ctx, world.state.agents.len(), id)?;
-            if world.state.agents.contains_key(id) {
-                lookup(ctx, keys, id)?;
-                ctx.charge_work(1, id.len() as u64)?;
-                slots.insert(id.clone(), None);
-            }
-        }
-        if !existing {
-            lookup(ctx, keys, &charge.payer_agent_id)?;
-            ctx.charge_work(1, charge.payer_agent_id.len() as u64)?;
-            slots.insert(charge.payer_agent_id.clone(), None);
-        }
-        // Admit all remaining lookups before changing the sole candidate.
-        iteration(ctx, self.agent_values.len())?;
-        for id in self.agent_values.keys() {
-            lookup(ctx, keys, id)?;
-        }
-        lookup(ctx, world.state.agents.len(), &charge.payer_agent_id)?;
-        lookup(ctx, keys, &charge.payer_agent_id)?;
-        ctx.charge_work(8, 0)?;
+        let slots = ReadyResourceSlots::prepare(world, self, &charge.payer_agent_id, ctx)?;
 
         let cell = world
             .state
@@ -196,20 +123,7 @@ impl CommandFieldAllocations {
         cell.state.resources = stock;
         cell.last_active = now;
         world.state.resources = treasury;
-        self.resources = Some(treasury_fee);
-        for (id, fee) in std::mem::take(&mut self.agent_values) {
-            if let Some(slot) = slots.get_mut(&id) {
-                *slot = fee;
-            } else {
-                // This payer was already removed from the actual World.
-                drop(fee);
-            }
-        }
-        *slots
-            .get_mut(&charge.payer_agent_id)
-            .expect("prepared stock slot") = Some(stock_fee);
-        self.agent_values = slots;
-        self.agent_slots = Some(slots_fee);
+        drop(slots.install(self, stock_fee, Some(treasury_fee)));
         drop(error_fee);
         Ok(())
     }

@@ -798,6 +798,42 @@ class CargoUnitReportTests(unittest.TestCase):
         self.assertEqual(self.report.analyze(rows, timing_rows=timing)
                          ['timing_evidence']['matched_rebuilt_libraries'], 0)
 
+    def test_identity_coverage_and_observed_unblocks_require_unique_measured_endpoints(self):
+        rows = self.fixture()
+        timing = self.timing_fixture(rows)
+        rows[5]['compile_kind'] = 'unknown'
+        rows.insert(3, dict(rows[2], package='crates/consumer/Cargo.toml',
+                            package_label='consumer@0.1.0', target='consumer',
+                            features=[], fingerprint='abcdef0123456789'))
+        rows[-1]['events'] += 1
+        sample = timing[1]['units']
+        sample[0]['unblocked_rmeta_units'] = [1]
+        sample.append({'i': 1, 'name': 'consumer', 'version': '0.1.0',
+                       'mode': 'todo', 'target': '', 'duration_ms': 300})
+        report = self.report.analyze(rows, timing_rows=timing)
+        self.assertEqual(report['cold_weight_identity_eligible'], 2)
+        self.assertEqual(report['cold_weight_identity_unknown'], 1)
+        evidence = report['timing_evidence']
+        self.assertEqual(evidence['observed_library_unblock_count'], 1)
+        edge = evidence['observed_library_unblocks'][0]
+        self.assertEqual((edge['origin'], edge['destination'], edge['stage']),
+                         ('crates/core/Cargo.toml', 'crates/consumer/Cargo.toml', 'rmeta'))
+        self.assertEqual(edge['origin_duration_ms'], 1250)
+        self.assertEqual(edge['destination_duration_ms'], 300)
+        self.assertIsNone(report['critical_path_saved_seconds'])
+        sample[1]['duration_ms'] = 0
+        self.assertEqual(self.report.analyze(rows, timing_rows=timing)
+                         ['timing_evidence']['observed_library_unblock_count'], 0)
+        sample[1]['duration_ms'] = 300
+        rows[3]['fresh'] = True
+        self.assertEqual(self.report.analyze(rows, timing_rows=timing)
+                         ['timing_evidence']['observed_library_unblock_count'], 0)
+        rows[3]['fresh'] = False
+        for invalid in ([99], [0], [1, 1], ['1'], None):
+            sample[0]['unblocked_rmeta_units'] = invalid
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                self.report.analyze(rows, timing_rows=timing)
+
 
 if __name__ == "__main__":
     unittest.main()
