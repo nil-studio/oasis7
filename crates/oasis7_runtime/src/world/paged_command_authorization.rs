@@ -14,6 +14,8 @@ mod json;
 mod owned;
 #[path = "paged_command_payload.rs"]
 mod payload;
+#[path = "paged_command_prepare.rs"]
+mod prepare;
 use crate::world::World;
 use crate::world::paged_actions::effects::{PreparedAuditData, ReceiptAllocations};
 pub(in crate::world) use event_memory::{
