@@ -273,6 +273,46 @@ fn real_vm_executes_exact_kernel_sealed_fixture_fd() {
     assert_eq!(polls, 1);
     assert_eq!(cancelled_sink.calls, 0);
     assert_eq!(pool.used.load(Ordering::Acquire), before);
+    // Linux reports children of this exact test thread. Stop only after a
+    // real worker has been spawned, without timing guesses or a second loop.
+    unsafe extern "C" {
+        fn gettid() -> i32;
+    }
+    let tid = unsafe { gettid() };
+    let children = format!("/proc/self/task/{tid}/children");
+    assert!(
+        std::fs::read_to_string(&children)
+            .unwrap()
+            .trim()
+            .is_empty()
+    );
+    let mut running_sink = Sink {
+        bytes: vec![],
+        calls: 0,
+    };
+    let mut observed_child = false;
+    assert!(matches!(
+        sandbox.call_to_typed_with_cancel_v1(&request(true), &mut running_sink, &mut || {
+            observed_child |= !std::fs::read_to_string(&children)
+                .unwrap()
+                .trim()
+                .is_empty();
+            observed_child
+        }),
+        Err(WorkerExecutionErrorV1::Host(_))
+    ));
+    assert!(
+        observed_child,
+        "cancellation never observed a live worker process"
+    );
+    assert_eq!(running_sink.calls, 0);
+    assert!(
+        std::fs::read_to_string(&children)
+            .unwrap()
+            .trim()
+            .is_empty()
+    );
+    assert_eq!(pool.used.load(Ordering::Acquire), before);
     drop(sealed);
     drop(charge);
     assert_eq!(pool.used.load(Ordering::Acquire), 0);
