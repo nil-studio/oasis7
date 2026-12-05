@@ -807,7 +807,7 @@ impl World {
         }
     }
 
-    pub(in crate::world) fn apply_event_body_at(
+    pub(super) fn apply_event_body_at(
         &mut self,
         body: &WorldEventBody,
         time: WorldTime,
