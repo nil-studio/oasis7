@@ -498,3 +498,84 @@ fn independent_module_resource_economy_nested_wire() {
     assert_eq!(counts["GovernMaterialProfile"], 3);
     assert_eq!(counts.len(), 6);
 }
+
+const ENUM_COVERAGE_V2: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../fixtures/action_serde_v2/enum_coverage.json"
+));
+
+fn visit_wire_path<'a>(
+    value: &'a Value,
+    path: &[&str],
+    observed: &mut std::collections::BTreeSet<&'a str>,
+) {
+    match path.split_first() {
+        None => {
+            if let Some(value) = value.as_str() {
+                observed.insert(value);
+            }
+        }
+        Some((&"*", tail)) => {
+            if let Some(values) = value.as_array() {
+                for value in values {
+                    visit_wire_path(value, tail, observed);
+                }
+            }
+        }
+        Some((key, tail)) => {
+            if let Some(child) = value.get(*key) {
+                visit_wire_path(child, tail, observed);
+            }
+        }
+    }
+}
+
+#[test]
+fn independent_corpus_covers_every_declared_action_enum_branch() {
+    let manifest: Value = serde_json::from_slice(ENUM_COVERAGE_V2).unwrap();
+    let entries = manifest["entries"].as_array().unwrap();
+    assert_eq!(entries.len(), 35);
+    let mut total = 0;
+    let mut actions: Vec<Action> = serde_json::from_slice(ALL_VARIANTS_JSON).unwrap();
+    for bytes in [
+        ROTATION_ORACLE_V2,
+        WORLD_RULE_DIRECT_V2,
+        WORLD_RULE_DELEGATED_V2,
+        WORLD_RULE_INDUSTRY_V2,
+        MODULE_RESOURCE_ECONOMY_V2,
+    ] {
+        let fixture: Value = serde_json::from_slice(bytes).unwrap();
+        for sample in fixture["samples"].as_array().unwrap() {
+            actions.push(serde_json::from_str(sample["wire_json"].as_str().unwrap()).unwrap());
+        }
+    }
+    let actual = actions
+        .iter()
+        .map(|action| serde_json::to_value(action).unwrap())
+        .collect::<Vec<_>>();
+    let mut types = std::collections::BTreeSet::new();
+    for entry in entries {
+        let name = entry["type"].as_str().unwrap();
+        assert!(types.insert(name), "duplicate coverage type {name}");
+        let expected = entry["variants"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|variant| variant.as_str().unwrap())
+            .collect::<std::collections::BTreeSet<_>>();
+        total += expected.len();
+        let mut observed = std::collections::BTreeSet::new();
+        for selector in entry["paths"].as_array().unwrap() {
+            let path = selector["path"].as_str().unwrap();
+            let path = path.strip_prefix('/').unwrap().split('/').collect::<Vec<_>>();
+            let conditions = selector["where"].as_object().unwrap();
+            for action in &actual {
+                if conditions.iter().all(|(key, value)| action.pointer(key) == Some(value)) {
+                    visit_wire_path(action, &path, &mut observed);
+                }
+            }
+        }
+        assert_eq!(observed, expected, "independent branch coverage: {name}");
+    }
+    assert_eq!(total, 237);
+}
