@@ -3659,9 +3659,7 @@
       "match": [
         "fixtures/action_serde_v2/**"
       ],
-      "groups": [
-        "workspace_support"
-      ],
+      "groups": [],
       "reason": "independent_action_abi_oracle_fixtures"
     },
     {

@@ -579,3 +579,98 @@ fn independent_corpus_covers_every_declared_action_enum_branch() {
     }
     assert_eq!(total, 237);
 }
+
+#[test]
+fn legacy_action_defaults_and_custom_serde_edges() {
+    // These are old wire acceptance contracts, not strict storage admission.
+    let route: Action = serde_json::from_str(
+        r#"{"type":"RegisterLogisticsRoute","data":{"requester_agent_id":"a","from_ledger":"agent:a","to_ledger":"site:s","kind":"iron","distance_km":1,"priority":"urgent"}}"#,
+    )
+    .unwrap();
+    let route = serde_json::to_value(&route).unwrap();
+    assert_eq!(route["data"]["capacity_units"], i64::MAX);
+    assert_eq!(route["data"]["tariff_electricity_per_unit"], 0);
+
+    let move_wire = |coordinate: &str| {
+        format!(
+            r#"{{"type":"MoveAgent","data":{{"agent_id":"a","to":{{"x_cm":{coordinate},"y_cm":-2,"z_cm":3}}}}}}"#
+        )
+    };
+    let integer: Action = serde_json::from_str(&move_wire("1")).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Action>(&move_wire("1.0")).unwrap(),
+        integer
+    );
+    assert!(serde_json::from_str::<Action>(&move_wire("1.5")).is_err());
+    assert!(serde_json::from_str::<Action>(&move_wire("1e30")).is_err());
+
+    let manifest: Value = serde_json::from_slice(MODULE_RESOURCE_ECONOMY_V2).unwrap();
+    let first = manifest["samples"][0]["wire_json"].as_str().unwrap();
+    let mut value: Value = serde_json::from_str(first).unwrap();
+    let module = value["data"]["manifest"].as_object_mut().unwrap();
+    module.remove("role");
+    module.get_mut("abi_contract").unwrap()["gameplay"]
+        .as_object_mut()
+        .unwrap()
+        .remove("min_players");
+    let normalized = serde_json::to_value(serde_json::from_value::<Action>(value).unwrap()).unwrap();
+    assert_eq!(normalized["data"]["manifest"]["role"], "domain");
+    assert_eq!(
+        normalized["data"]["manifest"]["abi_contract"]["gameplay"]["min_players"],
+        1
+    );
+
+    let rotation: Value = serde_json::from_slice(ROTATION_ORACLE_V2).unwrap();
+    let wire = rotation["samples"][0]["wire_json"].as_str().unwrap();
+    assert!(wire.contains(r#""signatures":{}"#));
+    let duplicate = wire.replace(
+        r#""signatures":{}"#,
+        r#""signatures":{"node":"one","node":"two"}"#,
+    );
+    assert!(serde_json::from_str::<Action>(&duplicate).is_err());
+    let signatures = (0..33)
+        .map(|i| format!(r#""node-{i}":"signature""#))
+        .collect::<Vec<_>>()
+        .join(",");
+    let excessive = wire.replace(
+        r#""signatures":{}"#,
+        &format!(r#""signatures":{{{signatures}}}"#),
+    );
+    assert!(serde_json::from_str::<Action>(&excessive).is_err());
+}
+
+#[test]
+fn legacy_action_cbor_acceptance_is_not_strict_storage_canonicality() {
+    // Independent ordinary CBOR for MoveAgent("a", (1, -2, 3)).
+    let ordinary = b"\xa2\x64type\x69MoveAgent\x64data\xa2\x68agent_id\x61a\x62to\xa3\x64x_cm\x01\x64y_cm\x21\x64z_cm\x03";
+    let expected: Action = serde_json::from_str(
+        r#"{"type":"MoveAgent","data":{"agent_id":"a","to":{"x_cm":1,"y_cm":-2,"z_cm":3}}}"#,
+    )
+    .unwrap();
+    assert_eq!(serde_cbor::from_slice::<Action>(ordinary).unwrap(), expected);
+
+    let mut indefinite = ordinary.to_vec();
+    indefinite[0] = 0xbf;
+    indefinite.push(0xff);
+    assert_eq!(
+        serde_cbor::from_slice::<Action>(&indefinite).unwrap(),
+        expected
+    );
+
+    let mut nonminimal = ordinary.to_vec();
+    let pos = ordinary.windows(5).position(|w| w == b"\x64x_cm").unwrap() + 5;
+    nonminimal.splice(pos..pos + 1, [0x18, 0x01]);
+    assert_eq!(
+        serde_cbor::from_slice::<Action>(&nonminimal).unwrap(),
+        expected
+    );
+
+    let mut duplicate = ordinary.to_vec();
+    duplicate[0] = 0xa3;
+    duplicate.extend_from_slice(b"\x64type\x69MoveAgent");
+    assert!(serde_cbor::from_slice::<Action>(&duplicate).is_err());
+    assert!(serde_cbor::from_slice::<Action>(&ordinary[..ordinary.len() - 1]).is_err());
+    let mut trailing = ordinary.to_vec();
+    trailing.push(0);
+    assert!(serde_cbor::from_slice::<Action>(&trailing).is_err());
+}
