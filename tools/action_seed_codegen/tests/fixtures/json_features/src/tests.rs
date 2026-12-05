@@ -106,6 +106,7 @@ fn work() -> CanonicalCborWorkV1 {
 #[test]
 fn actual_unified_json_features_gate_the_public_action_reader_before_source_or_allocation() {
     let unsupported = std::env::var_os("OASIS7_EXPECT_UNSUPPORTED_JSON_LAYOUT").is_some();
+    world_event_public_reader_uses_the_actual_unified_contract(unsupported);
     let memory = MemoryBudget::new(32 << 20, 0).unwrap();
     let source = Source {
         memory: memory.clone(),
@@ -419,3 +420,69 @@ fn actual_unified_json_features_gate_the_public_action_reader_before_source_or_a
 }
 #[path = "budget_banks.rs"]
 mod budget_banks;
+
+// This runs inside the single externally counted profile test, with the same
+// actual feature-unified dependency graph, rather than a simulated cfg flag.
+fn world_event_public_reader_uses_the_actual_unified_contract(unsupported: bool) {
+    use oasis7_world_state::{
+        events::{CausedBy, DomainEvent},
+        world_event::{CapabilityAuthorizationEvent, WorldEvent, WorldEventBody},
+    };
+    let mut bodies = Vec::new();
+    WorldEventBody::each(|body| bodies.push(body));
+    DomainEvent::each(|body| bodies.push(WorldEventBody::Domain(body)));
+    CapabilityAuthorizationEvent::each(|body| {
+        bodies.push(WorldEventBody::CapabilityAuthorization(body));
+    });
+    assert!(
+        bodies.len() >= 140,
+        "all original event families are exercised"
+    );
+    for (index, body) in bodies.into_iter().enumerate() {
+        let original = WorldEvent {
+            id: index as u64 + 1,
+            time: 41,
+            caused_by: Some(CausedBy::Action(99)),
+            body,
+        };
+        // Foreign DTO bytes are only DATA here; no replay authority is granted.
+        let bytes = oasis7_wasm_abi::encode_canonical_cbor(&original).unwrap();
+        let memory = MemoryBudget::new(32 << 20, 0).unwrap();
+        let mut quota = io();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut quota, work(), 10_000, || false).unwrap();
+        let before = memory.used();
+        let decoded = ctx.decode_world_event_original(&bytes, 4 << 20);
+        if unsupported {
+            assert!(matches!(
+                decoded,
+                Err(ControlPageError::Invalid(
+                    "unsupported Action allocation contract"
+                ))
+            ));
+            assert!(ctx.is_poisoned());
+            assert_eq!(memory.used(), before);
+            drop(ctx);
+            assert_eq!(memory.used(), 0);
+            continue;
+        }
+        let decoded = decoded.unwrap();
+        assert_eq!(decoded.value(), &original, "event {index}");
+        drop(ctx);
+        // The graph must survive its decoding context, then move into a paid
+        // per-row journal slot without releasing its children early.
+        assert!(memory.used() >= std::mem::size_of::<WorldEvent>());
+        let backing = memory
+            .reserve(std::mem::size_of::<WorldEvent>(), MemoryClass::Ordinary)
+            .unwrap();
+        let mut journal = Vec::with_capacity(1);
+        let mut row = memory.reserve(0, MemoryClass::Ordinary).unwrap();
+        decoded.append_into(&mut journal, &mut row).unwrap();
+        assert_eq!(journal.as_slice(), &[original]);
+        assert!(row.bytes() >= std::mem::size_of::<WorldEvent>());
+        drop(journal);
+        drop(row);
+        drop(backing);
+        assert_eq!(memory.used(), 0);
+    }
+}
