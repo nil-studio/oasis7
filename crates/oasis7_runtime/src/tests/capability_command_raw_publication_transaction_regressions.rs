@@ -344,7 +344,8 @@ pub(crate) fn indexed_command_cache_pair_fixture() -> (
     oasis7_wasm_abi::CapabilityGrantV2,
 ) {
     let (mut world, a, _, _) = indexed_command_fixture(4, 4);
-    let key = oasis7_wasm_abi::ModuleRegistry::record_key(&a.scope.module_id, &a.scope.module_version);
+    let key =
+        oasis7_wasm_abi::ModuleRegistry::record_key(&a.scope.module_id, &a.scope.module_version);
     let mut c = world.module_registry.records[&key].manifest.clone();
     c.module_id = "module.weather.cache-c".into();
     let c_bytes = b"mixed-cache-c-legacy-artifact";
@@ -388,7 +389,10 @@ pub(crate) fn indexed_command_cache_pair_fixture() -> (
         .register_module_artifact(b_hash.clone(), b_bytes)
         .unwrap();
     world.module_cache = oasis7_wasm_abi::ModuleCache::new(2);
-    let a_hash = world.module_registry.records[&key].manifest.wasm_hash.clone();
+    let a_hash = world.module_registry.records[&key]
+        .manifest
+        .wasm_hash
+        .clone();
     for hash in [a_hash, b_hash] {
         world.module_cache.insert(oasis7_wasm_abi::ModuleArtifact {
             bytes: world.module_artifact_bytes[&hash].clone(),
@@ -396,4 +400,21 @@ pub(crate) fn indexed_command_cache_pair_fixture() -> (
         });
     }
     (world, a, grant_c)
+}
+
+pub(crate) fn indexed_command_fixture_with_budget(
+    max_effects: u32,
+    max_emits: u32,
+    budget_units: i64,
+) -> (
+    World,
+    oasis7_wasm_abi::CapabilityGrantV2,
+    oasis7_wasm_abi::CapabilityCatalogSnapshot,
+    oasis7_wasm_abi::AgentCommandResponse,
+) {
+    let world = super::capability_grant_v2::fixture_world_with_revocations_and_budget(
+        std::collections::BTreeSet::new(),
+        budget_units,
+    );
+    indexed_command_fixture_from_world(world, max_effects, max_emits)
 }
