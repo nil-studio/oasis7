@@ -805,7 +805,7 @@
           "target": "host",
           "default_features": true,
           "features": [
-            "test_tier_full"
+            "test_tier_required"
           ],
           "mode": "test"
         }
@@ -2035,9 +2035,7 @@
           "id": "test_tier_required",
           "target": "host",
           "default_features": true,
-          "features": [
-            "test_tier_required"
-          ],
+          "features": [],
           "mode": "test"
         },
         {
