@@ -273,6 +273,13 @@ fn prefix_hash<C: FnMut() -> bool>(
 ) -> Result<ReservedValue<String>, PagedActionError> {
     use oasis7_world_state::util::{JsonHashWorkErrorV1, hash_json_with_work_v1};
     let fee = ctx.memory_budget().reserve(128, MemoryClass::Ordinary)?;
+    // Match the TC/state consumers: charge source traversal before JSON's
+    // string-escape search, then retain the original serializer's verdict.
+    // A work/cancellation error is never downgraded to the codec fallback.
+    let _walk_complete = oasis7_client_api::world_service_correlation::prepay_json_source_scan_v1(
+        events,
+        &mut |visits, bytes| ctx.charge_work(visits, bytes),
+    )?;
     let hash =
         hash_json_with_work_v1(events, &mut |v, b| ctx.charge_work(v, b)).map_err(|e| match e {
             JsonHashWorkErrorV1::Work(e) => PagedActionError::from(e),
