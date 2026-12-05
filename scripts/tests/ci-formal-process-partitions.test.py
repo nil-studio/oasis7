@@ -88,7 +88,8 @@ class RiskTargetInventory(unittest.TestCase):
                          [('required-risk-0', ['test', '-p', 'oasis7_viewer_codec', '--test', 'scale',
                                                '--features', 'test_tier_full', '--no-run'])])
         original = next(args for name, args, _ in variants if name == 'required')
-        self.assertNotIn('oasis7_viewer_codec/test_tier_full', original[original.index('--features') + 1])
+        features = original[original.index('--features') + 1].split(',') if '--features' in original else []
+        self.assertNotIn('oasis7_viewer_codec/test_tier_full', features)
         self.assertIn(['-p', 'oasis7_viewer_codec', '--test', 'scale', '--features', 'test_tier_full'],
                       artifacts.required_native_commands(selected))
         expanded = selected | {'test_policy_changed': True}
