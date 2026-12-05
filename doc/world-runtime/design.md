@@ -921,7 +921,7 @@ Linux Runtime 真接线银行从受检 artifact 路径获取实际 worker，再�
 
 frame 独占既有 opaque owner，并持同一真实 ExecutionTransaction、ControlPageContext 与 pool。入口一次核 parent/root/pool/guard、owned-prefix 和 event counter；贡献按调用顺序执行，子项不自行 seal、qualify 或 install。既有单项公开 prepare 入口保留签名与成功域，委托同一内部贡献核。不得通过循环旧公开 prepare、提前安装子候选、重造 World、完整复制旧授权图或另建持久 schema 拼接本批事务。
 
-本批当前值由具体私有 CommandReadView 表达：借用唯一原 World 的不变域，叠加已预付且属于本 frame 的最新更新。nonce、预算、audit、invocation context、receipt、模块 state、资源、Agent 的资源与 last_active、visual、cache-LRU 与 tick schedule 的所有前置和晚校验均读取该视图；同 key 后写覆盖前写，幂等判断也看本批最新值。Agent 身份及其未变 children 仍借原 Cell，不为资源投影复制整个 Cell。manifest、module registry/instances/artifact、policy、authority/revocation、owner 与保留归档在本输入范围不变，只借原 owner；增加会修改这些域的贡献须另核完整消费边界。
+本批当前值由具体私有 CommandReadView 表达：借用唯一原 World 的不变域，叠加已预付且属于本 frame 的最新更新。capability_grants_v2、nonce、预算、audit、invocation context、receipt、模块 state、资源、Agent 的资源与 last_active、visual、cache-LRU 与 tick schedule 的所有前置和晚校验均读取该视图；同 key 后写覆盖前写，幂等判断也看本批最新值。前项已接纳并准备持久写入的 grant 必须能成为后项的祖先及查重输入，不能把 grant map 混入不变 authority 域。Agent 身份及其未变 children 仍借原 Cell，不为资源投影复制整个 Cell。manifest、module registry/instances/artifact、policy、authority/revocation、owner 与保留归档在本输入范围不变，只借原 owner；增加会修改这些域的贡献须另核完整消费边界。
 
 Actions/Effects 队列、inflight、identity/link 和 eligible 索引直接读取同 TX 的最新控制页，不创建 Hot 控制表镜像。frame 仅持一份当前 Actions/Effects 元数据和逻辑 journal prefix；height、current head、最后事件及 event/intent id 与 era 连续推进，子 stage 不从旧 base 的 journal 长度或序号重新起步。一次付费 seed 的 cache/schedule 与同一 event stage 持续存在，各 command 的局部事件与 audit 范围分别记录。
 
