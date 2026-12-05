@@ -7,8 +7,12 @@ use oasis7_proto::memory_budget::{
 use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 use std::mem::size_of;
 
+#[path = "effect_event_consensus.rs"]
+mod consensus;
 #[path = "effect_event_stage_memory.rs"]
 mod memory;
+#[path = "effect_event_replay.rs"]
+pub(super) mod replay;
 
 #[derive(Debug)]
 pub(super) enum StageError {
@@ -166,8 +170,7 @@ pub(super) struct EffectEventStage {
 }
 pub(super) struct ReadyEffectEventStage {
     stage: EffectEventStage,
-    candidate: TickConsensusRecord,
-    candidate_fee: MemoryReservation,
+    candidate: consensus::PaidConsensus,
     journal: Vec<WorldEvent>,
     journal_fees: Vec<Option<MemoryReservation>>,
     consensus: Vec<TickConsensusRecord>,
@@ -473,99 +476,19 @@ impl EffectEventStage {
             return Err(StageError::Invalid("effect event allocation ledger"));
         }
         let total = add(self.base.journal, self.events.len())?;
-        ctx.charge_work(total as u64, 0)?;
-        let count = self
-            .prefix(world)
-            .filter(|e| e.time == self.base.tick)
-            .count();
-        // Retained IDs, comparator set nodes, event-reference hash inputs and
-        // both builder/validator temporary ID arrays coexist under this charge.
-        let set = ctx.event_action_set_allocation_bytes(count)?;
-        let signatures = ctx.event_signature_map_allocation_bytes(1)?;
-        let bytes = sum(&[
-            size_of::<TickConsensusRecord>(),
-            mul(count, size_of::<[u64; 8]>() + 4 * size_of::<&WorldEvent>())?,
-            mul(2, set)?,
-            signatures,
-            4096,
-            mul(4, world.tick_consensus_authority_source.len())?,
-            mul(4, state_root.len())?,
-        ])?;
-        let mut candidate_fee = self.memory.reserve(bytes, MemoryClass::Ordinary)?;
-        let candidate_result = (|| {
-            world.charge_event_source_lookup(
-                &world.tick_consensus_authority_source,
-                &mut |v, b| {
-                    ctx.charge_work(v, b)
-                        .map_err(|e| WorldError::ResourceBalanceInvalid {
-                            reason: e.to_string(),
-                        })
-                },
-            )?;
-            let source = world.validate_tick_consensus_source_node(
-                world.tick_consensus_authority_source.as_str(),
-            )?;
-            let extra_bytes = world.event_tick_text_allocation_bytes(&mut |v, b| {
-                ctx.charge_work(v, b)
-                    .map_err(|e| WorldError::ResourceBalanceInvalid {
-                        reason: e.to_string(),
-                    })
-            })?;
-            let mut extra = self
-                .memory
-                .reserve(extra_bytes, MemoryClass::Ordinary)
-                .map_err(|e| WorldError::ResourceBalanceInvalid {
-                    reason: e.to_string(),
-                })?;
-            candidate_fee
-                .merge(&mut extra)
-                .map_err(|_| WorldError::SignatureKeyInvalid)?;
-            let context = world.prepare_event_tick_context(&mut |v, b| {
-                ctx.charge_work(v, b)
-                    .map_err(|e| WorldError::ResourceBalanceInvalid {
-                        reason: e.to_string(),
-                    })
-            })?;
-            let candidate = world.build_tick_consensus_record_from_event_refs(
-                super::tick_consensus::EventTickBlockInputs {
-                    tick: self.base.tick,
-                    source_node_id: &source,
-                    submission_role: crate::TickConsensusSubmissionRole::Authority,
-                    committed_context: None,
-                    state_root,
-                },
-                self.prefix(world).filter(|e| e.time == self.base.tick),
-                Some(&context),
-                &mut |v, b| {
-                    ctx.charge_work(v, b)
-                        .map_err(|e| WorldError::ResourceBalanceInvalid {
-                            reason: e.to_string(),
-                        })
-                },
-            )?;
-            world.validate_tick_consensus_candidate_for_event_refs(
-                &candidate,
-                self.prefix(world).filter(|e| e.time == self.base.tick),
-                &candidate.block.header.state_root,
-                Some(&context),
-                &mut |v, b| {
-                    ctx.charge_work(v, b)
-                        .map_err(|e| WorldError::ResourceBalanceInvalid {
-                            reason: e.to_string(),
-                        })
-                },
-            )?;
-            Ok::<_, WorldError>(candidate)
-        })();
-        let candidate = match candidate_result {
-            Ok(candidate) => candidate,
-            Err(error) => {
-                return Err(StageError::PaidWorld {
-                    error,
-                    _fee: candidate_fee,
-                });
-            }
-        };
+        let candidate = consensus::prepare(
+            world,
+            consensus::Inputs {
+                tick: self.base.tick,
+                events: self
+                    .prefix(world)
+                    .filter(|event| event.time == self.base.tick),
+                scan_events: total,
+                state_root: &state_root,
+            },
+            &self.memory,
+            ctx,
+        )?;
         let journal_len = self
             .base
             .journal
@@ -595,7 +518,6 @@ impl EffectEventStage {
         Ok(ReadyEffectEventStage {
             stage: self,
             candidate,
-            candidate_fee,
             journal: Vec::with_capacity(journal_len),
             journal_fees: Vec::with_capacity(journal_len),
             consensus: Vec::with_capacity(consensus_len),
@@ -647,7 +569,7 @@ impl ReadyEffectEventStage {
             .journal_events_evicted
             .saturating_add(overflow as u64);
         let mut previous = std::mem::take(&mut fees.consensus).into_iter();
-        let mut candidate = Some((self.candidate, self.candidate_fee));
+        let mut candidate = Some(self.candidate);
         for (i, value) in std::mem::take(&mut world.tick_consensus_records)
             .into_iter()
             .enumerate()
@@ -656,17 +578,17 @@ impl ReadyEffectEventStage {
             if self.replace_consensus == Some(i) {
                 drop(value);
                 drop(fee);
-                let (value, fee) = candidate.take().expect("prepared TC");
-                self.consensus.push(value);
-                self.consensus_fees.push(Some(fee));
+                candidate
+                    .take()
+                    .expect("prepared TC")
+                    .append_into(&mut self.consensus, &mut self.consensus_fees);
             } else {
                 self.consensus.push(value);
                 self.consensus_fees.push(fee);
             }
         }
-        if let Some((value, fee)) = candidate {
-            self.consensus.push(value);
-            self.consensus_fees.push(Some(fee));
+        if let Some(candidate) = candidate {
+            candidate.append_into(&mut self.consensus, &mut self.consensus_fees);
         }
         drop(previous);
         world.tick_consensus_records = self.consensus;

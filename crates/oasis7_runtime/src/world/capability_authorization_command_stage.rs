@@ -38,6 +38,7 @@ pub(super) use indexed_memory::IndexedCommandParts;
 mod indexed_sandbox;
 #[path = "paged_command_visual.rs"]
 mod indexed_visual;
+pub(in crate::world) use indexed_visual::{PaidVisualTarget, admit_visual_target, apply_paid_visual_event};
 pub(super) use indexed_sandbox::IndexedCommandInput;
 
 const MODULE_RUNTIME_FEE_BYTES_PER_UNIT: u64 = 1_024;

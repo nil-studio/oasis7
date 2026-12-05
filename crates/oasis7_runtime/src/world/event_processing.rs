@@ -67,7 +67,9 @@ use publication::PreparedEventStateDelta;
 
 #[path = "event_replay.rs"]
 mod replay;
-pub(super) use replay::{ReplayEventControl, ReplayGrant};
+pub(super) use replay::{
+    CompletionJson, ReplayEventControl, ReplayGrant, capability_context_completion_matches,
+};
 
 impl World {
     // ---------------------------------------------------------------------
@@ -163,18 +165,17 @@ impl World {
         let Ok(audience) = serde_json::to_value(&context.audience) else {
             return false;
         };
-        receipt.decision == "accepted"
-            && receipt.grant_id.as_deref() == Some(context.grant_id.as_str())
-            && receipt.response_nonce.as_deref() == Some(context.response_nonce.as_str())
-            && receipt.authorization_nonce_key_hash.as_deref() == Some(nonce_key.as_str())
-            && receipt.subject == subject
-            && receipt.presenter.as_ref() == Some(&presenter)
-            && receipt.audience == audience
-            && receipt.catalog_snapshot_id.as_deref() == Some(context.catalog_snapshot_id.as_str())
-            && receipt.module_id.as_deref() == Some(context.module_id.as_str())
-            && receipt.module_version.as_deref() == Some(context.module_version.as_str())
-            && nonce_record.request_hash == receipt.canonical_request_hash
-            && nonce_record.outcome_hash == receipt.canonical_result_hash
+        capability_context_completion_matches(
+            context,
+            nonce_record,
+            receipt,
+            &nonce_key,
+            CompletionJson {
+                subject: &subject,
+                presenter: &presenter,
+                audience: &audience,
+            },
+        )
     }
 
     pub(super) fn action_to_event(

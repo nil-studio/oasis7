@@ -15,11 +15,15 @@ use oasis7_wasm_abi::ModuleCache;
 use oasis7_world_state::state::CommandAgentResourceUpdate;
 use std::{collections::BTreeMap, mem::size_of};
 
+#[path = "paged_command_replay_fields.rs"]
+mod replay;
+
 #[derive(Default)]
 pub(in crate::world) struct CommandFieldAllocations {
     module_states: MapAllocations,
     cache: Option<MemoryReservation>,
     visuals: Option<MemoryReservation>,
+    visual_extent: usize,
     schedule: Option<MemoryReservation>,
     resources: Option<MemoryReservation>,
     agent_values: BTreeMap<String, Option<MemoryReservation>>,
@@ -198,6 +202,7 @@ impl ReadyCommandFields {
         world.module_cache = self.cache;
         previous.cache = Some(self.cache_fee);
         world.state.module_visual_entities = self.visuals;
+        previous.visual_extent = world.state.module_visual_entities.len();
         previous.visuals = Some(self.visual_fee);
         world.module_tick_schedule = self.schedule;
         previous.schedule = Some(self.schedule_fee);

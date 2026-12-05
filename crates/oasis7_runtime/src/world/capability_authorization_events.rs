@@ -318,6 +318,21 @@ impl World {
         event: &CapabilityAuthorizationEvent,
         time: WorldTime,
     ) -> Result<(), WorldError> {
+        if self.apply_capability_authorization_mutation(event, time)? {
+            self.refresh_capability_authorization_root()?;
+        }
+        Ok(())
+    }
+
+    // One original business mutation kernel. Indexed replay uses the exact
+    // original handlers for the fields which remain Hot, then refreshes the
+    // root from its actual cold links. The return value denotes the original
+    // root-refresh point, not authorization or a validated-tail receipt.
+    pub(super) fn apply_capability_authorization_mutation(
+        &mut self,
+        event: &CapabilityAuthorizationEvent,
+        time: WorldTime,
+    ) -> Result<bool, WorldError> {
         match event {
             CapabilityAuthorizationEvent::SessionDelegationRegistered { .. }
             | CapabilityAuthorizationEvent::SessionDelegationRevoked { .. } => {
@@ -369,14 +384,14 @@ impl World {
             }
             CapabilityAuthorizationEvent::CommandCommitted { .. } => {
                 self.prepare_raw_command_commit(event, time)?.install(self);
-                return Ok(());
+                return Ok(false);
             }
             CapabilityAuthorizationEvent::EffectReceiptCommitted { .. } => {
                 self.prepare_raw_effect_receipt_commit(event)?.install(self);
-                return Ok(());
+                return Ok(false);
             }
         }
-        self.refresh_capability_authorization_root()
+        Ok(true)
     }
 }
 
@@ -677,6 +692,9 @@ fn matches_authority_binding<C: FnMut() -> bool>(
         && work.eq(finality_status, &record.finality_status)?)
 }
 
+#[path = "capability_effect_receipt_replay_validation.rs"]
+mod receipt_validation;
+
 #[path = "capability_command_replay_validation.rs"]
 mod command_validation;
 use command_validation::RawCommandCommit;
@@ -745,54 +763,37 @@ fn prepare_effect_receipt_commit(
     super::capability_authz::effect_receipt_projection::PreparedCapabilityEffectReceipt,
     WorldError,
 > {
+    let change = command_validation::validate_recorded_receipt(
+        world,
+        intent_id,
+        authorization_receipt_id,
+        effect_receipt_id,
+    )?;
     let mut capability_authorization_receipts = world.capability_authorization_receipts.clone();
     let mut capability_effect_receipt_links = world.capability_effect_receipt_links.clone();
-    if intent_id.trim().is_empty()
-        || authorization_receipt_id.trim().is_empty()
-        || effect_receipt_id.trim().is_empty()
-    {
-        return Err(deny(
-            "effect receipt authorization journal binding is required",
-        ));
-    }
-    let Some(link) = world.capability_effect_receipt_links.get(intent_id) else {
-        let already_committed = world
-            .capability_authorization_receipts
-            .get(authorization_receipt_id)
-            .is_some_and(|receipt| {
-                receipt
-                    .committed_effect_receipt_ids
-                    .contains(effect_receipt_id)
-                    || receipt.committed_effect_receipt_id.as_deref() == Some(effect_receipt_id)
-            });
-        if already_committed {
-            let capability_authorization_root = world
-                .compute_capability_authorization_root_with_full_projection(
-                    &world.capability_grants_v2,
-                    &world.capability_revocation_state,
-                    &world.capability_invocation_contexts,
-                    &world.capability_budget_accounts,
-                    &world.capability_nonce_records,
-                    &capability_authorization_receipts,
-                    &capability_effect_receipt_links,
-                )?;
-            return Ok(
-                super::capability_authz::effect_receipt_projection::PreparedCapabilityEffectReceipt {
-                    event: event.clone(),
-                    capability_authorization_receipts,
-                    control: world.prepare_control_links(capability_effect_receipt_links),
-                    capability_authorization_root,
-                },
-            );
-        }
-        return Err(deny("effect receipt authorization link is missing"));
-    };
-    if link.authorization_receipt_id != authorization_receipt_id {
-        return Err(deny("effect receipt authorization link does not match"));
+    if !change {
+        let capability_authorization_root = world
+            .compute_capability_authorization_root_with_full_projection(
+                &world.capability_grants_v2,
+                &world.capability_revocation_state,
+                &world.capability_invocation_contexts,
+                &world.capability_budget_accounts,
+                &world.capability_nonce_records,
+                &capability_authorization_receipts,
+                &capability_effect_receipt_links,
+            )?;
+        return Ok(
+            super::capability_authz::effect_receipt_projection::PreparedCapabilityEffectReceipt {
+                event: event.clone(),
+                capability_authorization_receipts,
+                control: world.prepare_control_links(capability_effect_receipt_links),
+                capability_authorization_root,
+            },
+        );
     }
     let audit = capability_authorization_receipts
         .get_mut(authorization_receipt_id)
-        .ok_or_else(|| deny("effect receipt authorization link has no audit receipt"))?;
+        .expect("original receipt verifier requires this exact external key");
     // One authorization command may emit multiple independently receipted
     // effects.  Keep the historical first-id projection for compatibility,
     // while the set records every closure and makes replay/idempotency
