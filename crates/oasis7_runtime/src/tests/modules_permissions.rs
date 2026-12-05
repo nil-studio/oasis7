@@ -240,6 +240,58 @@ fn step_with_modules_routes_actions() {
 
 #[test]
 fn step_with_modules_routes_post_action_with_effective_action_and_result_event() {
+    assert_modify_phase_contract(
+        Action::MoveAgent {
+            agent_id: "agent-1".to_string(),
+            to: pos(1, 0),
+        },
+        "action.move_agent",
+        None,
+    );
+}
+
+#[test]
+fn step_with_modules_modify_strips_committed_recipe_origin() {
+    let action: Action = serde_json::from_value(serde_json::json!({
+        "type": "ScheduleRecipe",
+        "data": {
+            "requester_agent_id": "agent-1",
+            "factory_id": "factory",
+            "recipe_id": "recipe",
+            "plan": {
+                "accepted_batches": 1,
+                "consume": [], "produce": [], "byproducts": [],
+                "power_required": 0, "duration_ticks": 1
+            },
+            "logistics_route_ids": [], "logistics_path_ids": []
+        }
+    }))
+    .unwrap();
+    let origin: crate::CommittedRecipeOrigin = serde_json::from_value(serde_json::json!({
+        "submission": {
+            "verified_player_id": "player",
+            "public_key": "a".repeat(64),
+            "auth_nonce": 1,
+            "requester_agent_id": "agent-1",
+            "factory_id": "factory",
+            "recipe_id": "recipe"
+        },
+        "consensus_action_id": 7,
+        "consensus_submitter_player_id": "player",
+        "action_payload_hash": "b".repeat(64),
+        "committed_height": 3,
+        "action_root": "c".repeat(64)
+    }))
+    .unwrap();
+    assert!(origin.matches_recipe("agent-1", "factory", "recipe"));
+    assert_modify_phase_contract(action, "action.economy.schedule_recipe", Some(origin));
+}
+
+fn assert_modify_phase_contract(
+    original_action: Action,
+    original_label: &str,
+    origin: Option<crate::CommittedRecipeOrigin>,
+) {
     let mut world = World::new();
     world.set_policy(PolicySet::allow_all());
 
@@ -262,7 +314,7 @@ fn step_with_modules_routes_post_action_with_effective_action_and_result_event()
             exports: vec!["reduce".to_string()],
             subscriptions: vec![ModuleSubscription {
                 event_kinds: Vec::new(),
-                action_kinds: vec!["action.move_agent".to_string()],
+                action_kinds: vec![original_label.to_string()],
                 stage: Some(ModuleSubscriptionStage::PreAction),
                 filters: None,
             }],
@@ -325,10 +377,12 @@ fn step_with_modules_routes_post_action_with_effective_action_and_result_event()
     });
     world.step().unwrap();
 
-    let action_id = world.submit_action(Action::MoveAgent {
-        agent_id: "agent-1".to_string(),
-        to: pos(1, 0),
-    });
+    let action_id = match origin.clone() {
+        Some(origin) => world
+            .submit_recipe_action_with_origin(original_action.clone(), origin)
+            .unwrap(),
+        None => world.submit_action(original_action.clone()),
+    };
     let override_action = Action::MoveAgent {
         agent_id: "agent-1".to_string(),
         to: pos(9, 0),
@@ -369,13 +423,9 @@ fn step_with_modules_routes_post_action_with_effective_action_and_result_event()
     )
     .expect("decode original action");
     assert_eq!(original.id, action_id);
-    assert_eq!(
-        original.action,
-        Action::MoveAgent {
-            agent_id: "agent-1".to_string(),
-            to: pos(1, 0),
-        }
-    );
+    assert_eq!(original.action, original_action);
+    assert_eq!(original.committed_recipe_origin, origin);
+    assert!(original.governance_authorization.is_none());
 
     let observer_input: ModuleCallInput =
         serde_cbor::from_slice(&sandbox.requests[1].input).expect("decode observer input");
