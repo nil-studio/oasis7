@@ -5055,10 +5055,49 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         entry_cases = set(binary['tests']) - set(binary['ignored_tests']) - skipped
         if len(entry_cases) < len(owners):
             raise ValueError('targeted ordinary runtime partitions must each execute behavior tests')
-        # No per-case duration history exists yet. Hash ordering avoids clustering
-        # names from one module, then round-robin balances counts deterministically.
+        # Hash ordering avoids clustering names from one module deterministically.
         ordered = sorted(entry_cases, key=lambda name: (hashlib.sha256(name.encode()).digest(), name))
-        entry_selected = {owner: set(ordered[index::len(owners)]) for index, owner in enumerate(owners)}
+        target_prefix = (binary['package'], '-'.join(binary['target_kind']), binary['target'], binary['variant'])
+        exact_case_costs = {
+            selector: ms for (pkg, kind, tgt, var, mode, selector), ms in costs.items()
+            if (pkg, kind, tgt, var) == target_prefix and mode == 'exact'
+        }
+        filter_case_costs = sorted(
+            ((selector, ms) for (pkg, kind, tgt, var, mode, selector), ms in costs.items()
+             if (pkg, kind, tgt, var) == target_prefix and mode == 'filter'),
+            key=lambda item: (-len(item[0]), item[0]),
+        )
+
+        def case_cost(case_name):
+            if case_name in exact_case_costs:
+                return exact_case_costs[case_name]
+            for prefix, ms in filter_case_costs:
+                if case_name.startswith(prefix):
+                    return ms
+            return 0
+
+        case_weights = {name: case_cost(name) for name in ordered}
+        has_case_costs = any(case_weights.values())
+        if has_case_costs:
+            # Place heaviest known cases first by LPT across owners, then fill
+            # unmeasured cases round-robin to keep counts and loads balanced.
+            owner_lists = {owner: [] for owner in owners}
+            owner_loads = {owner: 0 for owner in owners}
+            heavy = sorted((name for name in ordered if case_weights[name] > 0),
+                           key=lambda name: (-case_weights[name], hashlib.sha256(name.encode()).digest(), name))
+            light = [name for name in ordered if case_weights[name] == 0]
+            for name in heavy:
+                target_owner = min(owners, key=lambda o: (owner_loads[o], len(owner_lists[o]), owners.index(o)))
+                owner_lists[target_owner].append(name)
+                owner_loads[target_owner] += case_weights[name]
+            for name in light:
+                target_owner = min(owners, key=lambda o: (len(owner_lists[o]), owner_loads[o], owners.index(o)))
+                owner_lists[target_owner].append(name)
+            entry_selected = {owner: set(owner_lists[owner]) for owner in owners}
+        else:
+            owner_lists = {owner: ordered[index::len(owners)] for index, owner in enumerate(owners)}
+            owner_loads = {owner: 0 for owner in owners}
+            entry_selected = {owner: set(owner_lists[owner]) for owner in owners}
         if (set.union(*entry_selected.values()) != entry_cases
                 or sum(map(len, entry_selected.values())) != len(entry_cases)
                 or any(not names for names in entry_selected.values())):
@@ -5067,8 +5106,23 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         for index, owner in enumerate(owners):
             names = entry_selected[owner]
             if sub_batch:
-                owner_ordered = ordered[index::len(owners)]
-                halves = (set(owner_ordered[0::2]), set(owner_ordered[1::2]))
+                owner_ordered = owner_lists[owner]
+                if has_case_costs:
+                    sub_lists = ([], [])
+                    sub_loads = [0, 0]
+                    sub_heavy = sorted((name for name in owner_ordered if case_weights[name] > 0),
+                                       key=lambda name: (-case_weights[name], hashlib.sha256(name.encode()).digest(), name))
+                    sub_light = [name for name in owner_ordered if case_weights[name] == 0]
+                    for name in sub_heavy:
+                        sub_idx = min((0, 1), key=lambda i: (sub_loads[i], len(sub_lists[i]), i))
+                        sub_lists[sub_idx].append(name)
+                        sub_loads[sub_idx] += case_weights[name]
+                    for name in sub_light:
+                        sub_idx = min((0, 1), key=lambda i: (len(sub_lists[i]), sub_loads[i], i))
+                        sub_lists[sub_idx].append(name)
+                    halves = (set(sub_lists[0]), set(sub_lists[1]))
+                else:
+                    halves = (set(owner_ordered[0::2]), set(owner_ordered[1::2]))
                 buckets[owner].extend(
                     dict(split_entry, skip_exact=sorted(set(split_entry.get('skip_exact', ())) | (entry_cases - half)),
                          count=len(half), batch_label=f"{split_entry['binary']}[{sub_index}/2]")
@@ -5079,7 +5133,9 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
                     dict(split_entry, skip_exact=sorted(set(split_entry.get('skip_exact', ())) | (entry_cases - names)),
                          count=len(names))
                 )
-            if split_entry is parent and profile is None:
+            if has_case_costs and profile is not None:
+                loads[owner] += owner_loads[owner]
+            elif split_entry is parent and profile is None:
                 loads[owner] += len(names)
             counts[owner] += len(names)
         if split_entry is parent:
