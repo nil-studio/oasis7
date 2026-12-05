@@ -1274,5 +1274,106 @@ class ExecutableOwnership(unittest.TestCase):
             self.fixed(root)
 
 
+class WorkflowAndImageCacheCargoFeatureContractTests(unittest.TestCase):
+    """Run in baseline on every PR so retiring a crate/feature fails immediately."""
+
+    @staticmethod
+    def workspace_packages_and_features(root: Path) -> dict[str, set[str]]:
+        workspace_toml = tomllib.loads((root / 'Cargo.toml').read_text(encoding='utf-8'))
+        packages: dict[str, set[str]] = {}
+        for member in workspace_toml['workspace']['members']:
+            manifest_path = root / member / 'Cargo.toml'
+            manifest = tomllib.loads(manifest_path.read_text(encoding='utf-8'))
+            pkg_name = manifest['package']['name']
+            features = set(manifest.get('features', {}).keys())
+            for dep_table in ('dependencies', 'dev-dependencies', 'build-dependencies'):
+                for dep_name, spec in manifest.get(dep_table, {}).items():
+                    if isinstance(spec, dict) and spec.get('optional') is True:
+                        features.add(dep_name)
+            packages[pkg_name] = features
+        return packages
+
+    @staticmethod
+    def check_cargo_tokens(tokens: list[str], packages: dict[str, set[str]], context: str) -> bool:
+        import re
+
+        if 'cargo' not in tokens:
+            return False
+        args = tokens[tokens.index('cargo') + 1:]
+        if '--' in args:
+            args = args[:args.index('--')]
+        if not args or args[0] not in ('check', 'test', 'build', 'clippy', 'run') or '--manifest-path' in args:
+            return False
+        selected_pkgs = [
+            args[i + 1]
+            for i, tok in enumerate(args[:-1])
+            if tok in ('-p', '--package') and not args[i + 1].startswith('$') and '${{' not in args[i + 1]
+        ]
+        if not selected_pkgs:
+            return False
+        selected_features: list[str] = []
+        for i, tok in enumerate(args[:-1]):
+            if tok == '--features' and not args[i + 1].startswith('$') and '${{' not in args[i + 1]:
+                selected_features.extend(f for f in re.split(r'[\s,]+', args[i + 1]) if f)
+        for pkg in selected_pkgs:
+            if pkg not in packages:
+                raise AssertionError(f'{context}: unknown workspace package {pkg!r}')
+            for feat in selected_features:
+                if '/' in feat:
+                    dep_pkg, dep_feat = feat.split('/', 1)
+                    dep_pkg = dep_pkg.removesuffix('?')
+                    if dep_pkg in packages and dep_feat not in packages[dep_pkg]:
+                        raise AssertionError(f'{context}: package {dep_pkg!r} has no feature {dep_feat!r}')
+                elif feat not in packages[pkg]:
+                    raise AssertionError(f'{context}: package {pkg!r} has no feature {feat!r}')
+        return True
+
+    def test_workflows_and_image_cache_only_reference_declared_workspace_packages_and_features(self):
+        import importlib.util
+        import re
+        import shlex
+
+        packages = self.workspace_packages_and_features(ROOT)
+        workflow_checked = 0
+        command_line_re = re.compile(r'^(?:env\b.*?\s+)?cargo\s+(?:check|test|build|clippy|run)\b')
+        for wf_path in sorted((ROOT / '.github/workflows').glob('*.yml')):
+            for lineno, raw_line in enumerate(wf_path.read_text(encoding='utf-8').splitlines(), 1):
+                line = raw_line.strip()
+                if not line or line.startswith('#') or not command_line_re.match(line):
+                    continue
+                try:
+                    tokens = shlex.split(line)
+                except ValueError:
+                    continue
+                if self.check_cargo_tokens(tokens, packages, f'{wf_path.name}:{lineno}'):
+                    workflow_checked += 1
+        self.assertGreaterEqual(workflow_checked, 20)
+
+        spec = importlib.util.spec_from_file_location('ci_image_cache', ROOT / 'scripts/ci-image-cache.py')
+        image_cache = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(image_cache)
+        image_checked = 0
+        for profile in image_cache.PROFILES:
+            for variant_name, command, _env in image_cache.build_variants(ROOT, profile):
+                if self.check_cargo_tokens(list(command), packages, f'ci-image-cache:{profile}:{variant_name}'):
+                    image_checked += 1
+        self.assertGreaterEqual(image_checked, 30)
+
+        # Regression oracle for #8308 / #8385: retiring a crate feature must fail immediately.
+        with self.assertRaisesRegex(AssertionError, "package 'oasis7_protocol_tools' has no feature 'test_tier_required'"):
+            self.check_cargo_tokens(
+                ['cargo', 'check', '--locked', '-p', 'oasis7_protocol_tools', '--features', 'test_tier_required', '--tests'],
+                packages,
+                'rust-cache.yml:258',
+            )
+        mutated = dict(packages, oasis7_runtime=packages['oasis7_runtime'] - {'test_tier_required'})
+        with self.assertRaisesRegex(AssertionError, "package 'oasis7_runtime' has no feature 'test_tier_required'"):
+            self.check_cargo_tokens(
+                ['cargo', 'check', '--locked', '-p', 'oasis7_runtime', '--features', 'test_tier_required', '--tests'],
+                mutated,
+                'rust-cache.yml:254',
+            )
+
+
 if __name__ == '__main__':
     unittest.main()
