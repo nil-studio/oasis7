@@ -4,7 +4,7 @@ use oasis7_formal_protocol::incremental_execution::{ExecutionTransaction, RootSe
 use std::{fmt::Debug, sync::Arc};
 
 macro_rules! primitive_fixture {($($t:ty=>$v:expr),*)=>{$(impl Fixture for $t{fn fixture()->Self{$v}})*};}
-primitive_fixture!(u8=>1,u16=>1,u32=>1,u64=>1,i8=>1,i16=>1,i32=>1,i64=>1,bool=>true,f32=>1.25,f64=>1.25);
+primitive_fixture!(u8=>1,u16=>1,u32=>1,u64=>1,usize=>1,i8=>1,i16=>1,i32=>1,i64=>1,bool=>true,f32=>1.25,f64=>1.25);
 impl Fixture for String {
     fn fixture() -> Self {
         "fixture".into()

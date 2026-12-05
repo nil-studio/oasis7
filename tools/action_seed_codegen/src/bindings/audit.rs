@@ -16,7 +16,8 @@ const DERIVES: [&str; 11] = [
     "Serialize",
     "Deserialize",
 ];
-const STANDARD_MACROS: [&str; 27] = [
+const STANDARD_MACROS: [&str; 28] = [
+    "thread_local",
     "assert",
     "assert_eq",
     "assert_ne",
@@ -71,7 +72,9 @@ fn has_item_tokens(tokens: proc_macro_tokens::TokenStream) -> bool {
     })
 }
 
-fn template_macros(tokens: proc_macro_tokens::TokenStream) -> Result<Vec<syn::Macro>, String> {
+pub(super) fn template_macros(
+    tokens: proc_macro_tokens::TokenStream,
+) -> Result<Vec<syn::Macro>, String> {
     use proc_macro_tokens::TokenTree;
     let tokens = tokens.into_iter().collect::<Vec<_>>();
     let mut out = Vec::new();
@@ -158,7 +161,7 @@ fn template_macros(tokens: proc_macro_tokens::TokenStream) -> Result<Vec<syn::Ma
     Ok(out)
 }
 
-fn has_sensitive_template_impl(
+pub(super) fn has_sensitive_template_impl(
     tokens: proc_macro_tokens::TokenStream,
     graph: &Graph,
     module: &str,
@@ -244,11 +247,29 @@ impl Graph {
     pub fn verify_predicate(&self, file: &Path, path: &str) -> Result<(), String> {
         let module = self.file_module(file)?;
         let parts = path.split("::").map(str::to_owned).collect::<Vec<_>>();
+        if path == "is_legacy_claim_contract_version" {
+            let target = self.resolve(&module, &parts, &mut BTreeSet::new())?;
+            let Target::Definition(id) = &target else {
+                return Err("legacy claim predicate binding".into());
+            };
+            if id.package != "oasis7_world_state"
+                || id.module != ["events"]
+                || id.name != path
+                || id.file != Path::new("crates/oasis7_world_state/src/events.rs")
+            {
+                return Err("legacy claim predicate redirected".into());
+            }
+            self.record(
+                format!("binding.predicate.{module}.{path}"),
+                format!("{target:?}"),
+            );
+            return Ok(());
+        }
         let (method, prefix) = parts.split_last().ok_or("empty skip predicate")?;
         let target = self.resolve(&module, prefix, &mut BTreeSet::new())?;
         let known = matches!((&target,method.as_str()),
             (Target::Builtin(name),"is_none") if name=="core::option::Option")
-            || matches!((&target,method.as_str()),(Target::Builtin(name),"is_empty") if name=="alloc::vec::Vec");
+            || matches!((&target,method.as_str()),(Target::Builtin(name),"is_empty") if ["alloc::vec::Vec", "alloc::string::String", "alloc::collections::BTreeMap", "alloc::collections::BTreeSet"].contains(&name.as_str()));
         if !known {
             let Target::Definition(id) = &target else {
                 return Err("unreviewed skip predicate binding".into());
@@ -393,7 +414,22 @@ impl Graph {
         let Target::Definition(id) = actual else {
             return Err("custom callback does not name its original function".into());
         };
-        let Some(Definition::Function(expected)) = self.modules[&module]
+        let declaration_module = if file
+            == Path::new("crates/oasis7_world_state/src/events/domain_event.rs")
+            && [
+                "default_world_material_ledger",
+                "default_module_action_fee_kind",
+                "default_material_transit_priority",
+                "default_logistics_route_available",
+                "default_logistics_capacity_units",
+            ]
+            .contains(&name)
+        {
+            self.file_module(Path::new("crates/oasis7_world_state/src/events.rs"))?
+        } else {
+            module.clone()
+        };
+        let Some(Definition::Function(expected)) = self.modules[&declaration_module]
             .definitions
             .get(name)
             .and_then(|v| v.first())
@@ -403,9 +439,25 @@ impl Graph {
         if id != *expected {
             return Err("custom callback binding redirected".into());
         }
+        let source = self.modules[&declaration_module]
+            .items
+            .iter()
+            .find(|item| matches!(item, Item::Fn(function) if function.sig.ident == name))
+            .ok_or("callback source body missing")?;
+        // Constructor defaults also bind their real String/Vec/method scope;
+        // an unchanged token body must not hide a redirected imported helper.
+        self.pin_semantic_item(&id.file, source)?;
         self.record(
             format!("binding.callback.{module}.{name}"),
-            format!("{id:?}"),
+            format!(
+                "{id:?} {}",
+                self.modules[&declaration_module]
+                    .items
+                    .iter()
+                    .find(|item| matches!(item, Item::Fn(function) if function.sig.ident == name))
+                    .ok_or("callback source body missing")?
+                    .to_token_stream()
+            ),
         );
         Ok(())
     }
@@ -520,6 +572,9 @@ impl Graph {
         let visit = format!("{id:?}");
         if !seen.insert(visit.clone()) {
             return Err("cyclic macro implementation binding".into());
+        }
+        if self.audit_existing_macro_adapter(module, &owner, &id, definition, mac, seen)? {
+            return Ok(());
         }
         self.audit_macro_attributes(&owner, definition.mac.tokens.clone())
             .map_err(|e| format!("{e} in invoked macro {}", id.name))?;
@@ -896,10 +951,13 @@ impl Audit<'_> {
             Target::External(package, path) if package == "serde" && path.len() <= 2 => {
                 path.last().cloned().ok_or("empty serde trait")?
             }
+            Target::External(package, path) if package == "schemars" && path == &["JsonSchema"] => {
+                "JsonSchema".into()
+            }
             Target::Definition(_) => return Ok(()), // a different, local trait
             _ => {
                 return Err(format!(
-                    "opaque trait implementation on closed type {}",
+                    "opaque trait implementation on closed type {}: {actual:?}",
                     id.name
                 ));
             }
@@ -926,7 +984,7 @@ impl Audit<'_> {
                 ));
             }
             let allowed = match role.as_str() {
-                "Serialize" | "Deserialize" => {
+                "Serialize" | "Deserialize" | "PartialEq" => {
                     self.graph.reviewed_semantic_impl(&self.module, item)
                 }
                 // The generator separately admits every *invoked* default

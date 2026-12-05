@@ -21,7 +21,7 @@ fn preflight_lookup_work<E>(
     let levels = u64::from(usize::BITS - count.leading_zeros());
     let comparisons = levels.saturating_mul(11).saturating_add(1);
     work(
-        comparisons,
+        comparisons.saturating_add(levels),
         comparisons.saturating_mul((probe_bytes as u64).saturating_mul(2)),
     )
 }

@@ -155,6 +155,7 @@ fn reviewed_external_import(package: &str, path: &[String]) -> bool {
                 | ["de"]
                 | ["ser", "Error"]
                 | ["ser", "Serializer"]
+                | ["ser", "SerializeStruct"]
                 | ["de", "Error"]
                 | ["de", "Deserializer"]
         ) | ("serde_json", ["Value"])

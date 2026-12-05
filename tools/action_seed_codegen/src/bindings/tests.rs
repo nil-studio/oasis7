@@ -386,3 +386,74 @@ fn private_and_restricted_anonymous_imports_are_visible_to_descendant_requesters
     graph.pin_semantic_item(file, &parsed.items[1]).unwrap();
     graph.audit_closed_effects(BTreeSet::new()).unwrap();
 }
+
+#[test]
+fn qualified_module_alias_and_value_namespace_preserve_original_identity() {
+    let repo = Repository::new();
+    repo.write(
+        "crates/oasis7_agent_api/src/lib.rs",
+        "pub mod model; pub use model::{self as alias}; pub use alias::Observation;",
+    );
+    repo.write(
+        "crates/oasis7_agent_api/src/model.rs",
+        "use std::fmt; pub fn fmt() {} pub struct Observation { pub text: String }",
+    );
+    let graph = repo.graph();
+    graph
+        .verify_export(
+            Path::new("crates/oasis7_agent_api/src/model.rs"),
+            "Observation",
+            "oasis7_agent_api::Observation",
+        )
+        .unwrap();
+    let target = graph
+        .resolve(
+            "oasis7_agent_api::model",
+            &["fmt".into(), "Formatter".into()],
+            &mut BTreeSet::new(),
+        )
+        .unwrap();
+    assert_eq!(target, Target::Builtin("std::fmt::Formatter".into()));
+    repo.write(
+        "crates/oasis7_agent_api/src/lib.rs",
+        "pub mod model; pub mod other; pub use other::{self as alias}; pub use alias::Observation;",
+    );
+    repo.write(
+        "crates/oasis7_agent_api/src/other.rs",
+        "pub struct Observation { pub text: String }",
+    );
+    assert!(
+        repo.graph()
+            .verify_export(
+                Path::new("crates/oasis7_agent_api/src/model.rs"),
+                "Observation",
+                "oasis7_agent_api::Observation"
+            )
+            .unwrap_err()
+            .contains("redirected")
+    );
+}
+
+#[test]
+fn same_source_callback_body_is_part_of_the_explicit_binding_contract() {
+    let repo = Repository::new();
+    let path = "crates/oasis7_agent_api/src/model.rs";
+    repo.write(
+        path,
+        "pub struct Observation { pub text: String } fn default_limit()->u64{1}",
+    );
+    let before = repo.graph();
+    before
+        .verify_function(Path::new(path), "default_limit")
+        .unwrap();
+    let before = before.digest();
+    repo.write(
+        path,
+        "pub struct Observation { pub text: String } fn default_limit()->u64{2}",
+    );
+    let after = repo.graph();
+    after
+        .verify_function(Path::new(path), "default_limit")
+        .unwrap();
+    assert_ne!(before, after.digest());
+}

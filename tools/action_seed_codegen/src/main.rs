@@ -8,6 +8,7 @@ use std::{
 use syn::{Fields, GenericArgument, Item, PathArguments, Type};
 mod bindings;
 mod fixtures;
+mod model_fields;
 
 #[derive(Default, Clone)]
 struct Attrs {
@@ -21,6 +22,7 @@ struct Attrs {
     into: Option<String>,
     predicate: Option<String>,
     deny_unknown: bool,
+    flatten: bool,
     skip: bool,
 }
 fn attrs(a: &[syn::Attribute]) -> Result<Attrs, String> {
@@ -121,19 +123,24 @@ fn attrs(a: &[syn::Attribute]) -> Result<Attrs, String> {
                         "Option::is_none",
                         "Vec::is_empty",
                         "ModuleSchemaDeclarations::is_empty",
+                        "String::is_empty",
+                        "BTreeMap::is_empty",
+                        "BTreeSet::is_empty",
+                        "is_legacy_claim_contract_version",
                     ]
                     .contains(&value.as_str())
                     {
-                        return Err(m.error("unreviewed skip predicate"));
+                        return Err(m.error(format!("unreviewed skip predicate {value}")));
                     }
                     out.skip = true;
                     out.predicate = Some(value);
                 }
                 "deny_unknown_fields" => out.deny_unknown = true,
+                "flatten" => out.flatten = true,
                 _ => {
-                    return Err(
-                        m.error("unsupported serde semantics: explicit decoder contract required")
-                    );
+                    return Err(m.error(format!(
+                        "unsupported serde semantics {key}: explicit decoder contract required"
+                    )));
                 }
             }
             Ok(())
@@ -240,9 +247,24 @@ struct Model {
 fn collect_aliases(items: &[Item], aliases: &mut Vec<(String, String)>) -> Result<(), String> {
     for item in items {
         match item {
+            Item::Type(t) if t.ident == "PatchPath" => {
+                attrs(&t.attrs)?;
+                if !t.generics.params.is_empty()
+                    || t.ty.to_token_stream().to_string() != "Vec < String >"
+                {
+                    return Err("unreviewed PatchPath alias target".into());
+                }
+                aliases.push((t.ident.to_string(), "crate::types::PatchPath".into()));
+            }
             Item::Type(t)
-                if ["ProposalId", "WorldTime", "ActionId", "LocationId"]
-                    .contains(&t.ident.to_string().as_str()) =>
+                if [
+                    "ProposalId",
+                    "WorldTime",
+                    "WorldEventId",
+                    "ActionId",
+                    "LocationId",
+                ]
+                .contains(&t.ident.to_string().as_str()) =>
             {
                 attrs(&t.attrs)?;
                 if !t.generics.params.is_empty() {
@@ -297,13 +319,44 @@ impl Model {
         let mut paths = Vec::new();
         for p in [
             "crates/oasis7_agent_api/src/world_action",
+            "crates/oasis7_agent_api/src/game",
+            "crates/oasis7_world_state/src/events/domain_event/serialization",
+            "crates/oasis7_world_state/src/events/domain_event/behavior",
             "crates/oasis7_wasm_abi/src",
             "crates/oasis7_domain_types/src",
         ] {
             walk(&root.join(p), &mut paths)?;
         }
         for p in [
+            "crates/oasis7_agent_api/src/provider.rs",
+            "crates/oasis7_agent_api/src/world_quote/authority.rs",
+            "crates/oasis7_agent_api/src/game.rs",
+            "crates/oasis7_world_state/src/events/domain_event/serialization.rs",
+            "crates/oasis7_world_state/src/events/domain_event/behavior.rs",
+            "crates/oasis7_client_api/src/safe_alternative.rs",
+            "crates/oasis7_formal_protocol/src/controlled_authority/formal/types.rs",
+            "crates/oasis7_world_state/src/task_terminal_v2.rs",
+            "crates/oasis7_client_api/src/world_service.rs",
+            "crates/oasis7_client_api/src/world_service_wire.rs",
             "crates/oasis7_world_state/src/events.rs",
+            "crates/oasis7_world_state/src/events/domain_event.rs",
+            "crates/oasis7_world_state/src/events/domain_event_rejections.rs",
+            "crates/oasis7_world_state/src/world_event.rs",
+            "crates/oasis7_world_state/src/service_admission/participant.rs",
+            "crates/oasis7_world_state/src/service_admission/participant_policy.rs",
+            "crates/oasis7_world_state/src/governance.rs",
+            "crates/oasis7_world_state/src/manifest.rs",
+            "crates/oasis7_world_state/src/modules.rs",
+            "crates/oasis7_world_state/src/policy.rs",
+            "crates/oasis7_world_state/src/rules.rs",
+            "crates/oasis7_world_state/src/snapshot.rs",
+            "crates/oasis7_world_state/src/state.rs",
+            "crates/oasis7_world_state/src/state/industry_state.rs",
+            "crates/oasis7_world_state/src/agent_cell.rs",
+            "crates/oasis7_world_state/src/agent_state.rs",
+            "crates/oasis7_world_state/src/gameplay_state.rs",
+            "crates/oasis7_world_state/src/main_token.rs",
+            "crates/oasis7_world_state/src/reward_asset.rs",
             "crates/oasis7_world_state/src/effect.rs",
             "crates/oasis7_world_state/src/capability_authorization.rs",
             "crates/oasis7_world_state/src/lib.rs",
@@ -341,19 +394,52 @@ impl Model {
             for item in f.items {
                 let semantic_count = out.semantics.len();
                 let semantic_item = item.clone();
-                if rel
+                let semantic_family = if rel
+                    .starts_with("crates/oasis7_world_state/src/events/domain_event/behavior")
+                    || rel
+                        == Path::new(
+                            "crates/oasis7_world_state/src/events/domain_event/behavior.rs",
+                        ) {
+                    Some("DomainEventBehavior")
+                } else if rel
+                    .starts_with("crates/oasis7_world_state/src/events/domain_event/serialization")
+                    || rel
+                        == Path::new(
+                            "crates/oasis7_world_state/src/events/domain_event/serialization.rs",
+                        )
+                {
+                    Some("DomainEvent")
+                } else if rel
                     .file_name()
                     .and_then(|p| p.to_str())
                     .is_some_and(|p| p.starts_with("action_serialize") && !p.contains("test"))
                 {
+                    Some("Action")
+                } else {
+                    None
+                };
+                if let Some(semantic_family) = semantic_family {
                     let key = match &item {
+                        Item::Fn(f)
+                            if semantic_family == "DomainEventBehavior" && f.sig.ident == "fmt" =>
+                        {
+                            None
+                        }
+                        Item::Impl(i)
+                            if semantic_family == "DomainEventBehavior"
+                                && i.trait_.as_ref().is_some_and(|(_, path, _)| {
+                                    path.segments.last().is_some_and(|s| s.ident == "Debug")
+                                }) =>
+                        {
+                            None
+                        }
                         Item::Fn(f) => Some(format!(
-                            "Action.Serialize.{}.fn.{}",
+                            "{semantic_family}.Serialize.{}.fn.{}",
                             rel.display(),
                             f.sig.ident
                         )),
                         Item::Impl(i) => Some(format!(
-                            "Action.Serialize.{}.impl.{}.{}",
+                            "{semantic_family}.Serialize.{}.impl.{}.{}",
                             rel.display(),
                             i.self_ty.to_token_stream(),
                             i.trait_
@@ -362,12 +448,12 @@ impl Model {
                                 .unwrap_or("inherent".into())
                         )),
                         Item::Struct(st) => Some(format!(
-                            "Action.Serialize.{}.struct.{}",
+                            "{semantic_family}.Serialize.{}.struct.{}",
                             rel.display(),
                             st.ident
                         )),
                         Item::Enum(en) => Some(format!(
-                            "Action.Serialize.{}.enum.{}",
+                            "{semantic_family}.Serialize.{}.enum.{}",
                             rel.display(),
                             en.ident
                         )),
@@ -424,6 +510,18 @@ impl Model {
                                 .insert((rel.clone(), f.sig.ident.to_string()), e.clone());
                         }
                     }
+                    Item::Fn(f) if f.sig.ident == "required_stop_intent" => {
+                        out.semantics.insert(
+                            "GameTaskCloseConditionsV2.required_stop_intent".into(),
+                            f.to_token_stream().to_string(),
+                        );
+                    }
+                    Item::Fn(f) if f.sig.ident == "is_legacy_claim_contract_version" => {
+                        out.semantics.insert(
+                            "DomainEvent.is_legacy_claim_contract_version".into(),
+                            f.to_token_stream().to_string(),
+                        );
+                    }
                     Item::Fn(f) if f.sig.ident == "unique_signatures" => {
                         out.semantics.insert(
                             "GovernanceAuthorizationV1.unique_signatures".into(),
@@ -433,6 +531,55 @@ impl Model {
                     Item::Impl(i) => {
                         if let Type::Path(t) = &*i.self_ty {
                             let n = t.path.segments.last().unwrap().ident.to_string();
+                            if i.trait_.is_none()
+                                && [
+                                    "MaterialStack",
+                                    "ProductValidationDecision",
+                                    "MaterialLedgerId",
+                                ]
+                                .contains(&n.as_str())
+                            {
+                                for item in &i.items {
+                                    if let syn::ImplItem::Fn(method) = item {
+                                        let method_name = method.sig.ident.to_string();
+                                        if [
+                                            ("MaterialStack", "new"),
+                                            ("ProductValidationDecision", "rejected"),
+                                            ("MaterialLedgerId", "world"),
+                                        ]
+                                        .contains(&(n.as_str(), method_name.as_str()))
+                                        {
+                                            out.semantics.insert(
+                                                format!("{n}.{method_name}"),
+                                                method.to_token_stream().to_string(),
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                            if n == "DomainEvent"
+                                && i.trait_
+                                    .as_ref()
+                                    .is_some_and(|(_, path, _)| path.is_ident("PartialEq"))
+                            {
+                                out.semantics.insert(
+                                    "DomainEvent.PartialEq".into(),
+                                    i.to_token_stream().to_string(),
+                                );
+                            }
+                            if n == "DecimalU64"
+                                && rel == Path::new("crates/oasis7_agent_api/src/game.rs")
+                            {
+                                if let Some((_, tr, _)) = &i.trait_ {
+                                    let name = tr.segments.last().unwrap().ident.to_string();
+                                    if ["Serialize", "Deserialize"].contains(&name.as_str()) {
+                                        out.semantics.insert(
+                                            format!("DecimalU64.{name}"),
+                                            i.to_token_stream().to_string(),
+                                        );
+                                    }
+                                }
+                            }
                             if n == "GeoPos"
                                 && i.trait_.as_ref().is_some_and(|(_, p, _)| {
                                     p.segments.last().unwrap().ident == "Deserialize"
@@ -510,11 +657,13 @@ impl Model {
     }
     fn name(&self, n: &str) -> Result<String, String> {
         Ok(match n {
-            "Vec" | "Option" | "Box" | "String" | "bool" | "u8" | "u16" | "u32" | "u64" | "i8"
-            | "i16" | "i32" | "i64" | "f32" | "f64" => n.into(),
+            "Vec" | "Option" | "Box" | "String" | "bool" | "u8" | "u16" | "u32" | "u64"
+            | "usize" | "i8" | "i16" | "i32" | "i64" | "f32" | "f64" => n.into(),
+            "T" => "T".into(),
             "BTreeMap" | "BTreeSet" => format!("std::collections::{n}"),
             "Value" => "serde_json::Value".into(),
-            "JsonValue" | "ProposalId" | "WorldTime" | "ActionId" | "LocationId" => self
+            "PatchPath" | "JsonValue" | "ProposalId" | "WorldTime" | "WorldEventId"
+            | "ActionId" | "LocationId" => self
                 .aliases
                 .get(n)
                 .cloned()
@@ -525,18 +674,50 @@ impl Model {
                     .get(n)
                     .ok_or_else(|| format!("unclosed type {n}"))?;
                 let p = p.to_str().unwrap();
-                if p == "crates/oasis7_world_state/src/effect.rs" {
+                if [
+                    "crates/oasis7_world_state/src/events/domain_event.rs",
+                    "crates/oasis7_world_state/src/events/domain_event_rejections.rs",
+                ]
+                .contains(&p)
+                {
+                    format!("crate::events::{n}")
+                } else if p == "crates/oasis7_world_state/src/effect.rs" {
                     format!("crate::effect::{n}")
                 } else if p == "crates/oasis7_world_state/src/capability_authorization.rs" {
                     format!("crate::capability_authorization::{n}")
-                } else if p.starts_with("crates/oasis7_world_state/") {
-                    format!("crate::events::{n}")
+                } else if p == "crates/oasis7_world_state/src/state/industry_state.rs" {
+                    format!("crate::state::{n}")
+                } else if let Some(file) = p.strip_prefix("crates/oasis7_world_state/src/") {
+                    let module = file
+                        .strip_suffix(".rs")
+                        .ok_or("unsupported WorldState owner")?;
+                    if module == "lib" {
+                        format!("crate::{n}")
+                    } else {
+                        format!("crate::{}::{n}", module.replace('/', "::"))
+                    }
+                } else if p == "crates/oasis7_client_api/src/safe_alternative.rs" {
+                    format!("oasis7_client_api::safe_alternative::{n}")
+                } else if p.starts_with("crates/oasis7_client_api/src/world_service") {
+                    format!("crate::service_admission::{n}")
+                } else if p.starts_with("crates/oasis7_agent_api/src/world_quote/") {
+                    format!("oasis7_agent_api::world_quote::{n}")
+                } else if p == "crates/oasis7_agent_api/src/provider.rs" {
+                    format!("oasis7_agent_api::{n}")
+                } else if p.starts_with("crates/oasis7_agent_api/src/game/")
+                    || p == "crates/oasis7_agent_api/src/game.rs"
+                {
+                    format!("oasis7_agent_api::game::{n}")
                 } else if p.starts_with("crates/oasis7_agent_api/")
                     || p.starts_with("crates/oasis7_domain_types/")
                 {
                     format!("oasis7_agent_api::world_action::{n}")
                 } else if p.starts_with("crates/oasis7_wasm_abi/") {
                     format!("oasis7_wasm_abi::{n}")
+                } else if p
+                    == "crates/oasis7_formal_protocol/src/controlled_authority/formal/types.rs"
+                {
+                    format!("oasis7_formal_protocol::controlled_authority::formal::types::{n}")
                 } else if p.starts_with("crates/oasis7_proto/") {
                     format!("oasis7_proto::gameplay_submission_origin::{n}")
                 } else {
@@ -581,14 +762,42 @@ impl Model {
     }
     fn ty_at(&self, file: &Path, t: &Type) -> Result<String, String> {
         let output = self.ty(t)?;
-        self.graph.verify_type(file, t, &output)?;
+        if t.to_token_stream().to_string() == "T"
+            && file == Path::new("crates/oasis7_client_api/src/world_service.rs")
+        {
+            if !self.generic_struct("SignedReadRequest")? {
+                return Err("unbound generic wrapper parameter".into());
+            }
+        } else {
+            self.graph.verify_type(file, t, &output)?;
+        }
         Ok(output)
+    }
+    // The original generic wrapper is closed to exactly one unconstrained
+    // type parameter. Its concrete arguments still participate in the caller
+    // field's identity verification and source closure.
+    fn generic_struct(&self, name: &str) -> Result<bool, String> {
+        let (file, declaration) = &self.types[name];
+        let Decl::Struct(st) = declaration else {
+            return Ok(false);
+        };
+        if st.generics.params.is_empty() && st.generics.where_clause.is_none() {
+            return Ok(false);
+        }
+        if name != "SignedReadRequest"
+            || file != Path::new("crates/oasis7_client_api/src/world_service.rs")
+            || st.generics.to_token_stream().to_string() != "< T >"
+        {
+            return Err(format!("unreviewed generic declaration {name}"));
+        }
+        Ok(true)
     }
     fn closure(&self) -> Result<BTreeSet<String>, String> {
         self.closure_from(&[
             "ActionEnvelope",
             "EffectIntent",
             "CapabilityEffectReceiptLink",
+            "WorldEvent",
         ])
     }
     fn closure_from(&self, roots: &[&str]) -> Result<BTreeSet<String>, String> {
@@ -644,226 +853,6 @@ impl Model {
         }
         self.generate_types(closure)
     }
-    fn derived(d: &Decl, name: &str) -> bool {
-        d.attributes()
-            .iter()
-            .filter(|a| a.path().is_ident("derive"))
-            .any(|a| {
-                a.parse_args_with(
-                    syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
-                )
-                .is_ok_and(|ps| ps.iter().any(|p| p.is_ident(name)))
-            })
-    }
-    fn default_type(&self, t: &Type) -> Result<(), String> {
-        let Type::Path(t) = t else {
-            return Err("unsupported default shape".into());
-        };
-        let n = t.path.segments.last().unwrap().ident.to_string();
-        if [
-            "Option", "Vec", "BTreeMap", "BTreeSet", "String", "bool", "u8", "u16", "u32", "u64",
-            "i8", "i16", "i32", "i64", "f32", "f64",
-        ]
-        .contains(&n.as_str())
-        {
-            return Ok(());
-        }
-        if self.manual_defaults.contains(&n) {
-            if ["ModuleLimits", "GameplayContract"].contains(&n.as_str()) {
-                return Ok(());
-            }
-            return Err(format!("unreviewed manual Default {n}"));
-        }
-        let (_, d) = self
-            .types
-            .get(&n)
-            .ok_or_else(|| format!("unclosed Default {n}"))?;
-        if !Self::derived(d, "Default") {
-            return Err(format!("Default not derived for {n}"));
-        }
-        match d {
-            Decl::Struct(s) => {
-                for f in &s.fields {
-                    self.default_type(&f.ty)?;
-                }
-            }
-            Decl::Enum(e) => {
-                let v = e
-                    .variants
-                    .iter()
-                    .find(|v| v.attrs.iter().any(|a| a.path().is_ident("default")))
-                    .ok_or_else(|| format!("no default variant {n}"))?;
-                if !matches!(v.fields, Fields::Unit) {
-                    return Err(format!("allocating default variant {n}"));
-                }
-            }
-        }
-        Ok(())
-    }
-    fn order_type(&self, t: &Type) -> Result<(), String> {
-        let Type::Path(t) = t else {
-            return Err("unsupported ordered key shape".into());
-        };
-        let seg = t.path.segments.last().unwrap();
-        let n = seg.ident.to_string();
-        if [
-            "String", "bool", "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64",
-        ]
-        .contains(&n.as_str())
-        {
-            return Ok(());
-        }
-        if ["Vec", "Option", "Box"].contains(&n.as_str()) {
-            let PathArguments::AngleBracketed(a) = &seg.arguments else {
-                return Err("key arguments".into());
-            };
-            for a in &a.args {
-                let GenericArgument::Type(t) = a else {
-                    return Err("key generic".into());
-                };
-                self.order_type(t)?;
-            }
-            return Ok(());
-        }
-        if self.manual_order.contains(&n) {
-            return Err(format!("custom key ordering {n}"));
-        }
-        let (_, d) = self
-            .types
-            .get(&n)
-            .ok_or_else(|| format!("unclosed ordering {n}"))?;
-        if !Self::derived(d, "Ord") || !Self::derived(d, "Eq") {
-            return Err(format!("unproved key ordering {n}"));
-        }
-        for f in d.fields() {
-            self.order_type(&f.ty)?;
-        }
-        Ok(())
-    }
-    fn container_contracts(&self, t: &Type) -> Result<(), String> {
-        match t {
-            Type::Array(a) => self.container_contracts(&a.elem),
-            Type::Path(p) => {
-                let s = p.path.segments.last().unwrap();
-                if let PathArguments::AngleBracketed(a) = &s.arguments {
-                    if s.ident == "BTreeMap" || s.ident == "BTreeSet" {
-                        let Some(GenericArgument::Type(k)) = a.args.first() else {
-                            return Err("tree key".into());
-                        };
-                        self.order_type(k)?;
-                    }
-                    for x in &a.args {
-                        if let GenericArgument::Type(t) = x {
-                            self.container_contracts(t)?;
-                        }
-                    }
-                }
-                Ok(())
-            }
-            _ => Err("container contract shape".into()),
-        }
-    }
-    fn field(&self, p: &Path, f: &syn::Field, indent: usize) -> Result<String, String> {
-        let a = site_attrs(&f.attrs, Site::Field)?;
-        if let Some(predicate) = &a.predicate {
-            self.graph.verify_predicate(p, predicate)?;
-        }
-        self.container_contracts(&f.ty)?;
-        if a.default == Some(None) {
-            self.default_type(&f.ty)?;
-        }
-        let n = f
-            .ident
-            .as_ref()
-            .ok_or("tuple field needs explicit adapter")?
-            .to_string();
-        let wire = a.rename.unwrap_or(n.clone());
-        let ty = self.ty_at(p, &f.ty)?;
-        let mode = if let Some(custom) = a.custom {
-            if n != "signatures"
-                || custom != "unique_signatures"
-                || !p.ends_with("governance_authorization.rs")
-            {
-                return Err(format!("unreviewed custom {custom}"));
-            }
-            self.graph.verify_function(p, &custom)?;
-            "unique_signatures".into()
-        } else if let Some(Some(fun)) = a.default.clone() {
-            self.graph.verify_function(p, &fun)?;
-            let e = self
-                .defaults
-                .get(&(p.to_owned(), fun.clone()))
-                .ok_or_else(|| format!("unclosed scalar default {fun}"))?;
-            self.graph.verify_scalar_reference(p, e)?;
-            let s = match e {
-                syn::Expr::Lit(l) if matches!(l.lit, syn::Lit::Int(_) | syn::Lit::Bool(_)) => {
-                    e.to_token_stream().to_string()
-                }
-                syn::Expr::Path(x)
-                    if x.path.segments.len() == 2
-                        && ["u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64"]
-                            .contains(&x.path.segments[0].ident.to_string().as_str())
-                        && ["MAX", "MIN"]
-                            .contains(&x.path.segments[1].ident.to_string().as_str()) =>
-                {
-                    e.to_token_stream().to_string()
-                }
-                _ => {
-                    return Err(format!(
-                        "default {fun} is not a pure supported scalar expression"
-                    ));
-                }
-            };
-            format!("scalar({s})")
-        } else if a.default.is_some() || ty.starts_with("Option<") {
-            let last = ty.rsplit("::").next().unwrap_or(&ty);
-            if ![
-                "u8",
-                "u16",
-                "u32",
-                "u64",
-                "i8",
-                "i16",
-                "i32",
-                "i64",
-                "bool",
-                "String",
-                "ModuleInstallTarget",
-                "ModuleProfileChanges",
-                "ModuleRole",
-                "ModuleAbiContract",
-                "ModuleLimits",
-                "ModuleSchemaDeclarations",
-                "GameplayContract",
-                "MaterialTransitPriority",
-                "EconomicContractFulfillmentKind",
-                "MaterialTransportLossClass",
-                "MaterialDefaultPriority",
-            ]
-            .contains(&last)
-                && ![
-                    "Vec<",
-                    "Option<",
-                    "std::collections::BTreeMap<",
-                    "std::collections::BTreeSet<",
-                ]
-                .iter()
-                .any(|p| ty.starts_with(p))
-            {
-                return Err(format!("unreviewed default layout {ty}"));
-            }
-            "default".into()
-        } else {
-            "required".into()
-        };
-        let pad = " ".repeat(indent);
-        let line = format!("{pad}{n}: ({wire:?}, {ty}, {mode}),\n");
-        Ok(if line.len() <= 101 {
-            line
-        } else {
-            format!("{pad}{n}: (\n{pad}    {wire:?},\n{pad}    {ty},\n{pad}    {mode}\n{pad}),\n")
-        })
-    }
     fn generate(&self) -> Result<String, String> {
         self.generate_types(self.closure()?)
     }
@@ -882,16 +871,27 @@ impl Model {
                     Decl::Enum(_) => Site::Enum(&n),
                 },
             )?;
-            if n != "GeoPos" && !Self::derived(d, "Deserialize") {
+            if !["GeoPos", "DecimalU64"].contains(&n.as_str()) && !Self::derived(d, "Deserialize") {
                 return Err(format!("unreviewed manual Deserialize {n}"));
             }
-            if !["Action", "MaterialLedgerId"].contains(&n.as_str())
+            if !["Action", "MaterialLedgerId", "DecimalU64", "DomainEvent"].contains(&n.as_str())
                 && !Self::derived(d, "Serialize")
             {
                 return Err(format!("unreviewed manual Serialize {n}"));
             }
             if self.manual_drop.contains(&n) {
                 return Err(format!("unreviewed Drop {n}"));
+            }
+            if n == "DecimalU64" {
+                let Decl::Struct(st) = d else {
+                    return Err("decimal representation changed".into());
+                };
+                if p != Path::new("crates/oasis7_agent_api/src/game.rs")
+                    || !matches!(&st.fields, Fields::Unnamed(fields) if fields.unnamed.len() == 1 && fields.unnamed[0].ty.to_token_stream().to_string() == "u64")
+                {
+                    return Err("decimal representation changed".into());
+                }
+                continue;
             }
             if n == "MaterialLedgerId" {
                 if a.try_from.as_deref() != Some("String") {
@@ -908,11 +908,59 @@ impl Model {
                     if !matches!(st.fields, Fields::Named(_)) {
                         return Err(format!("unsupported struct shape {n}"));
                     }
-                    s += &format!(
-                        "decode_struct!({}, roundtrip_{} {{\n",
-                        self.name(&n)?,
-                        rename(&n, Some("snake_case"))
-                    );
+                    let flattened = st
+                        .fields
+                        .iter()
+                        .filter(|f| attrs(&f.attrs).is_ok_and(|a| a.flatten))
+                        .collect::<Vec<_>>();
+                    if !flattened.is_empty() {
+                        if n != "ModuleEvent"
+                            || p != Path::new("crates/oasis7_wasm_abi/src/lib.rs")
+                            || flattened.len() != 1
+                            || st.fields.len() != 2
+                        {
+                            return Err(format!("unreviewed flattened declaration {n}"));
+                        }
+                        let flat = flattened[0];
+                        let ordinary = st
+                            .fields
+                            .iter()
+                            .find(|f| !attrs(&f.attrs).unwrap().flatten)
+                            .unwrap();
+                        let Type::Path(path) = &flat.ty else {
+                            return Err("flattened type shape".into());
+                        };
+                        let child = path.path.segments.last().unwrap().ident.to_string();
+                        let Some((_, Decl::Enum(child_decl))) = self.types.get(&child) else {
+                            return Err("flattened child is not an enum".into());
+                        };
+                        let child_attrs = attrs(&child_decl.attrs)?;
+                        let (Some(tag), Some(content)) = (child_attrs.tag, child_attrs.content)
+                        else {
+                            return Err("flattened enum is not adjacent".into());
+                        };
+                        let flat_type = self.ty_at(p, &flat.ty)?;
+                        let flat_name = flat.ident.as_ref().unwrap();
+                        s += &format!(
+                            "decode_flattened_struct!({}, roundtrip_{} {{\n",
+                            self.name(&n)?,
+                            rename(&n, Some("snake_case"))
+                        );
+                        s += &self.field(p, ordinary, 4)?;
+                        s += &format!(
+                            "    {flat_name}: ({flat_type}, {tag:?}, {content:?})\n}});\n\n"
+                        );
+                        continue;
+                    }
+                    if self.generic_struct(&n)? {
+                        s += &format!("decode_generic_struct!({}, T {{\n", self.name(&n)?);
+                    } else {
+                        s += &format!(
+                            "decode_struct!({}, roundtrip_{} {{\n",
+                            self.name(&n)?,
+                            rename(&n, Some("snake_case"))
+                        );
+                    }
                     for f in &st.fields {
                         s += &self.field(p, f, 4)?;
                     }
@@ -953,7 +1001,21 @@ impl Model {
                                 }
                                 s += "    },\n";
                             }
-                            _ => return Err(format!("newtype enum {n} needs reviewed adapter")),
+                            Fields::Unnamed(fields) if fields.unnamed.len() == 1 => {
+                                if kind == "internal" {
+                                    return Err(format!(
+                                        "internal newtype {n} needs reviewed adapter"
+                                    ));
+                                }
+                                let field = &fields.unnamed[0];
+                                if !field.attrs.is_empty() {
+                                    return Err(format!("newtype field attributes {n}"));
+                                }
+                                self.container_contracts(&field.ty)?;
+                                let ty = self.ty_at(p, &field.ty)?;
+                                s += &format!("    {wire:?} => {ident} ({ty}),\n");
+                            }
+                            _ => return Err(format!("tuple enum {n} needs reviewed adapter")),
                         }
                     }
                     s += "});\n\n";
