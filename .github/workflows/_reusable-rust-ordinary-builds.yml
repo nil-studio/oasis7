@@ -225,6 +225,7 @@ jobs:
         run: |
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,GITHUB_JOB,GITHUB_WORKFLOW_REF,GITHUB_WORKSPACE,RUNNER_TEMP,OASIS7_CAPACITY_PURPOSE python3 scripts/ci-candidate-capacity.py --wait "$RUNNER_TEMP/sdk-reclaim.json"
       - name: Build ordinary test artifacts
+        id: ordinary-build
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           ORDINARY_DELIVERY_VERSION: ${{ fromJSON(inputs.plan).ordinary_artifact_delivery_version || 0 }}
@@ -232,6 +233,15 @@ jobs:
           UNIT_PROFILE_POLICY_SHA: ${{ fromJSON(inputs.plan).policy_sha }}
         run: |
           set -euo pipefail
+          phase=build
+          record_failure() {
+            local rc=$?
+            if (( rc != 0 )); then
+              printf '{"schema_version":1,"phase":"%s","exit_code":%d}\n' "$phase" "$rc" > "$RUNNER_TEMP/ordinary-cache-build-status.json" || true
+            fi
+            exit "$rc"
+          }
+          trap record_failure EXIT
           extra_build_args=()
           if [[ "${GITHUB_JOB:-}" == oasis7-test-build-candidate && "${DEFER_WASM_FIXTURES:-false}" == true ]]; then
             extra_build_args=(--defer-host-docker-wasm-fixtures)
@@ -248,11 +258,25 @@ jobs:
               printf 'ordinary_unit_profile_file=%s bytes=%s\n' "$(basename "$profile")" "$(wc -c < "$profile")"
             fi
           done
+          phase=pack
           if [[ "$ORDINARY_DELIVERY_VERSION" == 1 || "$ORDINARY_DELIVERY_VERSION" == 2 ]]; then
             python3 scripts/ci-test-artifacts.py pack --split-ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/ordinary-archives"
           else
             python3 scripts/ci-test-artifacts.py pack --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/native-tests.tar.gz"
           fi
+      - name: Upload failed ordinary build diagnostics
+        if: failure() && steps.ordinary-build.outcome == 'failure'
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ordinary-build-failure-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ordinary-cache-build-status.json
+            ${{ runner.temp }}/ordinary-cache-restore.json
+            ${{ runner.temp }}/ordinary-cache-unit-profile/units.jsonl
+            ${{ runner.temp }}/ordinary-cache-unit-profile/timings.jsonl
+          if-no-files-found: ignore
+          retention-days: 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: (fromJSON(inputs.plan).ordinary_artifact_delivery_version != 1 && fromJSON(inputs.plan).ordinary_artifact_delivery_version != 2)
         with:
@@ -349,11 +373,12 @@ jobs:
       - name: Report candidate build capacity on failure
         if: failure() && github.job == 'oasis7-test-build-candidate'
         shell: bash
+        timeout-minutes: 2
         run: |
-          df -B1 "$GITHUB_WORKSPACE" "$RUNNER_TEMP" || true
-          df -i "$GITHUB_WORKSPACE" "$RUNNER_TEMP" || true
+          timeout --kill-after=5s 10s df -B1 "$GITHUB_WORKSPACE" "$RUNNER_TEMP" || true
+          timeout --kill-after=5s 10s df -i "$GITHUB_WORKSPACE" "$RUNNER_TEMP" || true
           for path in "$GITHUB_WORKSPACE/target" "$RUNNER_TEMP/native-tests" "$RUNNER_TEMP/ordinary-workspace-cache"; do
-            if [[ -d "$path" && ! -L "$path" ]]; then timeout 30s du -sk "$path" || true; fi
+            if [[ -d "$path" && ! -L "$path" ]]; then timeout --kill-after=5s 20s du -sk "$path" || true; fi
           done
 
   oasis7-wasm-fixtures-candidate:
@@ -524,6 +549,7 @@ jobs:
         run: |
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,RUNNER_OS,GITHUB_JOB,GITHUB_WORKFLOW_REF,GITHUB_WORKSPACE,RUNNER_TEMP,OASIS7_CAPACITY_PURPOSE python3 scripts/ci-candidate-capacity.py --wait "$RUNNER_TEMP/sdk-reclaim.json"
       - name: Build ordinary test artifacts
+        id: ordinary-build
         env:
           SOURCE_SHA: ${{ inputs.source_sha }}
           ORDINARY_DELIVERY_VERSION: ${{ fromJSON(inputs.plan).ordinary_artifact_delivery_version || 0 }}
@@ -531,6 +557,15 @@ jobs:
           UNIT_PROFILE_POLICY_SHA: ${{ fromJSON(inputs.plan).policy_sha }}
         run: |
           set -euo pipefail
+          phase=build
+          record_failure() {
+            local rc=$?
+            if (( rc != 0 )); then
+              printf '{"schema_version":1,"phase":"%s","exit_code":%d}\n' "$phase" "$rc" > "$RUNNER_TEMP/ordinary-cache-build-status.json" || true
+            fi
+            exit "$rc"
+          }
+          trap record_failure EXIT
           extra_build_args=()
           if [[ "${GITHUB_JOB:-}" == oasis7-test-build-candidate && "${DEFER_WASM_FIXTURES:-false}" == true ]]; then
             extra_build_args=(--defer-host-docker-wasm-fixtures)
@@ -547,11 +582,25 @@ jobs:
               printf 'ordinary_unit_profile_file=%s bytes=%s\n' "$(basename "$profile")" "$(wc -c < "$profile")"
             fi
           done
+          phase=pack
           if [[ "$ORDINARY_DELIVERY_VERSION" == 1 || "$ORDINARY_DELIVERY_VERSION" == 2 ]]; then
             python3 scripts/ci-test-artifacts.py pack --split-ordinary --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/ordinary-archives"
           else
             python3 scripts/ci-test-artifacts.py pack --plan "$RUNNER_TEMP/selection.json" --bundle "$RUNNER_TEMP/native-tests" --suite ordinary --output "$RUNNER_TEMP/native-tests.tar.gz"
           fi
+      - name: Upload failed ordinary build diagnostics
+        if: failure() && steps.ordinary-build.outcome == 'failure'
+        timeout-minutes: 2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ordinary-build-failure-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/ordinary-cache-build-status.json
+            ${{ runner.temp }}/ordinary-cache-restore.json
+            ${{ runner.temp }}/ordinary-cache-unit-profile/units.jsonl
+            ${{ runner.temp }}/ordinary-cache-unit-profile/timings.jsonl
+          if-no-files-found: ignore
+          retention-days: 2
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: (fromJSON(inputs.plan).ordinary_artifact_delivery_version != 1 && fromJSON(inputs.plan).ordinary_artifact_delivery_version != 2)
         with:
@@ -648,9 +697,10 @@ jobs:
       - name: Report candidate build capacity on failure
         if: failure() && github.job == 'oasis7-test-build-candidate'
         shell: bash
+        timeout-minutes: 2
         run: |
-          df -B1 "$GITHUB_WORKSPACE" "$RUNNER_TEMP" || true
-          df -i "$GITHUB_WORKSPACE" "$RUNNER_TEMP" || true
+          timeout --kill-after=5s 10s df -B1 "$GITHUB_WORKSPACE" "$RUNNER_TEMP" || true
+          timeout --kill-after=5s 10s df -i "$GITHUB_WORKSPACE" "$RUNNER_TEMP" || true
           for path in "$GITHUB_WORKSPACE/target" "$RUNNER_TEMP/native-tests" "$RUNNER_TEMP/ordinary-workspace-cache"; do
-            if [[ -d "$path" && ! -L "$path" ]]; then timeout 30s du -sk "$path" || true; fi
+            if [[ -d "$path" && ! -L "$path" ]]; then timeout --kill-after=5s 20s du -sk "$path" || true; fi
           done
