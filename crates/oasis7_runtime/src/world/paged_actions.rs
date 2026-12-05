@@ -523,3 +523,7 @@ pub use effects::{
 #[cfg(test)]
 #[path = "command_control_tests.rs"]
 mod command_control_tests;
+
+#[cfg(test)]
+#[path = "paged_safe_alternative_tests.rs"]
+mod safe_alternative_tests;
