@@ -183,13 +183,13 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for Node<'_, '_, '_, C> {
         }
         // Count every occurrence, including duplicates: the previous value
         // remains live while its replacement is decoded. This admits both.
-        // Pinned BTree search is one path, <=11 keys per level; a valid
+        // Pinned BTree search is one path, <=11 keys plus one node visit per level; a valid
         // non-leaf has >=2 children. Reserve every possible String::Ord scan
         // before the stock ValueVisitor can insert its first owned entry.
         let height = usize::BITS - n.max(1).leading_zeros();
         let comparisons = self
             .m
-            .checked(mul(n, 11).and_then(|v| mul(v, height as usize)))?;
+            .checked(mul(n, 12).and_then(|v| mul(v, height as usize)))?;
         let compare_bytes = self
             .m
             .checked(mul(longest, 2).and_then(|v| mul(v, comparisons)))?;
