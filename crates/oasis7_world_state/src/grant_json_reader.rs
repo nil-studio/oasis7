@@ -239,6 +239,27 @@ macro_rules! decode_enum {
 #[path = "grant_json_generated.rs"]
 mod generated;
 
+fn decode_grant_value<C: FnMut() -> bool>(
+    ctx: &mut ControlPageContext<'_, C>,
+    value: &Value,
+    max_owned: usize,
+) -> Result<ReservedValue<oasis7_wasm_abi::CapabilityGrantV2>> {
+    action_reader::qualify_allocations()?;
+    ctx.charge_work(1, 0)?;
+    let bytes = size_of::<oasis7_wasm_abi::CapabilityGrantV2>();
+    if bytes > max_owned {
+        return Err(limited());
+    }
+    let fee = ctx.memory.reserve(bytes, MemoryClass::Ordinary)?;
+    let mut reader = Reader {
+        ctx,
+        fee,
+        maximum: max_owned,
+    };
+    let value = oasis7_wasm_abi::CapabilityGrantV2::read(&mut reader, value, 0)?;
+    Ok(reader.fee.retain(value))
+}
+
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     /// Decode existing Grant JSON with the original derived shape/default rules.
     /// The returned graph holds its Ordinary allocation fee until actual drop.
@@ -248,21 +269,21 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
         value: &Value,
         max_owned: usize,
     ) -> Result<ReservedValue<oasis7_wasm_abi::CapabilityGrantV2>> {
-        self.run(|ctx| {
-            action_reader::qualify_allocations()?;
-            ctx.charge_work(1, 0)?;
-            let bytes = size_of::<oasis7_wasm_abi::CapabilityGrantV2>();
-            if bytes > max_owned {
-                return Err(limited());
-            }
-            let fee = ctx.memory.reserve(bytes, MemoryClass::Ordinary)?;
-            let mut reader = Reader {
-                ctx,
-                fee,
-                maximum: max_owned,
-            };
-            let value = oasis7_wasm_abi::CapabilityGrantV2::read(&mut reader, value, 0)?;
-            Ok(reader.fee.retain(value))
+        self.run(|ctx| decode_grant_value(ctx, value, max_owned))
+    }
+
+    /// Preserve a legacy DATA predicate where a malformed Grant means absent.
+    /// Only the private shape sentinel becomes None. Work is never refunded;
+    /// resource, unsupported-layout, cancellation and panic failures stay fatal.
+    /// A successful shape decode still grants no authorization or validity.
+    pub fn try_decode_capability_grant_value(
+        &mut self,
+        value: &Value,
+        max_owned: usize,
+    ) -> Result<Option<ReservedValue<oasis7_wasm_abi::CapabilityGrantV2>>> {
+        self.run(|ctx| match decode_grant_value(ctx, value, max_owned) {
+            Err(ControlPageError::Invalid("capability grant JSON shape")) => Ok(None),
+            result => result.map(Some),
         })
     }
 }
