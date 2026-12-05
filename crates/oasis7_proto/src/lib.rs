@@ -42,3 +42,6 @@ mod cbor_compatibility_tests;
 pub mod cbor_decode_preflight;
 
 pub mod orthogonal_intent;
+
+#[cfg(test)]
+mod budgeted_root_frame_pilot;
