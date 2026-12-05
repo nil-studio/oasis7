@@ -9,7 +9,9 @@ use oasis7_wasm_abi::{
     ModuleSandbox, canonical_hash,
 };
 use serde_json::Value as JsonValue;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
+#[cfg(test)]
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -38,8 +40,10 @@ pub(super) use indexed_memory::IndexedCommandParts;
 mod indexed_sandbox;
 #[path = "paged_command_visual.rs"]
 mod indexed_visual;
-pub(in crate::world) use indexed_visual::{PaidVisualTarget, admit_visual_target, apply_paid_visual_event};
 pub(super) use indexed_sandbox::IndexedCommandInput;
+pub(in crate::world) use indexed_visual::{
+    PaidVisualTarget, admit_visual_target, apply_paid_visual_event,
+};
 
 const MODULE_RUNTIME_FEE_BYTES_PER_UNIT: u64 = 1_024;
 
