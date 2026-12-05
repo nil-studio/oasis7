@@ -35,6 +35,21 @@ fn tree_entries(len: usize) -> usize {
         len
     }
 }
+fn tree_iteration<C: FnMut() -> bool>(
+    len: usize,
+    depth: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    let visits = if super::RETAINED_EVENT_CAPACITY {
+        let height = usize::BITS as usize - len.max(1).leading_zeros() as usize;
+        add(add(mul(len, 2)?, mul(height, 2)?)?, 1)?
+    } else {
+        len
+    };
+    ctx.charge_work_at_depth(visits as u64, 0, depth)?;
+    Ok(())
+}
+
 fn text<C: FnMut() -> bool>(
     s: &String,
     d: usize,
@@ -343,7 +358,7 @@ pub(in crate::world) fn audit<C: FnMut() -> bool>(
         n = add(n, json(value, d + 1, c)?)?;
     }
     n = add(n, json(audience, d + 1, c)?)?;
-    c.charge_work_at_depth(committed_effect_receipt_ids.len() as u64, 0, d + 1)?;
+    tree_iteration(committed_effect_receipt_ids.len(), d + 1, c)?;
     n = add(
         n,
         requested_btree_bytes::<String, ()>(tree_entries(committed_effect_receipt_ids.len()))
@@ -417,7 +432,7 @@ pub(in crate::world) fn command_event_allocation<C: FnMut() -> bool>(
             n = add(n, grant(value, 4, ctx)?)?;
             n = add(n, nonce(nonce_record, 4, ctx)?)?;
             n = add(n, audit(receipt, 4, ctx)?)?;
-            ctx.charge_work_at_depth(effect_receipt_links.len() as u64, 0, 4)?;
+            tree_iteration(effect_receipt_links.len(), 4, ctx)?;
             n = add(
                 n,
                 requested_btree_bytes::<String, crate::CapabilityEffectReceiptLink>(tree_entries(
