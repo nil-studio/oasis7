@@ -92,7 +92,7 @@ pub(in crate::world) trait AuthorityValidationWork {
     ) -> Result<(), Self::Error>;
     fn lookup(&mut self, count: usize, key: &str) -> Result<(), Self::Error> {
         let depth = (usize::BITS - count.max(1).leading_zeros()) as u64;
-        let comparisons = 11 * depth;
+        let comparisons = 12 * depth;
         let bytes = (key.len() as u64)
             .checked_mul(2)
             .and_then(|n| n.checked_mul(comparisons))

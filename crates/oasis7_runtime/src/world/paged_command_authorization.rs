@@ -125,11 +125,11 @@ impl<V> Update<V> {
         })
     }
 }
-// Qualified std BTree nodes have at most 11 keys; every non-leaf has at
+// Qualified std BTree nodes have at most 11 keys plus a node visit; every non-leaf has at
 // least two children. bit_length(count) therefore bounds visited levels.
 fn tree_comparisons(count: usize, calls: usize) -> Result<usize, PagedActionError> {
     let depth = (usize::BITS - count.max(1).leading_zeros()) as usize;
-    mul(mul(11, depth)?, calls)
+    mul(mul(12, depth)?, calls)
 }
 pub(super) struct PreparedMap<V> {
     skeleton: BTreeMap<String, V>,
