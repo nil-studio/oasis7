@@ -100,48 +100,86 @@ impl World {
         record: &CapabilityAuthorityRecord,
         certificate: &GovernanceFinalityCertificate,
     ) -> Result<(), WorldError> {
+        self.verify_authority_finality_with_admission(
+            record,
+            certificate,
+            &mut crate::world::governance::FinalityAdmission::hot(),
+        )
+    }
+    fn verify_authority_finality_with_admission<C: FnMut() -> bool>(
+        &self,
+        record: &CapabilityAuthorityRecord,
+        certificate: &GovernanceFinalityCertificate,
+        work: &mut crate::world::governance::FinalityAdmission<'_, '_, C>,
+    ) -> Result<(), WorldError> {
+        work.lookup(self.governance_finality_epoch_snapshots.len(), 8)?;
         if !self
             .governance_finality_epoch_snapshots
             .contains_key(&certificate.epoch_id)
         {
-            return Err(deny(
+            return Err(work.authorization_error(format_args!(
                 "authority finality requires a historical governance epoch snapshot",
-            ));
+            )));
         }
+        work.lookup(self.proposals.len(), 8)?;
         let proposal = self
             .proposals
             .get(&certificate.proposal_id)
-            .ok_or_else(|| deny("authority finality proposal is not known"))?;
+            .ok_or_else(|| {
+                work.authorization_error(format_args!("authority finality proposal is not known"))
+            })?;
         let proposal_manifest_hash = match &proposal.status {
             ProposalStatus::Approved { manifest_hash, .. }
             | ProposalStatus::Applied { manifest_hash } => manifest_hash,
-            _ => return Err(deny("authority finality proposal is not approved")),
+            _ => {
+                return Err(work.authorization_error(format_args!(
+                    "authority finality proposal is not approved"
+                )));
+            }
         };
-        if proposal_manifest_hash != &certificate.manifest_hash {
-            return Err(deny("authority finality proposal manifest hash mismatch"));
+        if !work.eq(proposal_manifest_hash, &certificate.manifest_hash)? {
+            return Err(work.authorization_error(format_args!(
+                "authority finality proposal manifest hash mismatch"
+            )));
         }
-        self.validate_governance_finality_certificate(
+        self.validate_finality_certificate_with_admission(
             certificate.proposal_id,
             certificate.manifest_hash.as_str(),
             certificate.epoch_id,
             certificate,
+            work,
         )
-        .map_err(|error| deny(format!("authority finality certificate: {error:?}")))?;
+        .map_err(|error| {
+            work.authorization_error(format_args!("authority finality certificate: {error:?}"))
+        })?;
         if record.finality_epoch != certificate.epoch_id {
-            return Err(deny("authority finality epoch does not match certificate"));
+            return Err(work.authorization_error(format_args!(
+                "authority finality epoch does not match certificate"
+            )));
         }
+        work.lookup(certificate.signatures.len(), record.issuer_id.len())?;
         if !certificate.signatures.contains_key(&record.issuer_id) {
-            return Err(deny(
+            return Err(work.authorization_error(format_args!(
                 "authority issuer identity is not one of the finality signers",
-            ));
+            )));
         }
+        work.lookup(
+            self.state.node_identity_bindings.len(),
+            record.issuer_id.len(),
+        )?;
         let signer_public_key = self
             .node_identity_public_key(record.issuer_id.as_str())
-            .ok_or_else(|| deny("authority issuer identity is not trusted"))?;
+            .ok_or_else(|| {
+                work.authorization_error(format_args!("authority issuer identity is not trusted"))
+            })?;
+        work.work(
+            1,
+            (signer_public_key.len() + record.public_key_hex.len()) as u64,
+        )?;
         if !signer_public_key.eq_ignore_ascii_case(record.public_key_hex.trim()) {
-            return Err(deny(
+            return Err(work.authorization_error(format_args!(
                 "authority issuer key does not match its finality signer identity",
-            ));
+            )));
         }
         Ok(())
     }
@@ -151,77 +189,117 @@ impl World {
         record: &CapabilityAuthorityRecord,
         proof: &CapabilityAuthorityFinalityProof,
     ) -> Result<(), WorldError> {
+        self.verify_authority_proof_with_admission(
+            record,
+            proof,
+            &mut crate::world::governance::FinalityAdmission::hot(),
+        )
+    }
+    pub(in crate::world) fn verify_indexed_capability_authority_finality_proof<
+        C: FnMut() -> bool,
+    >(
+        &self,
+        record: &CapabilityAuthorityRecord,
+        proof: &CapabilityAuthorityFinalityProof,
+        ctx: &mut oasis7_world_state::control_page_cbor::ControlPageContext<'_, C>,
+    ) -> Result<(), super::effect_event_stage::StageError> {
+        ctx.contribute(|ctx| {
+            let mut work = crate::world::governance::FinalityAdmission::paid(ctx)?;
+            let result = self.verify_authority_proof_with_admission(record, proof, &mut work);
+            work.finish(result)
+        })
+    }
+    fn verify_authority_proof_with_admission<C: FnMut() -> bool>(
+        &self,
+        record: &CapabilityAuthorityRecord,
+        proof: &CapabilityAuthorityFinalityProof,
+        work: &mut crate::world::governance::FinalityAdmission<'_, '_, C>,
+    ) -> Result<(), WorldError> {
+        work.work(1, 0)?;
         if proof.proof_version != CapabilityAuthorityFinalityProof::PROOF_VERSION_V1 {
-            return Err(deny(
+            return Err(work.authorization_error(format_args!(
                 "capability authority finality proof version is unsupported",
-            ));
+            )));
         }
-        let expected_binding = CapabilityAuthorityFinalityBinding::from_record(record)
-            .map_err(|error| deny(format!("capability authority binding: {error}")))?;
-        if proof.binding != expected_binding {
-            return Err(deny(
-                "capability authority finality proof does not match authority record",
-            ));
+        if !matches_authority_binding(record, &proof.binding, work)? {
+            return Err(work.authorization_error(format_args!(
+                "capability authority finality proof does not match authority record"
+            )));
         }
-        self.verify_capability_authority_finality(record, &proof.certificate)?;
-        let certificate_signers: BTreeSet<&String> = proof.certificate.signatures.keys().collect();
-        let proof_signers: BTreeSet<&String> = proof.signatures.keys().collect();
-        if proof_signers != certificate_signers {
-            return Err(deny(
-                "capability authority finality proof signer set does not match certificate",
-            ));
+        self.verify_authority_finality_with_admission(record, &proof.certificate, work)?;
+        if proof.signatures.len() != proof.certificate.signatures.len() {
+            return Err(work.authorization_error(format_args!(
+                "capability authority finality proof signer set does not match certificate"
+            )));
+        }
+        for (left, right) in proof
+            .signatures
+            .keys()
+            .zip(proof.certificate.signatures.keys())
+        {
+            if !work.eq(left, right)? {
+                return Err(work.authorization_error(format_args!(
+                    "capability authority finality proof signer set does not match certificate"
+                )));
+            }
         }
         for (node_id, signature_with_prefix) in &proof.signatures {
+            work.work(1, signature_with_prefix.len() as u64)?;
             let signature_hex = signature_with_prefix
                 .strip_prefix(CapabilityAuthorityFinalityProof::SIGNATURE_PREFIX_ED25519_V1)
                 .ok_or_else(|| {
-                    deny(format!(
+                    work.authorization_error(format_args!(
                         "capability authority proof signature prefix mismatch for {node_id}"
                     ))
                 })?;
+            work.lookup(self.state.node_identity_bindings.len(), node_id.len())?;
             let signer_public_key =
                 self.node_identity_public_key(node_id.as_str())
                     .ok_or_else(|| {
-                        deny(format!(
+                        work.authorization_error(format_args!(
                             "capability authority proof signer is not trusted: {node_id}"
                         ))
                     })?;
+            work.hex(signer_public_key)?;
             let public_key_bytes: [u8; 32] = hex::decode(signer_public_key)
                 .map_err(|_| {
-                    deny(format!(
+                    work.authorization_error(format_args!(
                         "capability authority proof signer key is invalid: {node_id}"
                     ))
                 })?
                 .try_into()
                 .map_err(|_| {
-                    deny(format!(
+                    work.authorization_error(format_args!(
                         "capability authority proof signer key length is invalid: {node_id}"
                     ))
                 })?;
+            work.hex(signature_hex)?;
             let signature_bytes: [u8; 64] = hex::decode(signature_hex)
                 .map_err(|_| {
-                    deny(format!(
+                    work.authorization_error(format_args!(
                         "capability authority proof signature is invalid: {node_id}"
                     ))
                 })?
                 .try_into()
                 .map_err(|_| {
-                    deny(format!(
+                    work.authorization_error(format_args!(
                         "capability authority proof signature length is invalid: {node_id}"
                     ))
                 })?;
             let verifying_key = VerifyingKey::from_bytes(&public_key_bytes).map_err(|_| {
-                deny(format!(
+                work.authorization_error(format_args!(
                     "capability authority proof signer key is invalid: {node_id}"
                 ))
             })?;
-            let payload = proof
-                .signing_payload_v1(node_id.as_str())
-                .map_err(|error| deny(format!("capability authority proof payload: {error}")))?;
+            let payload = work.canonical(&proof.signing_payload_input_v1(node_id))?;
+            work.work(
+                1 + (payload.as_ref().len() as u64).div_ceil(64),
+                payload.as_ref().len() as u64,
+            )?;
             verifying_key
-                .verify(payload.as_slice(), &Signature::from_bytes(&signature_bytes))
+                .verify(payload.as_ref(), &Signature::from_bytes(&signature_bytes))
                 .map_err(|_| {
-                    deny(format!(
+                    work.authorization_error(format_args!(
                         "capability authority proof signature failed: {node_id}"
                     ))
                 })?;
@@ -524,6 +602,74 @@ pub(super) use grant_projection::{
     validate_and_project_registered_grant,
     validate_and_project_registered_grant_with_revocation_state,
 };
+
+fn matches_authority_binding<C: FnMut() -> bool>(
+    record: &CapabilityAuthorityRecord,
+    binding: &CapabilityAuthorityFinalityBinding,
+    work: &mut crate::world::governance::FinalityAdmission<'_, '_, C>,
+) -> Result<bool, WorldError> {
+    let CapabilityAuthorityFinalityBinding {
+        authority_record_hash,
+        issuer_id,
+        issuer_kind,
+        key_id,
+        issuer_public_key_hex,
+        issuer_key_epoch,
+        governance_epoch,
+        finalized_receipt_id,
+        authority_rotation_receipt_id,
+        world_id,
+        branch_id,
+        finality_epoch,
+        finality_block_hash,
+        finality_status,
+    } = binding;
+    let expected_hash = work.hash(record)?;
+    if !work.eq(authority_record_hash, &expected_hash)? {
+        return Ok(false);
+    }
+    for (left, right) in [
+        (issuer_id, &record.issuer_id),
+        (issuer_kind, &record.issuer_kind),
+        (key_id, &record.key_id),
+        (issuer_public_key_hex, &record.public_key_hex),
+    ] {
+        if !work.eq(left, right)? {
+            return Ok(false);
+        }
+    }
+    work.work(2, 0)?;
+    if *issuer_key_epoch != record.issuer_key_epoch || *governance_epoch != record.governance_epoch
+    {
+        return Ok(false);
+    }
+    if !work.eq(finalized_receipt_id, &record.finalized_receipt_id)? {
+        return Ok(false);
+    }
+    match (
+        authority_rotation_receipt_id,
+        &record.authority_rotation_receipt_id,
+    ) {
+        (Some(left), Some(right)) => {
+            if !work.eq(left, right)? {
+                return Ok(false);
+            }
+        }
+        (None, None) => {}
+        _ => return Ok(false),
+    }
+    for (left, right) in [(world_id, &record.world_id), (branch_id, &record.branch_id)] {
+        if !work.eq(left, right)? {
+            return Ok(false);
+        }
+    }
+    work.work(1, 0)?;
+    if *finality_epoch != record.finality_epoch {
+        return Ok(false);
+    }
+    Ok(work.eq(finality_block_hash, &record.finality_block_hash)?
+        && work.eq(finality_status, &record.finality_status)?)
+}
 
 #[allow(clippy::too_many_arguments)]
 fn apply_command_commit(

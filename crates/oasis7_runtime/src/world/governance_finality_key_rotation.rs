@@ -32,25 +32,57 @@ fn verify_key_proof(
     proof: &FinalityKeyRotationProofV1,
     role: FinalityKeyRotationRoleV1,
 ) -> Result<(), WorldError> {
+    verify_key_proof_with_admission(
+        body,
+        proof,
+        role,
+        &mut crate::world::governance::FinalityAdmission::hot(),
+    )
+}
+fn verify_key_proof_with_admission<C: FnMut() -> bool>(
+    body: &FinalityKeyRotationBodyV1,
+    proof: &FinalityKeyRotationProofV1,
+    role: FinalityKeyRotationRoleV1,
+    work: &mut crate::world::governance::FinalityAdmission<'_, '_, C>,
+) -> Result<(), WorldError> {
+    work.admitted_body(body)?;
+    work.work(2, proof.signature_hex.len() as u64)?;
+    // Every String error of this fixed shape validator is a static literal
+    // (maximum 87 bytes); it has no formatted/caller-owned child.
+    work.reserve(96)?;
     proof.validate_for(body, role).map_err(invalid)?;
     let public = match role {
         FinalityKeyRotationRoleV1::OldKeyAuthorization => &body.old_public_key_hex,
         FinalityKeyRotationRoleV1::NewKeyPossession => &body.new_public_key_hex,
     };
-    let bytes: [u8; 32] = hex::decode(public)
-        .map_err(|e| invalid(e.to_string()))?
-        .try_into()
-        .map_err(|_| invalid("rotation public key length"))?;
-    let key = VerifyingKey::from_bytes(&bytes).map_err(|e| invalid(e.to_string()))?;
-    let signature = Signature::from_slice(
-        &hex::decode(&proof.signature_hex).map_err(|e| invalid(e.to_string()))?,
-    )
-    .map_err(|e| invalid(e.to_string()))?;
+    work.work(2, (public.len() + proof.signature_hex.len()) as u64)?;
+    let mut bytes = [0u8; 32];
+    hex::decode_to_slice(public, &mut bytes)
+        .map_err(|error| work.error(true, format_args!("{error}")))?;
+    let key = VerifyingKey::from_bytes(&bytes)
+        .map_err(|error| work.error(true, format_args!("{error}")))?;
+    let mut signature = [0u8; 64];
+    hex::decode_to_slice(&proof.signature_hex, &mut signature)
+        .map_err(|error| work.error(true, format_args!("{error}")))?;
+    let signature = Signature::from_bytes(&signature);
+    work.work(1, 32)?;
     if key.is_weak() {
-        return Err(invalid("rotation weak public key"));
+        return Err(work.error(true, format_args!("rotation weak public key")));
     }
-    key.verify_strict(&body.signing_bytes(role).map_err(invalid)?, &signature)
-        .map_err(|_| invalid("rotation key proof rejected"))
+    work.admitted_body(body)?;
+    work.reserve(96)?;
+    body.validate().map_err(invalid)?;
+    let payload = work.framed(
+        body,
+        role.domain(),
+        oasis7_agent_api::world_action::FINALITY_KEY_ROTATION_MAX_BYTES_V1,
+    )?;
+    work.work(
+        1 + (payload.as_ref().len() as u64).div_ceil(64),
+        payload.as_ref().len() as u64,
+    )?;
+    key.verify_strict(payload.as_ref(), &signature)
+        .map_err(|_| work.error(true, format_args!("rotation key proof rejected")))
 }
 
 impl World {
@@ -61,31 +93,87 @@ impl World {
         selected: &BTreeMap<String, &GovernanceValidatorAdmissionRecord>,
         epoch: u64,
     ) -> Result<(), WorldError> {
-        self.validate_retained_rotation_namespace(admissions)?;
+        self.project_finality_key_rotations_with_admission(
+            registry,
+            admissions,
+            selected,
+            epoch,
+            &mut crate::world::governance::FinalityAdmission::hot(),
+        )
+    }
+    pub(in crate::world) fn project_finality_key_rotations_with_admission<C: FnMut() -> bool>(
+        &self,
+        registry: &mut GovernanceFinalitySignerRegistry,
+        admissions: &BTreeMap<String, GovernanceValidatorAdmissionRecord>,
+        selected: &BTreeMap<String, &GovernanceValidatorAdmissionRecord>,
+        epoch: u64,
+        work: &mut crate::world::governance::FinalityAdmission<'_, '_, C>,
+    ) -> Result<(), WorldError> {
+        self.validate_retained_rotation_namespace_with_admission(admissions, work)?;
         if self.state.governance_finality_key_rotations.len() > MAX_FINALITY_KEY_ROTATION_RECORDS_V1
         {
-            return Err(invalid("rotation history capacity exceeded"));
+            return Err(work.error(true, format_args!("rotation history capacity exceeded")));
         }
+        let maximum = self.state.governance_finality_key_rotations.len();
+        work.tree::<&str, Vec<&FinalityKeyRotationRecordV1>>(maximum)?;
+        // RawVec starts at four pointer elements and doubles. Across groups,
+        // sum(capacity) <= 4 * number_of_records; stable sort scratch <= n.
+        work.scratch::<&FinalityKeyRotationRecordV1>(
+            maximum.checked_mul(5).ok_or(WorldError::JournalMismatch)?,
+        )?;
         let mut groups: BTreeMap<&str, Vec<&FinalityKeyRotationRecordV1>> = BTreeMap::new();
         for (id, record) in &self.state.governance_finality_key_rotations {
+            work.reserve(96)?;
+            let (body, old, new) = record.typed_parts().map_err(invalid)?;
+            for _ in 0..3 {
+                work.admitted_body(body)?;
+            }
+            work.authorization(&record.authorized_action.authorization, true)?;
+            work.authorization(&record.authorized_action.authorization, false)?;
+            work.authorization(&body.authorization, false)?;
+            work.work(
+                8 + record.authorized_action.authorization.signatures.len() as u64,
+                (old.signature_hex.len()
+                    + new.signature_hex.len()
+                    + body.authorization.controller_account_id.len()) as u64,
+            )?;
             record.validate().map_err(invalid)?;
             let body = record.body().map_err(invalid)?;
-            if id != &body.rotation_id {
-                return Err(invalid("rotation record identity mismatch"));
+            if !work.eq(id, &body.rotation_id)? {
+                return Err(work.error(true, format_args!("rotation record identity mismatch")));
             }
+            work.lookup(maximum, body.candidate_id.len())?;
             groups.entry(&body.candidate_id).or_default().push(record);
         }
         for (candidate_id, mut records) in groups {
-            let admission = admissions
-                .get(candidate_id)
-                .ok_or_else(|| invalid("rotation original admission missing"))?;
+            work.lookup(admissions.len(), candidate_id.len())?;
+            let admission = admissions.get(candidate_id).ok_or_else(|| {
+                work.error(true, format_args!("rotation original admission missing"))
+            })?;
+            work.work(
+                (records.len() as u64)
+                    .checked_mul(records.len() as u64 + 1)
+                    .and_then(|n| n.checked_mul(11))
+                    .ok_or(WorldError::JournalMismatch)?,
+                0,
+            )?;
             records.sort_by_key(|r| r.body().map(|b| b.expected_generation).unwrap_or(u64::MAX));
             let mut generation = 0_u64;
+            work.text(&admission.finality_signer_public_key)?;
             let mut key = admission.finality_signer_public_key.clone();
+            work.text(&key)?;
             let mut effective_key = key.clone();
             let mut previous_activation = None;
             for record in records {
+                work.work(8, 0)?;
                 let (body, old, new) = record.typed_parts().map_err(invalid)?;
+                work.work(
+                    2,
+                    (body.node_id.len()
+                        + admission.node_id.len()
+                        + body.old_public_key_hex.len()
+                        + key.len()) as u64,
+                )?;
                 if body.node_id != admission.node_id
                     || body.expected_generation != generation
                     || body.old_public_key_hex != key
@@ -95,21 +183,37 @@ impl World {
                         .checked_mul(self.governance_execution_policy().epoch_length_ticks)
                         != Some(body.activation_height)
                 {
-                    return Err(invalid(
-                        "rotation history key, generation or boundary discontinuity",
+                    return Err(work.error(
+                        true,
+                        format_args!("rotation history key, generation or boundary discontinuity"),
                     ));
                 }
-                verify_key_proof(body, old, FinalityKeyRotationRoleV1::OldKeyAuthorization)?;
-                verify_key_proof(body, new, FinalityKeyRotationRoleV1::NewKeyPossession)?;
+                verify_key_proof_with_admission(
+                    body,
+                    old,
+                    FinalityKeyRotationRoleV1::OldKeyAuthorization,
+                    work,
+                )?;
+                verify_key_proof_with_admission(
+                    body,
+                    new,
+                    FinalityKeyRotationRoleV1::NewKeyPossession,
+                    work,
+                )?;
+                work.text(&body.new_public_key_hex)?;
                 key = body.new_public_key_hex.clone();
-                generation = generation
-                    .checked_add(1)
-                    .ok_or_else(|| invalid("rotation generation exhausted"))?;
+                generation = generation.checked_add(1).ok_or_else(|| {
+                    work.error(true, format_args!("rotation generation exhausted"))
+                })?;
                 previous_activation = Some(body.activation_height);
                 if body.target_epoch <= epoch {
+                    work.text(&key)?;
                     effective_key = key.clone();
                 }
             }
+            work.lookup(selected.len(), admission.node_id.len())?;
+            work.lookup(registry.signer_bindings.len(), admission.node_id.len())?;
+            work.work(1, candidate_id.len() as u64)?;
             if selected
                 .get(&admission.node_id)
                 .map(|a| a.candidate_id.as_str())
@@ -124,6 +228,7 @@ impl World {
                     .activation_epoch
                     .is_some_and(|height| height <= epoch)
             {
+                work.text(&admission.node_id)?;
                 registry
                     .signer_bindings
                     .insert(admission.node_id.clone(), effective_key);
