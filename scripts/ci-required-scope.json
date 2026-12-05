@@ -2509,7 +2509,8 @@
     ],
     "oasis7_agent_api": [
       "crates/oasis7_game_client/src/game_read_api*.rs",
-      "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json"
+      "crates/oasis7_agent_api/tests/fixtures/signed_read_bootstrap.json",
+      "fixtures/action_serde_v2/**"
     ],
     "oasis7_game_client": [
       "fixtures/orthogonal-blob-download/**",
@@ -3653,6 +3654,13 @@
         "workflow_governance"
       ],
       "reason": "llm_baseline_fixtures"
+    },
+    {
+      "match": [
+        "fixtures/action_serde_v2/**"
+      ],
+      "groups": [],
+      "reason": "independent_action_abi_oracle_fixtures"
     },
     {
       "match": [

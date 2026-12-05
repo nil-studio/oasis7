@@ -344,6 +344,27 @@ class SelectionPart5(unittest.TestCase):
         with self.assertRaises(selector.UnknownInputsError):
             selector.select(config, self.base, self.commit())
 
+    def test_action_oracle_fixture_only_selects_agent_api(self):
+        # Load the actual checked-in policy, not a synthesized path mapping.
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        path = 'fixtures/action_serde_v2/world_rule_direct.json'
+        base = self.base
+        for content in ('{"fixture":1}', '{"fixture":2}', None):
+            with self.subTest(content=content):
+                if content is None:
+                    Path(path).unlink()
+                else:
+                    self.write(path, content)
+                head = self.commit()
+                plan = selector.select(config, base, head)
+                self.assertEqual(plan['scope'], 'targeted')
+                self.assertEqual(plan['workspace_support_profiles'], ['oasis7_agent_api'])
+                self.assertEqual(set(plan['groups']), {'baseline', 'workspace_support'})
+                base = head
+        self.write('fixtures/action_serde_v2_neighbor/unknown.json', '{}')
+        with self.assertRaises(selector.UnknownInputsError):
+            selector.select(config, base, self.commit())
+
     def test_profile_path_mapping_rejects_unknown_profiles_and_malformed_paths(self):
         for mapping in [[], {'unknown-profile': ['crates/core/src/lib.rs']},
                         {selector.SUPPORT_PROFILES[0]: []},
