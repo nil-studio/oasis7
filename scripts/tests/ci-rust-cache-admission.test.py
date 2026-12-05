@@ -897,8 +897,19 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
         os_map = {'Linux': 'Linux', 'Windows': 'Windows_NT', 'macOS': 'Darwin'}
         return frozenset((os_map[os_name], arch.lower()) for os_name, arch in admission_platforms)
 
+    # Brand-new 1st-generation image-digest cache namespaces with zero retired predecessors yet.
+    # Rotating any namespace listed here out of DEPENDENCY_PLATFORMS fails closed until moved to RETIRED_NAMESPACES.
+    INITIAL_IMAGE_NAMESPACES: frozenset[str] = frozenset()
+
     @classmethod
-    def assert_registry_parity(cls, families, platforms, dep_platforms, retired_namespaces):
+    def assert_registry_parity(
+        cls,
+        families,
+        platforms,
+        dep_platforms,
+        retired_namespaces,
+        unrotated_image_namespaces: frozenset[str] = INITIAL_IMAGE_NAMESPACES,
+    ):
         active_by_ns = {}
         for fam, (namespace, _wf, _job) in families.items():
             if fam not in platforms:
@@ -925,11 +936,16 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
         dangling = set(retired_namespaces.values()) - actual_ns
         if dangling:
             raise AssertionError(f'retired namespaces point to non-active targets: {sorted(dangling)}')
-        # Every active image-digest namespace must retain at least one retired predecessor when rotated.
         digest_re = admission.re.compile(r'-[0-9a-f]{64}\Z')
         active_image_ns = {ns for ns in actual_ns if digest_re.search(ns)}
+        stale_unrotated = set(unrotated_image_namespaces) - active_image_ns
+        if stale_unrotated:
+            raise AssertionError(
+                f'unrotated 1st-gen image namespaces are not active (must move to RETIRED_NAMESPACES): '
+                f'{sorted(stale_unrotated)}'
+            )
         covered_targets = {target for target in retired_namespaces.values() if digest_re.search(target)}
-        uncovered = active_image_ns - covered_targets
+        uncovered = active_image_ns - covered_targets - set(unrotated_image_namespaces)
         if uncovered:
             raise AssertionError(f'active image namespaces missing retired predecessor mapping: {sorted(uncovered)}')
 
@@ -937,16 +953,13 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
     def validate_all_workflow_rust_cache_steps(cls, workflow_texts: dict[str, str], families: dict):
         import re
 
-        step_re = re.compile(
-            r'(?ms)^      - (?:name: [^\n]+\n        )?uses: Swatinem/rust-cache@[^\n]+\n(.*?)(?=^      - |\Z)'
-        )
+        job_re = re.compile(r'(?ms)^  ([A-Za-z0-9_-]+):\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)')
+        step_block_re = re.compile(r'(?ms)^      - .*?(?=^      - |\Z)')
         # Collect reusable caller inputs for _reusable-package-native.yml.
         native_callers: list[tuple[str, dict[str, str]]] = []
         for wf_name, text in workflow_texts.items():
-            for job_match in re.finditer(
-                r'(?ms)^  ([A-Za-z0-9_-]+):\n(.*?)(?=^  [A-Za-z0-9_-]+:\n|\Z)',
-                text.split('\njobs:\n', 1)[1] if '\njobs:\n' in text else '',
-            ):
+            jobs_section = text.split('\njobs:\n', 1)[1] if '\njobs:\n' in text else ''
+            for job_match in job_re.finditer(jobs_section):
                 job_name, body = job_match.group(1), job_match.group(2)
                 if 'uses: ./.github/workflows/_reusable-package-native.yml' not in body:
                     continue
@@ -962,73 +975,91 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
 
         writers_checked = 0
         for wf_name, text in sorted(workflow_texts.items()):
+            expected_occurrences = text.count('Swatinem/rust-cache@')
+            matched_occurrences = 0
             anchors = dict(re.findall(r'&([A-Za-z0-9_-]+)\s+(\S+)', text))
             declared_env = dict(re.findall(r'^\s{2,6}([A-Z0-9_]+):\s*(\S+)\s*$', text, re.M))
-            for match in step_re.finditer(text):
-                block = match.group(0)
-                save_match = re.search(r'^\s+save-if:\s*(.+)$', block, re.M)
-                if save_match is None:
-                    raise AssertionError(f'{wf_name}: Swatinem/rust-cache step omits explicit save-if')
-                save_val = save_match.group(1).strip()
-                if save_val == 'false':
-                    continue
-                fam_match = re.search(r'^\s+OASIS7_DEPENDENCY_CACHE_FAMILY:\s*(.+)$', block, re.M)
-                key_match = re.search(r'^\s+shared-key:\s*(.+)$', block, re.M)
-                if fam_match is None or key_match is None:
-                    raise AssertionError(f'{wf_name}: writable Swatinem/rust-cache step lacks family or shared-key')
-                if 'NODE_OPTIONS:' not in block or 'OASIS7_DEPENDENCY_CACHE_PYTHON:' not in block:
-                    raise AssertionError(f'{wf_name}: writable Swatinem/rust-cache step lacks admission preload env')
-                raw_fam = fam_match.group(1).strip()
-                raw_key = key_match.group(1).strip()
-                if raw_key.startswith('*'):
-                    raw_key = anchors[raw_key[1:]]
-                elif raw_key.startswith('${{ env.') and raw_key.endswith(' }}'):
-                    env_name = raw_key.removeprefix('${{ env.').removesuffix(' }}').strip()
-                    raw_key = declared_env[env_name]
-
-                pairs: list[tuple[str, str]] = []
-                if raw_fam == '${{ matrix.family }}' and raw_key == '${{ matrix.namespace }}':
-                    for inc_fam, inc_ns in re.findall(
-                        r'family:\s*(\S+)\s*\n\s*image:[^\n]+\n\s*namespace:\s*(\S+)', text
-                    ):
-                        pairs.append((inc_fam, inc_ns))
-                    if not pairs:
-                        raise AssertionError(f'{wf_name}: matrix cache writer resolved zero pairs')
-                elif 'inputs.linux_cache_family' in raw_fam:
-                    for job_name, caller in native_callers:
-                        if caller.get('mode') == 'testnet-stage' and job_name != 'package-native-trusted':
-                            continue
-                        cfam = caller.get('linux_cache_family', '')
-                        ckey = caller.get('linux_cache_shared_key', '')
-                        if not cfam or not ckey:
-                            continue
-                        if '&&' in cfam and '||' in cfam:
-                            branches_f = re.findall(r"'([^']+)'", cfam)
-                            branches_k = re.findall(r"'([^']+)'", ckey)
-                            pairs.extend(zip(branches_f[-2:], branches_k[-2:]))
-                        else:
-                            pairs.append((cfam.strip("'\""), ckey.strip("'\"")))
-                elif 'release-windows' in raw_fam and 'release-macos' in raw_fam:
-                    for _job_name, caller in native_callers:
-                        if caller.get('non_linux_cache_save_enabled') == 'true':
-                            prefix = caller['non_linux_cache_shared_key_prefix'].strip("'\"")
-                            pairs.append(('release-windows', f'{prefix}-Windows-native-trusted-v2'))
-                            pairs.append(('release-macos', f'{prefix}-macOS-x86_64-apple-darwin-trusted-v2'))
-                else:
-                    pairs.append((raw_fam, raw_key))
-
-                if not pairs:
-                    raise AssertionError(f'{wf_name}: unresolved writer step {raw_fam} / {raw_key}')
-                for resolved_fam, resolved_key in pairs:
-                    if resolved_fam not in families:
-                        raise AssertionError(f'{wf_name}: unknown admission family {resolved_fam!r}')
-                    expected_key = families[resolved_fam][0]
-                    if resolved_key != expected_key:
+            jobs_section = text.split('\njobs:\n', 1)[1] if '\njobs:\n' in text else ''
+            for job_match in job_re.finditer(jobs_section):
+                job_name, job_body = job_match.group(1), job_match.group(2)
+                for step_match in step_block_re.finditer(job_body):
+                    block = step_match.group(0)
+                    step_hits = block.count('Swatinem/rust-cache@')
+                    if step_hits == 0:
+                        continue
+                    matched_occurrences += step_hits
+                    save_match = re.search(r'^\s+save-if:\s*(.+)$', block, re.M)
+                    if save_match is None:
+                        raise AssertionError(f'{wf_name}:{job_name}: Swatinem/rust-cache step omits explicit save-if')
+                    save_val = save_match.group(1).strip()
+                    if save_val == 'false':
+                        continue
+                    fam_match = re.search(r'^\s+OASIS7_DEPENDENCY_CACHE_FAMILY:\s*(.+)$', block, re.M)
+                    key_match = re.search(r'^\s+shared-key:\s*(.+)$', block, re.M)
+                    if fam_match is None or key_match is None:
                         raise AssertionError(
-                            f'{wf_name}: writer {resolved_fam!r} shared-key {resolved_key!r} != '
-                            f'admission {expected_key!r}'
+                            f'{wf_name}:{job_name}: writable Swatinem/rust-cache step lacks family or shared-key'
                         )
-                    writers_checked += 1
+                    if 'NODE_OPTIONS:' not in block or 'OASIS7_DEPENDENCY_CACHE_PYTHON:' not in block:
+                        raise AssertionError(
+                            f'{wf_name}:{job_name}: writable Swatinem/rust-cache step lacks admission preload env'
+                        )
+                    raw_fam = fam_match.group(1).strip()
+                    raw_key = key_match.group(1).strip()
+                    if raw_key.startswith('*'):
+                        raw_key = anchors[raw_key[1:]]
+                    elif raw_key.startswith('${{ env.') and raw_key.endswith(' }}'):
+                        env_name = raw_key.removeprefix('${{ env.').removesuffix(' }}').strip()
+                        raw_key = declared_env[env_name]
+
+                    pairs: list[tuple[str, str]] = []
+                    if raw_fam == '${{ matrix.family }}' and raw_key == '${{ matrix.namespace }}':
+                        for inc_fam, inc_ns in re.findall(
+                            r'family:\s*(\S+)\s*\n\s*image:[^\n]+\n\s*namespace:\s*(\S+)', text
+                        ):
+                            pairs.append((inc_fam, inc_ns))
+                        if not pairs:
+                            raise AssertionError(f'{wf_name}:{job_name}: matrix cache writer resolved zero pairs')
+                    elif 'inputs.linux_cache_family' in raw_fam:
+                        for caller_job, caller in native_callers:
+                            if caller.get('mode') == 'testnet-stage' and caller_job != 'package-native-trusted':
+                                continue
+                            cfam = caller.get('linux_cache_family', '')
+                            ckey = caller.get('linux_cache_shared_key', '')
+                            if not cfam or not ckey:
+                                continue
+                            if '&&' in cfam and '||' in cfam:
+                                branches_f = re.findall(r"'([^']+)'", cfam)
+                                branches_k = re.findall(r"'([^']+)'", ckey)
+                                pairs.extend(zip(branches_f[-2:], branches_k[-2:]))
+                            else:
+                                pairs.append((cfam.strip("'\""), ckey.strip("'\"")))
+                    elif 'release-windows' in raw_fam and 'release-macos' in raw_fam:
+                        for _caller_job, caller in native_callers:
+                            if caller.get('non_linux_cache_save_enabled') == 'true':
+                                prefix = caller['non_linux_cache_shared_key_prefix'].strip("'\"")
+                                pairs.append(('release-windows', f'{prefix}-Windows-native-trusted-v2'))
+                                pairs.append(('release-macos', f'{prefix}-macOS-x86_64-apple-darwin-trusted-v2'))
+                    else:
+                        pairs.append((raw_fam, raw_key))
+
+                    if not pairs:
+                        raise AssertionError(f'{wf_name}:{job_name}: unresolved writer step {raw_fam} / {raw_key}')
+                    for resolved_fam, resolved_key in pairs:
+                        if resolved_fam not in families:
+                            raise AssertionError(f'{wf_name}:{job_name}: unknown admission family {resolved_fam!r}')
+                        expected_key = families[resolved_fam][0]
+                        if resolved_key != expected_key:
+                            raise AssertionError(
+                                f'{wf_name}:{job_name}: writer {resolved_fam!r} shared-key {resolved_key!r} != '
+                                f'admission {expected_key!r}'
+                            )
+                        writers_checked += 1
+            if matched_occurrences != expected_occurrences:
+                raise AssertionError(
+                    f'{wf_name}: inspected {matched_occurrences} Swatinem/rust-cache steps, '
+                    f'expected {expected_occurrences}'
+                )
         if writers_checked < 12:
             raise AssertionError(f'expected >= 12 resolved workflow cache writers, got {writers_checked}')
 
@@ -1051,7 +1082,7 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
                 admission.FAMILIES, admission.PLATFORMS, missing_maint, maint.RETIRED_NAMESPACES
             )
 
-        # Negative #2 (#8355 regression): reusable workflow bumps image digest without updating admission.FAMILIES.
+        # Negative #2a (#8355 regression): _reusable-rust-ordinary-builds.yml bumps digest without admission update.
         drifted_ordinary = dict(workflow_texts)
         drifted_ordinary['_reusable-rust-ordinary-builds.yml'] = drifted_ordinary[
             '_reusable-rust-ordinary-builds.yml'
@@ -1062,11 +1093,59 @@ class WorkflowWriterAdmissionMaintenanceParityTests(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "writer 'ordinary-image' shared-key"):
             self.validate_all_workflow_rust_cache_steps(drifted_ordinary, admission.FAMILIES)
 
+        # Negative #2b (#8355 regression): _reusable-rust-formal-debug-builds.yml bumps digest without admission update.
+        drifted_formal = dict(workflow_texts)
+        drifted_formal['_reusable-rust-formal-debug-builds.yml'] = drifted_formal[
+            '_reusable-rust-formal-debug-builds.yml'
+        ].replace(
+            'ci-formal-debug-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+            'ci-formal-debug-deps-image-' + 'd' * 64,
+        )
+        with self.assertRaisesRegex(AssertionError, "writer 'formal-debug-image' shared-key"):
+            self.validate_all_workflow_rust_cache_steps(drifted_formal, admission.FAMILIES)
+
+        # Negative #2c: writable step placing id/if before uses: Swatinem/rust-cache@ is still inspected.
+        injected_step = dict(workflow_texts)
+        injected_step['rust-cache.yml'] += (
+            '\n  rogue-writer:\n'
+            '    runs-on: ubuntu-24.04\n'
+            '    steps:\n'
+            '      - id: cache\n'
+            '        if: always()\n'
+            '        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0\n'
+            '        with:\n'
+            '          save-if: true\n'
+            '          shared-key: ci-rogue-v1\n'
+        )
+        with self.assertRaisesRegex(AssertionError, 'rogue-writer: writable Swatinem/rust-cache step lacks family'):
+            self.validate_all_workflow_rust_cache_steps(injected_step, admission.FAMILIES)
+
         # Negative #3 (#8355 regression): RETIRED_NAMESPACES left pointing to stale non-active digest.
         stale_retired = dict(maint.RETIRED_NAMESPACES, **{'ci-ordinary-image-' + '0' * 64: 'ci-ordinary-image-' + 'e' * 64})
         with self.assertRaisesRegex(AssertionError, 'retired namespaces point to non-active targets'):
             self.assert_registry_parity(
                 admission.FAMILIES, admission.PLATFORMS, maint.DEPENDENCY_PLATFORMS, stale_retired
+            )
+
+        # 1st-gen image namespace onboarding hook: allowed while active, rejected if left stale after rotation.
+        first_gen_ns = 'ci-rust-viewer-' + 'a' * 64
+        fam_with_first_gen = dict(admission.FAMILIES, **{'viewer-image': (first_gen_ns, 'rust-cache.yml', 'viewer-cache')})
+        plat_with_first_gen = dict(admission.PLATFORMS, **{'viewer-image': frozenset({('Linux', 'X64')})})
+        dep_with_first_gen = dict(maint.DEPENDENCY_PLATFORMS, **{first_gen_ns: frozenset({('Linux', 'x64')})})
+        self.assert_registry_parity(
+            fam_with_first_gen,
+            plat_with_first_gen,
+            dep_with_first_gen,
+            maint.RETIRED_NAMESPACES,
+            unrotated_image_namespaces=frozenset({first_gen_ns}),
+        )
+        with self.assertRaisesRegex(AssertionError, 'unrotated 1st-gen image namespaces are not active'):
+            self.assert_registry_parity(
+                admission.FAMILIES,
+                admission.PLATFORMS,
+                maint.DEPENDENCY_PLATFORMS,
+                maint.RETIRED_NAMESPACES,
+                unrotated_image_namespaces=frozenset({first_gen_ns}),
             )
 
 

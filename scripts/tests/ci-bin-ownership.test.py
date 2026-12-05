@@ -1279,17 +1279,43 @@ class WorkflowAndImageCacheCargoFeatureContractTests(unittest.TestCase):
 
     @staticmethod
     def workspace_packages_and_features(root: Path) -> dict[str, set[str]]:
-        workspace_toml = tomllib.loads((root / 'Cargo.toml').read_text(encoding='utf-8'))
+        root = root.resolve()
+        workspace = tomllib.loads((root / 'Cargo.toml').read_text(encoding='utf-8'))['workspace']
+        excluded = {p.resolve() for pattern in workspace.get('exclude', []) for p in root.glob(pattern)}
+        explicit = {root / member for member in workspace['members'] if not any(c in member for c in '*?[')}
+        member_dirs: list[Path] = []
+        seen: set[Path] = set()
+        for pattern in workspace['members']:
+            for path in root.glob(pattern):
+                resolved = path.resolve()
+                if resolved not in seen and (path in explicit or resolved not in excluded):
+                    seen.add(resolved)
+                    member_dirs.append(resolved)
+
         packages: dict[str, set[str]] = {}
-        for member in workspace_toml['workspace']['members']:
-            manifest_path = root / member / 'Cargo.toml'
-            manifest = tomllib.loads(manifest_path.read_text(encoding='utf-8'))
+        for directory in member_dirs:
+            manifest = tomllib.loads((directory / 'Cargo.toml').read_text(encoding='utf-8'))
             pkg_name = manifest['package']['name']
-            features = set(manifest.get('features', {}).keys())
-            for dep_table in ('dependencies', 'dev-dependencies', 'build-dependencies'):
-                for dep_name, spec in manifest.get(dep_table, {}).items():
-                    if isinstance(spec, dict) and spec.get('optional') is True:
-                        features.add(dep_name)
+            declared_features = manifest.get('features', {})
+            features = set(declared_features.keys())
+            dep_triggers = {
+                item.removeprefix('dep:')
+                for items in declared_features.values()
+                for item in items
+                if isinstance(item, str) and item.startswith('dep:')
+            }
+            dep_containers = [manifest, *manifest.get('target', {}).values()]
+            for container in dep_containers:
+                if not isinstance(container, dict):
+                    continue
+                for dep_table in ('dependencies', 'build-dependencies'):
+                    for dep_name, spec in container.get(dep_table, {}).items():
+                        if (
+                            isinstance(spec, dict)
+                            and spec.get('optional') is True
+                            and dep_name not in dep_triggers
+                        ):
+                            features.add(dep_name)
             packages[pkg_name] = features
         return packages
 
@@ -1300,33 +1326,83 @@ class WorkflowAndImageCacheCargoFeatureContractTests(unittest.TestCase):
         if 'cargo' not in tokens:
             return False
         args = tokens[tokens.index('cargo') + 1:]
+        if args and args[0].startswith('+'):
+            args = args[1:]
         if '--' in args:
             args = args[:args.index('--')]
-        if not args or args[0] not in ('check', 'test', 'build', 'clippy', 'run') or '--manifest-path' in args:
+        if (
+            not args
+            or args[0] not in ('check', 'test', 'build', 'clippy', 'run')
+            or any(a == '--manifest-path' or a.startswith('--manifest-path=') for a in args)
+        ):
             return False
-        selected_pkgs = [
-            args[i + 1]
-            for i, tok in enumerate(args[:-1])
-            if tok in ('-p', '--package') and not args[i + 1].startswith('$') and '${{' not in args[i + 1]
-        ]
+
+        def is_static(val: str) -> bool:
+            return bool(val) and not val.startswith('$') and '${{' not in val
+
+        selected_pkgs: list[str] = []
+        selected_features: list[str] = []
+        i = 0
+        while i < len(args):
+            tok = args[i]
+            if tok in ('-p', '--package') and i + 1 < len(args):
+                if is_static(args[i + 1]):
+                    selected_pkgs.append(args[i + 1])
+                i += 2
+                continue
+            if tok.startswith('--package='):
+                val = tok.split('=', 1)[1]
+                if is_static(val):
+                    selected_pkgs.append(val)
+            elif tok in ('-F', '--features') and i + 1 < len(args):
+                if is_static(args[i + 1]):
+                    selected_features.extend(f for f in re.split(r'[\s,]+', args[i + 1]) if f)
+                i += 2
+                continue
+            elif tok.startswith('--features='):
+                val = tok.split('=', 1)[1]
+                if is_static(val):
+                    selected_features.extend(f for f in re.split(r'[\s,]+', val) if f)
+            i += 1
+
         if not selected_pkgs:
             return False
-        selected_features: list[str] = []
-        for i, tok in enumerate(args[:-1]):
-            if tok == '--features' and not args[i + 1].startswith('$') and '${{' not in args[i + 1]:
-                selected_features.extend(f for f in re.split(r'[\s,]+', args[i + 1]) if f)
         for pkg in selected_pkgs:
             if pkg not in packages:
                 raise AssertionError(f'{context}: unknown workspace package {pkg!r}')
-            for feat in selected_features:
-                if '/' in feat:
-                    dep_pkg, dep_feat = feat.split('/', 1)
-                    dep_pkg = dep_pkg.removesuffix('?')
-                    if dep_pkg in packages and dep_feat not in packages[dep_pkg]:
-                        raise AssertionError(f'{context}: package {dep_pkg!r} has no feature {dep_feat!r}')
-                elif feat not in packages[pkg]:
-                    raise AssertionError(f'{context}: package {pkg!r} has no feature {feat!r}')
+        for feat in selected_features:
+            if '/' in feat:
+                dep_pkg, dep_feat = feat.split('/', 1)
+                dep_pkg = dep_pkg.removesuffix('?')
+                if dep_pkg in packages and dep_feat not in packages[dep_pkg]:
+                    raise AssertionError(f'{context}: package {dep_pkg!r} has no feature {dep_feat!r}')
+            elif not any(feat in packages[pkg] for pkg in selected_pkgs):
+                if len(selected_pkgs) == 1:
+                    raise AssertionError(f'{context}: package {selected_pkgs[0]!r} has no feature {feat!r}')
+                raise AssertionError(
+                    f'{context}: none of selected packages {selected_pkgs!r} define feature {feat!r}'
+                )
         return True
+
+    @staticmethod
+    def iter_workflow_logical_lines(text: str):
+        raw_lines = text.splitlines()
+        idx = 0
+        while idx < len(raw_lines):
+            start_lineno = idx + 1
+            stripped = raw_lines[idx].strip()
+            if not stripped or stripped.startswith('#'):
+                idx += 1
+                continue
+            parts = [stripped]
+            while parts[-1].endswith('\\') and idx + 1 < len(raw_lines):
+                parts[-1] = parts[-1][:-1].rstrip()
+                idx += 1
+                next_part = raw_lines[idx].strip()
+                if not next_part.startswith('#'):
+                    parts.append(next_part)
+            yield start_lineno, ' '.join(p for p in parts if p)
+            idx += 1
 
     def test_workflows_and_image_cache_only_reference_declared_workspace_packages_and_features(self):
         import importlib.util
@@ -1335,19 +1411,18 @@ class WorkflowAndImageCacheCargoFeatureContractTests(unittest.TestCase):
 
         packages = self.workspace_packages_and_features(ROOT)
         workflow_checked = 0
-        command_line_re = re.compile(r'^(?:env\b.*?\s+)?cargo\s+(?:check|test|build|clippy|run)\b')
+        run_prefix_re = re.compile(r'^(?:-\s+)?run:\s+')
+        command_line_re = re.compile(r'^(?:env\b.*?\s+)?cargo\s+(?:\+\S+\s+)?(?:check|test|build|clippy|run)\b')
         for wf_path in sorted((ROOT / '.github/workflows').glob('*.yml')):
-            for lineno, raw_line in enumerate(wf_path.read_text(encoding='utf-8').splitlines(), 1):
-                line = raw_line.strip()
-                if not line or line.startswith('#') or not command_line_re.match(line):
+            for lineno, logical_line in self.iter_workflow_logical_lines(wf_path.read_text(encoding='utf-8')):
+                line = run_prefix_re.sub('', logical_line).strip()
+                if not command_line_re.match(line):
                     continue
-                try:
-                    tokens = shlex.split(line)
-                except ValueError:
-                    continue
+                sanitized = re.sub(r'\$\{\{.*?\}\}', '$GHA_EXPR', line)
+                tokens = shlex.split(sanitized, comments=True)
                 if self.check_cargo_tokens(tokens, packages, f'{wf_path.name}:{lineno}'):
                     workflow_checked += 1
-        self.assertGreaterEqual(workflow_checked, 20)
+        self.assertGreaterEqual(workflow_checked, 25)
 
         spec = importlib.util.spec_from_file_location('ci_image_cache', ROOT / 'scripts/ci-image-cache.py')
         image_cache = importlib.util.module_from_spec(spec)
@@ -1359,12 +1434,34 @@ class WorkflowAndImageCacheCargoFeatureContractTests(unittest.TestCase):
                     image_checked += 1
         self.assertGreaterEqual(image_checked, 30)
 
-        # Regression oracle for #8308 / #8385: retiring a crate feature must fail immediately.
+        # Regression #1 (#8308 / #8385): retiring a crate feature must fail immediately.
         with self.assertRaisesRegex(AssertionError, "package 'oasis7_protocol_tools' has no feature 'test_tier_required'"):
             self.check_cargo_tokens(
                 ['cargo', 'check', '--locked', '-p', 'oasis7_protocol_tools', '--features', 'test_tier_required', '--tests'],
                 packages,
                 'rust-cache.yml:258',
+            )
+        # Regression #2: dep:<name> suppresses implicit optional-dependency features.
+        self.assertNotIn('oasis7_custody_core', packages['oasis7_game_client'])
+        with self.assertRaisesRegex(AssertionError, "package 'oasis7_game_client' has no feature 'oasis7_custody_core'"):
+            self.check_cargo_tokens(
+                ['cargo', 'check', '-p', 'oasis7_game_client', '--features', 'oasis7_custody_core'],
+                packages,
+                'dep-suppressed',
+            )
+        # Regression #3: multi-package unqualified --features succeeds iff at least one selected package owns it.
+        self.assertTrue(
+            self.check_cargo_tokens(
+                ['cargo', '+stable', 'build', '--package=oasis7_launcher_backend', '-p', 'oasis7_chain_runtime', '--features=legacy-viewer-host'],
+                packages,
+                'multi-pkg-valid',
+            )
+        )
+        with self.assertRaisesRegex(AssertionError, 'none of selected packages .* define feature'):
+            self.check_cargo_tokens(
+                ['cargo', 'build', '-p', 'oasis7_launcher_backend', '-p', 'oasis7_chain_runtime', '--features', 'nonexistent_feature'],
+                packages,
+                'multi-pkg-invalid',
             )
         mutated = dict(packages, oasis7_runtime=packages['oasis7_runtime'] - {'test_tier_required'})
         with self.assertRaisesRegex(AssertionError, "package 'oasis7_runtime' has no feature 'test_tier_required'"):
