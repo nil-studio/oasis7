@@ -328,9 +328,15 @@ const WORLD_RULE_DELEGATED_SHA256: &str =
 
 #[test]
 fn independent_service_and_organization_command_wire() {
-    assert_eq!(sha256_hex(WORLD_RULE_DELEGATED_V2), WORLD_RULE_DELEGATED_SHA256);
+    assert_eq!(
+        sha256_hex(WORLD_RULE_DELEGATED_V2),
+        WORLD_RULE_DELEGATED_SHA256
+    );
     let oracle: Value = serde_json::from_slice(WORLD_RULE_DELEGATED_V2).unwrap();
-    assert_eq!(oracle["format"], "action-abi-v2-world-rule-services-organizations");
+    assert_eq!(
+        oracle["format"],
+        "action-abi-v2-world-rule-services-organizations"
+    );
     let samples = oracle["samples"].as_array().unwrap();
     assert_eq!(samples.len(), 40);
     let mut coverage = std::collections::BTreeMap::<String, std::collections::BTreeSet<u64>>::new();
@@ -384,7 +390,10 @@ fn independent_industry_and_starter_command_wire() {
         WORLD_RULE_INDUSTRY_SHA256
     );
     let oracle: Value = serde_json::from_slice(WORLD_RULE_INDUSTRY_V2).unwrap();
-    assert_eq!(oracle["format"], "action-abi-v2-world-rule-industry-starter");
+    assert_eq!(
+        oracle["format"],
+        "action-abi-v2-world-rule-industry-starter"
+    );
     let samples = oracle["samples"].as_array().unwrap();
     assert_eq!(samples.len(), 20);
     let mut coverage = std::collections::BTreeMap::<String, std::collections::BTreeSet<u64>>::new();
@@ -567,10 +576,17 @@ fn independent_corpus_covers_every_declared_action_enum_branch() {
         let mut observed = std::collections::BTreeSet::new();
         for selector in entry["paths"].as_array().unwrap() {
             let path = selector["path"].as_str().unwrap();
-            let path = path.strip_prefix('/').unwrap().split('/').collect::<Vec<_>>();
+            let path = path
+                .strip_prefix('/')
+                .unwrap()
+                .split('/')
+                .collect::<Vec<_>>();
             let conditions = selector["where"].as_object().unwrap();
             for action in &actual {
-                if conditions.iter().all(|(key, value)| action.pointer(key) == Some(value)) {
+                if conditions
+                    .iter()
+                    .all(|(key, value)| action.pointer(key) == Some(value))
+                {
                     visit_wire_path(action, &path, &mut observed);
                 }
             }
@@ -613,7 +629,8 @@ fn legacy_action_defaults_and_custom_serde_edges() {
         .as_object_mut()
         .unwrap()
         .remove("min_players");
-    let normalized = serde_json::to_value(serde_json::from_value::<Action>(value).unwrap()).unwrap();
+    let normalized =
+        serde_json::to_value(serde_json::from_value::<Action>(value).unwrap()).unwrap();
     assert_eq!(normalized["data"]["manifest"]["role"], "domain");
     assert_eq!(
         normalized["data"]["manifest"]["abi_contract"]["gameplay"]["min_players"],
@@ -647,7 +664,10 @@ fn legacy_action_cbor_acceptance_is_not_strict_storage_canonicality() {
         r#"{"type":"MoveAgent","data":{"agent_id":"a","to":{"x_cm":1,"y_cm":-2,"z_cm":3}}}"#,
     )
     .unwrap();
-    assert_eq!(serde_cbor::from_slice::<Action>(ordinary).unwrap(), expected);
+    assert_eq!(
+        serde_cbor::from_slice::<Action>(ordinary).unwrap(),
+        expected
+    );
 
     let mut indefinite = ordinary.to_vec();
     indefinite[0] = 0xbf;
