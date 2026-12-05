@@ -27,16 +27,19 @@ fn limits() -> OriginalLimits {
     }
 }
 fn original_prefix() -> World {
+    original_prefix_with_sizes([65_536, 65_536])
+}
+fn original_prefix_with_sizes(sizes: [usize; 2]) -> World {
     let mut world = World::new();
     world.runtime_memory_limits.max_journal_events = 64;
     world.add_capability(CapabilityGrant::allow_all("cap"));
     world.set_policy(PolicySet::allow_all());
     world.set_receipt_signer(ReceiptSigner::hmac_sha256(b"replay-original"));
-    for number in 0..2 {
+    for (number, size) in sizes.into_iter().enumerate() {
         world
             .emit_effect(
                 "http.request",
-                serde_json::json!({"owned":"x".repeat(65_536),"number":number}),
+                serde_json::json!({"owned":"x".repeat(size),"number":number}),
                 "cap",
                 EffectOrigin::System,
             )
@@ -194,7 +197,9 @@ fn paid_replay_adopter_appends_one_paid_original_and_matches_hot_next_tick_tc() 
     };
     hot.journal.events.push(event.clone());
     hot.state.time = 1;
+    hot.runtime_memory_limits.max_journal_events = 1;
     hot.record_tick_consensus_for_tick(1).unwrap();
+    candidate.runtime_memory_limits.max_journal_events = 1;
     let total = candidate.journal.events.len() + 1;
     let mut ledger = EventStageAllocations::default();
     let mut q = quota();
@@ -217,24 +222,79 @@ fn paid_replay_adopter_appends_one_paid_original_and_matches_hot_next_tick_tc() 
         .unwrap();
     drop(encoded);
     candidate.state.time = 1;
-    let root =
-        crate::world::paged_actions::commands::fields::plain_state_root(&candidate, &mut ctx)
-            .unwrap();
+    // This component accepts an external root candidate. The full recovery
+    // consumer must use its paid projection; this test compares the old TC
+    // builder and does not grant that consumer qualification.
+    let root = candidate.current_state_root_hash().unwrap();
     adopter
         .record_tick(&mut candidate, &mut ledger, 1, &root, &mut ctx)
         .unwrap();
     drop(root);
     assert_eq!(candidate.journal, hot.journal);
     assert_eq!(candidate.tick_consensus_records, hot.tick_consensus_records);
+    assert_eq!(candidate.journal.events.len(), total);
     adopter
         .finish(&mut candidate, &mut ledger, &mut ctx)
         .unwrap();
     assert_eq!(candidate.tick_consensus_records, hot.tick_consensus_records);
+    assert_eq!(candidate.journal.events, [event]);
+    assert_eq!(candidate.journal.events.capacity(), 1);
     assert!(ledger.journal.iter().all(Option::is_some));
     assert!(ledger.consensus.iter().all(Option::is_some));
     drop(ctx);
     drop(candidate);
     drop(ledger);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn paid_replay_adopter_late_owned_limit_failure_drops_prepared_prefix() {
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let mut candidate = original_prefix_with_sizes([65_536, 131_072]);
+    let before = candidate.snapshot();
+    let journal = candidate.journal.clone();
+    let tc = candidate.tick_consensus_records.clone();
+    let total = journal.events.len();
+    assert!(matches!(
+        &journal.events.last().unwrap().body,
+        WorldEventBody::EffectQueued(intent)
+            if intent.params["owned"].as_str().unwrap().len() == 131_072
+    ));
+    let mut ledger = EventStageAllocations::default();
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let limits = OriginalLimits {
+        encoded: 1 << 20,
+        owned: 100_000,
+    };
+    // Establish on the actual original reader that every earlier row fits
+    // this same limit. The final, genuinely larger Hot-produced row does not.
+    for event in &journal.events[..total - 1] {
+        let bytes = ctx.canonical_bytes(event, limits.encoded).unwrap();
+        let paid = ctx
+            .decode_world_event_original_at_depth(&bytes, limits.owned, 1)
+            .unwrap();
+        drop(paid);
+        drop(bytes);
+    }
+    let error = ReplayJournal::begin(
+        &mut candidate,
+        &mut ledger,
+        &memory,
+        total,
+        limits,
+        &mut ctx,
+    )
+    .err()
+    .expect("the final original graph exceeds the concrete owned limit");
+    assert!(ctx.is_poisoned());
+    assert_eq!(candidate.snapshot(), before);
+    assert_eq!(candidate.journal, journal);
+    assert_eq!(candidate.tick_consensus_records, tc);
+    assert!(ledger.journal.is_empty());
+    assert!(ledger.consensus.is_empty());
+    drop(error);
+    drop(ctx);
     assert_eq!(memory.used(), 0);
 }
 
