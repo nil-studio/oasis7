@@ -3,6 +3,7 @@
 #[path = "paged_command_json.rs"]
 mod json;
 use crate::world::World;
+use crate::world::paged_actions::effects::{PreparedAuditData, ReceiptAllocations};
 pub(in crate::world) use json::{
     PaidCommandJson, audience as command_audience_json, grant as command_grant_json,
     presenter as command_presenter_json, subject as command_subject_json,
@@ -20,7 +21,7 @@ pub(in crate::world) struct PreparedCommandAuthorization {
     grants: PreparedMap<Value>,
     nonces: PreparedMap<CapabilityAuthorizationNonceRecord>,
     budgets: PreparedMap<CapabilityBudgetAccount>,
-    audits: PreparedMap<CapabilityAuthorizationAuditReceipt>,
+    audits: PreparedAuditMap,
     context: Option<PreparedMap<CapabilityInvocationContext>>,
     root: Option<OwnedRoot>,
 }
@@ -31,7 +32,24 @@ pub(in crate::world) struct CommandAllocations {
     budgets: MapAllocations,
     audits: MapAllocations,
     contexts: MapAllocations,
-    root_fee: Option<MemoryReservation>,
+}
+struct PreparedAuditMap {
+    map: PreparedMap<CapabilityAuthorizationAuditReceipt>,
+    data: PreparedAuditData,
+}
+impl PreparedAuditMap {
+    fn proposal(&self) -> (&str, &CapabilityAuthorizationAuditReceipt) {
+        self.map.proposal()
+    }
+    fn install(
+        self,
+        target: &mut BTreeMap<String, CapabilityAuthorizationAuditReceipt>,
+        previous: &mut MapAllocations,
+        receipts: &mut ReceiptAllocations,
+    ) {
+        self.map.install(target, previous);
+        self.data.install(receipts);
+    }
 }
 struct OwnedRoot {
     value: String,
@@ -253,8 +271,25 @@ impl PreparedCommandAuthorization {
         world: &World,
         values: CommandAuthorizationValues,
         previous: &CommandAllocations,
+        receipts: &ReceiptAllocations,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self, PagedActionError> {
+        let audit_bytes = audit_data_bytes(&values.audit.value, ctx)?;
+        let data = PreparedAuditData::prepare(&values.audit.key, audit_bytes, receipts, ctx)?;
+        let mut audits = PreparedAuditMap {
+            map: PreparedMap::prepare(
+                &world.capability_authorization_receipts,
+                values.audit,
+                empty_audit,
+                &previous.audits,
+                ctx,
+            )?,
+            data,
+        };
+        audits.data.partition(
+            &mut audits.map.update.as_mut().expect("prepared audit").fee,
+            audit_bytes,
+        )?;
         Ok(Self {
             grants: PreparedMap::prepare(
                 &world.capability_grants_v2,
@@ -277,13 +312,7 @@ impl PreparedCommandAuthorization {
                 &previous.budgets,
                 ctx,
             )?,
-            audits: PreparedMap::prepare(
-                &world.capability_authorization_receipts,
-                values.audit,
-                empty_audit,
-                &previous.audits,
-                ctx,
-            )?,
+            audits,
             root: None,
             context: match values.context {
                 Some(update) => Some(PreparedMap::prepare(
@@ -375,7 +404,12 @@ impl PreparedCommandAuthorization {
     }
 }
 impl ReadyCommandAuthorization {
-    pub(in crate::world) fn install(self, world: &mut World, previous: &mut CommandAllocations) {
+    pub(in crate::world) fn install(
+        self,
+        world: &mut World,
+        previous: &mut CommandAllocations,
+        receipts: &mut ReceiptAllocations,
+    ) {
         let PreparedCommandAuthorization {
             grants,
             nonces,
@@ -390,6 +424,7 @@ impl ReadyCommandAuthorization {
         audits.install(
             &mut world.capability_authorization_receipts,
             &mut previous.audits,
+            receipts,
         );
         if let Some(context) = context {
             context.install(
@@ -401,7 +436,7 @@ impl ReadyCommandAuthorization {
             &mut world.capability_authorization_root,
             self.root.value,
         ));
-        previous.root_fee = Some(self.root.fee);
+        receipts.replace_root_fee(self.root.fee);
     }
 }
 fn empty_nonce() -> CapabilityAuthorizationNonceRecord {
@@ -487,3 +522,23 @@ fn empty_audit() -> CapabilityAuthorizationAuditReceipt {
 #[cfg(test)]
 #[path = "paged_command_authorization_tests.rs"]
 mod tests;
+
+fn audit_data_bytes<C: FnMut() -> bool>(
+    audit: &CapabilityAuthorizationAuditReceipt,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<usize, PagedActionError> {
+    ctx.charge_work(audit.committed_effect_receipt_ids.len() as u64, 0)?;
+    let mut bytes = requested_btree_bytes::<String, ()>(audit.committed_effect_receipt_ids.len())
+        .ok_or(PagedActionError::Invalid("audit Set allocation"))?;
+    bytes = add(
+        bytes,
+        audit
+            .committed_effect_receipt_id
+            .as_ref()
+            .map_or(0, String::capacity),
+    )?;
+    for id in &audit.committed_effect_receipt_ids {
+        bytes = add(bytes, id.capacity())?;
+    }
+    Ok(bytes)
+}

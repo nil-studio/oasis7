@@ -5,6 +5,30 @@ use super::*;
 use oasis7_wasm_abi::CapabilityAuthorizationValidationError;
 use std::ops::Deref;
 
+pub(in crate::world) enum AuthorityKeyPurpose {
+    Issuer,
+    Record,
+}
+impl AuthorityKeyPurpose {
+    pub(in crate::world) fn invalid_hex(&self) -> &'static str {
+        match self {
+            Self::Issuer => "issuer public key is invalid",
+            Self::Record => "authority record public key is invalid hex",
+        }
+    }
+    pub(in crate::world) fn invalid_length(&self) -> &'static str {
+        match self {
+            Self::Issuer => "issuer public key length is invalid",
+            Self::Record => "authority record public key length is invalid",
+        }
+    }
+    pub(in crate::world) fn invalid_point(&self) -> &'static str {
+        match self {
+            Self::Issuer => "issuer public key is invalid",
+            Self::Record => "authority record public key is invalid",
+        }
+    }
+}
 pub(in crate::world) trait AuthorityValidationWork {
     type Error;
     type Message: AsRef<[u8]>;
@@ -12,14 +36,18 @@ pub(in crate::world) trait AuthorityValidationWork {
     type Visited;
     fn charge(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error>;
     fn denied(&mut self, message: &'static str) -> Self::Error;
-    fn validate_record(&mut self, record: &CapabilityAuthorityRecord) -> Result<(), Self::Error>;
+    fn missing_authority_field(&mut self, field: &'static str) -> Self::Error;
     fn proof(
         &mut self,
         world: &World,
         record: &CapabilityAuthorityRecord,
         proof: &crate::CapabilityAuthorityFinalityProof,
     ) -> Result<(), Self::Error>;
-    fn public_key(&mut self, encoded: &str) -> Result<VerifyingKey, Self::Error>;
+    fn public_key(
+        &mut self,
+        encoded: &str,
+        purpose: AuthorityKeyPurpose,
+    ) -> Result<VerifyingKey, Self::Error>;
     fn signature(&mut self, encoded: &str) -> Result<Signature, Self::Error>;
     fn body(
         &mut self,
@@ -93,9 +121,10 @@ impl AuthorityValidationWork for HotAuthorityValidation {
     fn denied(&mut self, message: &'static str) -> WorldError {
         deny(message)
     }
-    fn validate_record(&mut self, record: &CapabilityAuthorityRecord) -> Result<(), WorldError> {
-        validate_authority_record(record)
+    fn missing_authority_field(&mut self, field: &'static str) -> WorldError {
+        deny(format!("authority record {field} is required"))
     }
+
     fn proof(
         &mut self,
         world: &World,
@@ -104,13 +133,16 @@ impl AuthorityValidationWork for HotAuthorityValidation {
     ) -> Result<(), WorldError> {
         world.verify_capability_authority_finality_proof(record, proof)
     }
-    fn public_key(&mut self, encoded: &str) -> Result<VerifyingKey, WorldError> {
-        let bytes =
-            hex::decode(encoded.trim()).map_err(|_| deny("issuer public key is invalid"))?;
+    fn public_key(
+        &mut self,
+        encoded: &str,
+        purpose: AuthorityKeyPurpose,
+    ) -> Result<VerifyingKey, WorldError> {
+        let bytes = hex::decode(encoded.trim()).map_err(|_| deny(purpose.invalid_hex()))?;
         let bytes: [u8; 32] = bytes
             .try_into()
-            .map_err(|_| deny("issuer public key length is invalid"))?;
-        VerifyingKey::from_bytes(&bytes).map_err(|_| deny("issuer public key is invalid"))
+            .map_err(|_| deny(purpose.invalid_length()))?;
+        VerifyingKey::from_bytes(&bytes).map_err(|_| deny(purpose.invalid_point()))
     }
     fn signature(&mut self, encoded: &str) -> Result<Signature, WorldError> {
         let bytes = hex::decode(encoded).map_err(|_| deny("issuer signature is invalid hex"))?;
