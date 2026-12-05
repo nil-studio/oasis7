@@ -63,10 +63,10 @@ pub(super) trait ModuleCallTarget {
     ) -> Result<(), ModuleCallFailure>;
     fn build_effect_intent_for_call(
         &mut self,
-        kind: String,
-        params: serde_json::Value,
-        cap_ref: String,
-        origin: EffectOrigin,
+        kind: &str,
+        params: &serde_json::Value,
+        cap_ref: &str,
+        module_id: &str,
     ) -> Result<EffectIntent, WorldError>;
 }
 
@@ -163,6 +163,7 @@ pub(super) struct TrustedCommandStage<'a> {
     module_states: BTreeMap<String, Vec<u8>>,
     module_visual_entities: BTreeMap<String, ModuleVisualEntity>,
     agent_updates: BTreeMap<String, super::super::agent_cell::AgentCell>,
+    agent_resource_updates: BTreeMap<String, super::super::state::CommandAgentResourceUpdate>,
     resource_updates: BTreeMap<ResourceKind, i64>,
     control: CommandControl<'a>,
     next_event_id: u64,
@@ -173,6 +174,7 @@ pub(super) struct TrustedCommandStage<'a> {
     module_tick_schedule: BTreeMap<String, WorldTime>,
     module_tick_routing_sample: Option<PreparedModuleTickRoutingSample>,
     indexed_allocations: Option<oasis7_proto::memory_budget::MemoryReservation>,
+    indexed_seed_fees: Option<indexed_memory::CommandSeedFees>,
 }
 
 impl<'a> TrustedCommandStage<'a> {
@@ -185,6 +187,7 @@ impl<'a> TrustedCommandStage<'a> {
             module_states: BTreeMap::new(),
             module_visual_entities: base.state.module_visual_entities.clone(),
             agent_updates: BTreeMap::new(),
+            agent_resource_updates: BTreeMap::new(),
             resource_updates: BTreeMap::new(),
             control: CommandControl::hot(base),
             next_event_id: base.next_event_id,
@@ -195,6 +198,7 @@ impl<'a> TrustedCommandStage<'a> {
             module_tick_schedule: base.module_tick_schedule.clone(),
             module_tick_routing_sample: None,
             indexed_allocations: None,
+            indexed_seed_fees: None,
         })
     }
 
@@ -425,15 +429,30 @@ impl<'a> TrustedCommandStage<'a> {
             resources: &self.resource_updates,
             agents: &self.agent_updates,
         };
-        canonical_hash(
-            &WorldStateProjection::borrowed(&self.base.state)
-                .with_command_overlay(overlay)
-                .with_module_visual_entities_overlay(&self.module_visual_entities),
-        )
-        .map_err(|error| super::capability_authorization::deny(format!("state hash: {error}")))
+        let projection = WorldStateProjection::borrowed(&self.base.state)
+            .with_command_overlay(overlay)
+            .with_module_visual_entities_overlay(&self.module_visual_entities);
+        let projection = if self.control.is_indexed() {
+            projection.with_command_agent_resources(&self.agent_resource_updates)
+        } else {
+            projection
+        };
+        canonical_hash(&projection)
+            .map_err(|error| super::capability_authorization::deny(format!("state hash: {error}")))
     }
 
     pub(super) fn consensus_state_root_hash(&self) -> Result<String, WorldError> {
+        if self.control.is_indexed() {
+            return self.base.state_root_hash_with_indexed_command_overlay(
+                CommandStateOverlay {
+                    module_states: &self.module_states,
+                    resources: &self.resource_updates,
+                    agents: &self.agent_updates,
+                },
+                &self.module_visual_entities,
+                &self.agent_resource_updates,
+            );
+        }
         self.base
             .state_root_hash_with_command_and_module_visual_overlay(
                 CommandStateOverlay {
@@ -648,6 +667,9 @@ impl<'a> TrustedCommandStage<'a> {
         &mut self,
         charge: &ModuleRuntimeChargeEvent,
     ) -> Result<(), WorldError> {
+        if self.control.is_indexed() {
+            return self.apply_indexed_module_runtime_charge(charge);
+        }
         if charge.compute_fee_amount < 0 || charge.electricity_fee_amount < 0 {
             return Err(WorldError::ResourceBalanceInvalid {
                 reason: format!(
@@ -732,9 +754,7 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     pub(super) fn prepare(self, state_root: String) -> Result<PreparedTrustedCommand, WorldError> {
-        if self.control.is_indexed() {
-            return Err(WorldError::JournalMismatch);
-        }
+        self.control.require_hot()?;
         let (journal_events, overflow) = self.journal_projection();
         let tick_events: Vec<WorldEvent> = journal_events
             .iter()
@@ -777,9 +797,7 @@ impl<'a> TrustedCommandStage<'a> {
         self,
         routed: Result<usize, WorldError>,
     ) -> Result<Option<(usize, PreparedTrustedCommand)>, WorldError> {
-        if self.control.is_indexed() {
-            return Err(WorldError::JournalMismatch);
-        }
+        self.control.require_hot()?;
         match routed {
             Ok(invoked) => {
                 let (journal_events, overflow) = self.journal_projection();
@@ -879,12 +897,22 @@ impl ModuleCallTarget for TrustedCommandStage<'_> {
 
     fn build_effect_intent_for_call(
         &mut self,
-        kind: String,
-        params: serde_json::Value,
-        cap_ref: String,
-        origin: EffectOrigin,
+        kind: &str,
+        params: &serde_json::Value,
+        cap_ref: &str,
+        module_id: &str,
     ) -> Result<EffectIntent, WorldError> {
-        self.build_effect_intent(kind, params, cap_ref, origin)
+        if self.control.is_indexed() {
+            return self.build_indexed_effect_intent_parts(kind, params, cap_ref, module_id);
+        }
+        self.build_effect_intent(
+            kind.to_owned(),
+            params.clone(),
+            cap_ref.to_owned(),
+            EffectOrigin::Module {
+                module_id: module_id.to_owned(),
+            },
+        )
     }
 }
 

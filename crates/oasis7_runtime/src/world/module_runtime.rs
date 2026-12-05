@@ -154,12 +154,10 @@ pub(super) fn process_module_output_for_target<T: ModuleCallTarget + ?Sized>(
     let mut intents = Vec::new();
     for (effect, resolved_cap_ref) in output.effects.iter().zip(resolved_caps) {
         let intent = match target.build_effect_intent_for_call(
-            effect.kind.clone(),
-            effect.params.clone(),
-            resolved_cap_ref,
-            EffectOrigin::Module {
-                module_id: module_id.to_string(),
-            },
+            &effect.kind,
+            &effect.params,
+            &resolved_cap_ref,
+            module_id,
         ) {
             Ok(intent) => intent,
             Err(err) => {
@@ -953,11 +951,18 @@ impl ModuleCallTarget for World {
 
     fn build_effect_intent_for_call(
         &mut self,
-        kind: String,
-        params: serde_json::Value,
-        cap_ref: String,
-        origin: EffectOrigin,
+        kind: &str,
+        params: &serde_json::Value,
+        cap_ref: &str,
+        module_id: &str,
     ) -> Result<super::super::EffectIntent, WorldError> {
-        self.build_effect_intent(kind, params, cap_ref, origin)
+        self.build_effect_intent(
+            kind.to_owned(),
+            params.clone(),
+            cap_ref.to_owned(),
+            EffectOrigin::Module {
+                module_id: module_id.to_owned(),
+            },
+        )
     }
 }

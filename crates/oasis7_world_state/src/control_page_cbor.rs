@@ -287,6 +287,68 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
         })
     }
 
+    /// Explicit DATA output. The two passes debit the same work; the second
+    /// pass may not grow the already-paid Vec even for a changing serializer.
+    pub fn canonical_bytes<T: Serialize + ?Sized>(
+        &mut self,
+        value: &T,
+        maximum: usize,
+    ) -> Result<ReservedValue<Vec<u8>>> {
+        self.run(|ctx| {
+            action_reader::qualify_allocations()?;
+            let length = canonical(
+                ctx.memory,
+                &mut ctx.work,
+                &ctx.cancelled,
+                value,
+                &mut io::sink(),
+            )?;
+            let length = usize::try_from(length)
+                .map_err(|_| ControlPageError::Invalid("canonical output length"))?;
+            if length > maximum {
+                return Err(ValueTreeError::ResourceLimited("canonical output bound").into());
+            }
+            let bytes = length
+                .checked_add(std::mem::size_of::<Vec<u8>>())
+                .ok_or(ControlPageError::Invalid("canonical output size"))?;
+            let fee = ctx.memory.reserve(bytes, MemoryClass::Ordinary)?;
+            struct Bounded {
+                value: Vec<u8>,
+                maximum: usize,
+            }
+            impl Write for Bounded {
+                fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                    if bytes.len() > self.maximum.saturating_sub(self.value.len()) {
+                        return Err(io::Error::other("canonical output changed"));
+                    }
+                    self.value.extend_from_slice(bytes);
+                    Ok(bytes.len())
+                }
+                fn flush(&mut self) -> io::Result<()> {
+                    Ok(())
+                }
+            }
+            let mut output = Bounded {
+                value: Vec::with_capacity(length),
+                maximum: length,
+            };
+            if output.value.capacity() > length {
+                return Err(ControlPageError::Invalid("canonical output capacity"));
+            }
+            let actual = canonical(
+                ctx.memory,
+                &mut ctx.work,
+                &ctx.cancelled,
+                value,
+                &mut output,
+            )?;
+            if actual != length as u64 || output.value.len() != length {
+                return Err(ControlPageError::Invalid("canonical output changed"));
+            }
+            Ok(fee.retain(output.value))
+        })
+    }
+
     fn check(&self) -> Result<()> {
         if self.is_poisoned() {
             return Err(ControlPageError::Poisoned);

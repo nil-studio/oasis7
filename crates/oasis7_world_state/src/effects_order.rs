@@ -852,3 +852,6 @@ pub use receipt_data::read_indexed_effect_original;
 #[path = "effects_command_data.rs"]
 mod command_data;
 pub use command_data::contains_indexed_effect_reference;
+#[path = "effects_command_finalize.rs"]
+mod command_finalize;
+pub use command_finalize::finalize_indexed_command_effects;

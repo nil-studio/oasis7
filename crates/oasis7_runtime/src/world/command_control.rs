@@ -9,6 +9,8 @@ use oasis7_world_state::control_page_cbor::{
     append_indexed_effect, contains_indexed_effect_reference, read_effect_owner_metadata,
 };
 use std::cell::RefCell;
+#[path = "command_links.rs"]
+mod links;
 mod sealed {
     pub trait Sealed {}
 }
@@ -19,6 +21,9 @@ pub(in crate::world) trait CommandEffectBackend: sealed::Sealed {
     -> Result<(), WorldError>;
     fn reserve_owned(&self, bytes: usize) -> Result<MemoryReservation, WorldError>;
     fn json_map_allocation_bytes(&self, entries: usize) -> Result<usize, WorldError>;
+    fn json_clone_allocation(&self, value: &JsonValue, depth: usize) -> Result<usize, WorldError>;
+    fn retain_world_error(&self, error: WorldError, fee: MemoryReservation) -> WorldError;
+    fn reject_legacy_path(&self) -> WorldError;
 }
 struct CommandIo<'a, 'tx, 'ctx, R: MerkleNodeReader, W, C> {
     tx: &'a mut ExecutionTransaction<'tx, R>,
@@ -30,6 +35,7 @@ pub(in crate::world) struct IndexedCommandControl<'a, 'tx, 'ctx, R: MerkleNodeRe
     io: RefCell<CommandIo<'a, 'tx, 'ctx, R, W, C>>,
     metadata: RefCell<EffectOwnerMetadata>,
     failure: RefCell<Option<ControlPageError>>,
+    owned_failure: RefCell<Option<(WorldError, MemoryReservation)>>,
     maximum: usize,
     maximum_original: usize,
 }
@@ -54,6 +60,7 @@ impl<'a, 'tx, 'ctx, R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C
             }),
             metadata: RefCell::new(metadata),
             failure: RefCell::new(None),
+            owned_failure: RefCell::new(None),
             maximum,
             maximum_original,
         })
@@ -93,7 +100,7 @@ impl<'a, 'tx, 'ctx, R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C
     fn record<T>(&self, result: Result<T, ControlPageError>) -> Result<T, WorldError> {
         result.map_err(|error| {
             let mut failure = self.failure.borrow_mut();
-            if failure.is_none() {
+            if failure.is_none() && self.owned_failure.borrow().is_none() {
                 *failure = Some(error);
             }
             WorldError::JournalMismatch
@@ -103,11 +110,36 @@ impl<'a, 'tx, 'ctx, R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C
     pub(in crate::world) fn take_failure(&self) -> Option<ControlPageError> {
         self.failure.borrow_mut().take()
     }
+    pub(in crate::world) fn take_owned_failure(&self) -> Option<(WorldError, MemoryReservation)> {
+        self.owned_failure.borrow_mut().take()
+    }
+    fn store_world_error(&self, error: WorldError, fee: MemoryReservation) -> WorldError {
+        if !self.with_io(|_, _, _, ctx| fee.uses_budget(ctx.memory_budget())) {
+            drop(error);
+            drop(fee);
+            let result: Result<(), ControlPageError> = self
+                .with_control(|_, _, _, _| Err(ControlPageError::Invalid("command error pool")));
+            let _ = self.record(result);
+            return WorldError::JournalMismatch;
+        }
+        if self.failure.borrow().is_none() && self.owned_failure.borrow().is_none() {
+            *self.owned_failure.borrow_mut() = Some((error, fee));
+        } else {
+            drop(error);
+            drop(fee);
+        }
+        let _: Result<(), ControlPageError> =
+            self.with_control(|_, _, _, _| Err(ControlPageError::Invalid("paid command failed")));
+        WorldError::JournalMismatch
+    }
     pub(in crate::world) fn finish(
         self,
         next_id: u64,
         era: u64,
     ) -> Result<EffectOwnerMetadata, ControlPageError> {
+        if self.owned_failure.borrow().is_some() {
+            return Err(ControlPageError::Poisoned);
+        }
         if let Some(error) = self.failure.into_inner() {
             return Err(error);
         }
@@ -185,7 +217,36 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
     fn json_map_allocation_bytes(&self, entries: usize) -> Result<usize, WorldError> {
         self.record(self.with_control(|_, _, _, ctx| ctx.event_json_map_allocation_bytes(entries)))
     }
+    fn json_clone_allocation(&self, value: &JsonValue, depth: usize) -> Result<usize, WorldError> {
+        self.record(self.with_control(|_, _, _, ctx| {
+            use crate::world::effect_event_stage::{EffectEventStage, StageError};
+            EffectEventStage::json_clone_allocation(value, depth, ctx).map_err(
+                |error| match error {
+                    StageError::Control(error) => error,
+                    StageError::Memory(error) => error.into(),
+                    StageError::Invalid(reason) => ControlPageError::Invalid(reason),
+                    // The concrete JSON allocator has no business-error branch.
+                    // Unknown future failures cannot become an admission success.
+                    other => {
+                        drop(other);
+                        ControlPageError::Invalid("unexpected JSON allocation failure")
+                    }
+                },
+            )
+        }))
+    }
+    fn retain_world_error(&self, error: WorldError, fee: MemoryReservation) -> WorldError {
+        self.store_world_error(error, fee)
+    }
+    fn reject_legacy_path(&self) -> WorldError {
+        let result: Result<(), ControlPageError> = self.with_control(|_, _, _, _| {
+            Err(ControlPageError::Invalid("indexed command legacy path"))
+        });
+        let _ = self.record(result);
+        WorldError::JournalMismatch
+    }
 }
+
 pub(super) enum CommandControl<'a> {
     Hot(HotControlProjection<'a>),
     Indexed(&'a dyn CommandEffectBackend),
@@ -197,13 +258,22 @@ impl<'a> CommandControl<'a> {
     pub(super) fn indexed(backend: &'a dyn CommandEffectBackend) -> Self {
         Self::Indexed(backend)
     }
+    pub(super) fn require_hot(&self) -> Result<(), WorldError> {
+        match self {
+            Self::Hot(_) => Ok(()),
+            Self::Indexed(backend) => Err(backend.reject_legacy_path()),
+        }
+    }
     pub(super) fn is_indexed(&self) -> bool {
         matches!(self, Self::Indexed(_))
     }
     pub(super) fn hot_effects(&self) -> &VecDeque<EffectIntent> {
         match self {
             Self::Hot(c) => c.effects(),
-            Self::Indexed(_) => panic!("indexed commands must query their actual prefix"),
+            Self::Indexed(backend) => {
+                let _ = backend.reject_legacy_path();
+                panic!("indexed commands must query their actual prefix")
+            }
         }
     }
     pub(super) fn contains(&self, reference: &str, base: &World) -> Result<bool, WorldError> {
@@ -225,7 +295,7 @@ impl<'a> CommandControl<'a> {
     pub(super) fn finish_hot(self) -> Result<PreparedControlDelta, WorldError> {
         match self {
             Self::Hot(c) => Ok(c.finish()),
-            Self::Indexed(_) => Err(WorldError::JournalMismatch),
+            Self::Indexed(backend) => Err(backend.reject_legacy_path()),
         }
     }
 }

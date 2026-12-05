@@ -116,3 +116,7 @@ pub fn contains_indexed_effect_reference<
         })
     })
 }
+
+#[cfg(test)]
+#[path = "effects_command_data_tests.rs"]
+mod tests;
