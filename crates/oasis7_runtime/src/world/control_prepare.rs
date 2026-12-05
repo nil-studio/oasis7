@@ -57,6 +57,115 @@ fn remove_identity(
     inflight_removed || before != queue.len()
 }
 
+/// Borrowed action decision shared by Hot publication and indexed replay.
+pub(super) enum SafeAlternativePlan<'a> {
+    None,
+    RemoveId(u64),
+    Move {
+        id: u64,
+        agent: &'a str,
+        to: oasis7_agent_api::world_action::GeoPos,
+    },
+}
+pub(super) trait SafeAlternativeWork {
+    type Error;
+    fn field<'a>(
+        &mut self,
+        value: &'a serde_json::Value,
+        key: &str,
+    ) -> Result<&'a serde_json::Value, Self::Error>;
+    fn next(&mut self) -> Result<(), Self::Error>;
+    fn equal(
+        &mut self,
+        left: &serde_json::Value,
+        right: &serde_json::Value,
+    ) -> Result<bool, Self::Error>;
+    fn position(
+        &mut self,
+        value: &serde_json::Value,
+    ) -> Result<oasis7_agent_api::world_action::GeoPos, Self::Error>;
+    fn missing(&mut self) -> Self::Error;
+}
+struct HotSafeAlternativeWork;
+impl SafeAlternativeWork for HotSafeAlternativeWork {
+    type Error = WorldError;
+    fn field<'a>(
+        &mut self,
+        value: &'a serde_json::Value,
+        key: &str,
+    ) -> Result<&'a serde_json::Value, WorldError> {
+        Ok(&value[key])
+    }
+    fn next(&mut self) -> Result<(), WorldError> {
+        Ok(())
+    }
+    fn equal(
+        &mut self,
+        left: &serde_json::Value,
+        right: &serde_json::Value,
+    ) -> Result<bool, WorldError> {
+        Ok(left == right)
+    }
+    fn position(
+        &mut self,
+        value: &serde_json::Value,
+    ) -> Result<oasis7_agent_api::world_action::GeoPos, WorldError> {
+        Ok(serde_json::from_value(value.clone())?)
+    }
+    fn missing(&mut self) -> WorldError {
+        WorldError::CapabilityAuthorizationDenied {
+            reason: "safe alternative candidate missing during control preparation".into(),
+        }
+    }
+}
+pub(super) fn safe_alternative_plan<'a, W: SafeAlternativeWork>(
+    previous: Option<&serde_json::Value>,
+    record: &'a serde_json::Value,
+    work: &mut W,
+) -> Result<SafeAlternativePlan<'a>, W::Error> {
+    if !work.field(record, "outcome")?.is_null() {
+        let auth = work.field(record, "authorization")?;
+        return Ok(work
+            .field(auth, "action_id")?
+            .as_u64()
+            .map_or(SafeAlternativePlan::None, SafeAlternativePlan::RemoveId));
+    }
+    if let Some(old) = previous {
+        let auth = work.field(old, "authorization")?;
+        if !work.field(auth, "execution_id")?.is_null() {
+            return Ok(SafeAlternativePlan::None);
+        }
+    }
+    let auth = work.field(record, "authorization")?;
+    if work.field(auth, "action_id")?.is_null() {
+        return Ok(SafeAlternativePlan::None);
+    }
+    let auth = work.field(record, "authorization")?;
+    let id = work.field(auth, "action_id")?.as_u64();
+    let agent = work.field(record, "agent_id")?.as_str();
+    if let (Some(id), Some(agent)) = (id, agent) {
+        if let Some(rows) = work.field(record, "candidates")?.as_array() {
+            let mut rows = rows.iter();
+            loop {
+                work.next()?;
+                let Some(row) = rows.next() else {
+                    break;
+                };
+                let left = work.field(row, "candidate_id")?;
+                let confirmation = work.field(record, "confirmation")?;
+                let right = work.field(confirmation, "candidate_id")?;
+                if work.equal(left, right)? {
+                    let value = work.field(row, "to")?;
+                    let to = work.position(value)?;
+                    return Ok(SafeAlternativePlan::Move { id, agent, to });
+                }
+            }
+        }
+        return Err(work.missing());
+    }
+    Ok(SafeAlternativePlan::None)
+}
+
 /// Same immutable World; touched collections alone become owned candidates.
 pub(super) struct HotControlProjection<'a> {
     base: &'a World,
@@ -142,46 +251,27 @@ impl<'a> HotControlProjection<'a> {
         previous: Option<&serde_json::Value>,
         record: &serde_json::Value,
     ) -> Result<(), WorldError> {
-        if !record["outcome"].is_null() {
-            if let Some(id) = record["authorization"]["action_id"].as_u64() {
-                self.remove_actions(id);
-            }
-            return Ok(());
-        }
-        if previous.is_some_and(|old| !old["authorization"]["execution_id"].is_null())
-            || record["authorization"]["action_id"].is_null()
-        {
-            return Ok(());
-        }
-        if let (Some(id), Some(agent)) = (
-            record["authorization"]["action_id"].as_u64(),
-            record["agent_id"].as_str(),
-        ) {
-            let candidate = record["candidates"]
-                .as_array()
-                .and_then(|rows| {
-                    rows.iter()
-                        .find(|row| row["candidate_id"] == record["confirmation"]["candidate_id"])
-                })
-                .ok_or_else(|| WorldError::CapabilityAuthorizationDenied {
-                    reason: "safe alternative candidate missing during control preparation".into(),
-                })?;
-            let to = serde_json::from_value(candidate["to"].clone())?;
-            if self.allocate_action() != id {
-                return Err(WorldError::CapabilityAuthorizationDenied {
-                    reason: "safe alternative action allocator changed during control preparation"
-                        .into(),
+        match safe_alternative_plan(previous, record, &mut HotSafeAlternativeWork)? {
+            SafeAlternativePlan::None => {}
+            SafeAlternativePlan::RemoveId(id) => self.remove_actions(id),
+            SafeAlternativePlan::Move { id, agent, to } => {
+                if self.allocate_action() != id {
+                    return Err(WorldError::CapabilityAuthorizationDenied {
+                        reason:
+                            "safe alternative action allocator changed during control preparation"
+                                .into(),
+                    });
+                }
+                self.push_action(ActionEnvelope {
+                    id,
+                    action: crate::Action::MoveAgent {
+                        agent_id: agent.into(),
+                        to,
+                    },
+                    governance_authorization: None,
+                    committed_recipe_origin: None,
                 });
             }
-            self.push_action(ActionEnvelope {
-                id,
-                action: crate::Action::MoveAgent {
-                    agent_id: agent.into(),
-                    to,
-                },
-                governance_authorization: None,
-                committed_recipe_origin: None,
-            });
         }
         Ok(())
     }

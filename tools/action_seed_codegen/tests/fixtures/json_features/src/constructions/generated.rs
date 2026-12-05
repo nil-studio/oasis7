@@ -3,7 +3,13 @@
 mod actions;
 #[path = "commands.rs"]
 mod commands;
-#[path = "support.rs"]
-mod support;
+#[path = "support_001.rs"]
+mod support_001;
+#[path = "support_002.rs"]
+mod support_002;
+#[path = "support_003.rs"]
+mod support_003;
+#[path = "support_004.rs"]
+mod support_004;
 #[path = "wasm.rs"]
 mod wasm;

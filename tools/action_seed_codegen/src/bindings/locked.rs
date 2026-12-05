@@ -33,16 +33,22 @@ impl Graph {
         if !["serde", "serde_derive", "serde_json", "schemars"].contains(&package) {
             return Ok(());
         }
+        let cache_key = (owner.to_owned(), package.to_owned());
+        if self.pinned_macro_sources.borrow().contains(&cache_key) {
+            return Ok(());
+        }
         let version = self
             .owner_versions
             .get(owner)
             .ok_or("missing source owner version")?;
         let owners = self
-            .locked
-            .iter()
+            .locked_by_name
+            .get(owner)
+            .into_iter()
+            .flatten()
+            .map(|&index| &self.locked[index])
             .filter(|entry| {
-                entry.get("name").and_then(|value| value.as_str()) == Some(owner)
-                    && entry.get("version").and_then(|value| value.as_str()) == Some(version)
+                entry.get("version").and_then(|value| value.as_str()) == Some(version)
                     && entry.get("source").is_none()
             })
             .collect::<Vec<_>>();
@@ -76,6 +82,7 @@ impl Graph {
                 "owner lacks locked macro dependency {owner} -> {package}"
             ));
         }
+        self.pinned_macro_sources.borrow_mut().insert(cache_key);
         Ok(())
     }
 
@@ -95,13 +102,14 @@ impl Graph {
             None
         };
         let matches = self
-            .locked
-            .iter()
+            .locked_by_name
+            .get(parts[0])
+            .into_iter()
+            .flatten()
+            .map(|&index| &self.locked[index])
             .filter(|candidate| {
-                candidate.get("name").and_then(|value| value.as_str()) == Some(parts[0])
-                    && (parts.len() == 1
-                        || candidate.get("version").and_then(|value| value.as_str())
-                            == Some(parts[1]))
+                (parts.len() == 1
+                    || candidate.get("version").and_then(|value| value.as_str()) == Some(parts[1]))
                     && source.is_none_or(|source| {
                         candidate.get("source").and_then(|value| value.as_str()) == Some(source)
                     })

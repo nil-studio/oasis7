@@ -33,6 +33,8 @@ pub const CONTROL_PAGE_RECORDS: usize = 32;
 const META_MAX: usize = 8192;
 const PHASE_BYTES: usize = 512 << 10;
 const DOMAIN: &[u8] = b"oasis7.control-queue.v1\0";
+#[path = "control_cbor_output.rs"]
+mod paid_output;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlFamilyV1 {
     PendingActions,
@@ -111,6 +113,7 @@ pub struct ControlPageContext<'a, C> {
     memory: &'a MemoryBudget,
     io: &'a mut ValueIoBudget,
     work: Option<CanonicalCborWorkV1>,
+    state_data: Option<oasis7_formal_protocol::incremental_state::StateDataWorkspaceV1>,
     cancelled: RefCell<C>,
     operations: u64,
     poisoned: bool,
@@ -129,6 +132,7 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
             memory,
             io,
             work: Some(work),
+            state_data: None,
             cancelled: RefCell::new(cancelled),
             operations,
             poisoned: false,
@@ -141,6 +145,186 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
     pub fn is_poisoned(&self) -> bool {
         self.poisoned || self.work.is_none()
     }
+    /// Debit this continuing work/cancellation context from a real Runtime
+    /// consumer. This grants no layout, source, execution or commit authority.
+    /// Bounded root-set codec only: this DATA digest grants no parent or seal.
+    pub fn root_digest(
+        &mut self,
+        roots: &oasis7_formal_protocol::incremental_execution::RootSetV1,
+    ) -> Result<[u8; 32]> {
+        self.run(|ctx| {
+            let memory = ctx.memory.clone();
+            let mut original = None;
+            let result = roots.digest_bounded_with_work(
+                &memory,
+                MemoryClass::Ordinary,
+                &mut |visits, bytes| match ctx.charge_work(visits, bytes) {
+                    Ok(()) => Ok(()),
+                    Err(error) => {
+                        original = Some(error);
+                        Err(ExecutionError::Aborted)
+                    }
+                },
+            );
+            if let Some(error) = original {
+                return Err(error);
+            }
+            result.map_err(ControlPageError::Execution)
+        })
+    }
+    pub fn charge_work(&mut self, visits: u64, bytes: u64) -> Result<()> {
+        self.charge_work_at_depth(visits, bytes, 0)
+    }
+    /// Check an actual nested value's depth against this same context before
+    /// debiting its work. No new depth policy or counter is created.
+    pub fn charge_work_at_depth(&mut self, visits: u64, bytes: u64, depth: usize) -> Result<()> {
+        self.run(|ctx| {
+            ctx.check()?;
+            let work = ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?;
+            Self::debit_work(work, visits, bytes, depth)
+        })
+    }
+    fn debit_work(
+        work: &mut CanonicalCborWorkV1,
+        visits: u64,
+        bytes: u64,
+        depth: usize,
+    ) -> Result<()> {
+        if depth > work.max_depth {
+            return Err(ValueTreeError::ResourceLimited("control consumer depth").into());
+        }
+        work.visits_remaining = work
+            .visits_remaining
+            .checked_sub(visits)
+            .ok_or(ValueTreeError::ResourceLimited("control consumer visits"))?;
+        work.bytes_remaining = work
+            .bytes_remaining
+            .checked_sub(bytes)
+            .ok_or(ValueTreeError::ResourceLimited("control consumer bytes"))?;
+        Ok(())
+    }
+    /// Reuse the existing pinned owned-allocation qualification; never a new
+    /// layout declaration, budget reset, DATA interpretation or permission.
+    pub fn qualify_owned_control_allocations(&mut self) -> Result<()> {
+        self.run(|_| action_reader::qualify_allocations())
+    }
+    /// Qualified requested node bytes only; callers must still reserve this
+    /// amount and separately pay owned keys/values before cloning them.
+    pub fn event_json_map_allocation_bytes(&mut self, entries: usize) -> Result<usize> {
+        self.run(|_| {
+            action_reader::qualify_allocations()?;
+            action_reader::tree_charge::<String, serde_json::Value>(entries)
+        })
+    }
+    /// Same pinned tree formula for the concrete event action-id set.
+    pub fn event_action_set_allocation_bytes(&mut self, entries: usize) -> Result<usize> {
+        self.run(|_| {
+            action_reader::qualify_allocations()?;
+            action_reader::tree_charge::<u64, ()>(entries)
+        })
+    }
+    /// Same pinned tree formula for the concrete signer-id/signature map.
+    pub fn event_signature_map_allocation_bytes(&mut self, entries: usize) -> Result<usize> {
+        self.run(|_| {
+            action_reader::qualify_allocations()?;
+            action_reader::tree_charge::<String, String>(entries)
+        })
+    }
+    /// Canonical SHA-256 DATA over a borrowed value. The caller retains all
+    /// source children; both encoding passes share this context's continuous
+    /// work and paid temporary allocator. This does not qualify external input
+    /// construction, a source, or execution authority.
+    pub fn canonical_sha256<T: Serialize + ?Sized>(
+        &mut self,
+        value: &T,
+    ) -> Result<ReservedValue<String>> {
+        self.run(|ctx| {
+            use sha2::{Digest, Sha256};
+            use std::fmt::Write as _;
+            action_reader::qualify_allocations()?;
+            let length = canonical(
+                ctx.memory,
+                &mut ctx.work,
+                &ctx.cancelled,
+                value,
+                &mut io::sink(),
+            )?;
+            let blocks = length
+                .checked_add(63)
+                .ok_or(ControlPageError::Invalid("hash length"))?
+                / 64;
+            ctx.charge_work(
+                blocks
+                    .checked_add(1)
+                    .ok_or(ControlPageError::Invalid("hash work"))?,
+                length,
+            )?;
+            struct Hash(Sha256);
+            impl Write for Hash {
+                fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                    self.0.update(bytes);
+                    Ok(bytes.len())
+                }
+                fn flush(&mut self) -> io::Result<()> {
+                    Ok(())
+                }
+            }
+            let mut hash = Hash(Sha256::new());
+            let actual = canonical(ctx.memory, &mut ctx.work, &ctx.cancelled, value, &mut hash)?;
+            if actual != length {
+                return Err(ControlPageError::Invalid("canonical hash length changed"));
+            }
+            ctx.charge_work(32, 64)?;
+            let fee = ctx
+                .memory
+                .reserve(std::mem::size_of::<String>() + 64, MemoryClass::Ordinary)?;
+            let mut result = String::with_capacity(64);
+            if result.capacity() > 64 {
+                return Err(ControlPageError::Invalid("hash output capacity"));
+            }
+            for byte in hash.0.finalize() {
+                write!(&mut result, "{byte:02x}").expect("String write");
+            }
+            Ok(fee.retain(result))
+        })
+    }
+
+    /// Explicit DATA output. The two passes debit the same work; the second
+    /// pass may not grow the already-paid Vec even for a changing serializer.
+    pub fn canonical_bytes<T: Serialize + ?Sized>(
+        &mut self,
+        value: &T,
+        maximum: usize,
+    ) -> Result<ReservedValue<Vec<u8>>> {
+        self.run(|ctx| {
+            action_reader::qualify_allocations()?;
+            let length = canonical(
+                ctx.memory,
+                &mut ctx.work,
+                &ctx.cancelled,
+                value,
+                &mut io::sink(),
+            )?;
+            let length = usize::try_from(length)
+                .map_err(|_| ControlPageError::Invalid("canonical output length"))?;
+            if length > maximum {
+                return Err(ValueTreeError::ResourceLimited("canonical output bound").into());
+            }
+            let mut output = paid_output::PaidBytes::new(ctx.memory, length)?;
+            let actual = canonical(
+                ctx.memory,
+                &mut ctx.work,
+                &ctx.cancelled,
+                value,
+                &mut output,
+            )?;
+            if actual != length as u64 || output.len() != length {
+                return Err(ControlPageError::Invalid("canonical output changed"));
+            }
+            Ok(output.finish())
+        })
+    }
+
     fn check(&self) -> Result<()> {
         if self.is_poisoned() {
             return Err(ControlPageError::Poisoned);
@@ -158,11 +342,16 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
             .ok_or(ValueTreeError::ResourceLimited("control operations"))?;
         Ok(())
     }
-    fn run<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+    /// One continuous operation boundary. Errors and panic latch this context;
+    /// this does not mint an execution parent, reset work, or seal a transaction.
+    pub fn contribute<T, E: From<ControlPageError>>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> std::result::Result<T, E>,
+    ) -> std::result::Result<T, E> {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            self.check()?;
+            self.check().map_err(E::from)?;
             let value = f(self)?;
-            self.check()?;
+            self.check().map_err(E::from)?;
             Ok(value)
         }));
         match result {
@@ -176,6 +365,25 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
                 self.poisoned = true;
                 std::panic::resume_unwind(panic)
             }
+        }
+    }
+    pub(crate) fn run<T>(&mut self, f: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        self.contribute(f)
+    }
+    /// Scope a DATA operation's lazy State workspace. A caller-owned workspace
+    /// survives all exits; only this operation's newly-created workspace retires.
+    pub(crate) fn state_data_phase<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        let existing = self.state_data.is_some();
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.run(f)));
+        if !existing {
+            drop(self.state_data.take());
+        }
+        match result {
+            Ok(result) => result,
+            Err(panic) => std::panic::resume_unwind(panic),
         }
     }
     fn preflight(&mut self, bytes: &[u8]) -> Result<()> {
@@ -215,10 +423,11 @@ fn canonical<T: Serialize + ?Sized, C: FnMut() -> bool>(
     out: &mut dyn Write,
 ) -> Result<u64> {
     let allocator = Allocator(memory);
+    let mut cancellation = || (cancelled.borrow_mut())();
     let mut ctx = CanonicalCborStreamContextV1::new(
         &allocator,
         work.take().ok_or(ControlPageError::Poisoned)?,
-        || (cancelled.borrow_mut())(),
+        &mut cancellation as &mut dyn FnMut() -> bool,
     );
     let result = stream_canonical_cbor_v1(value, &mut ctx, out);
     *work = Some(ctx.work);
@@ -230,10 +439,12 @@ fn compare<T: Serialize, C: FnMut() -> bool>(
     bytes: &[u8],
 ) -> Result<()> {
     let allocator = Allocator(ctx.memory);
+    let cancelled = &ctx.cancelled;
+    let mut cancellation = || (cancelled.borrow_mut())();
     let mut cbor = CanonicalCborStreamContextV1::new(
         &allocator,
         ctx.work.take().ok_or(ControlPageError::Poisoned)?,
-        || (ctx.cancelled.borrow_mut())(),
+        &mut cancellation as &mut dyn FnMut() -> bool,
     );
     let result = compare_canonical_cbor_v1(value, bytes, &mut cbor);
     ctx.work = Some(cbor.work);
@@ -427,3 +638,8 @@ pub use queue::*;
 // dark: #8159 — bounded original DATA reader, no execution authority.
 #[path = "action_reader/mod.rs"]
 mod action_reader;
+#[path = "world_event_reader.rs"]
+mod world_event_reader;
+pub use world_event_reader::OwnedWorldEvent;
+#[path = "grant_json_reader.rs"]
+mod grant_json_reader;

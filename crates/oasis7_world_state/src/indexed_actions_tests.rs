@@ -371,13 +371,13 @@ fn schema_missing_catalog_head_unknown_version_and_existing_scheduler_fail_close
             &mut ctx,
         )
         .unwrap();
-        bootstrap::put_delta(&delta, &mut p.clone(), &mut ctx).unwrap();
+        bootstrap::put_delta(delta.delta(), &mut p.clone(), &mut ctx).unwrap();
         let mut bad_root = roots.clone();
         *bad_root
             .state
             .iter_mut()
             .find(|r| r.namespace == NS)
-            .unwrap() = delta.after;
+            .unwrap() = delta.delta().after.clone();
         let v = SnapshotView::new(Arc::new(bad_root), Arc::new(p.clone())).unwrap();
         assert!(v.indexed_action_snapshot(&mut ctx, 1 << 20).is_err());
         assert!(ctx.is_poisoned());
@@ -463,8 +463,8 @@ fn other_namespace_is_retained_while_empty_scheduler_bootstraps_atomically() {
         &mut ctx,
     )
     .unwrap();
-    bootstrap::put_delta(&delta, &mut p.clone(), &mut ctx).unwrap();
-    *roots.state.iter_mut().find(|r| r.namespace == ns).unwrap() = delta.after;
+    bootstrap::put_delta(delta.delta(), &mut p.clone(), &mut ctx).unwrap();
+    *roots.state.iter_mut().find(|r| r.namespace == ns).unwrap() = delta.delta().after.clone();
     let before = roots.clone();
     let result = bootstrap_indexed_actions(
         &roots,

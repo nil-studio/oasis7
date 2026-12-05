@@ -138,3 +138,41 @@ fn participant_registration_publication_failure_leaves_no_agent_identity_or_rece
     assert_eq!(world.snapshot(),before);assert_eq!(world.journal(),&journal);
     assert!(world.state().agents.is_empty());assert!(world.capability_revocation_state().participants.bindings.is_empty());
 }
+
+
+#[test]
+fn participant_admission_borrows_the_proposed_registry_without_a_world_copy() {
+    let world = fixture();
+    let mut proposed = world.capability_revocation_state.clone();
+    proposed.participants.policy = Some(policy());
+    let (owner, admission) = request("borrowed-registry", "borrowed-op");
+    assert!(validate_admission(&world, &owner, &admission, "main", 0).is_err());
+    let mut oracle = world.clone(); // Independent old projection, test only.
+    oracle.capability_revocation_state = proposed.clone();
+    assert_eq!(world.current_cognition_runtime_binding().unwrap(), oracle.current_cognition_runtime_binding().unwrap());
+    let expected = validate_admission(&oracle, &owner, &admission, "main", 0);
+    assert_eq!(expected, Ok(()));
+    assert_eq!(validate_admission_with_registry(&world, &proposed, &owner, &admission, "main", 0), expected);
+    proposed.participants.policy.as_mut().unwrap().issuer_public_key = "00".repeat(32);
+    oracle.capability_revocation_state = proposed.clone();
+    let expected = validate_admission(&oracle, &owner, &admission, "main", 0);
+    assert!(expected.is_err());
+    assert_eq!(validate_admission_with_registry(&world, &proposed, &owner, &admission, "main", 0), expected);
+    assert!(world.capability_revocation_state.participants.policy.is_none());
+}
+#[test]
+fn participant_admission_proposed_owner_generation_keeps_the_original_rejection() {
+    let mut world = fixture();
+    world.install_private_participant_fixture_policy(policy()).unwrap();
+    let (owner, admission) = request("owner-registry", "owner-op");
+    let receipt = world.apply_participant_registration(&owner, &admission, "main", 0).unwrap();
+    assert!(validate_admission(&world, &owner, &admission, "main", 0).is_ok());
+    let mut proposed = world.capability_revocation_state.clone();
+    proposed.agent_identities.get_mut(&receipt.agent_id).unwrap().generation += 1;
+    let mut oracle = world.clone(); // The previous complete projection oracle.
+    oracle.capability_revocation_state = proposed.clone();
+    let expected = validate_admission(&oracle, &owner, &admission, "main", 0);
+    assert!(expected.is_err());
+    assert_eq!(validate_admission_with_registry(&world, &proposed, &owner, &admission, "main", 0), expected);
+    assert!(validate_admission(&world, &owner, &admission, "main", 0).is_ok());
+}
