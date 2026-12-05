@@ -1,5 +1,6 @@
 //! Original recorded-event checks and the real cold seven-field root.
 use super::*;
+use crate::WorldError;
 use crate::{CapabilityAuthorizationEvent, WorldEvent, WorldEventBody};
 
 fn captured() -> World {

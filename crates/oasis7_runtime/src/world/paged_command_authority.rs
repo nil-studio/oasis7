@@ -60,7 +60,7 @@ impl<C: FnMut() -> bool> fmt::Write for Counter<'_, '_, C> {
         Ok(())
     }
 }
-fn formatted_denial<C: FnMut() -> bool>(
+pub(super) fn formatted_denial<C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
     args: fmt::Arguments<'_>,
 ) -> StageError {
