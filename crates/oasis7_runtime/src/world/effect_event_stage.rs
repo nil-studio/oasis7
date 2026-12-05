@@ -9,6 +9,9 @@ use std::mem::size_of;
 
 #[path = "effect_event_consensus.rs"]
 mod consensus;
+#[path = "effect_event_stage_owned.rs"]
+mod owned;
+pub(in crate::world) use owned::StageOwnedEvents;
 #[path = "effect_event_stage_memory.rs"]
 mod memory;
 #[path = "effect_event_replay.rs"]
@@ -313,6 +316,12 @@ pub(super) struct ReadyEffectEventStage {
     replace_consensus: Option<usize>,
     journal_len: usize,
 }
+fn authorization_event_allocation<C: FnMut() -> bool>(
+    event: &crate::CapabilityAuthorizationEvent,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> StageResult<usize> {
+    crate::world::paged_actions::commands::authorization::command_event_allocation(event, ctx)
+}
 impl EffectEventStage {
     /// Concrete event children share the pinned JSON clone model and work.
     /// `depth` is the actual field position in that typed event schema.
@@ -323,6 +332,14 @@ impl EffectEventStage {
     ) -> StageResult<usize> {
         ctx.qualify_owned_control_allocations()?;
         memory::json(value, depth, &mut Admission { ctx })
+    }
+    pub(in crate::world) fn json_retained_allocation<C: FnMut() -> bool>(
+        value: &serde_json::Value,
+        depth: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<usize> {
+        ctx.qualify_owned_control_allocations()?;
+        memory::json_with_capacity::<true, _>(value, depth, &mut Admission { ctx })
     }
     pub(super) fn clone_intent_parts<C: FnMut() -> bool>(
         parts: IntentParts<'_>,
