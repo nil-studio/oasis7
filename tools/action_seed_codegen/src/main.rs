@@ -326,7 +326,7 @@ impl Model {
         };
         for p in paths {
             let rel = p.strip_prefix(root).unwrap().to_owned();
-            let f = syn::parse_file(&std::fs::read_to_string(&p).map_err(|e| e.to_string())?)
+            let f = parse_rust_file(&std::fs::read_to_string(&p).map_err(|e| e.to_string())?)
                 .map_err(|e| e.to_string())?;
             let mut aliases = Vec::new();
             collect_aliases(&f.items, &mut aliases)?;
@@ -788,6 +788,53 @@ fn run() -> Result<(), String> {
 }
 #[cfg(test)]
 mod tests;
+
+#[cfg(not(test))]
+pub(crate) fn parse_rust_file(source: &str) -> Result<syn::File, syn::Error> {
+    syn::parse_file(source)
+}
+
+#[cfg(test)]
+type ContentKey = ([u8; 32], usize);
+
+#[cfg(test)]
+pub(crate) fn parse_rust_file(source: &str) -> Result<syn::File, syn::Error> {
+    use std::cell::RefCell;
+    use std::collections::HashMap;
+    thread_local! {
+        static CACHE: RefCell<HashMap<ContentKey, syn::File>> = RefCell::new(HashMap::new());
+    }
+    let key = (*blake3::hash(source.as_bytes()).as_bytes(), source.len());
+    if let Some(parsed) = CACHE.with(|cache| cache.borrow().get(&key).cloned()) {
+        return Ok(parsed);
+    }
+    let parsed = syn::parse_file(source)?;
+    CACHE.with(|cache| {
+        cache.borrow_mut().insert(key, parsed.clone());
+    });
+    Ok(parsed)
+}
+
+#[cfg(not(test))]
+pub(crate) fn parse_toml_value(source: &str) -> Result<toml::Value, toml::de::Error> {
+    toml::from_str(source)
+}
+
+#[cfg(test)]
+pub(crate) fn parse_toml_value(source: &str) -> Result<toml::Value, toml::de::Error> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    type TomlCache = HashMap<ContentKey, toml::Value>;
+    static CACHE: OnceLock<Mutex<TomlCache>> = OnceLock::new();
+    let key = (*blake3::hash(source.as_bytes()).as_bytes(), source.len());
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(parsed) = cache.lock().unwrap().get(&key) {
+        return Ok(parsed.clone());
+    }
+    let parsed: toml::Value = toml::from_str(source)?;
+    cache.lock().unwrap().insert(key, parsed.clone());
+    Ok(parsed)
+}
 
 fn main() {
     if let Err(e) = run() {
