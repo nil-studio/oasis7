@@ -46,8 +46,8 @@ impl Graph {
             for (name, ty) in pairs {
                 expanded.extend(quote::quote!(fn #name(self,_:#ty)->Result<(),Error>{self.scalar(std::mem::size_of::<#ty>() as u64)}));
             }
-            self.audit_macro_attributes(&owner, expanded.clone())?;
-            if has_sensitive_template_impl(expanded, self, &owner)? {
+            self.audit_macro_attributes(owner, expanded.clone())?;
+            if has_sensitive_template_impl(expanded, self, owner)? {
                 return Err("scalar serializer emitted an implementation".into());
             }
             self.record(
@@ -82,7 +82,7 @@ impl Graph {
             })
             .parse2(mac.tokens.clone())
             .map_err(|e| e.to_string())?;
-            let trait_target = self.resolve(&owner, &[tr.to_string()], &mut BTreeSet::new())?;
+            let trait_target = self.resolve(owner, &[tr.to_string()], &mut BTreeSet::new())?;
             if !matches!(&trait_target, Target::External(package, path)
                 if package == "serde" && path.len() == 2 && path[0] == "ser"
                     && ["SerializeSeq", "SerializeTuple", "SerializeTupleStruct", "SerializeTupleVariant"].contains(&path[1].as_str()))
@@ -96,7 +96,7 @@ impl Graph {
                 }
                 fn end(self) -> Result<(), Error> { self.scalar(0) }
             });
-            let receiver = self.resolve(&owner, &["Trace".into()], &mut BTreeSet::new())?;
+            let receiver = self.resolve(owner, &["Trace".into()], &mut BTreeSet::new())?;
             let Target::Definition(receiver_id) = &receiver else {
                 return Err("compound serializer receiver redirected".into());
             };
@@ -114,7 +114,7 @@ impl Graph {
                 format!("binding.macro.receiver.{owner}"),
                 format!("{receiver:?}"),
             );
-            if has_sensitive_template_impl(expanded, self, &owner)? {
+            if has_sensitive_template_impl(expanded, self, owner)? {
                 return Err("compound serializer emitted a sensitive implementation".into());
             }
             self.record(
@@ -141,14 +141,14 @@ impl Graph {
                 return Err("field serializer template changed".into());
             }
             let tr: syn::Ident = syn::parse2(mac.tokens.clone()).map_err(|e| e.to_string())?;
-            let trait_target = self.resolve(&owner, &[tr.to_string()], &mut BTreeSet::new())?;
+            let trait_target = self.resolve(owner, &[tr.to_string()], &mut BTreeSet::new())?;
             if !matches!(&trait_target, Target::External(package, path)
                 if package == "serde" && path.len() == 2 && path[0] == "ser"
                     && ["SerializeStruct", "SerializeStructVariant"].contains(&path[1].as_str()))
             {
                 return Err("field serializer trait redirected".into());
             }
-            let receiver = self.resolve(&owner, &["Trace".into()], &mut BTreeSet::new())?;
+            let receiver = self.resolve(owner, &["Trace".into()], &mut BTreeSet::new())?;
             let Target::Definition(receiver_id) = &receiver else {
                 return Err("field serializer receiver redirected".into());
             };
@@ -256,12 +256,12 @@ impl Graph {
                 ("ty".into(), ty.to_token_stream()),
             ]);
             let expanded = substitute(body.stream(), &args)?;
-            self.audit_macro_attributes(&owner, expanded.clone())?;
-            if has_sensitive_template_impl(expanded.clone(), self, &owner)? {
+            self.audit_macro_attributes(owner, expanded.clone())?;
+            if has_sensitive_template_impl(expanded.clone(), self, owner)? {
                 return Err("sensitive paid owner macro implementation".into());
             }
             for nested in template_macros(expanded)? {
-                self.audit_macro(&owner, &nested, seen)?;
+                self.audit_macro(owner, &nested, seen)?;
             }
             self.record(
                 format!("binding.macro.definition.{owner}.{}", id.name),

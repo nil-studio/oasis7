@@ -541,6 +541,9 @@ impl Graph {
                     _ => {}
                 }
             }
+            for nested in template_macros(mac.tokens.clone())? {
+                self.audit_macro(module, &nested, seen)?;
+            }
             return Ok(());
         }
         let target = self.resolve(module, &path, &mut BTreeSet::new())?;
@@ -554,6 +557,9 @@ impl Graph {
                 format!("binding.macro.serde_json.{module}"),
                 "serde_json::json expression contract".into(),
             );
+            for nested in template_macros(mac.tokens.clone())? {
+                self.audit_macro(module, &nested, seen)?;
+            }
             return Ok(());
         }
         let Target::Definition(id) = target else {
