@@ -1,0 +1,1 @@
+binding.module_output_wire_v1 45ae6a3d493627af3092bd2b953e8699da87c71a1acb0100ba8953a63fca852c

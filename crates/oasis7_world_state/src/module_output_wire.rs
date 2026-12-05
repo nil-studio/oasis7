@@ -187,6 +187,11 @@ impl Wire for String {
             fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
                 f.write_str("text")
             }
+            fn visit_bytes<E: de::Error>(self, v: &[u8]) -> std::result::Result<String, E> {
+                self.0.work(1, v.len())?;
+                let text = std::str::from_utf8(v).map_err(|_| shape::<E>())?;
+                self.visit_str(text)
+            }
             fn visit_str<E: de::Error>(self, v: &str) -> std::result::Result<String, E> {
                 self.0.work(1, v.len())?;
                 self.0.pay(v.len())?;
@@ -557,18 +562,76 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for JsonVisitor<'_, '_, '_, C> {
                     .checked_mul(levels as usize * 22)
                     .ok_or_else(shape)?,
             )?;
-            if !out.contains_key(&key) {
-                let next = oasis7_proto::memory_budget::requested_btree_bytes::<
-                    String,
-                    serde_json::Value,
-                >(out.len() + 1)
-                .ok_or_else(shape)?;
-                self.0.pay(next - nodes)?;
-                nodes = next;
+            let key_bytes = key.len();
+            let next_len = out.len().checked_add(1).ok_or_else(shape)?;
+            match out.entry(key) {
+                serde_json::map::Entry::Vacant(entry) => {
+                    let next = oasis7_proto::memory_budget::requested_btree_bytes::<
+                        String,
+                        serde_json::Value,
+                    >(next_len)
+                    .ok_or_else(shape)?;
+                    self.0.pay(next - nodes)?;
+                    nodes = next;
+                    entry.insert(value);
+                }
+                serde_json::map::Entry::Occupied(mut entry) => {
+                    let released = json_held_bytes(entry.get(), self.0)?
+                        .checked_add(key_bytes)
+                        .ok_or_else(shape)?;
+                    // entry lookup has already dropped the duplicate incoming
+                    // key. The replaced graph must die before its credit does.
+                    drop(entry.insert(value));
+                    drop(
+                        self.0
+                            .state
+                            .borrow_mut()
+                            .fee
+                            .split(released)
+                            .map_err(|_| shape::<A::Error>())?,
+                    );
+                }
             }
-            out.insert(key, value);
         }
         Ok(out.into())
+    }
+}
+// Reconcile only this decoder's concrete JSON graph allocations after an
+// actual duplicate replacement; this is not a generic allocation certificate.
+fn json_held_bytes<C: FnMut() -> bool, E: de::Error>(
+    value: &serde_json::Value,
+    seed: Seed<'_, '_, '_, C, serde_json::Value>,
+) -> std::result::Result<usize, E> {
+    seed.work(1, 0)?;
+    let add = |a: usize, b: usize| a.checked_add(b).ok_or_else(shape::<E>);
+    match value {
+        serde_json::Value::String(value) => Ok(value.len()),
+        serde_json::Value::Array(values) => {
+            seed.work(values.len() as u64 + 1, 0)?;
+            let mut bytes = values
+                .capacity()
+                .checked_mul(size_of::<serde_json::Value>())
+                .ok_or_else(shape)?;
+            for value in values {
+                bytes = add(bytes, json_held_bytes(value, seed.child())?)?;
+            }
+            Ok(bytes)
+        }
+        serde_json::Value::Object(values) => {
+            let height = usize::BITS - values.len().max(1).leading_zeros();
+            seed.work(values.len() as u64 * 2 + u64::from(height) * 2 + 1, 0)?;
+            let mut bytes = oasis7_proto::memory_budget::requested_btree_bytes::<
+                String,
+                serde_json::Value,
+            >(values.len())
+            .ok_or_else(shape)?;
+            for (key, value) in values {
+                bytes = add(bytes, key.len())?;
+                bytes = add(bytes, json_held_bytes(value, seed.child())?)?;
+            }
+            Ok(bytes)
+        }
+        _ => Ok(0),
     }
 }
 #[derive(Clone, Copy)]
