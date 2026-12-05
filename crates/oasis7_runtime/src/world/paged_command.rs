@@ -175,9 +175,9 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     ctx,
                 )?;
                 let mut stage =
-                    EffectEventStage::new_command(&self.state().world, ctx, events.len())
+                    EffectEventStage::new_command(&self.state().world, ctx, events.events().len())
                         .map_err(effects::stage_error)?;
-                for event in events.iter() {
+                for event in events.events().iter() {
                     let id = stage
                         .push(&self.state().world, &event.body, &event.caused_by, ctx)
                         .map_err(effects::stage_error)?;
@@ -326,3 +326,7 @@ impl<R> ReadyPagedCommandInstall<'_, R> {
 #[cfg(test)]
 #[path = "paged_command_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "effect_event_owned_carrier_tests.rs"]
+mod owned_carrier_tests;
