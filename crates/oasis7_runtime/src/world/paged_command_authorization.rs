@@ -2,6 +2,7 @@
 //! A prepared key skeleton is not an authorization verdict or a durable ACK.
 #[path = "paged_command_authority.rs"]
 pub(in crate::world) mod authority;
+const RETAINED_EVENT_CAPACITY: bool = false;
 #[path = "paged_command_event_memory.rs"]
 mod event_memory;
 #[path = "paged_command_indexed_input.rs"]

@@ -17,9 +17,35 @@ fn mul(a: usize, b: usize) -> Result<usize> {
     a.checked_mul(b)
         .ok_or(StageError::Invalid("command event allocation"))
 }
-fn text<C: FnMut() -> bool>(s: &str, d: usize, c: &mut ControlPageContext<'_, C>) -> Result<usize> {
+fn json<C: FnMut() -> bool>(
+    value: &serde_json::Value,
+    depth: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<usize> {
+    if super::RETAINED_EVENT_CAPACITY {
+        EffectEventStage::json_retained_allocation(value, depth, ctx)
+    } else {
+        EffectEventStage::json_clone_allocation(value, depth, ctx)
+    }
+}
+fn tree_entries(len: usize) -> usize {
+    if super::RETAINED_EVENT_CAPACITY {
+        len.max(1)
+    } else {
+        len
+    }
+}
+fn text<C: FnMut() -> bool>(
+    s: &String,
+    d: usize,
+    c: &mut ControlPageContext<'_, C>,
+) -> Result<usize> {
     c.charge_work_at_depth(1, s.len() as u64, d)?;
-    Ok(s.len())
+    Ok(if super::RETAINED_EVENT_CAPACITY {
+        s.capacity()
+    } else {
+        s.len()
+    })
 }
 fn optional<C: FnMut() -> bool>(
     s: &Option<String>,
@@ -35,7 +61,7 @@ fn optional<C: FnMut() -> bool>(
     }
 }
 fn strings<C: FnMut() -> bool>(
-    s: &[&str],
+    s: &[&String],
     d: usize,
     c: &mut ControlPageContext<'_, C>,
 ) -> Result<usize> {
@@ -52,10 +78,17 @@ fn list<C: FnMut() -> bool>(
         return Ok(0);
     };
     c.charge_work_at_depth(v.len() as u64, 0, d)?;
-    v.iter()
-        .try_fold(mul(v.len(), size_of::<String>())?, |n, s| {
-            add(n, text(s, d + 1, c)?)
-        })
+    v.iter().try_fold(
+        mul(
+            if super::RETAINED_EVENT_CAPACITY {
+                v.capacity()
+            } else {
+                v.len()
+            },
+            size_of::<String>(),
+        )?,
+        |n, s| add(n, text(s, d + 1, c)?),
+    )
 }
 pub(in crate::world) fn subject<C: FnMut() -> bool>(
     s: &CapabilitySubject,
@@ -305,21 +338,15 @@ pub(in crate::world) fn audit<C: FnMut() -> bool>(
     ] {
         n = add(n, optional(s, d + 1, c)?)?;
     }
-    n = add(
-        n,
-        EffectEventStage::json_clone_allocation(subject, d + 1, c)?,
-    )?;
+    n = add(n, json(subject, d + 1, c)?)?;
     if let Some(value) = presenter {
-        n = add(n, EffectEventStage::json_clone_allocation(value, d + 1, c)?)?;
+        n = add(n, json(value, d + 1, c)?)?;
     }
-    n = add(
-        n,
-        EffectEventStage::json_clone_allocation(audience, d + 1, c)?,
-    )?;
+    n = add(n, json(audience, d + 1, c)?)?;
     c.charge_work_at_depth(committed_effect_receipt_ids.len() as u64, 0, d + 1)?;
     n = add(
         n,
-        requested_btree_bytes::<String, ()>(committed_effect_receipt_ids.len())
+        requested_btree_bytes::<String, ()>(tree_entries(committed_effect_receipt_ids.len()))
             .ok_or(StageError::Invalid("audit Set allocation"))?,
     )?;
     for id in committed_effect_receipt_ids {
@@ -393,9 +420,9 @@ pub(in crate::world) fn command_event_allocation<C: FnMut() -> bool>(
             ctx.charge_work_at_depth(effect_receipt_links.len() as u64, 0, 4)?;
             n = add(
                 n,
-                requested_btree_bytes::<String, crate::CapabilityEffectReceiptLink>(
+                requested_btree_bytes::<String, crate::CapabilityEffectReceiptLink>(tree_entries(
                     effect_receipt_links.len(),
-                )
+                ))
                 .ok_or(StageError::Invalid("command links allocation"))?,
             )?;
             for (key, link) in effect_receipt_links {
