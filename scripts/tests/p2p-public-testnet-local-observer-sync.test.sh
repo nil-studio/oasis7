@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
+trap 'printf "observer-sync test failed: case=%s line=%s command=%s\n" "${test_case:-initializing}" "$LINENO" "$BASH_COMMAND" >&2' ERR
 
 repo_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$repo_root"
