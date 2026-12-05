@@ -271,6 +271,9 @@ impl<'a> TrustedCommandStage<'a> {
     pub(super) fn effect_is_durable(&self, reference: &str) -> Result<bool, WorldError> {
         self.control.contains(reference, self.base)
     }
+    pub(in crate::world) fn queued_effect_scan_len(&self) -> usize {
+        self.events.len()
+    }
     pub(super) fn queued_effects(&self) -> impl Iterator<Item = &EffectIntent> {
         self.events.iter().filter_map(|event| match &event.body {
             WorldEventBody::EffectQueued(intent) => Some(intent),

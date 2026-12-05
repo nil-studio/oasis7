@@ -839,6 +839,15 @@ impl<
         )?;
         Ok(Self { checked, work })
     }
+    pub(super) fn parts(
+        &mut self,
+    ) -> (
+        &crate::world::capability_authorization_command::CommandPreflight<'w>,
+        &mut IndexedInputWork<'b, 'io, 'tx, 'ctx, R, W, C>,
+    ) {
+        (&self.checked, &mut self.work)
+    }
+    #[cfg(test)]
     pub(super) fn checked(
         &self,
     ) -> &crate::world::capability_authorization_command::CommandPreflight<'w> {

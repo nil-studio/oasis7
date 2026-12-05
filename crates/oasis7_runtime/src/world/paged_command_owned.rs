@@ -204,6 +204,10 @@ pub(super) struct PaidAuthorizationEvent {
     fee: MemoryReservation,
 }
 impl PaidAuthorizationEvent {
+    pub(super) fn value(&self) -> &CapabilityAuthorizationEvent {
+        self.value.as_ref().expect("paid authorization event")
+    }
+
     pub(super) fn append(
         mut self,
         stage: &mut TrustedCommandStage<'_>,

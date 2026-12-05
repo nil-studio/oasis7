@@ -16,6 +16,8 @@ mod owned;
 mod payload;
 #[path = "paged_command_recorded.rs"]
 mod recorded;
+#[path = "paged_command_prepare.rs"]
+mod prepare;
 use crate::world::World;
 use crate::world::paged_actions::effects::{PreparedAuditData, ReceiptAllocations};
 pub(in crate::world) use event_memory::{
