@@ -116,8 +116,14 @@ fn raw_command_sink_protocol_violations_poison_the_actual_frame() {
         } else {
             let error = result.unwrap().err().expect("protocol failure accepted");
             match mode {
-                3 => assert!(matches!(error, PagedActionError::Effects(_))),
-                _ => assert!(matches!(error, PagedActionError::Page(_))),
+                3 => assert!(
+                    matches!(error, PagedActionError::Effects(_)),
+                    "mode {mode}: {error:?}"
+                ),
+                _ => assert!(
+                    matches!(error, PagedActionError::Page(_)),
+                    "mode {mode}: {error:?}"
+                ),
             }
         }
         assert!(ctx.is_poisoned());

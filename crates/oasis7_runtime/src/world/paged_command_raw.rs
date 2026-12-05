@@ -183,11 +183,10 @@ pub(in crate::world) fn run_raw_call<
     };
     // No with_io loan may surround the real provider invocation.
     let result = provider(&mut sink, &mut poll, &mut work);
-    if let Some((error, fee)) = control.take_owned_failure() {
-        return Err(StageError::PaidWorld { error, _fee: fee }.into());
-    }
-    if let Some(error) = control.take_failure() {
-        return Err(error.into());
+    if control.has_failure() {
+        // The existing outer command frame is the sole owner of first-cause
+        // extraction. Leave the actual typed value and its fee in that slot.
+        return Err(WorldError::JournalMismatch.into());
     }
     match result {
         Err(WorkerExecutionErrorV1::Host(failure)) => {

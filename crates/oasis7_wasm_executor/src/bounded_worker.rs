@@ -155,6 +155,16 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         cancelled: &mut impl FnMut() -> bool,
         work: &mut impl FnMut(u64, u64) -> bool,
     ) -> Result<(), WorkerExecutionErrorV1> {
+        let diagnostic_bytes =
+            4096 + request.module_id.len().min(256) + request.trace_id.len().min(256);
+        if !work(4, diagnostic_bytes as u64) {
+            return Err(host_failure(ModuleCallFailure {
+                module_id: String::new(),
+                trace_id: String::new(),
+                code: ModuleCallErrorCode::Interrupted,
+                detail: String::new(),
+            }));
+        }
         if !matches!(
             self.executable,
             WorkerExecutableV1::SealedFd(_) | WorkerExecutableV1::NativeBoundSealedFd { .. }
