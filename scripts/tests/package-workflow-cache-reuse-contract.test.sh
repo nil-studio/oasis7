@@ -861,10 +861,13 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
         default = env["RUST_TOOLCHAIN"]
         toolchains.add(default)
     web_image = 'ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef'
+    web_image_source = 'c07add93dad91431870597ea9a476d8d8e2097dc'
     image_lane = (name == 'web-wasm-cache' and '      image: ' + web_image + '\n' in body) or image_web
     if image_lane:
         before_cache = body[:cache.start()]
         if image_web:
+            assert ('python3 scripts/package-source-plan.py --release --mode "$REQUESTED_MODE" '
+                    '--release-web-image-source ' + web_image_source) in job_body(workflow, 'plan')
             assert ("image: ${{ needs.plan.outputs.webImageCompatible == 'true' && '" + web_image + "' || '' }}") in body
             source = '$EXPECTED_WORKFLOW_SHA'
             assert 'EXPECTED_WORKFLOW_SHA: ${{ github.workflow_sha }}' in before_cache
@@ -873,7 +876,7 @@ def cache_identity(workflow: str, name: str, non_linux: bool = False, image_web:
         else:
             source = '$GITHUB_SHA'
         assert ('python3 scripts/ci-release-web-image.py --preflight --image-source '
-                '0549bd1d6e256c57104149948864748d940428d3 --source "' + source + '"') in before_cache
+                + web_image_source + ' --source "' + source + '"') in before_cache
         helper = (root / 'scripts/ci-release-web-image.py').read_text()
         assert 'run(["rustc", "+" + version, "--version"], rust_env)' in helper
         assert 'if "wasm32-unknown-unknown" not in targets.splitlines():' in helper
@@ -1119,7 +1122,11 @@ if new_web_image:
                 workflow.replace('shared-key: ci-rust-release-web-', 'shared-key: unrelated-'),
                 workflow.replace('env-vars: CARGO CC CFLAGS CXX CMAKE RUST', 'env-vars: CARGO'),
                 workflow.replace('ci-rust-release-web@sha256:', 'ci-rust-build@sha256:'),
-                workflow.replace(' --preflight --image-source ', ' --lookup-only --image-source ')):
+                workflow.replace(' --preflight --image-source ', ' --lookup-only --image-source '),
+                workflow.replace('--release-web-image-source c07add93dad91431870597ea9a476d8d8e2097dc',
+                                 '--release-web-image-source ' + '0' * 40) if selected else workflow.replace(
+                                 '--image-source c07add93dad91431870597ea9a476d8d8e2097dc',
+                                 '--image-source ' + '0' * 40)):
             try:
                 cache_identity(broken, name, image_web=selected)
             except AssertionError:

@@ -549,7 +549,7 @@ class RustCacheIdempotencyTests(unittest.TestCase):
         import re
         text = (ROOT / '.github/workflows/rust-cache.yml').read_text(encoding='utf-8')
         jobs_section = text.split('\njobs:\n', 1)[1]
-        for job_name in ('rust-image-native-cache', 'rust-image-component-cache', 'web-wasm-cache'):
+        for job_name in ('rust-image-native-cache', 'rust-image-component-cache', 'web-wasm-cache', 'windows-qualification-cache'):
             match = re.search(rf'^  {re.escape(job_name)}:\n(.*?)(?=^  [a-z][a-z0-9-]*:\n|\Z)', jobs_section, re.M | re.S)
             self.assertIsNotNone(match, job_name)
             job = match.group(1)
@@ -557,6 +557,24 @@ class RustCacheIdempotencyTests(unittest.TestCase):
             self.assertIn('GITHUB_TOKEN: ${{ github.token }}\n', job)
             self.assertIn('scripts/ci-rust-cache-idempotency.py --key-prefix', job)
             self.assertIn("steps.cache-idempotency.outputs.skip != 'true'", job)
+
+    def test_windows_qualification_cache_writer_and_readonly_pr_readers_match(self):
+        cache_jobs = workflow_jobs((ROOT / '.github/workflows/rust-cache.yml').read_text(encoding='utf-8'))
+        writer = cache_jobs['windows-qualification-cache']
+        self.assertIn("github.ref == 'refs/heads/main' && github.workflow_sha == github.sha", writer)
+        self.assertIn('runs-on: windows-2022', writer)
+        self.assertIn('shared-key: ci-rust-windows-qualification-v1', writer)
+        self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST', writer)
+        self.assertIn('OASIS7_DEPENDENCY_CACHE_FAMILY: windows-qualification', writer)
+        self.assertIn("save-if: ${{ job.status == 'success' && steps.dependency-cache-tools.outputs.guard_ready == 'true' && github.ref == 'refs/heads/main' && github.workflow_sha == github.sha }}", writer)
+        rust_jobs = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text(encoding='utf-8'))
+        for reader_name in ('windows-local-wal', 'windows-client-libraries'):
+            with self.subTest(reader=reader_name):
+                reader = rust_jobs[reader_name]
+                self.assertIn('save-if: false', reader)
+                self.assertIn('shared-key: ci-rust-windows-qualification-v1', reader)
+                self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST', reader)
+                self.assertIn('CARGO_TERM_COLOR: never', reader)
 
 
 if __name__ == '__main__':
