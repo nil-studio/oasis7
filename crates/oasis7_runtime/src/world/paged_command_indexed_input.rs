@@ -409,6 +409,8 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
     }
     fn idempotent(
         &mut self,
+        view: &CommandReadView<'_>,
+        key: &str,
         value: &crate::CapabilityAuthorizationAuditReceipt,
     ) -> Result<crate::CapabilityAuthorizationAuditReceipt> {
         let control = self.control;
@@ -429,6 +431,22 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
                     .map_err(PagedActionError::Invalid)?;
                 let mut result = value.clone();
                 result.decision = "idempotent".to_owned();
+                if let Some(closure) = view.paid_closure(key, ctx)? {
+                    let bytes = super::audit_fields_bytes(&closure.first, &closure.committed, ctx)?;
+                    ctx.charge_work(1, closure.first.as_ref().map_or(0, String::len) as u64)?;
+                    let n = closure.committed.len();
+                    let height = (usize::BITS - n.max(1).leading_zeros()) as usize;
+                    ctx.charge_work(add(add(mul(n, 2)?, height)?, 1)? as u64, 0)?;
+                    for id in &closure.committed {
+                        ctx.charge_work(1, id.len() as u64)?;
+                    }
+                    let mut fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+                    self.temporary
+                        .merge(&mut fee)
+                        .map_err(PagedActionError::Invalid)?;
+                    result.committed_effect_receipt_id = closure.first.clone();
+                    result.committed_effect_receipt_ids = closure.committed.clone();
+                }
                 Ok(result)
             })
         })
@@ -809,6 +827,7 @@ impl<
     C: FnMut() -> bool,
 > PaidInputFrame<'w, 'b, 'io, 'tx, 'ctx, R, W, C>
 {
+    #[cfg(test)]
     pub(super) fn new(
         world: &'w World,
         control: &'b IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>,

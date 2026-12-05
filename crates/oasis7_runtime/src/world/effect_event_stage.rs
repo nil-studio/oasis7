@@ -304,6 +304,85 @@ impl BorrowedBody<'_> {
         }
     }
 }
+pub(super) struct PaidStageBody {
+    body: Option<WorldEventBody>,
+    cause: Option<CausedBy>,
+    fee: Option<MemoryReservation>,
+}
+impl PaidStageBody {
+    fn into_event(mut self, id: u64, tick: u64) -> PaidEvent {
+        PaidEvent {
+            value: Some(WorldEvent {
+                id,
+                time: tick,
+                caused_by: self.cause.take(),
+                body: self.body.take().expect("paid stage body"),
+            }),
+            fee: self.fee.take(),
+        }
+    }
+    pub(super) fn append_into(
+        mut self,
+        stage: &mut super::capability_authorization_command_stage::TrustedCommandStage<'_>,
+    ) -> Result<u64, WorldError> {
+        stage.merge_indexed_authorization_fee(self.fee.as_mut().expect("paid stage body fee"))?;
+        stage.append_event_with_cause(
+            self.body.take().expect("paid stage body"),
+            self.cause.take(),
+        )
+    }
+}
+impl BorrowedBody<'_> {
+    fn paid<C: FnMut() -> bool>(
+        self,
+        cause: &Option<CausedBy>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<PaidStageBody> {
+        let bytes = self.allocation(cause, &mut Admission { ctx })?;
+        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        Ok(PaidStageBody {
+            body: Some(self.clone_body()),
+            cause: cause.clone(),
+            fee: Some(fee),
+        })
+    }
+}
+pub(super) fn prepare_policy_body<C: FnMut() -> bool>(
+    record: &crate::PolicyDecisionRecord,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> StageResult<PaidStageBody> {
+    BorrowedBody::Policy(record).paid(&None, ctx)
+}
+pub(super) fn prepare_queued_body<C: FnMut() -> bool>(
+    intent: &crate::EffectIntent,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> StageResult<PaidStageBody> {
+    BorrowedBody::Queued(intent).paid(&None, ctx)
+}
+pub(super) fn prepare_closure_body<C: FnMut() -> bool>(
+    intent_id: &str,
+    audit_id: &str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> StageResult<PaidStageBody> {
+    let bytes = add(mul(intent_id.len(), 3)?, audit_id.len())?;
+    ctx.charge_work(4, bytes as u64)?;
+    let fee = ctx
+        .memory_budget()
+        .reserve(add(size_of::<WorldEvent>(), bytes)?, MemoryClass::Ordinary)?;
+    Ok(PaidStageBody {
+        body: Some(WorldEventBody::CapabilityAuthorization(
+            crate::CapabilityAuthorizationEvent::EffectReceiptCommitted {
+                intent_id: intent_id.to_owned(),
+                authorization_receipt_id: audit_id.to_owned(),
+                effect_receipt_id: intent_id.to_owned(),
+            },
+        )),
+        cause: Some(CausedBy::Effect {
+            intent_id: intent_id.to_owned(),
+        }),
+        fee: Some(fee),
+    })
+}
 pub(super) struct EffectEventStage {
     events: Vec<PaidEvent>,
     base: Base,
@@ -499,19 +578,9 @@ impl EffectEventStage {
                 "receipt requires the exact signed prefix",
             ));
         }
-        let bytes = body.allocation(cause, &mut Admission { ctx })?;
-        let fee = self.memory.reserve(bytes, MemoryClass::Ordinary)?;
+        let prepared = body.paid(cause, ctx)?;
         let (id, next, era) = World::preview_next_event_id(self.next, self.era);
-        let event = WorldEvent {
-            id,
-            time: self.base.tick,
-            caused_by: cause.clone(),
-            body: body.clone_body(),
-        };
-        self.events.push(PaidEvent {
-            value: Some(event),
-            fee: Some(fee),
-        });
+        self.events.push(prepared.into_event(id, self.base.tick));
         self.next = next;
         self.era = era;
         self.failed = false;

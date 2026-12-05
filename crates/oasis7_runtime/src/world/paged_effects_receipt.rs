@@ -121,7 +121,10 @@ impl ReceiptFrameState {
     pub(in crate::world::paged_actions) fn closures<'a, C: FnMut() -> bool>(
         &'a self,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<impl ExactSizeIterator<Item = &'a ReceiptClosure> + Clone + use<'a, C>, PagedActionError> {
+    ) -> Result<
+        impl ExactSizeIterator<Item = &'a ReceiptClosure> + Clone + use<'a, C>,
+        PagedActionError,
+    > {
         ctx.charge_work(add(mul(self.changes.len(), 2)?, 1)? as u64, 0)?;
         Ok(self.changes.iter().map(|c| &c.closure))
     }

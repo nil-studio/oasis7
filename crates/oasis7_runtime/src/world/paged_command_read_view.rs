@@ -274,6 +274,22 @@ impl<'a> CommandReadView<'a> {
             .map(|v| &v.value)
             .or_else(|| self.base.capability_authorization_receipts.get(key))
     }
+    pub(in crate::world) fn paid_closure<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&ReceiptClosure>, PagedActionError> {
+        let comparisons = tree_comparisons(self.closures.len(), 1)?;
+        ctx.charge_work(
+            comparisons as u64,
+            mul(mul(comparisons, key.len())?, 2)? as u64,
+        )?;
+        Ok(self
+            .closures
+            .binary_search_by(|c| c.receipt_id.as_str().cmp(key))
+            .ok()
+            .map(|i| self.closures[i]))
+    }
     pub(in crate::world) fn paid_audit<C: FnMut() -> bool>(
         &self,
         key: &str,

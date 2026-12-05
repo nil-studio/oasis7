@@ -11,12 +11,16 @@ mod indexed_input;
 pub(in crate::world) mod input;
 #[path = "paged_command_json.rs"]
 mod json;
-#[path = "paged_command_owned.rs"]
-mod owned;
+#[path = "paged_mixed.rs"]
+pub(in crate::world) mod mixed;
 #[path = "paged_mixed_authorization.rs"]
 mod mixed_authorization;
 #[path = "paged_mixed_commands.rs"]
 mod mixed_commands;
+#[path = "paged_mixed_effects.rs"]
+mod mixed_effects;
+#[path = "paged_command_owned.rs"]
+mod owned;
 #[path = "paged_command_payload.rs"]
 mod payload;
 #[path = "paged_command_prepare.rs"]
@@ -503,17 +507,24 @@ fn audit_data_bytes<C: FnMut() -> bool>(
     audit: &CapabilityAuthorizationAuditReceipt,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<usize, PagedActionError> {
-    ctx.charge_work(audit.committed_effect_receipt_ids.len() as u64, 0)?;
-    let mut bytes = requested_btree_bytes::<String, ()>(audit.committed_effect_receipt_ids.len())
+    audit_fields_bytes(
+        &audit.committed_effect_receipt_id,
+        &audit.committed_effect_receipt_ids,
+        ctx,
+    )
+}
+fn audit_fields_bytes<C: FnMut() -> bool>(
+    first: &Option<String>,
+    ids: &std::collections::BTreeSet<String>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<usize, PagedActionError> {
+    let n = ids.len();
+    let height = (usize::BITS - n.max(1).leading_zeros()) as usize;
+    ctx.charge_work(add(add(mul(n, 2)?, height)?, 1)? as u64, 0)?;
+    let mut bytes = requested_btree_bytes::<String, ()>(ids.len())
         .ok_or(PagedActionError::Invalid("audit Set allocation"))?;
-    bytes = add(
-        bytes,
-        audit
-            .committed_effect_receipt_id
-            .as_ref()
-            .map_or(0, String::capacity),
-    )?;
-    for id in &audit.committed_effect_receipt_ids {
+    bytes = add(bytes, first.as_ref().map_or(0, String::capacity))?;
+    for id in ids {
         bytes = add(bytes, id.capacity())?;
     }
     Ok(bytes)

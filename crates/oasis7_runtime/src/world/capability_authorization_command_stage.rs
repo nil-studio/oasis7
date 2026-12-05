@@ -219,6 +219,9 @@ impl<'a> TrustedCommandStage<'a> {
         })
     }
 
+    pub(in crate::world) fn effect_allocator(&self) -> (u64, u64) {
+        (self.next_intent_id, self.next_intent_id_era)
+    }
     pub(super) fn next_event_id(&self) -> u64 {
         self.next_event_id.max(1)
     }
@@ -311,9 +314,6 @@ impl<'a> TrustedCommandStage<'a> {
             .iter()
             .chain(self.events.iter())
             .skip(overflow))
-    }
-    pub(super) fn queued_effects(&self) -> impl Iterator<Item = &EffectIntent> {
-        self.queued_effects_from(0)
     }
     pub(super) fn queued_effects_from(&self, start: usize) -> impl Iterator<Item = &EffectIntent> {
         self.events

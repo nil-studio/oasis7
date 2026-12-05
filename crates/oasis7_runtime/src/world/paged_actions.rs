@@ -6,6 +6,9 @@ pub use replay::{PagedReplayLimits,PreparedPagedReplay,ReadyPagedReplay};
 #[path = "paged_command.rs"]
 pub(in crate::world) mod commands;
 pub use commands::{PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall};
+pub use commands::authorization::mixed::{PagedMixedRequest, PagedMixedLimits, PagedMixedOutcome, PreparedPagedMixed, ReadyPagedMixed};
+#[cfg(test)]
+pub(in crate::world) use commands::authorization::mixed::PagedMixedLegacyRequest;
 use crate::{Action, ActionEnvelope, ActionId, CommittedRecipeOrigin};
 use oasis7_formal_protocol::{
     incremental_execution::{
@@ -465,3 +468,7 @@ mod raw_command_tests;
 #[cfg(all(test, target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"), feature = "wasmtime"))]
 #[path = "paged_command_raw_worker_tests.rs"]
 mod raw_command_worker_tests;
+
+#[cfg(test)]
+#[path = "paged_mixed_frame_tests.rs"]
+mod mixed_frame_tests;

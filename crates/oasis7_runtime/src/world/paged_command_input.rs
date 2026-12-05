@@ -77,6 +77,8 @@ pub(in crate::world) trait CommandInputWork {
     fn nonce_conflict(&mut self, key: String, committed: &str, supplied: String) -> Self::Error;
     fn idempotent(
         &mut self,
+        view: &CommandReadView<'_>,
+        key: &str,
         value: &CapabilityAuthorizationAuditReceipt,
     ) -> Result<CapabilityAuthorizationAuditReceipt, Self::Error>;
     fn retained_nonce(
@@ -266,6 +268,8 @@ impl<F: FnMut(&World) -> Result<(), WorldError>> CommandInputWork for HotInputWo
     }
     fn idempotent(
         &mut self,
+        _view: &CommandReadView<'_>,
+        _key: &str,
         v: &CapabilityAuthorizationAuditReceipt,
     ) -> Result<CapabilityAuthorizationAuditReceipt, WorldError> {
         let mut v = v.clone();

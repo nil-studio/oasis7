@@ -536,8 +536,8 @@ impl TrustedCommandStage<'_> {
         // Declared before the request so its Strings/Vec and retained Arc are
         // destroyed first on every sandbox success, error or unwind.
         let _request_fee = io.reserve_owned(request_bytes)?;
-        let bytes = if let Some(artifact) = self.module_cache.get(hash) {
-            artifact.bytes
+        let bytes = if let Some(artifact) = self.module_cache.peek(hash) {
+            artifact.bytes.clone()
         } else {
             let height = usize::BITS as usize
                 - self.base.module_artifact_bytes.len().max(1).leading_zeros() as usize;

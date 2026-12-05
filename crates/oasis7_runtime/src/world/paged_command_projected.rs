@@ -46,24 +46,6 @@ pub(super) fn validate_hot(
     )
 }
 impl World {
-    pub(in crate::world) fn validate_indexed_projected_command_commit<R, W, C>(
-        &self,
-        control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        input: &ProjectedCommandInput<'_, '_>,
-        maximum_original: usize,
-    ) -> Result<(), PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        self.validate_indexed_projected_command_in_view(
-            &authorization::read_view::CommandReadView::base(self),
-            control,
-            input,
-            maximum_original,
-        )
-    }
     pub(in crate::world) fn validate_indexed_projected_command_in_view<R, W, C>(
         &self,
         view: &authorization::read_view::CommandReadView<'_>,

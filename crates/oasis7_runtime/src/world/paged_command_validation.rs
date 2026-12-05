@@ -73,7 +73,7 @@ impl World {
                 }
                 if let Some(receipt) = view.audit(receipt_id) {
                     return Ok(CommandPreflight::Idempotent(Box::new(
-                        work.idempotent(receipt)?,
+                        work.idempotent(view, receipt_id, receipt)?,
                     )));
                 }
             }
