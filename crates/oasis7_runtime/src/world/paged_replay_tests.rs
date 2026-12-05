@@ -1,0 +1,634 @@
+//! Actual consuming-owner replay, using an original Hot-produced Journal.
+use super::*;
+use crate::world::paged_actions::tests::{
+    Pages, bootstrap, limits as tx_limits, pages, parent, quota, work,
+};
+fn replay_limits() -> PagedReplayLimits {
+    PagedReplayLimits {
+        maximum_event_encoded_bytes: 2 << 20,
+        maximum_event_owned_bytes: 8 << 20,
+        command: PagedCommandLimits {
+            maximum_grant_owned_bytes: 8 << 20,
+            maximum_effect_original_bytes: 2 << 20,
+        },
+    }
+}
+fn fixture() -> World {
+    let mut world = World::new();
+    world
+        .capabilities
+        .insert("cap".into(), crate::CapabilityGrant::allow_all("cap"));
+    world.set_policy(crate::PolicySet::allow_all());
+    world.set_receipt_signer(crate::ReceiptSigner::hmac_sha256(b"original-replay"));
+    world
+        .emit_effect(
+            "prefix",
+            serde_json::json!({"old":"x".repeat(4096)}),
+            "cap",
+            crate::EffectOrigin::System,
+        )
+        .unwrap();
+    world
+}
+fn owner(world: World, p: &Pages) -> PagedActionWorld<Pages> {
+    let value = bootstrap(world, p);
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&p.memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    value
+        .bootstrap_effects(&mut p.clone(), &mut ctx)
+        .map_err(|(_, error)| error)
+        .unwrap()
+}
+#[test]
+fn consuming_replay_preserves_original_signed_ack_ids_prefix_and_tick_consensus() {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let baseline = fixture();
+    let mut hot = baseline.clone();
+    hot.state.time = 1;
+    hot.emit_effect(
+        "tail",
+        serde_json::json!({"new":[1,2,"原件"]}),
+        "cap",
+        crate::EffectOrigin::System,
+    )
+    .unwrap();
+    let receipt = hot
+        .receipt_for_effect(
+            hot.pending_effects.front().unwrap(),
+            "ok".into(),
+            serde_json::json!({"done":true}),
+            Some(2),
+        )
+        .unwrap();
+    hot.ingest_receipt(receipt).unwrap();
+    let original = hot.journal.clone();
+    assert!(
+        original
+            .events
+            .iter()
+            .any(|e| matches!(&e.body,WorldEventBody::ReceiptAppended(r) if r.signature.is_some()))
+    );
+    let cold = owner(baseline, &p);
+    let address = std::ptr::from_ref(&*cold.state().world);
+    let parent = parent(cold.roots().clone());
+    let fence = parent.fence().unwrap();
+    let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let prepared = cold
+        .prepare_replay(
+            &mut tx,
+            &mut p.clone(),
+            &mut ctx,
+            &original,
+            replay_limits(),
+        )
+        .unwrap();
+    assert_eq!(prepared.simulation_tick(), hot.state.time);
+    let guard = tx.guard();
+    let sealed = tx
+        .seal_with_binding(&guard, &fence, prepared.simulation_tick())
+        .unwrap();
+    for node in &sealed.transition().new_nodes {
+        p.clone()
+            .put_node(
+                *blake3::hash(&node.bytes).as_bytes(),
+                memory
+                    .reserve(node.bytes.len(), MemoryClass::Ordinary)
+                    .unwrap()
+                    .retain(node.bytes.clone()),
+            )
+            .unwrap();
+    }
+    let cold = prepared
+        .qualify(
+            sealed.binding(),
+            &sealed.transition().record.after,
+            &mut ctx,
+        )
+        .unwrap()
+        .install();
+    assert_eq!(std::ptr::from_ref(&*cold.state().world), address);
+    assert_eq!(cold.state().world.journal, original);
+    assert_eq!(
+        cold.state().world.tick_consensus_records,
+        hot.tick_consensus_records
+    );
+    assert_eq!(cold.state().world.next_event_id, hot.next_event_id);
+    assert_eq!(cold.state().world.next_intent_id, hot.next_intent_id);
+    let snapshot = cold.snapshot(&mut ctx, 16 << 20).unwrap();
+    assert_eq!(&*snapshot, &hot.snapshot());
+    drop(snapshot);
+    drop(cold);
+    drop(sealed);
+    drop(guard);
+    drop(ctx);
+    drop(p);
+    assert_eq!(memory.used(), 0);
+}
+#[test]
+fn consuming_replay_rejects_changed_retained_prefix_and_poison_prevents_seal() {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let baseline = fixture();
+    let mut journal = baseline.journal.clone();
+    let WorldEventBody::PolicyDecisionRecorded(record) = &mut journal.events[0].body else {
+        panic!("missing actual policy prefix")
+    };
+    record.effect_kind.push_str("-changed");
+    let cold = owner(baseline, &p);
+    let parent = parent(cold.roots().clone());
+    let fence = parent.fence().unwrap();
+    let tick = parent.roots.simulation_tick;
+    let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let error = cold
+        .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, &journal, replay_limits())
+        .err()
+        .expect("changed prefix accepted");
+    assert!(matches!(
+        &error,
+        PagedActionError::World(WorldError::JournalMismatch)
+    ));
+    assert!(ctx.is_poisoned());
+    let guard = tx.guard();
+    assert!(tx.seal_with_binding(&guard, &fence, tick).is_err());
+    drop(guard);
+    drop(error);
+    drop(ctx);
+    drop(p);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn consuming_replay_cannot_install_a_sealed_old_simulation_tick() {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let baseline = fixture();
+    let mut hot = baseline.clone();
+    hot.state.time = 1;
+    hot.emit_effect(
+        "tail",
+        serde_json::Value::Null,
+        "cap",
+        crate::EffectOrigin::System,
+    )
+    .unwrap();
+    let journal = hot.journal.clone();
+    let cold = owner(baseline, &p);
+    let parent = parent(cold.roots().clone());
+    let old_tick = parent.roots.simulation_tick;
+    let fence = parent.fence().unwrap();
+    let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let prepared = cold
+        .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, &journal, replay_limits())
+        .unwrap();
+    assert_eq!(prepared.simulation_tick(), 1);
+    assert_ne!(old_tick, prepared.simulation_tick());
+    let guard = tx.guard();
+    let sealed = tx.seal_with_binding(&guard, &fence, old_tick).unwrap();
+    let error = prepared
+        .qualify(
+            sealed.binding(),
+            &sealed.transition().record.after,
+            &mut ctx,
+        )
+        .err()
+        .expect("old tick produced Ready");
+    assert!(matches!(
+        &error,
+        PagedActionError::Invalid("replay simulation tick")
+    ));
+    assert!(ctx.is_poisoned());
+    drop(error);
+    drop(sealed);
+    drop(guard);
+    drop(ctx);
+    drop(p);
+    assert_eq!(memory.used(), 0);
+}
+
+struct ObservedSink<'a> {
+    pages: Pages,
+    writes: &'a std::cell::Cell<usize>,
+}
+impl ValueNodeWriter for ObservedSink<'_> {
+    fn put_node(
+        &mut self,
+        id: [u8; 32],
+        bytes: ReservedValue<Vec<u8>>,
+    ) -> Result<(), oasis7_formal_protocol::incremental_value::ValueTreeError> {
+        self.pages.put_node(id, bytes)?;
+        self.writes.set(self.writes.get().checked_add(1).unwrap());
+        Ok(())
+    }
+}
+#[test]
+fn consuming_replay_cancel_or_panic_after_real_immutable_output_never_returns_a_candidate() {
+    use oasis7_formal_protocol::incremental_value::ValueTreeError;
+    use std::{
+        cell::Cell,
+        panic::{AssertUnwindSafe, catch_unwind},
+    };
+    for panic_mode in [false, true] {
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let p = pages(&memory);
+        let baseline = fixture();
+        let mut hot = baseline.clone();
+        hot.state.time = 1;
+        hot.emit_effect(
+            "tail",
+            serde_json::json!({"owned":"z".repeat(65536)}),
+            "cap",
+            crate::EffectOrigin::System,
+        )
+        .unwrap();
+        let journal = hot.journal.clone();
+        let unchanged = journal.clone();
+        let cold = owner(baseline, &p);
+        let parent = parent(cold.roots().clone());
+        let fence = parent.fence().unwrap();
+        let mut tx =
+            ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
+        let writes = Cell::new(0);
+        let hit = Cell::new(false);
+        let mut quota = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || {
+            if writes.get() > 0 {
+                hit.set(true);
+                if panic_mode {
+                    panic!("after actual replay output")
+                }
+                true
+            } else {
+                false
+            }
+        })
+        .unwrap();
+        let mut sink = ObservedSink {
+            pages: p.clone(),
+            writes: &writes,
+        };
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            cold.prepare_replay(&mut tx, &mut sink, &mut ctx, &journal, replay_limits())
+        }));
+        assert!(hit.get());
+        assert!(writes.get() > 0);
+        if panic_mode {
+            assert!(result.is_err())
+        } else {
+            let error = result
+                .unwrap()
+                .err()
+                .expect("cancelled replay returned a candidate");
+            assert!(
+                matches!(
+                    &error,
+                    PagedActionError::Page(ControlPageError::Value(ValueTreeError::Cancelled))
+                        | PagedActionError::Page(ControlPageError::Canonical(
+                            oasis7_wasm_abi::CanonicalCborStreamError::Cancelled
+                        ))
+                ),
+                "{error:?}"
+            );
+            drop(error);
+        }
+        assert!(ctx.is_poisoned());
+        assert_eq!(journal, unchanged);
+        let guard = tx.guard();
+        assert!(tx.seal_with_binding(&guard, &fence, 1).is_err());
+        drop(guard);
+        drop(sink);
+        drop(ctx);
+        drop(p);
+        assert_eq!(memory.used(), 0);
+    }
+}
+#[test]
+fn consuming_replay_late_unknown_ack_preserves_paid_error_and_cannot_seal() {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let baseline = fixture();
+    let mut hot = baseline.clone();
+    hot.state.time = 1;
+    hot.emit_effect(
+        "tail",
+        serde_json::Value::Null,
+        "cap",
+        crate::EffectOrigin::System,
+    )
+    .unwrap();
+    let mut journal = hot.journal.clone();
+    let missing = "missing-original-".repeat(4096);
+    journal.events.push(WorldEvent {
+        id: hot.next_event_id,
+        time: 1,
+        caused_by: None,
+        body: WorldEventBody::ReceiptAppended(crate::EffectReceipt {
+            intent_id: missing.clone(),
+            birth_era: None,
+            world: None,
+            intent_payload_digest: None,
+            status: "ok".into(),
+            payload: serde_json::Value::Null,
+            cost_cents: None,
+            signature: None,
+        }),
+    });
+    let unchanged = journal.clone();
+    let cold = owner(baseline, &p);
+    let parent = parent(cold.roots().clone());
+    let fence = parent.fence().unwrap();
+    let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let error = cold
+        .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, &journal, replay_limits())
+        .err()
+        .expect("unknown ACK accepted");
+    assert!(matches!(&error, PagedActionError::Effects(_)));
+    let detail = format!("{error:?}");
+    assert!(
+        detail.contains("PaidWorld")
+            && detail.contains("ReceiptUnknownIntent")
+            && detail.contains(&missing)
+    );
+    assert!(ctx.is_poisoned());
+    assert_eq!(journal, unchanged);
+    let guard = tx.guard();
+    assert!(tx.seal_with_binding(&guard, &fence, 1).is_err());
+    drop(guard);
+    drop(ctx);
+    drop(p);
+    assert!(memory.used() >= missing.len());
+    drop(error);
+    assert_eq!(memory.used(), 0);
+}
+
+fn install_original(
+    cold: PagedActionWorld<Pages>,
+    p: &Pages,
+    journal: &Journal,
+) -> PagedActionWorld<Pages> {
+    let base = parent(cold.roots().clone());
+    let fence = base.fence().unwrap();
+    let mut tx = ExecutionTransaction::begin(base, [8; 32], p, &p.memory, tx_limits()).unwrap();
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&p.memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let prepared = cold
+        .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, journal, replay_limits())
+        .unwrap();
+    let guard = tx.guard();
+    let sealed = tx
+        .seal_with_binding(&guard, &fence, prepared.simulation_tick())
+        .unwrap();
+    for node in &sealed.transition().new_nodes {
+        p.clone()
+            .put_node(
+                *blake3::hash(&node.bytes).as_bytes(),
+                p.memory
+                    .reserve(node.bytes.len(), MemoryClass::Ordinary)
+                    .unwrap()
+                    .retain(node.bytes.clone()),
+            )
+            .unwrap();
+    }
+    prepared
+        .qualify(
+            sealed.binding(),
+            &sealed.transition().record.after,
+            &mut ctx,
+        )
+        .unwrap()
+        .install()
+}
+#[test]
+fn consuming_replay_original_trusted_command_closes_its_pending_context_on_the_real_cold_prefix() {
+    let (baseline, commit) =
+        crate::tests::capability_command_raw_publication_transaction_regressions::captured_command(
+        );
+    let AuthEvent::CommandCommitted {
+        effect_receipt_links,
+        ..
+    } = &commit
+    else {
+        panic!("missing real command")
+    };
+    assert!(!effect_receipt_links.is_empty());
+    assert!(!baseline.capability_invocation_contexts.is_empty());
+    let mut hot = baseline.clone();
+    hot.append_event_for_test(WorldEventBody::CapabilityAuthorization(commit), None)
+        .unwrap();
+    let original = hot.journal.clone();
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let cold = owner(baseline, &p);
+    assert!(cold.state().world.pending_effects.is_empty());
+    assert!(
+        cold.state()
+            .world
+            .capability_effect_receipt_links
+            .is_empty()
+    );
+    let address = std::ptr::from_ref(&*cold.state().world);
+    let cold = install_original(cold, &p, &original);
+    assert_eq!(std::ptr::from_ref(&*cold.state().world), address);
+    assert_eq!(cold.state().world.journal, original);
+    assert_eq!(
+        cold.state().world.tick_consensus_records,
+        hot.tick_consensus_records
+    );
+    assert_eq!(
+        cold.state().world.capability_authorization_root,
+        hot.capability_authorization_root
+    );
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let snapshot = cold.snapshot(&mut ctx, 32 << 20).unwrap();
+    assert_eq!(&*snapshot, &hot.snapshot());
+    assert!(!snapshot.capability_effect_receipt_links.is_empty());
+    drop(snapshot);
+    drop(cold);
+    drop(ctx);
+    drop(p);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn consuming_replay_full_original_command_activity_has_its_own_nonce_commit() {
+    let (baseline,produced)=crate::tests::capability_command_raw_publication_transaction_regressions::captured_command_full_tail();
+    let prefix = baseline.journal.events.len();
+    let journal = produced.journal.clone();
+    assert!(
+        journal.events[prefix..]
+            .iter()
+            .any(|e| matches!(&e.body, WorldEventBody::ModuleStateUpdated(_)))
+    );
+    assert!(
+        journal.events[prefix..]
+            .iter()
+            .any(|e| matches!(&e.body, WorldEventBody::EffectQueued(_)))
+    );
+    assert!(matches!(
+        journal.events.last().map(|e| &e.body),
+        Some(WorldEventBody::CapabilityAuthorization(
+            AuthEvent::CommandCommitted { .. }
+        ))
+    ));
+    let hot = World::from_snapshot(baseline.snapshot(), journal.clone())
+        .expect("original full replay oracle");
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let cold = owner(baseline, &p);
+    let address = std::ptr::from_ref(&*cold.state().world);
+    let cold = install_original(cold, &p, &journal);
+    assert_eq!(std::ptr::from_ref(&*cold.state().world), address);
+    assert!(cold.state().world.pending_effects.is_empty());
+    assert!(cold.state().world.inflight_effects.is_empty());
+    assert!(
+        cold.state()
+            .world
+            .capability_effect_receipt_links
+            .is_empty()
+    );
+    assert_eq!(cold.state().world.journal, hot.journal);
+    assert_eq!(
+        cold.state().world.tick_consensus_records,
+        hot.tick_consensus_records
+    );
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let snapshot = cold.snapshot(&mut ctx, 32 << 20).unwrap();
+    assert_eq!(&*snapshot, &hot.snapshot());
+    assert!(!snapshot.capability_nonce_records.is_empty());
+    assert!(!snapshot.capability_effect_receipt_links.is_empty());
+    drop(snapshot);
+    drop(cold);
+    drop(ctx);
+    drop(p);
+    assert_eq!(memory.used(), 0);
+}
+#[test]
+fn consuming_replay_full_original_activity_without_its_commit_is_rejected_like_hot() {
+    let (baseline,produced)=crate::tests::capability_command_raw_publication_transaction_regressions::captured_command_full_tail();
+    let mut journal = produced.journal.clone();
+    let removed = journal.events.pop().unwrap();
+    assert!(matches!(
+        removed.body,
+        WorldEventBody::CapabilityAuthorization(AuthEvent::CommandCommitted { .. })
+    ));
+    let expected = World::from_snapshot(baseline.snapshot(), journal.clone())
+        .expect_err("Hot accepted incomplete command");
+    assert!(matches!(expected, WorldError::JournalMismatch));
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let cold = owner(baseline, &p);
+    let parent = parent(cold.roots().clone());
+    let fence = parent.fence().unwrap();
+    let mut tx = ExecutionTransaction::begin(parent, [8; 32], &p, &memory, tx_limits()).unwrap();
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let error = cold
+        .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, &journal, replay_limits())
+        .err()
+        .expect("Cold accepted incomplete command");
+    assert!(matches!(
+        &error,
+        PagedActionError::World(WorldError::JournalMismatch)
+    ));
+    assert!(ctx.is_poisoned());
+    let guard = tx.guard();
+    assert!(
+        tx.seal_with_binding(&guard, &fence, produced.state.time)
+            .is_err()
+    );
+    drop(guard);
+    drop(error);
+    drop(ctx);
+    drop(p);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn consuming_replay_reconciled_action_counter_is_visible_to_the_next_real_safe_alternative() {
+    use crate::world::safe_alternative::tests::{execute, fixture, proposal, signed};
+    use oasis7_client_api::safe_alternative::SafeAlternativeOperationV1 as Op;
+    let (mut baseline, private) = fixture();
+    let proposed = baseline
+        .apply_authenticated_safe_alternative(&proposal(&private, "replay-after-cause"))
+        .unwrap();
+    let confirmed = baseline
+        .apply_authenticated_safe_alternative(&signed(
+            &private,
+            Op::Confirm {
+                request_id: proposed["request_id"].as_str().unwrap().into(),
+                generation: proposed["generation"].as_u64().unwrap(),
+                candidate_id: proposed["candidates"][0]["candidate_id"]
+                    .as_str()
+                    .unwrap()
+                    .into(),
+                candidate_digest: proposed["candidates"][0]["candidate_digest"]
+                    .as_str()
+                    .unwrap()
+                    .into(),
+                confirmation_id: "confirm".into(),
+                valid_until_tick: 15,
+            },
+        ))
+        .unwrap();
+    let before = baseline.next_action_id;
+    let mut produced = baseline.clone();
+    let causal = produced.allocate_next_action_id();
+    assert_eq!(causal, before);
+    produced
+        .append_event_for_test(
+            WorldEventBody::Domain(crate::DomainEvent::ActionAccepted {
+                action_id: causal,
+                action_kind: "recovery-cause".into(),
+                actor_id: "agent".into(),
+                eta_ticks: 0,
+                notes: Vec::new(),
+            }),
+            Some(crate::CausedBy::Action(causal)),
+        )
+        .unwrap();
+    let bound = produced
+        .apply_authenticated_safe_alternative(&execute(&private, &confirmed))
+        .unwrap();
+    assert_eq!(
+        bound["authorization"]["action_id"].as_u64(),
+        Some(before + 1)
+    );
+    let journal = produced.journal.clone();
+    let hot = World::from_snapshot(baseline.snapshot(), journal.clone())
+        .expect("original action/SafeAlt replay oracle");
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let cold = owner(baseline, &p);
+    let cold = install_original(cold, &p, &journal);
+    assert_eq!(cold.state().world.next_action_id, hot.next_action_id);
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let snapshot = cold.snapshot(&mut ctx, 32 << 20).unwrap();
+    assert_eq!(&*snapshot, &hot.snapshot());
+    assert!(snapshot.pending_actions.iter().any(|a| a.id == before + 1));
+    drop(snapshot);
+    drop(cold);
+    drop(ctx);
+    drop(p);
+    assert_eq!(memory.used(), 0);
+}

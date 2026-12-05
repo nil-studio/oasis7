@@ -13,16 +13,20 @@ mod tests;
 mod audit;
 mod effects;
 mod locked;
+mod lookup;
 mod macro_imports;
 mod method_scope;
 mod semantics;
+mod source_macro_adapters;
 
-pub(super) const OWNERS: [&str; 5] = [
+pub(super) const OWNERS: [&str; 7] = [
     "oasis7_world_state",
     "oasis7_agent_api",
     "oasis7_wasm_abi",
     "oasis7_domain_types",
     "oasis7_proto",
+    "oasis7_client_api",
+    "oasis7_formal_protocol",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -47,6 +51,7 @@ enum Definition {
     Alias(Identity, syn::ItemType),
     Trait(Identity),
     Function(Identity),
+    Const(Identity, syn::ItemConst),
     Macro(Identity, syn::ItemMacro),
 }
 
@@ -95,7 +100,7 @@ pub(super) struct Graph {
     effect_types: RefCell<BTreeSet<Identity>>,
     effect_methods: RefCell<BTreeMap<String, BTreeSet<String>>>,
     pinned_macro_sources: RefCell<BTreeSet<(String, String)>>,
-    lookup_miss_cache: RefCell<BTreeSet<(String, String, bool)>>,
+    lookup_miss_cache: RefCell<BTreeSet<(String, String, bool, bool)>>,
     lookup_cycle_hits: Cell<u64>,
     recording: Cell<bool>,
     loading: BTreeSet<PathBuf>,
@@ -236,7 +241,11 @@ fn flatten_use(
         }
         syn::UseTree::Rename(n) => {
             let mut path = prefix;
-            path.push(n.ident.to_string());
+            // In `use owner::{self as alias}`, `self` names the owner
+            // module; it is not a child member called `self`.
+            if n.ident != "self" || path.is_empty() {
+                path.push(n.ident.to_string());
+            }
             out.push(Import {
                 name: Some(n.rename.to_string()),
                 path,
@@ -591,6 +600,7 @@ impl Graph {
                 Item::Type(t) => Some((t.ident.to_string(), 1)),
                 Item::Trait(t) => Some((t.ident.to_string(), 2)),
                 Item::Fn(f) if !test_only(&f.attrs) => Some((f.sig.ident.to_string(), 3)),
+                Item::Const(value) => Some((value.ident.to_string(), 5)),
                 Item::Macro(m) if m.ident.is_some() => {
                     Some((m.ident.as_ref().unwrap().to_string(), 4))
                 }
@@ -603,6 +613,7 @@ impl Graph {
                     Item::Type(i) => public(&i.vis),
                     Item::Trait(i) => public(&i.vis),
                     Item::Fn(i) => public(&i.vis),
+                    Item::Const(i) => public(&i.vis),
                     _ => false,
                 };
                 if visible {
@@ -614,6 +625,7 @@ impl Graph {
                     (2, _) => Definition::Trait(id),
                     (3, _) => Definition::Function(id),
                     (4, Item::Macro(m)) => Definition::Macro(id, m.clone()),
+                    (5, Item::Const(value)) => Definition::Const(id, value.clone()),
                     _ => Definition::Type(id),
                 };
                 module.definitions.entry(name).or_default().push(definition);
@@ -759,30 +771,18 @@ impl Graph {
                 seen.remove(&visit);
                 result
             }
+            Definition::Const(id, value) => {
+                self.record(
+                    format!("binding.const.{key}.{}", id.name),
+                    value.to_token_stream().to_string(),
+                );
+                Ok(Target::Definition(id.clone()))
+            }
             Definition::Type(id)
             | Definition::Trait(id)
             | Definition::Function(id)
             | Definition::Macro(id, _) => Ok(Target::Definition(id.clone())),
         }
-    }
-
-    fn lookup(
-        &self,
-        key: &str,
-        name: &str,
-        export: bool,
-        seen: &mut BTreeSet<String>,
-    ) -> Result<Option<Target>, String> {
-        let cache_key = (key.to_owned(), name.to_owned(), export);
-        if self.lookup_miss_cache.borrow().contains(&cache_key) {
-            return Ok(None);
-        }
-        let cycles_before = self.lookup_cycle_hits.get();
-        let result = self.candidate(|| self.lookup_inner(key, name, export, seen))?;
-        if result.is_none() && self.lookup_cycle_hits.get() == cycles_before {
-            self.lookup_miss_cache.borrow_mut().insert(cache_key);
-        }
-        Ok(result)
     }
 
     fn lookup_inner(
@@ -791,8 +791,9 @@ impl Graph {
         name: &str,
         export: bool,
         seen: &mut BTreeSet<String>,
+        qualifier: bool,
     ) -> Result<Option<Target>, String> {
-        let visit = format!("lookup:{key}:{name}:{export}");
+        let visit = format!("lookup:{key}:{name}:{export}:{qualifier}");
         if !seen.insert(visit.clone()) {
             self.lookup_cycle_hits.set(self.lookup_cycle_hits.get() + 1);
             return Ok(None);
@@ -803,7 +804,10 @@ impl Graph {
         if !export || module.public_names.contains(name) {
             if let Some(definitions) = module.definitions.get(name) {
                 for definition in definitions {
-                    direct.push(self.definition_target(key, definition, seen)?)
+                    let target = self.definition_target(key, definition, seen)?;
+                    if !qualifier || self.qualifier_target(&target) {
+                        direct.push(target);
+                    }
                 }
             }
             if let Some(children) = module.children.get(name) {
@@ -820,7 +824,9 @@ impl Graph {
                 format!("binding.import.{key}.{name}"),
                 format!("{} {}", import.path.join("::"), import.semantic),
             );
-            direct.push(target);
+            if !qualifier || self.qualifier_target(&target) {
+                direct.push(target);
+            }
         }
         let mut targets = direct;
         if targets.is_empty() {
@@ -831,7 +837,7 @@ impl Graph {
             {
                 if let Some(target) = self.candidate(|| {
                     let target = self.resolve(key, &import.path, seen)?;
-                    self.member(target, name, import.public, seen)
+                    self.member_namespace(target, name, import.public, seen, qualifier)
                 })? {
                     self.record(
                         format!("binding.glob.{key}.{name}.{}", import.path.join("::")),
@@ -888,8 +894,19 @@ impl Graph {
         export: bool,
         seen: &mut BTreeSet<String>,
     ) -> Result<Option<Target>, String> {
+        self.member_namespace(target, name, export, seen, false)
+    }
+
+    fn member_namespace(
+        &self,
+        target: Target,
+        name: &str,
+        export: bool,
+        seen: &mut BTreeSet<String>,
+        qualifier: bool,
+    ) -> Result<Option<Target>, String> {
         match target {
-            Target::Module(key) => self.lookup(&key, name, export, seen),
+            Target::Module(key) => self.lookup_namespace(&key, name, export, seen, qualifier),
             Target::External(package, mut path) => {
                 path.push(name.into());
                 Ok(Some(normalize_external(package, path)))
@@ -942,7 +959,9 @@ impl Graph {
                     .ok_or("unknown absolute crate")?
             }
             name => {
-                if let Some(target) = self.lookup(key, name, false, seen)? {
+                if let Some(target) =
+                    self.lookup_namespace(key, name, false, seen, path.len() > 1)?
+                {
                     target
                 } else if let Some(target) = self.dependency(&module.package, name)? {
                     target
@@ -953,7 +972,7 @@ impl Graph {
                 }
             }
         };
-        for segment in &path[offset..] {
+        for (index, segment) in path[offset..].iter().enumerate() {
             if segment == "super" {
                 let Target::Module(parent) = target else {
                     return Err("nonmodule super".into());
@@ -967,7 +986,13 @@ impl Graph {
             } else {
                 let external = matches!(&target,Target::Module(key) if self.modules[key].package!=module.package);
                 target = self
-                    .member(target, segment, external, seen)?
+                    .member_namespace(
+                        target,
+                        segment,
+                        external,
+                        seen,
+                        offset + index + 1 < path.len(),
+                    )?
                     .ok_or_else(|| format!("unclosed path member {segment}"))?;
             }
         }

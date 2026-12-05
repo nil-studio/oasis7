@@ -99,7 +99,18 @@ pub struct DecimalU64(pub u64);
 
 impl Serialize for DecimalU64 {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_str(&self.0.to_string())
+        let mut digits = [0u8; 20];
+        let mut start = digits.len();
+        let mut value = self.0;
+        loop {
+            start -= 1;
+            digits[start] = b'0' + (value % 10) as u8;
+            value /= 10;
+            if value == 0 {
+                break;
+            }
+        }
+        serializer.serialize_str(std::str::from_utf8(&digits[start..]).expect("decimal digits"))
     }
 }
 
@@ -161,3 +172,32 @@ impl ActionSubmissionV1 {
 
 mod starter;
 pub use starter::*;
+
+#[cfg(test)]
+mod decimal_stack_serialization_tests {
+    use super::DecimalU64;
+    #[test]
+    fn decimal_stack_preserves_original_json_and_cbor_string_wire() {
+        for value in [
+            0,
+            1,
+            9,
+            10,
+            99,
+            100,
+            999_999_999,
+            10_000_000_000_000_000_000,
+            u64::MAX,
+        ] {
+            let original = value.to_string();
+            assert_eq!(
+                serde_json::to_vec(&DecimalU64(value)).unwrap(),
+                serde_json::to_vec(&original).unwrap()
+            );
+            assert_eq!(
+                serde_cbor::to_vec(&DecimalU64(value)).unwrap(),
+                serde_cbor::to_vec(&original).unwrap()
+            );
+        }
+    }
+}

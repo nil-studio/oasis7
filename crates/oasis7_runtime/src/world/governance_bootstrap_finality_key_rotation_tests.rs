@@ -1,8 +1,8 @@
 //! Real World projection with cryptographic key proofs; these tests do not
 //! substitute synthetic parents for live wire-3 controller-authorized commits.
 use super::*;
-use crate::{DomainEvent, GovernanceEvent, RejectReason, WorldEventBody};
 use crate::GovernanceValidatorAdmissionStatus as Status;
+use crate::{DomainEvent, GovernanceEvent, RejectReason, WorldEventBody};
 use ed25519_dalek::{Signer, SigningKey};
 fn key(n: u8) -> SigningKey {
     SigningKey::from_bytes(&[n; 32])
@@ -10,7 +10,7 @@ fn key(n: u8) -> SigningKey {
 fn public(n: u8) -> String {
     hex::encode(key(n).verifying_key().to_bytes())
 }
-fn world() -> World {
+pub(in crate::world) fn world() -> World {
     let mut world = World::new();
     world
         .set_governance_finality_signer_registry(GovernanceFinalitySignerRegistry {
@@ -27,7 +27,7 @@ fn world() -> World {
     world.state.time = 118;
     world
 }
-fn record(
+pub(in crate::world) fn record(
     world: &World,
     id: &str,
     generation: u64,

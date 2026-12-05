@@ -113,7 +113,14 @@ impl CapabilityAuthorityFinalityProof {
 
     /// Canonical payload signed by each historical finality signer.
     pub fn signing_payload_v1(&self, signer_node_id: &str) -> Result<Vec<u8>, String> {
-        let payload = CapabilityAuthorityFinalitySigningPayload {
+        encode_canonical_cbor(&self.signing_payload_input_v1(signer_node_id))
+            .map_err(|error| error.to_string())
+    }
+
+    /// Borrow the exact existing signature preimage for admitted encoders.
+    /// This view neither verifies a signature nor grants authority.
+    pub fn signing_payload_input_v1<'a>(&'a self, signer_node_id: &'a str) -> impl Serialize + 'a {
+        CapabilityAuthorityFinalitySigningPayload {
             proof_version: self.proof_version,
             proposal_id: self.certificate.proposal_id,
             manifest_hash: &self.certificate.manifest_hash,
@@ -126,8 +133,7 @@ impl CapabilityAuthorityFinalityProof {
             threshold: self.certificate.threshold,
             binding: &self.binding,
             signer_node_id,
-        };
-        encode_canonical_cbor(&payload).map_err(|error| error.to_string())
+        }
     }
 }
 

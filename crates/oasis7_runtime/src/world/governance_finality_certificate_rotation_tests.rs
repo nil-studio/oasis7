@@ -5,7 +5,7 @@ use oasis7_agent_api::world_action::*;
 fn public(key: &SigningKey) -> String {
     hex::encode(key.verifying_key().to_bytes())
 }
-fn fixture() -> (World, SigningKey, SigningKey) {
+pub(super) fn fixture() -> (World, SigningKey, SigningKey) {
     let old = SigningKey::from_bytes(&[31; 32]);
     let new = SigningKey::from_bytes(&[32; 32]);
     let mut world = World::new();
@@ -82,7 +82,7 @@ fn fixture() -> (World, SigningKey, SigningKey) {
     );
     (world, old, new)
 }
-fn certificate(world: &World, epoch: u64, key: &SigningKey) -> GovernanceFinalityCertificate {
+pub(super) fn certificate(world: &World, epoch: u64, key: &SigningKey) -> GovernanceFinalityCertificate {
     let snapshot = world.governance_finality_epoch_snapshot_for_epoch(epoch);
     let min_unique_signers = snapshot.effective_min_unique_signers();
     let mut c = GovernanceFinalityCertificate {

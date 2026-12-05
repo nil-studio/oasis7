@@ -17,7 +17,7 @@ fn committed_decoder_and_manifest_are_regenerated_from_the_current_original_type
 #[test]
 fn all_current_types_close_and_an_original_new_variant_is_not_a_handwritten_whitelist() {
     let mut m = model();
-    assert_eq!(m.closure().unwrap().len(), 100);
+    assert_eq!(m.closure().unwrap().len(), 195);
     let (_, Decl::Enum(action)) = m.types.get_mut("Action").unwrap() else {
         panic!("Action enum")
     };
@@ -27,6 +27,63 @@ fn all_current_types_close_and_an_original_new_variant_is_not_a_handwritten_whit
     let generated = m.generate().unwrap();
     assert!(generated.contains("NewBudgetCase"));
     assert!(generated.contains("Vec<oasis7_agent_api::world_action::Observation>"));
+}
+#[test]
+fn grant_json_uses_the_original_declarations_and_rejects_unreviewed_representation_changes() {
+    let m = model();
+    assert_eq!(m.closure().unwrap().len(), 195);
+    assert_eq!(m.closure_from(&["CapabilityGrantV2"]).unwrap().len(), 5);
+    assert_eq!(m.source_closure().unwrap().len(), 195);
+    let mut extended = m.clone();
+    let (_, Decl::Struct(grant)) = extended.types.get_mut("CapabilityGrantV2").unwrap() else {
+        panic!("Grant declaration")
+    };
+    let candidate: syn::ItemStruct =
+        syn::parse_str("struct Extra { #[serde(default)] pub extra_note: Option<String> }")
+            .unwrap();
+    let Fields::Named(fields) = &mut grant.fields else {
+        panic!("named Grant fields")
+    };
+    fields
+        .named
+        .push(candidate.fields.iter().next().unwrap().clone());
+    assert!(
+        extended
+            .generate_grant_json()
+            .unwrap()
+            .contains("extra_note")
+    );
+    let mut strict = m.clone();
+    let (_, Decl::Struct(grant)) = strict.types.get_mut("CapabilityGrantV2").unwrap() else {
+        panic!("Grant declaration")
+    };
+    grant
+        .attrs
+        .push(syn::parse_quote!(#[serde(deny_unknown_fields)]));
+    assert!(
+        strict
+            .generate_grant_json()
+            .unwrap_err()
+            .contains("representation")
+    );
+    let mut implicit = m;
+    let (_, Decl::Struct(grant)) = implicit.types.get_mut("CapabilityGrantV2").unwrap() else {
+        panic!("Grant declaration")
+    };
+    let candidate: syn::ItemStruct =
+        syn::parse_str("struct Extra { pub tail: Option<String> }").unwrap();
+    let Fields::Named(fields) = &mut grant.fields else {
+        panic!("named Grant fields")
+    };
+    fields
+        .named
+        .push(candidate.fields.iter().next().unwrap().clone());
+    assert!(
+        implicit
+            .generate_grant_json()
+            .unwrap_err()
+            .contains("sequence default")
+    );
 }
 #[test]
 fn unsupported_attributes_types_and_manual_deserializers_never_fallback() {
@@ -189,4 +246,24 @@ fn serde_attributes_are_admitted_only_at_the_implemented_site_and_type_kind() {
     );
     assert!(site_attrs(&[syn::parse_quote!(#[serde(tag="kind")])], Site::Field).is_err());
     assert!(site_attrs(&[syn::parse_quote!(#[serde(default)])], Site::Variant).is_err());
+}
+
+#[test]
+fn unreviewed_flatten_field_callbacks_cannot_be_ignored() {
+    let mut m = model();
+    let (_, Decl::Struct(event)) = m.types.get_mut("ModuleEvent").unwrap() else {
+        panic!("ModuleEvent source")
+    };
+    let field = event
+        .fields
+        .iter_mut()
+        .find(|f| f.ident.as_ref().is_some_and(|name| name == "kind"))
+        .unwrap();
+    field
+        .attrs
+        .push(syn::parse_quote!(#[serde(deserialize_with="unreviewed_flatten_parser")]));
+    assert!(
+        m.generate().is_err(),
+        "flatten callback bypassed the reviewed field contract"
+    );
 }

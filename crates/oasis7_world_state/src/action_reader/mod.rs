@@ -51,6 +51,17 @@ trait Decode: Sized {
         s: Span,
         depth: usize,
     ) -> Result<Self>;
+    fn read_ignoring<C: FnMut() -> bool>(
+        d: &mut Decoder<'_, '_, '_, C>,
+        s: Span,
+        depth: usize,
+        ignore: Option<&str>,
+    ) -> Result<Self> {
+        if ignore.is_some() {
+            return Err(invalid());
+        }
+        Self::read(d, s, depth)
+    }
 }
 impl<'b, C: FnMut() -> bool> Decoder<'b, '_, '_, C> {
     fn pay(&mut self, n: usize) -> Result<()> {
@@ -96,12 +107,18 @@ impl<'b, C: FnMut() -> bool> Decoder<'b, '_, '_, C> {
         Ok(())
     }
     fn tree_comparisons<K>(&mut self, n: usize, encoded_key: usize) -> Result<()> {
-        let count = n
-            .checked_add(1)
-            .and_then(|v| v.checked_mul(11))
+        // The qualified BTree uses at most eleven comparisons per level.
+        // Its height is bounded by bit_length(n); add one node visit per level.
+        // Charging n here for every
+        // insertion would reject legitimate large maps with quadratic work.
+        let count = (usize::BITS - n.leading_zeros()) as usize;
+        let count = count
+            .checked_mul(12)
+            .and_then(|v| v.checked_add(1))
             .ok_or_else(allocation)?;
         let each = encoded_key
-            .checked_add(size_of::<K>().max(1))
+            .checked_mul(2)
+            .and_then(|v| v.checked_add(size_of::<K>().max(1)))
             .ok_or_else(allocation)?;
         self.comparisons(count, each)
     }
@@ -228,6 +245,7 @@ impl<'b, C: FnMut() -> bool> Decoder<'b, '_, '_, C> {
         tag: &str,
         content: &str,
         depth: usize,
+        ignore: Option<&str>,
     ) -> Result<(StringTag<'b>, Option<Span>, usize)> {
         let (m, _, _) = self.head(s.start, depth)?;
         if kind == "external" {
@@ -250,7 +268,7 @@ impl<'b, C: FnMut() -> bool> Decoder<'b, '_, '_, C> {
         // The tag is copied only into a fixed stack identifier by enum macros.
         // This scan borrows ranges even when canonical data precedes the tag.
         if kind == "adjacent" {
-            let [t, p] = self.named(s, [tag, content], None, depth)?;
+            let [t, p] = self.named(s, [tag, content], ignore, depth)?;
             let value = self.text(t.ok_or_else(invalid)?, depth + 1)?;
             Ok((StringTag(value), p, depth + 1))
         } else {
@@ -331,11 +349,48 @@ trait Fixture: Sized {
 #[cfg(test)]
 macro_rules! variant_fixture {
     ($variant:ident)=>{Self::$variant};
+    ($variant:ident ($ft:ty))=>{Self::$variant(<$ft as Fixture>::fixture())};
     ($variant:ident {$($field:ident:($wire:literal,$ft:ty,$mode:ident $(($arg:expr))?),)*})=>{Self::$variant{$($field:<$ft as Fixture>::fixture(),)*}};
 }
 #[cfg(test)]
 macro_rules! first_fixture {
-    ({$first:ident $({$($fields:tt)*})?, $($rest:tt)*})=>{variant_fixture!($first $({$($fields)*})?)};
+    ({$first:ident $({$($fields:tt)*})? $(($tuple:ty))?, $($rest:tt)*})=>{variant_fixture!($first $({$($fields)*})? $(($tuple))?)};
+}
+// The single source generic wrapper uses the same field visitor as concrete
+// structs. Concrete argument fixtures are reached through their owning roots.
+macro_rules! decode_generic_struct {
+    ($($ty:ident)::+, $param:ident {$($field:ident:($wire:literal,$ft:ty,$mode:ident $(($arg:expr))?),)*})=>{
+        impl<$param: Decode> Decode for $($ty)::+<$param> {
+            fn read<C:FnMut()->bool>(d:&mut Decoder<'_, '_, '_, C>,s:Span,depth:usize)->Result<Self>{
+                let [$($field,)*]=d.fields(s,[$($wire,)*],None,depth)?;
+                Ok(Self{$($field:field_value!(d,$field,depth+1,$ft,$mode $(($arg))?)?,)*})
+            }
+        }
+        #[cfg(test)] impl<$param:Fixture> Fixture for $($ty)::+<$param> {
+            fn fixture()->Self {Self{$($field:<$ft as Fixture>::fixture(),)*}}
+        }
+    };
+}
+macro_rules! decode_flattened_struct {
+    ($ty:path, $test:ident {
+        $field:ident:($wire:literal,$ft:ty,$mode:ident $(($arg:expr))?),
+        $flat:ident:($child:ty,$tag:literal,$content:literal)
+    })=>{
+        impl Decode for $ty {
+            fn read<C:FnMut()->bool>(d:&mut Decoder<'_, '_, '_, C>,s:Span,depth:usize)->Result<Self>{
+                let [$field,_,_]=d.fields(s,[$wire,$tag,$content],None,depth)?;
+                Ok(Self {
+                    $field:field_value!(d,$field,depth+1,$ft,$mode $(($arg))?)?,
+                    $flat:<$child as Decode>::read_ignoring(d,s,depth,Some($wire))?,
+                })
+            }
+        }
+        #[cfg(test)] impl Fixture for $ty {
+            fn fixture()->Self { Self { $field:<$ft as Fixture>::fixture(), $flat:<$child as Fixture>::fixture() } }
+            fn each(mut f:impl FnMut(Self)) { <$child as Fixture>::each(|value| f(Self { $field:<$ft as Fixture>::fixture(), $flat:value })); }
+        }
+        #[cfg(test)] #[test] fn $test(){<$ty as Fixture>::each(crate::control_page_cbor::action_reader::tests::roundtrip);}
+    };
 }
 macro_rules! decode_struct {
     ($ty:path, $test:ident {$($field:ident:($wire:literal,$ft:ty,$mode:ident $(($arg:expr))?),)*})=>{
@@ -352,6 +407,9 @@ macro_rules! decode_struct {
     };
 }
 macro_rules! enum_value {
+    ($d:ident,$s:expr,$depth:expr,$variant:ident,$ignore:expr,($ft:ty))=>{
+        { let _ = $ignore; Ok(Self::$variant(<$ft as Decode>::read($d,$s.ok_or_else(invalid)?,$depth)?)) }
+    };
     ($d:ident,$s:expr,$depth:expr,$variant:ident,$ignore:expr)=>{{if let Some(s)=$s{let []=$d.fields(s,[],$ignore,$depth)?;}Ok(Self::$variant)}};
     ($d:ident,$s:expr,$depth:expr,$variant:ident,$ignore:expr,{$($field:ident:($wire:literal,$ft:ty,$mode:ident $(($arg:expr))?),)*})=>{{
         let [$($field,)*]=$d.fields($s.ok_or_else(invalid)?,[$($wire,)*],$ignore,$depth)?;
@@ -359,24 +417,27 @@ macro_rules! enum_value {
     }};
 }
 macro_rules! decode_enum {
-    ($ty:path,$test:ident,$kind:ident,$tag:literal,$content:literal,{$($wire:literal=>$variant:ident $({$($fields:tt)*})?,)*})=>{
+    ($ty:path,$test:ident,$kind:ident,$tag:literal,$content:literal,{$($wire:literal=>$variant:ident $({$($fields:tt)*})? $(($tuple:ty))?,)*})=>{
         impl Decode for $ty {
             fn read<C:FnMut()->bool>(d:&mut Decoder<'_, '_, '_, C>,s:Span,depth:usize)->Result<Self>{
+                Self::read_ignoring(d,s,depth,None)
+            }
+            fn read_ignoring<C:FnMut()->bool>(d:&mut Decoder<'_, '_, '_, C>,s:Span,depth:usize,outer_ignore:Option<&str>)->Result<Self>{
                 // No owned tag String: matching this bounded stack copy ends
                 // the immutable input borrow before nested mutable decoding.
-                let (name,payload,pdepth)=d.tag(s,stringify!($kind),$tag,$content,depth)?;
+                let (name,payload,pdepth)=d.tag(s,stringify!($kind),$tag,$content,depth,outer_ignore)?;
                 let mut tag=[0u8;128];let len=name.0.len();if len>tag.len(){return Err(invalid())}
                 let cases:usize=0 $(+{let _=$wire;1})*;
                 d.comparisons(cases,len)?;d.work(len,depth)?;
                 tag[..len].copy_from_slice(name.0.as_bytes());
                 let name=std::str::from_utf8(&tag[..len]).map_err(|_|invalid())?;
                 let ignore=if stringify!($kind)=="internal"{Some($tag)}else{None};
-                match name {$($wire=>enum_value!(d,payload,pdepth,$variant,ignore $(,{$($fields)*})?),)*_=>Err(invalid())}
+                match name {$($wire=>enum_value!(d,payload,pdepth,$variant,ignore $(,{$($fields)*})? $(,($tuple))?),)*_=>Err(invalid())}
             }
         }
         #[cfg(test)] impl Fixture for $ty {
-            fn fixture()->Self {first_fixture!({$($variant $({$($fields)*})?,)*})}
-            fn each(mut f:impl FnMut(Self)) {$(f(variant_fixture!($variant $({$($fields)*})?));)*}
+            fn fixture()->Self {first_fixture!({$($variant $({$($fields)*})? $(($tuple))?,)*})}
+            fn each(mut f:impl FnMut(Self)) {$(f(variant_fixture!($variant $({$($fields)*})? $(($tuple))?));)*}
         }
         #[cfg(test)] #[test] fn $test(){<$ty as Fixture>::each(crate::control_page_cbor::action_reader::tests::roundtrip);}
     };
@@ -389,7 +450,7 @@ macro_rules! integer {
         }
     })*};
 }
-integer!(u8, u16, u32, u64, i8, i16, i32, i64);
+integer!(u8, u16, u32, u64, usize, i8, i16, i32, i64);
 impl Decode for bool {
     fn read<C: FnMut() -> bool>(
         d: &mut Decoder<'_, '_, '_, C>,
@@ -496,31 +557,8 @@ impl<T: Decode, const N: usize> Decode for [T; N] {
         Ok(out.map(|v| v.expect("all fixed array slots decoded")))
     }
 }
-fn tree_charge<K, V>(n: usize) -> Result<usize> {
-    // Rust 1.96 alloc::collections::btree::node: B=6, 11 keys/values,
-    // parent pointer + two u16 and 12 internal edges. Seven field-boundary
-    // padding allowances cover both nested layouts even under reordering.
-    if n == 0 {
-        return Ok(0);
-    }
-    let a = align_of::<K>()
-        .max(align_of::<V>())
-        .max(align_of::<usize>())
-        .max(2);
-    let bytes = size_of::<K>()
-        .checked_add(size_of::<V>())
-        .and_then(|v| v.checked_mul(11))
-        .and_then(|v| v.checked_add(13 * size_of::<usize>() + 4))
-        .and_then(|v| v.checked_add(7 * (a - 1)))
-        .ok_or_else(allocation)?;
-    let node = bytes
-        .checked_add(a - 1)
-        .map(|v| v / a * a)
-        .ok_or_else(allocation)?;
-    n.checked_add(1)
-        .and_then(|v| v.checked_mul(2))
-        .and_then(|v| v.checked_mul(node))
-        .ok_or_else(allocation)
+pub(super) fn tree_charge<K, V>(n: usize) -> Result<usize> {
+    oasis7_proto::memory_budget::requested_btree_bytes::<K, V>(n).ok_or_else(allocation)
 }
 impl<K: Decode + Ord, V: Decode> Decode for BTreeMap<K, V> {
     fn read<C: FnMut() -> bool>(
@@ -714,6 +752,31 @@ impl Decode for oasis7_agent_api::world_action::MaterialLedgerId {
     }
 }
 
+impl Decode for oasis7_agent_api::game::DecimalU64 {
+    fn read<C: FnMut() -> bool>(
+        d: &mut Decoder<'_, '_, '_, C>,
+        s: Span,
+        depth: usize,
+    ) -> Result<Self> {
+        let text = d.text(s, depth)?;
+        d.comparisons(2, text.len())?;
+        let text = d.text(s, depth)?;
+        if text.is_empty()
+            || (text.len() > 1 && text.starts_with('0'))
+            || !text.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(invalid());
+        }
+        Ok(Self(text.parse::<u64>().map_err(|_| invalid())?))
+    }
+}
+#[cfg(test)]
+impl Fixture for oasis7_agent_api::game::DecimalU64 {
+    fn fixture() -> Self {
+        Self(0)
+    }
+}
+
 mod generated;
 /// Internal move-only original: typed children always die before their fee.
 pub(super) struct PaidAction<T = ActionEnvelope> {
@@ -727,6 +790,20 @@ impl<T> PaidAction<T> {
     pub(super) fn retain(self) -> ReservedValue<T> {
         let Self { value, fee } = self;
         fee.retain(value.expect("owned Action"))
+    }
+    pub(super) fn insert(
+        mut self,
+        key: String,
+        values: &mut BTreeMap<String, T>,
+        fee: &mut MemoryReservation,
+    ) -> Result<()> {
+        if values.contains_key(&key) {
+            return Err(ControlPageError::Invalid("duplicate snapshot map key"));
+        }
+        fee.merge(&mut self.fee)
+            .map_err(ControlPageError::Invalid)?;
+        values.insert(key, self.value.take().expect("owned original"));
+        Ok(())
     }
     pub(super) fn append(mut self, values: &mut Vec<T>, fee: &mut MemoryReservation) -> Result<()> {
         if values.len() == values.capacity() {
@@ -749,21 +826,47 @@ pub(super) fn decode_owned<C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
     maximum: usize,
 ) -> Result<PaidAction> {
+    decode_typed_owned(bytes, ctx, maximum)
+}
+pub(super) fn decode_effect_owned<C: FnMut() -> bool>(
+    bytes: &[u8],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+) -> Result<PaidAction<crate::effect::EffectIntent>> {
+    decode_typed_owned(bytes, ctx, maximum)
+}
+pub(super) fn decode_link_owned<C: FnMut() -> bool>(
+    bytes: &[u8],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+) -> Result<PaidAction<crate::capability_authorization::CapabilityEffectReceiptLink>> {
+    decode_typed_owned(bytes, ctx, maximum)
+}
+pub(super) fn decode_world_event_owned<C: FnMut() -> bool>(
+    bytes: &[u8],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+) -> Result<PaidAction<crate::world_event::WorldEvent>> {
+    decode_typed_owned(bytes, ctx, maximum)
+}
+fn decode_typed_owned<T: Decode + Serialize, C: FnMut() -> bool>(
+    bytes: &[u8],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+) -> Result<PaidAction<T>> {
     qualify_allocations()?;
     ctx.preflight(bytes)?;
-    if size_of::<ActionEnvelope>() > maximum {
+    if size_of::<T>() > maximum {
         return Err(allocation());
     }
-    let fee = ctx
-        .memory
-        .reserve(size_of::<ActionEnvelope>(), MemoryClass::Ordinary)?;
+    let fee = ctx.memory.reserve(size_of::<T>(), MemoryClass::Ordinary)?;
     let mut d = Decoder {
         bytes,
         ctx,
         fee,
         maximum,
     };
-    let value = ActionEnvelope::read(
+    let value = T::read(
         &mut d,
         Span {
             start: 0,
@@ -780,3 +883,6 @@ pub(super) fn decode_owned<C: FnMut() -> bool>(
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod world_event_tests;

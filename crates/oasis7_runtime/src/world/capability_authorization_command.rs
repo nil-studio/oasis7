@@ -5,10 +5,13 @@
 //! borrowed-base stage is allowed to call the sandbox. The typed stage is
 //! installed only after the call and its output have passed all checks.
 
+#[path = "paged_command_projected.rs"]
+mod projected;
+pub(in crate::world) use projected::ProjectedCommandInput;
+
 use oasis7_wasm_abi::{
     AgentCommandResponse, CapabilityCatalogSnapshot, CapabilityGrantV2, ModuleCallInput,
     ModuleCallOrigin, ModuleKind, ModuleSandbox, canonical_hash, capability_scope_hash,
-    validate_module_command_declarations, validate_module_command_envelope,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,10 +26,26 @@ use super::super::{
 use super::World;
 use super::capability_authorization::deny;
 use super::capability_authorization_command_stage::TrustedCommandStage;
-use super::capability_authorization_state::{
-    budget_reservation_units, capability_actual_units, capability_budget_key,
-    validate_budget_account,
-};
+use super::capability_authorization_state::capability_actual_units;
+
+pub(in crate::world) enum CommandPreflight<'a> {
+    Idempotent(Box<CapabilityAuthorizationAuditReceipt>),
+    Execute(CommandValidation<'a>),
+}
+pub(in crate::world) struct CommandValidation<'a> {
+    pub(in crate::world) manifest: &'a oasis7_wasm_abi::ModuleManifest,
+    pub(in crate::world) request_hash: String,
+    pub(in crate::world) nonce_key_hash: String,
+    pub(in crate::world) state_hash_before: String,
+    pub(in crate::world) world_head_before: u64,
+    pub(in crate::world) budget_key: String,
+    pub(in crate::world) budget_before: i64,
+    pub(in crate::world) budget_before_spent: i64,
+    pub(in crate::world) reservation_units: i64,
+}
+
+#[path = "paged_command_validation.rs"]
+mod ordered_validation;
 
 impl World {
     /// Execute one authenticated v2 command. The executor argument is kept
@@ -73,224 +92,30 @@ impl World {
         ),
         WorldError,
     > {
-        grant
-            .validate()
-            .map_err(|error| deny(format!("grant validation: {error}")))?;
-        if !grant
-            .body_hash_matches()
-            .map_err(|error| deny(format!("grant body hash: {error}")))?
-            || grant
-                .expected_grant_id()
-                .map_err(|error| deny(format!("grant id hash: {error}")))?
-                != grant.grant_id
-        {
-            return Err(deny("grant canonical body hash or id mismatch"));
-        }
-        self.verify_capability_authorization_root()?;
-        catalog
-            .validate()
-            .map_err(|error| deny(format!("catalog validation: {error}")))?;
-        response
-            .validate()
-            .map_err(|error| deny(format!("response validation: {error}")))?;
-        let catalog_hash = catalog
-            .canonical_hash()
-            .map_err(|error| deny(format!("catalog hash: {error}")))?;
-        if catalog.snapshot_id != catalog_hash {
-            return Err(deny("catalog snapshot id is not its canonical hash"));
-        }
-        if !response.matches_catalog(&catalog) {
-            return Err(deny("response does not match catalog snapshot"));
-        }
-        self.verify_invocation_context_with_staged(
+        let checked = self.validate_trusted_command_inputs(
             &grant,
             &catalog,
             &response,
-            staged_context.as_ref().map(|(k, c)| (k.as_str(), c)),
+            staged_context.as_ref(),
+            &mut |world| world.verify_capability_authorization_root(),
         )?;
-        if grant.issued_at_tick > self.state.time {
-            return Err(deny("grant is not issued at the current logical tick"));
-        }
-        let request_hash = response
-            .canonical_request_hash()
-            .map_err(|error| deny(format!("request hash: {error}")))?;
-        let nonce_key_hash = super::capability_authorization_events::authorization_nonce_key(
-            &grant,
-            &response.response_nonce,
-        )?;
-
-        if let Some(record) = self.capability_nonce_records.get(&nonce_key_hash) {
-            if record.request_hash != request_hash {
-                return Err(WorldError::CapabilityNonceConflict {
-                    nonce_key_hash,
-                    committed_request_hash: record.request_hash.clone(),
-                    supplied_request_hash: request_hash,
-                });
-            }
-            if let Some(receipt_id) = &record.committed_receipt_id
-                && let Some(receipt) = self.capability_authorization_receipts.get(receipt_id)
-            {
-                let mut idempotent = receipt.clone();
-                idempotent.decision = "idempotent".to_string();
-                return Ok((idempotent, None));
-            }
-            return Err(deny("committed nonce has no durable receipt"));
-        }
-
-        // A committed nonce may have been moved to the authenticated archive.
-        // Treat an unavailable archive as an error; never rerun its module call.
-        if self.state.retained_history_root.is_some()
-            && let Some(retained) = self.read_retained_capability_nonce_record(&nonce_key_hash)?
-        {
-            if retained.record.request_hash != request_hash {
-                return Err(WorldError::CapabilityNonceConflict {
-                    nonce_key_hash,
-                    committed_request_hash: retained.record.request_hash,
-                    supplied_request_hash: request_hash,
-                });
-            }
-            let mut idempotent = retained.receipt;
-            idempotent.decision = "idempotent".to_string();
-            return Ok((idempotent, None));
-        }
-
-        if grant.status != "verified" {
-            return Err(deny("grant is not finalized and verified"));
-        }
-        if grant.expires_at_tick.is_none() {
-            return Err(deny("grant lifetime is not currently valid"));
-        }
-        if grant
-            .expires_at_tick
-            .is_some_and(|expiry| self.state.time > expiry)
-        {
-            return Err(deny("grant expired"));
-        }
-        if !super::capability_authorization_events::audience_matches(&grant, &catalog.audience)
-            || grant.audience != response.audience
-            || catalog.audience != response.audience
-            || catalog.subject != response.subject
-            || grant.subject != response.subject
-            || catalog.presenter != response.presenter
-        {
-            return Err(deny("subject, presenter, or audience mismatch"));
-        }
-        if response.provider_id.as_deref() != Some(response.presenter.presenter_id.as_str()) {
-            return Err(deny("provider identity is not the presented presenter"));
-        }
-        self.verify_live_capability_audience(&grant, &catalog, &response)?;
-
-        self.verify_issuer(&grant)?;
-        self.verify_live_revocation(&grant)?;
-        self.verify_parent_chain(&grant)?;
-
-        let manifest = self
-            .active_module_manifest(response.selected_entry.module_id.as_str())
-            .map_err(|error| deny(format!("active module: {error:?}")))?
-            .clone();
-        if manifest.version != response.selected_entry.module_version
-            || manifest.module_id != grant.scope.module_id
-            || manifest.version != grant.scope.module_version
-        {
-            return Err(deny("module identity or active version mismatch"));
-        }
-        validate_module_command_declarations(&manifest.abi_contract.declarations)
-            .map_err(|error| deny(format!("module declaration: {error}")))?;
-        validate_module_command_envelope(&response.envelope, &manifest.abi_contract.declarations)
-            .map_err(|error| deny(format!("module envelope: {error}")))?;
-        let entry = &response.selected_entry;
-        if entry.module_id != manifest.module_id
-            || entry.module_version != manifest.version
-            || entry.namespace != response.envelope.namespace
-            || entry.command != response.envelope.name
-            || entry.schema_version != response.envelope.schema_version
-            || entry.schema_hash != response.envelope.schema_hash
-        {
-            return Err(deny("selected declaration or envelope mismatch"));
-        }
-        let declaration = manifest
-            .abi_contract
-            .declarations
-            .commands
-            .iter()
-            .find(|decl| {
-                decl.namespace == entry.namespace
-                    && decl.name == entry.command
-                    && decl.schema_version == entry.schema_version
-                    && decl.schema_hash == entry.schema_hash
-            })
-            .ok_or_else(|| deny("selected declaration is not active"))?;
-        if entry.max_payload_bytes != declaration.max_payload_bytes {
-            return Err(deny(
-                "catalog payload bound does not match active declaration",
-            ));
-        }
-        super::capability_authorization_events::validate_subject_for_manifest(
-            self,
-            &grant.subject,
-            &manifest,
-        )?;
-        if !super::capability_authorization_events::scope_matches_command(
-            &grant,
-            entry,
-            response.envelope.payload.as_slice(),
-        ) {
-            return Err(deny("grant scope does not exactly authorize command"));
-        }
-        let catalog_entry = catalog
-            .entries
-            .iter()
-            .find(|candidate| {
-                candidate.module_id == entry.module_id
-                    && candidate.module_version == entry.module_version
-                    && candidate.namespace == entry.namespace
-                    && candidate.command == entry.command
-                    && candidate.schema_version == entry.schema_version
-                    && candidate.schema_hash == entry.schema_hash
-                    && candidate.max_payload_bytes == entry.max_payload_bytes
-            })
-            .ok_or_else(|| deny("selected catalog entry is not present in the live catalog"))?;
-        if catalog_entry.eligible_grant_ids.is_empty()
-            || !catalog_entry
-                .eligible_grant_ids
-                .iter()
-                .any(|id| id == &grant.grant_id)
-        {
-            return Err(deny("grant is not eligible for selected catalog entry"));
-        }
-        self.verify_catalog_freshness(&catalog, &manifest)?;
-
-        let encoded_grant = serde_json::to_value(&grant)?;
-        if let Some(existing) = self.capability_grants_v2.get(&grant.grant_id)
-            && existing != &encoded_grant
-        {
-            return Err(deny("immutable grant body changed"));
-        }
-
-        let state_hash_before =
-            canonical_hash(&self.state).map_err(|error| deny(format!("state hash: {error}")))?;
-        let world_head_before = self
-            .journal
-            .events
-            .last()
-            .map(|event| event.id)
-            .unwrap_or(0);
-        let budget_key = capability_budget_key(&grant.subject, &grant.grant_id)?;
-        let budget_before = self
-            .capability_budget_accounts
-            .get(&budget_key)
-            .ok_or_else(|| deny("capability budget account is not available"))?
-            .remaining_units;
-        let budget_before_spent = self
-            .capability_budget_accounts
-            .get(&budget_key)
-            .ok_or_else(|| deny("capability budget account is not available"))?
-            .spent_units;
-        let reservation_units =
-            budget_reservation_units(response.envelope.payload.len(), &manifest.limits)?;
-        if budget_before < reservation_units {
-            return Err(deny("capability budget is insufficient before sandbox"));
-        }
+        let CommandPreflight::Execute(CommandValidation {
+            manifest,
+            request_hash,
+            nonce_key_hash,
+            state_hash_before,
+            world_head_before,
+            budget_key,
+            budget_before,
+            budget_before_spent,
+            reservation_units,
+        }) = checked
+        else {
+            let CommandPreflight::Idempotent(receipt) = checked else {
+                unreachable!()
+            };
+            return Ok((*receipt, None));
+        };
         let mut budget_account = self
             .capability_budget_accounts
             .get(&budget_key)
@@ -300,7 +125,7 @@ impl World {
         staged.reserve_capability_budget(&mut budget_account, reservation_units)?;
         let output = self.execute_trusted_module_sandbox(
             &mut staged,
-            &manifest,
+            manifest,
             &response,
             &grant.subject,
             sandbox,
@@ -315,7 +140,7 @@ impl World {
             &grant,
             &catalog,
             &response,
-            &manifest,
+            manifest,
             world_head_before,
             staged_context.as_ref().map(|(k, c)| (k.as_str(), c)),
         )?;
@@ -340,7 +165,7 @@ impl World {
             module_id: Some(manifest.module_id.clone()),
             module_version: Some(manifest.version.clone()),
             manifest_hash: Some(
-                canonical_hash(&manifest)
+                canonical_hash(manifest)
                     .map_err(|error| deny(format!("manifest hash: {error}")))?,
             ),
             catalog_snapshot_id: Some(catalog.snapshot_id.clone()),
@@ -408,7 +233,9 @@ impl World {
         )?;
         let projected_invocation_contexts = if let Some((ref key, ref context)) = staged_context {
             let mut contexts = self.capability_invocation_contexts.clone();
-            contexts.entry(key.clone()).or_insert_with(|| context.clone());
+            contexts
+                .entry(key.clone())
+                .or_insert_with(|| context.clone());
             Some(contexts)
         } else {
             None
@@ -464,6 +291,29 @@ impl World {
         Ok((receipt, Some(prepared)))
     }
 
+    /// One validator/order for Hot and the indexed command consumer. Root DATA
+    /// is obtained from the caller's actual backend, never an empty Hot map.
+    pub(in crate::world) fn validate_trusted_command_inputs(
+        &self,
+        grant: &CapabilityGrantV2,
+        catalog: &CapabilityCatalogSnapshot,
+        response: &AgentCommandResponse,
+        staged_context: Option<&(
+            String,
+            super::super::capability_authorization::CapabilityInvocationContext,
+        )>,
+        verify_root: &mut impl FnMut(&World) -> Result<(), WorldError>,
+    ) -> Result<CommandPreflight<'_>, WorldError> {
+        self.validate_trusted_command_inputs_with_work(
+            grant,
+            catalog,
+            response,
+            staged_context,
+            &mut crate::world::paged_actions::commands::authorization::input::HotInputWork {
+                root: verify_root,
+            },
+        )
+    }
     #[allow(clippy::too_many_arguments)]
     fn validate_projected_command_commit(
         &self,
@@ -482,203 +332,25 @@ impl World {
             &super::super::capability_authorization::CapabilityInvocationContext,
         )>,
     ) -> Result<(), WorldError> {
-        validate_budget_account(budget_account)?;
-        if budget_account.reserved_units != 0
-            || capability_budget_key(&budget_account.subject, &budget_account.grant_id)?
-                != budget_key
-            || budget_account.subject != grant.subject
-            || budget_account.grant_id != grant.grant_id
-            || budget_before < 0
-            || budget_before_spent < 0
-        {
-            return Err(deny("capability command budget binding is invalid"));
-        }
-        if receipt.budget_before != budget_before
-            || receipt.budget_after != Some(budget_account.remaining_units)
-            || budget_account.spent_units < budget_before_spent
-            || budget_account.remaining_units
-                != budget_before.saturating_sub(budget_account.spent_units - budget_before_spent)
-        {
-            return Err(deny("capability command budget transition is invalid"));
-        }
-        if let Some(existing) = self.capability_budget_accounts.get(budget_key)
-            && existing != budget_account
-            && (existing.remaining_units != budget_before
-                || existing.reserved_units != 0
-                || existing.spent_units != budget_before_spent)
-        {
-            return Err(deny("capability command budget predecessor is invalid"));
-        }
-        if nonce_record.state != "committed"
-            || nonce_record.request_hash.trim().is_empty()
-            || nonce_record.outcome_hash.trim().is_empty()
-            || nonce_record.committed_receipt_id.as_deref() != Some(receipt.receipt_id.as_str())
-            || nonce_record.request_hash != receipt.canonical_request_hash
-            || nonce_record.outcome_hash != receipt.canonical_result_hash
-        {
-            return Err(deny("capability command nonce journal record is invalid"));
-        }
-        let response_nonce = receipt
-            .response_nonce
-            .as_deref()
-            .ok_or_else(|| deny("capability command receipt nonce is required"))?;
-        if super::capability_authorization_events::authorization_nonce_key(grant, response_nonce)?
-            != nonce_key
-        {
-            return Err(deny("capability command nonce key is not canonical"));
-        }
-        let context_key =
-            super::capability_authorization_events::capability_invocation_context_key_for_values(
-                grant.grant_id.as_str(),
-                response_nonce,
-            )?;
-        let context = self
-            .capability_invocation_contexts
-            .get(&context_key)
-            .or_else(|| {
-                staged_context
-                    .filter(|(k, _)| *k == context_key)
-                    .map(|(_, c)| c)
-            })
-            .or_else(|| self.capability_invocation_contexts.get(&grant.grant_id))
-            .ok_or_else(|| deny("capability command invocation context is missing"))?;
-        if context.grant_id != grant.grant_id
-            || context.subject != grant.subject
-            || context.audience != grant.audience
-            || context.module_id != grant.scope.module_id
-            || context.module_version != grant.scope.module_version
-            || context.response_nonce != response_nonce
-            || serde_json::to_value(&context.presenter)?
-                != receipt.presenter.clone().unwrap_or_default()
-            || context.catalog_snapshot_id
-                != receipt.catalog_snapshot_id.clone().unwrap_or_default()
-        {
-            return Err(deny(
-                "capability command receipt invocation context binding is invalid",
-            ));
-        }
-        let is_hash =
-            |value: &str| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit());
-        if receipt.grant_id.as_deref() != Some(grant.grant_id.as_str())
-            || receipt.authorization_nonce_key_hash.as_deref() != Some(nonce_key)
-            || receipt.decision != "accepted"
-            || receipt.receipt_id.trim().is_empty()
-            || receipt.canonical_request_hash.trim().is_empty()
-            || receipt.canonical_result_hash.trim().is_empty()
-            || receipt.subject != serde_json::to_value(&grant.subject)?
-            || receipt.audience != serde_json::to_value(&grant.audience)?
-            || receipt.presenter.is_none()
-            || receipt.scope_hash
-                != capability_scope_hash(&grant.scope)
-                    .map_err(|error| deny(format!("scope hash: {error}")))?
-            || receipt.module_id.as_deref() != Some(grant.scope.module_id.as_str())
-            || receipt.module_version.as_deref() != Some(grant.scope.module_version.as_str())
-            || receipt
-                .catalog_snapshot_id
-                .as_deref()
-                .is_none_or(str::is_empty)
-            || receipt.state_hash_before.trim().is_empty()
-            || receipt
-                .state_hash_after
-                .as_deref()
-                .is_none_or(str::is_empty)
-            || !is_hash(receipt.state_hash_before.as_str())
-            || !is_hash(receipt.state_hash_after.as_deref().unwrap_or_default())
-            || !is_hash(receipt.canonical_request_hash.as_str())
-            || !is_hash(receipt.canonical_result_hash.as_str())
-        {
-            return Err(deny(
-                "capability command receipt journal binding is invalid",
-            ));
-        }
-        let authority = self
-            .capability_revocation_state
-            .authority_records
-            .get(&grant.issuer.issuer_id)
-            .ok_or_else(|| deny("capability command receipt issuer authority is missing"))?;
-        if receipt.branch_id != authority.branch_id
-            || receipt.finality_epoch != authority.finality_epoch
-            || receipt.finality_status != "verified"
-            || receipt.finality_block_hash.as_deref()
-                != Some(authority.finality_block_hash.as_str())
-        {
-            return Err(deny(
-                "capability command receipt finality binding is invalid",
-            ));
-        }
-        let active_manifest = self
-            .active_module_manifest(grant.scope.module_id.as_str())
-            .map_err(|error| {
-                deny(format!(
-                    "capability command receipt module is missing: {error:?}"
-                ))
-            })?;
-        let manifest_hash = canonical_hash(&active_manifest)
-            .map_err(|error| deny(format!("capability command receipt manifest hash: {error}")))?;
-        let state_hash_after = staged.state_hash()?;
-        if receipt.manifest_hash.as_deref() != Some(manifest_hash.as_str())
-            || receipt.state_hash_after.as_deref() != Some(state_hash_after.as_str())
-        {
-            return Err(deny(
-                "capability command receipt state or manifest hash is invalid",
-            ));
-        }
-        if receipt.world_head_before > staged.current_head()
-            || receipt.world_head_after != Some(staged.next_event_id())
-            || receipt.world_head_before >= staged.next_event_id()
-        {
-            return Err(deny(
-                "capability command receipt journal head binding is invalid",
-            ));
-        }
-        let encoded_grant = serde_json::to_value(grant)?;
-        if let Some(existing) = self.capability_grants_v2.get(&grant.grant_id)
-            && existing != &encoded_grant
-        {
-            return Err(deny("immutable grant body changed"));
-        }
-        if let Some(existing) = self.capability_nonce_records.get(nonce_key)
-            && existing != nonce_record
-        {
-            return Err(deny("capability nonce journal record changed"));
-        }
-        if let Some(existing) = self
-            .capability_authorization_receipts
-            .get(&receipt.receipt_id)
-            && existing != receipt
-        {
-            return Err(deny("capability authorization receipt changed"));
-        }
-        if let Some(existing) = self.capability_budget_accounts.get(budget_key)
-            && (existing.remaining_units < budget_account.remaining_units
-                || existing.spent_units > budget_account.spent_units)
-        {
-            return Err(deny("capability budget journal transition regressed"));
-        }
-        for (intent_id, link) in effect_receipt_links {
-            if intent_id.trim().is_empty() || link.authorization_receipt_id != receipt.receipt_id {
-                return Err(deny("capability effect receipt journal binding is invalid"));
-            }
-            let effect_is_durable = staged
-                .pending_effects()
-                .iter()
-                .any(|intent| intent.identity_key() == *intent_id)
-                || self.inflight_effects.contains_key(intent_id);
-            if !effect_is_durable {
-                return Err(deny(
-                    "capability authorization-linked effect is missing from durable queues",
-                ));
-            }
-            if let Some(existing) = self.capability_effect_receipt_links.get(intent_id)
-                && existing != link
-            {
-                return Err(deny("capability effect receipt link changed"));
-            }
-        }
-        Ok(())
+        projected::validate_hot(
+            self,
+            &ProjectedCommandInput {
+                budget_key,
+                budget_before,
+                budget_before_spent,
+                receipt,
+                budget_account,
+                grant,
+                nonce_key,
+                nonce_record,
+                effect_receipt_links,
+                staged,
+                staged_context,
+            },
+        )
     }
 
-    fn verify_invocation_context_with_staged(
+    pub(in crate::world) fn verify_invocation_context_with_staged(
         &self,
         grant: &CapabilityGrantV2,
         catalog: &CapabilityCatalogSnapshot,
@@ -688,53 +360,17 @@ impl World {
             &super::super::capability_authorization::CapabilityInvocationContext,
         )>,
     ) -> Result<(), WorldError> {
-        let key =
-            super::capability_authorization_events::capability_invocation_context_key_for_values(
-                grant.grant_id.as_str(),
-                response.response_nonce.as_str(),
-            )?;
-        let hot_context = self
-            .capability_invocation_contexts
-            .get(&key)
-            .or_else(|| staged_context.filter(|(k, _)| *k == key).map(|(_, c)| c))
-            // Snapshots written before the nonce-key migration used the grant
-            // id alone. Keep those records readable, but only when their
-            // complete bound nonce still matches this response.
-            .or_else(|| self.capability_invocation_contexts.get(&grant.grant_id));
-        let retained_context;
-        let context = if let Some(context) = hot_context {
-            context
-        } else if self.state.retained_history_root.is_some() {
-            let nonce_key = super::capability_authorization_events::authorization_nonce_key(
-                grant,
-                &response.response_nonce,
-            )?;
-            retained_context = self
-                .read_retained_capability_invocation_context(&nonce_key)?
-                .ok_or_else(|| deny("trusted host invocation context is not bound"))?;
-            &retained_context
-        } else {
-            return Err(deny("trusted host invocation context is not bound"));
-        };
-        if context.grant_id != grant.grant_id
-            || context.subject != grant.subject
-            || context.subject != catalog.subject
-            || context.subject != response.subject
-            || context.presenter != catalog.presenter
-            || context.presenter != response.presenter
-            || context.audience != grant.audience
-            || context.audience != catalog.audience
-            || context.audience != response.audience
-            || context.catalog_snapshot_id != catalog.snapshot_id
-            || context.module_id != response.selected_entry.module_id
-            || context.module_version != response.selected_entry.module_version
-            || context.response_nonce != response.response_nonce
-        {
-            return Err(deny("invocation fields do not match trusted host context"));
-        }
-        Ok(())
+        let mut root = |world: &World| world.verify_capability_authorization_root();
+        self.verify_invocation_context_with_input_work(
+            grant,
+            catalog,
+            response,
+            staged_context,
+            &mut crate::world::paged_actions::commands::authorization::input::HotInputWork {
+                root: &mut root,
+            },
+        )
     }
-
     fn verify_live_authorization_before_commit(
         &self,
         grant: &CapabilityGrantV2,
@@ -742,105 +378,40 @@ impl World {
         response: &AgentCommandResponse,
         manifest: &oasis7_wasm_abi::ModuleManifest,
         world_head_before: u64,
-        staged_context: Option<(&str, &super::super::capability_authorization::CapabilityInvocationContext)>,
+        staged_context: Option<(
+            &str,
+            &super::super::capability_authorization::CapabilityInvocationContext,
+        )>,
     ) -> Result<(), WorldError> {
-        self.verify_capability_authorization_root()?;
-        if self
-            .journal
-            .events
-            .last()
-            .map(|event| event.id)
-            .unwrap_or(0)
-            < world_head_before
-        {
-            return Err(deny("staged world head moved backwards"));
-        }
-        if self.state.time > catalog.valid_until_tick {
-            return Err(deny("catalog expired before commit"));
-        }
-        let catalog_hash = catalog
-            .canonical_hash()
-            .map_err(|error| deny(format!("catalog hash: {error}")))?;
-        if catalog.snapshot_id != catalog_hash || !response.matches_catalog(catalog) {
-            return Err(deny("catalog or response changed before commit"));
-        }
-        let registry_hash = canonical_hash(&self.module_registry)
-            .map_err(|error| deny(format!("module registry hash: {error}")))?;
-        let policy_hash = canonical_hash(&self.policies)
-            .map_err(|error| deny(format!("policy hash: {error}")))?;
-        if catalog.module_registry_hash != registry_hash
-            || catalog.policy_hash != policy_hash
-            || catalog.revocation_epoch != self.capability_revocation_state.epoch
-        {
-            return Err(deny("live authorization changed before commit"));
-        }
-        self.verify_live_capability_audience(grant, catalog, response)?;
-        if manifest.module_id != response.selected_entry.module_id
-            || manifest.version != response.selected_entry.module_version
-        {
-            return Err(deny("active module changed before commit"));
-        }
-        let active_manifest = self
-            .active_module_manifest(manifest.module_id.as_str())
-            .map_err(|error| deny(format!("active module changed before commit: {error:?}")))?;
-        if active_manifest != manifest {
-            return Err(deny("active module manifest changed before commit"));
-        }
-        if grant.status != "verified" {
-            return Err(deny("grant status changed before commit"));
-        }
-        self.verify_invocation_context_with_staged(grant, catalog, response, staged_context)?;
-        self.verify_issuer(grant)?;
-        self.verify_live_revocation(grant)?;
-        self.verify_parent_chain(grant)
+        let mut root = |world: &World| world.verify_capability_authorization_root();
+        self.verify_live_authorization_with_input_work(
+            crate::world::paged_actions::commands::authorization::input::CommandLiveInputs {
+                grant,
+                catalog,
+                response,
+                manifest,
+                world_head_before,
+                staged_context,
+            },
+            &mut crate::world::paged_actions::commands::authorization::input::HotInputWork {
+                root: &mut root,
+            },
+        )
     }
-
     pub(super) fn verify_catalog_freshness(
         &self,
         catalog: &CapabilityCatalogSnapshot,
         manifest: &oasis7_wasm_abi::ModuleManifest,
     ) -> Result<(), WorldError> {
-        let head = self
-            .journal
-            .events
-            .last()
-            .map(|event| event.id)
-            .unwrap_or(0);
-        if catalog.world_head != head
-            || catalog.logical_tick != self.state.time
-            || self.state.time > catalog.valid_until_tick
-        {
-            return Err(deny("catalog is stale"));
-        }
-        let registry_hash = canonical_hash(&self.module_registry)
-            .map_err(|error| deny(format!("module registry hash: {error}")))?;
-        let policy_hash = canonical_hash(&self.policies)
-            .map_err(|error| deny(format!("policy hash: {error}")))?;
-        if catalog.module_registry_hash != registry_hash || catalog.policy_hash != policy_hash {
-            return Err(deny("catalog registry or policy hash is stale"));
-        }
-        if catalog.revocation_epoch != self.capability_revocation_state.epoch {
-            return Err(deny("catalog revocation or subject binding is stale"));
-        }
-        if !manifest
-            .abi_contract
-            .declarations
-            .commands
-            .iter()
-            .any(|decl| {
-                catalog.entries.iter().any(|entry| {
-                    decl.namespace == entry.namespace
-                        && decl.name == entry.command
-                        && decl.schema_version == entry.schema_version
-                        && decl.schema_hash == entry.schema_hash
-                })
-            })
-        {
-            return Err(deny("catalog declaration is not active"));
-        }
-        Ok(())
+        let mut root = |world: &World| world.verify_capability_authorization_root();
+        self.verify_catalog_freshness_with_input_work(
+            catalog,
+            manifest,
+            &mut crate::world::paged_actions::commands::authorization::input::HotInputWork {
+                root: &mut root,
+            },
+        )
     }
-
     fn execute_trusted_module_sandbox(
         &self,
         staged: &mut TrustedCommandStage<'_>,
