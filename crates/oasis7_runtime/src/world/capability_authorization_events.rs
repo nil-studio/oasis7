@@ -697,6 +697,7 @@ mod receipt_validation;
 
 #[path = "capability_command_replay_validation.rs"]
 mod command_validation;
+pub(in crate::world) use command_validation::{RawCommandWork, RawJson, RawHash, Hot as HotRawCommandWork, Indexed as IndexedRawCommandWork};
 use command_validation::RawCommandCommit;
 
 fn apply_command_commit(
