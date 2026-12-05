@@ -350,3 +350,179 @@ pub(super) fn module_role_label(role: &ModuleRole) -> &'static str {
         ModuleRole::AgentInternal => "agent_internal",
     }
 }
+
+// Historical Runtime label table frozen from main
+// 974bbeb8d578c2b4b0398c5d20083e8c1c5b462c, blob 0996de96579db4d95b15a7302b03e34c2f18c1cd.
+// Test-only ABI oracle; never derive the expected label from candidate code.
+#[cfg(test)]
+mod legacy_action_abi_tests {
+    use super::action_kind_label;
+    use crate::{Action, ActionEnvelope, ModuleSubscription, ModuleSubscriptionStage};
+    use oasis7_wasm_router::{
+        module_subscribes_to_action, prepare_subscriptions, prepared_module_subscribes_to_action,
+    };
+    use serde_json::{Value, json};
+    use std::collections::{BTreeMap, BTreeSet};
+
+    const LABELS: [(&str, &str); 92] = [
+        ("AcceptEconomicContract", "action.gameplay.accept_economic_contract"),
+        ("ActivateGovernanceValidatorAdmission", "action.governance.activate_validator_admission"),
+        ("ApplyMainTokenEpochIssuance", "action.main_token.apply_epoch_issuance"),
+        ("ApplyNodePointsSettlementSigned", "action.reward.apply_node_points_settlement_signed"),
+        ("ApproveGovernanceValidatorAdmission", "action.governance.approve_validator_admission"),
+        ("BodyAction", "action.body_action"),
+        ("BuildFactory", "action.economy.build_factory"),
+        ("BuildFactoryWithModule", "action.economy.build_factory_with_module"),
+        ("BuyModuleArtifact", "action.module.buy_artifact"),
+        ("CancelModuleArtifactBid", "action.module.cancel_artifact_bid"),
+        ("CastGovernanceVote", "action.gameplay.cast_governance_vote"),
+        ("ClaimAgent", "action.gameplay.claim_agent"),
+        ("ClaimMainTokenVesting", "action.main_token.claim_vesting"),
+        ("ClaimStarterOc", "action.gameplay.claim_starter_oc"),
+        ("CollectData", "action.economy.collect_data"),
+        ("CollectDataAuthenticated", "action.economy.collect_data_authenticated"),
+        ("CompileModuleArtifactFromSource", "action.module.compile_artifact_from_source"),
+        ("DeclareWar", "action.gameplay.declare_war"),
+        ("DelistModuleArtifact", "action.module.delist_artifact"),
+        ("DeployModuleArtifact", "action.module.deploy_artifact"),
+        ("DestroyModuleArtifact", "action.module.destroy_artifact"),
+        ("DissolveAlliance", "action.gameplay.dissolve_alliance"),
+        ("DistributeMainTokenTreasury", "action.main_token.distribute_treasury"),
+        ("EmitBodyAttributes", "action.emit_body_attributes"),
+        ("EmitObservation", "action.emit_observation"),
+        ("EmitResourceTransfer", "action.emit_resource_transfer"),
+        ("ExpandBodyInterface", "action.expand_body_interface"),
+        ("FormAlliance", "action.gameplay.form_alliance"),
+        ("GovernFactoryProfile", "action.economy.govern_factory_profile"),
+        ("GovernMaterialProfile", "action.economy.govern_material_profile"),
+        ("GovernProductProfile", "action.economy.govern_product_profile"),
+        ("GovernRecipeProfile", "action.economy.govern_recipe_profile"),
+        ("GrantDataAccess", "action.economy.grant_data_access"),
+        ("GrantMetaProgress", "action.gameplay.grant_meta_progress"),
+        ("InitializeMainTokenGenesis", "action.main_token.initialize_genesis"),
+        ("InstallModuleFromArtifact", "action.module.install_from_artifact"),
+        ("InstallModuleFromArtifactWithFinality", "action.module.install_from_artifact_with_finality"),
+        ("InstallModuleToTargetFromArtifact", "action.module.install_to_target_from_artifact"),
+        ("InstallModuleToTargetFromArtifactWithFinality", "action.module.install_to_target_from_artifact_with_finality"),
+        ("IssueRestrictedStarterClaimGrant", "action.main_token.issue_restricted_claim_grant"),
+        ("JoinAlliance", "action.gameplay.join_alliance"),
+        ("LeaveAlliance", "action.gameplay.leave_alliance"),
+        ("ListModuleArtifactForSale", "action.module.list_artifact_for_sale"),
+        ("MaintainFactory", "action.economy.maintain_factory"),
+        ("ModuleReleaseApply", "action.module_release.apply"),
+        ("ModuleReleaseApplyWithFinality", "action.module_release.apply_with_finality"),
+        ("ModuleReleaseApproveRole", "action.module_release.approve_role"),
+        ("ModuleReleaseBindRoles", "action.module_release.bind_roles"),
+        ("ModuleReleaseReject", "action.module_release.reject"),
+        ("ModuleReleaseShadow", "action.module_release.shadow"),
+        ("ModuleReleaseSubmit", "action.module_release.submit"),
+        ("ModuleReleaseSubmitAttestation", "action.module_release.submit_attestation"),
+        ("MoveAgent", "action.move_agent"),
+        ("OpenEconomicContract", "action.gameplay.open_economic_contract"),
+        ("OpenGovernanceProposal", "action.gameplay.open_governance_proposal"),
+        ("PauseFactoryProduction", "action.economy.pause_factory_production"),
+        ("PlaceModuleArtifactBid", "action.module.place_artifact_bid"),
+        ("QueryObservation", "action.query_observation"),
+        ("RecycleFactory", "action.economy.recycle_factory"),
+        ("RedeemPower", "action.redeem_power"),
+        ("RedeemPowerSigned", "action.redeem_power_signed"),
+        ("RegisterAgent", "action.register_agent"),
+        ("RegisterLogisticsRoute", "action.register_logistics_route"),
+        ("ReleaseAgentClaim", "action.gameplay.release_agent_claim"),
+        ("ResolveCrisis", "action.gameplay.resolve_crisis"),
+        ("RevokeDataAccess", "action.economy.revoke_data_access"),
+        ("RevokeGovernanceValidatorAdmission", "action.governance.revoke_validator_admission"),
+        ("RevokeRestrictedStarterClaimGrant", "action.main_token.revoke_restricted_claim_grant"),
+        ("RollbackModuleInstance", "action.module.rollback_instance"),
+        ("RollbackModuleInstanceWithFinality", "action.module.rollback_instance_with_finality"),
+        ("RotateGovernanceBootstrapFinalityKeyV1", "action.governance.rotate_bootstrap_finality_key_v1"),
+        ("RotateGovernanceValidatorFinalityKeyV1", "action.governance.rotate_validator_finality_key_v1"),
+        ("ScheduleEssentialRecipe", "action.economy.schedule_essential_recipe"),
+        ("ScheduleRecipe", "action.economy.schedule_recipe"),
+        ("ScheduleRecipeWithModule", "action.economy.schedule_recipe_with_module"),
+        ("SetLogisticsRouteAvailability", "action.set_logistics_route_availability"),
+        ("SettleEconomicContract", "action.gameplay.settle_economic_contract"),
+        ("SettleMainTokenFee", "action.main_token.settle_fee"),
+        ("SubmitGovernanceValidatorAdmission", "action.governance.submit_validator_admission"),
+        ("TopUpRestrictedStarterClaimLiveopsPool", "action.main_token.top_up_restricted_claim_liveops_pool"),
+        ("TransferMainToken", "action.main_token.transfer"),
+        ("TransferMaterial", "action.transfer_material"),
+        ("TransferResource", "action.transfer_resource"),
+        ("UpdateGameplayPolicy", "action.gameplay.update_policy"),
+        ("UpdateMainTokenPolicy", "action.main_token.update_policy"),
+        ("UpdateRestrictedStarterClaimAdminRegistry", "action.governance.update_restricted_claim_admin_registry"),
+        ("UpgradeModuleFromArtifact", "action.module.upgrade_from_artifact"),
+        ("UpgradeModuleFromArtifactWithFinality", "action.module.upgrade_from_artifact_with_finality"),
+        ("ValidateProduct", "action.economy.validate_product"),
+        ("ValidateProductWithModule", "action.economy.validate_product_with_module"),
+        ("WorldRule", "action.world_rule"),
+        ("WorldServiceIntent", "action.world_service.intent"),
+    ];
+
+    #[test]
+    fn historical_action_labels_and_public_envelope_route_all_variants() {
+        let mut samples: Vec<Value> = serde_json::from_str(include_str!(
+            "../../../oasis7_agent_api/src/world_action/test_data/action_serde_legacy_v1/action-all-variants-v1.json"
+        ))
+        .unwrap();
+        let rotations: Value = serde_json::from_str(include_str!(
+            "../../../oasis7_agent_api/src/world_action/test_data/action_serde_v2_rotation.json"
+        ))
+        .unwrap();
+        for sample in rotations["samples"].as_array().unwrap() {
+            samples.push(serde_json::from_str(sample["wire_json"].as_str().unwrap()).unwrap());
+        }
+
+        let expected = BTreeMap::from(LABELS);
+        let mut observed = BTreeSet::new();
+        assert_eq!(samples.len(), expected.len());
+        for (index, sample) in samples.into_iter().enumerate() {
+            let kind = sample["type"].as_str().unwrap().to_owned();
+            assert!(observed.insert(kind.clone()), "duplicate Action {kind}");
+            let label = expected[kind.as_str()];
+            let action: Action = serde_json::from_value(sample.clone()).unwrap();
+            assert_eq!(action_kind_label(&action), label, "{kind}");
+            let envelope = ActionEnvelope {
+                governance_authorization: None,
+                committed_recipe_origin: None,
+                id: index as u64 + 1,
+                action,
+            };
+            let actual = serde_json::to_value(&envelope).unwrap();
+            assert_eq!(actual, json!({"id": index as u64 + 1, "action": sample}));
+
+            let subscriptions = [ModuleSubscription {
+                event_kinds: Vec::new(),
+                action_kinds: vec![label.to_owned()],
+                stage: Some(ModuleSubscriptionStage::PreAction),
+                filters: Some(json!({"action": [{"path": "/action/type", "eq": kind}]})),
+            }];
+            let prepared = prepare_subscriptions(&subscriptions, "legacy-abi-oracle").unwrap();
+            for (stage, candidate, payload, wanted) in [
+                (ModuleSubscriptionStage::PreAction, label, &actual, true),
+                (ModuleSubscriptionStage::PostAction, label, &actual, false),
+                (ModuleSubscriptionStage::PreAction, "action.unknown", &actual, false),
+            ] {
+                assert_eq!(
+                    module_subscribes_to_action(&subscriptions, stage, candidate, payload),
+                    wanted,
+                    "{kind}"
+                );
+                assert_eq!(
+                    prepared_module_subscribes_to_action(&prepared, stage, candidate, payload),
+                    wanted,
+                    "{kind}"
+                );
+            }
+            let mut wrong = actual;
+            wrong["action"]["type"] = json!("UnknownAction");
+            assert!(!prepared_module_subscribes_to_action(
+                &prepared,
+                ModuleSubscriptionStage::PreAction,
+                label,
+                &wrong,
+            ));
+        }
+        assert_eq!(observed.len(), 92);
+    }
+}
