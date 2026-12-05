@@ -4,7 +4,7 @@ use oasis7_agent_api::world_action::GeoPos;
 use oasis7_client_api::{
     safe_alternative::FineGrainedMoveRequestV1, world_service::sign_read_request,
 };
-fn fixture() -> (World, String) {
+pub(crate) fn fixture() -> (World, String) {
     let private = hex::encode([71u8; 32]);
     let public = sign_read_request("fixture", (), &private)
         .unwrap()
@@ -42,7 +42,7 @@ fn fixture() -> (World, String) {
         .unwrap();
     (w, private)
 }
-fn signed(private: &str, op: Op) -> SignedReadRequest<SafeAlternativeCommandV1> {
+pub(crate) fn signed(private: &str, op: Op) -> SignedReadRequest<SafeAlternativeCommandV1> {
     let c = SafeAlternativeCommandV1 {
         api_rev: 1,
         client_operation_id: format!("{}-{}", op.signing_domain(), digest(&json!(op))),
@@ -57,7 +57,7 @@ fn signed(private: &str, op: Op) -> SignedReadRequest<SafeAlternativeCommandV1> 
     };
     sign_read_request(c.signing_domain(), c.clone(), private).unwrap()
 }
-fn proposal(private: &str, id: &str) -> SignedReadRequest<SafeAlternativeCommandV1> {
+pub(crate) fn proposal(private: &str, id: &str) -> SignedReadRequest<SafeAlternativeCommandV1> {
     signed(
         private,
         Op::Propose {
@@ -92,7 +92,7 @@ fn confirm(w: &mut World, private: &str, r: &Value, candidate: usize) -> Value {
     ))
     .unwrap()
 }
-fn execute(private: &str, r: &Value) -> SignedReadRequest<SafeAlternativeCommandV1> {
+pub(crate) fn execute(private: &str, r: &Value) -> SignedReadRequest<SafeAlternativeCommandV1> {
     signed(
         private,
         Op::Execute {

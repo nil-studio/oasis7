@@ -479,6 +479,49 @@ class OrdinaryUnitProfileTests(unittest.TestCase):
             self.assertTrue(records[-1]['complete'])
 
 
+    def test_target_identity_uses_observed_layout_and_rejects_conflicts(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            root, temp = base / 'checkout', base / 'runner'
+            temp.mkdir()
+            paths = [root / 'target/debug/deps/libcore-0123456789abcdef.rlib',
+                     root / 'target/wasm32-unknown-unknown/debug/deps/libcore-abcdef0123456789.rlib',
+                     root / 'other/debug/deps/libcore-0123456789abcdef.rlib']
+            for file in paths:
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_bytes(b'unit')
+            alias = paths[0].with_name('alias.rlib')
+            alias.symlink_to(paths[0])
+            host = 'x86_64-unknown-linux-gnu'
+            env = {'PATH': '/trusted/bin', 'RUSTUP_TOOLCHAIN': '1.96.0'}
+            with patch.dict(os.environ, {'RUNNER_TEMP': str(temp)}):
+                observer = artifacts.UnitProfile.open(root, temp / 'profile', {}, None)
+                try:
+                    with patch.object(artifacts.shutil, 'which', return_value='/trusted/bin/rustc'), \
+                            patch.object(artifacts.subprocess, 'run') as probe:
+                        probe.return_value.stdout = 'rustc 1.96.0\nhost: ' + host + '\n'
+                        observer.begin('native', ['cargo', 'test'], env=env)
+                        self.assertEqual(observer.artifact_target_identity([str(paths[0])], ['lib']),
+                                         ('host', host, 'path_inferred'))
+                        observer.end(0)
+                        observer.begin('cross', ['cargo', 'test', '--target=wasm32-unknown-unknown'], env=env)
+                        self.assertEqual(observer.artifact_target_identity([str(paths[1])], ['lib']),
+                                         ('target', 'wasm32-unknown-unknown', 'path_inferred'))
+                        self.assertEqual(observer.artifact_target_identity([str(paths[0])], ['proc-macro']),
+                                         ('host', host, 'path_inferred'))
+                        for files in ([paths[0], paths[1]], [paths[2]], [alias]):
+                            self.assertEqual(observer.artifact_target_identity(list(map(str, files)), ['lib']),
+                                             ('unknown', None, 'partial'))
+                        self.assertEqual(observer.artifact_target_identity([str(paths[1])], ['proc-macro']),
+                                         ('host', None, 'partial'))
+                        observer.end(0)
+                        observer.begin('override', ['cargo', 'test'], env=dict(env, RUSTC='/unverified'))
+                        self.assertEqual(observer.artifact_target_identity([str(paths[0])], ['lib']),
+                                         ('unknown', None, 'partial'))
+                        self.assertEqual(probe.call_count, 1)
+                finally:
+                    observer.close(True)
+
     def test_cargo_path_id_without_package_name_uses_manifest_not_target(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)

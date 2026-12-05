@@ -293,7 +293,7 @@ print("ok: Testnet SOURCEPLAN final upload selection, missing-file rejection and
 installer = testnet.split("  package-installers:\n", 1)[1]
 fixed_installer = "name: Verify the Linux packaging runtime" in installer
 if fixed_installer:
-    image = "ghcr.io/nil-studio/oasis7/ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9"
+    image = "ghcr.io/nil-studio/oasis7/ci-runtime@sha256:159486c1ab45ed380edc10703af0dd480df377be88d1420aa859cb141677dac6"
     assert "image: ${{ matrix.os == 'ubuntu-24.04' && '" + image + "' || '' }}" in installer
     assert "options: --user 1001:1001 --init" in installer
     assert "timeout-minutes: 90" in installer
@@ -397,7 +397,7 @@ def validate_release_publisher(text):
     if image:
         assert ('    permissions:\n      contents: write\n      packages: read\n') in header
         assert header.split('    container:\n',1)[1] == (
-            '      image: ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:ba7c763f7b634b672c6dccef1384bce4daf7abd44a65d613696a748891e3c0ed\n'
+            '      image: ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:379cad4f95a2b71df92e7138c01d9332cbb558d92e3b02ea58bd41d59dbbd95e\n'
             '      credentials:\n        username: ${{ github.actor }}\n        password: ${{ github.token }}\n'
             '      options: --user 1001:1001 --init\n'
             '    defaults:\n      run:\n        shell: bash\n')

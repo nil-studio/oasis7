@@ -67,6 +67,7 @@ pub use module_admission_freeze::ModuleAdmissionFreeze;
 pub mod module_marketplace_transition;
 pub mod module_release_transition;
 mod module_visual;
+pub use module_visual::MAX_MODULE_VISUAL_ENTITIES;
 mod projection;
 mod starter_industrial;
 #[path = "state_defaults.rs"]
@@ -83,8 +84,8 @@ pub use self::starter_industrial::{
 };
 use self::support::*;
 pub use command_projection::{
-    CommandAgentMapProjection, CommandModuleStateMapProjection, CommandResourceMapProjection,
-    CommandStateOverlay,
+    CommandAgentMapProjection, CommandAgentResourceUpdate, CommandModuleStateMapProjection,
+    CommandResourceMapProjection, CommandStateOverlay,
 };
 pub use logistics_path_authority::LogisticsPathAuthorityV1;
 pub use projection::{BodyOverlay, WorldStateProjection};

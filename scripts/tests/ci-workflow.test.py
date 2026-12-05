@@ -750,7 +750,7 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
     base_jobs = {'web-wasm-cache'} if migrated else set()
     if 'shared-native-cache' in cache_jobs or 'ci-shared-native-trusted-v4' in cache_workflow:
         base_jobs.add('shared-native-cache')
-    assert set(cache_jobs) == (base_jobs | tool_jobs | ({'plan-image-component-cache'} if 'plan-image-component-cache' in cache_jobs else set())), 'incomplete cache producer layout'
+    assert set(cache_jobs) == (base_jobs | tool_jobs | ({'plan-image-component-cache'} if 'plan-image-component-cache' in cache_jobs else set()) | ({'windows-qualification-cache'} if 'windows-qualification-cache' in cache_jobs else set())), 'incomplete cache producer layout'
     family = 'release-web'
     producer = cache_jobs.get('web-wasm-cache', '')
     if '    container:' in producer.split('    steps:', 1)[0]:
@@ -1707,8 +1707,8 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     self.assertIn('save-if: false\n', job)
                     self.assertIn('env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM', job)
                     continue
-                if name == 'windows-local-wal':
-                    self.assertIn('shared-key: ci-rust-windows-local-wal-v1\n', job, name); continue
+                if name in ('windows-local-wal', 'windows-client-libraries'):
+                    self.assertTrue(any(f'shared-key: {k}\n' in job for k in ('ci-rust-windows-qualification-v1', 'ci-rust-windows-local-wal-v1', 'ci-shared-native-trusted-v4')), name); continue
                 component = re.fullmatch(r'formal-(debug|endpoint)-build(?:-trusted)?', name)
                 namespace = f'ci-formal-{component[1]}-deps-trusted-v1' if component else 'ci-shared-native-trusted-v4'
                 if component and ('RUST_FORMAL_BUILD_IMAGE:' in job or 'FORMAL_CANDIDATE_IMAGE:' in job):
@@ -1783,7 +1783,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
                     self.assertIn(marker, all_jobs[job_name])
         self.assertEqual(node_jobs, expected)
         if 'launcher-web' in all_jobs: self.assertNotIn('oasis7_viewer', all_jobs['launcher-web'])
-        if 'site-quality' in all_jobs: self.assertIn("node-version: '24'", all_jobs['site-quality'])
+        if 'site-quality' in all_jobs: self.assertIn("node-version: '26'", all_jobs['site-quality'])
         for name in node_jobs - {'site-quality','workspace-support-legacy','workspace-support-other'}:
             self.assertIn('cache: npm',all_jobs[name])
             self.assertIn('cache-dependency-path: crates/oasis7_viewer/package-lock.json',all_jobs[name])
@@ -1920,7 +1920,7 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
             family = {'shared-native-cache': 'shared-native',
                       'rust-image-native-cache': 'rust-image-native',
                       'rust-image-component-cache': '${{ matrix.family }}',
-                      'web-wasm-cache': 'release-web'}[name]
+                      'web-wasm-cache': 'release-web', 'windows-qualification-cache': 'windows-qualification'}[name]
             if name == 'web-wasm-cache' and '    container:' in writer.split('    steps:', 1)[0]:
                 family = 'release-web-image'
             self.assertIn('OASIS7_DEPENDENCY_CACHE_FAMILY: ' + family + '\n', dependency_cache)

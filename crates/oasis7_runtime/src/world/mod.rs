@@ -69,6 +69,8 @@ mod cognition_persistence_validation;
 mod economy;
 mod economy_product_validation;
 mod effect_publication;
+// dark: #8344 — the sole paged Effects owner consumes this private stage.
+mod effect_event_stage;
 #[cfg(test)]
 mod effect_publication_transaction_regressions;
 mod effects;
@@ -1084,4 +1086,4 @@ mod incremental_scheduler_controls;
 mod incremental_module_instance_tests;
 
 mod paged_actions;
-pub use paged_actions::{PagedActionWorld, PagedActionSnapshot, PagedActionRequest, PagedActionOutcome, PreparedPagedActions, ReadyPagedActionInstall, PagedActionError};
+pub use paged_actions::{PagedReplayLimits, PreparedPagedReplay, ReadyPagedReplay, PagedActionWorld, PagedCommandLimits, PagedCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall, PagedActionSnapshot, PagedActionRequest, PagedActionOutcome, PreparedPagedActions, ReadyPagedActionInstall, PagedActionError, PagedEffectFailure, PagedEffectRequest, PagedEffectOutcome, PreparedPagedEffects, ReadyPagedEffectInstall};

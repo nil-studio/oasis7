@@ -276,8 +276,8 @@ class WorkflowCorePart2(unittest.TestCase):
             self.assertIn('save-if: false', rust_cache_steps(job)[0])
             return
         allowed_images = (
-            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c',
-            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8',
+            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd',
         )
         image = re.search(r'^      image: (\S+)$', job, re.M)[1]
         self.assertIn(image, allowed_images)
@@ -691,6 +691,45 @@ class WorkflowCorePart2(unittest.TestCase):
                 'ordinary_deferred_wasm_fixtures=["builtin_test_modules","provider_preview_wasm"]\n',
                 proj_out.read_text(),
             )
+
+    def test_candidate_failure_diagnostics_preserve_exit_and_bound_capacity(self):
+        reusable = (ROOT / '.github/workflows/_reusable-rust-ordinary-builds.yml').read_text()
+        job = reusable.split('\n  oasis7-wasm-fixtures-candidate:', 1)[0]
+        build = job.index('name: Build ordinary test artifacts')
+        upload = job.index('name: Upload failed ordinary build diagnostics')
+        capacity = job.index('name: Report candidate build capacity on failure')
+        self.assertLess(build, upload)
+        self.assertLess(upload, capacity)
+        block = job[upload:job.index('      - uses:', upload)]
+        self.assertIn("if: failure() && steps.ordinary-build.outcome == 'failure'", block)
+        self.assertIn('timeout-minutes: 2', block)
+        self.assertIn('ordinary-cache-build-status.json', block)
+        self.assertIn('ordinary-cache-unit-profile/units.jsonl', block)
+        self.assertNotIn('native-tests', block)
+        self.assertIn('timeout-minutes: 2', job[capacity:])
+        self.assertEqual(job[capacity:].count('timeout --kill-after=5s'), 3)
+        script = workflow_step_script(job, 'Build ordinary test artifacts')
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            fake_python = root / 'python3'
+            fake_python.write_text('#!/bin/bash\ncase "$2" in build) exit "${BUILD_RC}";; pack) exit "${PACK_RC}";; *) exit 99;; esac\n')
+            fake_python.chmod(0o755)
+            status = root / 'ordinary-cache-build-status.json'
+            for build_rc, pack_rc, phase in ((7, 0, 'build'), (0, 9, 'pack'), (0, 0, None)):
+                with self.subTest(build_rc=build_rc, pack_rc=pack_rc):
+                    status.unlink(missing_ok=True)
+                    env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
+                               RUNNER_TEMP=temporary, GITHUB_JOB='oasis7-test-build-candidate',
+                               GITHUB_EVENT_NAME='pull_request', GITHUB_RUN_ID='1',
+                               UNIT_PROFILE_POLICY_SHA='', DEFER_WASM_FIXTURES='false',
+                               ORDINARY_DELIVERY_VERSION='2', BUILD_RC=str(build_rc), PACK_RC=str(pack_rc))
+                    result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, build_rc or pack_rc, result.stderr)
+                    if phase is None:
+                        self.assertFalse(status.exists())
+                    else:
+                        self.assertEqual(json.loads(status.read_text()),
+                                         {'schema_version': 1, 'phase': phase, 'exit_code': build_rc or pack_rc})
 
 
 if __name__ == '__main__':
