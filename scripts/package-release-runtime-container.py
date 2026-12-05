@@ -16,7 +16,7 @@ import tempfile
 
 IMAGE = ('ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:'
          '9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b')
-IMAGE_SOURCE = 'dd693d14fd8e40aeddaab0e798af3d37d1fb941e'
+IMAGE_SOURCE = 'c07add93dad91431870597ea9a476d8d8e2097dc'
 IMAGE_INPUTS = tuple('docker/ci-base/package-runtime/' + name for name in
                      ('Dockerfile', 'build.sh', 'artifacts.json', 'prepare.py', 'smoke.py'))
 ROOT = Path('/home/runner/work/oasis7/oasis7')

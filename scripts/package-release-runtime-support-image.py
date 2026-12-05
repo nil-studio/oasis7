@@ -146,7 +146,7 @@ test "$(id -u):$(id -g)" = 1001:1001
 test "$(stat -c '%d:%i' "$PWD")" = "$EXPECTED_WORKSPACE_ID"
 test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 test "$(rustc --version | cut -d ' ' -f 2)" = "$RUST_TOOLCHAIN"
-test "$(node --version | cut -d. -f1)" = v22
+test "$(node --version | cut -d. -f1)" = v26
 npm --version
 rustup target list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx wasm32-unknown-unknown
 rustup target list --toolchain "$OASIS7_WASM_TOOLCHAIN" --installed | grep -Fx "$OASIS7_WASM_TARGET"
