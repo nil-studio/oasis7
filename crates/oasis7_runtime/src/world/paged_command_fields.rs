@@ -17,6 +17,8 @@ use std::{collections::BTreeMap, mem::size_of};
 
 #[path = "paged_command_replay_fields.rs"]
 mod replay;
+#[path = "paged_command_replay_modules.rs"]
+mod replay_modules;
 
 #[derive(Default)]
 pub(in crate::world) struct CommandFieldAllocations {
