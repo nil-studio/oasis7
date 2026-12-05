@@ -368,3 +368,94 @@ fn consuming_replay_late_unknown_ack_preserves_paid_error_and_cannot_seal() {
     drop(error);
     assert_eq!(memory.used(), 0);
 }
+
+fn install_original(
+    cold: PagedActionWorld<Pages>,
+    p: &Pages,
+    journal: &Journal,
+) -> PagedActionWorld<Pages> {
+    let base = parent(cold.roots().clone());
+    let fence = base.fence().unwrap();
+    let mut tx = ExecutionTransaction::begin(base, [8; 32], p, &p.memory, tx_limits()).unwrap();
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&p.memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let prepared = cold
+        .prepare_replay(&mut tx, &mut p.clone(), &mut ctx, journal, replay_limits())
+        .unwrap();
+    let guard = tx.guard();
+    let sealed = tx
+        .seal_with_binding(&guard, &fence, prepared.simulation_tick())
+        .unwrap();
+    for node in &sealed.transition().new_nodes {
+        p.clone()
+            .put_node(
+                *blake3::hash(&node.bytes).as_bytes(),
+                p.memory
+                    .reserve(node.bytes.len(), MemoryClass::Ordinary)
+                    .unwrap()
+                    .retain(node.bytes.clone()),
+            )
+            .unwrap();
+    }
+    prepared
+        .qualify(
+            sealed.binding(),
+            &sealed.transition().record.after,
+            &mut ctx,
+        )
+        .unwrap()
+        .install()
+}
+#[test]
+fn consuming_replay_original_trusted_command_closes_its_pending_context_on_the_real_cold_prefix() {
+    let (baseline, commit) =
+        crate::tests::capability_command_raw_publication_transaction_regressions::captured_command(
+        );
+    let AuthEvent::CommandCommitted {
+        effect_receipt_links,
+        ..
+    } = &commit
+    else {
+        panic!("missing real command")
+    };
+    assert!(!effect_receipt_links.is_empty());
+    assert!(!baseline.capability_invocation_contexts.is_empty());
+    let mut hot = baseline.clone();
+    hot.append_event_for_test(WorldEventBody::CapabilityAuthorization(commit), None)
+        .unwrap();
+    let original = hot.journal.clone();
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let cold = owner(baseline, &p);
+    assert!(cold.state().world.pending_effects.is_empty());
+    assert!(
+        cold.state()
+            .world
+            .capability_effect_receipt_links
+            .is_empty()
+    );
+    let address = std::ptr::from_ref(&*cold.state().world);
+    let cold = install_original(cold, &p, &original);
+    assert_eq!(std::ptr::from_ref(&*cold.state().world), address);
+    assert_eq!(cold.state().world.journal, original);
+    assert_eq!(
+        cold.state().world.tick_consensus_records,
+        hot.tick_consensus_records
+    );
+    assert_eq!(
+        cold.state().world.capability_authorization_root,
+        hot.capability_authorization_root
+    );
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let snapshot = cold.snapshot(&mut ctx, 32 << 20).unwrap();
+    assert_eq!(&*snapshot, &hot.snapshot());
+    assert!(!snapshot.capability_effect_receipt_links.is_empty());
+    drop(snapshot);
+    drop(cold);
+    drop(ctx);
+    drop(p);
+    assert_eq!(memory.used(), 0);
+}
