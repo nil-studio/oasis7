@@ -431,6 +431,18 @@ impl TrustedCommandStage<'_> {
         self.add_resource_update(charge.electricity_fee_kind, charge.electricity_fee_amount);
         Ok(())
     }
+    /// The paid authorization body remains in its caller on failure. Borrowing
+    /// its charge prevents an Err path from retiring it before the body drops.
+    pub(in crate::world) fn merge_indexed_authorization_fee(
+        &mut self,
+        fee: &mut MemoryReservation,
+    ) -> Result<()> {
+        self.indexed_allocations
+            .as_mut()
+            .ok_or(WorldError::JournalMismatch)?
+            .merge(fee)
+            .map_err(|_| WorldError::JournalMismatch)
+    }
     pub(super) fn merge_indexed_fee(&mut self, mut fee: MemoryReservation) -> Result<()> {
         self.indexed_allocations
             .as_mut()
