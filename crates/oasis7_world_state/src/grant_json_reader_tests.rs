@@ -228,3 +228,129 @@ fn generated_grant_json_honors_owned_limit_work_cancellation_and_memory_before_o
         assert_eq!(memory.used(), 0);
     }
 }
+
+#[test]
+fn optional_grant_shape_matches_the_legacy_predicate_and_keeps_the_context_usable() {
+    let valid = grant(subjects()[0].clone());
+    let expected: CapabilityGrantV2 = serde_json::from_value(valid.clone()).unwrap();
+    let mut bad_values = vec![Value::Null, json!({}), json!([])];
+    for (field, invalid) in [
+        ("issuance_signature", json!(false)),
+        ("grant_version", json!(u64::MAX)),
+        ("issued_at_tick", json!(1.0)),
+        ("subject", json!({"kind":"unknown"})),
+    ] {
+        let mut value = valid.clone();
+        value[field] = invalid;
+        bad_values.push(value);
+    }
+    for bad in bad_values {
+        assert!(serde_json::from_value::<CapabilityGrantV2>(bad.clone()).is_err());
+        let memory = MemoryBudget::new(4 << 20, 0).unwrap();
+        let mut io = io();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+        let baseline = memory.used();
+        let visits = ctx.work.as_ref().unwrap().visits_remaining;
+        let bytes = ctx.work.as_ref().unwrap().bytes_remaining;
+        assert!(
+            ctx.try_decode_capability_grant_value(&bad, 2 << 20)
+                .unwrap()
+                .is_none()
+        );
+        assert!(!ctx.is_poisoned());
+        assert!(ctx.work.as_ref().unwrap().visits_remaining < visits);
+        assert!(ctx.work.as_ref().unwrap().bytes_remaining <= bytes);
+        assert_eq!(memory.used(), baseline);
+        // This is the same continuing context, not a fresh retry budget.
+        let after_shape = ctx.work.as_ref().unwrap().visits_remaining;
+        let output = ctx
+            .try_decode_capability_grant_value(&valid, 2 << 20)
+            .unwrap()
+            .unwrap();
+        assert_eq!(&*output, &expected);
+        assert!(ctx.work.as_ref().unwrap().visits_remaining < after_shape);
+        drop(ctx);
+        assert_eq!(memory.used(), output.reserved_bytes());
+        drop(output);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn optional_grant_predicate_never_hides_resource_cancellation_or_unwind_failure() {
+    let mut value = grant(subjects()[0].clone());
+    // A late syntax failure must not hide a preceding budget/cancel failure.
+    value["issuance_signature"] = json!(false);
+    for mode in 0..5 {
+        let limit = 4 << 20;
+        let memory = MemoryBudget::new(limit, 0).unwrap();
+        let mut io = io();
+        let threshold = std::cell::Cell::new(usize::MAX);
+        let mut allowance = work();
+        if mode == 1 {
+            allowance.visits_remaining = 0;
+        }
+        let mut ctx = ControlPageContext::new(&memory, &mut io, allowance, 1000, || {
+            assert!(
+                memory.used() <= threshold.get(),
+                "interrupt actual predicate construction"
+            );
+            mode == 2
+        })
+        .unwrap();
+        let baseline = memory.used();
+        let blocker = if mode == 3 {
+            Some(
+                memory
+                    .reserve(limit - baseline - 1, MemoryClass::Ordinary)
+                    .unwrap(),
+            )
+        } else {
+            None
+        };
+        if mode == 4 {
+            threshold.set(baseline + size_of::<CapabilityGrantV2>());
+        }
+        let maximum = if mode == 0 { 1 } else { 2 << 20 };
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            ctx.try_decode_capability_grant_value(&value, maximum)
+        }));
+        if mode == 4 {
+            assert!(result.is_err());
+        } else {
+            assert!(
+                matches!(result, Ok(Err(_))),
+                "failure must never become None"
+            );
+        }
+        assert!(ctx.is_poisoned());
+        drop(blocker);
+        assert_eq!(memory.used(), baseline);
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn optional_grant_predicate_does_not_recover_a_strict_shape_failure() {
+    let memory = MemoryBudget::new(4 << 20, 0).unwrap();
+    let mut io = io();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+    let baseline = memory.used();
+    assert!(matches!(
+        ctx.decode_capability_grant_value(&Value::Null, 2 << 20),
+        Err(ControlPageError::Invalid("capability grant JSON shape"))
+    ));
+    assert!(ctx.is_poisoned());
+    let visits = ctx.work.as_ref().unwrap().visits_remaining;
+    let bytes = ctx.work.as_ref().unwrap().bytes_remaining;
+    assert!(matches!(
+        ctx.try_decode_capability_grant_value(&grant(subjects()[0].clone()), 2 << 20),
+        Err(ControlPageError::Poisoned)
+    ));
+    assert_eq!(ctx.work.as_ref().unwrap().visits_remaining, visits);
+    assert_eq!(ctx.work.as_ref().unwrap().bytes_remaining, bytes);
+    assert_eq!(memory.used(), baseline);
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+}
