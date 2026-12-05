@@ -1154,14 +1154,11 @@ struct AuthorizationNonceKey<'a> {
     nonce: &'a str,
 }
 
-pub(super) fn authorization_nonce_key(
-    grant: &CapabilityGrantV2,
-    response_nonce: &str,
-) -> Result<String, WorldError> {
-    if response_nonce.trim().is_empty() {
-        return Err(deny("authorization response nonce is required"));
-    }
-    canonical_hash(&AuthorizationNonceKey {
+pub(in crate::world) fn authorization_nonce_key_input<'a>(
+    grant: &'a CapabilityGrantV2,
+    response_nonce: &'a str,
+) -> impl Serialize + 'a {
+    AuthorizationNonceKey {
         subject: &grant.subject,
         issuer_id: &grant.issuer.issuer_id,
         issuer_key_epoch: grant.issuer.issuer_key_epoch,
@@ -1170,8 +1167,18 @@ pub(super) fn authorization_nonce_key(
         branch_id: &grant.audience.branch_id,
         finality_epoch: grant.audience.finality_epoch,
         nonce: response_nonce,
-    })
-    .map_err(|error| deny(format!("authorization nonce key: {error}")))
+    }
+}
+
+pub(super) fn authorization_nonce_key(
+    grant: &CapabilityGrantV2,
+    response_nonce: &str,
+) -> Result<String, WorldError> {
+    if response_nonce.trim().is_empty() {
+        return Err(deny("authorization response nonce is required"));
+    }
+    canonical_hash(&authorization_nonce_key_input(grant, response_nonce))
+        .map_err(|error| deny(format!("authorization nonce key: {error}")))
 }
 
 pub(super) fn capability_invocation_context_key(
@@ -1183,6 +1190,16 @@ pub(super) fn capability_invocation_context_key(
     )
 }
 
+pub(in crate::world) fn invocation_context_key_input<'a>(
+    grant_id: &'a str,
+    response_nonce: &'a str,
+) -> impl Serialize + 'a {
+    InvocationContextKey {
+        grant_id,
+        response_nonce,
+    }
+}
+
 pub(super) fn capability_invocation_context_key_for_values(
     grant_id: &str,
     response_nonce: &str,
@@ -1192,11 +1209,8 @@ pub(super) fn capability_invocation_context_key_for_values(
             "invocation context grant id and response nonce are required",
         ));
     }
-    canonical_hash(&InvocationContextKey {
-        grant_id,
-        response_nonce,
-    })
-    .map_err(|error| deny(format!("invocation context key: {error}")))
+    canonical_hash(&invocation_context_key_input(grant_id, response_nonce))
+        .map_err(|error| deny(format!("invocation context key: {error}")))
 }
 
 pub(super) fn audience_matches(grant: &CapabilityGrantV2, audience: &CapabilityAudience) -> bool {
