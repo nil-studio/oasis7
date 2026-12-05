@@ -11,11 +11,19 @@ use std::{fmt, mem::size_of};
 
 type Result<T> = std::result::Result<T, StageError>;
 const ABORT: &str = "bounded scope payload";
+fn allocation() -> StageError {
+    StageError::Control(
+        oasis7_formal_protocol::incremental_value::ValueTreeError::ResourceLimited(
+            "scope payload allocation",
+        )
+        .into(),
+    )
+}
 fn add(a: usize, b: usize) -> Result<usize> {
-    a.checked_add(b).ok_or(StageError::Invalid(ABORT))
+    a.checked_add(b).ok_or_else(allocation)
 }
 fn mul(a: usize, b: usize) -> Result<usize> {
-    a.checked_mul(b).ok_or(StageError::Invalid(ABORT))
+    a.checked_mul(b).ok_or_else(allocation)
 }
 
 struct Measure<'a, 'ctx, C> {
@@ -28,12 +36,15 @@ struct Measure<'a, 'ctx, C> {
     bytes: u64,
 }
 impl<C: FnMut() -> bool> Measure<'_, '_, C> {
+    fn checked<T, E: de::Error>(&mut self, result: Result<T>) -> std::result::Result<T, E> {
+        result.map_err(|error| {
+            self.failure = Some(error);
+            E::custom(ABORT)
+        })
+    }
     fn work<E: de::Error>(&mut self, v: u64, b: usize, d: usize) -> std::result::Result<(), E> {
-        self.visits = self.visits.checked_add(v).ok_or_else(|| E::custom(ABORT))?;
-        self.bytes = self
-            .bytes
-            .checked_add(b as u64)
-            .ok_or_else(|| E::custom(ABORT))?;
+        self.visits = self.checked(self.visits.checked_add(v).ok_or_else(allocation))?;
+        self.bytes = self.checked(self.bytes.checked_add(b as u64).ok_or_else(allocation))?;
         self.ctx.charge_work_at_depth(v, b as u64, d).map_err(|e| {
             self.failure = Some(e.into());
             E::custom(ABORT)
@@ -125,7 +136,7 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for Node<'_, '_, '_, C> {
             {
                 break;
             }
-            n = n.checked_add(1).ok_or_else(|| A::Error::custom(ABORT))?;
+            n = self.m.checked(n.checked_add(1).ok_or_else(allocation))?;
         }
         // Pinned ValueVisitor starts Vec::new and pushes (ignores size_hint).
         // RawVec minimum is four Value slots, growth doubles. During growth
@@ -164,7 +175,7 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for Node<'_, '_, '_, C> {
                 });
             }
             self.m.pay::<A::Error>(key_len)?;
-            n = n.checked_add(1).ok_or_else(|| A::Error::custom(ABORT))?;
+            n = self.m.checked(n.checked_add(1).ok_or_else(allocation))?;
             a.next_value_seed(Node {
                 m: self.m,
                 depth: self.depth + 1,
@@ -172,8 +183,21 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for Node<'_, '_, '_, C> {
         }
         // Count every occurrence, including duplicates: the previous value
         // remains live while its replacement is decoded. This admits both.
-        let bytes =
-            requested_btree_bytes::<String, Value>(n).ok_or_else(|| A::Error::custom(ABORT))?;
+        // Pinned BTree search is one path, <=11 keys per level; a valid
+        // non-leaf has >=2 children. Reserve every possible String::Ord scan
+        // before the stock ValueVisitor can insert its first owned entry.
+        let height = usize::BITS - n.max(1).leading_zeros();
+        let comparisons = self
+            .m
+            .checked(mul(n, 11).and_then(|v| mul(v, height as usize)))?;
+        let compare_bytes = self
+            .m
+            .checked(mul(longest, 2).and_then(|v| mul(v, comparisons)))?;
+        self.m
+            .work::<A::Error>(comparisons as u64, compare_bytes, self.depth)?;
+        let bytes = self
+            .m
+            .checked(requested_btree_bytes::<String, Value>(n).ok_or_else(allocation))?;
         self.m.pay::<A::Error>(bytes)
     }
 }
@@ -320,36 +344,19 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for Raw<'_, '_, '_, C> {
         f.write_str("raw JSON text")
     }
     fn visit_str<E: de::Error>(self, s: &str) -> std::result::Result<(), E> {
-        self.m.work::<E>(
-            1,
-            mul(s.len(), 2).map_err(|_| E::custom(ABORT))?,
-            self.depth,
-        )?;
-        let temporary = add(
-            parser_scratch(s.len()).map_err(|_| E::custom(ABORT))?,
-            mul(s.len(), 2).map_err(|_| E::custom(ABORT))?,
-        )
-        .map_err(|_| E::custom(ABORT))?;
-        // The real Value path owns a RawValue string until its recursive JSON
-        // parse returns. Keep both that string and its private parser scratch.
-        self.m.temporary = add(self.m.temporary, temporary).map_err(|e| {
-            self.m.failure = Some(e);
-            E::custom(ABORT)
-        })?;
+        let doubled = self.m.checked(mul(s.len(), 2))?;
+        self.m.work::<E>(1, doubled, self.depth)?;
+        let scratch = self.m.checked(parser_scratch(s.len()))?;
+        let temporary = self.m.checked(add(scratch, doubled))?;
+        self.m.temporary = self.m.checked(add(self.m.temporary, temporary))?;
+        let phase_bytes = self.m.checked(add(scratch, error_scratch()))?;
         let phase = self
             .m
             .ctx
             .memory_budget()
-            .reserve(
-                add(
-                    parser_scratch(s.len()).map_err(|_| E::custom(ABORT))?,
-                    error_scratch(),
-                )
-                .map_err(|_| E::custom(ABORT))?,
-                MemoryClass::Ordinary,
-            )
-            .map_err(|e| {
-                self.m.failure = Some(e.into());
+            .reserve(phase_bytes, MemoryClass::Ordinary)
+            .map_err(|error| {
+                self.m.failure = Some(error.into());
                 E::custom(ABORT)
             })?;
         let mut d = serde_json::Deserializer::from_str(s);
@@ -476,7 +483,7 @@ fn attempt<C: FnMut() -> bool>(
         visits,
         measured_bytes
             .checked_add(bytes.len() as u64)
-            .ok_or(StageError::Invalid(ABORT))?,
+            .ok_or_else(allocation)?,
     )?;
     let value = if json {
         serde_json::from_slice(bytes).ok()
@@ -597,5 +604,36 @@ mod tests {
         drop(ctx);
         assert_eq!(memory.used(), 0);
         drop(error);
+    }
+}
+
+#[cfg(test)]
+mod ordered_map_work_test {
+    use super::*;
+    use crate::world::paged_actions::tests::{quota, work};
+    use oasis7_proto::memory_budget::MemoryBudget;
+    #[test]
+    fn scope_map_common_prefix_ordering_is_paid_before_dom_construction() {
+        let prefix = "x".repeat(1024);
+        let input: std::collections::BTreeMap<_, _> = (0..4096)
+            .map(|i| (format!("{prefix}-{i:04}"), false))
+            .collect();
+        let bytes = serde_json::to_vec(&input).unwrap();
+        let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+        let mut q = quota();
+        let mut w = work();
+        w.bytes_remaining = 50_000_000;
+        let mut ctx = ControlPageContext::new(&memory, &mut q, w, 16 << 20, || false).unwrap();
+        let baseline = memory.used();
+        let result = read(&bytes, &mut ctx, 16 << 20);
+        assert!(
+            result.is_err(),
+            "long-prefix String::Ord must not be unmetered"
+        );
+        assert!(ctx.is_poisoned());
+        assert_eq!(memory.used(), baseline);
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+        drop(result);
     }
 }

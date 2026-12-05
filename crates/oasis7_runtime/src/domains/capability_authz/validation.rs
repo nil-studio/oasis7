@@ -15,64 +15,133 @@ impl World {
         catalog: &CapabilityCatalogSnapshot,
         response: &AgentCommandResponse,
     ) -> Result<(), WorldError> {
+        self.verify_live_capability_audience_with_validation(
+            grant,
+            catalog,
+            response,
+            &mut crate::world::capability_authorization::validation_work::HotAuthorityValidation,
+        )
+    }
+    pub(in crate::world) fn verify_live_capability_audience_with_validation<
+        K: crate::world::capability_authorization::validation_work::AuthorityValidationWork,
+    >(
+        &self,
+        grant: &CapabilityGrantV2,
+        catalog: &CapabilityCatalogSnapshot,
+        response: &AgentCommandResponse,
+        work: &mut K,
+    ) -> Result<(), K::Error> {
+        for audience in [&grant.audience, &catalog.audience, &response.audience] {
+            let oasis7_wasm_abi::CapabilityAudience {
+                world_id,
+                branch_id,
+                finality_epoch: _,
+                target_kind,
+                target_id,
+            } = audience;
+            work.compare_texts(
+                &[
+                    world_id,
+                    branch_id,
+                    target_kind,
+                    target_id.as_deref().unwrap_or_default(),
+                ],
+                4,
+            )?;
+        }
         if grant.audience != catalog.audience || grant.audience != response.audience {
-            return Err(deny("capability audience changed before execution"));
+            return Err(work.denied("capability audience changed before execution"));
         }
         match grant.audience.target_kind.as_str() {
             "world" if grant.audience.target_id.is_none() => {}
             "module_instance" => {
                 let Some(target_id) = grant.audience.target_id.as_deref() else {
-                    return Err(deny("module-instance audience target id is required"));
+                    return Err(work.denied("module-instance audience target id is required"));
                 };
-                let live = self
-                    .state
-                    .module_instances
-                    .get(target_id)
-                    .is_some_and(|instance| {
-                        instance.active
-                            && instance.instance_id == target_id
-                            && instance.module_id == grant.scope.module_id
-                            && instance.module_version == grant.scope.module_version
-                    });
+                work.lookup(self.state.module_instances.len(), target_id)?;
+                let live = if let Some(instance) = self.state.module_instances.get(target_id) {
+                    work.compare_texts(
+                        &[
+                            &instance.instance_id,
+                            target_id,
+                            &instance.module_id,
+                            &grant.scope.module_id,
+                            &instance.module_version,
+                            &grant.scope.module_version,
+                        ],
+                        1,
+                    )?;
+                    instance.active
+                        && instance.instance_id == target_id
+                        && instance.module_id == grant.scope.module_id
+                        && instance.module_version == grant.scope.module_version
+                } else {
+                    false
+                };
                 if !live {
-                    return Err(deny("module-instance audience target is not live"));
+                    return Err(work.denied("module-instance audience target is not live"));
                 }
             }
             _ => {
-                return Err(deny(
+                return Err(work.denied(
                     "capability audience target is not resolved by the live world runtime",
                 ));
             }
         }
+        work.lookup(
+            self.capability_revocation_state.authority_records.len(),
+            &grant.issuer.issuer_id,
+        )?;
         let authority = self
             .capability_revocation_state
             .authority_records
             .get(&grant.issuer.issuer_id)
-            .ok_or_else(|| deny("capability audience issuer authority is missing"))?;
+            .ok_or_else(|| work.denied("capability audience issuer authority is missing"))?;
+        work.compare_texts(
+            &[
+                &authority.finality_status,
+                &authority.world_id,
+                &grant.audience.world_id,
+                &authority.branch_id,
+                &grant.audience.branch_id,
+                &authority.finality_block_hash,
+            ],
+            2,
+        )?;
         if authority.finality_status != "finalized"
             || authority.world_id != grant.audience.world_id
             || authority.branch_id != grant.audience.branch_id
             || authority.finality_epoch != grant.audience.finality_epoch
             || authority.finality_block_hash.trim().is_empty()
         {
-            return Err(deny("capability audience has no live finalized authority"));
+            return Err(work.denied("capability audience has no live finalized authority"));
         }
+        work.compare_texts(
+            &[
+                &self.chain_resource_manifest.world_id,
+                &grant.audience.world_id,
+            ],
+            2,
+        )?;
         if self.chain_resource_manifest.world_id != "unbound"
             && self.chain_resource_manifest.world_id != grant.audience.world_id
         {
-            return Err(deny("capability audience world does not match live chain"));
+            return Err(work.denied("capability audience world does not match live chain"));
         }
         if let Some(record) = self.tick_consensus_records.last() {
-            let block_hash = record.block.block_hash();
-            if record.certificate.block_hash != block_hash || record.certificate.threshold == 0 {
-                return Err(deny("capability audience live finality record is invalid"));
+            let block_hash = work.block_hash(&record.block)?;
+            work.compare_texts(&[&record.certificate.block_hash, block_hash.as_ref()], 1)?;
+            if record.certificate.block_hash != block_hash.as_ref()
+                || record.certificate.threshold == 0
+            {
+                return Err(work.denied("capability audience live finality record is invalid"));
             }
             if let Some(chain_epoch) = record.block.header.chain_epoch
                 && chain_epoch < grant.audience.finality_epoch
             {
-                return Err(deny(
-                    "capability audience finality epoch is ahead of live chain",
-                ));
+                return Err(
+                    work.denied("capability audience finality epoch is ahead of live chain")
+                );
             }
         }
         Ok(())

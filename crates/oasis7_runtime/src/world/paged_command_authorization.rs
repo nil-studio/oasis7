@@ -10,7 +10,9 @@ mod json;
 mod payload;
 use crate::world::World;
 use crate::world::paged_actions::effects::{PreparedAuditData, ReceiptAllocations};
-pub(in crate::world) use event_memory::command_event_allocation;
+pub(in crate::world) use event_memory::{
+    command_event_allocation, context as command_context_allocation,
+};
 pub(in crate::world) use json::{
     PaidCommandJson, audience as command_audience_json, grant as command_grant_json,
     presenter as command_presenter_json, subject as command_subject_json,
@@ -79,7 +81,7 @@ fn mul(a: usize, b: usize) -> Result<usize, PagedActionError> {
 /// never an assertion that new values require no charge.
 #[derive(Default)]
 pub(super) struct MapAllocations {
-    values: Vec<Option<MemoryReservation>>,
+    values: Vec<(String, Option<MemoryReservation>)>,
     values_fee: Option<MemoryReservation>,
     structure_fee: Option<MemoryReservation>,
 }
@@ -132,7 +134,7 @@ fn tree_comparisons(count: usize, calls: usize) -> Result<usize, PagedActionErro
 pub(super) struct PreparedMap<V> {
     skeleton: BTreeMap<String, V>,
     old_positions: Vec<usize>,
-    values: Vec<Option<MemoryReservation>>,
+    values: Vec<(String, Option<MemoryReservation>)>,
     update: Option<Update<V>>,
     update_position: usize,
     structure_fee: MemoryReservation,
@@ -152,10 +154,25 @@ impl<V> PreparedMap<V> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self, PagedActionError> {
         ctx.qualify_owned_control_allocations()?;
-        if (!previous.values.is_empty() && previous.values.len() != base.len())
-            || !update.fee.uses_budget(ctx.memory_budget())
-        {
+        if !update.fee.uses_budget(ctx.memory_budget()) {
             return Err(PagedActionError::Invalid("command allocation ledger"));
+        }
+        ctx.charge_work(previous.values.len() as u64, 0)?;
+        for (_, fee) in &previous.values {
+            if fee
+                .as_ref()
+                .is_some_and(|f| !f.uses_budget(ctx.memory_budget()))
+            {
+                return Err(PagedActionError::Invalid("command allocation ledger pool"));
+            }
+        }
+        for fee in [&previous.values_fee, &previous.structure_fee]
+            .into_iter()
+            .flatten()
+        {
+            if !fee.uses_budget(ctx.memory_budget()) {
+                return Err(PagedActionError::Invalid("command allocation ledger pool"));
+            }
         }
         // Admission precedes the actual key walk and every std insertion/Eq.
         ctx.charge_work(base.len() as u64, 0)?;
@@ -183,7 +200,10 @@ impl<V> PreparedMap<V> {
             .memory_budget()
             .reserve(add(nodes, key_bytes)?, MemoryClass::Ordinary)?;
         let values_fee = ctx.memory_budget().reserve(
-            mul(count, size_of::<Option<MemoryReservation>>())?,
+            add(
+                mul(count, size_of::<(String, Option<MemoryReservation>)>())?,
+                key_bytes,
+            )?,
             MemoryClass::Ordinary,
         )?;
         let positions_fee = ctx
@@ -195,7 +215,6 @@ impl<V> PreparedMap<V> {
         if old_positions.capacity() != base.len() || values.capacity() != count {
             return Err(PagedActionError::Invalid("command Vec allocation"));
         }
-        values.resize_with(count, || None);
         // Empty constructors below own no heap. Only old keys are copied;
         // JSON/subject/audit values stay in the original World until install.
         for key in base.keys() {
@@ -203,6 +222,10 @@ impl<V> PreparedMap<V> {
         }
         if !exists {
             skeleton.insert(update.key.clone(), empty());
+        }
+        ctx.charge_work(count as u64, key_bytes as u64)?;
+        for key in skeleton.keys() {
+            values.push((key.clone(), None));
         }
         let mut update_position = 0;
         let mut position = 0;
@@ -219,7 +242,18 @@ impl<V> PreparedMap<V> {
         }
         // Prepay installation's key lookups before exposing Ready. Old keys
         // and the one update are all known, so no post-install accounting is used.
-        let install_comparisons = add(tree_comparisons(count, add(base.len(), 1)?)?, base.len())?;
+        // The immutable private ledger is key-sorted. A binary search costs
+        // no more comparisons than this already-qualified logarithmic bound.
+        let fee_search = if previous.values.is_empty() {
+            0
+        } else {
+            tree_comparisons(previous.values.len(), base.len())?
+        };
+        let install_comparisons = add(
+            add(tree_comparisons(count, add(base.len(), 1)?)?, base.len())?,
+            fee_search,
+        )?;
+        ctx.charge_work(previous.values.len() as u64, 0)?;
         ctx.charge_work(
             install_comparisons as u64,
             mul(install_comparisons, mul(longest, 2)?)? as u64,
@@ -241,17 +275,20 @@ impl<V> PreparedMap<V> {
         previous: &mut MapAllocations,
     ) {
         let update = self.update.take().expect("prepared command update");
-        let mut old_fees = std::mem::take(&mut previous.values).into_iter();
+        let mut old_fees = std::mem::take(&mut previous.values);
         for ((key, value), &position) in std::mem::take(target).into_iter().zip(&self.old_positions)
         {
-            let fee = old_fees.next().flatten();
+            let fee = old_fees
+                .binary_search_by(|(old_key, _)| old_key.as_str().cmp(&key))
+                .ok()
+                .and_then(|i| old_fees[i].1.take());
             if key == update.key {
                 // The actual overwritten value is destroyed before its fee.
                 drop(value);
                 drop(fee);
             } else {
                 *self.skeleton.get_mut(&key).expect("prepared old key") = value;
-                self.values[position] = fee;
+                self.values[position].1 = fee;
             }
             drop(key);
         }
@@ -260,7 +297,7 @@ impl<V> PreparedMap<V> {
             .skeleton
             .get_mut(&update.key)
             .expect("prepared new key") = update.value;
-        self.values[self.update_position] = Some(update.fee);
+        self.values[self.update_position].1 = Some(update.fee);
         *target = self.skeleton;
         // The old map and old fee-vector allocations are already destroyed.
         previous.values = self.values;
@@ -278,6 +315,113 @@ pub(in crate::world) struct CommandAuthorizationValues {
     audit: Update<CapabilityAuthorizationAuditReceipt>,
     context: Option<Update<CapabilityInvocationContext>>,
 }
+impl CommandAuthorizationValues {
+    /// Project one already-validated original event. This is paid DATA, never
+    /// a substitute for the original event verifier or the owner Ready guard.
+    pub(in crate::world) fn from_committed<C: FnMut() -> bool>(
+        world: &World,
+        event: &crate::CapabilityAuthorizationEvent,
+        encoded_grant: PaidCommandJson,
+        staged_context: Option<&(String, CapabilityInvocationContext)>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, PagedActionError> {
+        ctx.contribute(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let crate::CapabilityAuthorizationEvent::CommandCommitted {
+                budget_key,
+                budget_before_remaining_units: _,
+                budget_before_spent_units: _,
+                state_hash_before: _,
+                receipt_hash: _,
+                budget_account,
+                grant,
+                nonce_key,
+                nonce_record,
+                receipt,
+                effect_receipt_links: _,
+            } = event
+            else {
+                return Err(PagedActionError::Invalid("command projection event kind"));
+            };
+            let grant = Update::new(
+                &grant.grant_id,
+                Admitted::new(encoded_grant.value, encoded_grant.fee),
+                ctx,
+            )?;
+            let budget = clone_budget(budget_account, ctx)?;
+            let budget = Update::new(budget_key, budget, ctx)?;
+            let nonce = clone_nonce(nonce_record, ctx)?;
+            let nonce = Update::new(nonce_key, nonce, ctx)?;
+            let audit = clone_audit(receipt, ctx)?;
+            let audit = Update::new(&receipt.receipt_id, audit, ctx)?;
+            let context = if let Some((key, value)) = staged_context {
+                let comparisons = tree_comparisons(world.capability_invocation_contexts.len(), 1)?;
+                ctx.charge_work(
+                    comparisons as u64,
+                    mul(comparisons, mul(key.len(), 2)?)? as u64,
+                )?;
+                // Preserve Hot's entry.or_insert: an existing context is not
+                // overwritten by fields from an ignored staged proposal.
+                if world.capability_invocation_contexts.contains_key(key) {
+                    None
+                } else {
+                    let bytes = event_memory::context(value, 2, ctx)
+                        .map_err(crate::world::paged_actions::effects::stage_error)?;
+                    let admitted = clone_admitted(bytes, || value.clone(), ctx)?;
+                    Some(Update::new(key, admitted, ctx)?)
+                }
+            } else {
+                None
+            };
+            Ok(Self {
+                grant,
+                nonce,
+                budget,
+                audit,
+                context,
+            })
+        })
+    }
+}
+fn clone_admitted<T, C: FnMut() -> bool>(
+    children: usize,
+    make: impl FnOnce() -> T,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Admitted<T>, PagedActionError> {
+    // Only the four concrete derived DTOs below reach this utility. Each
+    // children model exhaustively matches its real Rust fields before here.
+    let fee = ctx
+        .memory_budget()
+        .reserve(add(size_of::<T>(), children)?, MemoryClass::Ordinary)?;
+    let value = make();
+    ctx.charge_work(0, 0)?;
+    Ok(Admitted::new(value, fee))
+}
+fn clone_budget<C: FnMut() -> bool>(
+    value: &CapabilityBudgetAccount,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Admitted<CapabilityBudgetAccount>, PagedActionError> {
+    let bytes = event_memory::budget(value, 2, ctx)
+        .map_err(crate::world::paged_actions::effects::stage_error)?;
+    clone_admitted(bytes, || value.clone(), ctx)
+}
+fn clone_nonce<C: FnMut() -> bool>(
+    value: &CapabilityAuthorizationNonceRecord,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Admitted<CapabilityAuthorizationNonceRecord>, PagedActionError> {
+    let bytes = event_memory::nonce(value, 2, ctx)
+        .map_err(crate::world::paged_actions::effects::stage_error)?;
+    clone_admitted(bytes, || value.clone(), ctx)
+}
+fn clone_audit<C: FnMut() -> bool>(
+    value: &CapabilityAuthorizationAuditReceipt,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Admitted<CapabilityAuthorizationAuditReceipt>, PagedActionError> {
+    let bytes = event_memory::audit(value, 2, ctx)
+        .map_err(crate::world::paged_actions::effects::stage_error)?;
+    clone_admitted(bytes, || value.clone(), ctx)
+}
+
 pub(in crate::world) struct ReadyCommandAuthorization {
     prepared: PreparedCommandAuthorization,
     root: OwnedRoot,

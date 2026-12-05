@@ -32,9 +32,26 @@ impl AuthorityKeyPurpose {
 pub(in crate::world) trait AuthorityValidationWork {
     type Error;
     type Message: AsRef<[u8]>;
+    type BlockHash: AsRef<str>;
     type Grant: Deref<Target = CapabilityGrantV2>;
     type Visited;
     fn charge(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error>;
+    fn block_hash(
+        &mut self,
+        block: &oasis7_world_state::consensus::TickBlock,
+    ) -> Result<Self::BlockHash, Self::Error>;
+    fn compare_texts(&mut self, texts: &[&str], passes: u64) -> Result<(), Self::Error> {
+        let mut bytes = 0u64;
+        for text in texts {
+            bytes = bytes
+                .checked_add(text.len() as u64)
+                .ok_or_else(|| self.denied("authority comparison work overflow"))?;
+        }
+        let bytes = bytes
+            .checked_mul(passes)
+            .ok_or_else(|| self.denied("authority comparison work overflow"))?;
+        self.charge(passes, bytes)
+    }
     fn denied(&mut self, message: &'static str) -> Self::Error;
     fn missing_authority_field(&mut self, field: &'static str) -> Self::Error;
     fn proof(
@@ -110,8 +127,18 @@ impl Deref for HotGrant {
 impl AuthorityValidationWork for HotAuthorityValidation {
     type Error = WorldError;
     type Message = Vec<u8>;
+    type BlockHash = String;
     type Grant = HotGrant;
     type Visited = BTreeSet<String>;
+    fn block_hash(
+        &mut self,
+        block: &oasis7_world_state::consensus::TickBlock,
+    ) -> Result<String, WorldError> {
+        Ok(block.block_hash())
+    }
+    fn compare_texts(&mut self, _: &[&str], _: u64) -> Result<(), WorldError> {
+        Ok(())
+    }
     fn charge(&mut self, _: u64, _: u64) -> Result<(), WorldError> {
         Ok(())
     }
