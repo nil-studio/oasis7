@@ -29,6 +29,126 @@ artifacts = module('ci-test-artifacts')
 
 
 class BuildAndBundles(unittest.TestCase):
+    def test_runtime_worker_role_rejects_missing_or_incorrect_executables(self):
+        import copy
+        runtime = dict(package='oasis7_runtime', target='oasis7_runtime', target_kind=['lib'],
+                       test=True, features=['default', 'wasmtime'])
+        worker = dict(package='oasis7_wasm_executor', target='oasis7-wasm-worker', target_kind=['bin'],
+                      test=False, features=['wasmtime'], requested_features=['wasmtime'])
+        manifest = dict(target_triple='x86_64-unknown-linux-gnu', binaries={'runtime': runtime})
+        with self.assertRaisesRegex(ValueError, 'missing Runtime test worker'):
+            artifacts.validate_runtime_worker(manifest)
+        manifest['binaries'][artifacts._WASM_WORKER_LOGICAL] = worker
+        artifacts.validate_runtime_worker(manifest)
+        for key, value in [('test', True), ('test', 0), ('features', 'wasmtime'), ('package', 'other'), ('target_kind', ['lib']),
+                           ('target', 'other'), ('features', []), ('requested_features', [])]:
+            with self.subTest(key=key):
+                bad = copy.deepcopy(manifest)
+                bad['binaries'][artifacts._WASM_WORKER_LOGICAL][key] = value
+                with self.assertRaisesRegex(ValueError, 'invalid Runtime test worker'):
+                    artifacts.validate_runtime_worker(bad)
+        del manifest['binaries'][artifacts._WASM_WORKER_LOGICAL]
+        runtime['features'] = []
+        artifacts.validate_runtime_worker(manifest)
+        runtime['features'] = ['wasmtime']
+        manifest['target_triple'] = 'aarch64-apple-darwin'
+        artifacts.validate_runtime_worker(manifest)
+
+    def test_selected_runtime_shard_requires_its_worker_but_unrelated_shards_do_not(self):
+        runtime = dict(package='oasis7_runtime', target_kind=['lib'], test=True, features=['wasmtime'])
+        manifest = dict(target_triple='aarch64-unknown-linux-gnu', binaries={
+            'runtime': runtime, artifacts._WASM_WORKER_LOGICAL: dict(test=False), 'other': dict(test=True)},
+            suites={'storage-recovery': [dict(binary='runtime', name='raw_worker', ignored=True)],
+                    'lifecycle-cli': [dict(binary='other', name='other', ignored=True)]})
+        config = dict(script_dependencies={})
+        self.assertEqual(artifacts.dependency_closure(manifest, config, suite='storage-recovery'),
+                         {'runtime', artifacts._WASM_WORKER_LOGICAL})
+        with patch.object(artifacts, 'selected_entries', return_value=[dict(binary='other')]):
+            self.assertEqual(artifacts.dependency_closure(manifest, config, suite='lifecycle-cli'), {'other'})
+        del manifest['binaries'][artifacts._WASM_WORKER_LOGICAL]
+        with self.assertRaisesRegex(ValueError, 'missing executable dependency'):
+            artifacts.dependency_closure(manifest, config, suite='storage-recovery')
+        manifest['target_triple'] = 'riscv64gc-unknown-linux-gnu'
+        artifacts.validate_runtime_worker(manifest)
+        self.assertEqual(artifacts.dependency_closure(manifest, config, suite='storage-recovery'), {'runtime'})
+
+    def test_formal_component_inventory_includes_the_exact_runtime_worker(self):
+        root = artifacts.ROOT
+        metadata = dict(packages=[
+            dict(name='oasis7_runtime', manifest_path=str(root / 'crates/oasis7_runtime/Cargo.toml'),
+                 features={'default': ['wasmtime'], 'wasmtime': []},
+                 targets=[dict(name='oasis7_runtime', kind=['lib'])]),
+            dict(name='oasis7_wasm_executor', manifest_path=str(root / 'crates/oasis7_wasm_executor/Cargo.toml'),
+                 features={'wasmtime': []}, targets=[dict(name='oasis7-wasm-worker', kind=['bin'])])])
+        with patch.object(artifacts, 'output', return_value=json.dumps(metadata)), \
+             patch.object(artifacts, 'native_worker_host', return_value=True), \
+             patch.object(artifacts, 'build_variants', return_value=[
+                 ('storage-libs', ['test', '-p', 'oasis7_runtime', '--lib'], [])]):
+            expected = artifacts.formal_component_targets('storage-libs')
+        worker = expected[artifacts._WASM_WORKER_LOGICAL]
+        self.assertFalse(worker['test'])
+        self.assertEqual(worker['target_kind'], ['bin'])
+        self.assertEqual(worker['enabled_features'], ['wasmtime'])
+        self.assertEqual(worker['requested_features'], ['wasmtime'])
+
+    def test_runtime_worker_observed_feature_build_and_checked_load_environment(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            messages = []
+            for package, target, kind, test in [('oasis7_runtime', 'oasis7_runtime', 'lib', True),
+                                                 ('oasis7_wasm_executor', 'oasis7-wasm-worker', 'bin', False)]:
+                directory = root / 'crates' / package
+                directory.mkdir(parents=True)
+                cargo = directory / 'Cargo.toml'
+                cargo.write_text('[package]\nname=' + json.dumps(package) + '\n')
+                executable = root / 'target/debug' / target
+                executable.parent.mkdir(parents=True, exist_ok=True)
+                executable.write_text('#!/bin/sh\nexit 0\n')
+                executable.chmod(0o755)
+                messages.append(dict(reason='compiler-artifact', manifest_path=str(cargo), fresh=False,
+                    target=dict(name=target, kind=[kind]), profile=dict(test=test, opt_level='0',
+                    debug_assertions=True, overflow_checks=True), features=['wasmtime'], executable=str(executable)))
+            class CargoOutput:
+                def __init__(self, message):
+                    self.stdout = iter([json.dumps(message)])
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    pass
+                def wait(self):
+                    return 0
+            config = root / 'suites.json'
+            config.write_text('{}')
+            bundle = root / 'bundle'
+            with patch.object(artifacts, 'ROOT', root), patch.object(artifacts, 'CONFIG', config), \
+                 patch.object(artifacts, 'native_worker_host', return_value=True), \
+                 patch.object(artifacts.sys, 'platform', 'fixture'), \
+                 patch.object(artifacts, 'build_variants', return_value=[('required', ['test'], [])]), \
+                 patch.object(artifacts.subprocess, 'Popen', side_effect=[CargoOutput(m) for m in messages]) as cargo, \
+                 patch.object(artifacts, 'inventory_pairs', return_value={'required-test-oasis7_runtime-lib-oasis7_runtime': (['raw_worker'], [])}), \
+                 patch.object(artifacts, 'output', return_value='host: x86_64-unknown-linux-gnu'):
+                artifacts.build(bundle, 'ordinary')
+            self.assertEqual(cargo.call_count, 2)
+            self.assertEqual(cargo.call_args_list[1].args[0], ['cargo', *artifacts.worker_build_variant()[1],
+                             '--locked', '--message-format=json-render-diagnostics'])
+            manifest = json.loads((bundle / 'manifest.json').read_text())
+            artifacts.validate_runtime_worker(manifest)
+            worker = manifest['binaries'][artifacts._WASM_WORKER_LOGICAL]
+            selected = set(manifest['binaries'])
+            with patch.object(artifacts, 'ROOT', root), \
+                 patch.object(artifacts, 'validate_artifact_manifest', return_value=selected), \
+                 patch.object(artifacts, 'inventory_pairs', side_effect=lambda pairs, **_: {
+                     logical: (['raw_worker'], []) for logical, _ in pairs}), \
+                 patch.dict(os.environ, {artifacts._WASM_WORKER_ENV: '/untrusted/worker'}):
+                _, environment = artifacts.load(bundle, suite='ordinary')
+                self.assertEqual(environment[artifacts._WASM_WORKER_ENV], str(bundle / worker['path']))
+                with patch.object(artifacts, 'validate_artifact_manifest', return_value=set()):
+                    _, environment = artifacts.load(bundle, suite='ordinary')
+                    self.assertNotIn(artifacts._WASM_WORKER_ENV, environment)
+                (bundle / worker['path']).write_text('corrupt')
+                with self.assertRaisesRegex(ValueError, 'corrupt executable'):
+                    artifacts.load(bundle, suite='ordinary')
+
     def test_featureless_projection_and_codec_inventory_keeps_native_lib_targets(self):
         inventory = artifacts._load_scope_config()['ordinary_fast_targets']
         for key, package in (('world-projection-lib', 'oasis7_world_projection'),

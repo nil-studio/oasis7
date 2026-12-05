@@ -905,4 +905,8 @@ sink 恰好消费一次。GuestDecode 与原 limits VM outcome 先保存在 sink
 
 provider 调用位于 control 的 RefCell 借用外；sink、allocator 与运行期 poll 各自短借同一 control，避免重入借用。typed worker 的新增取消桥委托原 execute_component/run/run_shared 核，原 AtomicBool 开关仍有效，不建立第二执行循环。paid 输出贯穿原 Pure/lifecycle、limits、授权、policy、effect/state/emits 后半；旧错误优先序和业务拒绝语义保持，无第二 prepare、World 或独立 seal。
 
+worker 主机侧的请求编码、response header/diagnostic/raw buffer 初始化与读取按真实 chunk 在执行前扣同 ctx 的 visits/bytes，运行期 poll 收真实访问；取消回调不能用零字节工作冒充这部分复制费用。新 work 桥仍委托唯一共享循环，旧 typed/raw/regex 入口保原签名及默认行为。guest 指令继续受原 fuel、地址空间与墙钟限制，组件工作量不代完整 Host/RSS 资格。
+
+Linux Runtime 真接线银行从受检 artifact 路径获取实际 worker，再建立测试 sealed lease；不假定依赖包提供 CARGO_BIN_EXE。producer 根据实际编译 Runtime lib 的 wasmtime feature 构建并收集对应非 test worker，沿原 executable hash/mode/target/feature 与闭包校验分发；consumer 清除外部同名变量，只导出已验证选中 worker 的 OASIS7_WASM_WORKER_TEST_BIN。缺失、角色错误或损坏均明确失败，不跳过真执行，也不新增生产 executable 授权。
+
 原 codec 差分、预算 N/N-1、部分错误/panic、输出晚释放、五种 JSON 配置、真实 SDK/WAT 与 sealed Linux worker、同一 raw command→handoff→签名 receipt→snapshot/replay均由本片验收。Mac mock、只编译或零测试不代 Linux 真执行；部署 lease、完整 Host/E/WAL/Checkpoint、512MiB/RSS与玩法仍由原父项承担。Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39；实现与完整验收见 #8360 / #8388，剩余父义务见 #7865 / #7867。

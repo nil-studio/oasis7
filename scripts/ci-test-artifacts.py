@@ -1681,7 +1681,50 @@ def validate_default_production_binary(manifest):
     validate_production_context(entry)
 
 
+_WASM_WORKER_LOGICAL = 'required-executable-oasis7_wasm_executor-bin-oasis7-wasm-worker'
+_WASM_WORKER_ENV = 'OASIS7_WASM_WORKER_TEST_BIN'
+
+
+def runtime_worker_harness(binary):
+    return (binary.get('package') == 'oasis7_runtime'
+            and binary.get('target_kind') == ['lib'] and binary.get('test') is True
+            and 'wasmtime' in binary.get('features', binary.get('enabled_features', ())))
+
+
+def native_worker_host():
+    return sys.platform == 'linux' and os.uname().machine in ('x86_64', 'aarch64')
+
+
+def linux_worker_target(triple):
+    return isinstance(triple, str) and '-linux-' in triple and triple.split('-')[0] in ('x86_64', 'aarch64')
+
+
+def worker_build_variant():
+    return (_WASM_WORKER_LOGICAL,
+            ['build', '-p', 'oasis7_wasm_executor', '--bin', 'oasis7-wasm-worker', '--features', 'wasmtime'],
+            ['wasmtime'])
+
+
+def validate_runtime_worker(manifest):
+    binaries = manifest['binaries']
+    triple = manifest.get('target_triple', '')
+    required = (linux_worker_target(triple)
+                and any(runtime_worker_harness(binary) for binary in binaries.values()))
+    worker = binaries.get(_WASM_WORKER_LOGICAL)
+    if worker is None:
+        if required:
+            raise ValueError('missing Runtime test worker executable')
+        return
+    if ((worker.get('package'), worker.get('target_kind'), worker.get('target'))
+            != ('oasis7_wasm_executor', ['bin'], 'oasis7-wasm-worker')
+            or worker.get('test') is not False
+            or not isinstance(worker.get('features'), list) or 'wasmtime' not in worker['features']
+            or worker.get('requested_features') != ['wasmtime']):
+        raise ValueError('invalid Runtime test worker executable')
+
+
 def validate_ordinary_selection(manifest):
+    validate_runtime_worker(manifest)
     plan = fast_plan(manifest.get('execution_plan'))
     validate_production_binary(manifest)
     validate_default_production_binary(manifest)
@@ -2638,6 +2681,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     # Keep each snapshot variant in its own Cargo invocation so dev-dependencies
     # (such as oasis7_viewer_runtime -> oasis7/test_tier_required) cannot unify
     # test_tier_required into the default-only oasis7 snapshot harness.
+    worker_scheduled = False
     for variant, args, features in variants:
         if variant == 'viewer-snapshot-tests' and features:
             support_declared_features(args[args.index('-p') + 1], features, [])
@@ -2756,6 +2800,12 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
         if len(members) > 1:
             timings[-1]['target_variants'] = list(members)
         print('native_build=' + json.dumps(timings[-1]), flush=True)
+        # A dependency's library does not build its executable. Use actual
+        # compiled features, including Cargo unification, rather than the plan.
+        if (native_worker_host() and not worker_scheduled and _WASM_WORKER_LOGICAL not in binaries
+                and any(runtime_worker_harness(binary) for binary in binaries.values())):
+            variants.append(worker_build_variant())
+            worker_scheduled = True
     manifest = dict(schema_version=2, scope=scope, tested_sha=output(['git', 'rev-parse', 'HEAD']),
         source_sha=os.environ.get('SOURCE_SHA', output(['git', 'rev-parse', 'HEAD'])),
         producer_run_id=os.environ.get('GITHUB_RUN_ID', 'local'),
@@ -3000,6 +3050,13 @@ def formal_component_targets(scope):
                     variant=variant, test=test, ordinary=False, requested_features=features,
                     cwd=str(Path(package['manifest_path']).parent.relative_to(ROOT)),
                     enabled_features=sorted(enabled), available_features=set(available))
+    if native_worker_host() and any(runtime_worker_harness(binary) for binary in expected.values()):
+        package = packages['oasis7_wasm_executor']
+        logical, _, features = worker_build_variant()
+        expected[logical] = dict(package=package['name'], target='oasis7-wasm-worker', target_kind=['bin'],
+            variant=logical, test=False, ordinary=False, requested_features=features,
+            cwd=str(Path(package['manifest_path']).parent.relative_to(ROOT)),
+            enabled_features=features, available_features=set(package['features']))
     if not expected:
         raise ValueError('Formal component has no selected Cargo targets')
     return expected
@@ -3212,6 +3269,8 @@ def merge_components(sources, bundle, output_scope, plan=None):
         if set(actual) != set(expected) or manifest.get('included_binaries') != sorted(expected):
             raise ValueError('incomplete or expanded Formal component target inventory')
         variants = [name for name, _, _ in build_variants(scope)]
+        if _WASM_WORKER_LOGICAL in expected and _WASM_WORKER_LOGICAL not in variants:
+            variants.append(_WASM_WORKER_LOGICAL)
         if [entry['variant'] for entry in manifest['build_timings']] != variants:
             raise ValueError('Formal component build contexts differ')
         for entry in manifest['build_timings']:
@@ -3274,10 +3333,13 @@ def merge_components(sources, bundle, output_scope, plan=None):
             entry = binaries[logical]
             if tests != entry['tests'] or ignored_tests != entry['ignored_tests']:
                 raise ValueError('Formal component actual test inventory mismatch')
+    merged_variants = [name for name, _, _ in build_variants(output_scope)]
+    if _WASM_WORKER_LOGICAL in timings and _WASM_WORKER_LOGICAL not in merged_variants:
+        merged_variants.append(_WASM_WORKER_LOGICAL)
     manifest = dict(identity, scope=output_scope, producer_attempt=current_attempt,
         components=components, binaries=binaries, libraries=libraries,
         suites=suites, included_binaries=sorted(binaries), selection=None,
-        build_timings=[timings[name] for name, _, _ in build_variants(output_scope)])
+        build_timings=[timings[name] for name in merged_variants])
     if output_scope == 'formal':
         manifest['formal_execution_version'] = 1
     # Partial and corrupt inputs leave no consumable output. Never share mutable
@@ -3349,6 +3411,10 @@ def dependency_closure(manifest, config, suite=None, shard=None):
         name = pending.pop()
         if name not in binaries:
             raise ValueError('missing executable dependency: ' + name)
+        if runtime_worker_harness(binaries[name]) and linux_worker_target(manifest.get('target_triple')):
+            if _WASM_WORKER_LOGICAL not in required:
+                required.add(_WASM_WORKER_LOGICAL)
+                pending.append(_WASM_WORKER_LOGICAL)
         for dependency in config.get('binary_dependencies', {}).get(name, []):
             if dependency not in required:
                 required.add(dependency)
@@ -4636,6 +4702,7 @@ def load(bundle, suite=None, shard=None, plan=None, ordinary_partition=None,
         if not path.resolve().is_relative_to(bundle.resolve()) or digest(path) != sha:
             raise ValueError('invalid dynamic library')
     env = dict(os.environ)
+    env.pop(_WASM_WORKER_ENV, None)
     for variable in provider_artifact.VARIABLES:
         env.pop(variable, None)
     if 'deferred_host_docker_wasm_fixtures' in manifest:
@@ -4654,6 +4721,7 @@ def load(bundle, suite=None, shard=None, plan=None, ordinary_partition=None,
         'OASIS7_FORMAL_ENDPOINT_TEST_BIN': 'endpoint',
         'OASIS7_NODE_LIFECYCLE_TEST_BIN': 'runtime-tests',
         'OASIS7_FORMAL_NODE_TEST_BIN': 'runtime',
+        _WASM_WORKER_ENV: _WASM_WORKER_LOGICAL,
     }.items():
         if logical in selected:
             env[variable] = str(bundle / selected[logical]['path'])
