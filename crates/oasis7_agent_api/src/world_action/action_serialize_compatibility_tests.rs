@@ -318,3 +318,54 @@ fn independent_world_rule_direct_variants_preserve_recursive_wire() {
     assert_eq!(indices, (5..=25).collect());
     assert_eq!(optional_grants, [false, true].into_iter().collect());
 }
+
+const WORLD_RULE_DELEGATED_V2: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../fixtures/action_serde_v2/world_rule_services_organizations.json"
+));
+const WORLD_RULE_DELEGATED_SHA256: &str =
+    "ce159f71bc7128c1310b08ff8ac73d22e5310fc015c205867856324e91169606";
+
+#[test]
+fn independent_service_and_organization_command_wire() {
+    assert_eq!(sha256_hex(WORLD_RULE_DELEGATED_V2), WORLD_RULE_DELEGATED_SHA256);
+    let oracle: Value = serde_json::from_slice(WORLD_RULE_DELEGATED_V2).unwrap();
+    assert_eq!(oracle["format"], "action-abi-v2-world-rule-services-organizations");
+    let samples = oracle["samples"].as_array().unwrap();
+    assert_eq!(samples.len(), 40);
+    let mut coverage = std::collections::BTreeMap::<String, std::collections::BTreeSet<u64>>::new();
+    for sample in samples {
+        let json = sample["wire_json"].as_str().unwrap();
+        let action: Action = serde_json::from_str(json).unwrap();
+        let value = serde_json::to_value(&action).unwrap();
+        let outer = &value["data"]["command"];
+        assert_eq!(outer["kind"], sample["family"]);
+        let inner = &outer["data"]["command"];
+        assert_eq!(inner["kind"], sample["kind"]);
+        coverage
+            .entry(sample["family"].as_str().unwrap().to_owned())
+            .or_default()
+            .insert(sample["variant_index"].as_u64().unwrap());
+        assert_eq!(serde_json::to_string(&action).unwrap(), json);
+        assert_eq!(
+            hex::encode(serde_cbor::to_vec(&action).unwrap()),
+            sample["ordinary_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex::encode(serde_cbor::ser::to_vec_packed(&action).unwrap()),
+            sample["packed_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            hex::encode(oasis7_wasm_abi::encode_canonical_cbor(&action).unwrap()),
+            sample["canonical_hex"].as_str().unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(record_public_serde_calls(&action).unwrap()).unwrap(),
+            sample["trace"]
+        );
+    }
+    assert_eq!(coverage.len(), 3);
+    assert_eq!(coverage["EmergencySupply"], (0..12).collect());
+    assert_eq!(coverage["MinimumService"], [0].into_iter().collect());
+    assert_eq!(coverage["OrganizationContinuity"], (0..15).collect());
+}
