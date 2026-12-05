@@ -101,16 +101,13 @@ pub fn contains_indexed_effect_reference<
             if let Some((era, id)) = reference
                 .strip_prefix("effect:v2:")
                 .and_then(|s| s.split_once(':'))
+                && !era.is_empty()
+                && era.len() <= 20
+                && (era == "0" || !era.starts_with('0'))
+                && era.bytes().all(|b| b.is_ascii_digit())
+                && let Ok(era) = era.parse::<u64>()
             {
-                if !era.is_empty()
-                    && era.len() <= 20
-                    && (era == "0" || !era.starts_with('0'))
-                    && era.bytes().all(|b| b.is_ascii_digit())
-                {
-                    if let Ok(era) = era.parse::<u64>() {
-                        return pending(&mut io, &head, Some(era), id, reference, maximum);
-                    }
-                }
+                return pending(&mut io, &head, Some(era), id, reference, maximum);
             }
             Ok(false)
         })
