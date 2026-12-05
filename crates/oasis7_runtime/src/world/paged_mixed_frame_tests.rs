@@ -218,6 +218,27 @@ fn mixed_frame_two_commands_share_nonce_budget_state_and_receipt_prefix_with_one
             panic!("real signed receipt tail")
         };
         let signed = signed.clone();
+        let mut hot_retry = StateSandbox {
+            state: None,
+            height: 0,
+            output: output(vec![]),
+            calls: 0,
+        };
+        let expected_retry = hot_command(
+            &mut hot,
+            &grant,
+            &catalog1,
+            &response1,
+            &mut hot_retry,
+            None,
+        );
+        assert_eq!(
+            hot_retry.calls, 0,
+            "same nonce returns the actual post-closure audit without a VM"
+        );
+        assert_eq!(expected_retry.receipt_id, expected1.receipt_id);
+        assert!(expected_retry.committed_effect_receipt_id.is_some());
+        assert!(!expected_retry.committed_effect_receipt_ids.is_empty());
         hot.record_tick_consensus_for_tick(hot.state.time).unwrap();
         assert_eq!(hot1.calls, 1);
         assert_eq!(hot2.calls, 1);
@@ -226,6 +247,12 @@ fn mixed_frame_two_commands_share_nonce_budget_state_and_receipt_prefix_with_one
             state: second_state,
             height: second_height,
             output: second,
+            calls: 0,
+        };
+        let mut cold_retry = StateSandbox {
+            state: None,
+            height: 0,
+            output: output(vec![]),
             calls: 0,
         };
         let base = parent(cold.roots().clone());
@@ -258,11 +285,18 @@ fn mixed_frame_two_commands_share_nonce_budget_state_and_receipt_prefix_with_one
                     }),
                     PagedMixedLegacyRequest::Effect(PagedEffectRequest::Handoff),
                     PagedMixedLegacyRequest::Effect(PagedEffectRequest::Receipt(&signed)),
+                    PagedMixedLegacyRequest::Command(PagedCommandRequest {
+                        grant: &grant,
+                        catalog: &catalog1,
+                        response: &response1,
+                        sandbox: &mut cold_retry,
+                        staged_context: None,
+                    }),
                 ],
                 mixed_limits(),
             )
             .unwrap();
-        assert_eq!(prepared.outcomes().len(), 5);
+        assert_eq!(prepared.outcomes().len(), 6);
         let guard = tx.guard();
         let sealed = tx.seal_with_binding(&guard, &fence, tick).unwrap();
         persist(&p, &sealed);
@@ -289,6 +323,10 @@ fn mixed_frame_two_commands_share_nonce_budget_state_and_receipt_prefix_with_one
         assert!(
             matches!(&outcomes[4], PagedMixedOutcome::Effect(PagedEffectOutcome::Receipt(id)) if *id == expected_receipt_event)
         );
+        assert!(
+            matches!(&outcomes[5], PagedMixedOutcome::Command(audit) if &***audit == &expected_retry)
+        );
+        assert_eq!(cold_retry.calls, 0);
         assert_eq!(cold1.calls, 1);
         assert_eq!(cold2.calls, 1);
         assert_eq!(std::ptr::from_ref(&*cold.state().world), address);
@@ -311,7 +349,6 @@ fn mixed_frame_two_commands_share_nonce_budget_state_and_receipt_prefix_with_one
         drop(sealed);
         drop(guard);
         drop(ctx);
-        drop(tx);
         drop(cold);
         drop(p);
         assert!(
@@ -478,7 +515,6 @@ fn mixed_frame_cache_a_c_a_matches_three_original_hot_field_commits() {
         drop(outcomes);
         drop(sealed);
         drop(guard);
-        drop(tx);
         drop(ctx);
         drop(cold);
         drop(p);
@@ -696,7 +732,6 @@ mod linux_raw {
             drop(outcomes);
             drop(sealed);
             drop(guard);
-            drop(tx);
             drop(ctx);
             drop(cold);
             drop(p);
@@ -858,18 +893,23 @@ fn mixed_frame_late_nonce_and_budget_failures_keep_live_world_and_error_fees() {
                 )
                 .err()
                 .expect("the original nonce conflict is fatal to the whole frame");
-            assert!(
-                error.to_string().contains(if limited_budget {
-                    "capability budget is insufficient before sandbox"
-                } else {
-                    "CapabilityNonceConflict"
-                }),
-                "original business cause: {error:?}"
-            );
-            assert!(
-                format!("{error:?}").contains(&format!("{expected_error:?}")),
-                "preserve the original Hot business error: {error:?}"
-            );
+            let actual_error = match &error {
+                PagedActionError::Effects(failure) => failure
+                    .world_error()
+                    .expect("the original business error stays paid"),
+                other => panic!("expected paid WorldError, got {other:?}"),
+            };
+            if limited_budget {
+                assert!(
+                    matches!(actual_error, crate::WorldError::CapabilityAuthorizationDenied { reason } if reason == "capability budget is insufficient before sandbox")
+                );
+            } else {
+                assert!(matches!(
+                    actual_error,
+                    crate::WorldError::CapabilityNonceConflict { .. }
+                ));
+            }
+            assert_eq!(format!("{actual_error:?}"), format!("{expected_error:?}"));
             assert_eq!((cold1.calls, cold2.calls, never.calls), (1, 1, 0));
             assert!(ctx.is_poisoned());
             let guard = tx.guard();
@@ -878,7 +918,6 @@ fn mixed_frame_late_nonce_and_budget_failures_keep_live_world_and_error_fees() {
             assert_eq!(std::ptr::from_ref(&*cold.state().world), address);
             assert_eq!(cold.state().world.snapshot(), snapshot_before);
             assert_eq!(cold.roots(), &roots_before);
-            drop(tx);
             drop(ctx);
             assert!(
                 memory.used() - source_page_charge(&p) > before,
@@ -1040,7 +1079,6 @@ fn mixed_frame_late_cancel_memory_and_panic_never_install_prior_command_prefixes
             drop(guard);
             assert_eq!(cold.state().world.snapshot(), snapshot_before);
             assert_eq!(cold.roots(), &roots_before);
-            drop(tx);
             drop(ctx);
             drop(third);
             assert_eq!(memory.used() - source_page_charge(&p), before);
@@ -1050,3 +1088,6 @@ fn mixed_frame_late_cancel_memory_and_panic_never_install_prior_command_prefixes
         assert_eq!(memory.used(), 0);
     }
 }
+
+#[path = "paged_mixed_frame_qualification_tests.rs"]
+mod qualification;
