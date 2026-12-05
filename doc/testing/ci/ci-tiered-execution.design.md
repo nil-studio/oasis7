@@ -491,7 +491,7 @@ Release 在可信 main manual dispatch 且计划 source 等于 event/workflow SH
 
 补偿维护复用 writer 的完整 all-ref 库存、实时额度与已核验配置预算规则，在每轮清点重新读取有效额度。共享常量 `DEPENDENCY_ROTATION_HEADROOM_BYTES = 2.5 GiB` 定义轮换空间目标，常驻目标为有效额度减去该数值。
 
-先生成通常的多余代/已确认兼容退役计划，再按剩余全仓缺口或各族 `max_bytes` 常驻缺口，从旧到新选择对应组的额外 workspace 副本；全仓已满足目标但某族仍超额时继续处理该族，且仅删除达到目标所需的条目，绝不删除未被可信后继替代的唯一完整锚点、current 或活动/歧义保护条目。不同兼容组仅可在上述源码关系、格式及 version 边界内共享替代锚点。
+先生成通常的多余代/已确认兼容退役计划，再按剩余全仓缺口或各族 `max_bytes` 常驻缺口，从旧到新选择对应组的额外 workspace 副本；全仓已满足目标但某族仍超额时继续处理该族，且仅删除达到目标所需的条目，绝不删除未被可信后继替代的唯一完整锚点、current 或活动/歧义保护条目。不同兼容组仅可在上述源码关系、格式及 version 边界内共享替代锚点。当批量提升基础镜像摘要导致多个 `RETIRED_NAMESPACES` 旧镜像缓存同时待替且新镜像尚未完成首次保存时，若上述常规压力回收后全仓投影占用仍超过 `effective_repository_budget_bytes - RETIRED_IMAGE_PRE_EVICTION_HEADROOM_BYTES`（`6 GB`，覆盖 `3 GB` 普通轮换预留与单份 `~3 GB` 新镜像冷依赖归档），`--recover` 按 `last_accessed_at` 由旧到新预驱逐 `refs/heads/main` 上无活动保护、非零且新旧两侧均绑定不可变 64hex 镜像摘要的已退役镜像缓存，直至投影占用降至该高水位目标以下；非 `main` 引用、当前活跃命名空间、宿主兼容族（如 `ci-shared-native-trusted-v3/v4`、`release-packages-*-trusted-v2/v3`）及两轮清点身份变化条目在任何水位下均不预驱逐。所有工作流（含 `_reusable-*.yml`）可写依赖缓存的命名空间、平台及退役前驱须与准入和维护白名单双向对齐，工作流及镜像预热脚本显式 `cargo` 包名与 feature 须在 `baseline` 对照工作区 `Cargo.toml` 静态核验。
 
 报告保存目标、预计/实际剩余容量和未满足缺口；若容量或身份无法可靠读取则不执行补偿删除。所有族两代同时常驻可能使依赖无法轮换，因此两代是优先目标而不是不可收缩的保留权利。
 
