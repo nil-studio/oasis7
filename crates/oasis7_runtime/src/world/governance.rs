@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 #[path = "governance_internal.rs"]
 mod governance_internal;
-pub(in crate::world) use governance_internal::FinalityAdmission;
+pub(in crate::world) use governance_internal::{FinalityAdmission, StateRotationValidation};
 #[path = "governance_validator_admission.rs"]
 mod governance_validator_admission;
 

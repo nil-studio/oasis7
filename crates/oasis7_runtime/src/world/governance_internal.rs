@@ -2,7 +2,7 @@ use super::*;
 use crate::GovernanceValidatorAdmissionStatus;
 #[path = "governance_finality_admission.rs"]
 mod admission;
-pub(in crate::world) use admission::Admission as FinalityAdmission;
+pub(in crate::world) use admission::{Admission as FinalityAdmission, StateRotationValidation};
 impl World {
     pub(crate) fn governance_finality_registry_epoch_snapshot(
         &self,

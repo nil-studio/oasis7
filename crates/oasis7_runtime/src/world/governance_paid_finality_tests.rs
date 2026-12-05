@@ -385,3 +385,164 @@ fn paid_finality_bad_rotation_hex_and_lengths_keep_the_original_shape_error_orde
         assert_eq!(memory.used(), 0);
     }
 }
+
+#[test]
+fn rotation_serialization_admission_covers_three_real_hash_passes_and_releases() {
+    let (mut world, _, _) = super::certificate_rotation_tests::fixture();
+    let bootstrap = crate::world::governance_bootstrap_finality_key_rotation::tests::world();
+    let row = crate::world::governance_bootstrap_finality_key_rotation::tests::record(
+        &bootstrap,
+        "bootstrap-rotation",
+        0,
+        1,
+        2,
+        118,
+    );
+    row.validate().unwrap();
+    world
+        .state
+        .governance_bootstrap_finality_key_rotations
+        .insert("bootstrap-rotation".into(), row);
+    let expected = crate::util::hash_json(&world.state).unwrap();
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let mut io = io();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+    let baseline = memory.used();
+    ctx.contribute(|ctx| {
+        let admission = World::admit_state_rotation_validation(&world.state, ctx, 3, 0)?;
+        assert!(memory.used() > baseline);
+        let result = (|| {
+            for _ in 0..3 {
+                let value = oasis7_world_state::util::hash_json_with_work_v1(
+                    admission.state(),
+                    &mut |visits, bytes| ctx.charge_work(visits, bytes),
+                )
+                .map_err(|error| match error {
+                    oasis7_world_state::util::JsonHashWorkErrorV1::Work(error) => {
+                        StageError::Control(error)
+                    }
+                    oasis7_world_state::util::JsonHashWorkErrorV1::Codec(error) => {
+                        StageError::World(error.into())
+                    }
+                })?;
+                assert_eq!(value, expected);
+            }
+            Ok(())
+        })();
+        admission.finish(result)
+    })
+    .unwrap();
+    assert_eq!(memory.used(), baseline);
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+    assert_eq!(io.nodes_remaining, 0);
+}
+
+#[test]
+fn rotation_serialization_late_original_error_keeps_its_fee_after_context_drop() {
+    use oasis7_agent_api::world_action::Action;
+    let (mut world, _, _) = super::certificate_rotation_tests::fixture();
+    let row = world
+        .state
+        .governance_finality_key_rotations
+        .get_mut("rotation")
+        .unwrap();
+    let Action::RotateGovernanceValidatorFinalityKeyV1 { new_key_proof, .. } =
+        row.authorized_action.action.as_mut()
+    else {
+        panic!("real rotation")
+    };
+    new_key_proof.signature_hex.replace_range(127..128, "x");
+    let expected = crate::util::hash_json(&world.state).unwrap_err();
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let mut io = io();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+    let error = ctx
+        .contribute(|ctx| {
+            let admission = World::admit_state_rotation_validation(&world.state, ctx, 1, 0)?;
+            let result =
+                oasis7_world_state::util::hash_json_with_work_v1(&world.state, &mut |v, b| {
+                    ctx.charge_work(v, b)
+                })
+                .map_err(|error| match error {
+                    oasis7_world_state::util::JsonHashWorkErrorV1::Work(error) => {
+                        StageError::Control(error)
+                    }
+                    oasis7_world_state::util::JsonHashWorkErrorV1::Codec(error) => {
+                        StageError::World(error.into())
+                    }
+                });
+            admission.finish(result)
+        })
+        .unwrap_err();
+    let StageError::PaidWorld { error: actual, .. } = &error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(format!("{actual:?}"), format!("{expected:?}"));
+    assert!(ctx.is_poisoned());
+    drop(ctx);
+    assert!(memory.used() > 0);
+    drop(error);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn rotation_serialization_work_depth_cancel_and_panic_never_escape_unpaid() {
+    use std::cell::Cell;
+    let (world, _, _) = super::certificate_rotation_tests::fixture();
+    for low_depth in [false, true] {
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let mut io = io();
+        let mut quota = work();
+        if low_depth {
+            quota.max_depth = 3;
+        } else {
+            quota.visits_remaining = 0;
+        }
+        let mut ctx = ControlPageContext::new(&memory, &mut io, quota, 1000, || false).unwrap();
+        assert!(World::admit_state_rotation_validation(&world.state, &mut ctx, 1, 0).is_err());
+        assert!(ctx.is_poisoned());
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+    for panic in [false, true] {
+        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+        let mut io = io();
+        let armed = Cell::new(false);
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || {
+            if armed.get() && panic {
+                panic!("rotation serialization callback")
+            }
+            armed.get()
+        })
+        .unwrap();
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            ctx.contribute(|ctx| {
+                let admission = World::admit_state_rotation_validation(&world.state, ctx, 1, 0)?;
+                armed.set(true);
+                let result =
+                    oasis7_world_state::util::hash_json_with_work_v1(&world.state, &mut |v, b| {
+                        ctx.charge_work(v, b)
+                    })
+                    .map_err(|error| match error {
+                        oasis7_world_state::util::JsonHashWorkErrorV1::Work(error) => {
+                            StageError::Control(error)
+                        }
+                        oasis7_world_state::util::JsonHashWorkErrorV1::Codec(error) => {
+                            StageError::World(error.into())
+                        }
+                    });
+                admission.finish(result)
+            })
+        }));
+        if panic {
+            assert!(outcome.is_err());
+        } else {
+            assert!(outcome.unwrap().is_err());
+        }
+        assert!(ctx.is_poisoned());
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+        assert_eq!(io.nodes_remaining, 0);
+    }
+}

@@ -8,6 +8,10 @@ use oasis7_proto::memory_budget::{
 use oasis7_world_state::control_page_cbor::ControlPageContext;
 use std::{collections::BTreeMap, mem::size_of};
 
+#[path = "governance_state_validation.rs"]
+mod state_validation;
+pub(in crate::world) use state_validation::StateRotationValidation;
+
 pub(in crate::world) enum Message {
     Hot(Vec<u8>),
     Paid(ReservedValue<Vec<u8>>),
