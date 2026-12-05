@@ -227,7 +227,7 @@ fn rename(s: &str, rule: Option<&str>) -> String {
         Some(x) => panic!("unsupported rename_all {x}"),
     }
 }
-fn save_generated(path: &Path, source: &str, check: bool) -> Result<(), String> {
+fn format_generated(source: &str) -> Result<String, String> {
     use std::io::Write;
     use std::process::{Command, Stdio};
     let mut formatter = Command::new("rustfmt")
@@ -247,7 +247,11 @@ fn save_generated(path: &Path, source: &str, check: bool) -> Result<(), String> 
     if !result.status.success() {
         return Err(String::from_utf8_lossy(&result.stderr).into_owned());
     }
-    let output = String::from_utf8(result.stdout).map_err(|e| e.to_string())?;
+    String::from_utf8(result.stdout).map_err(|e| e.to_string())
+}
+
+fn save_generated(path: &Path, source: &str, check: bool) -> Result<(), String> {
+    let output = format_generated(source)?;
     if check {
         if std::fs::read_to_string(path).map_err(|e| e.to_string())? != output {
             return Err(format!(
@@ -258,6 +262,84 @@ fn save_generated(path: &Path, source: &str, check: bool) -> Result<(), String> 
     } else {
         std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
         std::fs::write(path, output).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+// Leave headroom below the repository's 1200-line source-file limit.
+const GENERATED_SHARD_LINES: usize = 1100;
+
+fn declaration_shards(
+    group: &str,
+    source: &str,
+    marker: &str,
+) -> Result<Vec<(String, String)>, String> {
+    let source = format_generated(source)?;
+    if source.lines().count() <= GENERATED_SHARD_LINES {
+        return Ok(vec![(group.to_owned(), source)]);
+    }
+    let (header, _) = source
+        .split_once(marker)
+        .ok_or("missing declaration marker")?;
+    let mut shards = Vec::new();
+    let mut current = header.to_owned();
+    for block in source.split(marker).skip(1) {
+        let declaration = format!("{marker}{block}");
+        if header.lines().count() + declaration.lines().count() > GENERATED_SHARD_LINES {
+            return Err(format!(
+                "generated declaration exceeds shard limit: {group}"
+            ));
+        }
+        if current.lines().count() + declaration.lines().count() > GENERATED_SHARD_LINES {
+            shards.push(current);
+            current = header.to_owned();
+        }
+        current.push_str(&declaration);
+    }
+    if current != header {
+        shards.push(current);
+    }
+    Ok(shards
+        .into_iter()
+        .enumerate()
+        .map(|(index, text)| (format!("{group}_{:03}", index + 1), text))
+        .collect())
+}
+
+fn remove_obsolete_outlets(
+    directory: &Path,
+    prefix: &str,
+    expected: &BTreeSet<String>,
+    check: bool,
+) -> Result<(), String> {
+    for entry in std::fs::read_dir(directory).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(stem) = name
+            .strip_prefix(prefix)
+            .and_then(|s| s.strip_suffix(".rs"))
+        else {
+            continue;
+        };
+        let owned = ["actions", "wasm", "commands", "support"]
+            .iter()
+            .any(|group| {
+                stem == *group
+                    || stem
+                        .strip_prefix(&format!("{group}_"))
+                        .is_some_and(|suffix| {
+                            suffix.len() >= 3 && suffix.bytes().all(|b| b.is_ascii_digit())
+                        })
+            });
+        if owned && !expected.contains(&name) {
+            if check {
+                return Err(format!(
+                    "obsolete generated outlet: {}",
+                    entry.path().display()
+                ));
+            }
+            std::fs::remove_file(entry.path()).map_err(|e| e.to_string())?;
+        }
     }
     Ok(())
 }
@@ -318,14 +400,16 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
     }
     let mut index = header.to_owned();
     let directory = root.join("crates/oasis7_world_state/src/action_reader");
+    let mut outlets = BTreeSet::new();
     for (group, source) in groups {
-        index += &format!("#[path = \"generated_{group}.rs\"]\nmod {group};\n");
-        save_generated(
-            &directory.join(format!("generated_{group}.rs")),
-            &source,
-            check,
-        )?;
+        for (shard, source) in declaration_shards(group, &source, "// Source: ")? {
+            let filename = format!("generated_{shard}.rs");
+            index += &format!("#[path = \"{filename}\"]\nmod {shard};\n");
+            save_generated(&directory.join(&filename), &source, check)?;
+            outlets.insert(filename);
+        }
     }
+    remove_obsolete_outlets(&directory, "generated_", &outlets, check)?;
     save_generated(&directory.join("generated.rs"), &index, check)?;
     save_generated(
         &root.join("crates/oasis7_world_state/src/grant_json_generated.rs"),
@@ -336,14 +420,16 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
         root.join("tools/action_seed_codegen/tests/fixtures/json_features/src/constructions");
     let mut fixture_index =
         String::from("// Generated by tools/action_seed_codegen; do not edit.\n");
+    let mut fixture_outlets = BTreeSet::new();
     for (group, source) in model.generate_fixtures()? {
-        fixture_index += &format!("#[path = \"{group}.rs\"]\nmod {group};\n");
-        save_generated(
-            &fixture_directory.join(format!("{group}.rs")),
-            &source,
-            check,
-        )?;
+        for (shard, source) in declaration_shards(group, &source, "// Original: ")? {
+            let filename = format!("{shard}.rs");
+            fixture_index += &format!("#[path = \"{filename}\"]\nmod {shard};\n");
+            save_generated(&fixture_directory.join(&filename), &source, check)?;
+            fixture_outlets.insert(filename);
+        }
     }
+    remove_obsolete_outlets(&fixture_directory, "", &fixture_outlets, check)?;
     save_generated(
         &fixture_directory.join("generated.rs"),
         &fixture_index,
@@ -354,4 +440,74 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
         model.closure()?.len()
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod shard_tests {
+    use super::*;
+
+    #[test]
+    fn declaration_shards_preserve_every_item_in_order_and_enforce_the_line_bound() {
+        let mut source = String::from("// Generated test fixture\nuse super::*;\n\n");
+        for index in 0..600 {
+            source += &format!(
+                "// Source: fixture :: Item{index}\nstruct Item{index} {{ value: u64 }}\n"
+            );
+        }
+        let shards = declaration_shards("support", &source, "// Source: ").unwrap();
+        assert!(shards.len() > 1);
+        assert_eq!(
+            shards,
+            declaration_shards("support", &source, "// Source: ").unwrap()
+        );
+        let old = syn::parse_file(&format_generated(&source).unwrap()).unwrap();
+        let mut items = Vec::new();
+        for (index, (name, text)) in shards.iter().enumerate() {
+            assert_eq!(name, &format!("support_{:03}", index + 1));
+            assert!(text.lines().count() <= GENERATED_SHARD_LINES);
+            let parsed = syn::parse_file(text).unwrap();
+            items.extend(parsed.items.into_iter().skip(1));
+        }
+        let old_items: Vec<_> = old.items.into_iter().skip(1).collect();
+        assert_eq!(
+            quote::quote!(#(#items)*).to_string(),
+            quote::quote!(#(#old_items)*).to_string()
+        );
+        let huge = format!(
+            "// Source: fixture :: Huge\nstruct Huge {{ {} }}",
+            (0..1200)
+                .map(|i| format!("field{i}: u64,"))
+                .collect::<String>()
+        );
+        assert!(declaration_shards("support", &huge, "// Source: ").is_err());
+    }
+
+    #[test]
+    fn obsolete_outlets_are_rejected_then_removed_without_touching_other_files() {
+        let directory =
+            std::env::temp_dir().join(format!("oasis7-codegen-shards-{}", std::process::id()));
+        std::fs::create_dir_all(&directory).unwrap();
+        for name in [
+            "generated_support.rs",
+            "generated_support_001.rs",
+            "generated_custom.rs",
+            "notes.rs",
+        ] {
+            std::fs::write(directory.join(name), "").unwrap();
+        }
+        let expected = BTreeSet::from(["generated_support_001.rs".to_owned()]);
+        assert!(remove_obsolete_outlets(&directory, "generated_", &expected, true).is_err());
+        assert!(directory.join("generated_support.rs").exists());
+        remove_obsolete_outlets(&directory, "generated_", &expected, false).unwrap();
+        assert!(!directory.join("generated_support.rs").exists());
+        for name in [
+            "generated_support_001.rs",
+            "generated_custom.rs",
+            "notes.rs",
+        ] {
+            assert!(directory.join(name).exists());
+        }
+        remove_obsolete_outlets(&directory, "generated_", &expected, true).unwrap();
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 }
