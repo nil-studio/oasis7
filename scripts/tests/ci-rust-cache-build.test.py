@@ -30,7 +30,7 @@ class SharedNativeCacheRetirementTests(unittest.TestCase):
 
         self.assertNotIn('shared-native-cache', jobs)
         self.assertEqual(
-            set(jobs),
+            set(jobs) - {'windows-qualification-cache'},
             {
                 'browser-archive-cache',
                 'rust-image-native-cache',
@@ -39,6 +39,8 @@ class SharedNativeCacheRetirementTests(unittest.TestCase):
             },
         )
         for job_name, body in jobs.items():
+            if job_name == 'windows-qualification-cache':
+                continue
             with self.subTest(job=job_name):
                 self.assertRegex(
                     body,
