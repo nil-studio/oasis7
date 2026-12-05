@@ -249,7 +249,7 @@ fn anchor<'a, E>(
             }
             // Do not reimplement exact integer-float conversion or its legacy
             // edge behavior. All untagged candidates are scalar Numbers now.
-            charge(work, 4, 1024, 6)?;
+            charge(work, 4, 2048, 6)?;
             let pos = GeoPos::deserialize(pos)
                 .map_err(|error| VisualParseError::Position { kind, error })?;
             Ok(ModuleVisualAnchorRef::Absolute(pos))
@@ -262,7 +262,7 @@ fn anchor<'a, E>(
 }
 /// Borrows all strings and preserves legacy accepted payload forms. The
 /// callback accounts this operation's visits/bytes/depth continuously. A caller
-/// claiming bounded allocations also retains a 1 KiB transient diagnostic
+/// claiming bounded allocations also retains a 2 KiB transient diagnostic
 /// slot before entry for GeoPos's fixed numeric-error formatting; no arbitrary
 /// input graph reaches that scalar decoder.
 pub fn parse_module_visual_emit_borrowed<'a, E>(

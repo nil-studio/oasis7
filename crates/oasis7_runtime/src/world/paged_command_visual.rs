@@ -106,8 +106,8 @@ impl TrustedCommandStage<'_> {
             return Err(WorldError::JournalMismatch);
         };
         // Only GeoPos's three scalar Number conversions can create a parser
-        // diagnostic; 1024 covers its fixed field/f64 error, Box and String.
-        let _diagnostic = io.reserve_owned(1024)?;
+        // diagnostic; 2048 covers three bounded numeric-error String buffers plus the codec Box.
+        let _diagnostic = io.reserve_owned(2048)?;
         let mutation = match parse_module_visual_emit_borrowed(event, &mut |v, b, d| {
             io.charge_work_at_depth(v, b, d + 2)
         }) {
