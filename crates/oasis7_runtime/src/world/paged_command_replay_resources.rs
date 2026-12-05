@@ -54,9 +54,10 @@ impl CommandFieldAllocations {
         // is bounded by 4*final+8, independent of the payer's length.
         let diagnostic = add(charge.payer_agent_id.len(), 256)?;
         ctx.charge_work(128, mul(diagnostic, 8)? as u64)?;
-        let error_fee = ctx
-            .memory_budget()
-            .reserve(add(mul(diagnostic, 4)?, 8)?, MemoryClass::Ordinary)?;
+        let error_fee = ctx.memory_budget().reserve(
+            add(size_of::<crate::WorldError>(), add(mul(diagnostic, 4)?, 8)?)?,
+            MemoryClass::Ordinary,
+        )?;
         if let Err(error) = crate::world::incremental_module_fee::validate_amounts(charge) {
             return Err(paid_error(error, error_fee));
         }

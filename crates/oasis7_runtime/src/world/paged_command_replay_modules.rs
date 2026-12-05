@@ -176,9 +176,10 @@ impl CommandFieldAllocations {
         // Covers original fmt growth (old/new overlap), the temporary record
         // key, and an escaping diagnostic. No serde/Debug surrogate graph.
         ctx.charge_work(128, mul(diagnostic, 8)? as u64)?;
-        let error_fee = ctx
-            .memory_budget()
-            .reserve(add(mul(diagnostic, 4)?, 8)?, MemoryClass::Ordinary)?;
+        let error_fee = ctx.memory_budget().reserve(
+            add(size_of::<crate::WorldError>(), add(mul(diagnostic, 4)?, 8)?)?,
+            MemoryClass::Ordinary,
+        )?;
         let schedule_fee = if let Some((key, record)) = operands {
             if let Some(fee) = &self.schedule
                 && !fee.uses_budget(ctx.memory_budget())
