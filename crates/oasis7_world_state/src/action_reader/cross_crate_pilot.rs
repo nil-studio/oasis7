@@ -41,6 +41,14 @@ fn build(frame: &mut DecodeFrame<'_, '_>) -> std::result::Result<ActionEnvelope,
     })
 }
 
+fn wrong_after_build(
+    frame: &mut DecodeFrame<'_, '_>,
+) -> std::result::Result<ActionEnvelope, PilotError> {
+    let mut value = build(frame)?;
+    value.id += 1;
+    Ok(value)
+}
+
 fn fail_after_build(
     frame: &mut DecodeFrame<'_, '_>,
 ) -> std::result::Result<ActionEnvelope, PilotError> {
@@ -141,7 +149,10 @@ fn actual_root_rejection_and_unwind_preserve_caller_charge_and_poison() {
         assert!(result.is_err() || result.unwrap().is_err());
         assert!(ctx.is_poisoned());
         assert_eq!(memory.used(), before);
-        assert!(matches!(read(&raw, &mut ctx, build), Err(ControlPageError::Poisoned)));
+        assert!(matches!(
+            read(&raw, &mut ctx, build),
+            Err(ControlPageError::Poisoned)
+        ));
     }
     drop(raw);
     assert_eq!(memory.used(), 0);
@@ -162,8 +173,35 @@ fn actual_root_rejects_foreign_raw_and_compare_mismatch() {
     drop(raw);
     assert_eq!(foreign.used(), 0);
 
-    // A nonminimal encoding of the actual envelope id can be constructed
-    // by the typed pilot, but the final strict canonical compare rejects it.
+    // Independently exercise the final comparator: the raw original is
+    // canonical and the trusted builder consumes every byte, but returns
+    // a different typed id. Preflight cannot reject this case for us.
+    let raw = charged_raw(&memory, &wire()).unwrap();
+    let mut allowance = work();
+    let before = memory.used();
+    assert!(matches!(
+        decode_root(
+            &raw,
+            &memory,
+            &mut allowance,
+            &mut || false,
+            wrong_after_build
+        ),
+        Err(PilotError::Verify)
+    ));
+    assert_eq!(memory.used(), before);
+    let mut io = tests::io();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1, || false).unwrap();
+    let before = memory.used();
+    assert!(read(&raw, &mut ctx, wrong_after_build).is_err());
+    assert!(ctx.is_poisoned());
+    assert_eq!(memory.used(), before);
+    drop(ctx);
+    drop(raw);
+    assert_eq!(memory.used(), 0);
+
+    // A nonminimal encoding must also fail closed, whether at preflight
+    // or at the final canonical comparison.
     let mut bytes = wire();
     let id = bytes.windows(4).position(|w| w == b"\x62id\x07").unwrap() + 3;
     bytes.splice(id..id + 1, [0x18, 0x07]);
@@ -292,7 +330,9 @@ fn actual_control_page_io_and_shared_root_use_one_caller_context() {
     assert_eq!(ctx.io.nodes_remaining, nodes_after_raw);
     assert_eq!(ctx.io.read_bytes_remaining, bytes_after_raw);
     assert!(ctx.work.as_ref().unwrap().bytes_remaining < work_after_raw);
-    let old = view.read_action_original(&page, 0, expected_bytes.len(), &mut ctx).unwrap();
+    let old = view
+        .read_action_original(&page, 0, expected_bytes.len(), &mut ctx)
+        .unwrap();
     assert_eq!(&*old, &*result);
     assert!(ctx.io.nodes_remaining < nodes_after_raw);
     drop((old, result, raw, page, ctx, view));
@@ -316,7 +356,11 @@ fn actual_root_cancellation_and_work_difference_one_are_fatal() {
     let poll_count = polls.get();
     drop(ctx);
 
-    for (bytes, visits) in [(used_bytes, used_visits), (used_bytes - 1, used_visits), (used_bytes, used_visits - 1)] {
+    for (bytes, visits) in [
+        (used_bytes, used_visits),
+        (used_bytes - 1, used_visits),
+        (used_bytes, used_visits - 1),
+    ] {
         let mut allowance = work();
         allowance.bytes_remaining = bytes;
         allowance.visits_remaining = visits;
