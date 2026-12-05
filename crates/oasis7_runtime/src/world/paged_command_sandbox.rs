@@ -16,6 +16,7 @@ pub(in crate::world) struct IndexedCommandInput<'a> {
     pub manifest: &'a ModuleManifest,
     pub response: &'a AgentCommandResponse,
     pub subject: &'a CapabilitySubject,
+    pub maximum_grant_owned_bytes: usize,
 }
 #[derive(serde::Serialize)]
 struct BorrowedInput<'a> {
@@ -258,6 +259,7 @@ impl TrustedCommandStage<'_> {
             manifest,
             response,
             subject,
+            maximum_grant_owned_bytes: _,
         } = input;
         let caller = match subject {
             CapabilitySubject::Agent { agent_id, .. } => agent_id,

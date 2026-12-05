@@ -20,7 +20,7 @@ impl std::fmt::Display for PagedEffectFailure {
 }
 impl std::error::Error for PagedEffectFailure {}
 
-fn stage_error(error: StageError) -> PagedActionError {
+pub(super) fn stage_error(error: StageError) -> PagedActionError {
     PagedActionError::Effects(PagedEffectFailure(error))
 }
 pub enum PagedEffectRequest<'a> {
