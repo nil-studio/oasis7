@@ -427,3 +427,7 @@ pub use queue::*;
 // dark: #8159 — bounded original DATA reader, no execution authority.
 #[path = "action_reader/mod.rs"]
 mod action_reader;
+
+#[cfg(test)]
+#[path = "action_reader/cross_crate_pilot.rs"]
+mod cross_crate_pilot;
