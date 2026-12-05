@@ -724,6 +724,8 @@ run_oasis7_workspace_support_crate_tests() {
     -p oasis7_wasm_store \
     -p pixel_world_bridge \
     --lib
+  # A2 temporary ownership proof. Retire this exact probe with #8334.
+  run_cargo test -p oasis7_client_api --locked --features action-frame-pilot --doc
   # The native worker is an executable + integration-test contract, not only
   # the lib tests. --all-targets covers the library unit tests together with
   # the worker binary and process/FD/regex integration targets in one pass.
@@ -987,6 +989,12 @@ PY
         else
           run_cargo test -p "$profile"
         fi ;;
+      oasis7_client_api)
+        run_cargo test -p "$profile" "$base_target_arg"
+        [[ "$base_target_arg" != --all-targets ]] || complete_targets=true
+        # A2 positive linkage and compile-fail probes; remove with #8334.
+        run_cargo test -p "$profile" --locked --features action-frame-pilot --doc
+        ;;
       oasis7_model_provider) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" --all-targets; complete_targets=true ;;
       oasis7_agent_harness) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" "$base_target_arg"; [[ "$base_target_arg" != --all-targets ]] || complete_targets=true ;;
       oasis7_browser_game_client)
