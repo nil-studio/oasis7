@@ -10,7 +10,7 @@ mod bindings;
 mod fixtures;
 mod model_fields;
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, PartialEq, Eq)]
 struct Attrs {
     tag: Option<String>,
     content: Option<String>,
@@ -569,15 +569,14 @@ impl Model {
                             }
                             if n == "DecimalU64"
                                 && rel == Path::new("crates/oasis7_agent_api/src/game.rs")
+                                && let Some((_, tr, _)) = &i.trait_
                             {
-                                if let Some((_, tr, _)) = &i.trait_ {
-                                    let name = tr.segments.last().unwrap().ident.to_string();
-                                    if ["Serialize", "Deserialize"].contains(&name.as_str()) {
-                                        out.semantics.insert(
-                                            format!("DecimalU64.{name}"),
-                                            i.to_token_stream().to_string(),
-                                        );
-                                    }
+                                let name = tr.segments.last().unwrap().ident.to_string();
+                                if ["Serialize", "Deserialize"].contains(&name.as_str()) {
+                                    out.semantics.insert(
+                                        format!("DecimalU64.{name}"),
+                                        i.to_token_stream().to_string(),
+                                    );
                                 }
                             }
                             if n == "GeoPos"
@@ -922,6 +921,14 @@ impl Model {
                             return Err(format!("unreviewed flattened declaration {n}"));
                         }
                         let flat = flattened[0];
+                        if site_attrs(&flat.attrs, Site::Field)?
+                            != (Attrs {
+                                flatten: true,
+                                ..Attrs::default()
+                            })
+                        {
+                            return Err(format!("unreviewed flattened field semantics {n}"));
+                        }
                         let ordinary = st
                             .fields
                             .iter()
