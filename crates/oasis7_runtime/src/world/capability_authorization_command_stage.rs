@@ -174,6 +174,7 @@ pub(super) struct TrustedCommandStage<'a> {
     module_tick_schedule: BTreeMap<String, WorldTime>,
     module_tick_routing_sample: Option<PreparedModuleTickRoutingSample>,
     indexed_allocations: Option<oasis7_proto::memory_budget::MemoryReservation>,
+    indexed_seed_fees: Option<indexed_memory::CommandSeedFees>,
 }
 
 impl<'a> TrustedCommandStage<'a> {
@@ -197,6 +198,7 @@ impl<'a> TrustedCommandStage<'a> {
             module_tick_schedule: base.module_tick_schedule.clone(),
             module_tick_routing_sample: None,
             indexed_allocations: None,
+            indexed_seed_fees: None,
         })
     }
 
