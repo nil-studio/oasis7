@@ -903,7 +903,7 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
         self.assertIn('support profile completed: oasis7_model_provider', result.stdout)
         self.assertIn('support profile completed: wasm_module_observe', result.stdout)
 
-    def test_old_full_plan_consumes_candidate_action_tool_and_all_five_configurations(self):
+    def test_old_full_plan_consumes_candidate_action_tool_and_all_configurations(self):
         # The trusted JSON intentionally predates this candidate root member.
         # Exercise the real dispatcher and real sequential feature driver. Cargo
         # is the explicit executable double; this is wiring, not Rust evidence.
@@ -918,7 +918,8 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
             cargo.write_text('#!' + sys.executable + '\n' + r'''import json, os, pathlib, sys
 args = sys.argv[1:]
 case = ('unknown_rustc' if 'unqualified-rustc' in os.environ.get('RUSTC', '') else
-        {'raw':'raw_value','preserve':'preserve_order','arbitrary':'arbitrary_precision'}.get(
+        {'raw':'raw_value','preserve':'preserve_order','arbitrary':'arbitrary_precision',
+         'raw,float_roundtrip':'raw_float_roundtrip'}.get(
             args[args.index('--features') + 1] if '--features' in args else '', 'normal'))
 with pathlib.Path(os.environ['ACTION_CALLS']).open('a') as stream:
     stream.write(json.dumps(['fixture',case,args]) + '\n')
@@ -949,7 +950,7 @@ run_cargo_clippy() {
 run_selected_workspace_support
 ''')
             expected = ['tool-test', 'tool-clippy', 'normal', 'raw_value',
-                        'preserve_order', 'arbitrary_precision', 'unknown_rustc']
+                        'preserve_order', 'arbitrary_precision', 'unknown_rustc', 'raw_float_roundtrip']
             fixture_cases = expected[2:]
             for fail in ['', *expected]:
                 with self.subTest(fail=fail):

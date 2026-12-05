@@ -925,7 +925,7 @@ fi
                          ['test', 'clippy'])
         self.assertNotEqual(missing['groups'][0]['status'], 'passed')
         self.write(driver, '#!/usr/bin/env python3\nimport json\n'
-                   'for name in ("normal","raw_value","preserve_order","arbitrary_precision","unknown_rustc"):\n'
+                   'for name in ("normal","raw_value","preserve_order","arbitrary_precision","unknown_rustc","raw_float_roundtrip"):\n'
                    ' print(json.dumps(dict(test_name=name,expected_count=1,count_ok=True,passed=True)))\n', True)
         result = self.result(('action_seed_codegen',))
         self.execute(result, CI_VERBOSE='1')

@@ -27,10 +27,7 @@ fn profile(root: &Path) -> Result<(Model, BTreeSet<String>, String), String> {
             }
         }
     }
-    let source = model
-        .generate_types(closure.clone())?
-        .replace("decode_struct!", "wire_struct!")
-        .replace("decode_enum!", "wire_enum!");
+    let source = model.generate_types_with_macros(closure.clone(), "wire_struct", "wire_enum")?;
     let mut closed = BTreeSet::new();
     for name in &closure {
         closed.insert(model.graph.definition(&model.types[name].0, name)?);

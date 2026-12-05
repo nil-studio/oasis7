@@ -23,10 +23,11 @@ fn wire_profile_uses_actual_fields_and_independently_rejects_sensitive_impls() {
     };
     fields
         .named
-        .push(syn::parse_quote!(#[serde(default)] pub new_wire_note: Option<String>));
+        .push(syn::parse_quote!(#[serde(default, rename="decode_struct!")] pub new_wire_note: Option<String>));
     std::fs::write(&path, syntax.to_token_stream().to_string()).unwrap();
     let (_, _, extended) = profile(&repo.0).unwrap();
     assert!(extended.contains("new_wire_note"));
+    assert!(extended.contains("\"decode_struct!\""));
     std::fs::write(
         &path,
         format!("{original}\nimpl Drop for ModuleEmit {{ fn drop(&mut self) {{}} }}\n"),

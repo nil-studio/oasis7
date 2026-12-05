@@ -4,6 +4,14 @@ use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde_cbor::de::{EitherLifetime, Read, SliceReadFixed};
 use std::{cell::RefCell, fmt, marker::PhantomData, mem::size_of};
 type CodecResult<T> = std::result::Result<T, serde_cbor::Error>;
+// Every input-bearing string visitor is handled explicitly. Remaining Serde
+// fallback diagnostics contain only fixed type descriptions, not guest data.
+// 128 bytes bounds those messages; three complete buffers cover formatting
+// growth and conversion overlap. JSON ErrorImpl is a tagged Box<str>/io::Error
+// plus two usize positions (bounded here by fat-pointer + three usize).
+const ERROR_TEXT_BOUND: usize = 128;
+const ERROR_PHASE_BYTES: usize =
+    3 * ERROR_TEXT_BOUND + 2 * (size_of::<Box<str>>() + 3 * size_of::<usize>());
 fn shape<E: de::Error>() -> E {
     E::custom("ModuleOutput wire shape")
 }
@@ -30,6 +38,7 @@ struct State<'a, 'io, C> {
     fee: MemoryReservation,
     maximum: usize,
     failure: Option<ControlPageError>,
+    raw_value_semantics: Option<bool>,
 }
 impl<C: FnMut() -> bool> State<'_, '_, C> {
     fn retain_failure<E: de::Error>(&mut self, error: ControlPageError) -> E {
@@ -90,9 +99,28 @@ impl<C: FnMut() -> bool> State<'_, '_, C> {
         out.try_reserve_exact(1)
             .map_err(|_| self.retain_failure(allocation()))?;
         // Reallocation has released the old buffer. Its fee is no longer needed.
-        drop(self.fee.split(old).map_err(|_| shape::<E>())?);
+        drop(
+            self.fee
+                .split(old)
+                .map_err(|error| self.retain_failure::<E>(ControlPageError::Invalid(error)))?,
+        );
         Ok(())
     }
+}
+fn owned_text<C: FnMut() -> bool, E: de::Error>(
+    state: &RefCell<State<'_, '_, C>>,
+    depth: usize,
+    text: &str,
+) -> std::result::Result<String, E> {
+    let mut state = state.borrow_mut();
+    state.work(1, text.len(), depth)?;
+    state.pay(text.len())?;
+    let mut value = String::new();
+    value
+        .try_reserve_exact(text.len())
+        .map_err(|_| state.retain_failure(allocation()))?;
+    value.push_str(text);
+    Ok(value)
 }
 struct Seed<'s, 'a, 'io, C, T> {
     state: &'s RefCell<State<'a, 'io, C>>,
@@ -147,6 +175,15 @@ impl Wire for u64 {
             fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
                 f.write_str("unsigned integer")
             }
+            fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
+                Err(shape())
+            }
+            fn visit_i128<E: de::Error>(self, _: i128) -> std::result::Result<Self::Value, E> {
+                Err(shape())
+            }
+            fn visit_u128<E: de::Error>(self, _: u128) -> std::result::Result<Self::Value, E> {
+                Err(shape())
+            }
             fn visit_str<E: de::Error>(self, _: &str) -> std::result::Result<u64, E> {
                 Err(shape())
             }
@@ -187,19 +224,28 @@ impl Wire for String {
             fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
                 f.write_str("text")
             }
+            fn visit_u64<E: de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> {
+                Err(shape())
+            }
+            fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> {
+                Err(shape())
+            }
+            fn visit_i128<E: de::Error>(self, _: i128) -> std::result::Result<Self::Value, E> {
+                Err(shape())
+            }
+            fn visit_u128<E: de::Error>(self, _: u128) -> std::result::Result<Self::Value, E> {
+                Err(shape())
+            }
+            fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
+                Err(shape())
+            }
             fn visit_bytes<E: de::Error>(self, v: &[u8]) -> std::result::Result<String, E> {
                 self.0.work(1, v.len())?;
                 let text = std::str::from_utf8(v).map_err(|_| shape::<E>())?;
                 self.visit_str(text)
             }
             fn visit_str<E: de::Error>(self, v: &str) -> std::result::Result<String, E> {
-                self.0.work(1, v.len())?;
-                self.0.pay(v.len())?;
-                let mut s = String::new();
-                s.try_reserve_exact(v.len())
-                    .map_err(|_| self.0.state.borrow_mut().retain_failure(allocation()))?;
-                s.push_str(v);
-                Ok(s)
+                owned_text(self.0.state, self.0.depth, v)
             }
         }
         d.deserialize_string(V(seed))
@@ -246,6 +292,21 @@ impl<T: Wire> Wire for Vec<T> {
         struct V<'s, 'a, 'io, C, T>(Seed<'s, 'a, 'io, C, Vec<T>>);
         impl<'de, C: FnMut() -> bool, T: Wire> Visitor<'de> for V<'_, '_, '_, C, T> {
             type Value = Vec<T>;
+            fn visit_u64<E: de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> {
+                Err(shape())
+            }
+            fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> {
+                Err(shape())
+            }
+            fn visit_i128<E: de::Error>(self, _: i128) -> std::result::Result<Self::Value, E> {
+                Err(shape())
+            }
+            fn visit_u128<E: de::Error>(self, _: u128) -> std::result::Result<Self::Value, E> {
+                Err(shape())
+            }
+            fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
+                Err(shape())
+            }
             fn visit_str<E: de::Error>(self, _: &str) -> std::result::Result<Self::Value, E> {
                 Err(shape())
             }
@@ -321,6 +382,7 @@ enum Key {
     Field(&'static str),
     Tag,
     Unknown,
+    InvalidIdentifier,
 }
 struct KeySeed<'s, 'a, 'io, C> {
     state: &'s RefCell<State<'a, 'io, C>>,
@@ -368,28 +430,35 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for KeySeed<'_, '_, '_, C> {
     }
     fn visit_bool<E: de::Error>(self, _: bool) -> std::result::Result<Key, E> {
         if self.tolerant {
-            Ok(Key::Unknown)
+            Ok(Key::InvalidIdentifier)
         } else {
             Err(shape())
         }
     }
     fn visit_unit<E: de::Error>(self) -> std::result::Result<Key, E> {
         if self.tolerant {
-            Ok(Key::Unknown)
+            Ok(Key::InvalidIdentifier)
         } else {
             Err(shape())
         }
     }
     fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Key, E> {
         if self.tolerant {
-            Ok(Key::Unknown)
+            Ok(Key::InvalidIdentifier)
+        } else {
+            Err(shape())
+        }
+    }
+    fn visit_i128<E: de::Error>(self, _: i128) -> std::result::Result<Key, E> {
+        if self.tolerant {
+            Ok(Key::InvalidIdentifier)
         } else {
             Err(shape())
         }
     }
     fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Key, E> {
         if self.tolerant {
-            Ok(Key::Unknown)
+            Ok(Key::InvalidIdentifier)
         } else {
             Err(shape())
         }
@@ -406,7 +475,7 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for KeySeed<'_, '_, '_, C> {
             })?
             .is_some()
         {}
-        Ok(Key::Unknown)
+        Ok(Key::InvalidIdentifier)
     }
     fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> std::result::Result<Key, A::Error> {
         if !self.tolerant {
@@ -426,7 +495,7 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for KeySeed<'_, '_, '_, C> {
                 marker: PhantomData,
             })?;
         }
-        Ok(Key::Unknown)
+        Ok(Key::InvalidIdentifier)
     }
 }
 struct Ignored;
@@ -490,150 +559,9 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for IgnoreVisitor<'_, '_, '_, C> {
         Ok(Ignored)
     }
 }
-impl Wire for serde_json::Value {
-    fn read<'de, D: de::Deserializer<'de>, C: FnMut() -> bool>(
-        seed: Seed<'_, '_, '_, C, Self>,
-        d: D,
-    ) -> std::result::Result<Self, D::Error> {
-        d.deserialize_any(JsonVisitor(seed))
-    }
-}
-struct JsonVisitor<'s, 'a, 'io, C>(Seed<'s, 'a, 'io, C, serde_json::Value>);
-impl<'de, C: FnMut() -> bool> Visitor<'de> for JsonVisitor<'_, '_, '_, C> {
-    type Value = serde_json::Value;
-    fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str("JSON value")
-    }
-    fn visit_unit<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
-        Ok(serde_json::Value::Null)
-    }
-    fn visit_bool<E: de::Error>(self, v: bool) -> std::result::Result<Self::Value, E> {
-        Ok(v.into())
-    }
-    fn visit_u64<E: de::Error>(self, v: u64) -> std::result::Result<Self::Value, E> {
-        Ok(v.into())
-    }
-    fn visit_i64<E: de::Error>(self, v: i64) -> std::result::Result<Self::Value, E> {
-        Ok(v.into())
-    }
-    fn visit_i128<E: de::Error>(self, v: i128) -> std::result::Result<Self::Value, E> {
-        i64::try_from(v)
-            .map(serde_json::Value::from)
-            .map_err(|_| shape())
-    }
-    fn visit_f64<E: de::Error>(self, v: f64) -> std::result::Result<Self::Value, E> {
-        Ok(serde_json::Number::from_f64(v)
-            .map_or(serde_json::Value::Null, serde_json::Value::Number))
-    }
-    fn visit_str<E: de::Error>(self, v: &str) -> std::result::Result<Self::Value, E> {
-        self.0.work(1, v.len())?;
-        self.0.pay(v.len())?;
-        let mut text = String::new();
-        text.try_reserve_exact(v.len())
-            .map_err(|_| self.0.state.borrow_mut().retain_failure(allocation()))?;
-        text.push_str(v);
-        Ok(text.into())
-    }
-    fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> std::result::Result<Self::Value, A::Error> {
-        let mut out = Vec::new();
-        loop {
-            self.0.work(1, 0)?;
-            let Some(v) = a.next_element_seed(self.0.child::<serde_json::Value>())? else {
-                break;
-            };
-            self.0.state.borrow_mut().grow(&mut out)?;
-            out.push(v);
-        }
-        Ok(out.into())
-    }
-    fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> std::result::Result<Self::Value, A::Error> {
-        let mut out = serde_json::Map::new();
-        let mut nodes = 0;
-        loop {
-            self.0.work(1, 0)?;
-            let Some(key) = a.next_key_seed(self.0.child::<String>())? else {
-                break;
-            };
-            let value = a.next_value_seed(self.0.child::<serde_json::Value>())?;
-            let levels = usize::BITS - out.len().max(1).leading_zeros();
-            self.0.work(
-                u64::from(levels) * 12,
-                key.len()
-                    .checked_mul(levels as usize * 22)
-                    .ok_or_else(shape)?,
-            )?;
-            let key_bytes = key.len();
-            let next_len = out.len().checked_add(1).ok_or_else(shape)?;
-            match out.entry(key) {
-                serde_json::map::Entry::Vacant(entry) => {
-                    let next = oasis7_proto::memory_budget::requested_btree_bytes::<
-                        String,
-                        serde_json::Value,
-                    >(next_len)
-                    .ok_or_else(shape)?;
-                    self.0.pay(next - nodes)?;
-                    nodes = next;
-                    entry.insert(value);
-                }
-                serde_json::map::Entry::Occupied(mut entry) => {
-                    let released = json_held_bytes(entry.get(), self.0)?
-                        .checked_add(key_bytes)
-                        .ok_or_else(shape)?;
-                    // entry lookup has already dropped the duplicate incoming
-                    // key. The replaced graph must die before its credit does.
-                    drop(entry.insert(value));
-                    drop(
-                        self.0
-                            .state
-                            .borrow_mut()
-                            .fee
-                            .split(released)
-                            .map_err(|_| shape::<A::Error>())?,
-                    );
-                }
-            }
-        }
-        Ok(out.into())
-    }
-}
-// Reconcile only this decoder's concrete JSON graph allocations after an
-// actual duplicate replacement; this is not a generic allocation certificate.
-fn json_held_bytes<C: FnMut() -> bool, E: de::Error>(
-    value: &serde_json::Value,
-    seed: Seed<'_, '_, '_, C, serde_json::Value>,
-) -> std::result::Result<usize, E> {
-    seed.work(1, 0)?;
-    let add = |a: usize, b: usize| a.checked_add(b).ok_or_else(shape::<E>);
-    match value {
-        serde_json::Value::String(value) => Ok(value.len()),
-        serde_json::Value::Array(values) => {
-            seed.work(values.len() as u64 + 1, 0)?;
-            let mut bytes = values
-                .capacity()
-                .checked_mul(size_of::<serde_json::Value>())
-                .ok_or_else(shape)?;
-            for value in values {
-                bytes = add(bytes, json_held_bytes(value, seed.child())?)?;
-            }
-            Ok(bytes)
-        }
-        serde_json::Value::Object(values) => {
-            let height = usize::BITS - values.len().max(1).leading_zeros();
-            seed.work(values.len() as u64 * 2 + u64::from(height) * 2 + 1, 0)?;
-            let mut bytes = oasis7_proto::memory_budget::requested_btree_bytes::<
-                String,
-                serde_json::Value,
-            >(values.len())
-            .ok_or_else(shape)?;
-            for (key, value) in values {
-                bytes = add(bytes, key.len())?;
-                bytes = add(bytes, json_held_bytes(value, seed.child())?)?;
-            }
-            Ok(bytes)
-        }
-        _ => Ok(0),
-    }
-}
+#[path = "module_output_wire_json.rs"]
+mod json;
+
 #[derive(Clone, Copy)]
 enum Scalar {
     Unsigned(u64),
@@ -763,6 +691,21 @@ impl<'de, C: FnMut() -> bool, T: FieldsWire> Visitor<'de> for FieldsVisitor<'_, 
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str("source-derived fields")
     }
+    fn visit_u64<E: de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> {
+        Err(shape())
+    }
+    fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> {
+        Err(shape())
+    }
+    fn visit_i128<E: de::Error>(self, _: i128) -> std::result::Result<Self::Value, E> {
+        Err(shape())
+    }
+    fn visit_u128<E: de::Error>(self, _: u128) -> std::result::Result<Self::Value, E> {
+        Err(shape())
+    }
+    fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
+        Err(shape())
+    }
     fn visit_str<E: de::Error>(self, _: &str) -> std::result::Result<T, E> {
         Err(shape())
     }
@@ -783,41 +726,139 @@ fn read_fields<'de, T: FieldsWire, D: de::Deserializer<'de>, C: FnMut() -> bool>
         d.deserialize_struct("ModuleOutput wire", T::NAMES, FieldsVisitor(seed))
     }
 }
-macro_rules! wire_struct{
- ($ty:path,$roundtrip:ident{$($field:ident:($wire:literal,$ft:ty,$mode:ident)),*$(,)?})=>{
- impl Wire for $ty{fn read<'de,D:de::Deserializer<'de>,C:FnMut()->bool>(seed:Seed<'_,'_,'_,C,Self>,d:D)->std::result::Result<Self,D::Error>{read_fields(seed,d)}}
- impl FieldsWire for $ty{const NAMES:&'static[&'static str]=&[$($wire),*];const TAGGED:bool=false;
- fn seq<'de,A:SeqAccess<'de>,C:FnMut()->bool>(seed:Seed<'_ ,'_ ,'_ ,C,Self>,mut a:A)->std::result::Result<Self,A::Error>{
- type Original=$ty;
- $(let $field=a.next_element_seed(seed.child::<$ft>())?;let $field=wire_missing_seq!($field,$ft,$mode);)*
- seed.work(1,0)?;if a.next_element_seed(seed.child::<Ignored>())?.is_some(){return Err(shape())}
- Ok(Original{$($field),*})}
- fn map<'de,A:MapAccess<'de>,C:FnMut()->bool>(seed:Seed<'_ ,'_ ,'_ ,C,Self>,mut a:A)->std::result::Result<Self,A::Error>{
- type Original=$ty;
- $(let mut $field:Option<$ft>=None;)*
- loop{seed.work(1,0)?;let Some(key)=a.next_key_seed(KeySeed{state:seed.state,depth:seed.depth+1,names:&[$($wire),*],tag:None,tolerant:false})?else{break};
- match key{$(Key::Field($wire)=>{if $field.is_some(){return Err(shape())}$field=Some(a.next_value_seed(seed.child::<$ft>())?);})* _=>{a.next_value_seed(seed.child::<Ignored>())?;}}}
- fn finish<E:de::Error>($($field:Option<$ft>),*)->std::result::Result<$ty,E>{Ok(Original{$($field:wire_missing_map!($field,$ft,$mode)?),*})}
- finish($($field),*)}
- }
- }
+macro_rules! wire_struct {
+    ($ty:path,$roundtrip:ident{$($field:ident:($wire:literal,$ft:ty,$mode:ident)),*$(,)?}) => {
+        impl Wire for $ty {
+            fn read<'de, D: de::Deserializer<'de>, C: FnMut() -> bool>(
+                seed: Seed<'_, '_, '_, C, Self>, d: D,
+            ) -> std::result::Result<Self, D::Error> {
+                read_fields(seed, d)
+            }
+        }
+        impl FieldsWire for $ty {
+            const NAMES: &'static [&'static str] = &[$($wire),*];
+            const TAGGED: bool = false;
+            fn seq<'de, A: SeqAccess<'de>, C: FnMut() -> bool>(
+                seed: Seed<'_, '_, '_, C, Self>, mut a: A,
+            ) -> std::result::Result<Self, A::Error> {
+                type Original = $ty;
+                $(
+                    let $field = a.next_element_seed(seed.child::<$ft>())?;
+                    let $field = wire_missing_seq!($field, $ft, $mode);
+                )*
+                seed.work(1, 0)?;
+                if a.next_element_seed(seed.child::<Ignored>())?.is_some() {
+                    return Err(shape());
+                }
+                Ok(Original {$($field),*})
+            }
+            fn map<'de, A: MapAccess<'de>, C: FnMut() -> bool>(
+                seed: Seed<'_, '_, '_, C, Self>, mut a: A,
+            ) -> std::result::Result<Self, A::Error> {
+                type Original = $ty;
+                $(let mut $field: Option<$ft> = None;)*
+                loop {
+                    seed.work(1, 0)?;
+                    let Some(key) = a.next_key_seed(KeySeed {
+                        state: seed.state, depth: seed.depth + 1,
+                        names: &[$($wire),*], tag: None, tolerant: false,
+                    })? else { break };
+                    match key {
+                        $(Key::Field($wire) => {
+                            if $field.is_some() { return Err(shape()); }
+                            $field = Some(a.next_value_seed(seed.child::<$ft>())?);
+                        })*
+                        _ => { a.next_value_seed(seed.child::<Ignored>())?; }
+                    }
+                }
+                fn finish<E: de::Error>($($field: Option<$ft>),*) -> std::result::Result<$ty, E> {
+                    Ok(Original {$($field: wire_missing_map!($field, $ft, $mode)?),*})
+                }
+                finish($($field),*)
+            }
+        }
+    }
 }
-macro_rules! wire_enum{
- ($ty:path,$roundtrip:ident,internal,$tag:literal,$content:literal,{$($wire:literal=>$variant:ident $( { $($field:ident:($fw:literal,$ft:ty,$mode:ident)),*$(,)? } )? ),*$(,)?})=>{
- impl Wire for $ty{fn read<'de,D:de::Deserializer<'de>,C:FnMut()->bool>(seed:Seed<'_,'_,'_,C,Self>,d:D)->std::result::Result<Self,D::Error>{read_fields(seed,d)}}
- impl FieldsWire for $ty{const NAMES:&'static[&'static str]=&[];const TAGGED:bool=true;
- fn map<'de,A:MapAccess<'de>,C:FnMut()->bool>(seed:Seed<'_ ,'_ ,'_ ,C,Self>,mut a:A)->std::result::Result<Self,A::Error>{
- type Original=$ty;
- let mut tag=None;$($($(let mut $field=Deferred::new();)*)?)*
- loop{seed.work(1,0)?;let Some(key)=a.next_key_seed(KeySeed{state:seed.state,depth:seed.depth+1,names:&[$($($($fw),*)?),*],tag:Some($tag),tolerant:true})?else{break};
- match key{Key::Tag=>{if tag.is_some(){return Err(shape())}tag=Some(a.next_value_seed(KeySeed{state:seed.state,depth:seed.depth+1,names:&[$($wire),*],tag:None,tolerant:false})?);},$($( $(Key::Field($fw)=>{$field.set(a.next_value_seed(seed.child::<Scalar>())?);},)* )? )* _=>{a.next_value_seed(seed.child::<Ignored>())?;}}}
- match tag{$(Some(Key::Field($wire))=>Ok(Original::$variant $({$($field:$field.take::<$ft,A::Error>()?),*})?),)* _=>Err(shape())}}
- fn seq<'de,A:SeqAccess<'de>,C:FnMut()->bool>(seed:Seed<'_ ,'_ ,'_ ,C,Self>,mut a:A)->std::result::Result<Self,A::Error>{
- type Original=$ty;
- let tag=a.next_element_seed(KeySeed{state:seed.state,depth:seed.depth+1,names:&[$($wire),*],tag:None,tolerant:false})?.ok_or_else(shape)?;
- match tag{$(Key::Field($wire)=>{ $($(let $field=a.next_element_seed(seed.child::<$ft>())?.ok_or_else(shape)?;)*)? if a.next_element_seed(seed.child::<Ignored>())?.is_some(){return Err(shape())}Ok(Original::$variant $({$($field),*})?)},)* _=>Err(shape())}}
- }
- }
+macro_rules! wire_key_check {
+    ($invalid:ident;) => {};
+    ($invalid:ident; {$($field:ident),*}) => {
+        if $invalid {
+            return Err(shape());
+        }
+    };
+}
+macro_rules! wire_enum {
+    ($ty:path,$roundtrip:ident,internal,$tag:literal,$content:literal,{$($wire:literal=>$variant:ident $( { $($field:ident:($fw:literal,$ft:ty,$mode:ident)),*$(,)? } )? ),*$(,)?}) => {
+        impl Wire for $ty {
+            fn read<'de, D: de::Deserializer<'de>, C: FnMut() -> bool>(
+                seed: Seed<'_, '_, '_, C, Self>, d: D,
+            ) -> std::result::Result<Self, D::Error> {
+                read_fields(seed, d)
+            }
+        }
+        impl FieldsWire for $ty {
+            const NAMES: &'static [&'static str] = &[];
+            const TAGGED: bool = true;
+            fn map<'de, A: MapAccess<'de>, C: FnMut() -> bool>(
+                seed: Seed<'_, '_, '_, C, Self>, mut a: A,
+            ) -> std::result::Result<Self, A::Error> {
+                type Original = $ty;
+                let mut tag = None;
+                let mut invalid_keys = false;
+                $($($(let mut $field = Deferred::new();)*)?)*
+                loop {
+                    seed.work(1, 0)?;
+                    let Some(key) = a.next_key_seed(KeySeed {
+                        state: seed.state, depth: seed.depth + 1,
+                        names: &[$($($($fw),*)?),*], tag: Some($tag), tolerant: true,
+                    })? else { break };
+                    match key {
+                        Key::InvalidIdentifier => {
+                            invalid_keys = true;
+                            a.next_value_seed(seed.child::<Ignored>())?;
+                        }
+                        Key::Tag => {
+                            if tag.is_some() { return Err(shape()); }
+                            tag = Some(a.next_value_seed(KeySeed {
+                                state: seed.state, depth: seed.depth + 1,
+                                names: &[$($wire),*], tag: None, tolerant: false,
+                            })?);
+                        }
+                        $($($(Key::Field($fw) => {
+                            $field.set(a.next_value_seed(seed.child::<Scalar>())?);
+                        },)*)?)*
+                        _ => { a.next_value_seed(seed.child::<Ignored>())?; }
+                    }
+                }
+                match tag {
+                    $(Some(Key::Field($wire)) => {
+                        wire_key_check!(invalid_keys; $({$($field),*})?);
+                        Ok(Original::$variant $({$($field: $field.take::<$ft, A::Error>()?),*})?)
+                    },)*
+                    _ => Err(shape()),
+                }
+            }
+            fn seq<'de, A: SeqAccess<'de>, C: FnMut() -> bool>(
+                seed: Seed<'_, '_, '_, C, Self>, mut a: A,
+            ) -> std::result::Result<Self, A::Error> {
+                type Original = $ty;
+                let tag = a.next_element_seed(KeySeed {
+                    state: seed.state, depth: seed.depth + 1,
+                    names: &[$($wire),*], tag: None, tolerant: false,
+                })?.ok_or_else(shape)?;
+                match tag {
+                    $(Key::Field($wire) => {
+                        $($(let $field = a.next_element_seed(seed.child::<$ft>())?.ok_or_else(shape)?;)*)?
+                        if a.next_element_seed(seed.child::<Ignored>())?.is_some() {
+                            return Err(shape());
+                        }
+                        Ok(Original::$variant $({$($field),*})?)
+                    },)*
+                    _ => Err(shape()),
+                }
+            }
+        }
+    }
 }
 #[path = "module_output_wire_generated.rs"]
 mod generated;
@@ -829,20 +870,40 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
         raw: &[u8],
         maximum_owned_bytes: usize,
     ) -> Result<Option<PaidModuleOutput>> {
-        self.run(|ctx|{
- action_reader::qualify_allocations()?;
- oasis7_formal_protocol::controlled_authority::formal::bounded_cbor_data::probe_cbor_data_prefix_with_work_v1(raw,&mut|v,b,depth|ctx.charge_work_at_depth(v,b,depth))?;
- let _scratch_fee=ctx.memory.reserve(raw.len().checked_add(512).ok_or_else(allocation)?,MemoryClass::Ordinary)?;
- ctx.charge_work(1,raw.len() as u64)?;
- let mut scratch=Vec::new();scratch.try_reserve_exact(raw.len()).map_err(|_|allocation())?;scratch.resize(raw.len(),0);
- let fee=ctx.memory.reserve(size_of::<PaidModuleOutput>(),MemoryClass::Ordinary)?;
- if fee.bytes()>maximum_owned_bytes{return Err(allocation())}
- let state=RefCell::new(State{ctx,fee,maximum:maximum_owned_bytes,failure:None});
- let decoded={let input=MeteredRead{inner:SliceReadFixed::new(raw,&mut scratch),state:&state};let mut d=serde_cbor::Deserializer::new(input);
- let result=Seed::<C,oasis7_wasm_abi::ModuleOutput>{state:&state,depth:0,marker:PhantomData}.deserialize(&mut d);match result{Ok(value)=>d.end().map(|_|value),Err(e)=>Err(e)}};
- let State{ctx,fee,failure,..}=state.into_inner();
- if let Some(error)=failure{return Err(error)}
- match decoded{Ok(mut value)=>{value.output_bytes=raw.len() as u64;ctx.check()?;Ok(Some(PaidModuleOutput{value,fee}))},Err(_)=>Ok(None)}
- })
+        self.run(|ctx| {
+            action_reader::qualify_allocations()?;
+            oasis7_formal_protocol::controlled_authority::formal::bounded_cbor_data::probe_cbor_data_prefix_with_work_v1(
+                raw, &mut |visits, bytes, depth| ctx.charge_work_at_depth(visits, bytes, depth),
+            )?;
+            let scratch_bytes = raw.len().checked_add(ERROR_PHASE_BYTES).ok_or_else(allocation)?;
+            let _scratch_fee = ctx.memory.reserve(scratch_bytes, MemoryClass::Ordinary)?;
+            ctx.charge_work(64, (raw.len() + 3 * ERROR_TEXT_BOUND) as u64)?;
+            let mut scratch = Vec::new();
+            scratch.try_reserve_exact(raw.len()).map_err(|_| allocation())?;
+            scratch.resize(raw.len(), 0);
+            let fee = ctx.memory.reserve(size_of::<PaidModuleOutput>(), MemoryClass::Ordinary)?;
+            if fee.bytes() > maximum_owned_bytes { return Err(allocation()); }
+            let state = RefCell::new(State {
+                ctx, fee, maximum: maximum_owned_bytes, failure: None, raw_value_semantics: None,
+            });
+            let decoded = {
+                let input = MeteredRead { inner: SliceReadFixed::new(raw, &mut scratch), state: &state };
+                let mut parser = serde_cbor::Deserializer::new(input);
+                let result = Seed::<C, oasis7_wasm_abi::ModuleOutput> {
+                    state: &state, depth: 0, marker: PhantomData,
+                }.deserialize(&mut parser);
+                match result { Ok(value) => parser.end().map(|_| value), Err(error) => Err(error) }
+            };
+            let State { ctx, fee, failure, .. } = state.into_inner();
+            if let Some(error) = failure { return Err(error); }
+            match decoded {
+                Ok(mut value) => {
+                    value.output_bytes = raw.len() as u64;
+                    ctx.check()?;
+                    Ok(Some(PaidModuleOutput { value, fee }))
+                }
+                Err(_) => Ok(None),
+            }
+        })
     }
 }
