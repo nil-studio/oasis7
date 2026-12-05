@@ -3,6 +3,10 @@
 use super::*;
 use oasis7_world_state::control_page_cbor::OwnedWorldEvent;
 
+#[cfg(test)]
+#[path = "effect_event_replay_tests.rs"]
+mod tests;
+
 pub(super) struct ReplayJournal {
     identity: usize,
     total: usize,

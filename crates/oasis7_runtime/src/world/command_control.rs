@@ -20,7 +20,6 @@ pub(in crate::world) trait CommandEffectBackend: sealed::Sealed {
     fn charge_work_at_depth(&self, visits: u64, bytes: u64, depth: usize)
     -> Result<(), WorldError>;
     fn reserve_owned(&self, bytes: usize) -> Result<MemoryReservation, WorldError>;
-    fn json_map_allocation_bytes(&self, entries: usize) -> Result<usize, WorldError>;
     fn json_clone_allocation(&self, value: &JsonValue, depth: usize) -> Result<usize, WorldError>;
     fn retain_world_error(&self, error: WorldError, fee: MemoryReservation) -> WorldError;
     fn reject_legacy_path(&self) -> WorldError;
@@ -216,9 +215,6 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
                 )
             })
         }))
-    }
-    fn json_map_allocation_bytes(&self, entries: usize) -> Result<usize, WorldError> {
-        self.record(self.with_control(|_, _, _, ctx| ctx.event_json_map_allocation_bytes(entries)))
     }
     fn json_clone_allocation(&self, value: &JsonValue, depth: usize) -> Result<usize, WorldError> {
         self.record(self.with_control(|_, _, _, ctx| {

@@ -240,100 +240,206 @@ impl World {
         self.verify_parent_chain(&grant)
     }
 
-    pub(super) fn verify_issuer(&self, grant: &CapabilityGrantV2) -> Result<(), WorldError> { self.verify_issuer_with_revocation_state(&self.capability_revocation_state, grant) }
-    pub(in crate::world) fn verify_issuer_with_revocation_state(&self,state:&crate::capability_authorization::CapabilityRevocationState,grant:&CapabilityGrantV2)->Result<(),WorldError>{
-        self.verify_issuer_with_validation(state,grant,&mut validation_work::HotAuthorityValidation)
+    pub(super) fn verify_issuer(&self, grant: &CapabilityGrantV2) -> Result<(), WorldError> {
+        self.verify_issuer_with_revocation_state(&self.capability_revocation_state, grant)
     }
-    pub(in crate::world) fn verify_issuer_with_validation<K:validation_work::AuthorityValidationWork>(&self,state:&crate::capability_authorization::CapabilityRevocationState,grant:&CapabilityGrantV2,work:&mut K)->Result<(),K::Error>{
-        work.charge(20,0)?;
-        let issuer=&grant.issuer;
-        work.lookup(state.authority_records.len(),&issuer.issuer_id)?;
-        let authority=state.authority_records.get(&issuer.issuer_id).ok_or_else(||work.denied("issuer has no finalized authority record"))?;
-        validate_authority_record_with_validation(authority,work)?;
-        work.lookup(state.authority_finality_proofs.len(),&issuer.issuer_id)?;
-        let proof=state.authority_finality_proofs.get(&issuer.issuer_id).ok_or_else(||work.denied("issuer has no replayable finality proof"))?;
-        work.proof(self,authority,proof)?;
-        if !work.text_equal(&issuer.issuer_kind,&authority.issuer_kind)?
-            || issuer.governance_epoch!=authority.governance_epoch
-            || !work.text_equal(&issuer.finalized_receipt_id,&authority.finalized_receipt_id)?
-            || !work.text_equal(&issuer.key_id,&authority.key_id)?
-            || issuer.issuer_key_epoch!=authority.issuer_key_epoch
-            || !work.optional_equal(&issuer.authority_rotation_receipt_id,&authority.authority_rotation_receipt_id)?
-            || !work.text_equal(&grant.audience.world_id,&authority.world_id)?
-            || !work.text_equal(&grant.audience.branch_id,&authority.branch_id)?
-            || grant.audience.finality_epoch!=authority.finality_epoch {
+    pub(in crate::world) fn verify_issuer_with_revocation_state(
+        &self,
+        state: &crate::capability_authorization::CapabilityRevocationState,
+        grant: &CapabilityGrantV2,
+    ) -> Result<(), WorldError> {
+        self.verify_issuer_with_validation(
+            state,
+            grant,
+            &mut validation_work::HotAuthorityValidation,
+        )
+    }
+    pub(in crate::world) fn verify_issuer_with_validation<
+        K: validation_work::AuthorityValidationWork,
+    >(
+        &self,
+        state: &crate::capability_authorization::CapabilityRevocationState,
+        grant: &CapabilityGrantV2,
+        work: &mut K,
+    ) -> Result<(), K::Error> {
+        work.charge(20, 0)?;
+        let issuer = &grant.issuer;
+        work.lookup(state.authority_records.len(), &issuer.issuer_id)?;
+        let authority = state
+            .authority_records
+            .get(&issuer.issuer_id)
+            .ok_or_else(|| work.denied("issuer has no finalized authority record"))?;
+        validate_authority_record_with_validation(authority, work)?;
+        work.lookup(state.authority_finality_proofs.len(), &issuer.issuer_id)?;
+        let proof = state
+            .authority_finality_proofs
+            .get(&issuer.issuer_id)
+            .ok_or_else(|| work.denied("issuer has no replayable finality proof"))?;
+        work.proof(self, authority, proof)?;
+        if !work.text_equal(&issuer.issuer_kind, &authority.issuer_kind)?
+            || issuer.governance_epoch != authority.governance_epoch
+            || !work.text_equal(
+                &issuer.finalized_receipt_id,
+                &authority.finalized_receipt_id,
+            )?
+            || !work.text_equal(&issuer.key_id, &authority.key_id)?
+            || issuer.issuer_key_epoch != authority.issuer_key_epoch
+            || !work.optional_equal(
+                &issuer.authority_rotation_receipt_id,
+                &authority.authority_rotation_receipt_id,
+            )?
+            || !work.text_equal(&grant.audience.world_id, &authority.world_id)?
+            || !work.text_equal(&grant.audience.branch_id, &authority.branch_id)?
+            || grant.audience.finality_epoch != authority.finality_epoch
+        {
             return Err(work.denied("grant issuer or governance finality binding mismatch"));
         }
-        let key=work.public_key(&authority.public_key_hex,validation_work::AuthorityKeyPurpose::Issuer)?;
-        for encoded in [&issuer.signature,&grant.issuance_signature] {
-            work.charge(1,encoded.len() as u64)?;
-            let signature_hex=encoded.strip_prefix("ed25519:").ok_or_else(||work.denied("issuer signature algorithm is not ed25519"))?;
-            let signature=work.signature(signature_hex)?;
-            let body=work.body(grant,"canonical grant body")?;
-            key.verify(body.as_ref(),&signature).map_err(|_|work.denied("issuer signature verification failed"))?;
+        let key = work.public_key(
+            &authority.public_key_hex,
+            validation_work::AuthorityKeyPurpose::Issuer,
+        )?;
+        for encoded in [&issuer.signature, &grant.issuance_signature] {
+            work.charge(1, encoded.len() as u64)?;
+            let signature_hex = encoded
+                .strip_prefix("ed25519:")
+                .ok_or_else(|| work.denied("issuer signature algorithm is not ed25519"))?;
+            let signature = work.signature(signature_hex)?;
+            let body = work.body(grant, "canonical grant body")?;
+            key.verify(body.as_ref(), &signature)
+                .map_err(|_| work.denied("issuer signature verification failed"))?;
         }
         Ok(())
     }
 
-    pub(super) fn verify_live_revocation(&self, grant: &CapabilityGrantV2) -> Result<(), WorldError> { Self::verify_live_revocation_with_state(&self.capability_revocation_state, grant) }
-    pub(in crate::world) fn verify_live_revocation_with_state(state:&crate::capability_authorization::CapabilityRevocationState,grant:&CapabilityGrantV2)->Result<(),WorldError>{
-        Self::verify_revocation_with_validation(state,grant,&mut validation_work::HotAuthorityValidation)
+    pub(super) fn verify_live_revocation(
+        &self,
+        grant: &CapabilityGrantV2,
+    ) -> Result<(), WorldError> {
+        Self::verify_live_revocation_with_state(&self.capability_revocation_state, grant)
     }
-    pub(in crate::world) fn verify_revocation_with_validation<K:validation_work::AuthorityValidationWork>(state:&crate::capability_authorization::CapabilityRevocationState,grant:&CapabilityGrantV2,work:&mut K)->Result<(),K::Error>{
-        work.charge(1,0)?;
-        if state.epoch<grant.revocation_epoch {return Err(work.denied("revocation registry is stale"));}
-        work.lookup(state.revoked_grant_ids.len(),&grant.grant_id)?;
-        if state.revoked_grant_ids.contains(&grant.grant_id) {return Err(work.denied("grant is revoked or superseded"));}
-        work.lookup(state.superseded_by.len(),&grant.grant_id)?;
-        if state.superseded_by.contains_key(&grant.grant_id) {return Err(work.denied("grant is revoked or superseded"));}
+    pub(in crate::world) fn verify_live_revocation_with_state(
+        state: &crate::capability_authorization::CapabilityRevocationState,
+        grant: &CapabilityGrantV2,
+    ) -> Result<(), WorldError> {
+        Self::verify_revocation_with_validation(
+            state,
+            grant,
+            &mut validation_work::HotAuthorityValidation,
+        )
+    }
+    pub(in crate::world) fn verify_revocation_with_validation<
+        K: validation_work::AuthorityValidationWork,
+    >(
+        state: &crate::capability_authorization::CapabilityRevocationState,
+        grant: &CapabilityGrantV2,
+        work: &mut K,
+    ) -> Result<(), K::Error> {
+        work.charge(1, 0)?;
+        if state.epoch < grant.revocation_epoch {
+            return Err(work.denied("revocation registry is stale"));
+        }
+        work.lookup(state.revoked_grant_ids.len(), &grant.grant_id)?;
+        if state.revoked_grant_ids.contains(&grant.grant_id) {
+            return Err(work.denied("grant is revoked or superseded"));
+        }
+        work.lookup(state.superseded_by.len(), &grant.grant_id)?;
+        if state.superseded_by.contains_key(&grant.grant_id) {
+            return Err(work.denied("grant is revoked or superseded"));
+        }
         Ok(())
     }
-
 }
 
-pub(super) fn validate_authority_record(record:&CapabilityAuthorityRecord)->Result<(),WorldError>{
-    validate_authority_record_with_validation(record,&mut validation_work::HotAuthorityValidation)
+pub(super) fn validate_authority_record(
+    record: &CapabilityAuthorityRecord,
+) -> Result<(), WorldError> {
+    validate_authority_record_with_validation(record, &mut validation_work::HotAuthorityValidation)
 }
-pub(in crate::world) fn validate_authority_record_with_validation<K:validation_work::AuthorityValidationWork>(record:&CapabilityAuthorityRecord,work:&mut K)->Result<(),K::Error>{
-    for(field,value)in [
-        ("issuer_id",record.issuer_id.as_str()),("issuer_kind",record.issuer_kind.as_str()),("key_id",record.key_id.as_str()),
-        ("public_key_hex",record.public_key_hex.as_str()),("finalized_receipt_id",record.finalized_receipt_id.as_str()),
-        ("world_id",record.world_id.as_str()),("branch_id",record.branch_id.as_str()),("finality_block_hash",record.finality_block_hash.as_str()),("finality_status",record.finality_status.as_str()),
-    ]{
-        work.charge(1,(value.len() as u64)*2)?;
-        if value.trim().is_empty(){return Err(work.missing_authority_field(field));}
+pub(in crate::world) fn validate_authority_record_with_validation<
+    K: validation_work::AuthorityValidationWork,
+>(
+    record: &CapabilityAuthorityRecord,
+    work: &mut K,
+) -> Result<(), K::Error> {
+    for (field, value) in [
+        ("issuer_id", record.issuer_id.as_str()),
+        ("issuer_kind", record.issuer_kind.as_str()),
+        ("key_id", record.key_id.as_str()),
+        ("public_key_hex", record.public_key_hex.as_str()),
+        ("finalized_receipt_id", record.finalized_receipt_id.as_str()),
+        ("world_id", record.world_id.as_str()),
+        ("branch_id", record.branch_id.as_str()),
+        ("finality_block_hash", record.finality_block_hash.as_str()),
+        ("finality_status", record.finality_status.as_str()),
+    ] {
+        work.charge(1, (value.len() as u64) * 2)?;
+        if value.trim().is_empty() {
+            return Err(work.missing_authority_field(field));
+        }
     }
-    work.charge(3,2*("governance".len()+"system".len()+"kernel_migration".len()) as u64)?;
-    if !matches!(record.issuer_kind.as_str(),"governance"|"system"|"kernel_migration"){return Err(work.denied("authority record issuer kind is invalid"));}
-    work.charge(1,2*"finalized".len() as u64)?;
-    if record.finality_status!="finalized" {return Err(work.denied("authority record is not finalized"));}
-    if let Some(receipt)=&record.authority_rotation_receipt_id {
-        work.charge(1,2*receipt.len() as u64)?;
-        if receipt.trim().is_empty(){return Err(work.denied("capability authority rotation receipt cannot be empty"));}
+    work.charge(
+        3,
+        2 * ("governance".len() + "system".len() + "kernel_migration".len()) as u64,
+    )?;
+    if !matches!(
+        record.issuer_kind.as_str(),
+        "governance" | "system" | "kernel_migration"
+    ) {
+        return Err(work.denied("authority record issuer kind is invalid"));
     }
-    work.public_key(&record.public_key_hex,validation_work::AuthorityKeyPurpose::Record)?;
-    work.charge(record.revoked_grant_ids.len() as u64,0)?;
+    work.charge(1, 2 * "finalized".len() as u64)?;
+    if record.finality_status != "finalized" {
+        return Err(work.denied("authority record is not finalized"));
+    }
+    if let Some(receipt) = &record.authority_rotation_receipt_id {
+        work.charge(1, 2 * receipt.len() as u64)?;
+        if receipt.trim().is_empty() {
+            return Err(work.denied("capability authority rotation receipt cannot be empty"));
+        }
+    }
+    work.public_key(
+        &record.public_key_hex,
+        validation_work::AuthorityKeyPurpose::Record,
+    )?;
+    work.charge(record.revoked_grant_ids.len() as u64, 0)?;
     for id in &record.revoked_grant_ids {
-        work.charge(1,2*id.len() as u64)?;
-        if id.trim().is_empty(){return Err(work.denied("authority record contains an invalid supersession id"));}
+        work.charge(1, 2 * id.len() as u64)?;
+        if id.trim().is_empty() {
+            return Err(work.denied("authority record contains an invalid supersession id"));
+        }
     }
-    work.charge(record.superseded_by.len() as u64,0)?;
-    for(id,replacement)in &record.superseded_by {
-        let mut valid=!work.text_equal(id,replacement)?;
-        if valid {work.charge(1,64)?;valid=is_canonical_grant_id(id);}
-        if valid {work.charge(1,64)?;valid=is_canonical_grant_id(replacement);}
-        if valid {work.lookup(record.revoked_grant_ids.len(),replacement)?;valid=!record.revoked_grant_ids.contains(replacement);}
-        if !valid {return Err(work.denied("authority record contains an invalid supersession id"));}
+    work.charge(record.superseded_by.len() as u64, 0)?;
+    for (id, replacement) in &record.superseded_by {
+        let mut valid = !work.text_equal(id, replacement)?;
+        if valid {
+            work.charge(1, 64)?;
+            valid = is_canonical_grant_id(id);
+        }
+        if valid {
+            work.charge(1, 64)?;
+            valid = is_canonical_grant_id(replacement);
+        }
+        if valid {
+            work.lookup(record.revoked_grant_ids.len(), replacement)?;
+            valid = !record.revoked_grant_ids.contains(replacement);
+        }
+        if !valid {
+            return Err(work.denied("authority record contains an invalid supersession id"));
+        }
     }
-    work.charge(record.superseded_by.len() as u64,0)?;
-    for(grant_id,replacement)in &record.superseded_by {
-        let mut cursor=replacement.as_str();
-        let mut visited=work.new_visited()?;
+    work.charge(record.superseded_by.len() as u64, 0)?;
+    for (grant_id, replacement) in &record.superseded_by {
+        let mut cursor = replacement.as_str();
+        let mut visited = work.new_visited()?;
         loop {
-            work.lookup(record.superseded_by.len(),cursor)?;
-            let Some(next)=record.superseded_by.get(cursor)else{break};
-            if !work.insert_visited(&mut visited,cursor)? || work.text_equal(next,grant_id)? {return Err(work.denied("authority record supersession graph contains a cycle"));}
-            cursor=next;
+            work.lookup(record.superseded_by.len(), cursor)?;
+            let Some(next) = record.superseded_by.get(cursor) else {
+                break;
+            };
+            if !work.insert_visited(&mut visited, cursor)? || work.text_equal(next, grant_id)? {
+                return Err(work.denied("authority record supersession graph contains a cycle"));
+            }
+            cursor = next;
         }
     }
     Ok(())

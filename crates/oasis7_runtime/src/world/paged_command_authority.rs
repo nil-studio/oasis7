@@ -105,7 +105,7 @@ fn hex_array<const N: usize, C: FnMut() -> bool>(
     ctx.charge_work(1, encoded.len() as u64)?;
     // decode() checks odd length before examining any character. Preserve that
     // error class, then invalid hex before the exact-width conversion failure.
-    if encoded.len() % 2 != 0 {
+    if !encoded.len().is_multiple_of(2) {
         return Err(denial(ctx, invalid));
     }
     if !encoded.bytes().all(|b| b.is_ascii_hexdigit()) {

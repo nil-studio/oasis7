@@ -75,15 +75,6 @@ impl<
             })
         })
     }
-    fn reserve_temporary(&mut self, bytes: usize) -> Result<()> {
-        let control = self.control;
-        control.with_io(|_, _, _, ctx| {
-            let mut fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
-            self.temporary
-                .merge(&mut fee)
-                .map_err(PagedActionError::Invalid)
-        })
-    }
 }
 fn shape<C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
@@ -946,58 +937,59 @@ fn subject_admission<C: FnMut() -> bool>(
                 // The original binding uses the already-streaming JSON hash
                 // kernel. There is no former Vec to charge in this source.
                 let m = &w.chain_resource_manifest;
-                if let Some(genesis) = m.genesis_ref.as_deref().filter(|s| !s.is_empty()) {
-                    if !m.world_id.is_empty() && !m.chain_id.is_empty() {
-                        let text = add(add(m.world_id.len(), m.chain_id.len())?, genesis.len())?;
-                        let json = add(
-                            mul(text, 6)?,
-                            "oasis7-world-rule-world-v1".len() + 8 + 3 + 2,
-                        )?;
-                        ctx.charge_work(
-                            add(add(mul(json, 4)?, json.div_ceil(64))?, 32)? as u64,
-                            add(mul(json, 2)?, 64)? as u64,
-                        )?;
-                        phase = add(phase, 64)?;
-                    }
+                if let Some(genesis) = m.genesis_ref.as_deref().filter(|s| !s.is_empty())
+                    && !m.world_id.is_empty()
+                    && !m.chain_id.is_empty()
+                {
+                    let text = add(add(m.world_id.len(), m.chain_id.len())?, genesis.len())?;
+                    let json = add(
+                        mul(text, 6)?,
+                        "oasis7-world-rule-world-v1".len() + 8 + 3 + 2,
+                    )?;
+                    ctx.charge_work(
+                        add(add(mul(json, 4)?, json.div_ceil(64))?, 32)? as u64,
+                        add(mul(json, 2)?, 64)? as u64,
+                    )?;
+                    phase = add(phase, 64)?;
                 }
                 ctx.charge_work(2, 128)?; // quote binding vs computed plain64
-                if let Some(claim) = w.state.agent_claims.get(agent_id) {
-                    if let Some(source) = &claim.control_source {
-                        pair_work(ctx, &claim.target_agent_id, agent_id)?;
-                        pair_work(ctx, &claim.claim_owner_id, &source.root_agent_id)?;
-                        lookup_work(
-                            ctx,
-                            w.state.starter_oc_claims.len(),
-                            &source.root_agent_id,
-                            2,
+                if let Some(claim) = w.state.agent_claims.get(agent_id)
+                    && let Some(source) = &claim.control_source
+                {
+                    pair_work(ctx, &claim.target_agent_id, agent_id)?;
+                    pair_work(ctx, &claim.claim_owner_id, &source.root_agent_id)?;
+                    lookup_work(
+                        ctx,
+                        w.state.starter_oc_claims.len(),
+                        &source.root_agent_id,
+                        2,
+                    )?;
+                    lookup_work(
+                        ctx,
+                        w.capability_revocation_state.agent_identities.len(),
+                        &source.root_agent_id,
+                        1,
+                    )?;
+                    if let Some(root) = w.state.starter_oc_claims.get(&source.root_agent_id) {
+                        lookup_work(ctx, w.state.agents.len(), &root.agent_id, 1)?;
+                        pair_work(ctx, &root.agent_id, &source.root_agent_id)?;
+                        pair_work(ctx, &root.player_id, &source.player_id)?;
+                        // ResolvedOwner clones these three strings; its
+                        // source-id formatting may grow before returning.
+                        phase = add(
+                            phase,
+                            add(source.root_agent_id.len(), source.player_id.len())?,
                         )?;
-                        lookup_work(
-                            ctx,
-                            w.capability_revocation_state.agent_identities.len(),
-                            &source.root_agent_id,
-                            1,
+                        phase = add(phase, root.public_key.as_ref().map_or(0, String::len))?;
+                        phase = add(phase, add(mul("manufactured_claim:".len() + 64, 4)?, 8)?)?;
+                        let cloned = add(
+                            add(source.root_agent_id.len(), source.player_id.len())?,
+                            root.public_key.as_ref().map_or(0, String::len),
                         )?;
-                        if let Some(root) = w.state.starter_oc_claims.get(&source.root_agent_id) {
-                            lookup_work(ctx, w.state.agents.len(), &root.agent_id, 1)?;
-                            pair_work(ctx, &root.agent_id, &source.root_agent_id)?;
-                            pair_work(ctx, &root.player_id, &source.player_id)?;
-                            // ResolvedOwner clones these three strings; its
-                            // source-id formatting may grow before returning.
-                            phase = add(
-                                phase,
-                                add(source.root_agent_id.len(), source.player_id.len())?,
-                            )?;
-                            phase = add(phase, root.public_key.as_ref().map_or(0, String::len))?;
-                            phase = add(phase, add(mul("manufactured_claim:".len() + 64, 4)?, 8)?)?;
-                            let cloned = add(
-                                add(source.root_agent_id.len(), source.player_id.len())?,
-                                root.public_key.as_ref().map_or(0, String::len),
-                            )?;
-                            let formatted = "manufactured_claim:".len() + 64;
-                            ctx.charge_work(4, add(cloned, mul(formatted, 2)?)? as u64)?;
-                            pair_work(ctx, &source.player_id, &source.player_id)?; // rev root binding
-                            pair_work(ctx, &source.player_id, owner_binding)?; // final identity binding
-                        }
+                        let formatted = "manufactured_claim:".len() + 64;
+                        ctx.charge_work(4, add(cloned, mul(formatted, 2)?)? as u64)?;
+                        pair_work(ctx, &source.player_id, &source.player_id)?; // rev root binding
+                        pair_work(ctx, &source.player_id, owner_binding)?; // final identity binding
                     }
                 }
                 ctx.charge_work(128, 0)?; // all fixed tag/empty/sequence checks
@@ -1068,3 +1060,7 @@ fn read_unattached_context<C: FnMut() -> bool>(
         }
     })
 }
+
+#[cfg(test)]
+#[path = "paged_command_subject_tests.rs"]
+mod subject_tests;

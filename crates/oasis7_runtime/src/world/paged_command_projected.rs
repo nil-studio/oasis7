@@ -1,9 +1,7 @@
 //! The original projected-commit checks shared by Hot and the paid Cold frame.
 //! No proposal, root or DATA predicate here grants execution or recovery rights.
 use super::*;
-use crate::world::capability_authorization_command_stage::{
-    CommandEffectBackend, IndexedCommandControl,
-};
+use crate::world::capability_authorization_command_stage::IndexedCommandControl;
 use crate::world::capability_authorization_events::{
     HotRawCommandWork, IndexedRawCommandWork, RawCommandWork, RawHash, RawJson,
 };
@@ -43,14 +41,7 @@ pub(super) fn validate_hot(
         input,
         &mut HotRawCommandWork,
         |stage| stage.state_hash(),
-        |_, id| {
-            Ok(input
-                .staged
-                .pending_effects()
-                .iter()
-                .any(|intent| intent.identity_key() == id)
-                || world.inflight_effects.contains_key(id))
-        },
+        |_, id| input.staged.effect_is_durable(id),
     )
 }
 impl World {

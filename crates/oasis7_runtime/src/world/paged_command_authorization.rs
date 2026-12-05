@@ -14,10 +14,10 @@ mod json;
 mod owned;
 #[path = "paged_command_payload.rs"]
 mod payload;
-#[path = "paged_command_recorded.rs"]
-mod recorded;
 #[path = "paged_command_prepare.rs"]
 mod prepare;
+#[path = "paged_command_recorded.rs"]
+mod recorded;
 use crate::world::World;
 use crate::world::paged_actions::effects::{PreparedAuditData, ReceiptAllocations};
 pub(in crate::world) use event_memory::{
@@ -242,8 +242,7 @@ impl<V> PreparedMap<V> {
             values.push((key.clone(), None));
         }
         let mut update_position = 0;
-        let mut position = 0;
-        for key in base.keys() {
+        for (position, key) in base.keys().enumerate() {
             if !exists && key > &update.key {
                 old_positions.push(position + 1);
             } else {
@@ -252,7 +251,6 @@ impl<V> PreparedMap<V> {
             if key < &update.key {
                 update_position += 1;
             }
-            position += 1;
         }
         // Prepay installation's key lookups before exposing Ready. Old keys
         // and the one update are all known, so no post-install accounting is used.

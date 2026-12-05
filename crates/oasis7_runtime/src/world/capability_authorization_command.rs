@@ -12,7 +12,6 @@ pub(in crate::world) use projected::ProjectedCommandInput;
 use oasis7_wasm_abi::{
     AgentCommandResponse, CapabilityCatalogSnapshot, CapabilityGrantV2, ModuleCallInput,
     ModuleCallOrigin, ModuleKind, ModuleSandbox, canonical_hash, capability_scope_hash,
-    validate_module_command_declarations, validate_module_command_envelope,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -27,13 +26,10 @@ use super::super::{
 use super::World;
 use super::capability_authorization::deny;
 use super::capability_authorization_command_stage::TrustedCommandStage;
-use super::capability_authorization_state::{
-    budget_reservation_units, capability_actual_units, capability_budget_key,
-    validate_budget_account,
-};
+use super::capability_authorization_state::capability_actual_units;
 
 pub(in crate::world) enum CommandPreflight<'a> {
-    Idempotent(CapabilityAuthorizationAuditReceipt),
+    Idempotent(Box<CapabilityAuthorizationAuditReceipt>),
     Execute(CommandValidation<'a>),
 }
 pub(in crate::world) struct CommandValidation<'a> {
@@ -118,7 +114,7 @@ impl World {
             let CommandPreflight::Idempotent(receipt) = checked else {
                 unreachable!()
             };
-            return Ok((receipt, None));
+            return Ok((*receipt, None));
         };
         let mut budget_account = self
             .capability_budget_accounts

@@ -2,7 +2,6 @@
 //! The Hot implementation preserves the existing unmetered API. Indexed
 //! implementations retain concrete paid outputs; this trait grants no authority.
 use super::*;
-use oasis7_wasm_abi::CapabilityAuthorizationValidationError;
 use std::ops::Deref;
 
 pub(in crate::world) enum AuthorityKeyPurpose {

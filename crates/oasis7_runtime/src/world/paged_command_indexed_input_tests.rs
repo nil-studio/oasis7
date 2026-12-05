@@ -5,6 +5,122 @@ use crate::world::paged_actions::tests::{bootstrap, limits, pages, parent, quota
 use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
 use oasis7_proto::memory_budget::MemoryBudget;
 
+struct NoEffectsSandbox {
+    calls: usize,
+}
+impl ModuleSandbox for NoEffectsSandbox {
+    fn call(
+        &mut self,
+        _: &ModuleCallRequest,
+    ) -> std::result::Result<ModuleOutput, ModuleCallFailure> {
+        self.calls += 1;
+        Ok(ModuleOutput {
+            new_state: None,
+            effects: Vec::new(),
+            emits: Vec::new(),
+            tick_lifecycle: None,
+            output_bytes: 0,
+        })
+    }
+}
+
+#[test]
+fn paid_idempotent_box_and_returned_audit_remain_funded_after_context_drop() {
+    let memory = MemoryBudget::new(512 << 20, 0).unwrap();
+    let result = {
+        let pages = pages(&memory);
+        let (mut world, grant, catalog, response) = indexed_command_fixture(4, 4);
+        let mut sandbox = NoEffectsSandbox { calls: 0 };
+        let mut expected = world
+            .execute_trusted_module_command(
+                grant.clone(),
+                catalog.clone(),
+                response.clone(),
+                &mut (),
+                &mut sandbox,
+            )
+            .unwrap();
+        assert_eq!(sandbox.calls, 1);
+        expected.decision = "idempotent".to_owned();
+        let owner = bootstrap(world, &pages);
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let owner = owner
+            .bootstrap_effects(&mut pages.clone(), &mut ctx)
+            .map_err(|(_, e)| e)
+            .unwrap();
+        drop(ctx);
+        let mut tx = ExecutionTransaction::begin(
+            parent(owner.roots().clone()),
+            [72; 32],
+            &pages,
+            &memory,
+            limits(),
+        )
+        .unwrap();
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let mut sink = pages.clone();
+        let backend =
+            IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 1 << 20)
+                .unwrap();
+        let baseline = memory.used();
+        let command_limits = crate::world::PagedCommandLimits {
+            maximum_grant_owned_bytes: 1 << 20,
+            maximum_effect_original_bytes: 1 << 20,
+        };
+        let frame = PaidInputFrame::new(
+            &owner.state().world,
+            &backend,
+            &grant,
+            &catalog,
+            &response,
+            None,
+            command_limits,
+        )
+        .unwrap();
+        let CommandPreflight::Idempotent(audit) = frame.checked() else {
+            panic!("must reuse original nonce")
+        };
+        assert_eq!(**audit, expected);
+        assert!(
+            memory.used() >= baseline + size_of::<crate::CapabilityAuthorizationAuditReceipt>()
+        );
+        drop(frame);
+        assert_eq!(memory.used(), baseline);
+        let prepared = owner
+            .state()
+            .world
+            .prepare_indexed_trusted_module_command(
+                &backend,
+                &owner.state().command_allocations,
+                &owner.state().receipt_allocations,
+                command_limits,
+                super::super::IndexedCommandRequest {
+                    grant: &grant,
+                    catalog: &catalog,
+                    response: &response,
+                    sandbox: &mut sandbox,
+                    staged_context: None,
+                },
+            )
+            .unwrap();
+        assert!(prepared.contribution.is_none());
+        assert_eq!(*prepared.audit, expected);
+        assert_eq!(
+            sandbox.calls, 1,
+            "idempotency must not invoke the sandbox again"
+        );
+        prepared.audit
+    };
+    assert_eq!(memory.used(), result.reserved_bytes());
+    assert!(result.uses_budget(&memory));
+    drop(result);
+    assert_eq!(memory.used(), 0);
+}
+
 #[test]
 fn paid_retained_context_preserves_unavailable_and_prepays_its_real_copy_work() {
     use oasis7_formal_protocol::controlled_authority::formal::business_index::BusinessIndexRootV1;
