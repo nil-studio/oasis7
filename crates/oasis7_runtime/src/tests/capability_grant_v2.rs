@@ -3,7 +3,6 @@
 use super::super::*;
 use super::capability_grant_v2_catalog::budget_account_snapshot;
 pub(super) use super::capability_grant_v2_fixture::fixture_world_with_artifact;
-use super::pos;
 use ed25519_dalek::{Signer, SigningKey};
 use oasis7_wasm_abi::{
     AgentCommandResponse, CapabilityCatalogSnapshot, CapabilityGrantV2, CapabilitySubject,

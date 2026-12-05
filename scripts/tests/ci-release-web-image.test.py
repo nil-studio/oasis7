@@ -91,9 +91,10 @@ class SourceCompatibility(unittest.TestCase):
 
 class WorkflowRouting(unittest.TestCase):
     ROOT = globals()['ROOT']
-    IMAGE = "ghcr.io/nil-studio/oasis7/ci-rust-release-web@sha256:c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef"
-    IMAGE_SOURCE = "c07add93dad91431870597ea9a476d8d8e2097dc"
-    KEY = "ci-rust-release-web-c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef"
+    WEB_META = M.PUBLISHED_CI_BASE_IMAGES["rust-release-web"]
+    IMAGE = WEB_META["repository"] + "@" + WEB_META["digest"]
+    IMAGE_SOURCE = WEB_META["image_source"]
+    KEY = "ci-rust-release-web-" + WEB_META["digest"].removeprefix("sha256:")
 
     @staticmethod
     def job(text, name):
@@ -201,6 +202,221 @@ class WorkflowRouting(unittest.TestCase):
         self.assertNotIn('ci-rust-cache-toolchains.py', job)
         self.assertNotIn('shared-key: release-packages-web-wasm-trusted-v3', job)
         self.assertNotIn('uses: ./.github/actions/setup-linux-mold', job)
+
+
+class PublishedBaseImageParityTests(unittest.TestCase):
+    ROOT = globals()['ROOT']
+
+    FAMILY_IMAGE_TARGETS = {
+        "ordinary-image": "rust-ordinary-builder",
+        "rust-image-native": "rust-build",
+        "rust-image-components": "rust-build",
+        "rust-image-net": "rust-wasm-build",
+        "rust-image-support": "rust-package-runtime",
+        "formal-debug-image": "rust-build",
+        "formal-endpoint-image": "rust-build",
+        "ecs-image": "rust-build",
+        "release-web-image": "rust-release-web",
+        "release-linux-image": "rust-build",
+        "hosted-login-release": "rust-build",
+        "testnet-linux-image": "rust-build",
+    }
+
+    @classmethod
+    def collect_production_files(cls, root: Path) -> dict[str, str]:
+        files: dict[str, str] = {}
+        candidates = [
+            *sorted((root / ".github/workflows").glob("*.yml")),
+            *[p for p in sorted((root / "scripts").glob("*.py")) if not p.name.endswith(".test.py")],
+            *[p for p in sorted((root / "scripts").glob("*.sh")) if not p.name.endswith(".test.sh")],
+            *sorted((root / "docker/ci-base").rglob("Dockerfile")),
+        ]
+        for path in candidates:
+            rel = str(path.relative_to(root))
+            if rel == "scripts/ci-release-web-image.py":
+                continue
+            files[rel] = path.read_text(encoding="utf-8")
+        return files
+
+    @classmethod
+    def extract_image_pins(cls, path: str, text: str) -> list[tuple[str, str]]:
+        import ast
+
+        if "ci-" not in text or "sha256:" not in text:
+            return []
+        pins: list[tuple[str, str]] = []
+        pin_re = re.compile(r"(?:ghcr\.io/nil-studio/oasis7/)?(ci-[a-z0-9-]+)@(sha256:[0-9a-f]{64})")
+        if path.endswith(".py"):
+            tree = ast.parse(text, filename=path)
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                    for match in pin_re.finditer(node.value):
+                        pins.append((match.group(1), match.group(2)))
+        else:
+            for match in pin_re.finditer(text):
+                pins.append((match.group(1), match.group(2)))
+        return pins
+
+    @classmethod
+    def validate_manifest_and_consumers(
+        cls,
+        published: dict,
+        production_files: dict[str, str],
+        admission_families: dict[str, tuple[str, str, str]],
+    ) -> int:
+        # 1. Validate manifest schema and verify every entry belongs to ci-base-images.yml matrix.target.
+        ci_base_wf = production_files[".github/workflows/ci-base-images.yml"]
+        matrix_match = re.search(r"target:\s*\[([^\]]+)\]", ci_base_wf)
+        if not matrix_match:
+            raise AssertionError("ci-base-images.yml missing matrix.target list")
+        declared_targets = {item.strip() for item in matrix_match.group(1).split(",") if item.strip()}
+
+        by_repo_suffix: dict[str, str] = {}
+        for target, meta in published.items():
+            if target not in declared_targets:
+                raise AssertionError(f"published target {target!r} is not in ci-base-images.yml matrix.target")
+            expected_repo = f"ghcr.io/nil-studio/oasis7/ci-{target}"
+            if meta.get("repository") != expected_repo:
+                raise AssertionError(f"{target}: repository {meta.get('repository')!r} != {expected_repo!r}")
+            if not re.fullmatch(r"sha256:[0-9a-f]{64}", str(meta.get("digest", ""))):
+                raise AssertionError(f"{target}: invalid digest {meta.get('digest')!r}")
+            if not M.SHA.fullmatch(str(meta.get("image_source", ""))):
+                raise AssertionError(f"{target}: invalid image_source {meta.get('image_source')!r}")
+            if type(meta.get("publication_run_id")) is not int or meta["publication_run_id"] <= 0:
+                raise AssertionError(f"{target}: invalid publication_run_id {meta.get('publication_run_id')!r}")
+            by_repo_suffix[f"ci-{target}"] = target
+
+        # 2. Validate every @sha256: consumer pin across workflows, scripts, and derived leaf Dockerfiles.
+        checked_pins = 0
+        for rel_path, text in sorted(production_files.items()):
+            for repo_suffix, digest in cls.extract_image_pins(rel_path, text):
+                if repo_suffix not in by_repo_suffix:
+                    raise AssertionError(f"{rel_path}: unindexed published image {repo_suffix}@{digest}")
+                target = by_repo_suffix[repo_suffix]
+                expected_digest = published[target]["digest"]
+                if digest != expected_digest:
+                    raise AssertionError(
+                        f"{rel_path}: {repo_suffix} pin {digest} != manifest {expected_digest}"
+                    )
+                checked_pins += 1
+
+        # 3. Validate all image_source / IMAGE_SOURCE consumer bindings against their consumed image target.
+        web_source = published["rust-release-web"]["image_source"]
+        release_wf = production_files[".github/workflows/release-packages.yml"]
+        if f"--release-web-image-source {web_source}" not in release_wf:
+            raise AssertionError("release-packages.yml plan --release-web-image-source drifted from rust-release-web")
+        if f"--preflight --image-source {web_source}" not in release_wf:
+            raise AssertionError("release-packages.yml release_gate_web --image-source drifted from rust-release-web")
+
+        cache_wf = production_files[".github/workflows/rust-cache.yml"]
+        if f"--preflight --image-source {web_source}" not in cache_wf:
+            raise AssertionError("rust-cache.yml web-wasm-cache --image-source drifted from rust-release-web")
+
+        pkg_runtime_py = production_files["scripts/package-release-runtime-container.py"]
+        pkg_source = published["rust-package-runtime"]["image_source"]
+        if f"IMAGE_SOURCE = '{pkg_source}'" not in pkg_runtime_py:
+            raise AssertionError(
+                "scripts/package-release-runtime-container.py IMAGE_SOURCE drifted from rust-package-runtime"
+            )
+
+        viewer_source = published["rust-viewer"]["image_source"]
+        for wf_rel in (".github/workflows/rust.yml", ".github/workflows/rust-full.yml"):
+            wf_text = production_files[wf_rel]
+            viewer_step = re.search(
+                r"(?ms)^      - name: Select the compatible Viewer image environment\n"
+                r"        id: viewer-image-contract\n(.*?)(?=^      - )",
+                wf_text,
+            )
+            if not viewer_step:
+                raise AssertionError(f"{wf_rel}: missing viewer-image-contract step")
+            src_match = re.search(r"^\s+image_source=([0-9a-f]{40})\s*$", viewer_step.group(1), re.M)
+            if not src_match or src_match.group(1) != viewer_source:
+                raise AssertionError(
+                    f"{wf_rel}: viewer-image-contract image_source "
+                    f"{src_match.group(1) if src_match else None!r} != rust-viewer {viewer_source!r}"
+                )
+
+        # 4. Validate all image-bound cache namespaces in ci-rust-cache-admission.py::FAMILIES.
+        digest_re = re.compile(r"-([0-9a-f]{64})\Z")
+        image_families = {fam: ns for fam, (ns, _wf, _job) in admission_families.items() if digest_re.search(ns)}
+        if set(image_families) != set(cls.FAMILY_IMAGE_TARGETS):
+            raise AssertionError(
+                f"unmapped image cache families: {sorted(set(image_families) ^ set(cls.FAMILY_IMAGE_TARGETS))}"
+            )
+        for fam, ns in image_families.items():
+            target = cls.FAMILY_IMAGE_TARGETS[fam]
+            expected_hex = published[target]["digest"].removeprefix("sha256:")
+            actual_hex = digest_re.search(ns).group(1)
+            if actual_hex != expected_hex:
+                raise AssertionError(
+                    f"admission family {fam!r} namespace digest {actual_hex} != {target} {expected_hex}"
+                )
+        return checked_pins
+
+    def test_all_published_base_image_digests_sources_and_cache_families_match_manifest(self):
+        adm_spec = importlib.util.spec_from_file_location(
+            "ci_rust_cache_admission", self.ROOT / "scripts/ci-rust-cache-admission.py"
+        )
+        admission = importlib.util.module_from_spec(adm_spec)
+        adm_spec.loader.exec_module(admission)
+
+        prod_files = self.collect_production_files(self.ROOT)
+        checked = self.validate_manifest_and_consumers(
+            M.PUBLISHED_CI_BASE_IMAGES, prod_files, admission.FAMILIES
+        )
+        self.assertGreaterEqual(checked, 60)
+
+        # Candidate PR safety: editing docker/ci-base/Dockerfile or staging a new unconsumed target
+        # in ci-base-images.yml ahead of GHCR publication must NOT false-positive fail.
+        candidate_files = dict(prod_files)
+        candidate_files[".github/workflows/ci-base-images.yml"] = candidate_files[
+            ".github/workflows/ci-base-images.yml"
+        ].replace("workspace-support-fixture]", "workspace-support-fixture, next-gen-experimental]")
+        self.validate_manifest_and_consumers(
+            M.PUBLISHED_CI_BASE_IMAGES, candidate_files, admission.FAMILIES
+        )
+
+        # Negative #1 (#8355 viewer drift): stale viewer-image-contract image_source in rust.yml / rust-full.yml.
+        for wf_rel in (".github/workflows/rust.yml", ".github/workflows/rust-full.yml"):
+            drifted_viewer = dict(prod_files)
+            drifted_viewer[wf_rel] = drifted_viewer[wf_rel].replace(
+                "          image_source=c07add93dad91431870597ea9a476d8d8e2097dc",
+                "          image_source=acc7dcb68bbb9dd4458a305566d1ccd52cd648a5",
+                1,
+            )
+            with self.assertRaisesRegex(AssertionError, "viewer-image-contract image_source"):
+                self.validate_manifest_and_consumers(
+                    M.PUBLISHED_CI_BASE_IMAGES, drifted_viewer, admission.FAMILIES
+                )
+
+        # Negative #2: split-string Python script digest drift (e.g. package-release-runtime-container.py).
+        drifted_py_digest = dict(prod_files)
+        drifted_py_digest["scripts/package-release-runtime-container.py"] = drifted_py_digest[
+            "scripts/package-release-runtime-container.py"
+        ].replace("9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b", "f" * 64)
+        with self.assertRaisesRegex(AssertionError, "ci-rust-package-runtime pin"):
+            self.validate_manifest_and_consumers(
+                M.PUBLISHED_CI_BASE_IMAGES, drifted_py_digest, admission.FAMILIES
+            )
+
+        # Negative #3: derived leaf Dockerfile parent digest drift (docker/ci-base/ecs-oss/Dockerfile).
+        drifted_leaf = dict(prod_files)
+        drifted_leaf["docker/ci-base/ecs-oss/Dockerfile"] = drifted_leaf[
+            "docker/ci-base/ecs-oss/Dockerfile"
+        ].replace("379cad4f95a2b71df92e7138c01d9332cbb558d92e3b02ea58bd41d59dbbd95e", "e" * 64)
+        with self.assertRaisesRegex(AssertionError, "ci-api-runtime pin"):
+            self.validate_manifest_and_consumers(
+                M.PUBLISHED_CI_BASE_IMAGES, drifted_leaf, admission.FAMILIES
+            )
+
+        # Negative #4: admission cache family digest drift vs PUBLISHED_CI_BASE_IMAGES.
+        drifted_fam = dict(admission.FAMILIES, **{
+            "ordinary-image": ("ci-ordinary-image-" + "b" * 64, "rust.yml", "oasis7-test-build-trusted")
+        })
+        with self.assertRaisesRegex(AssertionError, "admission family 'ordinary-image' namespace digest"):
+            self.validate_manifest_and_consumers(
+                M.PUBLISHED_CI_BASE_IMAGES, prod_files, drifted_fam
+            )
 
 
 if __name__ == "__main__":

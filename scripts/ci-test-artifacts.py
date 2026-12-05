@@ -1681,14 +1681,19 @@ def validate_default_production_binary(manifest):
     validate_production_context(entry)
 
 
-_WASM_WORKER_LOGICAL = 'required-executable-oasis7_wasm_executor-bin-oasis7-wasm-worker'
-_WASM_WORKER_ENV = 'OASIS7_WASM_WORKER_TEST_BIN'
+_WORKER_DECLARATIONS = [(pkg, cap['test_worker_executable']) for pkg, cap in _DEFAULT_CAPS.items()
+                        if isinstance(cap, dict) and 'test_worker_executable' in cap]
+if len(_WORKER_DECLARATIONS) != 1:
+    raise ValueError('expected exactly one declared test worker executable')
+_WORKER_OWNER, _WORKER_SPEC = _WORKER_DECLARATIONS[0]
+_WASM_WORKER_LOGICAL = _WORKER_SPEC['logical']
+_WASM_WORKER_ENV = _WORKER_SPEC['env']
 
 
 def runtime_worker_harness(binary):
-    return (binary.get('package') == 'oasis7_runtime'
+    return (binary.get('package') == _WORKER_OWNER
             and binary.get('target_kind') == ['lib'] and binary.get('test') is True
-            and 'wasmtime' in binary.get('features', binary.get('enabled_features', ())))
+            and _WORKER_SPEC['feature'] in binary.get('features', binary.get('enabled_features', ())))
 
 
 def native_worker_host():
@@ -1701,8 +1706,9 @@ def linux_worker_target(triple):
 
 def worker_build_variant():
     return (_WASM_WORKER_LOGICAL,
-            ['build', '-p', 'oasis7_wasm_executor', '--bin', 'oasis7-wasm-worker', '--features', 'wasmtime'],
-            ['wasmtime'])
+            ['build', '-p', _WORKER_SPEC['package'], '--bin', _WORKER_SPEC['bin'],
+             '--features', ','.join(_WORKER_SPEC['features'])],
+            list(_WORKER_SPEC['features']))
 
 
 def validate_runtime_worker(manifest):
@@ -1716,10 +1722,10 @@ def validate_runtime_worker(manifest):
             raise ValueError('missing Runtime test worker executable')
         return
     if ((worker.get('package'), worker.get('target_kind'), worker.get('target'))
-            != ('oasis7_wasm_executor', ['bin'], 'oasis7-wasm-worker')
+            != (_WORKER_SPEC['package'], ['bin'], _WORKER_SPEC['bin'])
             or worker.get('test') is not False
-            or not isinstance(worker.get('features'), list) or 'wasmtime' not in worker['features']
-            or worker.get('requested_features') != ['wasmtime']):
+            or not isinstance(worker.get('features'), list) or not set(_WORKER_SPEC['features']).issubset(worker['features'])
+            or worker.get('requested_features') != _WORKER_SPEC['features']):
         raise ValueError('invalid Runtime test worker executable')
 
 
@@ -3113,9 +3119,9 @@ def formal_component_targets(scope):
                     cwd=str(Path(package['manifest_path']).parent.relative_to(ROOT)),
                     enabled_features=sorted(enabled), available_features=set(available))
     if native_worker_host() and any(runtime_worker_harness(binary) for binary in expected.values()):
-        package = packages['oasis7_wasm_executor']
+        package = packages[_WORKER_SPEC['package']]
         logical, _, features = worker_build_variant()
-        expected[logical] = dict(package=package['name'], target='oasis7-wasm-worker', target_kind=['bin'],
+        expected[logical] = dict(package=package['name'], target=_WORKER_SPEC['bin'], target_kind=['bin'],
             variant=logical, test=False, ordinary=False, requested_features=features,
             cwd=str(Path(package['manifest_path']).parent.relative_to(ROOT)),
             enabled_features=features, available_features=set(package['features']))
