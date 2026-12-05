@@ -291,9 +291,9 @@ impl World {
             for _ in 0..3 {
                 work.bootstrap_body(body)?;
             }
-            work.authorization(&record.authorized_action.authorization, true)?;
-            work.authorization(&record.authorized_action.authorization, false)?;
-            work.authorization(&body.authorization, false)?;
+            work.authorization(&record.authorized_action.authorization)?;
+            work.authorization(&record.authorized_action.authorization)?;
+            work.authorization(&body.authorization)?;
             work.work(
                 8 + record.authorized_action.authorization.signatures.len() as u64,
                 (old.signature_hex.len()

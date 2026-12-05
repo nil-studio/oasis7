@@ -405,7 +405,6 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
     pub(in crate::world) fn authorization(
         &mut self,
         value: &oasis7_agent_api::world_action::GovernanceAuthorizationV1,
-        cloned: bool,
     ) -> Result<(), WorldError> {
         self.depth(if value.signatures.is_empty() { 1 } else { 2 })?;
         let oasis7_agent_api::world_action::GovernanceAuthorizationV1 {
@@ -434,19 +433,9 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
             controller_account_id,
         ] {
             self.work(1, text.len() as u64)?;
-            if cloned {
-                self.text(text)?;
-            }
-        }
-        if cloned {
-            self.tree::<String, String>(signatures.len())?;
         }
         for (key, signature) in signatures {
             self.work(2, (key.len() + signature.len()) as u64)?;
-            if cloned {
-                self.text(key)?;
-                self.text(signature)?;
-            }
         }
         Ok(())
     }
@@ -472,7 +461,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
             activation_height: _,
             target_epoch: _,
         } = value;
-        self.authorization(authorization, false)?;
+        self.authorization(authorization)?;
         self.work(10, 0)?;
         for text in [
             rotation_id,
@@ -511,7 +500,7 @@ impl<'a, 'io, C: FnMut() -> bool> Admission<'a, 'io, C> {
             activation_height: _,
             target_epoch: _,
         } = value;
-        self.authorization(authorization, false)?;
+        self.authorization(authorization)?;
         self.work(10, 0)?;
         for text in [
             rotation_id,

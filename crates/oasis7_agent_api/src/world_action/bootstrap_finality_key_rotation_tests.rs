@@ -315,3 +315,16 @@ fn bootstrap_action_manual_serializer_preserves_envelope_and_packed_index() {
         Some(&serde_cbor::Value::Integer(91))
     );
 }
+
+#[test]
+fn borrowed_outer_context_keeps_signed_body_rejection_before_context_comparison() {
+    let mut value = body();
+    let mut outer = value.authorization.clone();
+    outer.signatures.insert("a".repeat(64), "b".repeat(128));
+    value.validate_authorization(&outer).unwrap();
+    value
+        .authorization
+        .signatures
+        .insert("c".repeat(64), "d".repeat(128));
+    assert!(value.validate_authorization(&outer).is_err());
+}
