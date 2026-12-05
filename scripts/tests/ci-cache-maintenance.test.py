@@ -655,9 +655,9 @@ class RetiredNamespaceTests(unittest.TestCase):
         'release-packages-web-wasm-trusted-v2': 'release-packages-web-wasm-trusted-v3',
         'oasis7-ecs-native-linux-packaging-v1': 'oasis7-ecs-native-linux-ecs-v2',
         'oasis7-ecs-native-linux-ecs-v1': 'oasis7-ecs-native-linux-ecs-v2',
-        'ci-ordinary-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63':
+        'ci-ordinary-image-f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c':
             'ci-ordinary-image-33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd',
-        'ci-rust-build-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63':
+        'ci-rust-build-0b13d0b5ba9051617eb6ab77a5af324f066af79bb2753d664b780535c2fe13a3':
             maintenance.RUST_IMAGE_DEPENDENCY_NAMESPACE,
         'ci-rust-build-822b05e151a77828e600b742ac3ec80449fbc41be107fcd724b20ce01a5afbf2':
             maintenance.RUST_IMAGE_DEPENDENCY_NAMESPACE,
