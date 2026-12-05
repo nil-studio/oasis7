@@ -136,6 +136,7 @@ pub(in crate::world) struct IndexedCommandParts {
     pub next_intent_id: u64,
     pub next_intent_id_era: u64,
     pub events: Vec<WorldEvent>,
+    pub event_fee: Option<MemoryReservation>,
     pub seed_fees: CommandSeedFees,
     pub fee: MemoryReservation,
 }
@@ -171,6 +172,7 @@ impl<'a> TrustedCommandStage<'a> {
             module_tick_routing_sample: None,
             indexed_allocations: Some(fee),
             indexed_seed_fees: Some(fees),
+            indexed_event_fee: None,
         })
     }
     pub(in crate::world) fn into_indexed_parts(self) -> Result<IndexedCommandParts> {
@@ -189,6 +191,7 @@ impl<'a> TrustedCommandStage<'a> {
             next_intent_id: self.next_intent_id,
             next_intent_id_era: self.next_intent_id_era,
             events: self.events,
+            event_fee: self.indexed_event_fee,
             seed_fees: self.indexed_seed_fees.ok_or(WorldError::JournalMismatch)?,
             fee: self
                 .indexed_allocations
@@ -198,6 +201,47 @@ impl<'a> TrustedCommandStage<'a> {
 }
 
 impl TrustedCommandStage<'_> {
+    pub(super) fn ensure_indexed_event_capacity(&mut self, additional: usize) -> Result<()> {
+        let CommandControl::Indexed(io) = self.control else {
+            return Ok(());
+        };
+        let capacity = self
+            .events
+            .len()
+            .checked_add(additional)
+            .ok_or(WorldError::JournalMismatch)?;
+        if capacity <= self.events.capacity() {
+            return Ok(());
+        }
+        let bytes = mul(capacity, size_of::<WorldEvent>())?;
+        io.charge_work_at_depth(capacity as u64, 0, 1)?;
+        let fee = io.reserve_owned(bytes)?;
+        let mut candidate = Vec::with_capacity(capacity);
+        if candidate.capacity() > capacity {
+            return Err(WorldError::JournalMismatch);
+        }
+        candidate.append(&mut self.events);
+        let old = std::mem::replace(&mut self.events, candidate);
+        drop(old);
+        drop(self.indexed_event_fee.replace(fee));
+        Ok(())
+    }
+    pub(super) fn reserve_indexed_output_events(
+        &mut self,
+        output: &oasis7_wasm_abi::ModuleOutput,
+    ) -> Result<()> {
+        let count = output
+            .effects
+            .len()
+            .checked_mul(2)
+            .and_then(|n| n.checked_add(output.emits.len()))
+            .and_then(|n| n.checked_add(usize::from(output.new_state.is_some())))
+            // One runtime charge, one authorization commit, and optional
+            // invocation context. No manifest maximum is used as a size.
+            .and_then(|n| n.checked_add(3))
+            .ok_or(WorldError::JournalMismatch)?;
+        self.ensure_indexed_event_capacity(count)
+    }
     pub(super) fn apply_indexed_module_runtime_charge(
         &mut self,
         charge: &ModuleRuntimeChargeEvent,
@@ -454,6 +498,7 @@ impl TrustedCommandStage<'_> {
 impl IndexedCommandParts {
     pub(in crate::world) fn reserved_owned_bytes(&self) -> usize {
         self.fee.bytes()
+            + self.event_fee.as_ref().map_or(0, MemoryReservation::bytes)
             + self.seed_fees.cache.bytes()
             + self.seed_fees.visuals.bytes()
             + self.seed_fees.schedule.bytes()

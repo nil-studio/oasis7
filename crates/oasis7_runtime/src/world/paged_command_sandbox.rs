@@ -38,6 +38,19 @@ pub(super) struct PreparedSandboxInput {
     pub bytes: ReservedValue<Vec<u8>>,
     _fee: MemoryReservation,
 }
+fn paid_deny(
+    io: &dyn CommandEffectBackend,
+    prefix: &str,
+    detail: &str,
+) -> Result<WorldError, WorldError> {
+    let length = add(prefix.len(), detail.len())?;
+    io.charge_work_at_depth(2, length as u64, 1)?;
+    let fee = io.reserve_owned(add(length, std::mem::size_of::<WorldError>())?)?;
+    let mut reason = String::with_capacity(length);
+    reason.push_str(prefix);
+    reason.push_str(detail);
+    Ok(io.retain_world_error(super::super::capability_authorization::deny(reason), fee))
+}
 fn control<T, R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bool>(
     io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
     f: impl FnOnce(&mut ControlPageContext<'_, C>) -> Result<T, ControlPageError>,
@@ -61,6 +74,171 @@ fn json_hash<T: serde::Serialize + ?Sized>(
 }
 
 impl TrustedCommandStage<'_> {
+    pub(super) fn call_indexed_module_raw<
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    >(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        manifest: &ModuleManifest,
+        input: &PreparedSandboxInput,
+        sandbox: &mut dyn ModuleSandbox,
+    ) -> Result<oasis7_wasm_abi::ModuleOutput, WorldError> {
+        use oasis7_proto::memory_budget::requested_btree_bytes;
+        let hash = &manifest.wasm_hash;
+        let n = self
+            .module_cache
+            .len()
+            .checked_add(1)
+            .ok_or(WorldError::JournalMismatch)?;
+        let mut backing = requested_btree_bytes::<String, ModuleArtifact>(n)
+            .ok_or(WorldError::JournalMismatch)?;
+        backing = add(
+            backing,
+            requested_btree_bytes::<String, u128>(n).ok_or(WorldError::JournalMismatch)?,
+        )?;
+        backing = add(
+            backing,
+            requested_btree_bytes::<u128, String>(n).ok_or(WorldError::JournalMismatch)?,
+        )?;
+        backing = add(
+            backing,
+            hash.len()
+                .checked_mul(5)
+                .ok_or(WorldError::JournalMismatch)?,
+        )?;
+        let height = usize::BITS as usize - n.leading_zeros() as usize;
+        let visits = (height + 2)
+            .checked_mul(72)
+            .ok_or(WorldError::JournalMismatch)?;
+        io.charge_work_at_depth(
+            visits as u64,
+            visits
+                .checked_mul(hash.len())
+                .and_then(|n| n.checked_mul(2))
+                .ok_or(WorldError::JournalMismatch)? as u64,
+            2,
+        )?;
+        let mut backing_fee = io.reserve_owned(backing)?;
+        self.indexed_seed_fees
+            .as_mut()
+            .ok_or(WorldError::JournalMismatch)?
+            .cache
+            .merge(&mut backing_fee)
+            .map_err(|_| WorldError::JournalMismatch)?;
+        let mut request_bytes = add(
+            std::mem::size_of::<oasis7_wasm_abi::ModuleCallRequest>(),
+            input.bytes.len(),
+        )?;
+        for length in [
+            manifest.module_id.len(),
+            input.trace.len(),
+            hash.len()
+                .checked_mul(2)
+                .ok_or(WorldError::JournalMismatch)?,
+            manifest.kind.entrypoint().len(),
+        ] {
+            request_bytes = add(request_bytes, length)?;
+        }
+        io.charge_work_at_depth(6, request_bytes as u64, 2)?;
+        // Declared before the request so its Strings/Vec and retained Arc are
+        // destroyed first on every sandbox success, error or unwind.
+        let _request_fee = io.reserve_owned(request_bytes)?;
+        let bytes = if let Some(artifact) = self.module_cache.get(hash) {
+            artifact.bytes
+        } else {
+            let height = usize::BITS as usize
+                - self.base.module_artifact_bytes.len().max(1).leading_zeros() as usize;
+            let visits = (height + 2)
+                .checked_mul(12)
+                .ok_or(WorldError::JournalMismatch)?;
+            io.charge_work_at_depth(
+                visits as u64,
+                visits
+                    .checked_mul(hash.len())
+                    .and_then(|n| n.checked_mul(2))
+                    .ok_or(WorldError::JournalMismatch)? as u64,
+                1,
+            )?;
+            let Some(bytes) = self.base.module_artifact_bytes.get(hash) else {
+                use std::fmt::Write;
+                let inner_length = add("module artifact bytes missing ".len(), hash.len())?;
+                io.charge_work_at_depth(1, inner_length as u64, 1)?;
+                let _inner_fee =
+                    io.reserve_owned(add(inner_length, std::mem::size_of::<String>())?)?;
+                let mut inner = String::with_capacity(inner_length);
+                write!(&mut inner, "module artifact bytes missing {hash}").expect("String write");
+                // Rust Debug escaping needs at most six ASCII bytes for an
+                // input byte; all surrounding variant/field text is fixed.
+                let maximum = inner_length
+                    .checked_mul(6)
+                    .and_then(|n| n.checked_add(128))
+                    .ok_or(WorldError::JournalMismatch)?;
+                io.charge_work_at_depth(1, maximum as u64, 1)?;
+                let fee = io.reserve_owned(add(maximum, std::mem::size_of::<WorldError>())?)?;
+                let mut reason = String::with_capacity(maximum);
+                write!(
+                    &mut reason,
+                    "sandbox: load module failed: ModuleChangeInvalid {{ reason: {inner:?} }}"
+                )
+                .expect("String write");
+                return Err(io.retain_world_error(
+                    super::super::capability_authorization::deny(reason),
+                    fee,
+                ));
+            };
+            let retained = add(bytes.len(), 2 * std::mem::size_of::<usize>())?;
+            let mut retained_fee = io.reserve_owned(retained)?;
+            self.indexed_seed_fees
+                .as_mut()
+                .ok_or(WorldError::JournalMismatch)?
+                .cache
+                .merge(&mut retained_fee)
+                .map_err(|_| WorldError::JournalMismatch)?;
+            let additional = self
+                .module_cache_additions
+                .len()
+                .checked_add(1)
+                .ok_or(WorldError::JournalMismatch)?;
+            let allocation = additional
+                .checked_mul(std::mem::size_of::<ModuleArtifact>())
+                .and_then(|n| n.checked_add(hash.len()))
+                .ok_or(WorldError::JournalMismatch)?;
+            io.charge_work_at_depth(additional as u64, allocation as u64, 2)?;
+            let mut fee = io.reserve_owned(allocation)?;
+            self.indexed_allocations
+                .as_mut()
+                .ok_or(WorldError::JournalMismatch)?
+                .merge(&mut fee)
+                .map_err(|_| WorldError::JournalMismatch)?;
+            if self.module_cache_additions.len() == self.module_cache_additions.capacity() {
+                self.module_cache_additions.reserve_exact(1);
+            }
+            self.module_cache.insert(ModuleArtifact {
+                wasm_hash: hash.clone(),
+                bytes: Arc::clone(bytes),
+            });
+            self.module_cache_additions.push(ModuleArtifact {
+                wasm_hash: hash.clone(),
+                bytes: Arc::clone(bytes),
+            });
+            Arc::clone(bytes)
+        };
+        let request = oasis7_wasm_abi::ModuleCallRequest {
+            module_id: manifest.module_id.clone(),
+            wasm_hash: hash.clone(),
+            trace_id: input.trace.clone(),
+            entrypoint: manifest.kind.entrypoint().to_owned(),
+            input: input.bytes.to_vec(),
+            limits: manifest.limits.clone(),
+            wasm_bytes: bytes,
+        };
+        match sandbox.call(&request) {
+            Ok(output) => Ok(output),
+            Err(failure) => Err(paid_deny(io, "sandbox: ", &failure.detail)?),
+        }
+    }
     pub(super) fn indexed_module_state(&self, module: &str) -> Option<&Vec<u8>> {
         self.module_states
             .get(module)
