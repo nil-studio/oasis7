@@ -1,5 +1,111 @@
 //! Independent legacy-wire fixtures. The original codec remains the oracle.
+use crate::control_page_cbor::{ControlPageContext, ControlPageError};
+use oasis7_formal_protocol::incremental_value::{ValueIoBudget, ValueTreeError};
+use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_wasm_abi::CanonicalCborWorkV1;
 use oasis7_wasm_abi::{ModuleEffectIntent, ModuleEmit, ModuleOutput, ModuleTickLifecycleDirective};
+
+fn allowance() -> CanonicalCborWorkV1 {
+    CanonicalCborWorkV1 {
+        visits_remaining: 10_000_000,
+        bytes_remaining: 128 << 20,
+        max_depth: 128,
+        max_map_keys: 256,
+        max_key_bytes: 4096,
+    }
+}
+fn no_io() -> ValueIoBudget {
+    ValueIoBudget {
+        nodes_remaining: 0,
+        read_bytes_remaining: 0,
+        write_bytes_remaining: 0,
+    }
+}
+
+#[test]
+fn module_output_wire_paid_values_and_malformed_recovery_match_original_codec() {
+    for (name, raw, _) in wire_cases() {
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = no_io();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, allowance(), 1000, || false).unwrap();
+        let baseline = memory.used();
+        let old = serde_cbor::from_slice::<ModuleOutput>(&raw);
+        let actual = ctx.try_decode_module_output_wire(&raw, 1 << 20).unwrap();
+        match (old, actual) {
+            (Ok(mut old), Some(actual)) => {
+                old.output_bytes = raw.len() as u64;
+                assert_eq!(actual.output(), &old, "{name}");
+                assert_eq!(
+                    serde_cbor::to_vec(actual.output()).unwrap(),
+                    serde_cbor::to_vec(&old).unwrap(),
+                    "{name}"
+                );
+                assert!(actual.reserved_owned_bytes() > 0);
+                assert!(memory.used() > baseline);
+                drop(actual);
+            }
+            (Err(_), None) => {
+                assert!(!ctx.is_poisoned(), "malformed guest output: {name}");
+                let valid = serde_cbor::to_vec(&output()).unwrap();
+                assert!(
+                    ctx.try_decode_module_output_wire(&valid, 1 << 20)
+                        .unwrap()
+                        .is_some()
+                );
+            }
+            (old, actual) => panic!(
+                "wire success-domain mismatch {name}: old={old:?}, paid={}",
+                actual.is_some()
+            ),
+        }
+        assert_eq!(memory.used(), baseline, "{name}");
+        drop(ctx);
+        assert_eq!(memory.used(), 0, "{name}");
+    }
+}
+
+#[test]
+fn module_output_wire_paid_graph_outlives_context_and_owned_limit_is_exact() {
+    let raw = serde_cbor::to_vec(&output()).unwrap();
+    let decode = |maximum| {
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = no_io();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, allowance(), 1000, || false).unwrap();
+        let succeeded = match ctx.try_decode_module_output_wire(&raw, maximum) {
+            Ok(Some(paid)) => {
+                let bytes = paid.reserved_owned_bytes();
+                drop(ctx);
+                assert_eq!(memory.used(), bytes);
+                assert_eq!(paid.output().effects[0].kind, "effect-λ");
+                drop(paid);
+                true
+            }
+            Err(ControlPageError::Value(ValueTreeError::ResourceLimited(_))) => {
+                assert!(ctx.is_poisoned());
+                drop(ctx);
+                false
+            }
+            _ => panic!("unexpected owned admission result"),
+        };
+        assert_eq!(memory.used(), 0);
+        succeeded
+    };
+    let (mut low, mut high) = (0, 1 << 20);
+    assert!(decode(high));
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if decode(middle) {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    assert!(low > 0);
+    assert!(decode(low));
+    assert!(!decode(low - 1));
+}
 
 fn output() -> ModuleOutput {
     ModuleOutput {
