@@ -13,7 +13,7 @@ import tomllib
 import uuid
 
 IMAGE = ('ghcr.io/nil-studio/oasis7/ci-rust-release-web'
-         '@sha256:1fdcfa0cf785b53080b6e9d1518b17b3c5e14b6605824138520d96d7de3f73f5')
+         '@sha256:c1f5148d4b671f0a79531f563266d3a2c3f01e69b481288782e5f67eedb787ef')
 ROOT = Path('/home/runner/work/oasis7/oasis7')
 TEMP = Path('/home/runner/work/_temp')
 MOLD = Path('/opt/oasis7-mold/3.0.0-v1')
@@ -122,7 +122,7 @@ def image_phase(phase, source, parent, scratch, docker_env):
     linker = MOLD / 'bin/oasis7-mold-gcc'
     identity = ROOT.stat()
     values = {
-        'PATH': '/opt/oasis7-node22/bin:/opt/oasis7-rust/bin:/usr/local/bin:/usr/bin:/bin',
+        'PATH': '/opt/oasis7-node26/bin:/opt/oasis7-rust/bin:/usr/local/bin:/usr/bin:/bin',
         'HOME': str(IMAGE_HOME), 'RUNNER_TEMP': str(IMAGE_HOME), 'TMPDIR': str(IMAGE_HOME),
         'CARGO_HOME': str(IMAGE_HOME / 'cargo'), 'GITHUB_WORKSPACE': str(ROOT),
         'RUSTUP_AUTO_INSTALL': '0', 'EXPECTED_SHA': source, 'CI_VERBOSE': '1',
@@ -146,7 +146,7 @@ test "$(id -u):$(id -g)" = 1001:1001
 test "$(stat -c '%d:%i' "$PWD")" = "$EXPECTED_WORKSPACE_ID"
 test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 test "$(rustc --version | cut -d ' ' -f 2)" = "$RUST_TOOLCHAIN"
-test "$(node --version | cut -d. -f1)" = v22
+test "$(node --version | cut -d. -f1)" = v26
 npm --version
 rustup target list --toolchain "$RUST_TOOLCHAIN" --installed | grep -Fx wasm32-unknown-unknown
 rustup target list --toolchain "$OASIS7_WASM_TOOLCHAIN" --installed | grep -Fx "$OASIS7_WASM_TARGET"

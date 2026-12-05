@@ -276,8 +276,8 @@ class WorkflowCorePart2(unittest.TestCase):
             self.assertIn('save-if: false', rust_cache_steps(job)[0])
             return
         allowed_images = (
-            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:f121df903f97527a7097134d39f25822c46a3775152768a9cbd591fe65ee987c',
-            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8',
+            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63',
+            'ghcr.io/nil-studio/oasis7/ci-rust-ordinary-builder@sha256:33c05cc739031fe501ec946fe88c1bce664c0c7dacba2ed7499b31e6ca4571bd',
         )
         image = re.search(r'^      image: (\S+)$', job, re.M)[1]
         self.assertIn(image, allowed_images)

@@ -53,7 +53,7 @@ jobs:
       actions: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9
+      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:159486c1ab45ed380edc10703af0dd480df377be88d1420aa859cb141677dac6
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -109,7 +109,7 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 5
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9
+      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:159486c1ab45ed380edc10703af0dd480df377be88d1420aa859cb141677dac6
       options: --user 1001:1001
       credentials:
         username: ${{ github.actor }}
@@ -749,7 +749,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
       options: --user 1001:1001
       credentials:
         username: ${{ github.actor }}
@@ -934,7 +934,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -967,7 +967,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1016,7 +1016,7 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+          shared-key: ci-rust-build-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -1086,7 +1086,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1203,7 +1203,7 @@ jobs:
       group: ci-cache-maintenance-main
       cancel-in-progress: false
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9
+      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:159486c1ab45ed380edc10703af0dd480df377be88d1420aa859cb141677dac6
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -1362,7 +1362,7 @@ jobs:
       actions: read
       packages: read
     container: &formal-candidate-container
-      image: &formal-candidate-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+      image: &formal-candidate-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
       options: >-
         --user 1001:1001 --init
         --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
@@ -1400,7 +1400,7 @@ jobs:
         if: env.FORMAL_CANDIDATE_IMAGE != ''
         run: |
           set -euo pipefail
-          test "$FORMAL_CANDIDATE_IMAGE" = ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+          test "$FORMAL_CANDIDATE_IMAGE" = ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
           test "$RUNNER_ENVIRONMENT/$RUNNER_OS/$RUNNER_ARCH" = github-hosted/Linux/X64
           case "$GITHUB_JOB" in
             formal-debug-build|formal-endpoint-build|formal-test-build|formal-process-tests) ;;
@@ -1484,7 +1484,7 @@ jobs:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
         with:
           save-if: false
-          shared-key: ci-formal-endpoint-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+          shared-key: ci-formal-endpoint-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
           cache-on-failure: false
@@ -1596,7 +1596,7 @@ jobs:
       actions: read
       packages: read
     container: &formal-trusted-container
-      image: &formal-trusted-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+      image: &formal-trusted-image ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
       options: >-
         --user 1001:1001 --init
         --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
@@ -1703,7 +1703,7 @@ jobs:
         env:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
         with:
-          shared-key: ci-formal-endpoint-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+          shared-key: ci-formal-endpoint-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
           cache-provider: github
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
@@ -1725,7 +1725,7 @@ jobs:
           OASIS7_FORMAL_BUILD_INPUTS: ${{ hashFiles('scripts/ci-formal-process-suites.json') }}
           GH_TOKEN: ${{ github.token }}
         with:
-          shared-key: ci-formal-endpoint-deps-image-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+          shared-key: ci-formal-endpoint-deps-image-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
           cache-provider: github
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM OASIS7_FORMAL_BUILD_INPUTS
@@ -1937,7 +1937,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9
+      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:159486c1ab45ed380edc10703af0dd480df377be88d1420aa859cb141677dac6
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -2008,7 +2008,7 @@ jobs:
             fromJSON(needs.select.outputs.plan).ordinary_artifact_partition_version == 2 &&
             fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version == 2 &&
             contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) &&
-            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd' || '' }}
+            'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63' || '' }}
       options: --user 1001:1001 --init
       volumes:
         - /home/runner/work/oasis7/oasis7:/home/runner/work/oasis7/oasis7
@@ -2217,7 +2217,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
       options: --user 1001:1001 --init
       credentials:
         username: ${{ github.actor }}
@@ -2226,8 +2226,8 @@ jobs:
       run:
         shell: bash
     env:
-      RUST_FORMAL_BUILD_IMAGE: ${{ needs.formal-test-build-trusted.result == 'success' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd' || '' }}
-      FORMAL_CANDIDATE_IMAGE: ${{ needs.formal-test-build.result == 'success' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd' || '' }}
+      RUST_FORMAL_BUILD_IMAGE: ${{ needs.formal-test-build-trusted.result == 'success' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63' || '' }}
+      FORMAL_CANDIDATE_IMAGE: ${{ needs.formal-test-build.result == 'success' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63' || '' }}
     steps:
       - *formal-candidate-container-isolation
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -2290,7 +2290,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9
+      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:159486c1ab45ed380edc10703af0dd480df377be88d1420aa859cb141677dac6
       options: --user 1001:1001
       credentials:
         username: ${{ github.actor }}
@@ -2336,7 +2336,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -2386,7 +2386,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+          shared-key: ci-rust-build-components-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -2460,7 +2460,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
       # Match the hosted runner owner of the workspace and temporary mounts.
       options: --user 1001:1001
       credentials:
@@ -2499,7 +2499,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+          shared-key: ci-rust-build-components-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -2538,7 +2538,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-wasm-build@sha256:57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6
+      image: ghcr.io/nil-studio/oasis7/ci-rust-wasm-build@sha256:5e3dc8fb747a34365bee2111549e2f81c00dbc78e418d98c2bef8d5c8821d35c
       # Match the hosted runner owner of the workspace and temporary mounts.
       options: --user 1001:1001
       credentials:
@@ -2577,7 +2577,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6
+          shared-key: ci-rust-wasm-build-5e3dc8fb747a34365bee2111549e2f81c00dbc78e418d98c2bef8d5c8821d35c
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -2621,7 +2621,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ needs.select.outputs.viewer_image_compatible == 'true' && 'ghcr.io/nil-studio/oasis7/ci-rust-viewer@sha256:24c8784c4d8f85b0b9e651f632cece06bb9259affe915fe281896290137e4e45' || '' }}
+      image: ${{ needs.select.outputs.viewer_image_compatible == 'true' && 'ghcr.io/nil-studio/oasis7/ci-rust-viewer@sha256:ebe48aa4b037b2511ae85c929f603c1f70b6e4883544a5ff7c2b41e753d3f9b0' || '' }}
       options: --user 1001:1001 --init
       credentials:
         username: ${{ github.actor }}
@@ -2647,7 +2647,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: env.VIEWER_IMAGE_COMPATIBLE != 'true'
         with:
-          node-version: '24'
+          node-version: '26'
           cache: npm
           cache-dependency-path: crates/oasis7_viewer/package-lock.json
       - name: Verify the preinstalled Viewer toolchain
@@ -2662,7 +2662,7 @@ jobs:
           test "$GITHUB_WORKSPACE" = /__w/oasis7/oasis7
           test -w /.cache/oasis7
           python3 -I -c 'import sys; assert sys.version_info[:2] == (3, 12)'
-          node -e 'if (!process.version.startsWith("v24.")) process.exit(1)'
+          node -e 'if (!process.version.startsWith("v26.")) process.exit(1)'
           npm --version
           rustc +"$RUST_TOOLCHAIN" --version
           rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
@@ -2736,7 +2736,7 @@ jobs:
            fromJSON(needs.select.outputs.plan).contract_job_consolidation_version != 6)
         with:
           save-if: false
-          shared-key: ${{ env.VIEWER_IMAGE_COMPATIBLE == 'true' && 'ci-rust-viewer-24c8784c4d8f85b0b9e651f632cece06bb9259affe915fe281896290137e4e45' || 'release-packages-web-wasm-trusted-v3' }}
+          shared-key: ${{ env.VIEWER_IMAGE_COMPATIBLE == 'true' && 'ci-rust-viewer-ebe48aa4b037b2511ae85c929f603c1f70b6e4883544a5ff7c2b41e753d3f9b0' || 'release-packages-web-wasm-trusted-v3' }}
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST
           cache-on-failure: false
@@ -2907,7 +2907,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ (matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image') && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd' || matrix.execution == 'signer-image' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd' || matrix.execution == 'image' && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf' || '' }}
+      image: ${{ (matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image') && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63' || matrix.execution == 'signer-image' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63' || matrix.execution == 'image' && 'ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b' || '' }}
       options: ${{ (matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image') && '--user 1001:1001' || matrix.execution == 'signer-image' && '--user 1001:1001' || '' }}
       credentials:
         username: ${{ github.actor }}
@@ -2981,7 +2981,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         if: matrix.execution == 'host' || matrix.execution == 'image'
         with:
-          node-version: '22'
+          node-version: '26'
       - name: Install pinned Rust toolchains
         if: matrix.execution == 'host'
         shell: bash
@@ -3027,7 +3027,7 @@ jobs:
         if: matrix.execution == 'image'
         with:
           save-if: false
-          shared-key: ci-rust-package-runtime-bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf
+          shared-key: ci-rust-package-runtime-9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -3035,7 +3035,7 @@ jobs:
         if: matrix.execution == 'signer-image'
         with:
           save-if: false
-          shared-key: ci-rust-build-components-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+          shared-key: ci-rust-build-components-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -3177,7 +3177,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
       # Match the hosted runner owner of the workspace and temporary mounts.
       options: --user 1001:1001
       credentials:
@@ -3218,7 +3218,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: false
-          shared-key: ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+          shared-key: ci-rust-build-3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           cache-on-failure: false
@@ -3269,7 +3269,7 @@ jobs:
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
     timeout-minutes: 16
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
       options: --user 1001:1001 --init
       credentials:
         username: ${{ github.actor }}
@@ -3451,7 +3451,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ${{ matrix.os == 'ubuntu-24.04' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd' || '' }}
+      image: ${{ matrix.os == 'ubuntu-24.04' && 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63' || '' }}
       options: --user 1001:1001 --init --tmpfs /opt/oasis7-mold:uid=1001,gid=1001,mode=0755,exec
       credentials:
         username: ${{ github.actor }}
@@ -3627,7 +3627,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a
       options: --user 0:0 --init
       credentials:
         username: ${{ github.actor }}
@@ -3675,7 +3675,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a
       options: --user 0:0 --init
       credentials:
         username: ${{ github.actor }}
@@ -3724,7 +3724,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 210
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -3782,7 +3782,7 @@ jobs:
           for name in CARGO_INCREMENTAL CARGO_PROFILE_DEV_DEBUG CARGO_PROFILE_TEST_DEBUG CARGO_TERM_COLOR CARGO_NET_RETRY CARGO_REGISTRIES_CRATES_IO_PROTOCOL; do
             test -n "${!name:-}"
           done
-          printf '%s\n' /opt/oasis7-node22/bin /home/runner/work/_temp/ci-tools/bin >>"$GITHUB_PATH"
+          printf '%s\n' /opt/oasis7-node26/bin /home/runner/work/_temp/ci-tools/bin >>"$GITHUB_PATH"
           rustup toolchain list
           test "$(rustup run "$RUST_TOOLCHAIN" rustc --version | cut -d ' ' -f2)" = "$RUST_TOOLCHAIN"
           rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
@@ -3836,7 +3836,7 @@ jobs:
           lock-digest: ${{ hashFiles('crates/oasis7_viewer/package-lock.json') }}
       - name: Install viewer web dependencies
         run: |
-          test "$(node -p 'process.versions.node.split(".")[0]')" = 22
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 26
           test "$(npm config get cache)" = /home/runner/.npm
           npm ci --prefix crates/oasis7_viewer
       - name: Install cargo-deny
@@ -3845,7 +3845,7 @@ jobs:
           tool: cargo-deny@0.19.9
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: ci-rust-full-regression-b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e-native-v1
+          shared-key: ci-rust-full-regression-31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a-native-v1
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           save-if: false
@@ -4022,7 +4022,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a
       options: --user 0:0 --init
       credentials:
         username: ${{ github.actor }}
@@ -4068,7 +4068,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a
       options: --user 0:0 --init
       credentials:
         username: ${{ github.actor }}
@@ -4117,7 +4117,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 210
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e
+      image: ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
@@ -4179,7 +4179,7 @@ jobs:
           for name in CARGO_INCREMENTAL CARGO_PROFILE_DEV_DEBUG CARGO_PROFILE_TEST_DEBUG CARGO_TERM_COLOR CARGO_NET_RETRY CARGO_REGISTRIES_CRATES_IO_PROTOCOL; do
             test -n "${!name:-}"
           done
-          printf '%s\n' /opt/oasis7-node22/bin /home/runner/work/_temp/ci-tools/bin >>"$GITHUB_PATH"
+          printf '%s\n' /opt/oasis7-node26/bin /home/runner/work/_temp/ci-tools/bin >>"$GITHUB_PATH"
           rustup toolchain list
           test "$(rustup run "$RUST_TOOLCHAIN" rustc --version | cut -d ' ' -f2)" = "$RUST_TOOLCHAIN"
           rustup target list --installed --toolchain "$RUST_TOOLCHAIN" | grep -Fx wasm32-unknown-unknown
@@ -4223,7 +4223,7 @@ jobs:
           printf 'OASIS7_PRODUCT_DOC_HEAD=%s\n' "$head_oid" >>"$GITHUB_ENV"
       - name: Install viewer web dependencies
         run: |
-          test "$(node -p 'process.versions.node.split(".")[0]')" = 22
+          test "$(node -p 'process.versions.node.split(".")[0]')" = 26
           test "$(npm config get cache)" = /home/runner/.npm
           npm ci --prefix crates/oasis7_viewer
       - name: Install cargo-deny
@@ -4232,7 +4232,7 @@ jobs:
           tool: cargo-deny@0.19.9
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          shared-key: ci-rust-full-regression-b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e-native-v1
+          shared-key: ci-rust-full-regression-31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a-native-v1
           add-rust-environment-hash-key: true
           env-vars: CARGO CC CFLAGS CXX CMAKE RUST OASIS7_WASM
           save-if: false
@@ -4418,7 +4418,7 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:3984caa42d82963f93af752bf79e3a07838f2c94279cfbb2deeb08f715cd62c9
+      image: ghcr.io/nil-studio/oasis7/ci-runtime@sha256:159486c1ab45ed380edc10703af0dd480df377be88d1420aa859cb141677dac6
       options: --user 1001:1001
       credentials:
         username: ${{ github.actor }}

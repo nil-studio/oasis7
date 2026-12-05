@@ -240,7 +240,7 @@ def validate_private_image_build_routes(job, package_runtime, fixture_service=Fa
 
 def validate_package_runtime_leaf(leaf, build):
     assert ('FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:'
-            'b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e AS runtime-base\n') in leaf
+            '31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a AS runtime-base\n') in leaf
     assert 'FROM runtime-base AS rust-package-runtime\n' in leaf
     assert 'apt-get install -y --no-install-recommends netcat-openbsd' in leaf
     assert 'RUN --network=none python3 /opt/package-runtime-build/prepare.py install-python' in leaf
@@ -256,7 +256,7 @@ def validate_package_runtime_leaf(leaf, build):
 
 def validate_fixture_service_leaf(leaf, build):
     assert leaf.startswith('FROM ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:'
-                           'b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e\n')
+                           '31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a\n')
     for required in (
             'COPY docker/ci-base/workspace-support-fixture/service.py /opt/oasis7-support-fixture/service.py',
             'COPY crates/oasis7_game_client/tests/fixtures/dev_test_local_linux.py /opt/oasis7-support-fixture/fixture.py',
@@ -281,7 +281,7 @@ def validate_fixture_service_leaf(leaf, build):
 
 class WorkflowCorePart9(unittest.TestCase):
     def assert_full_container_handoff(self, writer, candidate, producer):
-        pin = 'b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e'
+        pin = '31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a'
         self.assertIn(f'ci-rust-full-regression@sha256:{pin}', writer)
         self.assertIn('    timeout-minutes: 210', writer)
         self.assertIn("--user 1001:1001 --init", writer)
@@ -502,7 +502,7 @@ class WorkflowCorePart9(unittest.TestCase):
         job = JOBS['viewer-js-required']
         self.assertIn('uses: ./.github/actions/setup-ci-browser', job)
         self.assertIn('browser: agent', job)
-        self.assertIn("node-version: '24'", job)
+        self.assertIn("node-version: '26'", job)
         self.assertNotIn('cache-mode: write', job)
         group = re.search(r'^    viewer_js_required\) (.*?) ;;$',
                           (ROOT / 'scripts/ci-tests.sh').read_text(), re.M).group(1)
@@ -512,7 +512,7 @@ class WorkflowCorePart9(unittest.TestCase):
     def test_signed_read_codegen_runs_in_support_and_full(self):
         job = JOBS['workspace-support-other']
         self.assertIn('actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1', job)
-        self.assertIn("node-version: '22'", job)
+        self.assertIn("node-version: '26'", job)
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
         function = driver.split('run_signed_read_protocol_contract_tests() {', 1)[1].split('\n}', 1)[0]
         self.assertIn('protocol_codegen/generate.py check', function)
@@ -537,7 +537,7 @@ class WorkflowCorePart9(unittest.TestCase):
             performance = JOBS['viewer-performance-report']
             self.assertIn('uses: ./.github/actions/setup-ci-browser', performance)
             self.assertIn('browser: agent', performance)
-            self.assertIn("node-version: '24'", performance)
+            self.assertIn("node-version: '26'", performance)
             self.assertLess(performance.index('Install pinned performance browser'), performance.index('Execute selected group'))
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
         for job, forbidden in [('net', 'Verify pinned network source'),
@@ -669,7 +669,7 @@ class WorkflowCorePart9(unittest.TestCase):
         oss_leaf = ROOT / 'docker/ci-base/ecs-oss/Dockerfile'
         if oss_leaf.is_file():
             leaf = oss_leaf.read_text()
-            self.assertIn('FROM ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:ba7c763f7b634b672c6dccef1384bce4daf7abd44a65d613696a748891e3c0ed AS api-base\n', leaf)
+            self.assertIn('FROM ghcr.io/nil-studio/oasis7/ci-api-runtime@sha256:379cad4f95a2b71df92e7138c01d9332cbb558d92e3b02ea58bd41d59dbbd95e AS api-base\n', leaf)
             self.assertIn('FROM api-base AS ecs-oss-publisher\n', leaf)
             self.assertIn('RUN --network=none python3 /opt/oss-build/prepare.py install /tmp/oss-distributions\n', leaf)
             self.assertIn('COPY --from=sdk-builder /opt/oasis7-oss /opt/oasis7-oss\n', leaf)
@@ -685,7 +685,7 @@ class WorkflowCorePart9(unittest.TestCase):
             package_build = (ROOT / 'docker/ci-base/package-runtime/build.sh').read_text()
             validate_package_runtime_leaf(leaf, package_build)
             for invalid_leaf, invalid_build in (
-                    (leaf.replace('b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e', '0' * 64), package_build),
+                    (leaf.replace('31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a', '0' * 64), package_build),
                     (leaf.replace('RUN --network=none python3', 'RUN python3'), package_build),
                     (leaf.replace('--locked --offline', '--locked'), package_build),
                     (leaf, package_build.replace('--user 1001:1001', '--user 0:0')),
@@ -702,7 +702,7 @@ class WorkflowCorePart9(unittest.TestCase):
             service_build = (ROOT / 'docker/ci-base/workspace-support-fixture/build.sh').read_text()
             validate_fixture_service_leaf(leaf, service_build)
             for invalid_leaf, invalid_build in (
-                    (leaf.replace('b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e', '0' * 64), service_build),
+                    (leaf.replace('31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a', '0' * 64), service_build),
                     (leaf.replace('USER 0:1001', 'USER 0:0'), service_build),
                     (leaf, service_build.replace('--network none', '--network bridge')),
                     (leaf, service_build.replace('--cap-drop ALL', '--privileged')),

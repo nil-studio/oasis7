@@ -15,8 +15,8 @@ import tomllib
 import tempfile
 
 IMAGE = ('ghcr.io/nil-studio/oasis7/ci-rust-package-runtime@sha256:'
-         'bcd9594800f20b3cbf015cfb0a2b7ee521ba4433e06961516e392f2664783adf')
-IMAGE_SOURCE = 'dd693d14fd8e40aeddaab0e798af3d37d1fb941e'
+         '9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b')
+IMAGE_SOURCE = 'c07add93dad91431870597ea9a476d8d8e2097dc'
 IMAGE_INPUTS = tuple('docker/ci-base/package-runtime/' + name for name in
                      ('Dockerfile', 'build.sh', 'artifacts.json', 'prepare.py', 'smoke.py'))
 ROOT = Path('/home/runner/work/oasis7/oasis7')
@@ -194,7 +194,7 @@ def environment(source):
             or tuple(map(int, docker['server_api'].split('.'))) < (1, 48)):
         raise ValueError('package gate requires its fixed Docker clients and default daemon')
     for command, prefix in ((['rustc', '--version'], 'rustc 1.96.0 '),
-                            (['/opt/oasis7-node22/bin/node', '--version'], 'v22.'),
+                            (['/opt/oasis7-node26/bin/node', '--version'], 'v26.'),
                             (['/opt/oasis7-worker/bin/worker-build', '--version'], '0.7.5')):
         if not subprocess.check_output(command, text=True, timeout=20).strip().startswith(prefix):
             raise ValueError('package tool differs from its fixed image')

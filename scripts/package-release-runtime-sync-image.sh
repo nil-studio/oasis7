@@ -73,7 +73,7 @@ linker=/opt/oasis7-mold/3.0.0-v1/bin/oasis7-mold-gcc
 [[ "${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER:-}" == "$linker" && -x "$linker" ]]
 if [[ "$mode" == core ]]; then
   [[ "${GITHUB_ACTIONS:-}" == true ]]
-  image='ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:b6bf45ef5857af321c5d3ef28b045037ee2ae72633dd5c1f4ddcda2571787e9e'
+  image='ghcr.io/nil-studio/oasis7/ci-rust-full-regression@sha256:31dbe5ec562d0cdf476d3a216701fa828d152a93a93a376f144001e3ec17721a'
   netcat=/usr/bin/nc.openbsd
   netcat_verification=$(dpkg --verify netcat-openbsd)
   [[ "$(dpkg-query -W -f='${db:Status-Abbrev}|${Architecture}' netcat-openbsd)" == 'ii |amd64' &&
@@ -139,7 +139,7 @@ time "${daemon[@]}" pull "$image"
       test "$(git rev-parse --verify "HEAD^1")" = "$OASIS7_PRODUCT_DOC_BASE"
       test "$EXPECTED_SHA" = "$OASIS7_PRODUCT_DOC_HEAD"
       /usr/local/bin/nc -h 2>&1 | grep -F OpenBSD
-      export PATH="/opt/oasis7-node22/bin:$PATH"
+      export PATH="/opt/oasis7-node26/bin:$PATH"
       node --version
       npm --version
       clang --print-targets | grep -w wasm32
