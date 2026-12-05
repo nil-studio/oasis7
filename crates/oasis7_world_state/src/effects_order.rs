@@ -841,8 +841,9 @@ mod identity;
 mod operations;
 pub use operations::{
     EffectAppendResult, EffectDispatchResult, append_indexed_effect, dispatch_indexed_effect_front,
-    read_effect_owner_metadata, read_indexed_effect_receipt_link,
-    remove_indexed_effect_original, remove_indexed_effect_receipt_link, remove_indexed_effect_receipt_state, write_effect_owner_metadata,
+    read_effect_owner_metadata, read_indexed_effect_receipt_link, remove_indexed_effect_original,
+    remove_indexed_effect_receipt_link, remove_indexed_effect_receipt_state,
+    write_effect_owner_metadata,
 };
 
 #[path = "effects_receipt_data.rs"]

@@ -1,9 +1,9 @@
 //! Canonical authorization bytes from the actual transaction prefix.
 //! Only the link map is cold here; this does not qualify the other Hot fields.
 use super::*;
-use std::collections::BTreeMap;
 use crate::commitment_envelope::AuthorizationRootCommitmentView;
 use serde::ser::{Error as _, Impossible, SerializeMap, SerializeStruct};
+use std::collections::BTreeMap;
 
 /// Output is provisional until this function and the owner's fresh-fence
 /// finish succeed. No cold key collection, independent root or seal is made.

@@ -1,5 +1,7 @@
 //! Emit the reviewed Action, WorldEvent and Grant decoders from the same closed model.
-use super::{Attrs, Decl, Model, Site, attrs, closed_model, site_attrs, validate_semantic_contracts};
+use super::{
+    Attrs, Decl, Model, Site, attrs, closed_model, site_attrs, validate_semantic_contracts,
+};
 use quote::ToTokens;
 use std::{
     collections::{BTreeMap, BTreeSet},
