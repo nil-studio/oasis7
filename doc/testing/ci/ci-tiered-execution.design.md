@@ -431,7 +431,7 @@ ordinary/Formal 的 compact 归档使用单线程 zstd level 3、8 MiB window �
 
 zstd decoder 使用 64 MiB 窗口/内存参数上限（非进程 RSS 承诺），压缩输入、物理 payload、逻辑展开和 tar 终止均有界；拒绝附加帧、截断、校验失败、路径穿越及多余成员。共享 reader 保留 gzip 支持供 ECS 使用。归档与外层 actions/cache 上传包装分别量测，不能直接把压缩文件大小当上传上界。
 
-额外的退役白名单只接受完整 `v0-rust-{family}-Linux-x64-{8hex environment}-{8hex dependencies}` 与 main ref：旧 `ci-shared-native-trusted-v3`、`ci-full-regression-trusted-v2` 及四个 `release-packages-release-gate-{runtime-core,runtime-support,runtime-sync,soak}-trusted-v2` 由 `ci-shared-native-trusted-v4` 替代；旧 Web `release-packages-web-wasm-trusted-v2` 由同名 v3 替代；ECS `oasis7-ecs-native-linux-{packaging,ecs}-v1` 由 `oasis7-ecs-native-linux-ecs-v2` 替代；退役或已被统一 digest 取代的旧 `ci-rust-build-*`（含 `0b13d0b5`、`bc886637`、`cdc88967`、`d35b866d`、`822b05e1`）、旧 `ci-ordinary-image-f121df90*` 及旧 `68c87996`/`068f6982` 镜像族均登记在 `RETIRED_NAMESPACES` 中指向其活跃后继。只有对应替代族存在非零、合法 main 条目且两次完整清点中身份不变，才允许退役该旧命名空间。该规则不删除替代族；替代族的同环境依赖冗余由下面的独立规则处理。近似命名、其他 ref 和其他族只统计，不按最新时间推断整个环境 hash 可删。
+额外的退役白名单只接受完整 `v0-rust-{family}-Linux-x64-{8hex environment}-{8hex dependencies}` 与 main ref：旧 `ci-shared-native-trusted-v3`、`ci-full-regression-trusted-v2` 及四个 `release-packages-release-gate-{runtime-core,runtime-support,runtime-sync,soak}-trusted-v2` 由 `ci-shared-native-trusted-v4` 替代；旧 Web `release-packages-web-wasm-trusted-v2` 由同名 v3 替代；ECS `oasis7-ecs-native-linux-{packaging,ecs}-v1` 由 `oasis7-ecs-native-linux-ecs-v2` 替代；退役或已被统一 digest 取代的旧 `ci-rust-build-*`（含 `0b13d0b5`、`bc886637`、`cdc88967`、`d35b866d`、`822b05e1`、`fe9fdd6a`）、旧 `ci-ordinary-image-{f121df90,714b3f42}*`、旧 `ci-rust-wasm-build-57c5784d*`、旧 `ci-rust-package-runtime-bcd95948*`、旧 `ci-rust-release-web-1fdcfa0c*` 及旧 `68c87996`/`068f6982`/`fe9fdd6a` 衍生镜像族均登记在 `RETIRED_NAMESPACES` 中指向其活跃后继。只有对应替代族存在非零、合法 main 条目且两次完整清点中身份不变，才允许退役该旧命名空间。该规则不删除替代族；替代族的同环境依赖冗余由下面的独立规则处理。近似命名、其他 ref 和其他族只统计，不按最新时间推断整个环境 hash 可删。
 
 依赖冗余白名单包括 `ci-shared-native-trusted-v4`、`oasis7-ecs-native-linux-ecs-v2`、`release-packages-web-wasm-trusted-v3`、`oasis7-package-native-Linux-native-packaging-trusted-v2`、`release-packages-package-native-Windows-native-trusted-v2` 和 `release-packages-package-native-macOS-x86_64-apple-darwin-trusted-v2`。解析器为每个已知命名空间枚举实际宿主平台/架构（Linux-x64、Windows_NT-x64、Darwin-arm64/x64），不将 macOS 的 x86_64 编译目标误作宿主架构；未知组合不受管。
 
@@ -451,7 +451,7 @@ Release 的跨平台 writer 使用同一 helper 的归档准入规则，通过�
 
 失败只使可选 cache action 停止，构建走原冷路径；不修改系统 tar、上游 bundle、key 或恢复范围。Windows 的绝对 Git tar 和 macOS gtar 均经过该共同边界。
 
-上传前验证当前可信 main 的仓库、workflow、source、job、事件及 REST run 身份，然后复用完整库存与额度规则；最终归档已经包含 action 的 tar/压缩包装，不再以比例推测，也不重复加一层不存在的包装。清点后重新确认文件身份和长度，只有实际库存加该归档不超过有效预算才允许 tar 调用返回成功。
+上传前验证当前可信 main 的仓库、workflow、source、job、事件及 REST run 身份（其中 `ordinary-image` 与 `formal-{debug,endpoint}*` 可信构建 writer 与 workspace 缓存一致，在 `schedule` / 手动 `full` `workflow_dispatch` 下同时接受 `rust.yml` 与 `rust-full.yml` 且要求 `GITHUB_WORKFLOW_REF` 与 REST `run.path` 逐字一致，`push` 仅接受 `rust.yml`），然后复用完整库存与额度规则；最终归档已经包含 action 的 tar/压缩包装，不再以比例推测，也不重复加一层不存在的包装。清点后重新确认文件身份和长度，只有实际库存加该归档不超过有效预算才允许 tar 调用返回成功。
 
 Rust cache 的容器化依赖 writer（原 `shared-native-cache` 已退役）与 ECS `native-trusted` 仅需 `actions: read`，删除权限仍留在既有维护 job；安装适配器失败则跳过该可选缓存 action，继续冷构建。
 

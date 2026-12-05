@@ -43,13 +43,15 @@ PERIODIC_NON_FULL_REASONS = frozenset({
 MAIN_FAST_COOLDOWN_SECONDS = 2 * 3600
 MAIN_FAST_DEFERRED_ARTIFACT_PREFIX = "ci-main-fast-deferred-"
 MAIN_FAST_CACHE_ROTATION_FILES = frozenset({
+    ".github/workflows/_reusable-rust-ordinary-builds.yml",
     "Cargo.lock",
     "Cargo.toml",
     "rust-toolchain",
     "rust-toolchain.toml",
-    "scripts/ci-workspace-cache.py",
     "scripts/ci-cache-archive.py",
+    "scripts/ci-rust-cache-admission.py",
     "scripts/ci-rust-cache-toolchains.py",
+    "scripts/ci-workspace-cache.py",
 })
 MAIN_FAST_CACHE_ROTATION_PREFIXES = (".cargo/",)
 API_BUDGET_SECONDS = 120

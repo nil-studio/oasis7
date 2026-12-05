@@ -1,0 +1,739 @@
+{
+  "format": "action-v2-enum-coverage",
+  "baseline": "8189377e34dd745ce83cf680e578a890fede428a",
+  "scope": "Actual Action JSON paths; includes legacy top-level and two rotation vectors. No generated decoder used. This is coverage of schema enum branches, not authorization or complete combination coverage.",
+  "entries": [
+    {
+      "type": "Action",
+      "variants": [
+        "WorldRule",
+        "WorldServiceIntent",
+        "RegisterAgent",
+        "MoveAgent",
+        "QueryObservation",
+        "EmitObservation",
+        "BodyAction",
+        "EmitBodyAttributes",
+        "ExpandBodyInterface",
+        "DeployModuleArtifact",
+        "CompileModuleArtifactFromSource",
+        "InstallModuleFromArtifact",
+        "InstallModuleFromArtifactWithFinality",
+        "InstallModuleToTargetFromArtifact",
+        "InstallModuleToTargetFromArtifactWithFinality",
+        "UpgradeModuleFromArtifact",
+        "UpgradeModuleFromArtifactWithFinality",
+        "ModuleReleaseSubmit",
+        "ModuleReleaseShadow",
+        "ModuleReleaseSubmitAttestation",
+        "ModuleReleaseApproveRole",
+        "ModuleReleaseBindRoles",
+        "ModuleReleaseReject",
+        "ModuleReleaseApply",
+        "ModuleReleaseApplyWithFinality",
+        "RollbackModuleInstance",
+        "RollbackModuleInstanceWithFinality",
+        "ListModuleArtifactForSale",
+        "BuyModuleArtifact",
+        "DelistModuleArtifact",
+        "DestroyModuleArtifact",
+        "PlaceModuleArtifactBid",
+        "CancelModuleArtifactBid",
+        "TransferResource",
+        "CollectData",
+        "CollectDataAuthenticated",
+        "GrantDataAccess",
+        "RevokeDataAccess",
+        "RedeemPower",
+        "RedeemPowerSigned",
+        "ApplyNodePointsSettlementSigned",
+        "InitializeMainTokenGenesis",
+        "ClaimMainTokenVesting",
+        "TransferMainToken",
+        "ApplyMainTokenEpochIssuance",
+        "SettleMainTokenFee",
+        "UpdateMainTokenPolicy",
+        "DistributeMainTokenTreasury",
+        "TopUpRestrictedStarterClaimLiveopsPool",
+        "IssueRestrictedStarterClaimGrant",
+        "RevokeRestrictedStarterClaimGrant",
+        "ClaimAgent",
+        "ClaimStarterOc",
+        "ReleaseAgentClaim",
+        "TransferMaterial",
+        "RegisterLogisticsRoute",
+        "SetLogisticsRouteAvailability",
+        "FormAlliance",
+        "JoinAlliance",
+        "LeaveAlliance",
+        "DissolveAlliance",
+        "DeclareWar",
+        "OpenGovernanceProposal",
+        "CastGovernanceVote",
+        "ResolveCrisis",
+        "GrantMetaProgress",
+        "UpdateGameplayPolicy",
+        "UpdateRestrictedStarterClaimAdminRegistry",
+        "SubmitGovernanceValidatorAdmission",
+        "ApproveGovernanceValidatorAdmission",
+        "ActivateGovernanceValidatorAdmission",
+        "RevokeGovernanceValidatorAdmission",
+        "OpenEconomicContract",
+        "AcceptEconomicContract",
+        "SettleEconomicContract",
+        "EmitResourceTransfer",
+        "BuildFactory",
+        "BuildFactoryWithModule",
+        "MaintainFactory",
+        "RecycleFactory",
+        "ScheduleEssentialRecipe",
+        "ScheduleRecipe",
+        "PauseFactoryProduction",
+        "ScheduleRecipeWithModule",
+        "ValidateProduct",
+        "ValidateProductWithModule",
+        "GovernMaterialProfile",
+        "GovernProductProfile",
+        "GovernRecipeProfile",
+        "GovernFactoryProfile",
+        "RotateGovernanceValidatorFinalityKeyV1",
+        "RotateGovernanceBootstrapFinalityKeyV1"
+      ],
+      "paths": [
+        {
+          "path": "/type",
+          "where": {}
+        }
+      ]
+    },
+    {
+      "type": "WorldRuleCommandV1",
+      "variants": [
+        "IndustrialWork",
+        "RecipeSubstitution",
+        "MinimumService",
+        "OrganizationContinuity",
+        "EmergencySupply",
+        "DepositOrganizationEstate",
+        "OpenOrganizationProtection",
+        "BeginOrganizationDissolution",
+        "AdvanceOrganization",
+        "GrantOrganizationScope",
+        "RevokeOrganizationScope",
+        "RequestOrganizationRecovery",
+        "ResolveOrganizationRecovery",
+        "DisposeOrganizationEstate",
+        "AuthorizeSupply",
+        "RequestSupply",
+        "FreezeSupply",
+        "AllocateSupply",
+        "DispatchSupply",
+        "SettleSupply",
+        "CloseSupply",
+        "ConfirmAgentOrder",
+        "AdvanceAgentOrder",
+        "CancelAgentOrder",
+        "DisposeAgentOrder",
+        "DeliverAgentOrder",
+        "OrdinaryStarter"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/kind",
+          "where": {
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "EmergencySupplyCommandV1",
+      "variants": [
+        "Observe",
+        "RegisterService",
+        "PublishEvidence",
+        "Authorize",
+        "RefreshEvidence",
+        "Request",
+        "Freeze",
+        "Allocate",
+        "Deliver",
+        "OpenReview",
+        "DecideReview",
+        "Close"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/kind",
+          "where": {
+            "/data/command/kind": "EmergencySupply",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "MinimumServiceCommandV1",
+      "variants": [
+        "Register"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/kind",
+          "where": {
+            "/data/command/kind": "MinimumService",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "OrganizationContinuityCommandV1",
+      "variants": [
+        "enable",
+        "register_activity_contract",
+        "record_availability",
+        "finalize_availability_unknown",
+        "close_activity_tick",
+        "open_dormancy_case",
+        "open_voluntary_case",
+        "advance_phase",
+        "publish_notice",
+        "submit_successor",
+        "commit_handoff",
+        "submit_remedy",
+        "resolve_remedy",
+        "advance_disposition",
+        "settle_estate_asset"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/kind",
+          "where": {
+            "/data/command/kind": "OrganizationContinuity",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "OrganizationEstateRightV1",
+      "variants": [
+        "preserve",
+        "return_trust",
+        "distribute_residual",
+        "finalize_case",
+        "advance_case"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/scopes/*/right",
+          "where": {
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "OrganizationVoluntaryCaseKindV1",
+      "variants": [
+        "dissolution",
+        "reorganization"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/data/kind",
+          "where": {
+            "/data/command/kind": "OrganizationContinuity",
+            "/data/command/data/command/kind": "open_voluntary_case",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "OrganizationRemedyKindV1",
+      "variants": [
+        "reclaim",
+        "appeal"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/data/kind",
+          "where": {
+            "/data/command/kind": "OrganizationContinuity",
+            "/data/command/data/command/kind": "submit_remedy",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "OrganizationRemedyOutcomeV1",
+      "variants": [
+        "rejected",
+        "withdrawn",
+        "supported",
+        "partially_supported"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/data/outcome",
+          "where": {
+            "/data/command/kind": "OrganizationContinuity",
+            "/data/command/data/command/kind": "resolve_remedy",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "OrganizationEstateOperationV1",
+      "variants": [
+        "return_custody",
+        "pay_secured_claim",
+        "pay_approved_preservation_cost",
+        "pay_ordinary_claim",
+        "transfer_business",
+        "distribute_residual"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/data/operation",
+          "where": {
+            "/data/command/kind": "OrganizationContinuity",
+            "/data/command/data/command/kind": "settle_estate_asset",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "IndustrialWorkCommandV1",
+      "variants": [
+        "import_qualified_lot",
+        "accept_root",
+        "start_root",
+        "terminate_root",
+        "release_lot"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/operation",
+          "where": {
+            "/data/command/kind": "IndustrialWork",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "RecipeSubstitutionCommandV1",
+      "variants": [
+        "publish_authority",
+        "confirm",
+        "convert",
+        "apply_binding",
+        "cutover"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/operation",
+          "where": {
+            "/data/command/kind": "RecipeSubstitution",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "OrdinaryStarterCommandV1",
+      "variants": [
+        "Publish",
+        "Claim"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/kind",
+          "where": {
+            "/data/command/kind": "OrdinaryStarter",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "IndustrialDispositionV1",
+      "variants": [
+        "hold",
+        "terminate"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/authority/allowed_dispositions/*",
+          "where": {
+            "/data/command/kind": "IndustrialWork",
+            "/type": "WorldRule"
+          }
+        },
+        {
+          "path": "/data/command/data/command/disposition/disposition",
+          "where": {
+            "/data/command/kind": "RecipeSubstitution",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "MaterialLedgerId",
+      "variants": [
+        "world",
+        "agent:agent-a",
+        "site:site-1",
+        "factory:factory-1"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/facts/source_ledger",
+          "where": {
+            "/data/command/kind": "IndustrialWork",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "SubstitutionSelectionV1",
+      "variants": [
+        "same_material_source",
+        "profile_rule",
+        "new_recipe"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/authority/selection/kind",
+          "where": {
+            "/data/command/kind": "RecipeSubstitution",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "SubstitutionCandidateKindV1",
+      "variants": [
+        "same_material",
+        "profile_substitute",
+        "new_recipe"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/confirmation/preview/candidates/*/kind",
+          "where": {
+            "/data/command/kind": "RecipeSubstitution",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "SubstitutionPreviewStatusV1",
+      "variants": [
+        "available",
+        "no_legal_substitute",
+        "unknown"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/confirmation/preview/status",
+          "where": {
+            "/data/command/kind": "RecipeSubstitution",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "SubstitutionScopeV1",
+      "variants": [
+        "decision_only",
+        "decision_and_exact_conversion"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/confirmation/scope",
+          "where": {
+            "/data/command/kind": "RecipeSubstitution",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "SubstitutionRoundingV1",
+      "variants": [
+        "exact",
+        "ceil"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/confirmation/preview/candidates/*/rule/rounding",
+          "where": {
+            "/data/command/kind": "RecipeSubstitution",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "SubstitutionResidualV1",
+      "variants": [
+        "reject",
+        "retain"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/confirmation/preview/candidates/*/rule/residual",
+          "where": {
+            "/data/command/kind": "RecipeSubstitution",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "SubstitutionConversionV1",
+      "variants": [
+        "none",
+        "required"
+      ],
+      "paths": [
+        {
+          "path": "/data/command/data/command/confirmation/preview/candidates/*/rule/conversion/mode",
+          "where": {
+            "/data/command/kind": "RecipeSubstitution",
+            "/type": "WorldRule"
+          }
+        }
+      ]
+    },
+    {
+      "type": "FinalityKeyRotationRoleV1",
+      "variants": [
+        "OldKeyAuthorization",
+        "NewKeyPossession"
+      ],
+      "paths": [
+        {
+          "path": "/data/old_key_proof/role",
+          "where": {
+            "/type": "RotateGovernanceValidatorFinalityKeyV1"
+          }
+        },
+        {
+          "path": "/data/new_key_proof/role",
+          "where": {
+            "/type": "RotateGovernanceValidatorFinalityKeyV1"
+          }
+        }
+      ]
+    },
+    {
+      "type": "BootstrapFinalityKeyRotationRoleV1",
+      "variants": [
+        "OldKeyAuthorization",
+        "NewKeyPossession"
+      ],
+      "paths": [
+        {
+          "path": "/data/old_key_proof/role",
+          "where": {
+            "/type": "RotateGovernanceBootstrapFinalityKeyV1"
+          }
+        },
+        {
+          "path": "/data/new_key_proof/role",
+          "where": {
+            "/type": "RotateGovernanceBootstrapFinalityKeyV1"
+          }
+        }
+      ]
+    },
+    {
+      "type": "ModuleKind",
+      "variants": [
+        "reducer",
+        "pure"
+      ],
+      "paths": [
+        {
+          "path": "/data/manifest/kind",
+          "where": {
+            "/type": "InstallModuleToTargetFromArtifact"
+          }
+        }
+      ]
+    },
+    {
+      "type": "ModuleRole",
+      "variants": [
+        "rule",
+        "domain",
+        "gameplay",
+        "body",
+        "agent_internal"
+      ],
+      "paths": [
+        {
+          "path": "/data/manifest/role",
+          "where": {
+            "/type": "InstallModuleToTargetFromArtifact"
+          }
+        }
+      ]
+    },
+    {
+      "type": "ModuleSubscriptionStage",
+      "variants": [
+        "pre_action",
+        "post_action",
+        "post_event",
+        "tick"
+      ],
+      "paths": [
+        {
+          "path": "/data/manifest/subscriptions/*/stage",
+          "where": {
+            "/type": "InstallModuleToTargetFromArtifact"
+          }
+        }
+      ]
+    },
+    {
+      "type": "GameplayModuleKind",
+      "variants": [
+        "war",
+        "governance",
+        "crisis",
+        "economic",
+        "meta"
+      ],
+      "paths": [
+        {
+          "path": "/data/manifest/abi_contract/gameplay/kind",
+          "where": {
+            "/type": "InstallModuleToTargetFromArtifact"
+          }
+        }
+      ]
+    },
+    {
+      "type": "ModuleInstallTarget",
+      "variants": [
+        "self_agent",
+        "location_infrastructure"
+      ],
+      "paths": [
+        {
+          "path": "/data/install_target/type",
+          "where": {
+            "/type": "InstallModuleToTargetFromArtifact"
+          }
+        }
+      ]
+    },
+    {
+      "type": "ResourceKind",
+      "variants": [
+        "electricity",
+        "data"
+      ],
+      "paths": [
+        {
+          "path": "/data/kind",
+          "where": {
+            "/type": "TransferResource"
+          }
+        }
+      ]
+    },
+    {
+      "type": "MainTokenFeeKind",
+      "variants": [
+        "gas_base_fee",
+        "slash_penalty",
+        "module_fee"
+      ],
+      "paths": [
+        {
+          "path": "/data/fee_kind",
+          "where": {
+            "/type": "SettleMainTokenFee"
+          }
+        }
+      ]
+    },
+    {
+      "type": "MaterialTransitPriority",
+      "variants": [
+        "urgent",
+        "standard"
+      ],
+      "paths": [
+        {
+          "path": "/data/priority",
+          "where": {
+            "/type": "RegisterLogisticsRoute"
+          }
+        }
+      ]
+    },
+    {
+      "type": "EconomicContractFulfillmentKind",
+      "variants": [
+        "atomic_exchange",
+        "service"
+      ],
+      "paths": [
+        {
+          "path": "/data/fulfillment_kind",
+          "where": {
+            "/type": "OpenEconomicContract"
+          }
+        }
+      ]
+    },
+    {
+      "type": "MaterialTransportLossClass",
+      "variants": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "paths": [
+        {
+          "path": "/data/profile/transport_loss_class",
+          "where": {
+            "/type": "GovernMaterialProfile"
+          }
+        }
+      ]
+    },
+    {
+      "type": "MaterialDefaultPriority",
+      "variants": [
+        "urgent",
+        "standard"
+      ],
+      "paths": [
+        {
+          "path": "/data/profile/default_priority",
+          "where": {
+            "/type": "GovernMaterialProfile"
+          }
+        }
+      ]
+    }
+  ]
+}

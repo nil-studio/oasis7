@@ -441,10 +441,47 @@ class AdmissionTests(unittest.TestCase):
             if event == 'workflow_dispatch':
                 event_file.write_text(json.dumps({'inputs': {'run_mode': 'image-native'}}))
                 self.assertFalse(admission.check_archive(self.archive, current, self.api)['allowed'])
+        # rust-full.yml executes oasis7-test-build-trusted on schedule and manual full dispatch, never push.
+        full_wf = '.github/workflows/rust-full.yml'
+        event_file = self.root / 'full-event.json'
+        event_file.write_text(json.dumps({'inputs': {'run_mode': 'full'}}))
+        for event, expected in (('schedule', True), ('workflow_dispatch', True), ('push', False)):
+            full_env = environment | {
+                'GITHUB_WORKFLOW_REF': f'nil-studio/oasis7/{full_wf}@refs/heads/main',
+                'GITHUB_EVENT_NAME': event,
+                'GITHUB_EVENT_PATH': str(event_file),
+            }
+            self.run['path'] = full_wf
+            self.run['event'] = event
+            with self.subTest(full_workflow_event=event):
+                self.assertEqual(admission.check_archive(self.archive, full_env, self.api)['allowed'], expected)
+            if expected:
+                self.run['path'] = workflow
+                self.api.list_caches.reset_mock()
+                self.assertFalse(admission.check_archive(self.archive, full_env, self.api)['allowed'])
+                self.api.list_caches.assert_not_called()
+        formal_ns, _, formal_job = admission.FAMILIES['formal-debug-image']
+        formal_img = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + formal_ns.rsplit('-image-', 1)[1]
+        formal_env = self.environment | {
+            'OASIS7_DEPENDENCY_CACHE_FAMILY': 'formal-debug-image',
+            'GITHUB_JOB': formal_job,
+            'GITHUB_WORKFLOW_REF': f'nil-studio/oasis7/{full_wf}@refs/heads/main',
+            'GITHUB_EVENT_NAME': 'schedule',
+            'INPUT_SHARED-KEY': formal_ns,
+            'INPUT_CACHE-PROVIDER': 'github',
+            'RUST_FORMAL_BUILD_IMAGE': formal_img,
+        }
+        self.run['path'] = full_wf
+        self.run['event'] = 'schedule'
+        self.assertTrue(admission.check_archive(self.archive, formal_env, self.api)['allowed'])
+        self.run['path'] = workflow
+        self.assertFalse(admission.check_archive(self.archive, formal_env, self.api)['allowed'])
+        self.run['path'] = workflow
         self.run['event'] = 'schedule'
         original_run = self.run.copy()
         for changes in ({'id': 43}, {'head_sha': 'c' * 40}, {'head_branch': 'topic'},
-                        {'path': '.github/workflows/rust-cache.yml'}, {'event': 'pull_request'},
+                        {'path': '.github/workflows/rust-cache.yml'},
+                        {'path': full_wf}, {'event': 'pull_request'},
                         {'repository': {'full_name': 'fork/oasis7'}}):
             with self.subTest(rest=changes):
                 self.run = original_run | changes
