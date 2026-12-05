@@ -83,7 +83,8 @@ fn raw_command_sink_protocol_violations_poison_the_actual_frame() {
                                     return Err(vm_failure());
                                 }
                                 4 => {
-                                    let _ = output.consume_output(&wire);
+                                    assert!(output.consume_output(&wire).is_err());
+                                    assert!(output.consume_output(&wire).is_err());
                                 }
                                 5 => {
                                     output.consume_output(&wire).unwrap();
@@ -116,6 +117,17 @@ fn raw_command_sink_protocol_violations_poison_the_actual_frame() {
         } else {
             let error = result.unwrap().err().expect("protocol failure accepted");
             match mode {
+                4 => assert!(
+                    matches!(
+                        error,
+                        PagedActionError::Page(ControlPageError::Value(
+                            oasis7_formal_protocol::incremental_value::ValueTreeError::ResourceLimited(
+                                "ModuleOutput allocation"
+                            )
+                        ))
+                    ),
+                    "repeated callback replaced first resource cause: {error:?}"
+                ),
                 3 => assert!(
                     matches!(error, PagedActionError::Effects(_)),
                     "mode {mode}: {error:?}"
