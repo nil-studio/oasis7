@@ -22,13 +22,20 @@ pub use borrowed::{
 pub fn parse_module_visual_emit(
     event: &ModuleEmitEvent,
 ) -> Result<Option<ModuleVisualMutation>, String> {
-    parse_module_visual_emit_borrowed(event, &mut |_, _, _| Ok::<_, std::convert::Infallible>(()))
-        .map(|value| value.map(ModuleVisualMutationRef::into_owned))
-        .map_err(|error| error.to_string())
+    match parse_module_visual_emit_borrowed(event, &mut |_, _, _| {
+        Ok::<_, std::convert::Infallible>(())
+    }) {
+        Ok(value) => Ok(value.map(ModuleVisualMutationRef::into_owned)),
+        // Preserve the existing Hot API's precise Serde diagnostics and error
+        // priority. This lazy legacy allocation path is never used by a Cold
+        // consumer; its shared borrowed parser returns a structural error.
+        Err(error) => Err(legacy_diagnostic::parse_module_visual_emit(event)
+            .err()
+            .unwrap_or_else(|| error.to_string())),
+    }
 }
 
-#[cfg(test)]
-mod legacy_oracle {
+mod legacy_diagnostic {
     use super::*;
     #[derive(Debug, Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -206,7 +213,7 @@ mod borrowed_tests {
                     "ModuleVisualEntityUpserted",
                 ] {
                     let event = event(kind, payload.clone());
-                    let old = legacy_oracle::parse_module_visual_emit(&event);
+                    let old = legacy_diagnostic::parse_module_visual_emit(&event);
                     let new = parse_module_visual_emit(&event);
                     assert_eq!(new.is_ok(), old.is_ok(), "{event:?} / {old:?} / {new:?}");
                     if let Ok(old) = old {
@@ -220,7 +227,7 @@ mod borrowed_tests {
                 let event = event("ModuleVisualEntityRemoved", payload);
                 assert_eq!(
                     parse_module_visual_emit(&event).unwrap(),
-                    legacy_oracle::parse_module_visual_emit(&event).unwrap()
+                    legacy_diagnostic::parse_module_visual_emit(&event).unwrap()
                 );
             }
         }
@@ -256,8 +263,13 @@ mod borrowed_tests {
         }
         for payload in bads {
             let event = event("ModuleVisualEntityUpserted", payload);
-            assert!(legacy_oracle::parse_module_visual_emit(&event).is_err());
+            assert!(legacy_diagnostic::parse_module_visual_emit(&event).is_err());
             assert!(parse_module_visual_emit(&event).is_err());
+            assert_eq!(
+                parse_module_visual_emit(&event).unwrap_err(),
+                legacy_diagnostic::parse_module_visual_emit(&event).unwrap_err(),
+                "{event:?}"
+            );
         }
         let event = event("ModuleVisualEntityUpserted", valid);
         let mut calls = 0;

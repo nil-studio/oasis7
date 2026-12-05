@@ -27,10 +27,10 @@ pub enum VisualParseDetail<'a> {
     Shape(&'static str),
     ModuleMismatch(&'a str, &'a str),
 }
-impl<E: fmt::Display> fmt::Display for VisualParseError<'_, E> {
+impl<E: fmt::Debug> fmt::Display for VisualParseError<'_, E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Work(error) => error.fmt(f),
+            Self::Work(error) => write!(f, "{error:?}"),
             Self::Position { kind, error } => {
                 write!(f, "invalid {kind} module visual payload: {error}")
             }

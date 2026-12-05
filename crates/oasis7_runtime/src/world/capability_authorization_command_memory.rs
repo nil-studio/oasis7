@@ -173,6 +173,7 @@ impl<'a> TrustedCommandStage<'a> {
             indexed_allocations: Some(fee),
             indexed_seed_fees: Some(fees),
             indexed_event_fee: None,
+            indexed_visual_extent: base.state.module_visual_entities.len(),
         })
     }
     pub(in crate::world) fn into_indexed_parts(mut self) -> Result<IndexedCommandParts> {

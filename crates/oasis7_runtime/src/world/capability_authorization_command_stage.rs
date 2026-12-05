@@ -36,6 +36,8 @@ mod indexed_memory;
 pub(super) use indexed_memory::IndexedCommandParts;
 #[path = "paged_command_sandbox.rs"]
 mod indexed_sandbox;
+#[path = "paged_command_visual.rs"]
+mod indexed_visual;
 pub(super) use indexed_sandbox::IndexedCommandInput;
 
 const MODULE_RUNTIME_FEE_BYTES_PER_UNIT: u64 = 1_024;
@@ -179,6 +181,7 @@ pub(super) struct TrustedCommandStage<'a> {
     indexed_allocations: Option<oasis7_proto::memory_budget::MemoryReservation>,
     indexed_seed_fees: Option<indexed_memory::CommandSeedFees>,
     indexed_event_fee: Option<oasis7_proto::memory_budget::MemoryReservation>,
+    indexed_visual_extent: usize,
 }
 
 impl<'a> TrustedCommandStage<'a> {
@@ -204,6 +207,7 @@ impl<'a> TrustedCommandStage<'a> {
             indexed_allocations: None,
             indexed_seed_fees: None,
             indexed_event_fee: None,
+            indexed_visual_extent: base.state.module_visual_entities.len(),
         })
     }
 
@@ -531,7 +535,9 @@ impl<'a> TrustedCommandStage<'a> {
             ) => {}
             WorldEventBody::PolicyDecisionRecorded(_) => {}
             WorldEventBody::ModuleEmitted(event) => {
-                if let Some(next) = self
+                if self.control.is_indexed() {
+                    self.apply_indexed_visual_event(event)?;
+                } else if let Some(next) = self
                     .base
                     .state
                     .prepare_module_visual_event_at_with_entities(
