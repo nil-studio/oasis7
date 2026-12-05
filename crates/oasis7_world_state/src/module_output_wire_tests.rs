@@ -125,6 +125,89 @@ fn module_output_wire_paid_cancellation_is_sticky_and_releases_partial_graph() {
 }
 
 #[test]
+fn module_output_wire_paid_internal_tag_key_shapes_follow_original_variant() {
+    for mode in ["suspend", "wake_after_ticks"] {
+        for tag_first in [false, true] {
+            for key in [
+                text("unused"),
+                vec![0x41, b'x'],
+                vec![0],
+                vec![0x20],
+                vec![0xf4],
+                vec![0xf6],
+                vec![0x80],
+                vec![0xa0],
+            ] {
+                let mut lifecycle = vec![0xbf];
+                if tag_first {
+                    lifecycle.extend(text("mode"));
+                    lifecycle.extend(text(mode));
+                }
+                lifecycle.extend(&key);
+                lifecycle.push(0);
+                lifecycle.extend(text("ticks"));
+                lifecycle.push(7);
+                if !tag_first {
+                    lifecycle.extend(text("mode"));
+                    lifecycle.extend(text(mode));
+                }
+                lifecycle.push(0xff);
+                let raw = map(
+                    &[("output_bytes", vec![0]), ("tick_lifecycle", lifecycle)],
+                    false,
+                );
+                let old = serde_cbor::from_slice::<ModuleOutput>(&raw);
+                let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+                let mut io = no_io();
+                let mut ctx =
+                    ControlPageContext::new(&memory, &mut io, allowance(), 1000, || false).unwrap();
+                let actual = ctx.try_decode_module_output_wire(&raw, 1 << 20).unwrap();
+                assert_eq!(
+                    old.is_ok(),
+                    actual.is_some(),
+                    "{mode}, tag_first={tag_first}, key={key:x?}"
+                );
+                if let (Ok(mut old), Some(actual)) = (old, actual) {
+                    old.output_bytes = raw.len() as u64;
+                    assert_eq!(actual.output(), &old);
+                }
+                assert!(!ctx.is_poisoned());
+                drop(ctx);
+                assert_eq!(memory.used(), 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn module_output_wire_paid_tag_depth_is_bounded_but_string_chunks_are_not_extra_levels() {
+    for (unknown, accepted) in [
+        (vec![0xc0, 0], false),
+        (vec![0x7f, 0x61, b'x', 0xff], true),
+        (vec![0x5f, 0x41, 1, 0xff], true),
+    ] {
+        let raw = with_unknown(unknown);
+        assert!(serde_cbor::from_slice::<ModuleOutput>(&raw).is_ok());
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = no_io();
+        let mut work = allowance();
+        work.max_depth = 1;
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work, 1000, || false).unwrap();
+        match ctx.try_decode_module_output_wire(&raw, 1 << 20) {
+            Ok(Some(value)) if accepted => drop(value),
+            Err(ControlPageError::Value(ValueTreeError::ResourceLimited(
+                "control consumer depth",
+            ))) if !accepted => {
+                assert!(ctx.is_poisoned());
+            }
+            _ => panic!("incorrect hidden tag/chunk depth admission"),
+        }
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
 fn module_output_wire_paid_values_and_malformed_recovery_match_original_codec() {
     for (name, raw, _) in wire_cases() {
         let memory = MemoryBudget::new(8 << 20, 0).unwrap();
