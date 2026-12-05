@@ -12,6 +12,73 @@ pub(super) struct ReplayJournal {
     total: usize,
     memory: MemoryBudget,
 }
+#[derive(Clone, Copy)]
+pub(super) struct OriginalLimits {
+    pub(super) encoded: usize,
+    pub(super) owned: usize,
+}
+struct AdoptedEvent {
+    value: OwnedWorldEvent,
+    row: MemoryReservation,
+}
+struct Adoptions {
+    journal: Vec<Option<AdoptedEvent>>,
+    consensus: Vec<Option<consensus::PaidConsensus>>,
+    _fee: MemoryReservation,
+}
+impl Adoptions {
+    fn prepare<C: FnMut() -> bool>(
+        world: &World,
+        ledger: &EventStageAllocations,
+        limits: OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<Self> {
+        ctx.qualify_owned_control_allocations()?;
+        let bytes = add(
+            mul(
+                world.journal.events.len(),
+                size_of::<Option<AdoptedEvent>>(),
+            )?,
+            mul(
+                world.tick_consensus_records.len(),
+                size_of::<Option<consensus::PaidConsensus>>(),
+            )?,
+        )?;
+        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let mut result = Self {
+            journal: Vec::with_capacity(world.journal.events.len()),
+            consensus: Vec::with_capacity(world.tick_consensus_records.len()),
+            _fee: fee,
+        };
+        if result.journal.capacity() != world.journal.events.len()
+            || result.consensus.capacity() != world.tick_consensus_records.len()
+        {
+            return Err(StageError::Invalid("replay adoption capacity"));
+        }
+        for (index, value) in world.journal.events.iter().enumerate() {
+            ctx.charge_work(1, 0)?;
+            let paid = if ledger.journal.get(index).is_some_and(Option::is_some) {
+                None
+            } else {
+                let encoded = ctx.canonical_bytes(value, limits.encoded)?;
+                let value = ctx.decode_world_event_original_at_depth(&encoded, limits.owned, 1)?;
+                let row = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+                Some(AdoptedEvent { value, row })
+            };
+            result.journal.push(paid);
+        }
+        for (index, value) in world.tick_consensus_records.iter().enumerate() {
+            ctx.charge_work(1, 0)?;
+            let paid = if ledger.consensus.get(index).is_some_and(Option::is_some) {
+                None
+            } else {
+                Some(consensus::PaidConsensus::clone_existing(value, ctx)?)
+            };
+            result.consensus.push(paid);
+        }
+        Ok(result)
+    }
+}
 struct Destinations {
     journal: Vec<WorldEvent>,
     journal_fees: Vec<Option<MemoryReservation>>,
@@ -64,8 +131,22 @@ impl Destinations {
     }
     /// All fallible work/admission precedes the first move. Every old buffer
     /// and removed value dies before the corresponding old reservation.
-    fn install(self, world: &mut World, ledger: &mut EventStageAllocations, skip: usize) {
+    fn install(
+        self,
+        world: &mut World,
+        ledger: &mut EventStageAllocations,
+        skip: usize,
+        adoptions: Option<Adoptions>,
+    ) {
         let mut target = self;
+        let (mut journal_adoptions, mut consensus_adoptions, plan_fee) = match adoptions {
+            Some(Adoptions {
+                journal,
+                consensus,
+                _fee,
+            }) => (journal.into_iter(), consensus.into_iter(), Some(_fee)),
+            None => (Vec::new().into_iter(), Vec::new().into_iter(), None),
+        };
         let mut row_fees = std::mem::take(&mut ledger.journal).into_iter();
         for (index, value) in std::mem::take(&mut world.journal.events)
             .into_iter()
@@ -73,6 +154,18 @@ impl Destinations {
         {
             let fee = row_fees.next().flatten();
             if index < skip {
+                drop(value);
+                drop(fee);
+            } else if let Some(AdoptedEvent {
+                value: paid,
+                mut row,
+            }) = journal_adoptions.next().flatten()
+            {
+                // Every destination slot and the zero same-pool row holder
+                // were admitted before the first old value was moved.
+                paid.append_into(&mut target.journal, &mut row)
+                    .expect("admitted replay row capacity and pool");
+                target.journal_fees.push(Some(row));
                 drop(value);
                 drop(fee);
             } else {
@@ -84,10 +177,19 @@ impl Destinations {
         let mut row_fees = std::mem::take(&mut ledger.consensus).into_iter();
         for value in std::mem::take(&mut world.tick_consensus_records) {
             let fee = row_fees.next().flatten();
-            target.consensus.push(value);
-            target.consensus_fees.push(fee);
+            if let Some(paid) = consensus_adoptions.next().flatten() {
+                paid.append_into(&mut target.consensus, &mut target.consensus_fees);
+                drop(value);
+                drop(fee);
+            } else {
+                target.consensus.push(value);
+                target.consensus_fees.push(fee);
+            }
         }
         drop(row_fees);
+        drop(journal_adoptions);
+        drop(consensus_adoptions);
+        drop(plan_fee);
         world.journal.events = target.journal;
         world.tick_consensus_records = target.consensus;
         ledger.journal = target.journal_fees;
@@ -132,6 +234,7 @@ impl ReplayJournal {
         ledger: &mut EventStageAllocations,
         memory: &MemoryBudget,
         total: usize,
+        limits: OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> StageResult<Self> {
         ctx.contribute(|ctx| {
@@ -144,6 +247,7 @@ impl ReplayJournal {
                 .checked_sub(world.journal.events.len())
                 .ok_or(StageError::Invalid("replay prefix length"))?;
             let consensus = add(world.tick_consensus_records.len(), tail)?;
+            let adoptions = Adoptions::prepare(world, ledger, limits, ctx)?;
             let destinations = Destinations::new(total, consensus, ctx)?;
             ctx.charge_work(
                 add(
@@ -152,7 +256,7 @@ impl ReplayJournal {
                 )? as u64,
                 0,
             )?;
-            destinations.install(world, ledger, 0);
+            destinations.install(world, ledger, 0, Some(adoptions));
             Ok(Self {
                 identity: std::ptr::from_ref(world) as usize,
                 total,
@@ -269,7 +373,7 @@ impl ReplayJournal {
                 add(self.total, world.tick_consensus_records.len())? as u64,
                 0,
             )?;
-            destinations.install(world, ledger, skip);
+            destinations.install(world, ledger, skip, None);
             world.runtime_backpressure_stats.journal_events_evicted = world
                 .runtime_backpressure_stats
                 .journal_events_evicted

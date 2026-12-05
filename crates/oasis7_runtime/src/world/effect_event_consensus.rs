@@ -21,7 +21,7 @@ impl PaidConsensus {
         index: usize,
     ) {
         let old = std::mem::replace(&mut values[index], self.value);
-        let old_fee = std::mem::replace(&mut fees[index], Some(self.fee));
+        let old_fee = fees[index].replace(self.fee);
         drop(old);
         drop(old_fee);
     }
@@ -153,5 +153,109 @@ where
             error,
             _fee: candidate_fee,
         }),
+    }
+}
+
+impl PaidConsensus {
+    /// Adopt an existing baseline record by a fresh, fully admitted owned
+    /// clone. The source's legacy spare capacity remains external input;
+    /// qualified Vec/String clones allocate by len, not source capacity.
+    pub(super) fn clone_existing<C: FnMut() -> bool>(
+        record: &TickConsensusRecord,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> StageResult<Self> {
+        use oasis7_world_state::consensus::{
+            TickBlock, TickBlockHeader, TickCertificate, TickExecutionDigest,
+        };
+        ctx.contribute(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            // TC array root=0, record=1, block/certificate=2, containers=3,
+            // their String/scalar leaves=4. The complete schema is fixed.
+            ctx.charge_work_at_depth(32, 0, 4)?;
+            let TickConsensusRecord {
+                block:
+                    TickBlock {
+                        header:
+                            TickBlockHeader {
+                                schema_version: _,
+                                epoch: _,
+                                tick: _,
+                                parent_hash,
+                                events_hash,
+                                state_root,
+                                executor_version,
+                                randomness_seed,
+                                chain_height: _,
+                                chain_slot: _,
+                                chain_epoch: _,
+                                node_block_hash,
+                                action_root,
+                                committed_at_unix_ms: _,
+                            },
+                        ordered_action_ids,
+                        ordered_event_ids,
+                        event_count: _,
+                        execution_digest:
+                            TickExecutionDigest {
+                                action_batch_hash,
+                                domain_events_hash,
+                                state_projection_hash,
+                            },
+                    },
+                certificate:
+                    TickCertificate {
+                        block_hash,
+                        consensus_height: _,
+                        threshold: _,
+                        authority_source,
+                        submission_role: _,
+                        signatures,
+                    },
+            } = record;
+            let mut bytes = size_of::<TickConsensusRecord>();
+            for text in [
+                Some(parent_hash.as_str()),
+                Some(events_hash.as_str()),
+                Some(state_root.as_str()),
+                Some(executor_version.as_str()),
+                Some(randomness_seed.as_str()),
+                node_block_hash.as_deref(),
+                action_root.as_deref(),
+                Some(action_batch_hash.as_str()),
+                Some(domain_events_hash.as_str()),
+                Some(state_projection_hash.as_str()),
+                Some(block_hash.as_str()),
+                Some(authority_source.as_str()),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                ctx.charge_work_at_depth(1, text.len() as u64, 4)?;
+                bytes = add(bytes, text.len())?;
+            }
+            for ids in [ordered_action_ids, ordered_event_ids] {
+                let size = mul(ids.len(), size_of::<u64>())?;
+                ctx.charge_work_at_depth(ids.len() as u64, size as u64, 4)?;
+                bytes = add(bytes, size)?;
+            }
+            bytes = add(
+                bytes,
+                ctx.event_signature_map_allocation_bytes(signatures.len())?,
+            )?;
+            ctx.charge_work(signatures.len() as u64, 0)?;
+            for (key, value) in signatures {
+                let size = add(key.len(), value.len())?;
+                ctx.charge_work_at_depth(2, size as u64, 4)?;
+                bytes = add(bytes, size)?;
+            }
+            let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+            // Both Vecs and every key/value use the pinned Global clone-by-len
+            // implementations. Empty BTree clone creates a fresh empty map;
+            // nonempty nodes use the same qualified bound as the decoder.
+            Ok(Self {
+                value: record.clone(),
+                fee,
+            })
+        })
     }
 }
