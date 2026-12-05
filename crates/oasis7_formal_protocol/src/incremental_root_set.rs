@@ -37,6 +37,14 @@ impl RootSetV1 {
         &self,
         work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
     ) -> Result<(), ExecutionError> {
+        self.validate_using_empty_root(work, None)
+    }
+
+    fn validate_using_empty_root(
+        &self,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+        empty: Option<&str>,
+    ) -> Result<(), ExecutionError> {
         work(1, 0)?;
         if self.world_id.is_empty() || self.world_id.len() > 256 {
             return Err(ExecutionError::Invalid("world ID bound"));
@@ -47,7 +55,8 @@ impl RootSetV1 {
             }
             // Hex parsing and comparison against the canonical empty root.
             work(2, 2 * root.node_root.len() as u64)?;
-            root.validate().map_err(ExecutionError::Tree)?;
+            root.validate_using_empty_root(empty)
+                .map_err(ExecutionError::Tree)?;
         }
         Ok(())
     }
@@ -63,7 +72,15 @@ impl RootSetV1 {
         &self,
         work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
     ) -> Result<Vec<u8>, ExecutionError> {
-        self.validate_with_work(work)?;
+        self.canonical_bytes_using_empty_root(work, None)
+    }
+
+    fn canonical_bytes_using_empty_root(
+        &self,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+        empty: Option<&str>,
+    ) -> Result<Vec<u8>, ExecutionError> {
+        self.validate_using_empty_root(work, empty)?;
         let magic = b"oasis7.iws.root-set.v1\0";
         let payload_len =
             2 + self.world_id.len() + 48 + 6 * crate::incremental_state::STATE_ROOT_BYTES;
@@ -83,7 +100,11 @@ impl RootSetV1 {
                 3,
                 3 * root.node_root.len() as u64 + crate::incremental_state::STATE_ROOT_BYTES as u64,
             )?;
-            bytes.extend_from_slice(&root.canonical_bytes().map_err(ExecutionError::Tree)?);
+            bytes.extend_from_slice(
+                &root
+                    .canonical_bytes_using_empty_root(empty)
+                    .map_err(ExecutionError::Tree)?,
+            );
         }
         Ok(bytes)
     }
@@ -127,6 +148,75 @@ impl RootSetV1 {
         self.checked_digest_with_work(&mut |_, _| Ok(()))
     }
 
+    /// Digest selected root DATA without initializing the process-global empty
+    /// hash cache. The original codec is shared with `digest`; this operation
+    /// owns its complete bounded scratch under the caller's budget and work.
+    /// It does not qualify a parent, transaction or execution permission.
+    pub fn digest_bounded_with_work(
+        &self,
+        memory: &MemoryBudget,
+        class: MemoryClass,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+    ) -> Result<[u8; 32], ExecutionError> {
+        work(1, 0)?;
+        if self.world_id.is_empty()
+            || self.world_id.len() > 256
+            || self.state.iter().any(|root| root.node_root.len() != 64)
+        {
+            return Err(ExecutionError::Invalid("bounded root-set metadata length"));
+        }
+        // At most 257 64-byte hex strings, a geometric Vec<String> backing,
+        // one marker/branch encoder, and <=1024-byte root/hex codec scratch.
+        // No value table or caller-controlled graph is covered by this phase.
+        let _phase = memory.reserve(64 * 1024, class)?;
+        let empty = {
+            let state = std::cell::RefCell::new((&mut *work, None));
+            let meter = |bytes: usize| {
+                let mut state = state.borrow_mut();
+                if state.1.is_some() {
+                    return Err("bounded root work failed".to_string());
+                }
+                match (state.0)(1, bytes as u64) {
+                    Ok(()) => Ok(()),
+                    Err(error) => {
+                        state.1 = Some(error);
+                        Err("bounded root work failed".to_string())
+                    }
+                }
+            };
+            let table = StateRootV1::transient_empty_hashes(&meter);
+            if let Some(error) = state.borrow_mut().1.take() {
+                return Err(error);
+            }
+            table.map_err(|_| ExecutionError::Invalid("bounded empty-root codec"))?
+        };
+        let mut original = None;
+        let result = self.canonical_bytes_using_empty_root(
+            &mut |visits, bytes| match work(visits, bytes) {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    original = Some(error);
+                    Err(ExecutionError::Aborted)
+                }
+            },
+            Some(&empty[0]),
+        );
+        if let Some(error) = original {
+            return Err(error);
+        }
+        let bytes = match result {
+            Ok(bytes) => bytes,
+            // Any codec-owned String is destroyed while its phase is alive;
+            // no uncharged metadata error graph escapes this DATA operation.
+            Err(ExecutionError::Tree(_)) => {
+                return Err(ExecutionError::Invalid("bounded state-root codec"));
+            }
+            Err(error) => return Err(error),
+        };
+        work(1, bytes.len() as u64)?;
+        Ok(*blake3::hash(&bytes).as_bytes())
+    }
+
     /// The bounded candidate consumer already verified the Core and initialized
     /// the namespace empty-hash tables while reading these exact roots.
     pub(crate) fn checked_digest_with_work(
@@ -147,3 +237,7 @@ impl RootSetV1 {
                 .sum::<usize>()
     }
 }
+
+#[cfg(test)]
+#[path = "incremental_root_set_bounded_tests.rs"]
+mod bounded_tests;

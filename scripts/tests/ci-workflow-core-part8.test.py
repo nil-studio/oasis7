@@ -214,7 +214,7 @@ def validate_mold_identity_order(steps, *, trusted_image=False, portable_worker=
         assert action not in steps
         action = 'run: python3 .github/actions/setup-linux-mold/setup.py --install-dir "$RUNNER_TEMP/release-web-mold"\n'
         guard = ('run: python3 scripts/ci-release-web-image.py --preflight --image-source '
-                 '0549bd1d6e256c57104149948864748d940428d3 --source "$GITHUB_SHA"\n')
+                 'c07add93dad91431870597ea9a476d8d8e2097dc --source "$GITHUB_SHA"\n')
         assert steps.count(guard) == 1
         assert steps.count(action) == 1
         assert steps.index('uses: actions/checkout@') < steps.index(guard) < steps.index(action)

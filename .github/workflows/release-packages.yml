@@ -87,7 +87,7 @@ jobs:
         env:
           REQUESTED_REF: ${{ inputs.tag || github.ref }}
           REQUESTED_MODE: ${{ github.event_name == 'workflow_dispatch' && (inputs.mode || 'release') || 'release' }}
-        run: python3 scripts/package-source-plan.py --release --mode "$REQUESTED_MODE" --release-web-image-source 0549bd1d6e256c57104149948864748d940428d3
+        run: python3 scripts/package-source-plan.py --release --mode "$REQUESTED_MODE" --release-web-image-source c07add93dad91431870597ea9a476d8d8e2097dc
       - name: Resolve shared native packaging matrix
         id: platforms
         run: python3 scripts/package-platform-matrix.py --profile release --github-output "$GITHUB_OUTPUT"
@@ -561,7 +561,7 @@ jobs:
         if: env.RELEASE_WEB_IMAGE_COMPATIBLE == 'true'
         env:
           EXPECTED_WORKFLOW_SHA: ${{ github.workflow_sha }}
-        run: python3 scripts/ci-release-web-image.py --preflight --image-source 0549bd1d6e256c57104149948864748d940428d3 --source "$EXPECTED_WORKFLOW_SHA"
+        run: python3 scripts/ci-release-web-image.py --preflight --image-source c07add93dad91431870597ea9a476d8d8e2097dc --source "$EXPECTED_WORKFLOW_SHA"
       - name: Configure mold for Linux host linking
         if: env.RELEASE_WEB_IMAGE_COMPATIBLE != 'true'
         uses: ./.github/actions/setup-linux-mold

@@ -1845,5 +1845,105 @@ class DormantDependencyEnvironmentRecoveryTests(unittest.TestCase):
         api.delete_cache.assert_called_once_with(1)
 
 
+class RetiredImageHighWatermarkPreEvictionTests(unittest.TestCase):
+    RUN_START = '2026-12-05T12:00:00Z'
+    OLD_ORDINARY = 'ci-ordinary-image-714b3f428097659c56639b37083269f04a67f1dcbde56cdcef501a7b18d3c7a8'
+    OLD_NATIVE = 'ci-rust-build-fe9fdd6aa6c08b4b8d921c6f91df8b2a295835d3af2b0e1f66738aa628c044bd'
+    OLD_WASM = 'ci-rust-wasm-build-57c5784d5c038fbd43037bdf2b6c1bdaed3a5e4433354b21a5eee39797da3aa6'
+    ACTIVE_PACKAGE = 'ci-rust-package-runtime-9b6b5e9dc7d503d4c1ad98b05291fa7b1d3d8537de514505c18afe307c60780b'
+
+    def test_pre_evicts_oldest_retired_image_caches_only_above_high_watermark(self):
+        retired_oldest = rust_cache(
+            1, self.OLD_NATIVE, size=3_000_000_000,
+            created='2026-12-01T00:00:00Z', accessed='2026-12-02T00:00:00Z',
+        )
+        retired_middle = rust_cache(
+            2, self.OLD_ORDINARY, size=3_000_000_000,
+            created='2026-12-02T00:00:00Z', accessed='2026-12-03T00:00:00Z',
+        )
+        retired_newest = rust_cache(
+            3, self.OLD_WASM, size=1_500_000_000,
+            created='2026-12-03T00:00:00Z', accessed='2026-12-04T00:00:00Z',
+        )
+        active_dep = rust_cache(
+            4, self.ACTIVE_PACKAGE, size=8_500_000_000,
+            created='2026-12-05T08:00:00Z', accessed='2026-12-05T11:00:00Z',
+        )
+        entries = [retired_newest, retired_oldest, retired_middle, active_dep]  # 16.0 GB total, no replacements yet.
+
+        # Below high watermark (e.g. 22 GB limit -> 16 GB target): zero pre-evictions without replacement.
+        ample = maintenance.plan_recovery(entries, self.RUN_START, repository_limit_bytes=22_000_000_000)
+        self.assertEqual(ample['delete'], [])
+        self.assertEqual(ample['retired_namespaces']['pre_evicted_ids'], [])
+
+        # At 20 GB limit (target = 14 GB, observed = 16 GB): evicts ONLY oldest-accessed retired image (ID 1, 3 GB -> 13 GB <= 14 GB).
+        bounded = maintenance.plan_recovery(entries, self.RUN_START, repository_limit_bytes=20_000_000_000)
+        self.assertEqual([item['id'] for item in bounded['delete']], [1])
+        self.assertEqual(bounded['delete'][0]['reason'], 'high-watermark retired image pre-eviction')
+        self.assertEqual(bounded['delete'][0]['superseded_by_family'], maintenance.RUST_IMAGE_DEPENDENCY_NAMESPACE)
+        self.assertNotIn('replacement_family', bounded['delete'][0])
+        self.assertEqual(bounded['retired_namespaces']['pre_evicted_ids'], [1])
+        self.assertEqual(bounded['rotation']['projected_repository_bytes'], 13_000_000_000)
+
+        # Under tighter 18 GB limit (target = 12 GB): evicts IDs 1 and 2 (16 - 6 = 10 GB <= 12 GB), keeping ID 3 and active ID 4.
+        tighter = maintenance.plan_recovery(entries, self.RUN_START, repository_limit_bytes=18_000_000_000)
+        self.assertEqual([item['id'] for item in tighter['delete']], [1, 2])
+        self.assertEqual(tighter['retired_namespaces']['pre_evicted_ids'], [1, 2])
+
+    def test_never_pre_evicts_legacy_host_active_other_refs_zero_byte_or_active_read_entries(self):
+        legacy_host = rust_cache(1, 'ci-shared-native-trusted-v3', size=4_000_000_000,
+                                 created='2026-12-01T00:00:00Z', accessed='2026-12-01T01:00:00Z')
+        legacy_web = rust_cache(2, 'release-packages-web-wasm-trusted-v2', size=4_000_000_000,
+                                created='2026-12-01T00:00:00Z', accessed='2026-12-01T01:00:00Z')
+        other_ref = rust_cache(3, self.OLD_ORDINARY, ref='refs/tags/v1.0.0', size=4_000_000_000,
+                               created='2026-12-01T00:00:00Z', accessed='2026-12-01T01:00:00Z')
+        zero_bytes = rust_cache(4, self.OLD_ORDINARY, size=0,
+                                created='2026-12-01T00:00:00Z', accessed='2026-12-01T01:00:00Z')
+        active_read = rust_cache(5, self.OLD_NATIVE, size=4_000_000_000,
+                                 created='2026-12-01T00:00:00Z', accessed=self.RUN_START)
+        active_ns = rust_cache(6, 'ci-formal-debug-deps-trusted-v1', size=4_000_000_000,
+                               created='2026-12-01T00:00:00Z', accessed='2026-12-01T01:00:00Z')
+        plan = maintenance.plan_recovery(
+            [legacy_host, legacy_web, other_ref, zero_bytes, active_read, active_ns],
+            self.RUN_START, repository_limit_bytes=20_000_000_000,
+        )
+        self.assertEqual(plan['delete'], [])
+        self.assertEqual(plan['retired_namespaces']['pre_evicted_ids'], [])
+
+    def test_maintain_applies_pre_eviction_and_cancels_on_revalidation_activity(self):
+        retired = rust_cache(
+            1, self.OLD_ORDINARY, size=3_500_000_000,
+            created='2026-12-01T00:00:00Z', accessed='2026-12-02T00:00:00Z',
+        )
+        active_dep = rust_cache(
+            2, 'ci-shared-native-trusted-v4', size=14_000_000_000,
+            created='2026-12-04T00:00:00Z', accessed='2026-12-05T10:00:00Z',
+        )
+        first = [retired, active_dep]  # 17.5 GB > 14.0 GB target
+
+        # Revalidation sees recent access -> cancels deletion.
+        accessed_second = [dict(retired, last_accessed_at=self.RUN_START), active_dep]
+        api_cancel = api_with(first, accessed_second, accessed_second)
+        api_cancel.request.return_value = {'max_cache_size_gb': 20}
+        cancelled = maintenance.maintain(
+            api_cancel, run_started_at=self.RUN_START, recover=True, apply=True,
+            repository_budget_bytes=20_000_000_000,
+        )
+        self.assertEqual(cancelled['deleted_ids'], [])
+        api_cancel.delete_cache.assert_not_called()
+
+        # Stable two-inventory revalidation -> deletes ID 1 without needing replacement present, unlocking cold admission.
+        api_ok = api_with(first, first, [active_dep])
+        api_ok.request.return_value = {'max_cache_size_gb': 20}
+        completed = maintenance.maintain(
+            api_ok, run_started_at=self.RUN_START, recover=True, apply=True,
+            repository_budget_bytes=20_000_000_000,
+        )
+        self.assertEqual(completed['status'], 'completed')
+        self.assertEqual(completed['deleted_ids'], [1])
+        self.assertEqual(completed['deleted_namespace_ids'], [1])
+        api_ok.delete_cache.assert_called_once_with(1)
+
+
 if __name__ == '__main__':
     unittest.main()

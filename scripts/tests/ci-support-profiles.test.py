@@ -950,6 +950,7 @@ run_selected_workspace_support
 ''')
             expected = ['tool-test', 'tool-clippy', 'normal', 'raw_value',
                         'preserve_order', 'arbitrary_precision', 'unknown_rustc']
+            fixture_cases = expected[2:]
             for fail in ['', *expected]:
                 with self.subTest(fail=fail):
                     calls.unlink(missing_ok=True)
@@ -961,8 +962,19 @@ run_selected_workspace_support
                                             env=environment, timeout=90)
                     events = [json.loads(line) for line in calls.read_text().splitlines()] if calls.exists() else []
                     actual = [e[1] if e[0] == 'fixture' else e[0] for e in events]
-                    self.assertEqual(actual, expected[:expected.index(fail) + 1] if fail else expected,
-                                     result.stdout + result.stderr)
+                    if not fail:
+                        self.assertEqual(actual[:2], expected[:2], result.stdout + result.stderr)
+                        self.assertEqual(sorted(actual[2:]), sorted(fixture_cases), result.stdout + result.stderr)
+                        self.assertEqual(len(actual), len(expected), result.stdout + result.stderr)
+                    elif fail in expected[:2]:
+                        self.assertEqual(actual, expected[:expected.index(fail) + 1],
+                                         result.stdout + result.stderr)
+                    else:
+                        self.assertEqual(actual[:2], expected[:2], result.stdout + result.stderr)
+                        self.assertIn(fail, actual[2:], result.stdout + result.stderr)
+                        self.assertEqual(len(actual[2:]), len(set(actual[2:])), result.stdout + result.stderr)
+                        self.assertTrue(set(actual[2:]).issubset(set(fixture_cases)),
+                                        result.stdout + result.stderr)
                     self.assertEqual(result.returncode == 0, not fail, result.stdout + result.stderr)
                     self.assertEqual('+ support profile completed: action_seed_codegen' in result.stdout, not fail)
                     for event in events:

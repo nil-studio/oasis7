@@ -1,6 +1,8 @@
 use super::*;
 use crate::snapshot_view::SnapshotView;
-use oasis7_formal_protocol::incremental_state::StateRootV1;
+use oasis7_formal_protocol::incremental_state::{
+    PaidStateDeltaV1, StateDataWorkspaceV1, StateRootV1,
+};
 
 /// Retained range index bound to one complete SnapshotView root digest.
 /// This verifies metadata, not all original payloads or any execution authority.
@@ -37,6 +39,12 @@ struct Metered<'a, 'b, R, C> {
 }
 impl<R: MerkleNodeReader, C: FnMut() -> bool> MerkleNodeReader for Metered<'_, '_, R, C> {
     type Node = R::Node;
+    fn allocation_budget(&self) -> Option<&MemoryBudget> {
+        self.source.allocation_budget()
+    }
+    fn allocation_class(&self) -> Option<MemoryClass> {
+        self.source.allocation_class()
+    }
     fn read_node(&self, id: &str, max: usize) -> std::result::Result<Option<Self::Node>, String> {
         let result = (|| {
             if (self.cancelled.borrow_mut())() {
@@ -62,10 +70,86 @@ impl<R: MerkleNodeReader, C: FnMut() -> bool> MerkleNodeReader for Metered<'_, '
             Ok(result)
         })();
         result.map_err(|e| {
-            *self.error.borrow_mut() = Some(e);
+            let mut error = self.error.borrow_mut();
+            if error.is_none() {
+                *error = Some(e);
+            }
             "control state read failed".into()
         })
     }
+}
+type StateWork<'a> = dyn FnMut(u64, u64) -> std::result::Result<(), ExecutionError> + 'a;
+fn state_operation<R: MerkleNodeReader, C: FnMut() -> bool, T>(
+    source: &R,
+    ctx: &mut ControlPageContext<'_, C>,
+    run: impl FnOnce(
+        &mut StateDataWorkspaceV1,
+        &Metered<'_, '_, R, C>,
+        &mut StateWork<'_>,
+    ) -> std::result::Result<T, ExecutionError>,
+) -> Result<T> {
+    ctx.run(|ctx| {
+        if source.allocation_class() != Some(MemoryClass::Ordinary)
+            || !source
+                .allocation_budget()
+                .is_some_and(|m| m.same_pool(ctx.memory))
+        {
+            return Err(ControlPageError::Invalid("snapshot source pool/class"));
+        }
+        if ctx.state_data.is_none() {
+            let memory = ctx.memory.clone();
+            let mut cause = None;
+            let result =
+                StateDataWorkspaceV1::new(&memory, MemoryClass::Ordinary, &mut |visits, bytes| {
+                    ctx.charge_work(visits, bytes).map_err(|error| {
+                        if cause.is_none() {
+                            cause = Some(error);
+                        }
+                        ExecutionError::Aborted
+                    })
+                });
+            if let Some(error) = cause {
+                return Err(error);
+            }
+            ctx.state_data = Some(result?);
+        }
+        let mut counter = ctx.work.take().ok_or(ControlPageError::Poisoned)?;
+        let mut cause = None;
+        let metered = Metered {
+            source,
+            io: RefCell::new(&mut *ctx.io),
+            cancelled: &ctx.cancelled,
+            error: RefCell::new(None),
+        };
+        let workspace = ctx.state_data.as_mut().ok_or(ControlPageError::Poisoned)?;
+        let result = run(workspace, &metered, &mut |visits, bytes| {
+            let result = (|| {
+                if (ctx.cancelled.borrow_mut())() {
+                    return Err(ValueTreeError::Cancelled.into());
+                }
+                ControlPageContext::<C>::debit_work(&mut counter, visits, bytes, 0)?;
+                if (ctx.cancelled.borrow_mut())() {
+                    return Err(ValueTreeError::Cancelled.into());
+                }
+                Ok(())
+            })();
+            result.map_err(|error| {
+                if cause.is_none() {
+                    cause = Some(error);
+                }
+                ExecutionError::Aborted
+            })
+        });
+        let source_error = metered.error.into_inner();
+        ctx.work = Some(counter);
+        if let Some(error) = source_error {
+            return Err(error);
+        }
+        if let Some(error) = cause {
+            return Err(error);
+        }
+        result.map_err(ControlPageError::Execution)
+    })
 }
 pub(super) fn lookup<R: MerkleNodeReader, C: FnMut() -> bool>(
     root: &StateRootV1,
@@ -73,25 +157,9 @@ pub(super) fn lookup<R: MerkleNodeReader, C: FnMut() -> bool>(
     key: &[u8],
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<Option<[u8; 32]>> {
-    ctx.check()?;
-    if source.allocation_class() != Some(MemoryClass::Ordinary)
-        || !source
-            .allocation_budget()
-            .is_some_and(|m| m.same_pool(ctx.memory))
-    {
-        return Err(ControlPageError::Invalid("snapshot source pool/class"));
-    }
-    let metered = Metered {
-        source,
-        io: RefCell::new(&mut *ctx.io),
-        cancelled: &ctx.cancelled,
-        error: RefCell::new(None),
-    };
-    let result = root.get(key, &metered);
-    if let Some(error) = metered.error.into_inner() {
-        return Err(error);
-    }
-    result.map_err(ControlPageError::State)
+    state_operation(source, ctx, |workspace, source, work| {
+        workspace.get(root, key, source, work)
+    })
 }
 pub(super) fn root<R: ValueNodeReader, C: FnMut() -> bool>(
     source: &R,
@@ -233,7 +301,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
             if body != total || payload.checked_add(body) != Some(root.0.logical_len) {
                 return Err(ControlPageError::Invalid("exact control length"));
             }
-            let digest = self.roots().digest()?;
+            let digest = ctx.root_digest(self.roots())?;
             Ok(retained.retain(ControlPageData {
                 snapshot: digest,
                 root,
@@ -246,9 +314,9 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
         &self,
         page: &'a ReservedValue<ControlPageData>,
         slot: usize,
-        ctx: &ControlPageContext<'_, C>,
+        ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<&'a Row> {
-        if !page.uses_budget(ctx.memory) || page.snapshot != self.roots().digest()? {
+        if !page.uses_budget(ctx.memory) || page.snapshot != ctx.root_digest(self.roots())? {
             return Err(ControlPageError::Invalid("record snapshot/pool"));
         }
         if self.source().allocation_class() != Some(MemoryClass::Ordinary)
@@ -322,6 +390,41 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
         })
     }
 
+    /// Decode one Effect original as DATA under the same immutable snapshot.
+    /// This grants neither dispatch authority nor a committed receipt.
+    pub fn read_effect_original<C: FnMut() -> bool>(
+        &self,
+        page: &ReservedValue<ControlPageData>,
+        slot: usize,
+        max_original_bytes: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ReservedValue<crate::effect::EffectIntent>> {
+        ctx.run(|ctx| {
+            action_reader::qualify_allocations()?;
+            if page.metadata.family != ControlFamilyV1::PendingEffects.tag() {
+                return Err(ControlPageError::Invalid("Effect original family"));
+            }
+            ctx.operation()?;
+            let row = self.bound_control_row(page, slot, ctx)?;
+            let len = usize::try_from(row.len)
+                .map_err(|_| ControlPageError::Invalid("Effect original length"))?;
+            if len > max_original_bytes {
+                return Err(ControlPageError::Invalid("Effect original bound"));
+            }
+            let _raw_charge = ctx.memory.reserve(len, MemoryClass::Ordinary)?;
+            let mut bytes = Vec::new();
+            bytes
+                .try_reserve_exact(len)
+                .map_err(|_| ControlPageError::Invalid("Effect original buffer"))?;
+            let mut bounded = ExactOriginal {
+                bytes: &mut bytes,
+                limit: len,
+            };
+            self.stream_bound_control_row(page, row, ctx, &mut bounded)?;
+            Ok(action_reader::decode_effect_owned(&bytes, ctx, usize::MAX)?.retain())
+        })
+    }
+
     /// Stream one selected original. Every byte remains provisional until success.
     pub fn stream_control_record<C: FnMut() -> bool>(
         &self,
@@ -338,26 +441,79 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
     }
 }
 
+// A Value root is DATA only. The actual Effects tree owns its schema/identity
+// association; these readers grant no family, FIFO or execution authority.
+pub(super) fn read_effect_value_owned<R, C>(
+    source: &R,
+    id: &[u8; 32],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+) -> Result<action_reader::PaidAction<crate::effect::EffectIntent>>
+where
+    R: ValueNodeReader,
+    C: FnMut() -> bool,
+{
+    read_value_owned(source, id, ctx, maximum, action_reader::decode_effect_owned)
+}
+pub(super) fn read_link_value_owned<R, C>(
+    source: &R,
+    id: &[u8; 32],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+) -> Result<action_reader::PaidAction<crate::capability_authorization::CapabilityEffectReceiptLink>>
+where
+    R: ValueNodeReader,
+    C: FnMut() -> bool,
+{
+    read_value_owned(source, id, ctx, maximum, action_reader::decode_link_owned)
+}
+pub(super) type OriginalDecoder<C, T> =
+    fn(&[u8], &mut ControlPageContext<'_, C>, usize) -> Result<action_reader::PaidAction<T>>;
+fn read_value_owned<R, C, T>(
+    source: &R,
+    id: &[u8; 32],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+    decode: OriginalDecoder<C, T>,
+) -> Result<action_reader::PaidAction<T>>
+where
+    R: ValueNodeReader,
+    C: FnMut() -> bool,
+{
+    ctx.run(|ctx| {
+        action_reader::qualify_allocations()?;
+        ctx.check()?;
+        ctx.operation()?;
+        let value = root(source, id, ctx)?;
+        let len = usize::try_from(value.0.logical_len)
+            .map_err(|_| ControlPageError::Invalid("original value length"))?;
+        if len > maximum {
+            return Err(ControlPageError::Invalid("original value bound"));
+        }
+        let _raw_charge = ctx.memory.reserve(len, MemoryClass::Ordinary)?;
+        let mut bytes = Vec::new();
+        bytes
+            .try_reserve_exact(len)
+            .map_err(|_| ControlPageError::Invalid("original value buffer"))?;
+        let mut bounded = ExactOriginal {
+            bytes: &mut bytes,
+            limit: len,
+        };
+        range(source, &value, 0, value.0.logical_len, ctx, &mut bounded)?;
+        decode(&bytes, ctx, maximum)
+    })
+}
+
 pub(super) fn build_state_delta<R: MerkleNodeReader, C: FnMut() -> bool>(
     source: &R,
     before: StateRootV1,
     writes: Vec<oasis7_formal_protocol::incremental_state::StateWriteV1>,
     pending: usize,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<oasis7_formal_protocol::incremental_state::StateDeltaV1> {
-    let metered = Metered {
-        source,
-        io: RefCell::new(&mut *ctx.io),
-        cancelled: &ctx.cancelled,
-        error: RefCell::new(None),
-    };
-    let result = oasis7_formal_protocol::incremental_state::StateDeltaV1::build(
-        before, writes, &metered, pending,
-    );
-    if let Some(error) = metered.error.into_inner() {
-        return Err(error);
-    }
-    result.map_err(ControlPageError::State)
+) -> Result<PaidStateDeltaV1> {
+    state_operation(source, ctx, |workspace, source, work| {
+        workspace.build_delta(before, writes, source, pending, work)
+    })
 }
 
 // A malformed source cannot grow the pre-admitted original buffer before the

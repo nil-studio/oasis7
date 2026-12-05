@@ -8,6 +8,7 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "oasis7_agent_api",
+ "oasis7_client_api",
  "oasis7_domain_types",
  "oasis7_formal_protocol",
  "oasis7_proto",

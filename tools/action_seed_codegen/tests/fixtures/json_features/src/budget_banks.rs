@@ -192,6 +192,9 @@ pub(super) fn complete_public_operation_has_an_exact_n_and_n_minus_one_admission
                     matches!(
                         error,
                         ControlPageError::Value(ValueTreeError::Memory(_))
+                            | ControlPageError::Execution(
+                                oasis7_formal_protocol::incremental_execution::ExecutionError::Memory(_)
+                            )
                             | ControlPageError::Canonical(
                                 oasis7_wasm_abi::CanonicalCborStreamError::ResourceLimited(
                                     "control canonical memory"

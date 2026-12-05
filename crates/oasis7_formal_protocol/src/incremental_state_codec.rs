@@ -3,6 +3,7 @@ use crate::merkle::Node;
 use std::sync::OnceLock;
 
 const MAGIC: &[u8] = b"oasis7.iws.state-page.v1\0";
+pub(super) const BRANCH_BYTES: usize = MAGIC.len() + 4 + 1 + 2 + 2 * 32;
 
 pub(super) struct StateCodec;
 
@@ -126,8 +127,14 @@ impl Codec for StateCodec {
     }
 }
 
+static EMPTY: OnceLock<Result<Vec<String>, String>> = OnceLock::new();
+
+#[cfg(test)]
+pub(super) fn empty_cache_is_initialized() -> bool {
+    EMPTY.get().is_some()
+}
+
 pub(super) fn empty_hashes() -> Result<&'static [String], String> {
-    static EMPTY: OnceLock<Result<Vec<String>, String>> = OnceLock::new();
     EMPTY
         .get_or_init(|| empty_hashes_metered(None))
         .as_ref()
