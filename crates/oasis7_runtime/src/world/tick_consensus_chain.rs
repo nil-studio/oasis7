@@ -1,6 +1,10 @@
 //! The original chain predicate, with separate Hot and admitted operations.
 use super::*;
 
+#[cfg(test)]
+#[path = "tick_consensus_chain_tests.rs"]
+mod tests;
+
 trait ChainWork {
     type Hash: AsRef<str>;
     type Error;
@@ -413,7 +417,9 @@ impl<C: FnMut() -> bool> ChainWork for Paid<'_, '_, C> {
                             ));
                         }
                         Ok(_) => {
-                            return Err(PagedActionError::Invalid("unqualified retained Tick read"));
+                            return Err(PagedActionError::Invalid(
+                                "unqualified retained Tick read",
+                            ));
                         }
                     }
                 }
