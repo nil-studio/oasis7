@@ -160,6 +160,15 @@ struct CapabilityBudgetKey<'a> {
     grant_id: &'a str,
 }
 
+/// The exact original borrowed key grammar; validation stays at the caller's
+/// original point, and whitespace is not silently normalized for hashing.
+pub(in crate::world) fn capability_budget_key_input<'a>(
+    subject: &'a oasis7_wasm_abi::CapabilitySubject,
+    grant_id: &'a str,
+) -> impl Serialize + 'a {
+    CapabilityBudgetKey { subject, grant_id }
+}
+
 pub(super) fn capability_budget_key(
     subject: &oasis7_wasm_abi::CapabilitySubject,
     grant_id: &str,
@@ -167,7 +176,7 @@ pub(super) fn capability_budget_key(
     if grant_id.trim().is_empty() {
         return Err(deny("capability budget grant id is required"));
     }
-    canonical_hash(&CapabilityBudgetKey { subject, grant_id })
+    canonical_hash(&capability_budget_key_input(subject, grant_id))
         .map_err(|error| deny(format!("capability budget key: {error}")))
 }
 

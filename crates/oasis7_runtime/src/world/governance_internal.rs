@@ -468,14 +468,20 @@ impl World {
             work.lookup(snapshot.signer_node_ids.len(), node.len())?;
             work.text(node)?;
         }
-        work.work(
-            8,
-            (manifest_hash.len()
-                + certificate.manifest_hash.len()
-                + certificate.validator_set_hash.len()
-                + snapshot.validator_set_hash.len()
-                + certificate.stake_root.len()
-                + snapshot.stake_root.len()) as u64,
+        // The two certificate roots are each trimmed and then compared with
+        // the snapshot. Admit the extra trim reads, not just the Eq operands.
+        work.texts_work(
+            10,
+            &[
+                manifest_hash,
+                &certificate.manifest_hash,
+                &certificate.validator_set_hash,
+                &snapshot.validator_set_hash,
+                &certificate.stake_root,
+                &snapshot.stake_root,
+                &certificate.validator_set_hash,
+                &certificate.stake_root,
+            ],
         )?;
         let epoch_signers: BTreeSet<String> = snapshot.signer_node_ids.iter().cloned().collect();
         if certificate.proposal_id != proposal_id {
@@ -631,6 +637,7 @@ impl World {
                     format_args!("untrusted finality signer node_id: {node_id} epoch: {epoch_id}"),
                 )
             })?;
+            work.work(1, signature_with_prefix.len() as u64)?;
             let signature_hex = signature_with_prefix
                 .strip_prefix(GovernanceFinalityCertificate::SIGNATURE_PREFIX_ED25519_V1)
                 .ok_or_else(|| {
@@ -639,7 +646,6 @@ impl World {
                         format_args!("signature prefix mismatch for signer {node_id}"),
                     )
                 })?;
-            work.work(1, signature_with_prefix.len() as u64)?;
             let payload = work.formatted(format_args!(
                 "govfinal:ed25519:v1|{}|{}|{}|{}|{}|{}|{}|{}|{}",
                 certificate.proposal_id,
