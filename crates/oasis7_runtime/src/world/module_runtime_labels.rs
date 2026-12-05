@@ -401,9 +401,15 @@ mod legacy_action_abi_tests {
         ("GrantMetaProgress", "action.gameplay.grant_meta_progress"),
         ("InitializeMainTokenGenesis", "action.main_token.initialize_genesis"),
         ("InstallModuleFromArtifact", "action.module.install_from_artifact"),
-        ("InstallModuleFromArtifactWithFinality", "action.module.install_from_artifact_with_finality"),
+        (
+            "InstallModuleFromArtifactWithFinality",
+            "action.module.install_from_artifact_with_finality",
+        ),
         ("InstallModuleToTargetFromArtifact", "action.module.install_to_target_from_artifact"),
-        ("InstallModuleToTargetFromArtifactWithFinality", "action.module.install_to_target_from_artifact_with_finality"),
+        (
+            "InstallModuleToTargetFromArtifactWithFinality",
+            "action.module.install_to_target_from_artifact_with_finality",
+        ),
         ("IssueRestrictedStarterClaimGrant", "action.main_token.issue_restricted_claim_grant"),
         ("JoinAlliance", "action.gameplay.join_alliance"),
         ("LeaveAlliance", "action.gameplay.leave_alliance"),
@@ -435,8 +441,14 @@ mod legacy_action_abi_tests {
         ("RevokeRestrictedStarterClaimGrant", "action.main_token.revoke_restricted_claim_grant"),
         ("RollbackModuleInstance", "action.module.rollback_instance"),
         ("RollbackModuleInstanceWithFinality", "action.module.rollback_instance_with_finality"),
-        ("RotateGovernanceBootstrapFinalityKeyV1", "action.governance.rotate_bootstrap_finality_key_v1"),
-        ("RotateGovernanceValidatorFinalityKeyV1", "action.governance.rotate_validator_finality_key_v1"),
+        (
+            "RotateGovernanceBootstrapFinalityKeyV1",
+            "action.governance.rotate_bootstrap_finality_key_v1",
+        ),
+        (
+            "RotateGovernanceValidatorFinalityKeyV1",
+            "action.governance.rotate_validator_finality_key_v1",
+        ),
         ("ScheduleEssentialRecipe", "action.economy.schedule_essential_recipe"),
         ("ScheduleRecipe", "action.economy.schedule_recipe"),
         ("ScheduleRecipeWithModule", "action.economy.schedule_recipe_with_module"),
@@ -444,15 +456,24 @@ mod legacy_action_abi_tests {
         ("SettleEconomicContract", "action.gameplay.settle_economic_contract"),
         ("SettleMainTokenFee", "action.main_token.settle_fee"),
         ("SubmitGovernanceValidatorAdmission", "action.governance.submit_validator_admission"),
-        ("TopUpRestrictedStarterClaimLiveopsPool", "action.main_token.top_up_restricted_claim_liveops_pool"),
+        (
+            "TopUpRestrictedStarterClaimLiveopsPool",
+            "action.main_token.top_up_restricted_claim_liveops_pool",
+        ),
         ("TransferMainToken", "action.main_token.transfer"),
         ("TransferMaterial", "action.transfer_material"),
         ("TransferResource", "action.transfer_resource"),
         ("UpdateGameplayPolicy", "action.gameplay.update_policy"),
         ("UpdateMainTokenPolicy", "action.main_token.update_policy"),
-        ("UpdateRestrictedStarterClaimAdminRegistry", "action.governance.update_restricted_claim_admin_registry"),
+        (
+            "UpdateRestrictedStarterClaimAdminRegistry",
+            "action.governance.update_restricted_claim_admin_registry",
+        ),
         ("UpgradeModuleFromArtifact", "action.module.upgrade_from_artifact"),
-        ("UpgradeModuleFromArtifactWithFinality", "action.module.upgrade_from_artifact_with_finality"),
+        (
+            "UpgradeModuleFromArtifactWithFinality",
+            "action.module.upgrade_from_artifact_with_finality",
+        ),
         ("ValidateProduct", "action.economy.validate_product"),
         ("ValidateProductWithModule", "action.economy.validate_product_with_module"),
         ("WorldRule", "action.world_rule"),
@@ -524,5 +545,70 @@ mod legacy_action_abi_tests {
             ));
         }
         assert_eq!(observed.len(), 92);
+    }
+
+    #[test]
+    fn historical_guest_envelope_canonical_bytes_and_optional_origin() {
+        // Literal independent CBOR oracle: definite maps, encoded-key length
+        // then lexical order, minimal integers. Not produced by the Host codec.
+        let cases = [
+            (
+                r#"{"id":1,"action":{"type":"MoveAgent","data":{"agent_id":"a","to":{"x_cm":1,"y_cm":-2,"z_cm":3}}}}"#,
+                concat!(
+            "a26269640166616374696f6ea26464617461a262746fa364785f636d0164795f636d21647a5f",
+            "636d03686167656e745f696461616474797065694d6f76654167656e74",
+                ),
+            ),
+            (
+                r#"{"id":7,"action":{"type":"ScheduleRecipeWithModule","data":{"requester_agent_id":"agent","factory_id":"factory","recipe_id":"recipe","module_id":"m.recipe","desired_batches":1,"deterministic_seed":7}},"committed_recipe_origin":{"submission":{"verified_player_id":"player","public_key":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","auth_nonce":1,"hosted_registration_nonce":"hosted","requester_agent_id":"agent","factory_id":"factory","recipe_id":"recipe"},"consensus_action_id":7,"consensus_submitter_player_id":"player","action_payload_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","committed_height":3,"action_root":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}}"#,
+                concat!(
+            "a36269640766616374696f6ea26464617461a6696d6f64756c655f6964686d2e726563697065",
+            "697265636970655f6964667265636970656a666163746f72795f696467666163746f72796f64",
+            "6573697265645f62617463686573017264657465726d696e69737469635f7365656407727265",
+            "717565737465725f6167656e745f6964656167656e74647479706578185363686564756c6552",
+            "6563697065576974684d6f64756c6577636f6d6d69747465645f7265636970655f6f72696769",
+            "6ea66a7375626d697373696f6ea7697265636970655f6964667265636970656a617574685f6e",
+            "6f6e6365016a666163746f72795f696467666163746f72796a7075626c69635f6b6579784061",
+            "6161616161616161616161616161616161616161616161616161616161616161616161616161",
+            "61616161616161616161616161616161616161616161616161727265717565737465725f6167",
+            "656e745f6964656167656e747276657269666965645f706c617965725f696466706c61796572",
+            "7819686f737465645f726567697374726174696f6e5f6e6f6e636566686f737465646b616374",
+            "696f6e5f726f6f74784063636363636363636363636363636363636363636363636363636363",
+            "6363636363636363636363636363636363636363636363636363636363636363636363637063",
+            "6f6d6d69747465645f6865696768740373616374696f6e5f7061796c6f61645f686173687840",
+            "6262626262626262626262626262626262626262626262626262626262626262626262626262",
+            "626262626262626262626262626262626262626262626262626273636f6e73656e7375735f61",
+            "6374696f6e5f696407781d636f6e73656e7375735f7375626d69747465725f706c617965725f",
+            "696466706c61796572",
+                ),
+            ),
+        ];
+        for (json, expected_hex) in cases {
+            let expected: Value = serde_json::from_str(json).unwrap();
+            let envelope: ActionEnvelope = serde_json::from_str(json).unwrap();
+            let bytes = hex::decode(expected_hex).unwrap();
+            assert_eq!(serde_json::to_value(&envelope).unwrap(), expected);
+            assert_eq!(
+                oasis7_wasm_abi::encode_canonical_cbor(&envelope).unwrap(),
+                bytes
+            );
+            let roundtrip: ActionEnvelope = serde_cbor::from_slice(&bytes).unwrap();
+            assert_eq!(roundtrip, envelope);
+            if let Some(origin) = envelope.committed_recipe_origin.as_ref() {
+                assert!(origin.matches_recipe("agent", "factory", "recipe"));
+                assert!(!origin.matches_recipe("other", "factory", "recipe"));
+                // Correlation and valid hash shape are not execution authority.
+                assert!(envelope.governance_authorization.is_none());
+            }
+        }
+
+        let mut explicit_null: Value = serde_json::from_str(cases[0].0).unwrap();
+        explicit_null["governance_authorization"] = Value::Null;
+        explicit_null["committed_recipe_origin"] = Value::Null;
+        let normalized: ActionEnvelope = serde_json::from_value(explicit_null).unwrap();
+        assert_eq!(
+            serde_json::to_value(normalized).unwrap(),
+            serde_json::from_str::<Value>(cases[0].0).unwrap()
+        );
     }
 }
