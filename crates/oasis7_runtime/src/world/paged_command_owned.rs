@@ -261,6 +261,7 @@ mod tests {
         let mut io = quota();
         let mut ctx =
             ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let baseline = memory.used();
         let mut builder = AuthorizationEventBuilder::new(&mut ctx).unwrap();
         let copy = CapabilityAuthorizationEvent::CommandCommitted {
             budget_key: builder.text(budget_key, &mut ctx).unwrap(),
@@ -279,13 +280,15 @@ mod tests {
         assert_eq!(paid.value.as_ref().unwrap(), &original);
         assert!(memory.used() > size_of::<CapabilityAuthorizationEvent>());
         drop(paid);
-        assert_eq!(memory.used(), 0);
+        assert_eq!(memory.used(), baseline);
         let mut builder = AuthorizationEventBuilder::new(&mut ctx).unwrap();
         let grant_copy = builder.grant(grant, &mut ctx).unwrap();
         let held = memory.used();
         assert!(held > size_of::<CapabilityAuthorizationEvent>());
         drop(grant_copy);
         drop(builder);
+        assert_eq!(memory.used(), baseline);
+        drop(ctx);
         assert_eq!(memory.used(), 0);
     }
     #[test]
@@ -298,6 +301,7 @@ mod tests {
         let mut io = quota();
         let mut ctx =
             ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let baseline = memory.used();
         let mut builder = AuditBuilder::new(&mut ctx).unwrap();
         let text = builder.text(&"retained".repeat(1024), &mut ctx).unwrap();
         let subject = builder.subject_json(&grant.subject, &mut ctx).unwrap();
@@ -307,8 +311,9 @@ mod tests {
         assert!(memory.used() >= size_of::<Audit>() + text.len());
         drop((text, subject, audience));
         drop(builder);
-        assert_eq!(memory.used(), 0);
+        assert_eq!(memory.used(), baseline);
         drop(ctx);
+        assert_eq!(memory.used(), 0);
         let mut io = quota();
         let mut low = work();
         low.max_depth = 1;
