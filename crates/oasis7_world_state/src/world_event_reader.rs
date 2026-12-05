@@ -29,9 +29,48 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
         bytes: &[u8],
         max_owned_bytes: usize,
     ) -> Result<OwnedWorldEvent> {
+        self.decode_world_event_original_at_depth(bytes, max_owned_bytes, 0)
+    }
+    /// Read the original DATA at its actual nesting depth in a later consumer.
+    /// All three phases share this context's remaining work. The relative
+    /// depth allowance is scoped; it never changes the caller's depth policy.
+    pub fn decode_world_event_original_at_depth(
+        &mut self,
+        bytes: &[u8],
+        max_owned_bytes: usize,
+        root_depth: usize,
+    ) -> Result<OwnedWorldEvent> {
         self.run(|ctx| {
-            action_reader::decode_world_event_owned(bytes, ctx, max_owned_bytes)
-                .map(OwnedWorldEvent)
+            if root_depth == 0 {
+                return action_reader::decode_world_event_owned(bytes, ctx, max_owned_bytes)
+                    .map(OwnedWorldEvent);
+            }
+            action_reader::qualify_allocations()?;
+            let original = ctx
+                .work
+                .as_ref()
+                .ok_or(ControlPageError::Poisoned)?
+                .max_depth;
+            let relative = original
+                .checked_sub(root_depth)
+                .ok_or(ValueTreeError::ResourceLimited("WorldEvent consumer depth"))?;
+            ctx.work
+                .as_mut()
+                .ok_or(ControlPageError::Poisoned)?
+                .max_depth = relative;
+            // As with state_data_phase, restoration also covers an unwinding
+            // caller cancellation hook; run retains the failure/panic latch.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                action_reader::decode_world_event_owned(bytes, ctx, max_owned_bytes)
+                    .map(OwnedWorldEvent)
+            }));
+            if let Some(work) = ctx.work.as_mut() {
+                work.max_depth = original;
+            }
+            match result {
+                Ok(result) => result,
+                Err(panic) => std::panic::resume_unwind(panic),
+            }
         })
     }
 }
