@@ -205,6 +205,17 @@ fn empty_work() -> CanonicalCborWorkV1 {
 /// Development-only cross-crate composition seam. This deliberately accepts
 /// only an already charged raw owner, no arbitrary captured root closure.
 ///
+/// Positive linkage control: the compile-fail examples below must not pass
+/// merely because the experimental module was absent from the build.
+///
+/// ```
+/// use oasis7_client_api::action_frame_pilot::{DecodeFrame, PilotError};
+/// fn root(frame: &mut DecodeFrame<'_, '_>) -> Result<u64, PilotError> {
+///     frame.u64()
+/// }
+/// let _: fn(&mut DecodeFrame<'_, '_>) -> Result<u64, PilotError> = root;
+/// ```
+///
 /// ```compile_fail
 /// use oasis7_client_api::action_frame_pilot::{DecodeFrame, PilotError};
 /// let captured = 1u64;
@@ -215,6 +226,11 @@ fn empty_work() -> CanonicalCborWorkV1 {
 /// ```compile_fail
 /// use oasis7_client_api::action_frame_pilot::DecodeFrame;
 /// fn escape(frame: DecodeFrame<'_, '_>) { drop(frame.fee); }
+/// ```
+///
+/// ```compile_fail
+/// use oasis7_client_api::action_frame_pilot::DecodeFrame;
+/// fn extract(frame: DecodeFrame<'_, '_>) { let _ = frame.into_inner(); }
 /// ```
 pub fn decode_root<R: Serialize>(
     raw: &ReservedValue<Vec<u8>>,
