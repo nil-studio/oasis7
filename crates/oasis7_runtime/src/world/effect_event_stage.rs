@@ -141,17 +141,9 @@ where
     let height = (prefix.clone().count() as u64)
         .checked_add(1)
         .ok_or(StageError::Invalid("receipt height overflow"))?;
-    let root = match world.compute_next_receipts_root_for_event_refs(
-        &receipt,
-        height,
-        prefix.clone(),
-        &mut |v, b| {
-            ctx.charge_work(v, b)
-                .map_err(|e| WorldError::ResourceBalanceInvalid {
-                    reason: e.to_string(),
-                })
-        },
-    ) {
+    let root = match receipt_work(ctx, |work| {
+        world.compute_next_receipts_root_for_event_refs(&receipt, height, prefix.clone(), work)
+    })? {
         Ok(root) => root,
         Err(error) => return Err(StageError::PaidWorld { error, _fee: fee }),
     };
@@ -165,29 +157,23 @@ where
         )?;
         fee.merge(&mut signature_fee).map_err(StageError::Invalid)?;
         if let Some(signature) = &receipt.signature {
-            if let Err(error) = signer.verify_with_work(
-                &receipt,
-                signature,
-                &world.state.node_identity_bindings,
-                height,
-                &root,
-                &mut |v, b| {
-                    ctx.charge_work(v, b)
-                        .map_err(|e| WorldError::ResourceBalanceInvalid {
-                            reason: e.to_string(),
-                        })
-                },
-            ) {
+            if let Err(error) = receipt_work(ctx, |work| {
+                signer.verify_with_work(
+                    &receipt,
+                    signature,
+                    &world.state.node_identity_bindings,
+                    height,
+                    &root,
+                    work,
+                )
+            })? {
                 return Err(StageError::PaidWorld { error, _fee: fee });
             }
         } else {
             receipt.signature = Some(
-                match signer.sign_with_work(&receipt, height, &root, &mut |v, b| {
-                    ctx.charge_work(v, b)
-                        .map_err(|e| WorldError::ResourceBalanceInvalid {
-                            reason: e.to_string(),
-                        })
-                }) {
+                match receipt_work(ctx, |work| {
+                    signer.sign_with_work(&receipt, height, &root, work)
+                })? {
                     Ok(value) => value,
                     Err(error) => return Err(StageError::PaidWorld { error, _fee: fee }),
                 },
@@ -202,6 +188,31 @@ where
         cause,
         fee: Some(fee),
     })
+}
+
+// A work/cancellation failure is an internal stop, not a business denial.
+// The old kernel still returns its original business Result when work succeeds.
+fn receipt_work<C: FnMut() -> bool, T>(
+    ctx: &mut ControlPageContext<'_, C>,
+    call: impl FnOnce(&mut dyn FnMut(u64, u64) -> Result<(), WorldError>) -> Result<T, WorldError>,
+) -> Result<Result<T, WorldError>, ControlPageError> {
+    let mut failure = None;
+    let result = call(&mut |visits, bytes| {
+        if failure.is_some() {
+            return Err(WorldError::JournalMismatch);
+        }
+        match ctx.charge_work(visits, bytes) {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                failure = Some(error);
+                Err(WorldError::JournalMismatch)
+            }
+        }
+    });
+    match failure {
+        Some(error) => Err(error),
+        None => Ok(result),
+    }
 }
 
 struct Admission<'a, 'io, C> {
