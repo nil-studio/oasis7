@@ -6,7 +6,7 @@ use oasis7_client_api::world_service::private_goal::verify_owner_signature_stric
 use std::collections::BTreeSet;
 fn error(s:impl Into<String>)->WorldError {WorldError::DistributedValidationFailed {reason:s.into()}}
 impl World {
-    pub fn participant_registry_digest(&self)->Result<String,String> { request_digest("participant-registry",&self.capability_revocation_state.participants) }
+    pub fn participant_registry_digest(&self)->Result<String,String> { participant_registry_digest_with_state(&self.capability_revocation_state) }
     /// Pins every legacy control source, including unbound Agents, without inferring external accounts.
     pub fn participant_legacy_owner_state_digest(&self)->Result<String,String> {
         request_digest("participant-legacy-owner-state",&(&self.state.agents.keys().collect::<Vec<_>>(),&self.state.starter_oc_claims,
@@ -198,9 +198,7 @@ pub(super) fn project_authorized_policy(
 ) -> Result<(), WorldError> {
     let binding = world.current_cognition_runtime_binding()?;
     let m = &manifest.request;
-    let mut projected = world.clone();
-    projected.capability_revocation_state = registry.clone();
-    if m.previous_registry_digest != projected.participant_registry_digest().map_err(error)?
+    if m.previous_registry_digest != participant_registry_digest_with_state(registry).map_err(error)?
         || m.legacy_owner_state_digest
             != world
                 .participant_legacy_owner_state_digest()
@@ -279,4 +277,27 @@ pub(super) fn project_authorized_policy(
         registry.participants.operations.insert(op,ParticipantOperationV1 {request:entry.registration,receipt});
     }
     Ok(())
+}
+
+// The signed predecessor preimage is unchanged; only the already-proposed
+// registry is borrowed instead of copying the entire Runtime World.
+fn participant_registry_digest_with_state(registry:&CapabilityRevocationState)->Result<String,String> {
+    request_digest("participant-registry",&registry.participants)
+}
+
+
+#[cfg(test)]
+mod borrowed_registry_tests {
+    use super::*;
+    #[test]
+    fn participant_policy_predecessor_digest_uses_the_exact_proposed_registry() {
+        let world = crate::world::participant_tests::fixture();
+        let mut proposed = world.capability_revocation_state.clone();
+        proposed.participants.policy = Some(crate::world::participant_tests::policy());
+        let mut old_projection = world.clone(); // Independent old oracle only.
+        old_projection.capability_revocation_state = proposed.clone();
+        assert_ne!(world.participant_registry_digest().unwrap(), old_projection.participant_registry_digest().unwrap());
+        assert_eq!(participant_registry_digest_with_state(&proposed).unwrap(), old_projection.participant_registry_digest().unwrap());
+        assert_eq!(world.current_cognition_runtime_binding().unwrap(), old_projection.current_cognition_runtime_binding().unwrap());
+    }
 }
