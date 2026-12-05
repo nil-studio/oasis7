@@ -1681,16 +1681,39 @@ def validate_default_production_binary(manifest):
     validate_production_context(entry)
 
 
+# Support selectors also import this module with deliberately partial scope
+# fixtures. Declaration completeness belongs to actual worker-role use, not to
+# unrelated feature/inventory helpers at import time.
 _WORKER_DECLARATIONS = [(pkg, cap['test_worker_executable']) for pkg, cap in _DEFAULT_CAPS.items()
                         if isinstance(cap, dict) and 'test_worker_executable' in cap]
-if len(_WORKER_DECLARATIONS) != 1:
-    raise ValueError('expected exactly one declared test worker executable')
-_WORKER_OWNER, _WORKER_SPEC = _WORKER_DECLARATIONS[0]
-_WASM_WORKER_LOGICAL = _WORKER_SPEC['logical']
-_WASM_WORKER_ENV = _WORKER_SPEC['env']
+_WORKER_OWNER, _WORKER_SPEC = (_WORKER_DECLARATIONS[0]
+    if len(_WORKER_DECLARATIONS) == 1 and isinstance(_WORKER_DECLARATIONS[0][1], dict)
+    else (None, {}))
+_WASM_WORKER_LOGICAL = _WORKER_SPEC.get('logical')
+_WASM_WORKER_ENV = _WORKER_SPEC.get('env')
+
+
+def require_worker_declaration():
+    if len(_WORKER_DECLARATIONS) != 1:
+        raise ValueError('expected exactly one declared test worker executable')
+    spec = _WORKER_SPEC
+    if (not isinstance(_WORKER_OWNER, str) or not _WORKER_OWNER
+            or set(spec) != {'feature', 'package', 'bin', 'features', 'logical', 'env'}
+            or any(not isinstance(spec[key], str) or not spec[key]
+                   for key in ('feature', 'package', 'bin', 'logical', 'env'))
+            or _DEFAULT_CAPS.get(_WORKER_OWNER, {}).get('ordinary_package') is not True
+            or spec['package'] not in _DEFAULT_CAPS
+            or spec['logical'] != f"required-executable-{spec['package']}-bin-{spec['bin']}"
+            or not re.fullmatch(r'[A-Z][A-Z0-9_]*', spec['env'])
+            or not isinstance(spec['features'], list) or not spec['features']
+            or any(not isinstance(feature, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_+.-]*', feature)
+                   for feature in [spec['feature'], *spec['features']])
+            or spec['features'] != sorted(set(spec['features']))):
+        raise ValueError('invalid declared test worker executable')
 
 
 def runtime_worker_harness(binary):
+    require_worker_declaration()
     return (binary.get('package') == _WORKER_OWNER
             and binary.get('target_kind') == ['lib'] and binary.get('test') is True
             and _WORKER_SPEC['feature'] in binary.get('features', binary.get('enabled_features', ())))
@@ -1705,6 +1728,7 @@ def linux_worker_target(triple):
 
 
 def worker_build_variant():
+    require_worker_declaration()
     return (_WASM_WORKER_LOGICAL,
             ['build', '-p', _WORKER_SPEC['package'], '--bin', _WORKER_SPEC['bin'],
              '--features', ','.join(_WORKER_SPEC['features'])],
@@ -1712,6 +1736,7 @@ def worker_build_variant():
 
 
 def validate_runtime_worker(manifest):
+    require_worker_declaration()
     binaries = manifest['binaries']
     triple = manifest.get('target_triple', '')
     required = (linux_worker_target(triple)
@@ -4703,7 +4728,6 @@ def validate_artifact_manifest(manifest, suite=None, shard=None, plan=None, ordi
         ordinary_partition_targets(plan, ordinary_partition)
     if manifest.get('execution_plan') != fast_plan(plan):
         raise ValueError('artifact execution plan mismatch')
-    validate_ordinary_selection(manifest)
     if manifest.get('scope') in ('formal', 'storage') and (
             type(manifest.get('schema_version')) is not int or manifest['schema_version'] != 2):
         raise ValueError('expected schema 2 ' + manifest['scope'] + ' artifact')
@@ -4718,6 +4742,8 @@ def validate_artifact_manifest(manifest, suite=None, shard=None, plan=None, ordi
     for key, value in expected.items():
         if manifest.get(key) != value:
             raise ValueError(f'artifact identity mismatch: {key}')
+    # Reject foreign authority before inspecting any executable or worker role.
+    validate_ordinary_selection(manifest)
     included = set(manifest.get('included_binaries', manifest['binaries']))
     if suite or shard:
         selection = {'shard': shard} if shard else {'suite': suite}
@@ -4732,6 +4758,7 @@ def validate_artifact_manifest(manifest, suite=None, shard=None, plan=None, ordi
 
 def load(bundle, suite=None, shard=None, plan=None, ordinary_partition=None,
          ordinary_artifact_partition=None, *, diagnostic_delivery=False):
+    require_worker_declaration()
     raw = (bundle / 'manifest.json').read_bytes()
     manifest = json.loads(raw)
     included = validate_artifact_manifest(manifest, suite, shard, plan, ordinary_partition)

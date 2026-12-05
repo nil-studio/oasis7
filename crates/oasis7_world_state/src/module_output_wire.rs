@@ -336,11 +336,23 @@ impl<T: Wire> Wire for Vec<T> {
 // The real codec owns all wire parsing; this wrapper only meters its calls.
 struct MeteredRead<'s, 'b, 'scratch, 'a, 'io, C> {
     inner: SliceReadFixed<'b, 'scratch>,
+    input_len: usize,
     state: &'s RefCell<State<'a, 'io, C>>,
 }
 impl<C: FnMut() -> bool> MeteredRead<'_, '_, '_, '_, '_, C> {
     fn charge(&self, n: usize) -> CodecResult<()> {
         self.state.borrow_mut().work(1, n, 0)
+    }
+    fn charge_payload(&self, n: usize, passes: usize) -> CodecResult<()> {
+        // SliceReadFixed rejects EOF before touching or copying the payload.
+        let remaining = self.input_len.saturating_sub(self.inner.offset() as usize);
+        let bytes = if n <= remaining {
+            n.checked_mul(passes)
+                .ok_or_else(shape::<serde_cbor::Error>)?
+        } else {
+            0
+        };
+        self.charge(bytes)
     }
 }
 impl<'de, C: FnMut() -> bool> Read<'de> for MeteredRead<'_, 'de, '_, '_, '_, C> {
@@ -356,18 +368,18 @@ impl<'de, C: FnMut() -> bool> Read<'de> for MeteredRead<'_, 'de, '_, '_, '_, C> 
         self.inner.clear_buffer()
     }
     fn read_to_buffer(&mut self, n: usize) -> CodecResult<()> {
-        self.charge(n.checked_mul(2).ok_or_else(shape::<serde_cbor::Error>)?)?;
+        self.charge_payload(n, 2)?;
         self.inner.read_to_buffer(n)
     }
     fn read<'b>(&'b mut self, n: usize) -> CodecResult<EitherLifetime<'b, 'de>> {
-        self.charge(n)?;
+        self.charge_payload(n, 1)?;
         self.inner.read(n)
     }
     fn take_buffer<'b>(&'b mut self) -> EitherLifetime<'b, 'de> {
         self.inner.take_buffer()
     }
     fn read_into(&mut self, b: &mut [u8]) -> CodecResult<()> {
-        self.charge(b.len())?;
+        self.charge_payload(b.len(), 1)?;
         self.inner.read_into(b)
     }
     fn discard(&mut self) {
@@ -450,11 +462,7 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for KeySeed<'_, '_, '_, C> {
         }
     }
     fn visit_i128<E: de::Error>(self, _: i128) -> std::result::Result<Key, E> {
-        if self.tolerant {
-            Ok(Key::InvalidIdentifier)
-        } else {
-            Err(shape())
-        }
+        Err(shape())
     }
     fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Key, E> {
         if self.tolerant {
@@ -468,7 +476,7 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for KeySeed<'_, '_, '_, C> {
             return Err(shape());
         }
         while a
-            .next_element_seed(Seed::<C, Ignored> {
+            .next_element_seed(Seed::<C, Ignored<true>> {
                 state: self.state,
                 depth: self.depth + 1,
                 marker: PhantomData,
@@ -482,14 +490,14 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for KeySeed<'_, '_, '_, C> {
             return Err(shape());
         }
         while a
-            .next_key_seed(Seed::<C, Ignored> {
+            .next_key_seed(Seed::<C, Ignored<true>> {
                 state: self.state,
                 depth: self.depth + 1,
                 marker: PhantomData,
             })?
             .is_some()
         {
-            a.next_value_seed(Seed::<C, Ignored> {
+            a.next_value_seed(Seed::<C, Ignored<true>> {
                 state: self.state,
                 depth: self.depth + 1,
                 marker: PhantomData,
@@ -498,8 +506,8 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for KeySeed<'_, '_, '_, C> {
         Ok(Key::InvalidIdentifier)
     }
 }
-struct Ignored;
-impl Wire for Ignored {
+struct Ignored<const CONTENT: bool = false>;
+impl<const CONTENT: bool> Wire for Ignored<CONTENT> {
     fn read<'de, D: de::Deserializer<'de>, C: FnMut() -> bool>(
         seed: Seed<'_, '_, '_, C, Self>,
         d: D,
@@ -507,54 +515,66 @@ impl Wire for Ignored {
         d.deserialize_any(IgnoreVisitor(seed))
     }
 }
-struct IgnoreVisitor<'s, 'a, 'io, C>(Seed<'s, 'a, 'io, C, Ignored>);
-impl<'de, C: FnMut() -> bool> Visitor<'de> for IgnoreVisitor<'_, '_, '_, C> {
-    type Value = Ignored;
+struct IgnoreVisitor<'s, 'a, 'io, C, const CONTENT: bool>(Seed<'s, 'a, 'io, C, Ignored<CONTENT>>);
+impl<'de, C: FnMut() -> bool, const CONTENT: bool> Visitor<'de>
+    for IgnoreVisitor<'_, '_, '_, C, CONTENT>
+{
+    type Value = Ignored<CONTENT>;
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
         f.write_str("ignored CBOR value")
     }
-    fn visit_unit<E: de::Error>(self) -> std::result::Result<Ignored, E> {
+    fn visit_unit<E: de::Error>(self) -> std::result::Result<Ignored<CONTENT>, E> {
         Ok(Ignored)
     }
-    fn visit_bool<E: de::Error>(self, _: bool) -> std::result::Result<Ignored, E> {
+    fn visit_bool<E: de::Error>(self, _: bool) -> std::result::Result<Ignored<CONTENT>, E> {
         Ok(Ignored)
     }
-    fn visit_u64<E: de::Error>(self, _: u64) -> std::result::Result<Ignored, E> {
+    fn visit_u64<E: de::Error>(self, _: u64) -> std::result::Result<Ignored<CONTENT>, E> {
         Ok(Ignored)
     }
-    fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Ignored, E> {
+    fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Ignored<CONTENT>, E> {
         Ok(Ignored)
     }
-    fn visit_i128<E: de::Error>(self, _: i128) -> std::result::Result<Ignored, E> {
+    fn visit_i128<E: de::Error>(self, _: i128) -> std::result::Result<Ignored<CONTENT>, E> {
+        if CONTENT { Err(shape()) } else { Ok(Ignored) }
+    }
+    fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Ignored<CONTENT>, E> {
         Ok(Ignored)
     }
-    fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Ignored, E> {
-        Ok(Ignored)
-    }
-    fn visit_str<E: de::Error>(self, v: &str) -> std::result::Result<Ignored, E> {
+    fn visit_str<E: de::Error>(self, v: &str) -> std::result::Result<Ignored<CONTENT>, E> {
         self.0.work(1, v.len())?;
         Ok(Ignored)
     }
-    fn visit_bytes<E: de::Error>(self, v: &[u8]) -> std::result::Result<Ignored, E> {
+    fn visit_bytes<E: de::Error>(self, v: &[u8]) -> std::result::Result<Ignored<CONTENT>, E> {
         self.0.work(1, v.len())?;
         Ok(Ignored)
     }
-    fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> std::result::Result<Ignored, A::Error> {
+    fn visit_seq<A: SeqAccess<'de>>(
+        self,
+        mut a: A,
+    ) -> std::result::Result<Ignored<CONTENT>, A::Error> {
         loop {
             self.0.work(1, 0)?;
-            if a.next_element_seed(self.0.child::<Ignored>())?.is_none() {
+            if a.next_element_seed(self.0.child::<Ignored<CONTENT>>())?
+                .is_none()
+            {
                 break;
             }
         }
         Ok(Ignored)
     }
-    fn visit_map<A: MapAccess<'de>>(self, mut a: A) -> std::result::Result<Ignored, A::Error> {
+    fn visit_map<A: MapAccess<'de>>(
+        self,
+        mut a: A,
+    ) -> std::result::Result<Ignored<CONTENT>, A::Error> {
         loop {
             self.0.work(1, 0)?;
-            if a.next_key_seed(self.0.child::<Ignored>())?.is_none() {
+            if a.next_key_seed(self.0.child::<Ignored<CONTENT>>())?
+                .is_none()
+            {
                 break;
             }
-            a.next_value_seed(self.0.child::<Ignored>())?;
+            a.next_value_seed(self.0.child::<Ignored<CONTENT>>())?;
         }
         Ok(Ignored)
     }
@@ -613,7 +633,7 @@ impl Wire for Scalar {
                 Ok(u64::try_from(v).map_or(Scalar::Other, Scalar::Unsigned))
             }
             fn visit_i128<E: de::Error>(self, _: i128) -> std::result::Result<Scalar, E> {
-                Ok(Scalar::Other)
+                Err(shape())
             }
             fn visit_bool<E: de::Error>(self, _: bool) -> std::result::Result<Scalar, E> {
                 Ok(Scalar::Other)
@@ -633,7 +653,7 @@ impl Wire for Scalar {
                 Ok(Scalar::Other)
             }
             fn visit_seq<A: SeqAccess<'de>>(self, a: A) -> std::result::Result<Scalar, A::Error> {
-                IgnoreVisitor(Seed {
+                IgnoreVisitor(Seed::<C, Ignored<true>> {
                     state: self.0.state,
                     depth: self.0.depth,
                     marker: PhantomData,
@@ -642,7 +662,7 @@ impl Wire for Scalar {
                 .map(|_| Scalar::Other)
             }
             fn visit_map<A: MapAccess<'de>>(self, a: A) -> std::result::Result<Scalar, A::Error> {
-                IgnoreVisitor(Seed {
+                IgnoreVisitor(Seed::<C, Ignored<true>> {
                     state: self.0.state,
                     depth: self.0.depth,
                     marker: PhantomData,
@@ -815,7 +835,7 @@ macro_rules! wire_enum {
                     match key {
                         Key::InvalidIdentifier => {
                             invalid_keys = true;
-                            a.next_value_seed(seed.child::<Ignored>())?;
+                            a.next_value_seed(seed.child::<Ignored<true>>())?;
                         }
                         Key::Tag => {
                             if tag.is_some() { return Err(shape()); }
@@ -827,7 +847,7 @@ macro_rules! wire_enum {
                         $($($(Key::Field($fw) => {
                             $field.set(a.next_value_seed(seed.child::<Scalar>())?);
                         },)*)?)*
-                        _ => { a.next_value_seed(seed.child::<Ignored>())?; }
+                        _ => { a.next_value_seed(seed.child::<Ignored<true>>())?; }
                     }
                 }
                 match tag {
@@ -849,7 +869,7 @@ macro_rules! wire_enum {
                 match tag {
                     $(Key::Field($wire) => {
                         $($(let $field = a.next_element_seed(seed.child::<$ft>())?.ok_or_else(shape)?;)*)?
-                        if a.next_element_seed(seed.child::<Ignored>())?.is_some() {
+                        if a.next_element_seed(seed.child::<Ignored<true>>())?.is_some() {
                             return Err(shape());
                         }
                         Ok(Original::$variant $({$($field),*})?)
@@ -887,7 +907,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 ctx, fee, maximum: maximum_owned_bytes, failure: None, raw_value_semantics: None,
             });
             let decoded = {
-                let input = MeteredRead { inner: SliceReadFixed::new(raw, &mut scratch), state: &state };
+                let input = MeteredRead { inner: SliceReadFixed::new(raw, &mut scratch), input_len: raw.len(), state: &state };
                 let mut parser = serde_cbor::Deserializer::new(input);
                 let result = Seed::<C, oasis7_wasm_abi::ModuleOutput> {
                     state: &state, depth: 0, marker: PhantomData,

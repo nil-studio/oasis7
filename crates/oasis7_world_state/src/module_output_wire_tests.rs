@@ -634,3 +634,114 @@ fn module_output_wire_original_float_and_unknown_depth_boundaries() {
         assert!(serde_cbor::from_slice::<ModuleOutput>(&with_unknown(nested)).is_ok());
     }
 }
+
+#[test]
+fn module_output_wire_truncated_lengths_remain_malformed_without_poison() {
+    for header in [0x5b, 0x7b] {
+        for indefinite in [false, true] {
+            for payload in [vec![], vec![b'x'; 3]] {
+                let mut value = vec![];
+                if indefinite {
+                    value.push(if header == 0x5b { 0x5f } else { 0x7f });
+                }
+                value.push(header);
+                value.extend(0x1_0000_0000u64.to_be_bytes());
+                value.extend(payload);
+                let raw = map(&[("output_bytes", vec![0]), ("unknown", value)], false);
+                assert!(serde_cbor::from_slice::<ModuleOutput>(&raw).is_err());
+                let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+                let mut io = no_io();
+                let mut ctx =
+                    ControlPageContext::new(&memory, &mut io, allowance(), 1000, || false).unwrap();
+                assert!(
+                    matches!(ctx.try_decode_module_output_wire(&raw, 1 << 20), Ok(None)),
+                    "declared length is not executed work"
+                );
+                assert!(!ctx.is_poisoned());
+                drop(ctx);
+                assert_eq!(memory.used(), 0);
+            }
+        }
+    }
+}
+
+#[test]
+fn module_output_wire_internal_content_rejects_i128_recursively_like_serde() {
+    let mut integer = vec![0x3b];
+    integer.extend((i64::MAX as u64 + 1).to_be_bytes());
+    let mut array = vec![0x81];
+    array.extend(&integer);
+    let nested = map(&[("nested", integer.clone())], false);
+    let mut bad_key = vec![0xa1];
+    bad_key.extend(&integer);
+    bad_key.push(0);
+    for value in [integer.clone(), array, nested, bad_key] {
+        for name in ["ticks", "unknown"] {
+            for tag_first in [false, true] {
+                let tag = ("mode", text("suspend"));
+                let content = (name, value.clone());
+                let lifecycle = if tag_first {
+                    map(&[tag, content], false)
+                } else {
+                    map(&[content, tag], false)
+                };
+                let raw = map(
+                    &[("output_bytes", vec![0]), ("tick_lifecycle", lifecycle)],
+                    false,
+                );
+                assert!(serde_cbor::from_slice::<ModuleOutput>(&raw).is_err());
+                let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+                let mut io = no_io();
+                let mut ctx =
+                    ControlPageContext::new(&memory, &mut io, allowance(), 1000, || false).unwrap();
+                assert!(
+                    matches!(ctx.try_decode_module_output_wire(&raw, 1 << 20), Ok(None)),
+                    "inactive internal content must keep the original rejection"
+                );
+                assert!(!ctx.is_poisoned());
+                drop(ctx);
+                assert_eq!(memory.used(), 0);
+            }
+        }
+    }
+    // Non-tag lifecycle keys are also collected through Serde Content.
+    for nested in [false, true] {
+        let mut lifecycle = vec![0xa2];
+        lifecycle.extend(text("mode"));
+        lifecycle.extend(text("suspend"));
+        if nested {
+            lifecycle.push(0x81);
+        }
+        lifecycle.extend(&integer);
+        lifecycle.push(0);
+        let raw = map(
+            &[("output_bytes", vec![0]), ("tick_lifecycle", lifecycle)],
+            false,
+        );
+        assert!(serde_cbor::from_slice::<ModuleOutput>(&raw).is_err());
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = no_io();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, allowance(), 1000, || false).unwrap();
+        assert!(matches!(
+            ctx.try_decode_module_output_wire(&raw, 1 << 20),
+            Ok(None)
+        ));
+        assert!(!ctx.is_poisoned());
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+    // A top-level unknown field uses IgnoredAny, not internal Content.
+    let raw = map(&[("output_bytes", vec![0]), ("unknown", integer)], false);
+    assert!(serde_cbor::from_slice::<ModuleOutput>(&raw).is_ok());
+    let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+    let mut io = no_io();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, allowance(), 1000, || false).unwrap();
+    assert!(
+        ctx.try_decode_module_output_wire(&raw, 1 << 20)
+            .unwrap()
+            .is_some()
+    );
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+}
