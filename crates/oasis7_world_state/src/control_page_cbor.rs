@@ -423,10 +423,11 @@ fn canonical<T: Serialize + ?Sized, C: FnMut() -> bool>(
     out: &mut dyn Write,
 ) -> Result<u64> {
     let allocator = Allocator(memory);
+    let mut cancellation = || (cancelled.borrow_mut())();
     let mut ctx = CanonicalCborStreamContextV1::new(
         &allocator,
         work.take().ok_or(ControlPageError::Poisoned)?,
-        || (cancelled.borrow_mut())(),
+        &mut cancellation as &mut dyn FnMut() -> bool,
     );
     let result = stream_canonical_cbor_v1(value, &mut ctx, out);
     *work = Some(ctx.work);
@@ -438,10 +439,12 @@ fn compare<T: Serialize, C: FnMut() -> bool>(
     bytes: &[u8],
 ) -> Result<()> {
     let allocator = Allocator(ctx.memory);
+    let cancelled = &ctx.cancelled;
+    let mut cancellation = || (cancelled.borrow_mut())();
     let mut cbor = CanonicalCborStreamContextV1::new(
         &allocator,
         ctx.work.take().ok_or(ControlPageError::Poisoned)?,
-        || (ctx.cancelled.borrow_mut())(),
+        &mut cancellation as &mut dyn FnMut() -> bool,
     );
     let result = compare_canonical_cbor_v1(value, bytes, &mut cbor);
     ctx.work = Some(cbor.work);
