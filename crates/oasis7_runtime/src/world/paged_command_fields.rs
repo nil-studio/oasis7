@@ -187,8 +187,13 @@ impl ReadyCommandFields {
         }
         for update in parts.agent_resource_updates.values() {
             ctx.charge_work(1, 0)?;
-            let bytes = requested_btree_bytes::<ResourceKind, i64>(update.resources.amounts.len())
-                .ok_or(PagedActionError::Invalid("command resource nodes"))?;
+            // Pinned std removal can retain the empty root leaf. The closed
+            // Data/Electricity stock fits one leaf even after both debits;
+            // logical length zero cannot prove that its backing has died.
+            let bytes = requested_btree_bytes::<ResourceKind, i64>(
+                update.resources.amounts.len().max(1),
+            )
+            .ok_or(PagedActionError::Invalid("command resource nodes"))?;
             fees.push(ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?);
         }
         if let Some(mut event_fee) = parts.event_fee.take() {
@@ -342,3 +347,7 @@ fn hash_projection<C: FnMut() -> bool>(
         ctx,
     )
 }
+
+#[cfg(test)]
+#[path = "paged_command_fields_tests.rs"]
+mod tests;
