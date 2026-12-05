@@ -887,3 +887,22 @@ replay 保留原事件 ID、era、time、cause、body 和签名；沿原事件 d
 入口借用原 Journal DTO，以同一 ctx 的 canonical DATA 编码和唯一 generated WorldEvent reader 建立逐行 paid owned 原件；这不是生产 WAL 原 wire 解码器。原 retained prefix commitment 与完整 Journal 的旧读取 head 语义保持，原件行、临时消费行与编码峰值同时计费。调用者提供真实 TX，整尾只贡献一次；Prepared 仅提供最终逻辑 simulation tick，外层单次 seal 后，qualify 必须核 after.simulation_tick 与候选实际 WorldTime 相同，外部提交 height 不与 WorldTime 混用。
 
 此组件沿当前 StageS1 profile；旧 attached BFT history profile 保持明确不支持并在迁移/IO 前拒绝。checkpoint/tail 可信来源、durable floor、Host 安装与可服务判定仍由外层承担；DATA Root、prefix carrier 或内部 replay 成功不能替代这些资格。新增冷 owned 输出继续使用同 pool/Ordinary、连续 work/IO/取消和 value-first/fee-last 生命周期；剩余 legacy Hot 状态不因此取得全 H 或 RSS 资格。
+
+
+### 同一 command owner 的付费 raw Wasm 输出
+
+真实 raw 输出接线承接现有 `ModuleSandboxRawOutputV1` 与 sealed bounded worker；新 opt-in raw command 入口复用原 prepare、唯一 World/transaction 与命令后半核，不修改旧 typed API、默认路由或 guest/SDK wire。Runtime 从实际 control context 的 memory 构造 Ordinary worker allocator，调用者只提供真实 executable lease、worker limits、取消来源及输出准入上限，不能以自报同池布尔值或另一池 provider 获得资格。
+
+同源 AST/Model/Graph 生成独立 ModuleOutput serde-CBOR wire profile，严格区分现 canonical reader 的 grammar。解码仍使用原 serde_cbor_2 grammar，保 named/packed/struct sequence、nonminimal、indefinite、未知/重复字段、default/required、内部 tag 的非 active 字段忽略、JSON 数值及原递归上限；先验证原 required output_bytes 是合法 u64，再覆实际 raw.len。充足预算时以实际 ModuleOutput 的原 from_slice 作成功域和值 oracle。新的 raw malformed 结果是 InvalidOutput VM outcome，可用固定有界诊断；不承诺与原 Serde 动态错误文字逐字一致，旧 typed 调用行为保持。
+
+预付 SliceReadFixed scratch，所有 owned 子值和容器增长在分配前准入；opaque paid 输出只借用 ModuleOutput，不裸移出图，保 value-first/fee-last，允许图活过 decoder/context。raw buffer、scratch、typed 图及实际暂存重叠时分别保费，不借用 provider 输出费支付 typed 图。资源不足、取消和 unsupported qualification 均保原 typed 首因；形状/grammar 拒绝本身不使允许提交业务拒绝的候选误判成功。
+
+原 Formal 零分配 CBOR resource probe 可抽窄 work 回调，直接沿同一 ctx 计 visits/bytes/depth 与取消，不建立第二语法解释器或新 Common。旧 Formal 入口的 shape 计数及错误行为保持；新资源深度按 array/map/tag 的子项加一，indefinite text/bytes 的分片不虚加 codec 递归层，仍收实际分片工作。透明 tag 同样受 ctx 限额，原 codec 的 wire 上限不能代替较低 ctx 限额。probe incomplete、统计溢出和不可表示长度不冒充 ctx 耗尽或语法结论，实际 callback Resource/Cancel 首因单独保留，其余仍由原 paid codec 决定。
+
+预扫描的费用只证明那次真实扫描；原 codec 实际执行期间仍须持续收费/取消。可使用原库 unsealed_read_write 公开的 Read 接缝，薄委托 SliceReadFixed 的借用返回与每实际读取、拼接、UTF8 前扫描；不启用 tags 改变解码语义，不建立 Content 中间图或编码长度到 owned 图的倍率。seed 负责真实子值、容器增长与未知子树，任意长输入不进入未预付的错误格式化。
+
+sink 恰好消费一次。GuestDecode 与原 limits VM outcome 先保存在 sink，consume 返回成功，只有 provider 完整成功且 callback 计数准确才取出；真实资源、取消、Host 或协议失败 fatal。成功无 callback、重复 callback、callback 后 Err/Panic 均不得 finish 或覆盖首因。worker 返回后先恢复原 ctx 的 control/paid World 首因，再处理 typed Host/Vm，不从 code/detail 字符串猜分类。
+
+provider 调用位于 control 的 RefCell 借用外；sink、allocator 与运行期 poll 各自短借同一 control，避免重入借用。typed worker 的新增取消桥委托原 execute_component/run/run_shared 核，原 AtomicBool 开关仍有效，不建立第二执行循环。paid 输出贯穿原 Pure/lifecycle、limits、授权、policy、effect/state/emits 后半；旧错误优先序和业务拒绝语义保持，无第二 prepare、World 或独立 seal。
+
+原 codec 差分、预算 N/N-1、部分错误/panic、输出晚释放、五种 JSON 配置、真实 SDK/WAT 与 sealed Linux worker、同一 raw command→handoff→签名 receipt→snapshot/replay均由本片验收。Mac mock、只编译或零测试不代 Linux 真执行；部署 lease、完整 Host/E/WAL/Checkpoint、512MiB/RSS与玩法仍由原父项承担。Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39；实现与完整验收见 #8360 / #8388，剩余父义务见 #7865 / #7867。

@@ -416,6 +416,34 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
         &model.generate_grant_json()?,
         check,
     )?;
+    let wire_closure = model.closure_from(&["ModuleOutput"])?;
+    // Deferred internally-tagged values have a no-allocation u64 representation.
+    // Future owned/tagged fields require a reviewed adapter rather than Content.
+    for name in &wire_closure {
+        let (file, declaration) = &model.types[name];
+        if let Decl::Enum(item) = declaration {
+            let mut fields = BTreeSet::new();
+            for variant in &item.variants {
+                for field in &variant.fields {
+                    if model.ty_at(file, &field.ty)? != "u64"
+                        || !fields
+                            .insert(field.ident.as_ref().ok_or("wire tagged tuple")?.to_string())
+                    {
+                        return Err("unreviewed deferred ModuleOutput wire field".into());
+                    }
+                }
+            }
+        }
+    }
+    let wire = model
+        .generate_types(wire_closure)?
+        .replace("decode_struct!", "wire_struct!")
+        .replace("decode_enum!", "wire_enum!");
+    save_generated(
+        &root.join("crates/oasis7_world_state/src/module_output_wire_generated.rs"),
+        &wire,
+        check,
+    )?;
     let fixture_directory =
         root.join("tools/action_seed_codegen/tests/fixtures/json_features/src/constructions");
     let mut fixture_index =
