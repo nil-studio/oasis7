@@ -315,7 +315,14 @@ fn hash_refs<'a>(
             }))
         }
     }
-    match oasis7_world_state::util::hash_json_with_work_v1(&Events(events), work) {
+    let events = Events(events);
+    // Admit borrowed source traversal before JSON searches strings for escapes.
+    // Only a typed serializer rejection falls through to its original diagnostic.
+    let _walk_complete = oasis7_client_api::world_service_correlation::prepay_json_source_scan_v1(
+        &events,
+        &mut |visits, bytes| work(visits, bytes),
+    )?;
+    match oasis7_world_state::util::hash_json_with_work_v1(&events, work) {
         Ok(hash) => Ok(hash),
         Err(oasis7_world_state::util::JsonHashWorkErrorV1::Work(e)) => Err(e),
         Err(oasis7_world_state::util::JsonHashWorkErrorV1::Codec(e)) => Err(e.into()),
@@ -528,5 +535,63 @@ impl World {
         largest
             .checked_mul(4)
             .ok_or(WorldError::SignatureKeyInvalid)
+    }
+}
+
+#[cfg(test)]
+mod hash_source_tests {
+    use super::*;
+
+    fn event() -> WorldEvent {
+        WorldEvent {
+            id: 7,
+            time: 1,
+            caused_by: Some(CausedBy::Action(3)),
+            body: WorldEventBody::PolicyDecisionRecorded(crate::PolicyDecisionRecord {
+                intent_id: "\n".repeat(128 << 10),
+                decision: crate::PolicyDecision::Allow,
+                effect_kind: "request".into(),
+                cap_ref: "cap".into(),
+                origin_kind: crate::OriginKind::System,
+            }),
+        }
+    }
+
+    #[test]
+    fn borrowed_tick_hash_source_scan_preserves_original_json_bytes() {
+        let event = event();
+        let original = [TickEventHashInput {
+            id: event.id,
+            caused_by: &event.caused_by,
+            body: &event.body,
+        }];
+        let expected = oasis7_world_state::util::hash_json_with_work_v1(&original, &mut |_, _| {
+            Ok::<_, WorldError>(())
+        })
+        .unwrap();
+        assert_eq!(
+            hash_refs(std::iter::once(&event), &mut |_, _| Ok(())).unwrap(),
+            expected
+        );
+    }
+
+    #[test]
+    fn borrowed_tick_hash_source_scan_stops_before_long_escape_output() {
+        let event = event();
+        let mut hit = false;
+        let error = hash_refs(std::iter::once(&event), &mut |_, bytes| {
+            assert!(!hit, "JSON output continued after source work rejection");
+            if bytes == 128 << 10 {
+                hit = true;
+                return Err(WorldError::SignatureKeyInvalid);
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(
+            hit,
+            "long borrowed source was never admitted before escape scanning"
+        );
+        assert!(matches!(error, WorldError::SignatureKeyInvalid));
     }
 }
