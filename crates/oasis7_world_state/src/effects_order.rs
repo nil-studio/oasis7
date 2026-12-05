@@ -7,8 +7,9 @@ const MAX_PATH: usize = 128;
 #[path = "effects_prefix.rs"]
 mod prefix;
 pub use prefix::{
-    CommandAuthorizationOverlay, IndexedEffectSnapshot, ReceiptClosure,
-    indexed_command_authorization_root, indexed_effect_authorization_root,
+    CommandAuthorizationOverlay, IndexedEffectSnapshot, MixedCommandAuthorizationOverlay,
+    ReceiptClosure, indexed_command_authorization_root, indexed_effect_authorization_root,
+    indexed_mixed_authorization_root,
 };
 
 #[derive(Clone, Copy, Serialize, Deserialize)]
