@@ -490,6 +490,25 @@ impl World {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
+        self.verify_indexed_grant_authority_in_view(
+            &super::read_view::CommandReadView::base(self),
+            control,
+            grant,
+            maximum_owned,
+        )
+    }
+    pub(in crate::world) fn verify_indexed_grant_authority_in_view<R, W, C>(
+        &self,
+        view: &super::read_view::CommandReadView<'_>,
+        control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        grant: &CapabilityGrantV2,
+        maximum_owned: usize,
+    ) -> Result<()>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
         let mut work = IndexedAuthorityWork::new(control, maximum_owned)?;
         self.verify_issuer_with_validation(&self.capability_revocation_state, grant, &mut work)?;
         Self::verify_revocation_with_validation(
@@ -497,7 +516,8 @@ impl World {
             grant,
             &mut work,
         )?;
-        self.verify_parent_chain_with_validation(
+        self.verify_parent_chain_in_view(
+            view,
             grant,
             &self.capability_revocation_state,
             self.state.time,

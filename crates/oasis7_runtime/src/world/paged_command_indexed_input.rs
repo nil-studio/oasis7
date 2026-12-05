@@ -2,6 +2,7 @@
 use super::authority::IndexedAuthorityWork;
 use super::input::CommandInputWork;
 use crate::world::capability_authorization::validation_work::AuthorityValidationWork;
+use crate::world::paged_actions::commands::authorization::read_view::CommandReadView;
 use crate::world::paged_actions::{PagedActionError, effects::stage_error};
 use crate::world::{
     World, capability_authorization_command_stage::IndexedCommandControl,
@@ -210,8 +211,9 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
         w.verify_live_capability_audience_with_validation(g, c, r, &mut self.authority)
             .map_err(stage_error)
     }
-    fn authority(&mut self, w: &World, g: &CapabilityGrantV2) -> Result<()> {
-        w.verify_indexed_grant_authority(self.control, g, self.maximum_owned)
+    fn authority(&mut self, view: &CommandReadView<'_>, g: &CapabilityGrantV2) -> Result<()> {
+        view.base
+            .verify_indexed_grant_authority_in_view(view, self.control, g, self.maximum_owned)
             .map_err(stage_error)
     }
     fn scope(
@@ -479,8 +481,10 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
             }
         })
     }
-    fn immutable(&mut self, w: &World, g: &CapabilityGrantV2) -> Result<()> {
-        self.lookup(w.capability_grants_v2.len(), &g.grant_id)?;
+    fn immutable(&mut self, view: &CommandReadView<'_>, g: &CapabilityGrantV2) -> Result<()> {
+        for count in view.grant_reads().into_iter().flatten() {
+            self.lookup(count, &g.grant_id)?;
+        }
         let equal = self.control.with_io(|_, _, _, ctx| {
             let encoded = super::command_grant_json(g, ctx)?;
             for _ in 0..2 {
@@ -492,8 +496,7 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
                 .map_err(stage_error)?;
             }
             Ok::<_, PagedActionError>(
-                w.capability_grants_v2
-                    .get(&g.grant_id)
+                view.grant(&g.grant_id)
                     .is_none_or(|old| old == encoded.value()),
             )
         })?;
@@ -502,8 +505,22 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
         }
         Ok(())
     }
-    fn state_hash(&mut self, w: &World) -> Result<String> {
+    fn state_hash(&mut self, view: &CommandReadView<'_>) -> Result<String> {
         let control = self.control;
+        if let Some(stage) = view.stage {
+            let value = stage.indexed_state_hash(control).map_err(stage_error)?;
+            return control.with_io(|_, _, _, ctx| {
+                ctx.charge_work(1, value.len() as u64)?;
+                let mut fee = ctx
+                    .memory_budget()
+                    .reserve(value.len(), MemoryClass::Ordinary)?;
+                self.temporary
+                    .merge(&mut fee)
+                    .map_err(PagedActionError::Invalid)?;
+                Ok(value.as_str().to_owned())
+            });
+        }
+        let w = view.base;
         control.with_io(|_, _, _, ctx| {
             let validation =
                 World::admit_state_rotation_validation(&w.state, ctx, 1, 0).map_err(stage_error)?;
@@ -597,23 +614,24 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
     }
     fn invocation(
         &mut self,
-        w: &World,
+        view: &CommandReadView<'_>,
         g: &CapabilityGrantV2,
         c: &CapabilityCatalogSnapshot,
         r: &AgentCommandResponse,
         s: Option<&(String, oasis7_agent_api::CapabilityInvocationContext)>,
     ) -> Result<()> {
-        self.invocation_parts(w, g, c, r, s.map(|(k, v)| (k.as_str(), v)))
+        self.invocation_parts(view, g, c, r, s.map(|(k, v)| (k.as_str(), v)))
     }
     fn invocation_parts(
         &mut self,
-        w: &World,
+        view: &CommandReadView<'_>,
         g: &CapabilityGrantV2,
         c: &CapabilityCatalogSnapshot,
         r: &AgentCommandResponse,
         s: Option<(&str, &oasis7_agent_api::CapabilityInvocationContext)>,
     ) -> Result<()> {
-        w.verify_invocation_context_with_input_work(g, c, r, s, self)
+        view.base
+            .verify_invocation_context_in_view(view, g, c, r, s, self)
     }
     fn freshness(
         &mut self,
