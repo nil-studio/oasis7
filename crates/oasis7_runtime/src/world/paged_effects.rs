@@ -328,11 +328,13 @@ impl<'a, R> PreparedPagedEffects<'a, R> {
             } = self;
             let receipts = receipts.map(|state| state.finish(&owner.state().world, &owner.state().receipt_allocations, ctx)).transpose()?;
             let ready = if stage.events().next().is_some() {
-                let _root_fee = ctx.memory_budget().reserve(128, MemoryClass::Ordinary)?;
-                let state_root = owner.state().world.current_state_root_hash()?;
+                let state_root = commands::plain_state_root(&owner.state().world, ctx)
+                    .map_err(stage_error)?;
+                ctx.charge_work(1, state_root.len() as u64)?;
+                let _temporary = ctx.memory_budget().reserve(128, MemoryClass::Ordinary)?;
                 Some(
                     stage
-                        .finish(&owner.state().world, &owner.state().event_allocations, state_root, ctx)
+                        .finish(&owner.state().world, &owner.state().event_allocations, state_root.to_string(), ctx)
                         .map_err(stage_error)?,
                 )
             } else {
