@@ -441,8 +441,7 @@ def additive_governance_registration(config, comparisons, paths, *, repo=None):
                 selected.update(rule.get('groups', ()))
         selected.update(python_control_inputs(config).get(path, {}))
         if any(fnmatch.fnmatchcase(path, pattern)
-               for patterns in config.get('workspace_support_profile_paths', {}).values()
-               for pattern in patterns):
+               for pattern in _all_support_profile_path_patterns(config)):
             return None
         if not matched or selected - {'baseline', 'workflow_governance'}:
             return None
@@ -1991,6 +1990,33 @@ def ordinary_selects_host_docker_target(config, plan):
     return False
 
 
+def _is_cargo_build_input_pattern(pattern):
+    parts = [part for part in pattern.split('/') if part]
+    if not parts:
+        return True
+    base = parts[-1]
+    if base in ('Cargo.toml', 'Cargo.lock', 'build.rs') or base.endswith('.rs'):
+        return True
+    if 'src' in parts or 'tests' in parts or 'benches' in parts or 'examples' in parts:
+        return True
+    return False
+
+
+def _matching_non_cargo_support_profiles(config, path):
+    matched = []
+    for support_profile, patterns in config.get('workspace_member_non_cargo_support_paths', {}).items():
+        if any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns):
+            matched.append(support_profile)
+    return sorted(matched)
+
+
+def _all_support_profile_path_patterns(config):
+    for key in ('workspace_support_profile_paths', 'workspace_member_non_cargo_support_paths'):
+        for patterns in config.get(key, {}).values():
+            for pattern in patterns:
+                yield pattern
+
+
 def validate_config(config):
     ordinary_host_docker_targets(config)
     postgres_test_contract(config)
@@ -2051,6 +2077,22 @@ def validate_config(config):
             raise ValueError('invalid workspace support profile path')
         if len(patterns) != len(set(patterns)):
             raise ValueError('duplicate workspace support profile path')
+    non_cargo_profile_paths = config.get('workspace_member_non_cargo_support_paths', {})
+    if not isinstance(non_cargo_profile_paths, dict) or (
+            non_cargo_profile_paths and 'workspace_support' not in groups):
+        raise ValueError('invalid workspace member non-Cargo support profile paths')
+    for profile, patterns in non_cargo_profile_paths.items():
+        if profile not in allowed_support or not isinstance(patterns, list) or not patterns:
+            raise ValueError('invalid workspace member non-Cargo support profile mapping')
+        if any(
+                not isinstance(pattern, str) or not pattern
+                or posixpath.isabs(pattern) or posixpath.normpath(pattern) != pattern
+                or '\\' in pattern or '..' in pattern.split('/')
+                or _is_cargo_build_input_pattern(pattern)
+                for pattern in patterns):
+            raise ValueError('invalid workspace member non-Cargo support profile path')
+        if len(patterns) != len(set(patterns)):
+            raise ValueError('duplicate workspace member non-Cargo support profile path')
     generated = config.get('generated_inputs', [])
     if not isinstance(generated, list):
         raise ValueError('invalid generated input inventory')
@@ -6655,8 +6697,7 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             and not any(path_rules.values())
             and chosen <= unit_groups | {'consensus', 'distfs', 'net', 'node'}
             and not any(fnmatch.fnmatchcase(path, pattern) for path in paths
-                        for patterns in config.get('workspace_support_profile_paths', {}).values()
-                        for pattern in patterns)):
+                        for pattern in _all_support_profile_path_patterns(config))):
         targets = [config['ordinary_fast_targets'][key] for key in config['ordinary_unit_test_targets']
                    if config['ordinary_fast_targets'][key] in native_fast[0]]
         refs = {resolve_commit(ref) for pair in comparisons or [(base, source)] for ref in pair}
@@ -6700,8 +6741,7 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             and 'workspace_support' in chosen
             and not any('workspace_support' in groups for groups in path_rules.values())
             and not any(fnmatch.fnmatchcase(path, pattern) for path in paths
-                        for patterns in config.get('workspace_support_profile_paths', {}).values()
-                        for pattern in patterns)):
+                        for pattern in _all_support_profile_path_patterns(config))):
         profiles = set(plan['workspace_support_profiles'])
         handoffs, deferred = set(), set()
         native_paths = native_fast[1] - portable_paths
@@ -6871,8 +6911,7 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                         or path.endswith(('/Cargo.toml', '/Cargo.lock', '/build.rs')) for path in paths)
             and not any(fnmatch.fnmatchcase(path, pattern) for path in paths for pattern in CONTROL)
             and not any(fnmatch.fnmatchcase(path, pattern) for path in paths
-                        for patterns in config.get('workspace_support_profile_paths', {}).values()
-                        for pattern in patterns)
+                        for pattern in _all_support_profile_path_patterns(config))
             and inputs and inputs.issubset(set(plan.get('oasis7_required_packages', ())))
             and tested_source_supports_capability(plan, 'architecture_artifact_build_policy_version',
                                                   ARCHITECTURE_ARTIFACT_BUILD_POLICY_VERSION)):
@@ -7192,9 +7231,11 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                 support_rule |= 'workspace_support' in contract_groups
                 reasons.append('trusted Python control contract input changed: ' + path)
             matched = controlled or bool(contract_groups)
+            non_cargo_support_profiles = _matching_non_cargo_support_profiles(config, path)
             for manifests, reverse, embedded in graphs:
-                owners = {name for name, (directory, _) in manifests.items()
+                direct = {name for name, (directory, _) in manifests.items()
                           if directory and path.startswith(directory + '/')}
+                owners = set() if non_cargo_support_profiles else set(direct)
                 owners.update(embedded.get(path, ()))
                 registered_owners = set(owners)
                 imported_readers = {reader for directory, readers in embedded.get('__library_readers__', {}).items()
@@ -7208,9 +7249,8 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                         (not d or path.startswith(d + '/')) for d in embedded.get('__library_directories__', ()))
                     # An external fixture has no direct source owner; its readers
                     # determine whether reverse consumers are affected.
-                    direct = {name for name, (directory, _) in manifests.items()
-                              if directory and path.startswith(directory + '/')}
-                    library_owners = (set() if leaf else direct) | imported_readers | embedded.get('__library_embeds__', {}).get(path, set())
+                    direct_for_library = set() if non_cargo_support_profiles else direct
+                    library_owners = (set() if leaf else direct_for_library) | imported_readers | embedded.get('__library_embeds__', {}).get(path, set())
                     architecture_inputs.update(owners)
                     affected.update(owners)
                     affected.update(reverse_consumers(library_owners, reverse))
@@ -7250,6 +7290,11 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                     chosen.add('workspace_support')
                     path_support_profiles.add(support_profile)
                     reasons.append('workspace support profile consumer ' + support_profile + ': ' + path)
+            for support_profile in non_cargo_support_profiles:
+                matched = True
+                chosen.add('workspace_support')
+                path_support_profiles.add(support_profile)
+                reasons.append('workspace member non-Cargo support profile consumer ' + support_profile + ': ' + path)
             if any(embedded.get('__unresolved_embed__') for _, _, embedded in graphs) and not any(
                     directory and path.startswith(directory + '/') for manifests, _, _ in graphs
                     for directory, _ in manifests.values()):

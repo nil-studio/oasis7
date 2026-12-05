@@ -441,6 +441,112 @@ class SelectionPart5(unittest.TestCase):
                     self.assertIn('oasis7_agent_api', plan['workspace_support_profiles'])
                     base = head
 
+    def test_workspace_member_non_cargo_support_paths_avoid_rust_package_fanout(self):
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        for package in ('oasis7_agent_api', 'oasis7_dev_test_worker', 'oasis7_runtime'):
+            self.write(f'crates/{package}/Cargo.toml',
+                       f'[package]\nname="{package}"\nversion="0.1.0"\n')
+        base = self.commit()
+        graph = (
+            {
+                'oasis7_agent_api': ('crates/oasis7_agent_api', {}),
+                'oasis7_dev_test_worker': ('crates/oasis7_dev_test_worker', {}),
+                'oasis7_runtime': ('crates/oasis7_runtime', {}),
+            },
+            {
+                'oasis7_agent_api': {'oasis7_runtime'},
+                'oasis7_dev_test_worker': set(),
+                'oasis7_runtime': set(),
+            },
+            {},
+        )
+        with patch.object(selector, 'cargo_graph', return_value=graph):
+            # Positive: protocol_conformance npm manifests only select baseline + workspace_support(oasis7_agent_api).
+            self.write('crates/oasis7_agent_api/protocol_conformance/package.json', '{"name":"conformance"}\n')
+            self.write('crates/oasis7_agent_api/protocol_conformance/package-lock.json', '{"lockfileVersion":3}\n')
+            head = self.commit()
+            plan = selector.select(config, base, head)
+            self.assertEqual(plan['scope'], 'targeted')
+            self.assertEqual(plan['groups'], ['baseline', 'workspace_support'])
+            self.assertEqual(plan['workspace_support_profiles'], ['oasis7_agent_api'])
+            self.assertEqual(plan['architecture']['packages'], [])
+            base = head
+
+            # Positive: oasis7_dev_test_worker npm manifests only select baseline + workspace_support(oasis7_dev_test_worker).
+            self.write('crates/oasis7_dev_test_worker/package.json', '{"name":"worker"}\n')
+            self.write('crates/oasis7_dev_test_worker/package-lock.json', '{"lockfileVersion":3}\n')
+            head = self.commit()
+            plan = selector.select(config, base, head)
+            self.assertEqual(plan['scope'], 'targeted')
+            self.assertEqual(plan['groups'], ['baseline', 'workspace_support'])
+            self.assertEqual(plan['workspace_support_profiles'], ['oasis7_dev_test_worker'])
+            self.assertEqual(plan['architecture']['packages'], [])
+            base = head
+
+            # Negative: Rust source in oasis7_agent_api keeps full Rust package & reverse-consumer selection.
+            self.write('crates/oasis7_agent_api/src/lib.rs', '// changed\n')
+            head = self.commit()
+            plan = selector.select(config, base, head)
+            self.assertEqual(plan['scope'], 'targeted')
+            self.assertIn('rust_baseline', plan['groups'])
+            self.assertIn('oasis7_required', plan['groups'])
+            self.assertIn('oasis7_agent_api', plan['architecture']['packages'])
+            self.assertIn('action_seed_codegen', plan['workspace_support_profiles'])
+            base = head
+
+            # Negative: Cargo.toml in oasis7_agent_api still triggers Rust package selection.
+            self.write('crates/oasis7_agent_api/Cargo.toml',
+                       '[package]\nname="oasis7_agent_api"\nversion="0.1.1"\n')
+            head = self.commit()
+            plan = selector.select(config, base, head)
+            self.assertIn('rust_baseline', plan['groups'])
+            self.assertIn('oasis7_required', plan['groups'])
+            self.assertIn('oasis7_agent_api', plan['architecture']['packages'])
+            base = head
+
+            # Negative: Rust source in oasis7_dev_test_worker still triggers rust_baseline + architecture.
+            self.write('crates/oasis7_dev_test_worker/src/lib.rs', '// changed\n')
+            head = self.commit()
+            plan = selector.select(config, base, head)
+            self.assertEqual(plan['scope'], 'targeted')
+            self.assertIn('rust_baseline', plan['groups'])
+            self.assertIn('oasis7_dev_test_worker', plan['architecture']['packages'])
+            base = head
+
+            # Unregistered path still raises UnknownInputsError.
+            self.write('unregistered/non_cargo.json', '{}\n')
+            head = self.commit()
+            with self.assertRaises(selector.UnknownInputsError):
+                selector.select(config, base, head)
+            base = head
+
+        # Fail-closed: if a Rust crate embeds a non-Cargo support file, it still pulls in the Rust reader.
+        embedded_graph = (
+            graph[0],
+            graph[1],
+            {'crates/oasis7_agent_api/protocol_conformance/package.json': {'oasis7_agent_api'}},
+        )
+        with patch.object(selector, 'cargo_graph', return_value=embedded_graph):
+            self.write('crates/oasis7_agent_api/protocol_conformance/package.json', '{"name":"embedded"}\n')
+            head = self.commit()
+            plan = selector.select(config, base, head)
+            self.assertIn('rust_baseline', plan['groups'])
+            self.assertIn('oasis7_agent_api', plan['architecture']['packages'])
+            base = head
+
+        # Config validation rejects Rust/Cargo build patterns in workspace_member_non_cargo_support_paths.
+        for bad_pattern in (
+            'crates/oasis7_agent_api/Cargo.toml',
+            'crates/oasis7_agent_api/src/**',
+            'crates/oasis7_agent_api/build.rs',
+            'crates/oasis7_agent_api/protocol_conformance/helper.rs',
+        ):
+            with self.subTest(bad_pattern=bad_pattern):
+                bad_cfg = json.loads(json.dumps(config))
+                bad_cfg['workspace_member_non_cargo_support_paths'] = {'oasis7_agent_api': [bad_pattern]}
+                with self.assertRaises(ValueError):
+                    selector.validate_config(bad_cfg)
+
     def test_bootstrap_handler_and_fixtures_select_ts_conformance(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         packages = ('oasis7_game_client', 'oasis7_agent_api')

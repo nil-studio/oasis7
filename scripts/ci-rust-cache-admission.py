@@ -152,6 +152,16 @@ def trusted_writer(environment, api):
     ordinary_image = family == 'ordinary-image'
     events = (('push', 'schedule', 'workflow_dispatch') if ordinary_image else
               ('schedule', 'workflow_dispatch') if rust_full or component_image or family == 'rust-image-native' else ('workflow_dispatch',))
+    dual_rust_workflows = (
+        (ordinary_image or formal_image or family in ('formal-debug', 'formal-endpoint'))
+        and event != 'push'
+    )
+    allowed_workflows = maintenance.RUST_WORKFLOW_PATHS if dual_rust_workflows else (workflow,)
+    matched_workflow = next(
+        (wf for wf in allowed_workflows
+         if environment.get('GITHUB_WORKFLOW_REF') == f'{api.repository}/{wf}@refs/heads/main'),
+        None,
+    )
     if (environment.get('GITHUB_ACTIONS') != 'true'
             or (environment.get('RUNNER_OS'), environment.get('RUNNER_ARCH')) not in PLATFORMS[family]
             or environment.get('GITHUB_REF') != maintenance.MAIN_REF
@@ -159,7 +169,7 @@ def trusted_writer(environment, api):
             or environment.get('GITHUB_WORKFLOW_SHA') != sha
             or environment.get('GITHUB_JOB') != job or event not in events
             or environment.get('INPUT_SHARED-KEY') != namespace
-            or environment.get('GITHUB_WORKFLOW_REF') != f'{api.repository}/{workflow}@refs/heads/main'
+            or matched_workflow is None
             or not re.fullmatch(r'[0-9a-f]{40}', sha) or not re.fullmatch(r'[1-9][0-9]*', run_id)):
         raise AdmissionError('dependency upload requires the current trusted main writer identity')
     if (rust_full or component_image or ordinary_image or family == 'rust-image-native') and event == 'workflow_dispatch':
@@ -201,7 +211,9 @@ def trusted_writer(environment, api):
         expected_image = 'ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:' + namespace.rsplit('-image-', 1)[1]
         if environment.get('RUST_PACKAGE_NATIVE_IMAGE') != expected_image:
             raise AdmissionError('native package dependency upload requires its exact image')
-    if component_image or ordinary_image or formal_image or family in ('shared-native', 'rust-image-native', 'ecs-image') or package_source:
+    if (component_image or ordinary_image or formal_image
+            or family in ('formal-debug', 'formal-endpoint', 'shared-native', 'rust-image-native', 'ecs-image')
+            or package_source):
         try:
             # The plan must still describe the actual checkout after the build.
             git_environment = {key: value for key, value in environment.items()
@@ -231,7 +243,7 @@ def trusted_writer(environment, api):
             raise AdmissionError('Hosted Login dependency upload requires the trusted release-deps dispatch')
     run = api.request('GET', f'/actions/runs/{run_id}')
     if (not isinstance(run, dict) or run.get('id') != int(run_id) or run.get('head_sha') != sha
-            or run.get('head_branch') != 'main' or run.get('event') != event or run.get('path') != workflow
+            or run.get('head_branch') != 'main' or run.get('event') != event or run.get('path') != matched_workflow
             or not isinstance(run.get('repository'), dict)
             or run['repository'].get('full_name') != api.repository):
         raise AdmissionError('REST run identity does not match the trusted dependency writer')
