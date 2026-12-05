@@ -6,6 +6,8 @@ pub(in crate::world) mod authority;
 mod event_memory;
 #[path = "paged_command_json.rs"]
 mod json;
+#[path = "paged_command_owned.rs"]
+mod owned;
 #[path = "paged_command_payload.rs"]
 mod payload;
 use crate::world::World;
