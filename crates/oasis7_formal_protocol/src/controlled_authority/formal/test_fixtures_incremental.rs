@@ -1,17 +1,15 @@
 //! Shared cryptographic IWS fixture for protocol and actual storage consumers.
 //! No deployment, full material closure or durable-domain evidence is implied.
 use super as fixture;
-use oasis7_formal_protocol::controlled_authority::formal::{incremental::*, *};
-use oasis7_formal_protocol::controlled_authority::replicated_protocol::ArtifactRole;
-use oasis7_formal_protocol::incremental_execution::{
-    ExecutionFactKindV1, ExecutionFactRefV1, RootSetV1,
-};
-use oasis7_formal_protocol::incremental_history::{
+use crate::controlled_authority::formal::{incremental::*, *};
+use crate::controlled_authority::replicated_protocol::ArtifactRole;
+use crate::incremental_execution::{ExecutionFactKindV1, ExecutionFactRefV1, RootSetV1};
+use crate::incremental_history::{
     CatalogRootV1, GenesisConfigV1, HeaderPreparation, PreparedHistoryV1,
 };
 use oasis7_proto::memory_budget::{MemoryBudget, ReservedValue};
 pub struct Empty;
-impl oasis7_formal_protocol::incremental_state::MerkleNodeReader for Empty {
+impl crate::incremental_state::MerkleNodeReader for Empty {
     type Node = Vec<u8>;
     fn read_node(&self, _: &str, _: usize) -> Result<Option<Vec<u8>>, String> {
         Err("unexpected nonempty fixture page".into())
@@ -69,7 +67,7 @@ pub fn genesis_config(native: [u8; 32]) -> GenesisConfigV1 {
 }
 pub fn setup_with_state(
     memory: MemoryBudget,
-    state: [oasis7_formal_protocol::incremental_state::StateRootV1; 6],
+    state: [crate::incremental_state::StateRootV1; 6],
 ) -> Setup {
     setup_with_roots(memory, [4; 32], None, Some(state))
 }
@@ -87,7 +85,7 @@ pub struct FixtureExecutionArtifactRefsV1 {
 pub fn setup_with_config_and_state(
     memory: MemoryBudget,
     config: GenesisConfigV1,
-    state: [oasis7_formal_protocol::incremental_state::StateRootV1; 6],
+    state: [crate::incremental_state::StateRootV1; 6],
     refs: FixtureExecutionArtifactRefsV1,
 ) -> Setup {
     setup_with_config_roots(
@@ -103,7 +101,7 @@ pub fn setup_with_config_and_state(
 pub fn setup_with_config_state_and_facts(
     memory: MemoryBudget,
     config: GenesisConfigV1,
-    state: [oasis7_formal_protocol::incremental_state::StateRootV1; 6],
+    state: [crate::incremental_state::StateRootV1; 6],
     refs: FixtureExecutionArtifactRefsV1,
     extra_genesis_facts: &[ExecutionFactRefV1],
 ) -> Setup {
@@ -119,7 +117,7 @@ fn setup_with_roots(
     memory: MemoryBudget,
     native: [u8; 32],
     refs: Option<[[u8; 32]; 4]>,
-    state_roots: Option<[oasis7_formal_protocol::incremental_state::StateRootV1; 6]>,
+    state_roots: Option<[crate::incremental_state::StateRootV1; 6]>,
 ) -> Setup {
     setup_with_config_roots(memory, genesis_config(native), refs, state_roots)
 }
@@ -127,7 +125,7 @@ fn setup_with_config_roots(
     memory: MemoryBudget,
     config: GenesisConfigV1,
     refs: Option<[[u8; 32]; 4]>,
-    state_roots: Option<[oasis7_formal_protocol::incremental_state::StateRootV1; 6]>,
+    state_roots: Option<[crate::incremental_state::StateRootV1; 6]>,
 ) -> Setup {
     setup_with_config_roots_and_facts(memory, config, refs, state_roots, &[])
 }
@@ -135,7 +133,7 @@ fn setup_with_config_roots_and_facts(
     memory: MemoryBudget,
     config: GenesisConfigV1,
     refs: Option<[[u8; 32]; 4]>,
-    state_roots: Option<[oasis7_formal_protocol::incremental_state::StateRootV1; 6]>,
+    state_roots: Option<[crate::incremental_state::StateRootV1; 6]>,
     extra_genesis_facts: &[ExecutionFactRefV1],
 ) -> Setup {
     let (mut certificate, _, legacy, _) = fixture::initial();
@@ -204,9 +202,7 @@ fn setup_with_config_roots_and_facts(
     let fact_count = extra_genesis_facts
         .len()
         .checked_add(1)
-        .filter(|count| {
-            *count <= oasis7_formal_protocol::incremental_execution::EXECUTION_MAX_FACTS
-        })
+        .filter(|count| *count <= crate::incremental_execution::EXECUTION_MAX_FACTS)
         .expect("fixture GEN fact limit");
     assert!(
         extra_genesis_facts
@@ -316,7 +312,7 @@ pub fn core_objects(
     history: &PreparedHistoryV1,
 ) -> (
     CoreOriginals,
-    ReservedValue<oasis7_formal_protocol::incremental_history::CatalogDeltaV1>,
+    ReservedValue<crate::incremental_history::CatalogDeltaV1>,
 ) {
     use oasis7_proto::memory_budget::MemoryClass;
     let mut workspace = s.memory.reserve(128 * 1024, MemoryClass::Ordinary).unwrap();
@@ -358,10 +354,10 @@ pub fn core_objects(
 
 /// Tiny original byte fixture. These executable bytes are never run.
 pub fn native_fixture() -> (
-    oasis7_formal_protocol::native_environment::NativeExecutionEnvironmentV1,
+    crate::native_environment::NativeExecutionEnvironmentV1,
     Vec<Vec<u8>>,
 ) {
-    use oasis7_formal_protocol::native_environment::*;
+    use crate::native_environment::*;
     let raw = vec![b"native-executable".to_vec(), b"native-build".to_vec()];
     let components = raw
         .iter()

@@ -1,4 +1,10 @@
 //! One-shot public-only fixture extraction feasibility probe. Do not merge.
+// Map the fixture source's crate paths to the external library's public modules only.
+use oasis7_formal_protocol::{
+    controlled_authority, incremental_execution, incremental_history, incremental_state,
+    native_environment,
+};
+
 #[allow(dead_code)]
 #[path = "../src/controlled_authority/formal/test_fixtures.rs"]
 mod fixture;

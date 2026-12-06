@@ -1,8 +1,5 @@
 //! Pure formal-profile contracts and cryptographic verification; no storage services.
 
-// The fixture probe imports exactly the same source through the public crate API.
-#[cfg(any(test, feature = "test-support"))]
-extern crate self as oasis7_formal_protocol;
 pub mod bft;
 pub mod controlled_authority;
 pub mod incremental_value;

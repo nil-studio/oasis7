@@ -1,8 +1,6 @@
+use crate::controlled_authority::formal::*;
+use crate::controlled_authority::replicated_protocol::{ArtifactRole, EndpointRole};
 use ed25519_dalek::{Signer, SigningKey};
-use oasis7_formal_protocol::controlled_authority::formal::*;
-use oasis7_formal_protocol::controlled_authority::replicated_protocol::{
-    ArtifactRole, EndpointRole,
-};
 use std::collections::BTreeMap;
 
 pub fn h(n: u8) -> String {
@@ -415,14 +413,12 @@ pub fn recovery_fixture_with_profile(
         } else {
             fencing::SealedTailKindV1::Prepared
         },
-        request: Some(
-            oasis7_formal_protocol::controlled_authority::LocalRequestIdentity {
-                verified_subject: "writer".into(),
-                operation_domain: "formal-execution".into(),
-                nonce_scope: "world".into(),
-                request_id: "request-2".into(),
-            },
-        ),
+        request: Some(crate::controlled_authority::LocalRequestIdentity {
+            verified_subject: "writer".into(),
+            operation_domain: "formal-execution".into(),
+            nonce_scope: "world".into(),
+            request_id: "request-2".into(),
+        }),
         position: Some(2),
         frozen_input_digest: Some(frozen.reservation.body.reservation_id().unwrap()),
         frozen_certificate_digest: None,
@@ -435,7 +431,7 @@ pub fn recovery_fixture_with_profile(
         primary_receipt_digest: None,
         replica_receipt_digest: None,
     };
-    let head = oasis7_formal_protocol::controlled_authority::replicated_protocol::HeadAnchor {
+    let head = crate::controlled_authority::replicated_protocol::HeadAnchor {
         position: 1,
         decision_hash: cut.head().record_id,
         qualified: true,
