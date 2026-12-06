@@ -184,11 +184,38 @@ run_cargo() {
         ;;
     esac
   fi
-  if [[ "${CI_VERBOSE:-}" == "1" ]]; then
-    run env -u RUSTC_WRAPPER cargo --verbose "$@"
+  local command=(env -u RUSTC_WRAPPER cargo)
+  if [[ "${CI_VERBOSE:-}" == "1" ]]; then command+=(--verbose); fi
+  if [[ "${OASIS7_LOCAL_CHECK:-0}" != 1 && "$*" == "test -p oasis7_proto --locked --doc" ]]; then
+    run_proto_frame_doc_command "${command[@]}" "$@"
   else
-    run env -u RUSTC_WRAPPER cargo "$@"
+    run "${command[@]}" "$@"
   fi
+}
+
+# Validate actual hosted Cargo execution, not the profile dispatcher or its
+# command-recording fixture. The local command runner owns local receipts.
+run_proto_frame_doc_command() {
+  local log
+  log=$(mktemp)
+  if ! (set -o pipefail; run "$@" 2>&1 | tee "$log"); then
+    rm -f "$log"
+    return 1
+  fi
+  if ! awk '
+    /^running [0-9]+ tests?$/ { declared += $2 }
+    /^test result:/ {
+      if ($3 != "ok." || $6 != 0 || $8 != 0) bad = 1
+      passed += $4
+      summaries++
+    }
+    END { exit !(summaries > 0 && !bad && declared == 5 && passed == 5) }
+  ' "$log"; then
+    echo "Proto frame rustdoc: expected five executed passing cases" >&2
+    rm -f "$log"
+    return 1
+  fi
+  rm -f "$log"
 }
 
 run_cargo_clippy() {
@@ -734,6 +761,7 @@ run_oasis7_workspace_support_crate_tests() {
     -p oasis7_wasm_store \
     -p pixel_world_bridge \
     --lib
+  run_cargo test -p oasis7_proto --locked --doc
   # A2 temporary ownership proof. Retire this exact probe with #8334.
   run_cargo test -p oasis7_client_api --locked --features action-frame-pilot --doc
   # The native worker is an executable + integration-test contract, not only
@@ -1006,6 +1034,11 @@ PY
         [[ "$base_target_arg" != --all-targets ]] || complete_targets=true
         # A2 positive linkage and compile-fail probes; remove with #8334.
         run_cargo test -p "$profile" --locked --features action-frame-pilot --doc
+        ;;
+      oasis7_proto)
+        run_cargo test -p "$profile" "$base_target_arg"
+        [[ "$base_target_arg" != --all-targets ]] || complete_targets=true
+        run_cargo test -p oasis7_proto --locked --doc
         ;;
       oasis7_model_provider) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" --all-targets; complete_targets=true ;;
       oasis7_agent_harness) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" "$base_target_arg"; [[ "$base_target_arg" != --all-targets ]] || complete_targets=true ;;
@@ -1894,7 +1927,7 @@ run_full_required_superset() {
   run_oasis7_required_tier_clippy
   run_cargo check -p oasis7_launcher_backend --no-default-features --all-targets --locked
   run_oasis7_required_tier_tests
-  run_cargo test -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --lib snapshot_progress::
+  run_cargo test -p oasis7_legacy_viewer_host --lib snapshot_progress::
   run_cargo test -p oasis7_runtime_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields
   run_scenario_regression_tests
   run_group consensus
@@ -2014,8 +2047,12 @@ run_rust_baseline() {
   local rust_hygiene_args=()
   if [[ -n "${OASIS7_PRODUCT_DOC_BASE:-}" && -n "${OASIS7_PRODUCT_DOC_HEAD:-}" ]]; then
     rust_hygiene_args=(--base "$OASIS7_PRODUCT_DOC_BASE" --head "$OASIS7_PRODUCT_DOC_HEAD")
+    if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "${GITHUB_REPOSITORY:-}" ]]; then
+      rust_hygiene_args+=(--check-github-issues --github-repo "$GITHUB_REPOSITORY")
+    fi
   fi
   run python3 ./scripts/check-rust-hygiene.py "${rust_hygiene_args[@]}"
+  unset GITHUB_TOKEN GH_TOKEN
   run_oasis7_required_clippy_for_group rust_baseline
   while IFS= read -r check; do
     case "$check" in
@@ -2045,7 +2082,7 @@ run_group() {
           run_oasis7_required_clippy_for_group oasis7_required
           run_oasis7_required_tier_tests
           if [[ -z "${OASIS7_CI_TEST_BUNDLE:-}" && -z "${required_plan:-}" ]]; then
-            run_cargo test -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --lib snapshot_progress::
+            run_cargo test -p oasis7_legacy_viewer_host --lib snapshot_progress::
             run_cargo test -p oasis7_runtime_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields
           fi
           ;;

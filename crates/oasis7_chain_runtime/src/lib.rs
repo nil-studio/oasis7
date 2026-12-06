@@ -22,9 +22,3 @@ pub mod issuer_evidence_server;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod stage_s1_snapshot_source;
-
-#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "legacy-viewer-host")))]
-include!("legacy_viewer_host.rs");
-
-#[cfg(all(not(target_arch = "wasm32"), any(test, feature = "legacy-viewer-host")))]
-pub mod native_viewer_codec;

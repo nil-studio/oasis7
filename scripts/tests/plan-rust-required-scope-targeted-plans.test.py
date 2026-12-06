@@ -478,7 +478,7 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
             ('oasis7_node', 'lib', 'oasis7_node', 'required'),
             ('oasis7_world_state', 'test', 'crisis_current', 'required'),
             ('oasis7_consensus', 'lib', 'oasis7_consensus', 'required'),
-            ('oasis7_chain_runtime', 'lib', 'oasis7_chain_runtime', 'viewer-snapshot-tests'),
+            ('oasis7_legacy_viewer_host', 'lib', 'oasis7_legacy_viewer_host', 'viewer-snapshot-tests'),
         ):
             self.assertIn(required_heavy, covered)
 

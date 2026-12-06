@@ -52,7 +52,7 @@ engineering 维护者拥有共性配置与检查工具；crate owner 确认 feat
 | Lint | [ci-tests.sh](../../../scripts/ci-tests.sh) 使用 `-D warnings`、`-D clippy::correctness`、`-D clippy::suspicious` | 相同规则定义可在本地消费，CI 强度继续明确 | 首批继承保持 correctness=deny、suspicious=warn 的本地级别；CI 继续升级，普通 clippy 不等于所有 CI 组合 |
 | 架构 | [Runtime](../../world-runtime/design.md#实现边界与共享值所有权) 与 [Agent/SDK](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-001) 已有边界；[Cargo 检查器](../../../scripts/cargo-dev-architecture.py)按[当前配置](../../../scripts/cargo-dev-architecture.json)核对声明/闭包及编译（含 `oasis7` 伞包退役禁止边）；[Launcher 检查](../../../scripts/check-launcher-p2p-dependency-surface.sh)保留原范围 | 有作用域的规则、声明与解析闭包检查 | 规则/profile 集合以配置为准，包含后续 custody 边界与已锁定的 `oasis7` 禁止边；现有 Cargo 图不能表达同一 crate 内的错误决策依赖，不证明未登记组合 |
 | 错误事实 | [FormalReadError](../../../crates/oasis7_world_service/src/formal_read_error.rs)已有拒绝/未就绪/历史缺失/内部/完整性分类；[Node 分类](../../../crates/oasis7_node/src/network_error_classification.rs)已有 typed facts，[legacy adapter](../../../crates/oasis7_node/src/network_error_legacy.rs)保留旧文本解释；首条源级规则 `node-network-policy-facts` 已接入[架构检查器](../../../scripts/cargo-dev-architecture.py) | 保护已完成的类别传播，源级约束只补可定位的内部缺口 | 已有[typed failure 回归](../../../crates/oasis7_node/src/network_bridge_typed_failure_tests.rs)与 `node-network-policy-facts` 正反例回归；不将文本兼容字段列为待删除债务 |
-| HTTP bootstrap | [OpenAPI](../../../crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json) 是人工维护的 OpenAPI 3.1；API revision 1、read schema revision 5、五条 GET；[handler](../../../crates/oasis7_game_client/src/game_read_api.rs) 按实际能力收窄 | 首版已从此 profile 生成 TS/JSON Schema，真实 handler fixtures 与 TS consumer 校验 profile | `ReadInfo`、`ReadProjection`、`ReadError` 目前由 `json!` 组装，不能假定已有同名 Rust struct 可直接 derive |
+| HTTP bootstrap | [OpenAPI](../../../crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json) 保留人工维护的路由/认证/limits 与其余 schema（API revision 1、read schema revision 5、五条 GET）；`ReadError` 已收敛为真实 handler 使用的唯一 [`ReadBootstrapError`](../../../crates/oasis7_agent_api/src/game.rs) DTO 并经可选 `schema` 导出至 `protocol_codegen/rust_components/ReadError.schema.json`；[handler](../../../crates/oasis7_game_client/src/game_read_api.rs) 按实际能力收窄 | 首版已从此 profile 与受管 Rust component 生成 TS/JSON Schema，真实 handler fixtures 与 TS consumer 校验 profile | `ReadInfo`、`ReadProjection` 与动态 `data` 仍由 `json!` 与人工 OpenAPI 维护，按需再评估迁移 |
 | Rust wire 与测试 | [game.rs](../../../crates/oasis7_agent_api/src/game.rs)、[World Service wire](../../../crates/oasis7_client_api/src/world_service_wire.rs)、[Viewer](../../../crates/oasis7_proto/src/viewer.rs) 分别拥有合同；已有编码/签名测试 | 明确登记根类型和消费者，未来按需生成共享 components | 现有 DTO 不自动代表 HTTP 能力；仅 signed-read bootstrap 已有生成闭环，其他 profile 未登记 |
 
 ## 4. 边界与结构
@@ -112,6 +112,7 @@ Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；承接 [REQ-RUST-002](
 | `client_launcher` | Launcher Config、Client API、UI 与各 target 界面/HTTP 栈 | 继承现有检查的 `libp2p`、`ring@0.16.20`、`rustls-webpki@0.101.7`、`hickory-proto@0.24.4` | [现有脚本](../../../scripts/check-launcher-p2p-dependency-surface.sh)只证明实际执行的 host/无默认 features 范围；不扩大为禁止所有版本，也不伪称已经分离 dev 图 |
 | `protocol_tools` | Client API、Proto、签名/HTTP；**dev → oasis7_runtime(default-features=false,test_tier_required) 与 oasis7_world_service(default-features=false,features=[])** | normal/build 不包含 Runtime/Wasmtime | [协议工具边界](../../world-runtime/design.md#1-设计定位)；dev 只承载真实 Runtime 签名互操作，不放行生产 |
 | `provider_local_bridge` | Agent API、Client API、**Simulator 动作/事件 DTO**、Observability、WASM ABI | 不依赖主 `oasis7` 宿主，不转发 Wasmtime/libp2p/Viewer 宿主 features | [Provider 边界](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-001)；default features 为空，不套用到实际执行 World 的 `provider_tools` |
+| `legacy_viewer_host` | Runtime Host、Simulator、World Service/Projection/State、Runtime、Game Client、Agent Harness、Hosted Access、Node/DistFS（仅既有组合）、Formal Protocol、Client/Agent API、Proto、WASM ABI | normal/build/dev 声明及闭包均不得包含 `oasis7_chain_runtime` 或已退役伞包 `oasis7` | [编译拓扑边界](#compile-topology-governance)（#8416 / #8429）；防止 Viewer 宿主反向拉入 Chain Runtime 宿主核心形成编译环 |
 
 Service → Runtime/Projection/Game Client/Client Storage 是合法组合；原主 `oasis7` 宿主与兼容 facade 职责已归位至 `oasis7_runtime_host` 与 `oasis7_world_service`，伞包已于 `#7440` 从 `workspace.members` 退役。`client_cli` 中执行本地世界或解析权威 Simulator 配置的入口保留显式世界依赖；其**生产默认**不含 Wasmtime/libp2p 的要求不能被扩大为整个 package 禁止 Runtime/Simulator。以上是职责允许关系，不是待清理债务。
 
@@ -136,7 +137,7 @@ flowchart TB
     end
 
     subgraph L3["L3 · Service Facades, Runtime Host, Bridges, Workers & Agent Harness"]
-        L3_SVC["oasis7_world_service / oasis7_chain_runtime"]
+        L3_SVC["oasis7_world_service / oasis7_chain_runtime / oasis7_legacy_viewer_host"]
         L3_HOST["oasis7_runtime_host"]
         L3_HARN["oasis7_agent_harness"]
         L3_PROV["oasis7_provider_local_bridge"]

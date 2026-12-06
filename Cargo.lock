@@ -5747,6 +5747,7 @@ dependencies = [
  "oasis7_formal_protocol",
  "oasis7_game_client",
  "oasis7_hosted_access",
+ "oasis7_legacy_viewer_host",
  "oasis7_net",
  "oasis7_node",
  "oasis7_observability",
@@ -5814,10 +5815,10 @@ dependencies = [
  "getrandom 0.4.3",
  "hex",
  "libc",
- "oasis7_chain_runtime",
  "oasis7_client_api",
  "oasis7_client_storage",
  "oasis7_game_client",
+ "oasis7_legacy_viewer_host",
  "oasis7_proto",
  "oasis7_runtime",
  "oasis7_runtime_host",
@@ -6076,6 +6077,44 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_legacy_viewer_host"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "ed25519-dalek",
+ "getrandom 0.4.3",
+ "hex",
+ "libc",
+ "oasis7_agent_api",
+ "oasis7_agent_harness",
+ "oasis7_client_api",
+ "oasis7_distfs",
+ "oasis7_formal_protocol",
+ "oasis7_game_client",
+ "oasis7_hosted_access",
+ "oasis7_node",
+ "oasis7_observability",
+ "oasis7_proto",
+ "oasis7_runtime",
+ "oasis7_runtime_host",
+ "oasis7_simulator",
+ "oasis7_viewer_codec",
+ "oasis7_wasm_abi",
+ "oasis7_world_projection",
+ "oasis7_world_service",
+ "oasis7_world_state",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
+ "sha2 0.11.0",
+ "toml",
+ "tracing",
+ "tungstenite",
+ "unicode-normalization",
+ "url",
+]
+
+[[package]]
 name = "oasis7_local_signer"
 version = "0.1.0"
 dependencies = [
@@ -6098,6 +6137,14 @@ dependencies = [
 [[package]]
 name = "oasis7_local_wal"
 version = "0.1.0"
+dependencies = [
+ "blake3",
+ "hex",
+ "libc",
+ "oasis7_cas",
+ "oasis7_proto",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "oasis7_model_provider"
@@ -6273,6 +6320,7 @@ dependencies = [
  "oasis7_distfs",
  "oasis7_domain_types",
  "oasis7_formal_protocol",
+ "oasis7_local_wal",
  "oasis7_proto",
  "oasis7_wasm_abi",
  "oasis7_wasm_executor",
@@ -6284,7 +6332,6 @@ dependencies = [
  "serde_cbor_2",
  "serde_json",
  "sha2 0.11.0",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -50,7 +50,10 @@ pub use oasis7_simulator::GeoPos;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use oasis7_world_service as world_service;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod native_viewer_codec;
+#[cfg(not(target_arch = "wasm32"))]
 mod server;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod viewer;
 
 #[cfg(not(target_arch = "wasm32"))]

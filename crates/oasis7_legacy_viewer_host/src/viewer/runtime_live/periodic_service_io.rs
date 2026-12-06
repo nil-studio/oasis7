@@ -520,8 +520,8 @@ impl Executor {
                     send_traced_completion(&job.destination, completion, terminal);
                 }
             })?;
-        #[cfg(not(any(test, feature = "test_tier_required")))]
-        drop(worker);
+        #[allow(unused_variables)]
+        let worker = worker;
         Ok(Arc::new(Self {
             sender,
             outstanding: Arc::new(AtomicUsize::new(0)),

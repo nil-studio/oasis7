@@ -301,10 +301,14 @@ if ! run_requirement_trace_deterministic_check; then
 fi
 
 if [[ -f scripts/check-doc-cargo-test-commands.py && -n "${OASIS7_PRODUCT_DOC_BASE:-}" && -n "${OASIS7_PRODUCT_DOC_HEAD:-}" ]]; then
-  "$PYTHON_BIN" scripts/check-doc-cargo-test-commands.py \
+  if ! "$PYTHON_BIN" scripts/check-doc-cargo-test-commands.py \
     --repo-root "$repo_root" \
     --base "$OASIS7_PRODUCT_DOC_BASE" \
-    --head "$OASIS7_PRODUCT_DOC_HEAD"
+    --head "$OASIS7_PRODUCT_DOC_HEAD" \
+    --diff-added-only \
+    --strict; then
+    fail "doc cargo test command check failed on newly added lines"
+  fi
 fi
 
 # Run historical reports separately, after both scoped strict gates. Their

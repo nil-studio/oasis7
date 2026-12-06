@@ -541,7 +541,7 @@ Fixtures must retain the existing signed stable C→T rollback path where specif
 
 | Planned case | Stimulus and decisive assertion | Existing source to extend; verification scope |
 | --- | --- | --- |
-| J1-CONTINUE | After C, settle recipe k by T; recover and complete another legal recipe once with the same next ID/era as control, without reusing k. | [Persistence recovery](../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs) and [signed rollback v2](../../crates/oasis7_chain_runtime/src/viewer/runtime_live/tests/authoritative_rollback_v2_exact_retry_tests.rs); local deterministic fixture, including supported signed C→T. |
+| J1-CONTINUE | After C, settle recipe k by T; recover and complete another legal recipe once with the same next ID/era as control, without reusing k. | [Persistence recovery](../../crates/oasis7_runtime/src/tests/persistence_recovery_tests.rs) and [signed rollback v2](../../crates/oasis7_legacy_viewer_host/src/viewer/runtime_live/tests/authoritative_rollback_v2_exact_retry_tests.rs); local deterministic fixture, including supported signed C→T. |
 | J1-BOUNDARIES | Independently cover multi-event action, business rejection, explicit/preallocated ID, rollover and checkpoint pending IDs; no lost/double cursor advancement. | [Numeric validation](runtime/runtime-numeric-safety.design.md#numeric-action-allocator-validation); required targeted cases. |
 | J1-REPAIR | Rebuild from source journal, save, load again and submit a legal action; cursor and next outcome remain equal to control. | [Repair source-journal path](../../crates/oasis7_ops_tools/src/bin/oasis7_world_repair_rebuild.rs); no generated-bootstrap claim. |
 | J2-WAKE/CLEAR | Real WASM returns WakeAfterTicks, Suspend and omitted directive in separate runs; compare restored schedule and subsequent calls/state/fees. | [Tick regressions](../../crates/oasis7_runtime/src/tests/module_tick_routing_transaction_regressions.rs) and supported signed C→T fixture; retain post-route checkpoint rejection/roundtrip coverage. |
@@ -864,6 +864,19 @@ flowchart TB
 - 无捕获 `fn` 只消除局部捕获外部容器的直接逃逸，不证明任意安全 Rust 回调无全局副作用、`mem::forget`、clone/内部可变性或通过 verify/cancel 转移对象。公开普通消费入口仅返回保费 owner；封闭构造/验证调用链须限制和审查，verify 只读无未计费复制或缓存，取消仅提供检查能力。不公开任意 T/closure 生产扩展、裸 child 脱离 frame、unchecked unreserve 或通用 into_inner；无法证明组合安全则收窄具体 owner 根函数并复审，不改走移动持久信封的方案。
 - 物理 root/range/hash、IO 与资格检查仍在原 owner；借用 CBOR span 预检、tag/data（含 data-first）、typed 构造、适用 canonical/协议校验后才返回 DATA。资源耗尽/取消为 fatal，不能降级成格式失败触发不计费重试；未知 schema/custom/目标资格 fail closed。[存储严格合同](runtime/incremental-world-state-storage.design.md#iws-action-original-reader) 和 [网络兼容合同](design.md#des-runtime-orthogonal-wire-v2) 各自保持，不一概强制网络 canonical。
 - 预算只覆盖受管理内存分配和已规定的 Work/IO，非 allocator 元数据、栈、TLS/内核或全进程 RSS。具体容量/容器与工具链资格见[控制页 reader 合同](runtime/incremental-world-state-storage.design.md#iws-action-original-reader)；共享 native 资格不能推断 wasm32 资格。
+
+**多根组合与收费归属（target）**：共享的是类型闭包和受控构造基元，而不是所有持久根或一个跨层提交 owner。WorldState 当前四种根使用同一局部 typed reader；另外的 Grant JSON 与 ModuleOutput wire profile 保持各自 grammar 和资格，不随 Action 闭包搬迁。
+
+| 真实根 / 消费者 | 保留的根职责 |
+| --- | --- |
+| ActionEnvelope：SnapshotView 与 pending actions | 保持本地 ID、CommittedRecipeOrigin、原件及授权元数据，返回带收费 owner |
+| EffectIntent、CapabilityEffectReceiptLink：控制页与索引 | 保留本地根、逐根 owned ceiling、收费转移及真实索引的失败原子性 |
+| WorldEvent：Runtime journal / paged replay | 保留本地事件根、相对嵌套深度限制及恢复；仅在合法容量与同池条件下转移到原 journal owner |
+
+- Proto 仅提供类型无关的 frame、span、收费、连续 Work/cancel 与固定错误；Client API 负责唯一共享 Action 子树及其资格。WorldState 的可信根在本地组合这些子树，保留原根内联大小、累计 owned ceiling 和整个根的 canonical compare，不把每个子树当独立根重复预检、收费或重编码。实际根仍由原 owner 保留操作/IO/poison。
+- 根值通过校验后保持 move-only 的整棵收费归属；普通读取只暴露带费只读 owner，已有受审内部容器接纳路径可在验证目标容量、重复键及同池后原子转移 reservation 与 typed value。禁止为了统一返回值而增加公开通用 `ReservedValue::into_inner`、拆费后裸值或克隆重编码；事件的相对 depth 限制在成功、失败、取消及 unwind 后均恢复，已消耗 Work 不返还。
+- 跨 crate 可信边界不能仅由 Rust 的 `pub`/私有字段或无捕获函数指针推出。普通消费者使用具体保费根入口；共享构造胶水若因跨 crate 必须具备公开 Rust 可见性，须限定为固定已审根调用集合，并验证直接引用、别名/re-export 和新增调用的拒绝边界，不能把 `#[doc(hidden)]` 当访问控制。若无法实现这一约束或不能保持本地根的收费转移，则暂停 B1/B2/C1 受影响的接口并复审；不把当前 test-only 泛型 pilot 晋升为公开生产扩展点。实际编译接口与调用约束以跨 crate 正反例及独立架构复核为准。
+- B2 由同一 AST 输出 Action 专属共享闭包，C1 在真实四根全部使用同一共享构造后同片删除被替代的共享生成体，保留其他闭包、Grant JSON 和 ModuleOutput wire profile。机械分片可提前合入，但不代表切换完成。验收保持根级 maximum、同池费用/容器容量、真实 map/journal 转移、depth 恢复、取消/Err/unwind、完整原件字节及全部 native 资格。临时 pilot 的编译和运行反例必须由适用生产边界承接或继续受控保留；退役 feature、dev 依赖、专项 rustdoc 与其工程策略记录须按明确审定的迁移顺序处理，不能删除证据或默默延长临时准入。
 
 **领域执行与授权（target）**：先核对真正重复的领域族，例如 CollectData/Authenticated；已共用 handler 的 InstallModule 四种与 RedeemPower/Signed 不再为抽象重复改造。不同签名域、主体、必需证明、执行方式或生命周期保持独立语义，不能归一成任意 optional proof；仅在合法 module resolution 后比较共同领域输入。内部命令不替代公开 ActionEnvelope，不改变 guest 所见 wire。
 

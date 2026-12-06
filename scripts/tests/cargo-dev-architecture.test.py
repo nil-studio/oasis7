@@ -98,8 +98,8 @@ class RepositoryUpstreams(unittest.TestCase):
         self.assertNotIn('oasis7_viewer_runtime = {', manifest)
         native_qa = (root / 'crates/oasis7_chain_runtime/src/host/execution_bridge/tests/'
                      'simulator_driver.rs').read_text(encoding='utf-8')
-        self.assertIn('type_name::<crate::viewer::ViewerRuntimeLiveServer>()', native_qa)
-        self.assertIn('.starts_with("oasis7_chain_runtime::")', native_qa)
+        self.assertIn('type_name::<oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer>()', native_qa)
+        self.assertIn('.starts_with("oasis7_legacy_viewer_host::")', native_qa)
         qa = (root / 'crates/oasis7_chain_runtime/src/host/execution_bridge/tests/'
               'qa_conformance/application_fresh.rs').read_text(encoding='utf-8')
         self.assertIn('use oasis7_runtime_host::provider_loopback_adapter::', qa)
@@ -1391,6 +1391,55 @@ class CommittedWorkspaceFeaturePolicy(unittest.TestCase):
         with patch.object(checker, 'run', return_value='120000 blob ' + 'b' * 40 + '\t' + path):
             with self.assertRaises(checker.InspectionError):
                 checker._committed_feature_policy(root, ref)
+
+    def test_legacy_viewer_host_forbids_chain_runtime_reverse_edge(self):
+        rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))['rules']
+        rule = next(r for r in rules if r['key'] == 'legacy-viewer-host-chain-runtime-isolation')
+        self.assertEqual([r['name'] for r in rule['roots']], ['oasis7_legacy_viewer_host'])
+        self.assertIn('oasis7_chain_runtime', {f['name'] for f in rule['forbidden']})
+        self.assertEqual(set(rule['kinds']), {'normal', 'build'})
+        self.assertEqual(set(rule['declaration_kinds']), {'normal', 'build', 'dev'})
+        self.assertEqual(set(rule['test_kinds']), {'normal', 'build', 'dev'})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nmembers = ["crates/oasis7_legacy_viewer_host", "crates/oasis7_chain_runtime"]\nresolver = "2"\n',
+                encoding='utf-8',
+            )
+            (root / 'crates/oasis7_chain_runtime/src').mkdir(parents=True)
+            (root / 'crates/oasis7_chain_runtime/Cargo.toml').write_text(
+                '[package]\nname = "oasis7_chain_runtime"\nversion = "0.1.0"\nedition = "2024"\n',
+                encoding='utf-8',
+            )
+            (root / 'crates/oasis7_chain_runtime/src/lib.rs').write_text('', encoding='utf-8')
+            (root / 'crates/oasis7_legacy_viewer_host/src').mkdir(parents=True)
+            (root / 'crates/oasis7_legacy_viewer_host/src/lib.rs').write_text('', encoding='utf-8')
+            base_manifest = (
+                '[package]\nname = "oasis7_legacy_viewer_host"\nversion = "0.1.0"\nedition = "2024"\n'
+                '[features]\ntest_tier_required = []\ntest_tier_full = ["test_tier_required"]\n'
+            )
+            config = {'revision': 1, 'rules': [rule]}
+            upstream = root / 'doc/engineering/rust-governance/rust-engineering-contracts.design.md'
+            upstream.parent.mkdir(parents=True)
+            upstream.write_text('<a id="compile-topology-governance"></a>\n', encoding='utf-8')
+            # Positive: no reverse dependency passes all graph checks.
+            (root / 'crates/oasis7_legacy_viewer_host/Cargo.toml').write_text(base_manifest, encoding='utf-8')
+            checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+            checker.run(root, ['git', 'init', '-q'])
+            checker.run(root, ['git', 'add', '.'])
+            checker.run(root, ['git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture', 'commit', '-qm', 'init'])
+            report = checker.inspect(root, config, builds=False)
+            self.assertEqual([r for r in report['results'] if r['status'] in ('violation', 'inspection_error')], [], report)
+            # Negative: declaring oasis7_chain_runtime in normal, build, or dev triggers violation.
+            for section in ('dependencies', 'build-dependencies', 'dev-dependencies'):
+                (root / 'crates/oasis7_legacy_viewer_host/Cargo.toml').write_text(
+                    base_manifest + f'[{section}]\noasis7_chain_runtime = {{ path = "../oasis7_chain_runtime" }}\n',
+                    encoding='utf-8',
+                )
+                checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+                report = checker.inspect(root, config, builds=False)
+                violations = [r for r in report['results'] if r['status'] == 'violation']
+                self.assertTrue(violations, f'expected violation for [{section}] oasis7_chain_runtime')
 
 
 class SourceRuleTests(unittest.TestCase):

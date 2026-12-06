@@ -125,6 +125,19 @@ flowchart TD
    - `scripts/plan-rust-required-scope.py` 读取各相关 Git 比较树与 `cargo metadata`，调用 `ci_engine` 计算并在 `selection.json` 中同时物化 `ordinary_execution_contract` 与 `workspace_support_execution_contract`。
    - `rust.yml` `workflow-plan`、`scripts/ci-test-artifacts.py` 与 `scripts/ci-tests.sh`（含全部 3 处原内联 Python 调用点）在 `S4`/`S5` 均按物化契约与无引擎标准库逻辑直读执行，不在候选侧直接或经 `importlib` 间接导入 `plan-rust-required-scope.py` / `ci_engine`。
 
+<a id="precise-selection-authority-handoff"></a>
+
+### 4.2 精确选测的机制与独立核验接缝（Target，尚未启用）
+
+[精确选测的结构化合同](ci-tiered-execution.design.md#ci-precise-contract-selection) 保留三层方向、同树全集登记、执行侧零引擎导入。优先独立交付 registry/架构/平台路由、目标与依赖 kind 传播、真实测试目标执行；不以新增双树 Cargo Oracle 为前置。旧版本始终按现有必要范围执行。
+
+- L3 在轻量 select 读取固定 Git 树与可信配置，L1 只接收不可变事实并做有限图计算，零 Git/Cargo/网络 I/O、零业务字面量。L2 复用现有能力/目标/环境合同，不引入平行表或业务特判。声明图与实际 Cargo 激活图分开，候选事实不授予权威。L3 一次物化架构矩阵、平台资格、编译与行为义务及 job 投影；仅内部 selection.json 演进不必等待共用 select，新增顶层 workflow 输出或共享投影按共用 select 及共享文件单飞推进。
+- 仅未来存在真实需求且净收益成立时新增独立 Cargo Oracle。当前架构 profile 步骤运行候选 `cargo-dev-architecture.py`，还可加载候选同目录模块；现有受信 feature policy 检查不能替代实际多树图核验。新增对账器及完整可执行依赖闭包须从 `policy_sha` 提取至隔离 `$authority`，固定工具链，使用 `python3 -I`（或清理环境并使用 `python3 -P` 的等价隔离）及仅受信模块加载路径；禁止从候选 checkout 导入脚本、接受候选工具配置/执行入口作为权威。必要比较树在隔离临时目录只读物化，以固定锁、受控 Cargo cache 和实际命令解析；未知或缺证不获裁剪资格。
+- 对账器从受信旧合同及拟省略边界独立计算应查根/配置，不依赖候选输出限定；逐项验证实际旧新解析与保守计划覆盖。现有 architecture report 只保留哈希并删除正文，不能验证新义务。新增版本必须在受信步骤生成有界结构化核验摘要（必要时受管 artifact），包含 schema/核验器版本、policy/source/tested/tree、比较树、plan digest、run/attempt、应查与实际已查配置集合或其规范化摘要、结果及报告 digest。Gate 从可信计划与策略重建期望范围并比较身份、完整覆盖及成功状态，拒绝缺证、伪造/混用身份、候选自授、漏核、异常跳过和失配；仅哈希格式或 job 成功不充分。摘要若无法可靠绑定完整集合，则上传受控正文并由受信 Gate 实际读取校验。
+- 原 Feature policy 检查、候选实际架构/编译/行为执行与独立对账职责不混用。已有 baseline/architecture 上下文继续校验，任何 Stage 3 失配在当轮静态 DAG 直接失败，不能动态恢复已 skipped Job；原安全范围仅可在 Stage 1 静态回退或新一次完整运行。必要时按旧受信版本回退，不放宽门禁。
+
+上述为目标接缝，具体 schema/版本与核验根须有实际证据及独立评审，不将预研当作已生效能力。保持[当前权威隔离](#authority-and-digest-isolation)、固定治理测试与派生键双态迁移要求。
+
 ---
 
 ## 5. 权威隔离、精确提取布局与受信启动契约

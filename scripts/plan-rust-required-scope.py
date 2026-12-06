@@ -508,6 +508,30 @@ def _git_regular_blob_bytes(ref, path, *, max_bytes=4 * 1024 * 1024, repo=None):
     return git('cat-file', 'blob', oid, repo=repo)
 
 
+
+def feature_policy_shadow_reason(paths, comparisons, policy_ref):
+    """Observe bounded registry transitions without changing selection."""
+    registry = 'scripts/cargo-dev-architecture.json'
+    if registry not in paths:
+        return None
+    unsupported = 'feature registry delta shadow: unsupported; routing unchanged'
+    try:
+        if not comparisons or not policy_ref:
+            return unsupported
+        trusted = _git_regular_blob_bytes(policy_ref, registry)
+        pairs = [(_git_regular_blob_bytes(before, registry),
+                  _git_regular_blob_bytes(after, registry))
+                 for before, after in comparisons]
+        delta = _load_sibling_ci_engine().classify_feature_policy_delta(trusted, pairs)
+        if delta is None:
+            return unsupported
+        retired, consumed = delta
+        return (f'feature registry delta shadow: retired={len(retired)} '
+                f'consumed={len(consumed)}; routing unchanged')
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+        return unsupported
+
+
 def _tracked_tree_paths(ref, *, repo=None):
     raw = git('ls-tree', '-r', '--name-only', '-z', ref, repo=repo)
     return tuple(entry.decode('utf-8', 'surrogateescape') for entry in raw.split(b'\0') if entry)
@@ -1604,6 +1628,7 @@ def cargo_graph(ref, generated_inputs=(), *, source_cache=None, repo=None):
         trusted_producers.add(producer)
     by_directory = {directory: name for name, (directory, _) in manifests.items()}
     reverse = {name: set() for name in manifests}
+    dependency_edges = set()
     host_execution_targets = {name for name, (_, manifest) in manifests.items()
                               if manifest.get('lib', {}).get('proc-macro') is True
                               or manifest.get('lib', {}).get('proc_macro') is True
@@ -1632,6 +1657,9 @@ def cargo_graph(ref, generated_inputs=(), *, source_cache=None, repo=None):
                     if dependency.get('package', target) != target:
                         raise ValueError('path dependency identity mismatch')
                     reverse[target].add(name)
+                    dependency_edges.add((target, name, {'dependencies': 'normal',
+                                                        'dev-dependencies': 'dev',
+                                                        'build-dependencies': 'build'}[kind]))
                     if kind == 'build-dependencies':
                         host_execution_targets.add(target)
     # A library may explicitly import a nominally independent target source.
@@ -1784,6 +1812,7 @@ def cargo_graph(ref, generated_inputs=(), *, source_cache=None, repo=None):
     embedded['__symlink_sources__'] = symlink_paths
     embedded['__private_test_input_inventory__'] = source_cache.private_test_contract
     embedded['__all_cargo_manifest_dirs__'] = {posixpath.dirname(path) for path in paths if path.endswith('Cargo.toml')}
+    embedded['__dependency_kind_edges__'] = frozenset(dependency_edges)
     return manifests, reverse, embedded
 
 
@@ -1796,6 +1825,32 @@ def reverse_consumers(changed, reverse):
                 result.add(consumer)
                 pending.append(consumer)
     return result
+
+
+
+def dependency_kind_shadow_reason(graphs, roots_by_graph):
+    """Compare declaration-only hypothetical closures; never authorize narrowing."""
+    conservative, hypothetical = set(), set()
+    for index, (_, reverse, embedded) in enumerate(graphs):
+        roots = roots_by_graph.get(index, ())
+        if not roots:
+            continue
+        edges = embedded.get('__dependency_kind_edges__')
+        if edges is None:
+            return None
+        # Deliberately hypothetical: Cargo invocations, feature unification and
+        # non-Cargo inputs have not established any actual terminal-edge proof.
+        full, production, tests = _load_sibling_ci_engine().dependency_impact_candidates(
+            roots, edges, proven_terminal_dev={edge for edge in edges if edge[2] == 'dev'})
+        if full != reverse_consumers(roots, reverse):
+            return None
+        conservative.update(full)
+        hypothetical.update(production | tests)
+    difference = conservative - hypothetical
+    if difference:
+        return (f'dependency kind shadow: hypothetical terminal dev edges would remove '
+                f'{len(difference)} of {len(conservative)} reverse consumers; routing unchanged')
+    return None
 
 
 def postgres_test_contract(config):
@@ -7053,6 +7108,8 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
     policy_comparisons = snapshot['comparisons'] if snapshot is not None else [(base, source_head)]
     scope_config_slice = None
     member_manifests = {}
+    observe_dependency_kinds = False
+    dependency_shadow_roots = {}
     try:
         # Push/source-only checks retain the event range. For PR merge checks,
         # exclude target history already present in the actual first parent.
@@ -7177,6 +7234,9 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
         candidate_added_gov_tests = (
             scope_config_slice[3] if scope_config_slice is not None else frozenset()
         )
+        dependency_shadow_roots = {}
+        observe_dependency_kinds = (profile in ('pr-fast', 'main-fast') and not full and not additions
+                                    and bool(paths) and all(path.endswith('.rs') for path in paths))
         for path in paths:
             path_affected[path] = set()
             path_rules[path] = set()
@@ -7232,7 +7292,7 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                 reasons.append('trusted Python control contract input changed: ' + path)
             matched = controlled or bool(contract_groups)
             non_cargo_support_profiles = _matching_non_cargo_support_profiles(config, path)
-            for manifests, reverse, embedded in graphs:
+            for graph_index, (manifests, reverse, embedded) in enumerate(graphs):
                 direct = {name for name, (directory, _) in manifests.items()
                           if directory and path.startswith(directory + '/')}
                 owners = set() if non_cargo_support_profiles else set(direct)
@@ -7252,6 +7312,8 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                     direct_for_library = set() if non_cargo_support_profiles else direct
                     library_owners = (set() if leaf else direct_for_library) | imported_readers | embedded.get('__library_embeds__', {}).get(path, set())
                     architecture_inputs.update(owners)
+                    if observe_dependency_kinds and library_owners:
+                        dependency_shadow_roots.setdefault(graph_index, set()).update(library_owners)
                     affected.update(owners)
                     affected.update(reverse_consumers(library_owners, reverse))
                     path_affected[path].update(owners)
@@ -7429,6 +7491,13 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
             pass
     if unknown_paths:
         raise UnknownInputsError(unknown_paths)
+    if not full and observe_dependency_kinds:
+        kind_shadow = dependency_kind_shadow_reason(graphs, dependency_shadow_roots)
+        if kind_shadow is not None:
+            reasons.append(kind_shadow)
+    shadow_reason = feature_policy_shadow_reason(paths, policy_comparisons, policy_ref or base)
+    if shadow_reason is not None:
+        reasons.append(shadow_reason)
     python_controls = python_control_plan(config, paths)
     if python_controls.get('python_control_paths'):
         chosen.add('workflow_governance')

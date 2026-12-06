@@ -3,7 +3,9 @@
     "components/schemas",
     "paths"
   ],
-  "features": [],
+  "features": [
+    "schema"
+  ],
   "format_version": 1,
   "limits": {
     "depth": 64,
@@ -14,6 +16,14 @@
   },
   "output": "crates/oasis7_agent_api/protocol_codegen/generated",
   "profile": "signed-read-bootstrap",
+  "rust_components": {
+    "ReadError": {
+      "crate": "oasis7_agent_api",
+      "feature": "schema",
+      "rust_type": "oasis7_agent_api::game::ReadBootstrapError",
+      "schema_path": "crates/oasis7_agent_api/protocol_codegen/rust_components/ReadError.schema.json"
+    }
+  },
   "source": "crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json",
   "target": "http-json"
 }

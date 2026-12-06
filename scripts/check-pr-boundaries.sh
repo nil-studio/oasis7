@@ -61,17 +61,33 @@ normalize_slice_name() {
 extract_body_field() {
   local field_name="$1"
   printf '%s\n' "$PR_BODY" | awk -v key="$field_name" '
-    BEGIN { key_l = tolower(key) }
+    BEGIN { key_l = tolower(key); in_comment = 0 }
     {
       line = $0
       sub(/\r$/, "", line)
-      while ((s = index(line, "<!--")) > 0) {
-        rest_comment = substr(line, s + 4)
-        e = index(rest_comment, "-->")
-        if (e > 0) {
-          line = substr(line, 1, s - 1) substr(rest_comment, e + 3)
+      while (1) {
+        if (in_comment) {
+          e = index(line, "-->")
+          if (e > 0) {
+            line = substr(line, e + 3)
+            in_comment = 0
+          } else {
+            line = ""
+            break
+          }
+        }
+        s = index(line, "<!--")
+        if (s > 0) {
+          rest_comment = substr(line, s + 4)
+          e = index(rest_comment, "-->")
+          if (e > 0) {
+            line = substr(line, 1, s - 1) substr(rest_comment, e + 3)
+          } else {
+            line = substr(line, 1, s - 1)
+            in_comment = 1
+            break
+          }
         } else {
-          line = substr(line, 1, s - 1)
           break
         }
       }
@@ -82,12 +98,117 @@ extract_body_field() {
         if (match(rest, /^[*]*:[[:space:]*]*/)) {
           val = substr(rest, RLENGTH + 1)
           gsub(/`/, "", val)
-          sub(/^[[:space:]]+/, "", val)
-          sub(/[[:space:]]+$/, "", val)
+          sub(/^[[:space:]*]+/, "", val)
+          sub(/[[:space:]*]+$/, "", val)
           print val
           exit
         }
       }
+    }
+  '
+}
+
+has_active_merge_hold_in_body() {
+  [[ -z "$PR_BODY" ]] && return 1
+  local found
+  found="$(printf '%s\n' "$PR_BODY" | awk '
+    BEGIN { key_l = "merge-hold"; in_comment = 0; hit = 0 }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      while (1) {
+        if (in_comment) {
+          e = index(line, "-->")
+          if (e > 0) {
+            line = substr(line, e + 3)
+            in_comment = 0
+          } else {
+            line = ""
+            break
+          }
+        }
+        s = index(line, "<!--")
+        if (s > 0) {
+          rest_comment = substr(line, s + 4)
+          e = index(rest_comment, "-->")
+          if (e > 0) {
+            line = substr(line, 1, s - 1) substr(rest_comment, e + 3)
+          } else {
+            line = substr(line, 1, s - 1)
+            in_comment = 1
+            break
+          }
+        } else {
+          break
+        }
+      }
+      trimmed = line
+      sub(/^[-[:space:]*]+/, "", trimmed)
+      if (tolower(substr(trimmed, 1, length(key_l))) == key_l) {
+        rest = substr(trimmed, length(key_l) + 1)
+        if (match(rest, /^[*]*:[[:space:]*]*/)) {
+          val = substr(rest, RLENGTH + 1)
+          gsub(/`/, "", val)
+          sub(/^[[:space:]*]+/, "", val)
+          sub(/[[:space:]*]+$/, "", val)
+          low = tolower(val)
+          if (low ~ /^active($|[[:space:]:;,.(\/-])/) {
+            hit = 1
+            exit
+          }
+        }
+      }
+    }
+    END { print hit ? "true" : "false" }
+  ')"
+  [[ "$found" == "true" ]]
+}
+
+contains_cjk() {
+  local text="$1"
+  if [[ -z "$text" ]]; then
+    return 1
+  fi
+  if command -v jq >/dev/null 2>&1; then
+    local hit
+    hit="$(printf '%s' "$text" | jq -R -s '
+      explode | any(
+        (. >= 13312 and . <= 19903) or
+        (. >= 19968 and . <= 40959) or
+        (. >= 12288 and . <= 12351) or
+        (. >= 65280 and . <= 65519)
+      )
+    ')"
+    [[ "$hit" == "true" ]]
+    return $?
+  elif command -v python3 >/dev/null 2>&1; then
+    printf '%s' "$text" | python3 -c '
+import sys
+s = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+found = any(
+    0x3400 <= ord(c) <= 0x4DBF or
+    0x4E00 <= ord(c) <= 0x9FFF or
+    0x3000 <= ord(c) <= 0x303F or
+    0xFF00 <= ord(c) <= 0xFFEF
+    for c in s
+)
+sys.exit(0 if found else 1)
+'
+    return $?
+  fi
+  return 1
+}
+
+strip_commit_trailers() {
+  awk '
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      low = tolower(line)
+      if (low ~ /^[[:space:]]*(co-authored-by|signed-off-by|reviewed-by|acked-by|tested-by|reported-by|helped-by):/) {
+        next
+      }
+      print line
     }
   '
 }
@@ -168,7 +289,7 @@ crate_to_ring() {
       echo 1
       ;;
     oasis7_world_state|oasis7_world_projection|oasis7_world_service|\
-    oasis7_chain_runtime|oasis7_dev_test_worker|\
+    oasis7_chain_runtime|oasis7_legacy_viewer_host|oasis7_dev_test_worker|\
     oasis7_hosted_access|oasis7_provider_local_bridge)
       echo 2
       ;;
@@ -183,6 +304,20 @@ crate_to_ring() {
       ;;
   esac
 }
+
+# 0. Merge-Hold Protection (must run BEFORE any override or bot exemption)
+PR_LABELS_NORM="$(printf '%s' "$PR_LABELS" | tr '[:upper:]' '[:lower:]' | sed 's/[[:space:]]*,[[:space:]]*/,/g; s/^[[:space:]]*//; s/[[:space:]]*$//')"
+for hold_label in do-not-merge hold implementation:paused; do
+  if [[ ",${PR_LABELS_NORM}," == *",${hold_label},"* ]]; then
+    echo "[FAIL] Merge hold active via PR label '${hold_label}'. Remove the hold label after authorized release." >&2
+    exit 1
+  fi
+done
+
+if has_active_merge_hold_in_body; then
+  echo "[FAIL] Merge hold active via PR body ('Merge-Hold: active'). Clear or remove it after authorized release." >&2
+  exit 1
+fi
 
 # 1. Human Escape Hatch & Bot Exemption
 if [[ "$PR_AUTHOR" == "dependabot[bot]" ]]; then
@@ -210,6 +345,23 @@ if ! git rev-parse --verify "${HEAD_REF}^{commit}" >/dev/null 2>&1; then
 fi
 
 MERGE_BASE="$(git merge-base -- "$BASE_REF" "$HEAD_REF")"
+
+# 1.5 English-Only PR Title & Commit Messages (stripping standard attribution trailers)
+if [[ -n "$PR_TITLE" ]] && contains_cjk "$PR_TITLE"; then
+  echo "[FAIL] PR title must be written in English (CJK characters detected): ${PR_TITLE}" >&2
+  exit 1
+fi
+
+while IFS= read -r commit_sha; do
+  [[ -z "$commit_sha" ]] && continue
+  commit_body_filtered="$(git show -s --format=%B "$commit_sha" | strip_commit_trailers)"
+  if contains_cjk "$commit_body_filtered"; then
+    short_sha="$(git rev-parse --short "$commit_sha")"
+    commit_subject="$(git show -s --format=%s "$commit_sha")"
+    echo "[FAIL] Commit ${short_sha} message must be written in English (CJK characters detected): ${commit_subject}" >&2
+    exit 1
+  fi
+done < <(git rev-list --reverse "${MERGE_BASE}..${HEAD_REF}")
 
 # 2. Parse Slice-Type & Allowed-Crates Contract
 SLICE_TYPE=""

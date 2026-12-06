@@ -697,15 +697,15 @@ class BuildAndBundles(unittest.TestCase):
         for variant, command, features in [*ordinary, *formal[1:], *artifacts.build_variants('all')]:
             self.assertNotIn('ci_formal_required_features', features, variant)
             self.assertFalse(any('ci_formal_required_features' in arg for arg in command), variant)
-        for owner, package in [('viewer-snapshot-tests', 'oasis7_chain_runtime')]:
+        for owner, package in [('viewer-snapshot-tests', 'oasis7_legacy_viewer_host')]:
             snapshot = next((args, features) for name, args, features in artifacts.build_variants('all') if name == owner)
-            self.assertEqual(snapshot, (['test', '-p', package, '--lib', '--features', 'legacy-viewer-host', '--no-run'], ['legacy-viewer-host']))
+            self.assertEqual(snapshot, (['test', '-p', package, '--lib', '--no-run'], []))
         required = next(args for name, args, _ in ordinary if name == 'required')
         required_packages = [required[index + 1] for index, value in enumerate(required) if value == '-p']
         scope_required_packages = json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8'))['oasis7_required_packages']
         self.assertEqual(required_packages, scope_required_packages)
         self.assertCountEqual(required_packages, [
-            'oasis7_simulator', 'oasis7_runtime', 'oasis7_runtime_host', 'oasis7_world_state', 'oasis7_world_projection', 'oasis7_world_service', 'scenario_test_runner', 'oasis7_chain_runtime', 'oasis7_executable_image', 'oasis7_client_cli', 'oasis7_protocol_tools', 'oasis7_launcher_backend',
+            'oasis7_simulator', 'oasis7_runtime', 'oasis7_runtime_host', 'oasis7_world_state', 'oasis7_world_projection', 'oasis7_world_service', 'scenario_test_runner', 'oasis7_chain_runtime', 'oasis7_legacy_viewer_host', 'oasis7_executable_image', 'oasis7_client_cli', 'oasis7_protocol_tools', 'oasis7_launcher_backend',
             'oasis7_ops_tools', 'oasis7_provider_local_bridge',
             'oasis7_provider_tools', 'oasis7_viewer_runtime', 'oasis7_viewer_codec', 'oasis7_observability',
             'oasis7_hosted_access',
@@ -714,11 +714,11 @@ class BuildAndBundles(unittest.TestCase):
         ])
         self.assertIn('--tests', required)
         shell = (HERE / 'ci-tests.sh').read_text()
-        self.assertIn('run_cargo test -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --lib snapshot_progress::', shell)
+        self.assertIn('run_cargo test -p oasis7_legacy_viewer_host --lib snapshot_progress::', shell)
         self.assertIn('run_cargo test -p oasis7_runtime_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields', shell)
 
     def test_ordinary_reuses_only_the_required_viewer_library_with_snapshot_cases(self):
-        package = 'oasis7_chain_runtime'
+        package = 'oasis7_legacy_viewer_host'
         owner = artifacts.artifact_logical_name('required', package, dict(name=package, kind=['lib']), True)
         snapshots = sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases())
         self.assertGreaterEqual(len(snapshots), 2)

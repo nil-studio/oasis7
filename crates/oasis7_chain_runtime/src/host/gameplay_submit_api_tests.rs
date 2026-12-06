@@ -10,7 +10,7 @@ use oasis7_node::{
     NodeRuntime,
 };
 use oasis7_runtime::Action;
-use crate::viewer::{
+use oasis7_legacy_viewer_host::viewer::{
     CollectDataCommand, CollectDataRequest, GameplayActionRequest, sign_collect_data_auth_proof,
     sign_gameplay_action_auth_proof,
 };

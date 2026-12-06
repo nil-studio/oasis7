@@ -68,13 +68,39 @@ class GenerationTests(unittest.TestCase):
             g.run("write", self.root)
 
     def test_invalid_refs_and_unsupported_semantics(self):
-        self.mutate(lambda d: d["components"]["schemas"]["ReadError"].update({"$ref": "https://example.invalid/external"}))
+        self.mutate(lambda d: d["components"]["schemas"]["ReadInfo"].update({"$ref": "https://example.invalid/external"}))
         with self.assertRaisesRegex(g.Invalid, "invalid local"):
             g.generate(self.root)
         shutil.copyfile(g.ROOT / g.generate()[0]["source"], self.source)
-        self.mutate(lambda d: d["components"]["schemas"]["ReadError"].update({"unevaluatedProperties": False}))
+        self.mutate(lambda d: d["components"]["schemas"]["ReadInfo"].update({"unevaluatedProperties": False}))
         with self.assertRaisesRegex(g.Invalid, "unsupported schema"):
             g.generate(self.root)
+
+    def test_rust_component_authority_and_drift_detection(self):
+        g.run("write", self.root)
+        manifest = json.loads((self.output / "manifest.json").read_text())
+        self.assertEqual(manifest["features"], ["schema"])
+        rust_comp_rel = "crates/oasis7_agent_api/protocol_codegen/rust_components/ReadError.schema.json"
+        self.assertIn(rust_comp_rel, manifest["inputs"])
+        # Hand-defining ReadError back into read_bootstrap.openapi.json must fail closed.
+        self.mutate(lambda d: d["components"]["schemas"].__setitem__("ReadError", {"type": "object"}))
+        with self.assertRaisesRegex(g.Invalid, "duplicate editable authority for rust component: ReadError"):
+            g.generate(self.root)
+        shutil.copyfile(g.ROOT / g.generate()[0]["source"], self.source)
+        # Drift in rust_components/ReadError.schema.json must fail check as stale and validate schema rules.
+        rust_comp_path = self.root / rust_comp_rel
+        original = rust_comp_path.read_bytes()
+        data = json.loads(original)
+        data["description"] = "drifted rust component"
+        rust_comp_path.write_bytes(g.encoded(data))
+        with self.assertRaisesRegex(g.Invalid, "stale"):
+            g.run("check", self.root)
+        data["unevaluatedProperties"] = False
+        rust_comp_path.write_bytes(g.encoded(data))
+        with self.assertRaisesRegex(g.Invalid, "unsupported schema"):
+            g.generate(self.root)
+        rust_comp_path.write_bytes(original)
+        g.run("check", self.root)
 
     def test_large_integer_literals_preserved(self):
         output = g.generate(self.root)[2]["schema.json"]
@@ -93,7 +119,7 @@ class GenerationTests(unittest.TestCase):
 
     def test_interrupted_mixture_rejected_then_regenerated(self):
         g.run("write", self.root)
-        self.mutate(lambda d: d["components"]["schemas"]["ReadError"].update({"description": "changed"}))
+        self.mutate(lambda d: d["components"]["schemas"]["ReadInfo"].update({"description": "changed"}))
         replacement = g.generate(self.root)[2]
         (self.output / "schema.json").write_bytes(replacement["schema.json"])
         with self.assertRaisesRegex(g.Invalid, "stale"):
@@ -104,7 +130,7 @@ class GenerationTests(unittest.TestCase):
     def test_actual_interrupted_publication_is_detected(self):
         from unittest.mock import patch
         g.run("write", self.root)
-        self.mutate(lambda d: d["components"]["schemas"]["ReadError"].update({"description": "new contract description"}))
+        self.mutate(lambda d: d["components"]["schemas"]["ReadInfo"].update({"description": "new contract description"}))
         original_replace = g.os.replace
         calls = []
         def interrupt(source, target):

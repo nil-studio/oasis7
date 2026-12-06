@@ -94,11 +94,14 @@ class OrdinaryArtifactDelivery(unittest.TestCase):
         self.config.write_text('{}')
         self.plan = complete_partition_selection() | dict(
             ordinary_artifact_delivery_version=1,
-            oasis7_required_packages=['oasis7', 'oasis7_runtime', 'oasis7_chain_runtime', 'oasis7_viewer_runtime'])
+            oasis7_required_packages=['oasis7', 'oasis7_runtime', 'oasis7_chain_runtime', 'oasis7_legacy_viewer_host', 'oasis7_viewer_runtime'])
         self.manifest = complete_partition_manifest(self.plan)
         self.manifest['binaries']['viewer-component'] = dict(
             package='oasis7_viewer_runtime', target='oasis7_viewer_runtime', target_kind=['lib'],
             variant='required', ordinary=True, tests=['viewer_behavior'], ignored_tests=[], cwd='.')
+        self.manifest['binaries']['legacy-viewer-host'] = dict(
+            package='oasis7_legacy_viewer_host', target='oasis7_legacy_viewer_host', target_kind=['lib'],
+            variant='required', ordinary=True, tests=['legacy_viewer_behavior'], ignored_tests=[], cwd='.')
         self.manifest['binaries']['viewer'] = dict(test=False, ordinary=False, tests=[], ignored_tests=[])
         self.manifest['binaries']['required-executable-helper'] = dict(test=False, ordinary=False, tests=[], ignored_tests=[])
         for name, entry in self.manifest['binaries'].items():
@@ -598,7 +601,8 @@ class OrdinaryViewerBuildBatchTests(unittest.TestCase):
         self.assertIn('oasis7_viewer_live', req_cmd)
         self.assertNotIn('--no-run', req_cmd)
         snap_cmd = next(args for name, args, _ in batched if name == 'viewer-snapshot-tests')
-        self.assertEqual(snap_cmd[snap_cmd.index('--features') + 1], 'legacy-viewer-host')
+        self.assertEqual(snap_cmd[snap_cmd.index('-p') + 1], 'oasis7_legacy_viewer_host')
+        self.assertNotIn('--features', snap_cmd)
 
         # Package-qualified features from fast plans (main-fast / pr-fast) must also batch.
         package = 'oasis7_viewer_runtime'

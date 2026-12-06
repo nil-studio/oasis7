@@ -150,7 +150,7 @@
   },
   "snapshot_regression_owners": {
     "snapshot-tests": "oasis7",
-    "viewer-snapshot-tests": "oasis7_chain_runtime"
+    "viewer-snapshot-tests": "oasis7_legacy_viewer_host"
   },
   "artifact_build_contracts": {
     "viewer_binary": {"package": "oasis7_chain_runtime", "bin": "oasis7_viewer_live"},
@@ -183,13 +183,14 @@
       {"package": "oasis7_cas", "target_kind": "test", "target_name": "verified_scope_platform_contract", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 5},
       {"package": "oasis7_chain_runtime", "target_kind": "bin", "target_name": "oasis7_chain_runtime", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 7},
       {"package": "oasis7_chain_runtime", "target_kind": "bin", "target_name": "oasis7_viewer_live", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 84},
-      {"package": "oasis7_chain_runtime", "target_kind": "lib", "target_name": "oasis7_chain_runtime", "variant": "viewer-snapshot-tests", "mode": "filter", "selector": "snapshot_progress::", "elapsed_ms": 3285},
       {"package": "oasis7_chain_runtime", "target_kind": "test", "target_name": "host_api", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 896},
       {"package": "oasis7_chain_runtime", "target_kind": "test", "target_name": "incremental_cognition_history_original", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 25663},
       {"package": "oasis7_chain_runtime", "target_kind": "test", "target_name": "iws_memory_observation", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 259},
       {"package": "oasis7_chain_runtime", "target_kind": "test", "target_name": "local_server_process", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 1693},
       {"package": "oasis7_chain_runtime", "target_kind": "test", "target_name": "viewer_live_integration", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 82},
       {"package": "oasis7_chain_runtime", "target_kind": "test", "target_name": "viewer_offline_integration", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 73},
+      {"package": "oasis7_legacy_viewer_host", "target_kind": "lib", "target_name": "oasis7_legacy_viewer_host", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 3285},
+      {"package": "oasis7_legacy_viewer_host", "target_kind": "lib", "target_name": "oasis7_legacy_viewer_host", "variant": "viewer-snapshot-tests", "mode": "filter", "selector": "snapshot_progress::", "elapsed_ms": 3285},
       {"package": "oasis7_client_cli", "target_kind": "bin", "target_name": "oasis7_pure_api_client", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 6867},
       {"package": "oasis7_client_cli", "target_kind": "test", "target_name": "orthogonal_native_sender", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 771},
       {"package": "oasis7_consensus", "target_kind": "lib", "target_name": "oasis7_consensus", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 6412},
@@ -296,6 +297,7 @@
     "oasis7",
     "oasis7_chain_runtime",
     "oasis7_launcher_backend",
+    "oasis7_legacy_viewer_host",
     "oasis7_simulator"
   ],
   "distfs_clippy_contract_version": 1,
@@ -335,6 +337,27 @@
     }
   ],
   "ordinary_fast_targets": {
+    "legacy-viewer-host-lib": {
+      "package": "oasis7_legacy_viewer_host",
+      "target_kind": "lib",
+      "target_name": "oasis7_legacy_viewer_host",
+      "default_features": true,
+      "features": [],
+      "cases": [
+        "native_viewer_codec::tests::native_archive_owner_retains_exact_original_viewer_response_identity",
+        "native_viewer_codec::tests::canonical_simulator_trace_metrics_and_world_time_keep_legacy_viewer_wire_type",
+        "native_viewer_codec::tests::concrete_writer_and_string_preserve_legacy_compact_bytes",
+        "native_viewer_codec::tests::correlated_envelope_preserves_flatten_none_some_and_typed_error",
+        "native_viewer_codec::tests::request_parser_preserves_success_and_original_errors",
+        "native_viewer_codec::tests::writer_errors_propagate_without_flush_or_full_response_buffer",
+        "native_viewer_codec::tests::buffered_writer_preserves_bytes_across_capacity_and_large_chunk_boundaries",
+        "native_viewer_codec::tests::buffered_partial_errors_do_not_retry_pending_bytes_or_flush",
+        "native_viewer_codec::tests::independent_client_preserves_original_server_snapshot_event_and_error_frames"
+      ],
+      "case_prefixes": [
+        "native_viewer_codec::tests::"
+      ]
+    },
     "chain-authority": {
       "package": "oasis7_chain_runtime",
       "target_kind": "lib",
@@ -346,15 +369,6 @@
         "wasmtime"
       ],
       "cases": [
-        "native_viewer_codec::tests::native_archive_owner_retains_exact_original_viewer_response_identity",
-        "native_viewer_codec::tests::canonical_simulator_trace_metrics_and_world_time_keep_legacy_viewer_wire_type",
-        "native_viewer_codec::tests::concrete_writer_and_string_preserve_legacy_compact_bytes",
-        "native_viewer_codec::tests::correlated_envelope_preserves_flatten_none_some_and_typed_error",
-        "native_viewer_codec::tests::request_parser_preserves_success_and_original_errors",
-        "native_viewer_codec::tests::writer_errors_propagate_without_flush_or_full_response_buffer",
-        "native_viewer_codec::tests::buffered_writer_preserves_bytes_across_capacity_and_large_chunk_boundaries",
-        "native_viewer_codec::tests::buffered_partial_errors_do_not_retry_pending_bytes_or_flush",
-        "native_viewer_codec::tests::independent_client_preserves_original_server_snapshot_event_and_error_frames",
         "execution_bridge_real_tests::real_execution_bridge::formal_writer::tests::saved_candidate_reconciles_lost_decision_without_reexecuting_world",
         "execution_bridge_real_tests::real_execution_bridge::formal_writer::tests::saved_candidate_tests::formal_cached_candidate_matches_exact_frozen_and_cannot_assert_prepared_rank",
         "execution_bridge_real_tests::real_execution_bridge::formal_writer::tests::saved_candidate_tests::recovery_commit_adapter_uses_original_authority_from_successor_anchor",
@@ -371,7 +385,6 @@
         "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_publication_failure_tests::wire3_formal_read_same_node_restart_delivers_original_pending_completion"
       ],
       "case_prefixes": [
-        "native_viewer_codec::tests::",
         "execution_bridge_real_tests::real_execution_bridge::formal_writer::tests::",
         "execution_bridge_real_tests::real_execution_bridge::formal_node_hook::tests::",
         "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::"
@@ -911,7 +924,7 @@
   "oasis7_required_packages": [
     "oasis7_simulator", "oasis7_runtime", "oasis7_runtime_host", "oasis7_world_state",
     "oasis7_world_projection", "oasis7_world_service", "scenario_test_runner",
-    "oasis7_chain_runtime", "oasis7_executable_image", "oasis7_client_cli", "oasis7_protocol_tools",
+    "oasis7_chain_runtime", "oasis7_legacy_viewer_host", "oasis7_executable_image", "oasis7_client_cli", "oasis7_protocol_tools",
     "oasis7_launcher_backend", "oasis7_ops_tools",
     "oasis7_provider_local_bridge", "oasis7_provider_tools", "oasis7_viewer_runtime",
     "oasis7_viewer_codec", "oasis7_observability", "oasis7_hosted_access",
@@ -2244,7 +2257,6 @@
     "oasis7_cas": {"ordinary_package": true},
     "oasis7_chain_runtime": {
       "ordinary_package": true,
-      "snapshot_assembly_features": ["legacy-viewer-host"],
       "full_tier_requires_host_docker": true,
       "host_docker_wasm_fixtures": [
         "provider_preview_wasm"
@@ -2275,6 +2287,7 @@
     "oasis7_game_client": {"ordinary_package": true, "no_default_features_production_check": true, "support_profile": {"profile_id": "oasis7_game_client", "partition": "other", "requires_host_runner": true, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_hosted_access": {"ordinary_package": true},
     "oasis7_launcher_backend": {"ordinary_package": true, "no_default_features_production_check": true},
+    "oasis7_legacy_viewer_host": {"ordinary_package": true},
     "oasis7_local_signer": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_local_signer", "partition": "other", "requires_host_runner": true, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_local_wal": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_local_wal", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_model_provider": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_model_provider", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
@@ -2460,6 +2473,9 @@
     "oasis7_chain_runtime": [
       "oasis7_required",
       "formal_process"
+    ],
+    "oasis7_legacy_viewer_host": [
+      "oasis7_required"
     ],
     "oasis7_client_cli": [
       "oasis7_required"

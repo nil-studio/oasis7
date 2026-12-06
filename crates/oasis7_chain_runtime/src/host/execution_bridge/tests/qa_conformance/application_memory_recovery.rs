@@ -1,6 +1,6 @@
 //! Real process loss after canonical Act, before settlement/finalization, with app-private state.
 use super::*;
-use crate::viewer::ViewerRuntimeLiveServer;
+use oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer;
 use std::io::{BufRead, BufReader, Write};
 
 const MEMORY: &str = "native canonical memory survives application process loss";
@@ -48,7 +48,7 @@ pub(super) fn verify_memory_process(client: &RemoteWorldServiceClient, mode: &st
 fn restore_or_reject_original_memory_checkpoint(
     mode: &str,
     store: &std::path::Path,
-    config: crate::viewer::ViewerRuntimeLiveServerConfig,
+    config: oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerConfig,
 ) -> Option<ViewerRuntimeLiveServer> {
     let original_bytes = mode
         .starts_with("memory-reject-")
@@ -64,7 +64,7 @@ fn restore_or_reject_original_memory_checkpoint(
             | "memory-reject-ack-signer"
     ) {
         match created {
-            Err(crate::viewer::ViewerRuntimeLiveServerError::Init(reason))
+            Err(oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerError::Init(reason))
                 if mode == "memory-reject-ack-signature" =>
             {
                 assert!(
@@ -72,12 +72,12 @@ fn restore_or_reject_original_memory_checkpoint(
                     "specific actual signature refusal required, got {reason}"
                 )
             }
-            Err(crate::viewer::ViewerRuntimeLiveServerError::Init(reason))
+            Err(oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerError::Init(reason))
                 if mode == "memory-reject-ack-signer" =>
             {
                 assert_eq!(reason, "feedback ACK checkpoint signer/authority mismatch")
             }
-            Err(crate::viewer::ViewerRuntimeLiveServerError::Init(reason)) => {
+            Err(oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerError::Init(reason)) => {
                 assert_eq!(
                     reason,
                     if mode == "memory-reject-response" {

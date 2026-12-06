@@ -1383,6 +1383,69 @@ def target_build_variants(targets, prefix, combine=False):
     return variants
 
 
+def batch_full_fast(variants, target_specs, *, packages=None):
+    """Coalesce consecutive exact-config full-fast trios without side binaries.
+
+    Cargo metadata is an additional conservative optimization proof, never
+    authority to omit a target. Missing proof keeps the original invocations.
+    """
+    groups = {}
+    for i, (name, args, features) in enumerate(variants):
+        spec = target_specs.get(name)
+        if (name.startswith('required-full-fast-') and spec is not None
+                and spec['default_features'] is False
+                and spec['features'] == features
+                and args == ['test', *target_native_arguments(spec), '--no-run']):
+            groups.setdefault(target_build_key(spec), []).append(i)
+    candidates = {}
+    for key, indices in groups.items():
+        if len(indices) != 3 or indices != list(range(indices[0], indices[0] + 3)):
+            continue
+        members = {variants[i][0]: target_specs[variants[i][0]] for i in indices}
+        targets = {(s['target_kind'], s['target_name']) for s in members.values()}
+        if len(targets) == 3 and sorted(kind for kind, _ in targets) == ['lib', 'test', 'test']:
+            candidates[indices[0]] = (key[0], members, targets)
+    if not candidates:
+        return variants, {}
+    if packages is None:
+        try:
+            packages = json.loads(subprocess.run(
+                ['cargo', 'metadata', '--locked', '--offline', '--no-deps', '--format-version=1'],
+                cwd=ROOT, check=True, text=True, capture_output=True, timeout=30).stdout)['packages']
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            return variants, {}
+    if not isinstance(packages, list) or any(not isinstance(pkg, dict) for pkg in packages):
+        return variants, {}
+    result, batches = [], {}
+    i = 0
+    while i < len(variants):
+        candidate = candidates.get(i)
+        if candidate is not None:
+            package, members, targets = candidate
+            matches = [pkg for pkg in packages if pkg.get('name') == package]
+            if len(matches) == 1 and isinstance(matches[0].get('targets'), list):
+                declared = matches[0]['targets']
+                # Build scripts are not delivered executable targets. Any other
+                # target kind (including bin/example/bench) retains serial builds.
+                if all(isinstance(t, dict) and t.get('kind') in (['lib'], ['test'], ['custom-build'])
+                       and isinstance(t.get('name'), str) for t in declared):
+                    identities = {(t['kind'][0], t['name']) for t in declared}
+                    if targets <= identities and len(identities) == len(declared):
+                        grouped = target_build_variants(list(members.values()),
+                                                        'required-full-fast-', combine=True)
+                        if len(grouped) != 1:
+                            raise ValueError('inconsistent full-fast batch target keys')
+                        first = next(iter(members))
+                        _, args, features = grouped[0]
+                        result.append((first, args, features))
+                        batches[first] = members
+                        i += 3
+                        continue
+        result.append(variants[i])
+        i += 1
+    return result, batches
+
+
 def formal_suites(plan=None):
     plan = fast_plan(plan)
     if plan is None:
@@ -2844,6 +2907,9 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                                 ('required-full-fast-', ordinary_full_fast_targets(plan)),
                                 ('required-risk-', ordinary_risk_supplements(plan))):
             target_specs.update({prefix + str(index): target for index, target in enumerate(targets or [])})
+    full_fast_batches = {}
+    if scope == 'ordinary':
+        variants, full_fast_batches = batch_full_fast(variants, target_specs)
     # Keep each snapshot variant in its own Cargo invocation so dev-dependencies
     # (such as oasis7_viewer_runtime -> oasis7/test_tier_required) cannot unify
     # test_tier_required into the default-only oasis7 snapshot harness.
@@ -2853,7 +2919,9 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             support_declared_features(args[args.index('-p') + 1], features, [])
         logical_variant = 'required' if variant.startswith(_ISOLATED_ORDINARY_BUILD_PREFIX) else variant
         members = {variant: target_specs[variant]} if variant in target_specs else {}
-        if (members and scope == 'ordinary' and plan is not None
+        if variant in full_fast_batches:
+            members = full_fast_batches[variant]
+        elif (members and scope == 'ordinary' and plan is not None
                 and plan.get('fast_execution_version') == 1):
             key = target_build_key(target_specs[variant])
             members = {name: target for name, target in target_specs.items()
@@ -2912,6 +2980,9 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                 manifest = Path(artifact['manifest_path'])
                 package = tomllib.loads(manifest.read_text())['package']['name']
                 artifact_variant = logical_variant
+                if variant in full_fast_batches and not test:
+                    # Never silently collapse a per-ordinal side executable.
+                    raise ValueError('unexpected non-test executable in full-fast batch')
                 if members and test:
                     matching = [name for name, spec in members.items()
                                 if (spec['package'], [spec['target_kind']], spec['target_name']) ==

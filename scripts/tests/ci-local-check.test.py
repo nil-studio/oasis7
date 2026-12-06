@@ -894,6 +894,7 @@ elif [[ "$op" == "test" ]]; then
   if [[ "$mode" == "unknown" ]]; then printf 'finished without case evidence\n'; exit 0; fi
   count=1
   if [[ " $* " == *" --doc "* && " $* " == *" --features action-frame-pilot "* ]]; then count=4; fi
+  if [[ " $* " == *" --doc "* && " $* " == *" -p oasis7_proto "* ]]; then count=5; fi
   [[ "$mode" != "zero" ]] || count=0
   ignored=0; [[ "$mode" != "skipped" ]] || ignored=1
   printf 'running %d tests\n' "$count"
@@ -937,15 +938,15 @@ fi
         result = self.result(('oasis7_proto', 'oasis7_signer_protocol'))
         self.execute(result, CI_VERBOSE='1')
         raw = [json.loads(line) for line in self.calls.read_text().splitlines()]
-        self.assertEqual(sum(args[:2] == ['--verbose', 'test'] for args in raw), 2)
+        self.assertEqual(sum(args[:2] == ['--verbose', 'test'] for args in raw), 3)
         self.assertIn(['clippy', '--verbose', '--locked', '-p', 'oasis7_signer_protocol',
                        '--all-targets', '--', '-D', 'warnings', '-D', 'clippy::correctness',
                        '-D', 'clippy::suspicious'], raw)
         self.assertEqual([args[args.index('-p') + 1] for args in self.recorded_calls()
-                          if args[0] == 'test'], ['oasis7_proto', 'oasis7_signer_protocol'])
+                          if args[0] == 'test'], ['oasis7_proto', 'oasis7_proto', 'oasis7_signer_protocol'])
         self.assertEqual(result['status'], 'passed')
-        self.assertEqual(result['groups'][0]['tests_executed'], 2)
-        self.assertEqual(len(result['groups'][0]['commands']), 3)
+        self.assertEqual(result['groups'][0]['tests_executed'], 7)
+        self.assertEqual(len(result['groups'][0]['commands']), 4)
 
     def test_action_codegen_requires_the_serial_feature_driver_and_its_complete_receipts(self):
         driver = 'tools/action_seed_codegen/check-json-features.py'
@@ -987,8 +988,8 @@ fi
         group = result['groups'][0]
         self.assertEqual(result['status'], 'passed')
         self.assertEqual(group['profiles'], list(profiles))
-        self.assertEqual(group['tests_executed'], 17)
-        self.assertEqual(len(group['commands']), 19)
+        self.assertEqual(group['tests_executed'], 22)
+        self.assertEqual(len(group['commands']), 20)
         self.assertIn('--support-plan-file', group['argv'])
         self.assertNotIn('--plan', group['argv'])
         calls = self.recorded_calls()
@@ -997,7 +998,8 @@ fi
                          sorted(profiles))
         self.assertEqual([args for args in tests if '--doc' in args],
                          [['test', '-p', 'oasis7_client_api', '--locked',
-                           '--features', 'action-frame-pilot', '--doc']])
+                           '--features', 'action-frame-pilot', '--doc'],
+                          ['test', '-p', 'oasis7_proto', '--locked', '--doc']])
         clippy = [args for args in calls if args[0] == 'clippy']
         self.assertEqual([args[args.index('-p') + 1] for args in clippy],
                          ['oasis7_agent_harness', 'oasis7_browser_game_client',
@@ -1027,6 +1029,22 @@ fi
                         [lib, dict(doc, argv=doc['argv'][:-3] + ['--doc'])]):
             self.assertFalse(entry.support_complete(records, profiles))
 
+    def test_proto_frame_requires_exact_five_doctest_receipt(self):
+        lib = dict(argv=['env', '-u', 'RUSTC_WRAPPER', 'cargo', 'test',
+                         '--locked', '-p', 'oasis7_proto', '--lib'],
+                   status='passed', tests_expected=1, tests_executed=1)
+        doc = dict(argv=['env', '-u', 'RUSTC_WRAPPER', 'cargo', 'test',
+                         '-p', 'oasis7_proto', '--locked', '--doc'],
+                   status='passed', tests_expected=5, tests_executed=5)
+        profiles = ['oasis7_proto']
+        self.assertTrue(entry.support_complete([lib, doc], profiles))
+        for records in ([lib], [doc, lib], [lib, doc, doc],
+                        [lib, dict(doc, tests_executed=4)],
+                        [lib, dict(doc, tests_expected=0, tests_executed=0)],
+                        [lib, dict(doc, status='failed')],
+                        [lib, dict(doc, argv=doc['argv'] + ['--', '--skip', 'case'])]):
+            self.assertFalse(entry.support_complete(records, profiles))
+
     def test_unsupported_profile_blocks_the_whole_plan_before_any_test(self):
         cases = ('oasis7_agent_api', 'oasis7_dev_test_worker', 'oasis7_custody_worker',
                  'oasis7_game_client', 'wasm_build_suite', 'wasm_module_observe',
@@ -1053,9 +1071,9 @@ fi
                     self.assertTrue(outcome['passed'])
                     records = [(path, json.loads(path.read_bytes()))
                                for path in (directory / 'commands').glob('*.json')]
-                    self.assertEqual(len(records), 3)
+                    self.assertEqual(len(records), 4)
                     proto = next((path, record) for path, record in records
-                                 if 'oasis7_proto' in record['argv'])
+                                 if 'oasis7_proto' in record['argv'] and '--doc' not in record['argv'])
                     clippy = next((path, record) for path, record in records
                                   if 'clippy' in record['argv'])
                     if mode == 'missing_test':

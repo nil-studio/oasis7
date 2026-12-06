@@ -1,5 +1,5 @@
 //! Optional developer-time schemas. This module never changes protocol serialization.
-use crate::game::DecimalU64;
+use crate::game::{DecimalU64, ReadBootstrapError};
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use std::borrow::Cow;
 
@@ -42,5 +42,63 @@ impl JsonSchema for DecimalU64 {
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         schemars::json_schema!({"type":"string", "minLength":1, "maxLength":20,
             "pattern":format!("^{}$",bounded_decimal_pattern("18446744073709551615"))})
+    }
+}
+
+impl JsonSchema for ReadBootstrapError {
+    fn schema_name() -> Cow<'static, str> {
+        "ReadError".into()
+    }
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        // Compile-time exhaustive field check: adding, removing, or renaming
+        // any field on ReadBootstrapError requires updating this schema.
+        let _exhaustive = |err: ReadBootstrapError| {
+            let ReadBootstrapError {
+                code: _,
+                retryable: _,
+            } = err;
+        };
+        schemars::json_schema!({
+            "type": "object",
+            "properties": {
+                "code": {
+                    "type": "string",
+                    "minLength": 1
+                },
+                "retryable": {
+                    "type": "boolean"
+                }
+            },
+            "required": ["code", "retryable"],
+            "additionalProperties": true
+        })
+    }
+}
+
+/// Export the OpenAPI component schema for [`ReadBootstrapError`] (`ReadError`).
+pub fn read_bootstrap_error_schema() -> serde_json::Value {
+    let mut value = serde_json::to_value(
+        SchemaGenerator::default().into_root_schema_for::<ReadBootstrapError>(),
+    )
+    .expect("ReadBootstrapError schema must serialize");
+    if let Some(obj) = value.as_object_mut() {
+        obj.remove("$schema");
+        obj.remove("title");
+    }
+    value
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exported_read_bootstrap_error_schema_matches_committed_component() {
+        let exported = read_bootstrap_error_schema();
+        let committed: serde_json::Value = serde_json::from_str(include_str!(
+            "../protocol_codegen/rust_components/ReadError.schema.json"
+        ))
+        .expect("committed ReadError.schema.json must be valid JSON");
+        assert_eq!(exported, committed);
     }
 }
