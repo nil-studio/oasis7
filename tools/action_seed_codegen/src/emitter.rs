@@ -479,7 +479,7 @@ mod shard_tests {
         );
         let shared = action.difference(&local).cloned().collect::<BTreeSet<_>>();
         let retained = all.difference(&shared).cloned().collect::<BTreeSet<_>>();
-        assert_eq!(all, action.union(&other).cloned().collect());
+        assert_eq!(all, action.union(&other).cloned().collect::<BTreeSet<_>>());
         assert!(shared.contains("Action"));
         assert!(shared.contains("GovernanceAuthorizationV1"));
         assert!(other.contains("Action"));
