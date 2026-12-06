@@ -89,17 +89,6 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_agent_api/src/world_action/support.rs :: BodyKernelView
-decode_struct!(
-    oasis7_agent_api::world_action::BodyKernelView,
-    roundtrip_body_kernel_view {
-        mass_kg: ("mass_kg", u64, required),
-        radius_cm: ("radius_cm", u64, required),
-        thrust_limit: ("thrust_limit", u64, required),
-        cross_section_cm2: ("cross_section_cm2", u64, required),
-    }
-);
-
 // Source: crates/oasis7_world_state/src/agent_state.rs :: BodySlotType
 decode_enum!(crate::agent_state::BodySlotType, roundtrip_body_slot_type, external, "", "", {
     "power" => Power,
@@ -108,49 +97,6 @@ decode_enum!(crate::agent_state::BodySlotType, roundtrip_body_slot_type, externa
     "cognitive" => Cognitive,
     "cargo" => Cargo,
     "universal" => Universal,
-});
-
-// Source: crates/oasis7_agent_api/src/world_action/bootstrap_finality_key_rotation.rs :: BootstrapFinalityKeyRotationBodyV1
-decode_struct!(
-    oasis7_agent_api::world_action::BootstrapFinalityKeyRotationBodyV1,
-    roundtrip_bootstrap_finality_key_rotation_body_v1 {
-        schema_version: ("schema_version", u16, required),
-        authorization: (
-            "authorization",
-            oasis7_agent_api::world_action::GovernanceAuthorizationV1,
-            required
-        ),
-        rotation_id: ("rotation_id", String, required),
-        bootstrap_registry_digest_hex: ("bootstrap_registry_digest_hex", String, required),
-        bootstrap_public_key_hex: ("bootstrap_public_key_hex", String, required),
-        node_id: ("node_id", String, required),
-        expected_generation: ("expected_generation", u64, required),
-        old_public_key_hex: ("old_public_key_hex", String, required),
-        new_public_key_hex: ("new_public_key_hex", String, required),
-        decision_height: ("decision_height", u64, required),
-        activation_height: ("activation_height", u64, required),
-        target_epoch: ("target_epoch", u64, required),
-    }
-);
-
-// Source: crates/oasis7_agent_api/src/world_action/bootstrap_finality_key_rotation.rs :: BootstrapFinalityKeyRotationProofV1
-decode_struct!(
-    oasis7_agent_api::world_action::BootstrapFinalityKeyRotationProofV1,
-    roundtrip_bootstrap_finality_key_rotation_proof_v1 {
-        schema_version: ("schema_version", u16, required),
-        role: (
-            "role",
-            oasis7_agent_api::world_action::BootstrapFinalityKeyRotationRoleV1,
-            required
-        ),
-        signature_hex: ("signature_hex", String, required),
-    }
-);
-
-// Source: crates/oasis7_agent_api/src/world_action/bootstrap_finality_key_rotation.rs :: BootstrapFinalityKeyRotationRoleV1
-decode_enum!(oasis7_agent_api::world_action::BootstrapFinalityKeyRotationRoleV1, roundtrip_bootstrap_finality_key_rotation_role_v1, external, "", "", {
-    "OldKeyAuthorization" => OldKeyAuthorization,
-    "NewKeyPossession" => NewKeyPossession,
 });
 
 // Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAgentIdentity
@@ -472,26 +418,3 @@ decode_struct!(crate::service_admission::participant_policy::DevLocalParticipant
         required
     ),
 });
-
-// Source: crates/oasis7_agent_api/src/world_action/industrial_work.rs :: DispositionPlanV1
-decode_struct!(
-    oasis7_agent_api::world_action::DispositionPlanV1,
-    roundtrip_disposition_plan_v1 {
-        root_ref: (
-            "root_ref",
-            oasis7_agent_api::world_action::IndustrialRefV1,
-            required
-        ),
-        plan_ref: (
-            "plan_ref",
-            oasis7_agent_api::world_action::IndustrialRefV1,
-            required
-        ),
-        expected_causal_digest: ("expected_causal_digest", String, required),
-        disposition: (
-            "disposition",
-            oasis7_agent_api::world_action::IndustrialDispositionV1,
-            required
-        ),
-    }
-);
