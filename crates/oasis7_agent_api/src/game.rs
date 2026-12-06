@@ -62,6 +62,24 @@ pub fn read_bootstrap_limits() -> serde_json::Value {
     })
 }
 
+/// Typed wire envelope for signed-read bootstrap HTTP errors (`ReadError` in
+/// `read_bootstrap.openapi.json`). The caller supplies `code` and `retryable`
+/// explicitly; this DTO does not infer retryability from HTTP status codes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadBootstrapError {
+    pub code: String,
+    pub retryable: bool,
+}
+
+impl ReadBootstrapError {
+    pub fn new(code: impl Into<String>, retryable: bool) -> Self {
+        Self {
+            code: code.into(),
+            retryable,
+        }
+    }
+}
+
 /// Wire state registry. Unknown states fail deserialization and cannot be
 /// mistaken for success by an executor. This value alone proves no settlement.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
