@@ -465,6 +465,148 @@ class PrBoundaryGateTests(unittest.TestCase):
                     self.assertIn("Scope Drift Detected!", invalid.stderr)
                 self.git("checkout", "main")
 
+    def test_6_tools_workspace_members_enforced_and_excluded_tools_ignored(self) -> None:
+        self.write(
+            "Cargo.toml",
+            '[workspace]\n'
+            'members = [\n'
+            '  "crates/oasis7_proto",\n'
+            '  "tools/action_seed_codegen",\n'
+            '  "tools/wasm_build_suite",\n'
+            ']\n'
+            'exclude = ["tools/oasis7-command-center"]\n',
+        )
+        self.write("tools/action_seed_codegen/Cargo.toml", '[package]\nname = "action_seed_codegen"\n')
+        self.write("tools/action_seed_codegen/src/main.rs", "fn main() {}\n")
+        self.write("tools/wasm_build_suite/Cargo.toml", '[package]\nname = "wasm_build_suite"\n')
+        self.write("tools/wasm_build_suite/src/lib.rs", "pub fn build() {}\n")
+        self.write("tools/oasis7-command-center/src/main.rs", "fn main() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "chore: add workspace tools fixtures")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+        self.git("checkout", "-b", "task/tools-member")
+        self.write("tools/action_seed_codegen/src/main.rs", "fn main() { println!(\"v2\"); }\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "chore: update workspace tool")
+
+        drift = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
+        self.assertNotEqual(drift.returncode, 0)
+        self.assertIn("Scope Drift Detected! Touched crate 'action_seed_codegen'", drift.stderr)
+
+        allowed = self.run_gate("--slice", "Chore", "--allowed-crates", "action_seed_codegen")
+        self.assertEqual(allowed.returncode, 0, allowed.stdout + allowed.stderr)
+        self.assertIn("action_seed_codegen(L3)", allowed.stdout)
+
+        # L0 + tools L3 triggers ring jump block
+        self.write("crates/oasis7_proto/src/lib.rs", "pub fn proto_v2() {}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "feat: cross L0 proto and L3 tool")
+        ring_fail = self.run_gate("--slice", "Adapter", "--allowed-crates", "oasis7_proto,action_seed_codegen")
+        self.assertNotEqual(ring_fail.returncode, 0)
+        self.assertIn("Declared Allowed-Crates spans L0 -> L3", ring_fail.stderr)
+
+        # Excluded standalone tool is not treated as a root workspace crate
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/excluded-tool")
+        self.write("tools/oasis7-command-center/src/main.rs", "fn main() { println!(\"standalone\"); }\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "chore: update excluded standalone tool")
+        excluded_ok = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
+        self.assertEqual(excluded_ok.returncode, 0, excluded_ok.stdout + excluded_ok.stderr)
+        self.assertIn("Touched Crates  : 0", excluded_ok.stdout)
+
+    def test_7_third_party_read_only_and_override_exemption(self) -> None:
+        self.git("checkout", "-b", "task/third-party-edit")
+        self.write("third_party/rust-skills/README.md", "# modified\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "chore: touch third_party")
+
+        blocked = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertIn("'third_party/' is read-only", blocked.stderr)
+
+        overridden = self.run_gate(
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_LABELS": "pr-boundary-override",
+            }
+        )
+        self.assertEqual(overridden.returncode, 0, overridden.stdout + overridden.stderr)
+
+    def test_8_docs_slice_blocks_code_scripts_workflows_and_allows_real_templates(self) -> None:
+        self.git("checkout", "-b", "task/valid-docs-and-templates")
+        for rel_path, content in (
+            ("AGENTS.md", "# Entry\n"),
+            ("doc/engineering/workflow/source-of-truth.md", "# Workflow\n"),
+            (".agents/skills/executing-project-tasks/SKILL.md", "---\nname: executing-project-tasks\n---\n"),
+            (".github/ISSUE_TEMPLATE/code-development.yml", 'name: "code"\n'),
+            (".github/pull_request_template.md", "## Summary\n"),
+            (".github/instructions/pr-review.instructions.md", "# Review\n"),
+            (".github/pr-assets/sample.png", "png-placeholder\n"),
+        ):
+            self.write(rel_path, content)
+        self.git("add", ".")
+        self.git("commit", "-m", "docs: update workflow docs and issue templates")
+        ok = self.run_gate("--slice", "Docs", "--allowed-crates", "none")
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+
+        for disallowed in (
+            "tools/action_seed_codegen/src/main.rs",
+            "scripts/helper.sh",
+            ".github/workflows/rust.yml",
+            "Cargo.toml",
+            ".agents/skills/sample/check.py",
+        ):
+            with self.subTest(disallowed=disallowed):
+                self.git("checkout", "main")
+                branch = "task/bad-docs-" + re.sub(r"[^a-z0-9]+", "-", disallowed.lower()).strip("-")
+                self.git("checkout", "-b", branch)
+                self.write(disallowed, "content\n")
+                self.git("add", ".")
+                self.git("commit", "-m", f"docs: attempt {disallowed}")
+                bad = self.run_gate("--slice", "Docs", "--allowed-crates", "none")
+                self.assertNotEqual(bad.returncode, 0, f"expected failure for {disallowed}")
+                self.assertIn("[Slice: Docs] cannot modify", bad.stderr)
+
+    def test_9_workflow_extracts_gate_script_from_exact_base_sha(self) -> None:
+        wf_text = WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("BASE_REF: ${{ github.event.pull_request.base.sha }}", wf_text)
+        self.assertIn('git show "${BASE_REF}:scripts/check-pr-boundaries.sh"', wf_text)
+        self.assertIn('git show "${BASE_REF}:scripts/governance/pr-boundary-limits.sh"', wf_text)
+
+        # Simulate candidate tampering scripts/check-pr-boundaries.sh to exit 0;
+        # extracting and executing from exact BASE_SHA must still reject the PR.
+        self.write("scripts/check-pr-boundaries.sh", SCRIPT.read_text(encoding="utf-8"))
+        self.write(
+            "scripts/governance/pr-boundary-limits.sh",
+            (ROOT / "scripts/governance/pr-boundary-limits.sh").read_text(encoding="utf-8"),
+        )
+        self.git("add", ".")
+        self.git("commit", "-m", "chore: seed base boundary gate")
+        base_sha = self.git("rev-parse", "HEAD")
+
+        self.git("checkout", "-b", "task/tamper-gate")
+        self.write("scripts/check-pr-boundaries.sh", "#!/usr/bin/env bash\nexit 0\n")
+        self.write("third_party/rust-skills/hijack.md", "tampered\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "chore: tamper gate and touch third_party")
+        head_sha = self.git("rev-parse", "HEAD")
+
+        extract_dir = Path(self.temp_dir.name) / "extracted-base-gate"
+        (extract_dir / "governance").mkdir(parents=True)
+        extracted_script = extract_dir / "check-pr-boundaries.sh"
+        extracted_script.write_text(self.git("show", f"{base_sha}:scripts/check-pr-boundaries.sh"), encoding="utf-8")
+        (extract_dir / "governance/pr-boundary-limits.sh").write_text(
+            self.git("show", f"{base_sha}:scripts/governance/pr-boundary-limits.sh"), encoding="utf-8"
+        )
+        extracted_script.chmod(0o755)
+        self.gate_script = extracted_script
+
+        tamper_res = self.run_gate("--base", base_sha, "--head", head_sha, "--slice", "Chore", "--allowed-crates", "none")
+        self.assertNotEqual(tamper_res.returncode, 0)
+        self.assertIn("'third_party/' is read-only", tamper_res.stderr)
+
     def test_workflow_contract_pins_actions_and_avoids_script_injection(self) -> None:
         self.assertTrue(SCRIPT.is_file() and os.access(SCRIPT, os.X_OK))
         wf_text = WORKFLOW.read_text(encoding="utf-8")

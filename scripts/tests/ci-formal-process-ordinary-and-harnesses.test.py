@@ -650,20 +650,21 @@ class FullFastBatchTests(unittest.TestCase):
     def test_real_cargo_serial_and_batch_keep_full_harness_inventory(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary).resolve()
-            (root / 'src').mkdir()
-            (root / 'tests').mkdir()
-            (root / 'Cargo.toml').write_text(
+            member = root / 'runtime'
+            (member / 'src').mkdir(parents=True)
+            (member / 'tests').mkdir()
+            (root / 'Cargo.toml').write_text('[workspace]\nmembers=["runtime"]\nresolver="2"\n')
+            (member / 'Cargo.toml').write_text(
                 '[package]\nname="oasis7_runtime"\nversion="0.1.0"\nedition="2021"\n'
-                '[workspace]\nmembers=["."]\nresolver="2"\n'
                 '[features]\ndefault=[]\ntest_tier_required=[]\n')
-            (root / 'src/lib.rs').write_text(
+            (member / 'src/lib.rs').write_text(
                 '#[test] fn common() {}\n'
                 '#[cfg(feature="default")] #[test] fn original_only() {}\n'
                 '#[cfg(not(feature="default"))] #[test] fn fast_only() {}\n'
                 '#[test] #[ignore] fn ignored() {}\n')
-            (root / 'build.rs').write_text('fn main() {}\n')
+            (member / 'build.rs').write_text('fn main() {}\n')
             for spec in self.trio()[:2]:
-                (root / 'tests' / (spec['target_name'] + '.rs')).write_text(
+                (member / 'tests' / (spec['target_name'] + '.rs')).write_text(
                     '#[test] fn common() {}\n#[test] fn additional() {}\n')
             config = root / 'scripts/ci-formal-process-suites.json'
             config.parent.mkdir()
