@@ -582,7 +582,9 @@ fn tagged<'a>(input: Input<'a>, spec: EnumSpec) -> Result<Tagged<'a>> {
             let Some(tag_value) = values.first() else {
                 return Err(Error::invalid_length(0, &Expected(&expected)));
             };
-            let index = variant(input.child(tag_value), names, name, true)?;
+            // Adjacent sequences use a variant identifier; only the map
+            // representation uses an enum-valued tag.
+            let index = variant(input.child(tag_value), names, name, false)?;
             let Some(value) = values.get(1) else {
                 return Err(Error::invalid_length(1, &Expected(&expected)));
             };

@@ -112,6 +112,85 @@ fn rule_value_actual_object_order_adjacent_data_first_and_sequences() {
         // preserve that exact result rather than assume all structs accept it.
         let _ = paired(raw, source);
     }
+    // An adjacent enum's sequence starts with a variant *identifier*, whereas
+    // its object tag value uses enum deserialization. Do not reuse the latter
+    // (which can accept a single-key unit map) for the former.
+    let move_data = json!({"agent_id":"a","to":{"x_cm":1,"y_cm":2,"z_cm":3}});
+    for tag in [
+        json!({"MoveAgent":null}),
+        json!({"MoveAgent":{}}),
+        json!({"MoveAgent":{"not_unit":true}}),
+        json!({"not-an-action":null}),
+        json!({"MoveAgent":null,"RegisterAgent":null}),
+        json!(0),
+        json!(3),
+        json!(91),
+        json!(92),
+        json!(u64::MAX),
+    ] {
+        for payload in [move_data.clone(), json!(false)] {
+            let _ = paired(
+                &format!("adjacent-identifier/sequence/{tag}/{payload}"),
+                decision(json!([tag.clone(), payload.clone()])),
+            );
+            for data_first in [true, false] {
+                let tag_wire = serde_json::to_string(&tag).unwrap();
+                let data_wire = serde_json::to_string(&payload).unwrap();
+                let action = if data_first {
+                    format!(r#"{{"data":{data_wire},"type":{tag_wire}}}"#)
+                } else {
+                    format!(r#"{{"type":{tag_wire},"data":{data_wire}}}"#)
+                };
+                let raw =
+                    format!(r#"{{"action_id":7,"verdict":"modify","override_action":{action}}}"#);
+                let _ = paired(
+                    &format!("adjacent-identifier/object/{tag}/data-first={data_first}"),
+                    serde_json::from_str(&raw).unwrap(),
+                );
+            }
+        }
+    }
+    let estate_data =
+        json!({"organization_id":"o","material":"m","amount":1,"held_in_trust":false});
+    for tag in [
+        json!({"DepositOrganizationEstate":null}),
+        json!({"DepositOrganizationEstate":{}}),
+        json!({"DepositOrganizationEstate":{"not_unit":true}}),
+        json!({"not-a-rule":null}),
+        json!({"DepositOrganizationEstate":null,"OpenOrganizationProtection":null}),
+        json!(0),
+        json!(5),
+        json!(999),
+        json!(u64::MAX),
+    ] {
+        for payload in [estate_data.clone(), json!(false)] {
+            let commands = [
+                json!([tag.clone(), payload.clone()]),
+                json!({"kind":tag.clone(),"data":payload.clone()}),
+            ];
+            for (shape, command) in commands.into_iter().enumerate() {
+                let command_wire = serde_json::to_string(&command).unwrap();
+                let data =
+                    format!(r#"{{"actor_id":"a","request_id":"r","command":{command_wire}}}"#);
+                for data_first in [true, false] {
+                    let action = if data_first {
+                        format!(r#"{{"data":{data},"type":"WorldRule"}}"#)
+                    } else {
+                        format!(r#"{{"type":"WorldRule","data":{data}}}"#)
+                    };
+                    let raw = format!(
+                        r#"{{"action_id":7,"verdict":"modify","override_action":{action}}}"#
+                    );
+                    let _ = paired(
+                        &format!(
+                            "nested-adjacent-identifier/{tag}/shape={shape}/outer-data-first={data_first}"
+                        ),
+                        serde_json::from_str(&raw).unwrap(),
+                    );
+                }
+            }
+        }
+    }
     // ContentDeserializer accepts an empty map as unit whereas direct Value
     // unit deserialization does not. Adjacent data-first capture can therefore
     // change the domain of nested external unit enums; the old codec decides.
