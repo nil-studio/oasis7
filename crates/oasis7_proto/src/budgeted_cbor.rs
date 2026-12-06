@@ -181,7 +181,8 @@ impl<'b> DecodeFrame<'b, '_> {
             if end > span.end {
                 return Err(invalid());
             }
-            out.push(read(self, self.span(at, end)?, depth + 1)?);
+            let item = self.span(at, end)?;
+            out.push(read(self, item, depth + 1)?);
             at = end;
         }
         if at != span.end {
