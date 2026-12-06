@@ -109,8 +109,7 @@ impl World {
         } = request;
         let view = super::read_view::CommandReadView::staged(self, staged.as_ref(), prefix);
         let mut frame = PaidInputFrame::new_in_view(
-            self,
-            &view,
+            (self, &view),
             control,
             grant,
             catalog,
@@ -151,7 +150,6 @@ impl World {
             }
             clone_budget(view.budget(budget_key).expect("validated budget"), ctx)
         })?;
-        drop(view);
         if staged.is_none() {
             *staged = Some(
                 TrustedCommandStage::new_indexed(self, control)

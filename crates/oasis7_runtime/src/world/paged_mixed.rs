@@ -9,18 +9,20 @@ use crate::world::effect_event_stage::{EffectEventStage, ReadyEffectEventStage, 
 use crate::world::paged_actions::*;
 
 pub enum PagedMixedRequest<'a> {
-    Action(PagedActionRequest),
+    /// Caller-owned DATA carrier. The frame moves the request out of this Box;
+    /// it does not allocate the Box or qualify the caller's input allocation.
+    Action(Box<PagedActionRequest>),
     Effect(PagedEffectRequest<'a>),
     Command(PagedRawCommandRequest<'a>),
 }
 #[cfg(test)]
 pub(in crate::world) enum PagedMixedLegacyRequest<'a> {
-    Action(PagedActionRequest),
+    Action(Box<PagedActionRequest>),
     Effect(PagedEffectRequest<'a>),
     Command(PagedCommandRequest<'a>),
 }
 enum Input<'a> {
-    Action(PagedActionRequest),
+    Action(Box<PagedActionRequest>),
     Effect(PagedEffectRequest<'a>),
     Command(IndexedCommandRequest<'a>),
 }
@@ -205,7 +207,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                                                 as u64,
                                             maximum_original: limits.maximum_action_original_bytes,
                                         }
-                                        .apply(value)
+                                        .apply(*value)
                                     })?,
                                 ),
                                 Input::Effect(value) => {

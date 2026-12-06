@@ -2,7 +2,6 @@
 //! A prepared key skeleton is not an authorization verdict or a durable ACK.
 #[path = "paged_command_authority.rs"]
 pub(in crate::world) mod authority;
-const RETAINED_EVENT_CAPACITY: bool = false;
 #[path = "paged_command_event_memory.rs"]
 mod event_memory;
 #[path = "paged_command_indexed_input.rs"]
@@ -33,7 +32,8 @@ use crate::world::World;
 use crate::world::paged_actions::effects::{PreparedAuditData, ReceiptAllocations};
 pub(in crate::world) use event_memory::{
     audience as command_audience_allocation, command_event_allocation,
-    context as command_context_allocation, subject as command_subject_allocation,
+    context as command_context_allocation, retained_command_event_allocation,
+    subject as command_subject_allocation,
 };
 pub(in crate::world) use event_memory::{
     audit as command_audit_allocation, budget as command_budget_allocation,

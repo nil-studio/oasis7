@@ -249,7 +249,6 @@ impl<'world> MixedCommands<'world> {
                     })
                     .transpose()
                 });
-                drop(view);
                 let prepared = prepared?;
                 self.refresh_root(world, control, maximum)?;
                 if self.stage.is_none() {
