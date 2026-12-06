@@ -146,7 +146,8 @@ def correlate_timings(header, invocations, finished, units, timing_rows, *, comp
             continue
         if (event.get('event') != 'timing_sample'
                 or event.get('source') != 'cargo-stable-html-unit-data'
-                or finished[invocation].get('exit_code') != 0
+                or type(finished[invocation].get('exit_code')) is not int
+                or finished[invocation]['exit_code'] != 0
                 or not isinstance(event.get('units'), list) or len(event['units']) > 10000):
             raise ValueError('invalid timing sample')
         samples += 1
@@ -354,7 +355,10 @@ def analyze(rows, cold=None, timing_rows=None):
     splits.sort(key=lambda row: (-row['rebuilt_events'], row['package'], row['target']))
     # A partial set of exact matches is a useful diagnostic, not a
     # denominator for the entire local library population.
-    successful = complete and footer.get('build_success') is True
+    successful = (complete and footer.get('build_success') is True
+                  and bool(invocations)
+                  and all(type(end.get('exit_code')) is int and end['exit_code'] == 0
+                          for end in finished.values()))
     if not complete:
         coverage_status = 'incomplete_run'
     elif not successful:

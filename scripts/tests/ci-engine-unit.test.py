@@ -736,7 +736,7 @@ class CargoUnitReportTests(unittest.TestCase):
                 'features': ['schema'], 'profile': {'test': False}, 'fresh': False,
                 'local': True, 'compile_kind': 'target', 'target_triple': 'host-triple',
                 'fingerprint': '0123456789abcdef'}
-        end = {'event': 'invocation_end', 'id': 1}
+        end = {'event': 'invocation_end', 'id': 1, 'exit_code': 0}
         second = dict(inv, id=2, variant='risk')
         other = dict(unit, invocation=2, features=[], fresh=True,
                      fingerprint='1234567890abcdef')
@@ -833,6 +833,25 @@ class CargoUnitReportTests(unittest.TestCase):
             self.assertEqual(report['cold_weight_coverage_status'], status)
             self.assertIsNone(report['weighted_library_fresh'])
             self.assertIsNone(report['weighted_library_fresh_matched_only'])
+        # A successful summary alone cannot establish successful Cargo work.
+        for code in (1, None, False, '0', 0.0):
+            changed = [dict(row) for row in rows]
+            changed[3]['exit_code'] = code
+            with self.subTest(exit_code=code):
+                report = self.report.analyze(changed, cold)
+                self.assertTrue(report['complete'])
+                self.assertEqual(report['cold_weight_coverage_status'], 'unsuccessful_run')
+                self.assertIsNone(report['weighted_library_fresh'])
+                self.assertIsNone(report['weighted_library_fresh_matched_only'])
+        changed = [dict(row) for row in rows]
+        del changed[3]['exit_code']
+        report = self.report.analyze(changed, cold)
+        self.assertEqual(report['cold_weight_coverage_status'], 'unsuccessful_run')
+        self.assertIsNone(report['weighted_library_fresh'])
+        empty = [rows[0], dict(rows[-1], events=1)]
+        report = self.report.analyze(empty, cold)
+        self.assertEqual(report['cold_weight_coverage_status'], 'unsuccessful_run')
+        self.assertIsNone(report['weighted_library_fresh'])
         for weights, status in ((None, 'not_supplied'),
                                 (dict(cold, units=[]), 'unmatched')):
             report = self.report.analyze(rows, weights)
@@ -878,6 +897,14 @@ class CargoUnitReportTests(unittest.TestCase):
         timing[0]['run'] = 'another'
         with self.assertRaises(ValueError):
             self.report.analyze(rows, timing_rows=timing)
+
+    def test_timing_sample_requires_exact_successful_invocation_exit(self):
+        for code in (False, 0.0, '0', None, 1):
+            rows = self.fixture()
+            timing = self.timing_fixture(rows)
+            rows[3]['exit_code'] = code
+            with self.subTest(exit_code=code), self.assertRaisesRegex(ValueError, 'invalid timing sample'):
+                self.report.analyze(rows, timing_rows=timing)
 
     def test_ambiguous_or_fresh_timing_never_matches(self):
         rows = self.fixture()
