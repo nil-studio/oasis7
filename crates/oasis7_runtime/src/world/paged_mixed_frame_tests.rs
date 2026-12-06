@@ -46,7 +46,7 @@ fn sandbox(
     world: &World,
     response: &AgentCommandResponse,
     output: ModuleOutput,
-    context_event: bool,
+    _context_event: bool,
 ) -> StateSandbox {
     StateSandbox {
         // The original command input always carries Some, including an empty
@@ -59,7 +59,10 @@ fn sandbox(
                 .cloned()
                 .unwrap_or_default(),
         ),
-        height: (world.journal.events.len() + usize::from(context_event)) as u64,
+        // The original sandbox is invoked before InvocationContextInstalled
+        // is appended (command prepare 126 versus 272). Only the already
+        // committed prefix is visible here, never this pending context event.
+        height: world.journal.events.len() as u64,
         output,
         calls: 0,
     }
