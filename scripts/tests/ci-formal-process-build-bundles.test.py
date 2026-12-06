@@ -29,6 +29,67 @@ artifacts = module('ci-test-artifacts')
 
 
 class BuildAndBundles(unittest.TestCase):
+    def test_prepare_test_worker_checked_export_and_fail_closed(self):
+        from unittest.mock import MagicMock
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            spec = artifacts._WORKER_SPEC
+            manifest = root / 'crates' / 'provider' / 'Cargo.toml'
+            manifest.parent.mkdir(parents=True)
+            manifest.write_text('[package]\nname=' + json.dumps(spec['package']) + '\n')
+            executable = root / 'target' / 'worker with space'
+            executable.parent.mkdir()
+            executable.write_text('#!/bin/sh\nexit 0\n')
+            executable.chmod(0o755)
+            message = dict(reason='compiler-artifact', manifest_path=str(manifest),
+                           target=dict(kind=['bin'], name=spec['bin']), profile=dict(test=False),
+                           features=spec['features'], executable=str(executable))
+            destination = root / 'worker.env'
+            def process(rows, code=0):
+                result = MagicMock()
+                result.__enter__.return_value = result
+                result.stdout = iter(json.dumps(row) for row in rows)
+                result.wait.return_value = code
+                return result
+            with patch.object(artifacts, 'ROOT', root), \
+                 patch.object(artifacts, 'native_worker_host', return_value=True), \
+                 patch.dict(os.environ, {spec['env']: '/untrusted/worker'}):
+                with patch.object(artifacts.subprocess, 'Popen', return_value=process([message])) as cargo:
+                    artifacts.prepare_test_worker(destination, spec['feature'])
+                    self.assertNotIn(spec['env'], cargo.call_args.kwargs['env'])
+                    self.assertEqual(cargo.call_args.args[0], ['cargo', *artifacts.worker_build_variant()[1],
+                                     '--locked', '--message-format=json-render-diagnostics'])
+                environment = subprocess.check_output(['bash', '-c',
+                        'source "$1"; printf "%s" "${' + spec['env'] + '}"', '--', str(destination)], text=True)
+                self.assertEqual(environment, str(executable.resolve()))
+                owner_manifest = root / 'crates' / artifacts._WORKER_OWNER / 'Cargo.toml'
+                owner_manifest.parent.mkdir(parents=True, exist_ok=True)
+                for default in (spec['feature'], 'alias'):
+                    owner_manifest.write_text('[package]\nname=' + json.dumps(artifacts._WORKER_OWNER)
+                        + '\n[features]\ndefault=[' + json.dumps(default) + ']\nalias=['
+                        + json.dumps(spec['feature']) + ']\n' + spec['feature'] + '=[]\n')
+                    with patch.object(artifacts.subprocess, 'Popen', return_value=process([message])) as cargo:
+                        artifacts.prepare_test_worker(destination, 'test_tier_required', default_features=True)
+                        cargo.assert_called_once()
+                        self.assertIn('export ' + spec['env'], destination.read_text())
+                for rows, code, error in (([], 0, ValueError), ([message, message], 0, ValueError),
+                                          ([message], 1, RuntimeError)):
+                    with patch.object(artifacts.subprocess, 'Popen', return_value=process(rows, code)):
+                        with self.assertRaises(error):
+                            artifacts.prepare_test_worker(destination, spec['feature'])
+                        self.assertFalse(destination.exists())
+                executable.unlink()
+                with patch.object(artifacts.subprocess, 'Popen', return_value=process([message])):
+                    with self.assertRaisesRegex(ValueError, 'missing or unsafe'):
+                        artifacts.prepare_test_worker(destination, spec['feature'])
+                    self.assertFalse(destination.exists())
+                for host, features in ((False, spec['feature']), (True, 'unrelated')):
+                    with patch.object(artifacts, 'native_worker_host', return_value=host), \
+                         patch.object(artifacts.subprocess, 'Popen') as cargo:
+                        artifacts.prepare_test_worker(destination, features)
+                        cargo.assert_not_called()
+                        self.assertEqual(destination.read_text(), 'unset ' + spec['env'] + '\n')
+
     def test_worker_declaration_is_required_on_role_use_not_unrelated_helpers(self):
         # The actual bare-selector import is covered by ci-support-profiles.
         # Every worker-aware use must still fail before I/O for absent,

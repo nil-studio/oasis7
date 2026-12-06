@@ -1735,6 +1735,79 @@ def worker_build_variant():
             list(_WORKER_SPEC['features']))
 
 
+def prepare_test_worker(env_file, features, default_features=False):
+    """Build the declared native test executable; never accept an inherited path."""
+    require_worker_declaration()
+    env_file = Path(env_file)
+    if not env_file.is_absolute() or env_file.is_symlink():
+        raise ValueError('worker environment file must be an absolute non-symlink path')
+    # A failed invocation must not leave a previous successful export behind.
+    env_file.unlink(missing_ok=True)
+    lines = ['unset ' + _WASM_WORKER_ENV]
+    requested = features.split(',') if features else []
+    if any(not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_+./-]*', feature) for feature in requested):
+        raise ValueError('invalid worker harness features')
+    if default_features:
+        owner_manifest = ROOT / 'crates' / _WORKER_OWNER / 'Cargo.toml'
+        owner = tomllib.loads(owner_manifest.read_text())
+        if owner.get('package', {}).get('name') != _WORKER_OWNER:
+            raise ValueError('invalid worker harness owner manifest')
+        definitions = owner.get('features', {})
+        pending, seen = ['default'], set()
+        while pending:
+            feature = pending.pop()
+            if feature in seen:
+                continue
+            seen.add(feature)
+            requested.append(feature)
+            children = definitions.get(feature, [])
+            if not isinstance(children, list) or any(not isinstance(child, str) for child in children):
+                raise ValueError('invalid worker harness default features')
+            pending.extend(child for child in children if child in definitions)
+    enabled = {_WORKER_SPEC['feature'], _WORKER_OWNER + '/' + _WORKER_SPEC['feature']}
+    if native_worker_host() and enabled.intersection(requested):
+        _, args, required = worker_build_variant()
+        env = build_environment('all')
+        env.pop(_WASM_WORKER_ENV, None)
+        matches = []
+        command = ['cargo', *args, '--locked', '--message-format=json-render-diagnostics']
+        print('+ ' + shlex.join(command), file=sys.stderr, flush=True)
+        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env, cwd=ROOT) as process:
+            for line in process.stdout:
+                try:
+                    artifact = json.loads(line)
+                except ValueError:
+                    continue
+                if artifact.get('reason') == 'compiler-message':
+                    print(artifact['message'].get('rendered', ''), end='', file=sys.stderr)
+                if artifact.get('reason') != 'compiler-artifact' or not artifact.get('executable'):
+                    continue
+                target = artifact.get('target', {})
+                if target.get('kind') != ['bin'] or target.get('name') != _WORKER_SPEC['bin']:
+                    continue
+                manifest = Path(artifact['manifest_path']).resolve()
+                if (not manifest.is_relative_to(ROOT.resolve())
+                        or tomllib.loads(manifest.read_text())['package']['name'] != _WORKER_SPEC['package']
+                        or artifact.get('profile', {}).get('test') is not False
+                        or not set(required).issubset(artifact.get('features', []))):
+                    raise ValueError('invalid built test worker identity')
+                matches.append(Path(artifact['executable']))
+            if process.wait() != 0:
+                raise RuntimeError('test worker build failed')
+        if len(matches) != 1:
+            raise ValueError('expected exactly one built test worker executable')
+        executable = matches[0]
+        if (not executable.is_absolute() or executable.is_symlink()
+                or not executable.resolve().is_relative_to((ROOT / 'target').resolve())
+                or not executable.is_file() or not os.access(executable, os.X_OK)):
+            raise ValueError('missing or unsafe built test worker executable')
+        # Capture and recheck the actual artifact, rather than guessing a target filename.
+        sha = digest(executable)
+        checked_file(ROOT / 'target', str(executable.resolve().relative_to((ROOT / 'target').resolve())), sha)
+        lines.append('export ' + _WASM_WORKER_ENV + '=' + shlex.quote(str(executable.resolve())))
+    env_file.write_text('\n'.join(lines) + '\n')
+
+
 def validate_runtime_worker(manifest):
     require_worker_declaration()
     binaries = manifest['binaries']
@@ -5600,9 +5673,12 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
 def main():
     global ROOT, CONFIG, FORMAL_AUTHORITY
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['ordinary-image-preflight', 'prepare-provider', 'build', 'build-ordinary-wasm-fixtures',
+    parser.add_argument('action', choices=['prepare-test-worker', 'ordinary-image-preflight', 'prepare-provider', 'build', 'build-ordinary-wasm-fixtures',
                         'merge-formal', 'run', 'pack', 'unpack-ordinary', 'shards', 'required-args',
                         'cache-build', 'cache-budget', 'cache-stage', 'cache-restore'])
+    parser.add_argument('--worker-env-file', type=Path)
+    parser.add_argument('--worker-features', default='')
+    parser.add_argument('--worker-default-features', action='store_true')
     parser.add_argument('--repo-root', type=Path, default=ROOT)
     parser.add_argument('--bundle', type=Path)
     parser.add_argument('--scope', choices=['all', 'formal', 'ordinary', 'storage', *FORMAL_COMPONENTS], default='all')
@@ -5639,6 +5715,11 @@ def main():
     ROOT = args.repo_root.resolve()
     CONFIG = ROOT / 'scripts/ci-formal-process-suites.json'
     FORMAL_AUTHORITY = args.formal_config.resolve() if args.formal_config else None
+    if args.action == 'prepare-test-worker':
+        if args.worker_env_file is None:
+            parser.error('prepare-test-worker requires --worker-env-file')
+        prepare_test_worker(args.worker_env_file, args.worker_features, args.worker_default_features)
+        return
     plan = json.loads(args.plan.read_text()) if args.plan else None
     if args.plan is not None:
         # S5's public consumer boundary: an explicit trusted plan is never a
