@@ -7583,6 +7583,24 @@ def explain_plan_fallbacks(plan):
     return result
 
 
+
+def windows_qualification_contract(plan):
+    """Snapshot the legacy platform inputs independently of architecture builds.
+
+    This first wire version preserves the old routing exactly. A later policy
+    can narrow architecture builds without weakening Windows qualification.
+    """
+    architecture = plan.get('architecture')
+    packages = architecture.get('packages') if isinstance(architecture, dict) else None
+    known = (plan.get('scope') == 'targeted' and isinstance(architecture, dict)
+             and type(architecture.get('version')) is int and architecture['version'] == 1
+             and architecture.get('mode') == 'targeted' and isinstance(packages, list)
+             and all(isinstance(p, str) and p for p in packages)
+             and len(packages) == len(set(packages)))
+    return {'version': 1, 'mode': 'targeted' if known else 'full',
+            'packages': sorted(packages) if known else []}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base-ref')
@@ -7620,6 +7638,8 @@ def main():
                           args.profile, formal_inventory, args.policy_ref, local_inputs)
     except (UnknownInputsError, TestPolicyError, ValueError, OSError) as error:
         parser.exit(2, f"CI scope planning failed: {error}\n")
+    if args.profile in ('pr-fast', 'main-fast'):
+        plan['windows_qualification'] = windows_qualification_contract(plan)
     encoded = json.dumps(plan, ensure_ascii=True, separators=(',', ':'))
     if args.output:
         Path(args.output).write_text(encoded + '\n')
