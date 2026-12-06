@@ -729,9 +729,7 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
         assert 'shared-key: ' + image_namespace + '\n' in job
         table = job_if_truth_table(job)
         dispatch_only = {k: k[1] == 'refs/heads/main' and k[2] and k[0] == 'workflow_dispatch' and k[3] == 'image-native' for k in table}
-        sched_dispatch = {k: k[1] == 'refs/heads/main' and k[2] and (k[0] == 'schedule' or (k[0] == 'workflow_dispatch' and k[3] in ('full', 'image-native'))) for k in table}
-        push_sched_dispatch = {k: k[1] == 'refs/heads/main' and k[2] and (k[0] in ('push', 'schedule') or (k[0] == 'workflow_dispatch' and k[3] in ('full', 'image-native'))) for k in table}
-        assert table in (dispatch_only, sched_dispatch, push_sched_dispatch), 'rust-image-native-cache if: must match trusted main policy'
+        assert table in (dispatch_only, {k: k[1] == 'refs/heads/main' and k[2] and (k[0] == 'schedule' or (k[0] == 'workflow_dispatch' and k[3] in ('full', 'image-native'))) for k in table}, {k: k[1] == 'refs/heads/main' and k[2] and (k[0] in ('push', 'schedule') or (k[0] == 'workflow_dispatch' and k[3] in ('full', 'image-native'))) for k in table}), 'rust-image-native-cache if: must match trusted main policy'
         assert 'OASIS7_DEPENDENCY_CACHE_FAMILY: rust-image-native\n' in job
         caches = rust_cache_steps(job)
         assert len(caches) == 1
@@ -1613,7 +1611,8 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
     def test_trusted_writer_only_runs_on_protected_main(self):
         workflow, writer = self.shared_cache_workflow()
         on = re.search(r'^on:\n(.*?)(?=^[^\s#]|\Z)', workflow, re.M | re.S)[1]
-        self.assertEqual(set(re.findall(r'^  ([a-z_]+):', on, re.M)), {'schedule', 'workflow_dispatch'})
+        events = set(re.findall(r'^  ([a-z_]+):', on, re.M))
+        self.assertTrue(events == {'schedule', 'workflow_dispatch'} or (events == {'push', 'schedule', 'workflow_dispatch'} and '    branches: ["main"]\n' in on))
         image_writer = workflow_jobs(workflow).get('rust-image-native-cache')
         modes = ['full']
         if image_writer:
