@@ -320,7 +320,7 @@ class AggregateFailureTests(GitFixture):
         if not self.bash:
             self.skipTest("bash is required for the aggregate caller contract")
         (self.root / "scripts").mkdir(exist_ok=True)
-        for name in ("doc-governance-check.sh", "find-python-with-module.sh", "product_doc_markdown.py"):
+        for name in ("doc-governance-check.sh", "find-python-with-module.sh", "product_doc_markdown.py", "requirement-trace.py"):
             shutil.copy2(SCRIPTS / name, self.root / "scripts" / name)
         # Execute the real selector and its real imports. The other content
         # gates are isolated because their own suites validate their contracts.

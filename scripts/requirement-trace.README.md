@@ -4,10 +4,10 @@
 It implements the bounded query tool in Issue #4681 against the trace syntax in
 [the adopted specification](../doc/engineering/doc-governance/cross-layer-requirements-traceability.design.md).
 The specification was adopted in PR #4680 and this CLI was delivered in PR #4682. This tool is engineering
-infrastructure: there is no player-facing behavior, CI gate, service, new task
+infrastructure: there is no player-facing behavior, service, new task
 entity, or new credential requirement. Source documents and task bodies remain
 authoritative; the index can always be rebuilt. Product feature design and
-implementation statuses follow the [product content contract](../doc/engineering/doc-governance/product-documentation-standard.design.md#feature-design-implementation-status); this CLI returns recorded relationships and context, not inferred feature status or acceptance verdicts.
+implementation statuses follow the [product content contract](../doc/engineering/doc-governance/product-documentation-standard.design.md#feature-design-implementation-status); this CLI returns recorded relationships and context, not inferred feature status or acceptance verdicts. The `query`, `reverse`, and `rebuild` subcommands remain read-only and non-gating; the offline `check` subcommand runs in `scripts/doc-governance-check.sh` strictly over tracked Git Markdown files to fail only on deterministic syntax/uniqueness errors (`invalid_id`, `ambiguous_declaration`, `duplicate_declaration`, `example_id_used`).
 
 ## Commands
 
@@ -18,6 +18,7 @@ python3 scripts/requirement-trace.py --help
 python3 scripts/requirement-trace.py --root . query O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6
 python3 scripts/requirement-trace.py --root . --format json reverse --document doc/engineering/doc-governance/cross-layer-requirements-traceability.design.md
 python3 scripts/requirement-trace.py --root . --format json rebuild
+python3 scripts/requirement-trace.py --root . check --head HEAD --worktree
 python3 scripts/requirement-trace.py --root . --github-snapshot /tmp/oasis7-tasks.json reverse --task https://github.com/nil-studio/oasis7/issues/4681
 ```
 
@@ -41,9 +42,16 @@ formal contexts are also read directly on a fresh fetch. Query-string URLs and
 non-GitHub URLs are rejected as direct-read targets. Direct reads can succeed
 when listing fails; their scope and result are recorded separately.
 
-Exit status 0 means the query ran, **not** that the requirement is implemented or
-its trace is complete. Input/source-format errors return 2. GitHub failure and
-conflict diagnostics remain data in a successful query, so this is not a gate.
+For `query`, `reverse`, and `rebuild`, exit status 0 means the query ran, **not**
+that the requirement is implemented or its trace is complete; GitHub failure and
+conflict diagnostics remain data in a successful query. For `check` (strictly
+offline, tracked Git Markdown files only, never reading untracked local files or
+caches, and excluding `third_party/`, `vendor/`, `doc/devlog/`, `*/archive/*`,
+and `*/evidence/*`), exit status 0 means zero deterministic errors, exit status 1
+means one or more deterministic errors (`invalid_id`, `ambiguous_declaration`,
+`duplicate_declaration`, `example_id_used`), while `ambiguous_field`,
+`lifecycle_manual_review`, `broken_locator`, and `unresolved_reference` remain
+non-blocking. Input/source-format errors return 2 across all subcommands.
 
 ## Parsing and links
 

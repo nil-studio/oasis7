@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Read-only Trace ID queries; source text remains authoritative (no CI gate).
+"""Read-only Trace ID queries and offline deterministic tracked-tree checks.
 
 Python 3.9+, standard library only. See requirement-trace.README.md for scope,
-GitHub snapshot format, cache semantics and interpretation limits.
+GitHub snapshot format, cache semantics, tracked-tree gate boundaries and
+interpretation limits.
 """
 import argparse
 import datetime as dt
 import hashlib
+import io
 import json
 import math
 import os
@@ -26,6 +28,17 @@ FIELD = re.compile(r'Trace (ID|refs)\s*[:：]\s*')
 EXAMPLE = re.compile(r'示例|模板|样例|代码样本|\b(?:examples?|templates?|samples?)\b', re.I)
 LINK = re.compile(r'\[[^\]]*\]\(\s*(<?[^\s)>]+>?)')
 EXCLUDED = {'.git', 'node_modules', 'target', '.venv', 'venv', 'third_party', '__pycache__'}
+CHECK_EXCLUDED_DIRS = EXCLUDED | {'vendor', 'archive', 'evidence'}
+RESERVED_EXAMPLE_ID = 'O7-REQ-7b97fe34-2be1-4b6c-9e8a-54fb03b52c16'
+EXAMPLE_ID_ALLOWED_PATHS = frozenset({
+    'doc/engineering/doc-governance/cross-layer-requirements-traceability.design.md',
+})
+DETERMINISTIC_ERROR_CODES = frozenset({
+    'invalid_id',
+    'ambiguous_declaration',
+    'duplicate_declaration',
+    'example_id_used',
+})
 TASK_URL = re.compile(r'https://github\.com/([^/]+/[^/]+)/(issues|pull)/(\d+)(?:#[^?]*)?\Z')
 
 
@@ -73,7 +86,7 @@ def parse_markdown(text, source):
     lines = clean_markdown(text)
     records, diagnostics, anchors = [], [], set()
     headings, section, counts = [], {}, {}
-    current_anchor, pending_anchor, table = None, None, None
+    current_anchor, pending_anchor, table, definitions = None, None, None, None
     parts = Path(source.get('path', '')).parts
     ignored_path = any(part.lower() in ('templates', 'examples', 'fixtures') for part in parts[:-1]) or (
         bool(parts) and parts[-1].lower() in ('pull_request_template.md', 'issue_template.md'))
@@ -162,7 +175,8 @@ def parse_markdown(text, source):
                 diagnostics.append(diagnostic('lifecycle_manual_review', 'Lifecycle wording preserved verbatim; inspect predecessor/successor links manually.', source, i + 1))
             links = list(dict.fromkeys(m[1].strip('<>') for m in LINK.finditer(context)))
             # Preserve reference-style Markdown links too; unresolved labels are explicit.
-            definitions = dict(re.findall(r'^\s*\[([^\]]+)\]:\s*(\S+)', '\n'.join(lines), re.M))
+            if definitions is None:
+                definitions = dict(re.findall(r'^\s*\[([^\]]+)\]:\s*(\S+)', '\n'.join(lines), re.M))
             for match in re.finditer(r'\[[^\]]+\]\[([^\]]+)\]', context):
                 if match[1] in definitions:
                     links.append(definitions[match[1]].strip('<>'))
@@ -513,6 +527,213 @@ def write_cache(path, snapshot, root):
             os.unlink(temp)
 
 
+def git_bytes(root, *args):
+    try:
+        result = subprocess.run(['git', '-C', str(root), *args], capture_output=True, timeout=30)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError('git command failed: ' + type(exc).__name__) from exc
+    if result.returncode != 0:
+        raise ValueError('git command failed: ' + ' '.join(args[:2]))
+    return result.stdout
+
+
+def git_name_status(root, *args):
+    tokens = git_bytes(root, 'diff', '--name-status', '--no-renames', '-z', *args, '--').split(b'\0')
+    if tokens[-1:] == [b'']:
+        tokens.pop()
+    if len(tokens) % 2:
+        raise ValueError('malformed git diff name-status output')
+    return {tokens[i + 1].decode('utf-8', 'surrogateescape'): tokens[i].decode('ascii', 'replace')
+            for i in range(0, len(tokens), 2)}
+
+
+def read_git_blobs(root, oids):
+    unique = list(dict.fromkeys(oids))
+    if not unique:
+        return {}
+    try:
+        proc = subprocess.run(
+            ['git', '-C', str(root), 'cat-file', '--batch'],
+            input=('\n'.join(unique) + '\n').encode('ascii'),
+            capture_output=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise ValueError('git cat-file failed: ' + type(exc).__name__) from exc
+    if proc.returncode != 0:
+        raise ValueError('git cat-file --batch failed')
+    stream = io.BytesIO(proc.stdout)
+    blobs = {}
+    for oid in unique:
+        header = stream.readline()
+        if not header:
+            raise ValueError('unexpected EOF from git cat-file --batch')
+        parts = header.decode('ascii', 'replace').strip().split()
+        if len(parts) < 3 or parts[1] == 'missing':
+            raise ValueError('missing git object: ' + oid)
+        size = int(parts[2])
+        data = stream.read(size)
+        trailing = stream.read(1)
+        if len(data) != size or trailing != b'\n':
+            raise ValueError('truncated git object payload: ' + oid)
+        blobs[oid] = data
+    return blobs
+
+
+def tracked_markdown_excluded(rel_path):
+    parts = Path(rel_path).parts
+    if not parts or not rel_path.lower().endswith('.md'):
+        return True
+    if parts[:2] == ('doc', 'devlog'):
+        return True
+    return any(part in CHECK_EXCLUDED_DIRS for part in parts[:-1])
+
+
+def check_tracked(root, head=None, worktree=False):
+    """Run offline deterministic Trace ID checks strictly on tracked Git Markdown files.
+
+    Never reads untracked files or caches. Fails only on deterministic errors:
+    invalid_id, ambiguous_declaration, duplicate_declaration, example_id_used.
+    """
+    root = Path(root).resolve()
+    if not root.is_dir():
+        raise ValueError('repository root must be an existing directory')
+    head_ref = head or 'HEAD'
+    head_oid = git_bytes(root, 'rev-parse', '--verify', head_ref + '^{commit}').decode('ascii').strip()
+
+    tree_entries = {}
+    for entry in git_bytes(root, 'ls-tree', '-r', '-z', head_oid).split(b'\0'):
+        if not entry:
+            continue
+        meta, raw_path = entry.split(b'\t', 1)
+        meta_parts = meta.decode('ascii').split()
+        if len(meta_parts) >= 3:
+            tree_entries[raw_path.decode('utf-8', 'surrogateescape')] = (meta_parts[0], meta_parts[2])
+
+    staged = git_name_status(root, '--cached', head_oid) if worktree else {}
+    unstaged = git_name_status(root) if worktree else {}
+
+    candidates = sorted(
+        path for path in (set(tree_entries) | set(staged) | set(unstaged))
+        if not tracked_markdown_excluded(path)
+    )
+
+    # Identify which committed blobs we need to batch-read from Git.
+    needed_oids = []
+    staged_paths = []
+    worktree_paths = []
+    committed_paths = []
+
+    for path in candidates:
+        if worktree and path in unstaged:
+            if unstaged[path].startswith('D'):
+                continue
+            worktree_paths.append(path)
+        elif worktree and path in staged:
+            if staged[path].startswith('D'):
+                continue
+            staged_paths.append(path)
+        elif path in tree_entries:
+            mode, oid = tree_entries[path]
+            if mode == '120000':
+                continue
+            committed_paths.append((path, oid))
+            needed_oids.append(oid)
+
+    blobs = read_git_blobs(root, needed_oids)
+    contents = {}
+    for path, oid in committed_paths:
+        contents[path] = blobs[oid].decode('utf-8')
+
+    for path in staged_paths:
+        stage_raw = git_bytes(root, 'ls-files', '--stage', '-z', '--', path).split(b'\0')
+        entries = [r.split(b'\t', 1)[0].split() for r in stage_raw if r]
+        if len(entries) != 1 or entries[0][2] != b'0':
+            raise ValueError('unresolved git index entry: ' + path)
+        if entries[0][0] == b'120000':
+            continue
+        contents[path] = git_bytes(root, 'show', ':' + path).decode('utf-8')
+
+    for path in worktree_paths:
+        full_path = root / path
+        if full_path.is_symlink() or not full_path.is_file():
+            continue
+        contents[path] = full_path.read_text(encoding='utf-8')
+
+    records, errors, suppressed_non_blocking = [], [], 0
+    for path in sorted(contents):
+        content = contents[path]
+        if 'Trace ' not in content:
+            continue
+        source = dict(kind='document', path=path, commit=head_oid,
+                      version_kind='tracked_worktree' if worktree else 'git_tree',
+                      sha256=hashlib.sha256(content.encode('utf-8')).hexdigest())
+        parsed = parse_markdown(content, source)
+        for item in parsed['diagnostics']:
+            if item['code'] in DETERMINISTIC_ERROR_CODES:
+                errors.append(item)
+            else:
+                suppressed_non_blocking += 1
+        for record in parsed['records']:
+            record['locator'] = path + ('#' + record['anchor'] if record['anchor'] else '')
+            records.append(record)
+            if record['id'] == RESERVED_EXAMPLE_ID and path not in EXAMPLE_ID_ALLOWED_PATHS:
+                errors.append(diagnostic(
+                    'example_id_used',
+                    'Reserved specification example Trace ID cannot be used in formal Trace ID/refs fields.',
+                    source,
+                    record['line'],
+                    'confirmed_in_observed_sources',
+                ))
+
+    by_id = {}
+    for record in records:
+        by_id.setdefault(record['id'], []).append(record)
+    for trace_id, matches in sorted(by_id.items()):
+        declarations = [r for r in matches if r['role'] == 'declaration']
+        if len(declarations) > 1:
+            errors.append(dict(
+                code='duplicate_declaration',
+                id=trace_id,
+                certainty='confirmed_in_observed_sources',
+                message='Multiple formal declarations; references are not counted.',
+                locations=[r['locator'] for r in declarations],
+            ))
+
+    return dict(
+        schema_version=SCHEMA_VERSION,
+        generated_at=utc_now(),
+        mode='tracked_deterministic_check',
+        head=head_oid,
+        worktree=worktree,
+        files_scanned=len(contents),
+        records_count=len(records),
+        ok=len(errors) == 0,
+        errors=errors,
+        suppressed_non_blocking_count=suppressed_non_blocking,
+    )
+
+
+def render_check_text(result):
+    if result['ok']:
+        return (
+            f"requirement-trace check: OK ({result['files_scanned']} tracked markdown files, "
+            f"{result['records_count']} formal records, 0 deterministic errors)"
+        )
+    lines = []
+    for err in result['errors']:
+        if 'locations' in err:
+            loc = ', '.join(err['locations'])
+            lines.append(f"requirement-trace check: ERROR [{err['code']}] {err.get('id', '')} ({loc}): {err['message']}")
+        else:
+            src = (err.get('source') or {}).get('path', '<unknown>')
+            line = err.get('line')
+            loc = f'{src}:{line}' if line is not None else src
+            lines.append(f"requirement-trace check: ERROR [{err['code']}] {loc}: {err['message']}")
+    lines.append(f"requirement-trace check: FAILED ({len(result['errors'])} deterministic error(s))")
+    return '\n'.join(lines)
+
+
 def render_text(result):
     lines = ['Trace query: ' + result.get('outcome', 'rebuilt derived index'), result['interpretation']]
     for source in result['sources']:
@@ -551,7 +772,12 @@ def main(argv=None):
     selector.add_argument('--document', help='exact root-relative Markdown path')
     selector.add_argument('--task', help='exact GitHub task URL')
     sub.add_parser('rebuild', help='rebuild the derived index to stdout; never edits sources')
+    check = sub.add_parser('check', help='offline deterministic Trace ID check over tracked Git Markdown files')
+    check.add_argument('--head', help='Git commit ref/OID to inspect (default: HEAD)')
+    check.add_argument('--worktree', action='store_true', help='overlay staged and unstaged changes to tracked files (never reads untracked files)')
     args = parser.parse_args(argv)
+    if args.command == 'check' and (args.github or args.github_snapshot or args.cache or args.refresh or args.known_url):
+        parser.error('check is strictly offline and does not accept GitHub/cache options')
     if args.refresh and not args.github:
         parser.error('--refresh requires --github')
     if args.known_url and not args.github:
@@ -561,6 +787,10 @@ def main(argv=None):
     if not math.isfinite(args.max_age) or args.max_age < 0:
         parser.error('--max-age must be finite and nonnegative')
     try:
+        if args.command == 'check':
+            result = check_tracked(args.root, head=args.head, worktree=args.worktree)
+            print(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=True) if args.format == 'json' else render_check_text(result))
+            return 0 if result['ok'] else 1
         if args.command == 'query' and not FULL_ID.fullmatch(args.id):
             raise ValueError('expected a complete lowercase O7-REQ-UUID-v4')
         if args.cache:
