@@ -1344,5 +1344,50 @@ class BuildAndBundles(unittest.TestCase):
                     )
 
 
+class TemporaryFormalFixturePublicBoundaryProbe(unittest.TestCase):
+    """One-shot #8456 public-only extraction compile proof; do not merge."""
+
+    def test_actual_formal_fixtures_without_test_support_feature(self):
+        root = HERE.parent
+        env = dict(os.environ, CARGO_NET_RETRY='0', CARGO_HTTP_TIMEOUT='20',
+                   CARGO_TERM_COLOR='never', CARGO_INCREMENTAL='0',
+                   CARGO_PROFILE_DEV_DEBUG='0', CARGO_PROFILE_TEST_DEBUG='0')
+        env.pop('RUSTC_WRAPPER', None)
+        command = ['cargo', 'test', '--locked', '-p', 'oasis7_formal_protocol',
+                   '--no-default-features', '--test', 'fixture_public_contract_probe',
+                   '--message-format=json-render-diagnostics']
+        print('formal_fixture_probe_command=' + json.dumps(command), flush=True)
+        # Cargo's JSON records independently attest the actual library features.
+        result = subprocess.run(command, cwd=root, env=env, text=True,
+                                capture_output=True, timeout=300)
+        print(result.stderr[-10000:], flush=True)
+        records = []
+        other = []
+        for line in result.stdout.splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                other.append(line)
+                continue
+            if (row.get('reason') == 'compiler-artifact'
+                    and row.get('target', {}).get('name') == 'oasis7_formal_protocol'
+                    and 'lib' in row.get('target', {}).get('kind', ())):
+                records.append(row)
+            elif row.get('reason') == 'compiler-message':
+                print(str(row.get('message', {}).get('rendered', ''))[:4000], flush=True)
+        print('formal_fixture_probe_result=' + json.dumps(dict(
+            returncode=result.returncode,
+            library_features=[row.get('features') for row in records],
+            output=other[-100:])), flush=True)
+        self.assertEqual(result.returncode, 0)
+        self.assertTrue(records, 'actual Formal Protocol library artifact missing')
+        self.assertTrue(all(row.get('features') == [] for row in records),
+                        'the public-only proof requires no test-support feature')
+        self.assertTrue(any('public_protocol_boundary_constructs_and_verifies_same_signed_history ... ok'
+                            in line for line in other), other[-30:])
+        self.assertTrue(any('explicit_fixture_keeps_legacy_config_and_signed_wire_identical ... ok'
+                            in line for line in other), other[-30:])
+
+
 if __name__ == '__main__':
     unittest.main()
