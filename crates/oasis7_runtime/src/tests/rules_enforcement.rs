@@ -807,13 +807,66 @@ fn m1_visibility_rule_denies_when_missing_agent() {
 fn m1_transfer_rule_moves_resources() {
     let mut world = World::new();
     install_m1_transfer_rule(&mut world);
-    assert_transfer_rule_moves_resources(world);
+    assert_transfer_rule_moves_resources(world, None);
 }
 
 #[cfg(feature = "wasmtime")]
-fn assert_transfer_rule_moves_resources(mut world: World) {
-    let mut sandbox =
-        WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor");
+fn transfer_rule_executor(
+    prepared: Option<(&str, &[u8])>,
+) -> (
+    WasmExecutor,
+    oasis7_wasm_executor::SharedWasmExecutorMetrics,
+) {
+    let metrics = oasis7_wasm_executor::init_shared_wasm_executor_metrics();
+    let sandbox =
+        WasmExecutor::new_with_metrics(super::test_wasm_executor_config(), metrics.clone())
+            .expect("initialize wasm executor");
+    if let Some((hash, bytes)) = prepared {
+        // Existing legacy workload preparation: compile the original artifact,
+        // without a guest call or a change to the actual call deadline.
+        let started = std::time::Instant::now();
+        sandbox
+            .prepare_module(hash, bytes)
+            .expect("prepare frozen transfer guest");
+        assert_eq!(
+            oasis7_wasm_executor::snapshot_wasm_executor_metrics(&metrics).calls_total,
+            0
+        );
+        eprintln!(
+            "historical preparation elapsed_ms={} max_call_ms={}",
+            started.elapsed().as_millis(),
+            sandbox.config().max_call_ms
+        );
+    }
+    (sandbox, metrics)
+}
+
+#[cfg(feature = "wasmtime")]
+fn transfer_rule_bootstrap(
+    world: &mut World,
+    sandbox: &mut WasmExecutor,
+    metrics: &oasis7_wasm_executor::SharedWasmExecutorMetrics,
+    prepared: bool,
+) {
+    let result = world.step_with_modules(sandbox);
+    let snapshot = oasis7_wasm_executor::snapshot_wasm_executor_metrics(metrics);
+    if result.is_err() || prepared {
+        // Preparation is measured separately; these counters describe calls.
+        eprintln!(
+            "historical bootstrap max_call_ms={} metrics={snapshot:?}",
+            sandbox.config().max_call_ms
+        );
+    }
+    result.unwrap();
+    if prepared {
+        assert!(snapshot.memory_cache_hits > 0);
+        assert_eq!(snapshot.compile_misses, 0);
+    }
+}
+
+#[cfg(feature = "wasmtime")]
+fn assert_transfer_rule_moves_resources(mut world: World, prepared: Option<(&str, &[u8])>) {
+    let (mut sandbox, metrics) = transfer_rule_executor(prepared);
 
     world.submit_action(Action::RegisterAgent {
         agent_id: "agent-1".to_string(),
@@ -823,7 +876,7 @@ fn assert_transfer_rule_moves_resources(mut world: World) {
         agent_id: "agent-2".to_string(),
         pos: pos(0, 0),
     });
-    world.step_with_modules(&mut sandbox).unwrap();
+    transfer_rule_bootstrap(&mut world, &mut sandbox, &metrics, prepared.is_some());
 
     world
         .set_agent_resource_balance("agent-1", ResourceKind::Electricity, 5)
@@ -872,13 +925,15 @@ fn assert_transfer_rule_moves_resources(mut world: World) {
 fn m1_transfer_rule_rejects_when_insufficient() {
     let mut world = World::new();
     install_m1_transfer_rule(&mut world);
-    assert_transfer_rule_rejects_when_insufficient(world);
+    assert_transfer_rule_rejects_when_insufficient(world, None);
 }
 
 #[cfg(feature = "wasmtime")]
-fn assert_transfer_rule_rejects_when_insufficient(mut world: World) {
-    let mut sandbox =
-        WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor");
+fn assert_transfer_rule_rejects_when_insufficient(
+    mut world: World,
+    prepared: Option<(&str, &[u8])>,
+) {
+    let (mut sandbox, metrics) = transfer_rule_executor(prepared);
 
     world.submit_action(Action::RegisterAgent {
         agent_id: "agent-1".to_string(),
@@ -888,7 +943,7 @@ fn assert_transfer_rule_rejects_when_insufficient(mut world: World) {
         agent_id: "agent-2".to_string(),
         pos: pos(0, 0),
     });
-    world.step_with_modules(&mut sandbox).unwrap();
+    transfer_rule_bootstrap(&mut world, &mut sandbox, &metrics, prepared.is_some());
 
     world
         .set_agent_resource_balance("agent-1", ResourceKind::Electricity, 1)
@@ -916,13 +971,15 @@ fn assert_transfer_rule_rejects_when_insufficient(mut world: World) {
 fn m1_transfer_rule_denies_when_not_colocated() {
     let mut world = World::new();
     install_m1_transfer_rule(&mut world);
-    assert_transfer_rule_denies_when_not_colocated(world);
+    assert_transfer_rule_denies_when_not_colocated(world, None);
 }
 
 #[cfg(feature = "wasmtime")]
-fn assert_transfer_rule_denies_when_not_colocated(mut world: World) {
-    let mut sandbox =
-        WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor");
+fn assert_transfer_rule_denies_when_not_colocated(
+    mut world: World,
+    prepared: Option<(&str, &[u8])>,
+) {
+    let (mut sandbox, metrics) = transfer_rule_executor(prepared);
 
     world.submit_action(Action::RegisterAgent {
         agent_id: "agent-1".to_string(),
@@ -932,7 +989,7 @@ fn assert_transfer_rule_denies_when_not_colocated(mut world: World) {
         agent_id: "agent-2".to_string(),
         pos: pos(10, 0),
     });
-    world.step_with_modules(&mut sandbox).unwrap();
+    transfer_rule_bootstrap(&mut world, &mut sandbox, &metrics, prepared.is_some());
 
     world
         .set_agent_resource_balance("agent-1", ResourceKind::Electricity, 5)
@@ -1002,7 +1059,7 @@ fn historical_transfer_guest_executes_original_rule_contract() {
         install_m1_transfer_rule_from_hash(&mut world, hash.clone());
         world
     };
-    assert_transfer_rule_moves_resources(original_world());
-    assert_transfer_rule_rejects_when_insufficient(original_world());
-    assert_transfer_rule_denies_when_not_colocated(original_world());
+    assert_transfer_rule_moves_resources(original_world(), Some((&hash, bytes)));
+    assert_transfer_rule_rejects_when_insufficient(original_world(), Some((&hash, bytes)));
+    assert_transfer_rule_denies_when_not_colocated(original_world(), Some((&hash, bytes)));
 }

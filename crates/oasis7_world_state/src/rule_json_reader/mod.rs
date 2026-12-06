@@ -60,7 +60,17 @@ struct SequenceExpected<'a> {
 }
 impl de::Expected for SequenceExpected<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} with {} elements", self.name, self.count)
+        write!(
+            f,
+            "{} with {} {}",
+            self.name,
+            self.count,
+            if self.count == 1 {
+                "element"
+            } else {
+                "elements"
+            }
+        )
     }
 }
 struct Reject<'a>(&'a str);
@@ -782,10 +792,12 @@ macro_rules! fields {
                 let values=&all_values[$input.offset..];
                 let count=0usize $(+{let _=$wire;1})*;
                 let mut iter=values.iter().enumerate();
+                let mut field_indices=0..count;
                 $(
+                    let _field_index=field_indices.next().expect("one index per declared field");
                     $field=Some(match iter.next(){
                         Some((_,value))=>read_value!($input.child(value),$ty,$mode $(($arg))?)?,
-                        None=>sequence_missing!(values.len(),SequenceExpected{name:$expected,count},$seq $(($seqarg))?),
+                        None=>sequence_missing!(_field_index,SequenceExpected{name:$expected,count},$seq $(($seqarg))?),
                     });
                 )*
                 if values.len()>count{return Err(extra_sequence($input,values.len(),count));}

@@ -74,12 +74,102 @@ fn actions() -> Vec<Value> {
     values
 }
 
+#[derive(Clone, Debug)]
+enum JsonPathPart {
+    Key(String),
+    Index(usize),
+}
+
+// Shape discovery uses only the historical JSON DTO. Sorted object keys make
+// the capped selection deterministic even when preserve_order changes Map.
+// At most 92 * 64 * 10 = 58,880 paired cases, with path depth <= 8.
+fn mutation_paths(source: &Value) -> Vec<Vec<JsonPathPart>> {
+    fn visit(value: &Value, path: &mut Vec<JsonPathPart>, out: &mut Vec<Vec<JsonPathPart>>) {
+        if out.len() == 64 {
+            return;
+        }
+        out.push(path.clone());
+        if path.len() == 8 {
+            return;
+        }
+        match value {
+            Value::Array(values) => {
+                for (index, value) in values.iter().enumerate() {
+                    if out.len() == 64 {
+                        break;
+                    }
+                    path.push(JsonPathPart::Index(index));
+                    visit(value, path, out);
+                    path.pop();
+                }
+            }
+            Value::Object(fields) => {
+                let mut keys: Vec<_> = fields.keys().collect();
+                keys.sort();
+                for key in keys {
+                    if out.len() == 64 {
+                        break;
+                    }
+                    path.push(JsonPathPart::Key(key.clone()));
+                    visit(&fields[key], path, out);
+                    path.pop();
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut paths = Vec::new();
+    visit(source, &mut Vec::new(), &mut paths);
+    assert!(!paths.is_empty() && paths.len() <= 64);
+    paths
+}
+
+fn shape_mutations(tag: &str, source: &Value) -> usize {
+    let replacements = [
+        ("null", Value::Null),
+        ("bool", json!(false)),
+        ("zero", json!(0)),
+        ("negative", json!(-1)),
+        ("fraction", json!(0.5)),
+        ("empty-string", json!("")),
+        ("empty-array", json!([])),
+        ("one-array", json!([0])),
+        ("empty-map", json!({})),
+        ("one-map", json!({"x":0})),
+    ];
+    let paths = mutation_paths(source);
+    for path in &paths {
+        for (name, replacement) in &replacements {
+            let mut action = source.clone();
+            let mut node = &mut action;
+            for part in path {
+                node = match part {
+                    JsonPathPart::Key(key) => node.as_object_mut().unwrap().get_mut(key).unwrap(),
+                    JsonPathPart::Index(index) => &mut node.as_array_mut().unwrap()[*index],
+                };
+            }
+            *node = replacement.clone();
+            // Even an identical replacement is tested. Accept/reject is never
+            // inferred from the mutation kind or from the destination schema.
+            let _ = paired(
+                &format!("shape/{tag}/path={path:?}/mutation={name}"),
+                decision(action),
+            );
+        }
+    }
+    paths.len() * replacements.len()
+}
+
 #[test]
 fn rule_value_all_92_actions_and_nested_legacy_families() {
+    let mut mutation_count = 0;
     for action in actions() {
         let tag = action["type"].as_str().unwrap().to_owned();
-        paired(&format!("all92/{tag}"), decision(action)).unwrap();
+        paired(&format!("all92/{tag}"), decision(action.clone())).unwrap();
+        mutation_count += shape_mutations(&tag, &action);
     }
+    assert!((92 * 10..=92 * 64 * 10).contains(&mutation_count));
+    eprintln!("rule Action fixture shape mutations executed={mutation_count} cap=58880 depth=8");
     let optional: Vec<Value> = serde_json::from_str(OPTIONAL).unwrap();
     assert_eq!(optional.len(), 4);
     for (n, action) in optional.into_iter().enumerate() {
@@ -312,6 +402,22 @@ fn rule_value_defaults_null_unknown_and_resource_maps() {
         r#"{"action_id":7,"verdict":"allow","cost":{"entries":{"data":9223372036854775808}}}"#,
     ] {
         let _ = paired(raw, serde_json::from_str(raw).unwrap());
+    }
+    // ResourceDelta's actual owner is a one-field struct (entries required).
+    // Exercise original sequence length diagnostics, including singular element,
+    // independently of any generated field count or expected-message helper.
+    for cost in [
+        json!([]),
+        json!([{}]),
+        json!([{}, null]),
+        json!([null]),
+        json!([0]),
+        json!([{"data":-1}]),
+    ] {
+        let _ = paired(
+            &format!("ResourceDelta/one-field-sequence/{cost}"),
+            json!({"action_id":7,"verdict":"allow","cost":cost}),
+        );
     }
     let long = "\0\n界\\\"".repeat(2048);
     paired(
