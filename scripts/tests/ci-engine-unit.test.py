@@ -954,5 +954,54 @@ class CargoUnitReportTests(unittest.TestCase):
                 self.report.analyze(rows, timing_rows=timing)
 
 
+class FeaturePolicyDeltaTests(unittest.TestCase):
+    """The preflight classification cannot authorize changes or route CI."""
+
+    def test_exact_retirement_and_trusted_consumption(self):
+        import json
+        from ci_engine.feature_policy_delta import classify_feature_policy_delta
+
+        def entry(name, state):
+            return dict(fact=['feature', 'fixture_pkg', 'crates/fixture_pkg/Cargo.toml', name],
+                        state=state, reason='test fact', owner_role='test owner',
+                        issue=1, exit_condition='retire after test')
+
+        def blob(entries, **extra):
+            return json.dumps(dict(revision=1, rules=[], source_rules=[],
+                                   feature_policy=dict(revision=1, entries=entries),
+                                   **extra)).encode()
+
+        active = entry('alpha', 'active')
+        pending = entry('beta', 'pending')
+        consumed = dict(pending, state='active')
+        base = blob([active, pending])
+        after = blob([consumed])
+        expected = ((tuple(active['fact']),), (tuple(pending['fact']),))
+        self.assertEqual(classify_feature_policy_delta(base, [(base, after)]), expected)
+        self.assertEqual(classify_feature_policy_delta(base, [(base, base), (base, after)]), expected)
+        invalid = [
+            blob([active, pending, entry('gamma', 'pending')]),
+            blob([active, dict(pending, state='active', reason='changed')]),
+            blob([active]),  # pending approval cannot be retired by this subset
+            blob([pending, active]),  # reorder is not a permitted delta
+            blob([active, active]),
+            blob([dict(active, fact=['feature', 'fixture_pkg', '../Cargo.toml', 'alpha'])]),
+            blob([active, pending], unknown=True),
+            base.replace(b'"revision": 1', b'"revision": true', 1),
+            base.replace(b'"rules": []', b'"rules": [{}]', 1),
+            base.replace(b'"source_rules": []', b'"source_rules": [{}]', 1),
+            base.replace(b'"revision": 1', b'"revision": 1, "revision": 1', 1),
+            base.replace(b'"issue": 1', b'"issue": NaN', 1),
+            b'not-json',
+        ]
+        for candidate in invalid:
+            with self.subTest(candidate=candidate):
+                self.assertIsNone(classify_feature_policy_delta(base, [(base, candidate)]))
+                self.assertIsNone(classify_feature_policy_delta(base, [(base, after), (base, candidate)]))
+        self.assertIsNone(classify_feature_policy_delta(base, [(base, base)]))
+        self.assertIsNone(classify_feature_policy_delta(blob([active]), [(base, after)]))
+        self.assertIsNone(classify_feature_policy_delta(base, [(after, blob([])), (base, after)]))
+
+
 if __name__ == "__main__":
     unittest.main()
