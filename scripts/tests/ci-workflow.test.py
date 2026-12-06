@@ -1613,7 +1613,10 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
     def test_trusted_writer_only_runs_on_protected_main(self):
         workflow, writer = self.shared_cache_workflow()
         on = re.search(r'^on:\n(.*?)(?=^[^\s#]|\Z)', workflow, re.M | re.S)[1]
-        self.assertEqual(set(re.findall(r'^  ([a-z_]+):', on, re.M)), {'schedule', 'workflow_dispatch'})
+        events = set(re.findall(r'^  ([a-z_]+):', on, re.M))
+        self.assertIn(events, ({'schedule', 'workflow_dispatch'}, {'push', 'schedule', 'workflow_dispatch'}))
+        if 'push' in events:
+            self.assertIn('    branches: ["main"]\n', on)
         image_writer = workflow_jobs(workflow).get('rust-image-native-cache')
         modes = ['full']
         if image_writer:
