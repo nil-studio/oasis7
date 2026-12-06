@@ -77,8 +77,10 @@ impl JsonSchema for ReadBootstrapError {
 
 /// Export the OpenAPI component schema for [`ReadBootstrapError`] (`ReadError`).
 pub fn read_bootstrap_error_schema() -> serde_json::Value {
-    let mut value = serde_json::to_value(schemars::schema_for!(ReadBootstrapError))
-        .expect("ReadBootstrapError schema must serialize");
+    let mut value = serde_json::to_value(
+        SchemaGenerator::default().into_root_schema_for::<ReadBootstrapError>(),
+    )
+    .expect("ReadBootstrapError schema must serialize");
     if let Some(obj) = value.as_object_mut() {
         obj.remove("$schema");
         obj.remove("title");
