@@ -651,6 +651,8 @@ def baseline_complete(commands, base, head):
 def support_complete(commands, profiles, root=None):
     expected = [('test', profile) for profile in profiles]
     expected.extend(('clippy', profile) for profile in profiles if profile in SUPPORT_CLIPPY_PROFILES)
+    if 'oasis7_client_api' in profiles:
+        expected.append(('doc', 'oasis7_client_api'))
     actual = []
     feature_driver = None
     for index, item in enumerate(commands):
@@ -682,7 +684,21 @@ def support_complete(commands, profiles, root=None):
                      or arg.startswith(('--package', '--exclude', '-p'))]
         if selectors != ['-p'] or args.index('-p') + 1 == len(args):
             return False
-        actual.append((args[0], args[args.index('-p') + 1]))
+        if '--doc' in args:
+            # A2 temporary probe; distinguish it from the ordinary lib run.
+            # The exact admitted feature and all four rustdoc cases are required.
+            if (args != ['test', '-p', 'oasis7_client_api', '--locked',
+                         '--features', 'action-frame-pilot', '--doc']
+                    or item.get('status') != 'passed'
+                    or type(item.get('tests_expected')) is not int
+                    or item['tests_expected'] != 4
+                    or type(item.get('tests_executed')) is not int
+                    or item['tests_executed'] != 4
+                    or ('test', 'oasis7_client_api') not in actual):
+                return False
+            actual.append(('doc', 'oasis7_client_api'))
+        else:
+            actual.append((args[0], args[args.index('-p') + 1]))
     return (sorted(actual) == sorted(expected)
             and ('action_seed_codegen' not in profiles or feature_driver is not None))
 

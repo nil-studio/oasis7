@@ -753,6 +753,38 @@ class CargoUnitReportTests(unittest.TestCase):
         self.assertIsNone(result['weighted_library_fresh'])
         self.assertIsNone(result['critical_path_saved_seconds'])
 
+    def test_default_token_candidates_require_observed_layout_and_distinct_variants(self):
+        rows = self.fixture()
+        rows[2]['features'] = ['default', 'wasmtime']
+        rows[5]['features'] = ['wasmtime']
+        evidence = self.report.analyze(rows)['default_token_split_evidence']
+        self.assertEqual(evidence['count'], 1)
+        candidate = evidence['candidates'][0]
+        self.assertEqual(candidate['features_without_default'], ['wasmtime'])
+        self.assertEqual(candidate['with_default']['rebuilt'], 1)
+        self.assertEqual(candidate['without_default']['fresh'], 1)
+        self.assertEqual(candidate['with_default']['variants'], ['required'])
+        self.assertEqual(candidate['without_default']['fingerprints'], ['1234567890abcdef'])
+        self.assertIsNone(candidate['dependency_closure_equivalent'])
+        self.assertFalse(evidence['complete_resolver_equivalence_proven'])
+
+        for field, value in (
+                ('compile_kind', 'unknown'), ('compile_kind', 'host'),
+                ('target_triple', None), ('target_triple', 'other-triple'),
+                ('features', ['wasmtime', 'schema']), ('local', False),
+                ('fingerprint', None), ('fingerprint', rows[2]['fingerprint']),
+                ('crate_types', ['rlib']), ('profile', {'test': False, 'opt_level': '2'})):
+            changed = [dict(row) for row in rows]
+            changed[5][field] = value
+            with self.subTest(field=field, value=value):
+                self.assertEqual(self.report.analyze(changed)
+                                 ['default_token_split_evidence']['count'], 0)
+        for field, value in (('warmup', True), ('variant', 'required')):
+            changed = [dict(row) for row in rows]
+            changed[4][field] = value
+            self.assertEqual(self.report.analyze(changed)
+                             ['default_token_split_evidence']['count'], 0)
+
     def test_cold_weights_require_exact_identity_and_environment(self):
         rows = self.fixture()
         cold = {'schema_version': 1,
