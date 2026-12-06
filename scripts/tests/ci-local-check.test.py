@@ -863,7 +863,9 @@ elif [[ "$op" == "test" ]]; then
   mode="${LOCAL_SUPPORT_MODE:-passed}"
   if [[ "$mode" == "failed" ]]; then exit 19; fi
   if [[ "$mode" == "unknown" ]]; then printf 'finished without case evidence\n'; exit 0; fi
-  count=1; [[ "$mode" != "zero" ]] || count=0
+  count=1
+  if [[ " $* " == *" --doc "* && " $* " == *" --features action-frame-pilot "* ]]; then count=4; fi
+  [[ "$mode" != "zero" ]] || count=0
   ignored=0; [[ "$mode" != "skipped" ]] || ignored=1
   printf 'running %d tests\n' "$count"
   printf 'test result: ok. %d passed; 0 failed; %d ignored;\n' "$((count - ignored))" "$ignored"
@@ -956,13 +958,17 @@ fi
         group = result['groups'][0]
         self.assertEqual(result['status'], 'passed')
         self.assertEqual(group['profiles'], list(profiles))
-        self.assertEqual(group['tests_executed'], 13)
-        self.assertEqual(len(group['commands']), 18)
+        self.assertEqual(group['tests_executed'], 17)
+        self.assertEqual(len(group['commands']), 19)
         self.assertIn('--support-plan-file', group['argv'])
         self.assertNotIn('--plan', group['argv'])
         calls = self.recorded_calls()
         tests = [args for args in calls if args[0] == 'test']
-        self.assertEqual([args[args.index('-p') + 1] for args in tests], sorted(profiles))
+        self.assertEqual([args[args.index('-p') + 1] for args in tests if '--doc' not in args],
+                         sorted(profiles))
+        self.assertEqual([args for args in tests if '--doc' in args],
+                         [['test', '-p', 'oasis7_client_api', '--locked',
+                           '--features', 'action-frame-pilot', '--doc']])
         clippy = [args for args in calls if args[0] == 'clippy']
         self.assertEqual([args[args.index('-p') + 1] for args in clippy],
                          ['oasis7_agent_harness', 'oasis7_browser_game_client',
@@ -974,6 +980,23 @@ fi
             selected = next(args for args in tests if args[args.index('-p') + 1] == profile)
             self.assertIn('--all-targets', selected)
         self.assertEqual(self.state(), before)
+
+    def test_action_pilot_requires_exact_four_doctest_receipt(self):
+        lib = dict(argv=['env', '-u', 'RUSTC_WRAPPER', 'cargo', 'test',
+                         '--locked', '-p', 'oasis7_client_api', '--lib'],
+                   status='passed', tests_expected=1, tests_executed=1)
+        doc = dict(argv=['env', '-u', 'RUSTC_WRAPPER', 'cargo', 'test',
+                         '-p', 'oasis7_client_api', '--locked',
+                         '--features', 'action-frame-pilot', '--doc'],
+                   status='passed', tests_expected=4, tests_executed=4)
+        profiles = ['oasis7_client_api']
+        self.assertTrue(entry.support_complete([lib, doc], profiles))
+        for records in ([lib], [doc, lib], [lib, doc, doc],
+                        [lib, dict(doc, tests_executed=3)],
+                        [lib, dict(doc, tests_expected=0, tests_executed=0)],
+                        [lib, dict(doc, status='failed')],
+                        [lib, dict(doc, argv=doc['argv'][:-3] + ['--doc'])]):
+            self.assertFalse(entry.support_complete(records, profiles))
 
     def test_unsupported_profile_blocks_the_whole_plan_before_any_test(self):
         cases = ('oasis7_agent_api', 'oasis7_dev_test_worker', 'oasis7_custody_worker',
