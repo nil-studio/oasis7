@@ -1,0 +1,55 @@
+name: Legacy Guest freeze once
+on:
+  push:
+    branches: [task/8332-freeze-legacy-guest]
+    paths: [.github/workflows/legacy-guest-freeze-once.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  extract:
+    if: github.repository == 'nil-studio/oasis7' && github.ref == 'refs/heads/task/8332-freeze-legacy-guest'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Download exact historical artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: '15857236234'
+          run-id: '47365657191'
+          repository: nil-studio/oasis7
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/legacy-guest
+      - name: Validate pinned bytes and emit Git blob transport
+        env:
+          ARCHIVE_DIR: ${{ runner.temp }}/legacy-guest
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import base64, hashlib, os, pathlib, tarfile
+          root = pathlib.Path(os.environ['ARCHIVE_DIR'])
+          archive, = root.rglob('ordinary-wasm-fixtures.tar.gz')
+          assert hashlib.sha256(archive.read_bytes()).hexdigest() == 'd15a6176e19559ad063522ad1cc521916d9bde41c226f509911a15a3f05f6462'
+          entries = [
+              ('wasm-fixtures-manifest.json', 4063, '5f546dd22431e7d41cc6b18be02b569a454ef72b2cbd1d811bd51a47b8ec79c6'),
+              ('builtin-test-resources/m1.rule.transfer.wasm', 349764, '2d3a20151d9b8f7766ecc89a8353d0de10bb65c877e10bb898fbbec616cda316'),
+              ('builtin-test-resources/m1.rule.transfer.metadata.json', 8489, '5169e261937f244501d01cfcf3465cb2f81103c1d02e04874d9e7662cc0a7b6f'),
+              ('builtin-test-resources/m1.rule.transfer.build-receipt.json', 8435, 'ab3e1eb20eeae06c26da1ef664613a240bafab97256ebcf18b209a65d294b397'),
+          ]
+          with tarfile.open(archive, 'r:gz') as tar:
+              for path, length, digest in entries:
+                  member = tar.getmember(path)
+                  assert member.isfile() and member.size == length
+                  data = tar.extractfile(member).read()
+                  assert len(data) == length and hashlib.sha256(data).hexdigest() == digest
+                  if path.endswith('.wasm'):
+                      assert data[:8] == b'\0asm\x01\0\0\0'
+                  name = pathlib.PurePosixPath(path).name
+                  oid = hashlib.sha1(b'blob ' + str(length).encode() + b'\0' + data).hexdigest()
+                  encoded = base64.b64encode(data).decode()
+                  print(f'LEGACY_BLOB {name} {length} {digest} {oid}')
+                  for offset in range(0, len(encoded), 2048):
+                      print(f'LEGACY_CHUNK {name} {offset} {encoded[offset:offset+2048]}')
+                  print(f'LEGACY_END {name} {len(encoded)}')
+          PY
