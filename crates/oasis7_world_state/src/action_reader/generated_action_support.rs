@@ -77,6 +77,7 @@ decode_struct!(
         ),
     }
 );
+
 // Source: crates/oasis7_agent_api/src/world_action/support.rs :: EconomicContractFulfillmentKind
 decode_enum!(oasis7_agent_api::world_action::EconomicContractFulfillmentKind, roundtrip_economic_contract_fulfillment_kind, external, "", "", {
     "atomic_exchange" => AtomicExchange,
@@ -115,6 +116,7 @@ decode_struct!(
         target_epoch: ("target_epoch", u64, required),
     }
 );
+
 // Source: crates/oasis7_agent_api/src/world_action/finality_key_rotation.rs :: FinalityKeyRotationProofV1
 decode_struct!(
     oasis7_agent_api::world_action::FinalityKeyRotationProofV1,
@@ -361,6 +363,7 @@ decode_enum!(oasis7_agent_api::world_action::ResourceKind, roundtrip_resource_ki
     "electricity" => Electricity,
     "data" => Data,
 });
+
 // Source: crates/oasis7_agent_api/src/world_action/industrial_work.rs :: RootOperationV1
 decode_struct!(oasis7_agent_api::world_action::RootOperationV1, roundtrip_root_operation_v1 {
     owner_binding_digest: ("owner_binding_digest", String, required),
