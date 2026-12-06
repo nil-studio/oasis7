@@ -221,6 +221,63 @@ def correlate_timings(header, invocations, finished, units, timing_rows, *, comp
 
 
 
+def default_token_candidates(units, invocations):
+    """Locate observed default-token splits, never infer resolver equivalence."""
+    groups = defaultdict(lambda: {False: [], True: []})
+    for unit in units:
+        inv = invocations[unit['invocation']]
+        if (inv['warmup'] or not unit['local'] or not library(unit)
+                or unit['compile_kind'] not in ('host', 'target')
+                or not isinstance(unit.get('target_triple'), str)
+                or not unit['target_triple'] or not unit.get('fingerprint')):
+            continue
+        features = set(unit['features'])
+        key = canonical({
+            'package': unit['package'], 'target': unit['target'],
+            'kind': sorted(unit['kind']), 'crate_types': sorted(unit['crate_types']),
+            'profile': unit['profile'], 'compile_kind': unit['compile_kind'],
+            'target_triple': unit['target_triple'],
+            'features_without_default': sorted(features - {'default'}),
+        })
+        groups[key]['default' in features].append(unit)
+
+    def summarize(side):
+        variants = sorted({invocations[u['invocation']]['variant'] for u in side})
+        fingerprints = sorted({u['fingerprint'] for u in side})
+        return {'observations': len(side), 'fresh': sum(u['fresh'] for u in side),
+                'rebuilt': sum(not u['fresh'] for u in side),
+                'variants': variants[:30], 'variant_count': len(variants),
+                'fingerprints': fingerprints[:30], 'fingerprint_count': len(fingerprints)}
+
+    candidates = []
+    for key, sides in groups.items():
+        without, with_default = sides[False], sides[True]
+        if not without or not with_default:
+            continue
+        # Require at least one cross-variant pair with different fingerprints.
+        # Count rather than enumerate pairs to keep work linear in observations.
+        pairs = Counter((invocations[u['invocation']]['variant'], u['fingerprint'])
+                        for u in with_default)
+        variants = Counter()
+        fingerprints = Counter()
+        for (variant, fingerprint), count in pairs.items():
+            variants[variant] += count
+            fingerprints[fingerprint] += count
+        if not any(len(with_default) - variants[v] - fingerprints[f] + pairs[v, f] > 0
+                   for u in without
+                   for v, f in [(invocations[u['invocation']]['variant'], u['fingerprint'])]):
+            continue
+        candidates.append(dict(json.loads(key), without_default=summarize(without),
+                               with_default=summarize(with_default),
+                               evidence='same_observed_layout_default_token_difference',
+                               dependency_closure_equivalent=None))
+    candidates.sort(key=lambda row: (-(row['without_default']['rebuilt']
+                                       + row['with_default']['rebuilt']),
+                                      canonical(row)))
+    return {'count': len(candidates), 'candidates': candidates[:50],
+            'complete_resolver_equivalence_proven': False}
+
+
 def analyze(rows, cold=None, timing_rows=None):
     if (not isinstance(rows, list) or len(rows) < 2 or len(rows) > MAX_ROWS
             or any(not isinstance(row, dict) for row in rows)):
@@ -305,6 +362,7 @@ def analyze(rows, cold=None, timing_rows=None):
              'fresh': value['fresh'], 'rebuilt': value['rebuilt']}
             for key, value in sorted(counts.items())],
         'observed_feature_split_count': len(splits), 'split_candidates': splits[:50],
+        'default_token_split_evidence': default_token_candidates(units, invocations),
         'weight_status': weight_status, 'local_library_observations': library_total,
         'cold_weight_matches': matched,
         'cold_weight_identity_eligible': identity_eligible,
