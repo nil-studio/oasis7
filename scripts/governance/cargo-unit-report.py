@@ -106,7 +106,8 @@ TIMING_IDENTITY_KEYS = ('source_sha', 'tested_sha', 'policy_sha', 'run', 'attemp
                         'job', 'partition', 'image', 'toolchain')
 
 
-def correlate_timings(header, invocations, finished, units, timing_rows, *, complete):
+def correlate_timings(header, invocations, finished, units, timing_rows, *, complete,
+                      measured_durations=None):
     """Conservative per-invocation pairing of measured rebuilt library rows.
 
     Cargo HTML labels omit full compiler identity. Match only a unique
@@ -189,6 +190,8 @@ def correlate_timings(header, invocations, finished, units, timing_rows, *, comp
                             'duration_ms': sample['duration_ms'],
                             'evidence': 'unique_rebuilt_library_label_in_same_invocation'}
             matched.append(observation)
+            if measured_durations is not None:
+                measured_durations[id(unit)] = sample['duration_ms']
             if sample['duration_ms'] > 0:
                 matched_indices[sample['i']] = observation
         for item in event['units']:
@@ -276,6 +279,64 @@ def default_token_candidates(units, invocations):
                                        + row['with_default']['rebuilt']),
                                       canonical(row)))
     return {'count': len(candidates), 'candidates': candidates[:50],
+            'complete_resolver_equivalence_proven': False}
+
+
+def same_config_fingerprint_candidates(units, invocations, measured_durations, *, successful):
+    """Find cross-variant fingerprint splits with identical observed layout/features.
+
+    This is diagnostic evidence only: dependency closure, compiler inputs and
+    whether a rebuild is avoidable are still unknown. Count measured costs
+    before truncating presentation lists; missing timings stay unknown.
+    """
+    if not successful:
+        return {'status': 'run_not_successful', 'count': 0, 'candidates': [],
+                'duration_sum_is_wall_clock': False}
+    groups = defaultdict(list)
+    for unit in units:
+        if (invocations[unit['invocation']]['warmup'] or not unit['local'] or not library(unit)
+                or unit['compile_kind'] not in ('host', 'target')
+                or not isinstance(unit.get('target_triple'), str) or not unit['target_triple']
+                or not unit.get('fingerprint')):
+            continue
+        key = canonical({'package': unit['package'], 'target': unit['target'],
+                         'kind': sorted(unit['kind']), 'crate_types': sorted(unit['crate_types']),
+                         'profile': unit['profile'], 'compile_kind': unit['compile_kind'],
+                         'target_triple': unit['target_triple'], 'features': sorted(unit['features'])})
+        groups[key].append(unit)
+
+    def summarize(observations):
+        rebuilt = [u for u in observations if not u['fresh']]
+        measured = [measured_durations[id(u)] for u in rebuilt if id(u) in measured_durations]
+        variants = sorted({invocations[u['invocation']]['variant'] for u in observations})
+        return {'observations': len(observations), 'fresh': len(observations) - len(rebuilt),
+                'rebuilt': len(rebuilt), 'measured_rebuilt': len(measured),
+                'unknown_rebuilt': len(rebuilt) - len(measured),
+                'measured_duration_ms_sum': sum(measured) if measured else None,
+                'variants': variants[:30], 'variant_count': len(variants)}
+
+    candidates = []
+    for key, observations in groups.items():
+        by_fingerprint = defaultdict(list)
+        for unit in observations:
+            by_fingerprint[unit['fingerprint']].append(unit)
+        summary = summarize(observations)
+        if len(by_fingerprint) < 2 or summary['variant_count'] < 2:
+            continue
+        detail = [dict(fingerprint=fp, **summarize(items))
+                  for fp, items in by_fingerprint.items()]
+        detail.sort(key=lambda row: (-(row['measured_duration_ms_sum'] or 0),
+                                     -row['rebuilt'], row['fingerprint']))
+        candidates.append(dict(json.loads(key), **summary,
+                               fingerprint_count=len(detail),
+                               rebuilt_fingerprint_count=sum(row['rebuilt'] > 0 for row in detail),
+                               fingerprints=detail[:30],
+                               evidence='same_observed_layout_and_features_distinct_fingerprints',
+                               dependency_closure_equivalent=None))
+    candidates.sort(key=lambda row: (-(row['measured_duration_ms_sum'] or 0),
+                                     -row['rebuilt'], canonical(row)))
+    return {'status': 'observed_candidates', 'count': len(candidates),
+            'candidates': candidates[:50], 'duration_sum_is_wall_clock': False,
             'complete_resolver_equivalence_proven': False}
 
 
@@ -374,6 +435,9 @@ def analyze(rows, cold=None, timing_rows=None):
     else:
         coverage_status = 'complete'
     matched_ratio = fresh_weight / total_weight if successful and total_weight else None
+    measured_durations = {}
+    timing_evidence = correlate_timings(header, invocations, finished, units, timing_rows,
+                                        complete=complete, measured_durations=measured_durations)
     return {
         'schema_version': 1, 'complete': complete,
         'build_success': footer.get('build_success') if footer.get('event') == 'summary' else None,
@@ -394,8 +458,9 @@ def analyze(rows, cold=None, timing_rows=None):
         'cold_weight_observation_coverage': matched / library_total if library_total else None,
         'weighted_library_fresh_matched_only': matched_ratio,
         'weighted_library_fresh': matched_ratio if coverage_status == 'complete' else None,
-        'timing_evidence': correlate_timings(header, invocations, finished, units,
-                                             timing_rows, complete=complete),
+        'timing_evidence': timing_evidence,
+        'same_config_fingerprint_evidence': same_config_fingerprint_candidates(
+            units, invocations, measured_durations, successful=successful),
         'critical_path_saved_seconds': None,
     }
 
