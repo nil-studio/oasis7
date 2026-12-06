@@ -420,7 +420,10 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
     for block in source.split("// Source: ").skip(1) {
         let path = block.lines().next().ok_or("missing generated source")?;
         let (_, name) = path.rsplit_once(" :: ").ok_or("missing declaration name")?;
-        let (owner, _) = model.types.get(name).ok_or("unknown generated declaration")?;
+        let (owner, _) = model
+            .types
+            .get(name)
+            .ok_or("unknown generated declaration")?;
         let shared_action =
             action_closure.contains(name) && !owner.starts_with("crates/oasis7_world_state");
         let group = world_state_group(path, shared_action);
