@@ -524,7 +524,7 @@ class FastExecutionSelection(unittest.TestCase):
 
     def test_process_consumers_keep_viewer_and_required_snapshot_coverage(self):
         viewer = artifacts._load_scope_config()['artifact_build_contracts']['viewer_binary']['package']
-        plan = self.selection(tuple(sorted({'oasis7_chain_runtime', viewer})))
+        plan = self.selection(tuple(sorted({'oasis7_chain_runtime', 'oasis7_legacy_viewer_host', viewer})))
         variants = artifacts.build_variants('ordinary', plan)
         self.assertEqual({name for name, _, _ in variants}, {'required', 'viewer'})
         full = dict(plan, execution_profile='periodic-full', scope='explicit-full')
@@ -538,7 +538,7 @@ class FastExecutionSelection(unittest.TestCase):
     def test_legacy_viewer_process_consumer_registry_is_shared_and_fail_closed(self):
         expected = {
             'oasis7', 'oasis7_chain_runtime', 'oasis7_launcher_backend',
-            'oasis7_simulator',
+            'oasis7_legacy_viewer_host', 'oasis7_simulator',
             artifacts._load_scope_config()['artifact_build_contracts']['viewer_binary']['package'],
         }
         self.assertEqual(artifacts.load_legacy_viewer_process_consumers(), expected)
