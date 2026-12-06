@@ -607,6 +607,60 @@ class UnitTimingSampleTests(unittest.TestCase):
             self.assertEqual(rows[2]['samples'], 1)
 
 
+class TemporaryCustodySchemaConsumerProbe(unittest.TestCase):
+    """One-shot #8456 A0 source inventory; do not merge."""
+
+    def test_tracked_schema_generation_and_custody_consumers(self):
+        root = HERE.parent
+        excluded = ':(exclude)scripts/tests/ci-formal-process-ordinary-and-harnesses.test.py'
+        sha = subprocess.check_output(
+            ['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+
+        def scan(label, pattern, paths):
+            result = subprocess.run(
+                ['git', 'grep', '-n', '-I', '-E', pattern, '--', *paths, excluded],
+                cwd=root, text=True, capture_output=True, timeout=60)
+            self.assertIn(result.returncode, (0, 1), result.stderr[-2000:])
+            rows = result.stdout.splitlines()
+            # No claim of absence on incomplete output.
+            print('custody_schema_inventory=' + json.dumps(dict(
+                tested_sha=sha, label=label, count=len(rows),
+                complete=len(rows) <= 400, rows=rows[:400])), flush=True)
+            return rows
+
+        # Scan tracked files rather than relying on the search index. Include
+        # generators, scripts and documentation as well as Rust call sites.
+        generation = scan(
+            'schema-entrypoints',
+            r'OASIS7_CUSTODY_SCHEMA_OUTPUT|schema_for[[:space:]]*!|schema_for_value|into_root_schema_for|root_schema_for|subschema_for|::json_schema[[:space:]]*[(]|SchemaGenerator|schema[_-]export|export[_-]schema',
+            ['.'])
+        custody = scan(
+            'custody-owner-schema',
+            r'JsonSchema|schemars|schema::|schema_for|SCHEMA_OUTPUT',
+            ['crates/oasis7_custody_core'])
+        scan('custody-types-in-generator-sources',
+             r'OwnerSetupPlanV2|ResourceSelectionSchemaV1|CustodyIntentV1|ApprovalContextV1|SourceRevocation|CustodyManagementCapabilityV1',
+             ['scripts', 'tools', '.github', 'crates/oasis7_agent_api/protocol_codegen'])
+        scan('custody-ci-commands',
+             r'oasis7_custody_core|OASIS7_CUSTODY_SCHEMA_OUTPUT',
+             ['scripts', '.github'])
+        # A known live schema root and known owner derive make a vacuous
+        # invocation or wrong checkout fail, without assuming no consumers.
+        self.assertTrue(any('into_root_schema_for' in row and
+                            'oasis7_agent_api/src/schema.rs' in row
+                            for row in generation))
+        self.assertTrue(any('JsonSchema' in row and
+                            'oasis7_custody_core/src/approval.rs' in row
+                            for row in custody))
+        paths = subprocess.check_output(['git', 'ls-files'], cwd=root,
+                                        text=True).splitlines()
+        candidates = [p for p in paths if 'custody' in p.lower() and
+                      ('schema' in p.lower() or 'codegen' in p.lower())]
+        print('custody_schema_paths=' + json.dumps(dict(
+            tested_sha=sha, count=len(candidates), paths=candidates)),
+            flush=True)
+
+
 class SameConfigFingerprintReportTests(unittest.TestCase):
     def setUp(self):
         spec = importlib.util.spec_from_file_location(
