@@ -85,11 +85,8 @@ fn render_response(result: Result<Value, (u16, &'static str)>) -> ErrorResponse 
         Ok(value) => (200, value),
         Err((status, code)) => (
             status,
-            serde_json::to_value(ReadBootstrapError::new(
-                code,
-                matches!(status, 429 | 503),
-            ))
-            .expect("ReadBootstrapError must serialize"),
+            serde_json::to_value(ReadBootstrapError::new(code, matches!(status, 429 | 503)))
+                .expect("ReadBootstrapError must serialize"),
         ),
     };
     if body.to_string().len() > MAX_READ_RESPONSE_BYTES {

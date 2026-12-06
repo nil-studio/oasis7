@@ -339,10 +339,7 @@ fn render_response_read_bootstrap_error_preserves_wire_bytes_and_503_retryabilit
     );
     let parsed: ReadBootstrapError =
         serde_json::from_str(rate_limited.body().as_ref().unwrap()).unwrap();
-    assert_eq!(
-        parsed,
-        ReadBootstrapError::new("read_limit_exceeded", true)
-    );
+    assert_eq!(parsed, ReadBootstrapError::new("read_limit_exceeded", true));
 
     let backend_down = render_response(Err((503, "backend_unavailable")));
     assert_eq!(backend_down.status(), 503);
