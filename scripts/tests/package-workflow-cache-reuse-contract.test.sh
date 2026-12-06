@@ -1201,7 +1201,7 @@ for ref, workflow_sha, event, mode, status, guard in itertools.product(
     for key in sorted(context, key=len, reverse=True):
         expression = expression.replace(key, repr(context[key]))
     expected = (ref == "refs/heads/main" and workflow_sha == "event" and status == "success"
-                and guard == "true" and (event == "schedule" or event == "workflow_dispatch" and mode == "full"))
+                and guard == "true" and (event in ("push", "schedule") or event == "workflow_dispatch" and mode == "full"))
     assert eval(expression.replace("&&", " and ").replace("||", " or "), {"__builtins__": {}}) == expected
 
 # Maintenance is optional to packaging and never an artifact/publish gate.

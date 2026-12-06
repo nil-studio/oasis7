@@ -240,6 +240,58 @@ fn step_with_modules_routes_actions() {
 
 #[test]
 fn step_with_modules_routes_post_action_with_effective_action_and_result_event() {
+    assert_modify_phase_contract(
+        Action::MoveAgent {
+            agent_id: "agent-1".to_string(),
+            to: pos(1, 0),
+        },
+        "action.move_agent",
+        None,
+    );
+}
+
+#[test]
+fn step_with_modules_modify_strips_committed_recipe_origin() {
+    let action: Action = serde_json::from_value(serde_json::json!({
+        "type": "ScheduleRecipe",
+        "data": {
+            "requester_agent_id": "agent-1",
+            "factory_id": "factory",
+            "recipe_id": "recipe",
+            "plan": {
+                "accepted_batches": 1,
+                "consume": [], "produce": [], "byproducts": [],
+                "power_required": 0, "duration_ticks": 1
+            },
+            "logistics_route_ids": [], "logistics_path_ids": []
+        }
+    }))
+    .unwrap();
+    let origin: crate::CommittedRecipeOrigin = serde_json::from_value(serde_json::json!({
+        "submission": {
+            "verified_player_id": "player",
+            "public_key": "a".repeat(64),
+            "auth_nonce": 1,
+            "requester_agent_id": "agent-1",
+            "factory_id": "factory",
+            "recipe_id": "recipe"
+        },
+        "consensus_action_id": 7,
+        "consensus_submitter_player_id": "player",
+        "action_payload_hash": "b".repeat(64),
+        "committed_height": 3,
+        "action_root": "c".repeat(64)
+    }))
+    .unwrap();
+    assert!(origin.matches_recipe("agent-1", "factory", "recipe"));
+    assert_modify_phase_contract(action, "action.economy.schedule_recipe", Some(origin));
+}
+
+fn assert_modify_phase_contract(
+    original_action: Action,
+    original_label: &str,
+    origin: Option<crate::CommittedRecipeOrigin>,
+) {
     let mut world = World::new();
     world.set_policy(PolicySet::allow_all());
 
@@ -262,7 +314,7 @@ fn step_with_modules_routes_post_action_with_effective_action_and_result_event()
             exports: vec!["reduce".to_string()],
             subscriptions: vec![ModuleSubscription {
                 event_kinds: Vec::new(),
-                action_kinds: vec!["action.move_agent".to_string()],
+                action_kinds: vec![original_label.to_string()],
                 stage: Some(ModuleSubscriptionStage::PreAction),
                 filters: None,
             }],
@@ -325,10 +377,12 @@ fn step_with_modules_routes_post_action_with_effective_action_and_result_event()
     });
     world.step().unwrap();
 
-    let action_id = world.submit_action(Action::MoveAgent {
-        agent_id: "agent-1".to_string(),
-        to: pos(1, 0),
-    });
+    let action_id = match origin.clone() {
+        Some(origin) => world
+            .submit_recipe_action_with_origin(original_action.clone(), origin)
+            .unwrap(),
+        None => world.submit_action(original_action.clone()),
+    };
     let override_action = Action::MoveAgent {
         agent_id: "agent-1".to_string(),
         to: pos(9, 0),
@@ -361,6 +415,18 @@ fn step_with_modules_routes_post_action_with_effective_action_and_result_event()
     world.step_with_modules(&mut sandbox).unwrap();
 
     assert_eq!(sandbox.requests.len(), 2);
+    let rule_input: ModuleCallInput =
+        serde_cbor::from_slice(&sandbox.requests[0].input).expect("decode rule input");
+    assert_eq!(rule_input.ctx.stage.as_deref(), Some("pre_action"));
+    let original: ActionEnvelope = serde_cbor::from_slice(
+        rule_input.action.as_deref().expect("pre_action action bytes"),
+    )
+    .expect("decode original action");
+    assert_eq!(original.id, action_id);
+    assert_eq!(original.action, original_action);
+    assert_eq!(original.committed_recipe_origin, origin);
+    assert!(original.governance_authorization.is_none());
+
     let observer_input: ModuleCallInput =
         serde_cbor::from_slice(&sandbox.requests[1].input).expect("decode observer input");
     assert_eq!(observer_input.ctx.stage.as_deref(), Some("post_action"));
@@ -372,6 +438,8 @@ fn step_with_modules_routes_post_action_with_effective_action_and_result_event()
     )
     .expect("decode effective action");
     assert_eq!(observed_action.id, action_id);
+    assert!(observed_action.governance_authorization.is_none());
+    assert!(observed_action.committed_recipe_origin.is_none());
     match observed_action.action {
         Action::MoveAgent { agent_id, to } => {
             assert_eq!(agent_id, "agent-1");
@@ -387,6 +455,8 @@ fn step_with_modules_routes_post_action_with_effective_action_and_result_event()
             .expect("post_action result event bytes"),
     )
     .expect("decode post_action event");
+    let result_event_id = observed_event.id;
+    assert_eq!(observed_event.caused_by, Some(CausedBy::Action(action_id)));
     match observed_event.body {
         WorldEventBody::Domain(DomainEvent::AgentMoved { agent_id, to, .. }) => {
             assert_eq!(agent_id, "agent-1");
@@ -398,6 +468,40 @@ fn step_with_modules_routes_post_action_with_effective_action_and_result_event()
         world.state().agents.get("agent-1").unwrap().state.pos,
         pos(9, 0)
     );
+
+    // Observe the real journal, not a reconstruction from sandbox outputs.
+    // The exact durable order is decision -> override -> movement result.
+    let mut trace = Vec::new();
+    for event in &world.journal().events {
+        if event.caused_by != Some(CausedBy::Action(action_id)) {
+            continue;
+        }
+        match &event.body {
+            WorldEventBody::RuleDecisionRecorded(record) => {
+                assert_eq!(record.action_id, action_id);
+                assert_eq!(record.module_id, "m.rule.override");
+                assert_eq!(record.stage, ModuleSubscriptionStage::PreAction);
+                assert_eq!(record.verdict, RuleVerdict::Modify);
+                assert_eq!(record.override_action.as_ref(), Some(&override_action));
+                trace.push("decision");
+            }
+            WorldEventBody::ActionOverridden(record) => {
+                assert_eq!(record.action_id, action_id);
+                assert_eq!(record.original_action, original_action);
+                assert_eq!(record.override_action, override_action);
+                trace.push("override");
+            }
+            WorldEventBody::Domain(DomainEvent::AgentMoved { .. }) => {
+                assert_eq!(event.id, result_event_id);
+                trace.push("result");
+            }
+            WorldEventBody::Domain(DomainEvent::ActionRejected { .. }) => {
+                panic!("modified action must not be rejected");
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(trace, ["decision", "override", "result"]);
 }
 
 impl ModuleSandbox for TickLifecycleSandbox {

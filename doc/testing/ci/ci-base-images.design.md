@@ -54,7 +54,7 @@ Actions 工具归档的兼容性还包含实际 archive path 和压缩方式；�
 已发布并投入仓库消费的基础镜像目标在受管清单 `scripts/ci-release-web-image.py::PUBLISHED_CI_BASE_IMAGES` 中集中登记唯一真值 `{target -> (repository, digest, image_source, publication_run_id)}`：
 1. 工作流（`.github/workflows/*.yml`）、控制脚本（`scripts/*.py`、`scripts/*.sh`）及派生叶 `docker/ci-base/*/Dockerfile` 中全部 `ci-<target>@sha256:<64hex>` 引用，以及 `scripts/ci-rust-cache-admission.py::FAMILIES` 中全部带镜像摘要的缓存命名空间，须在契约单测中与 `PUBLISHED_CI_BASE_IMAGES` 的 `digest` 精确一致；提前修改 `docker/ci-base/**` 构建下一代候选镜像但尚未切换已发布 `@sha256:` 摘要的 PR 不受影响。
 2. 所有校验冻结构建源的消费入口（含 `rust.yml` 与 `rust-full.yml` 的 `viewer-image-contract`、`rust-cache.yml::web-wasm-cache`、`release-packages.yml` 的 `plan`/`release_gate_web` 及 `scripts/package-release-runtime-container.py`）须与所消费镜像在 `PUBLISHED_CI_BASE_IMAGES` 中登记的同一 `image_source`（当前 Node.js 26 统一基线为 `c07add93dad91431870597ea9a476d8d8e2097dc`，发布运行 `47366618439`）成套切换，禁止出现新 `digest` 搭配旧 `image_source` 的半边提升（`legacy-support-image-contract` 仅作为旧版 `workspace_support` 的 `is-ancestor` 历史兼容下界保留原锚点）。
-3. 批量提升基础镜像摘要的切流 PR 须同步更新消费端 `digest`、`image_source`、缓存准入 `FAMILIES` 与维护 `RETIRED_NAMESPACES`，并在切流后及时通过 `rust-cache.yml` 或主干可信构建完成新镜像缓存预热，配合 `--recover` 高水位退役镜像预驱逐避免 20 GB 缓存池死锁。
+3. 批量提升基础镜像摘要的切流 PR 须同步更新消费端 `digest`、`image_source`、缓存准入 `FAMILIES` 与维护 `RETIRED_NAMESPACES`，并在切流合入 `main` 时立即触发新镜像缓存预热（`ordinary-image` 通过 `MAIN_FAST_CACHE_ROTATION_FILES` 绕过 `main-fast` 冷却，`rust-cache.yml` 的 `rust-image-native` / `rust-image-component-cache` / `web-wasm-cache` 通过限定镜像与预热输入路径的 `main` `push` 触发并在 `ci-rust-cache-admission.py` 沿同一 `refs/heads/main`、`workflow_sha == sha` 与精确镜像边界准入，同时坚持按完整 digest 严格隔离、不做跨 digest restore 回退），配合 `--recover` 高水位退役镜像预驱逐避免 20 GB 缓存池死锁。
 
 ## 迁移与验收验证
 

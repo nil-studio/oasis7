@@ -237,6 +237,12 @@ class AdmissionTests(unittest.TestCase):
                 self.run['event'] = 'schedule'
                 self.assertTrue(admission.check_archive(self.archive, environment, self.api)['allowed'])
                 self.assertIn(namespace, admission.maintenance.DEPENDENCY_NAMESPACES)
+                self.run['event'] = 'push'
+                push_env = environment | {'GITHUB_EVENT_NAME': 'push'}
+                self.assertTrue(admission.check_archive(self.archive, push_env, self.api)['allowed'])
+                self.assertFalse(admission.check_archive(self.archive, push_env | {'GITHUB_REF': 'refs/heads/topic'}, self.api)['allowed'])
+                self.assertFalse(admission.check_archive(self.archive, push_env | {'GITHUB_WORKFLOW_SHA': 'a' * 40}, self.api)['allowed'])
+                self.run['event'] = 'schedule'
                 for change in ({'GITHUB_REF': 'refs/pull/1/merge'}, {'GITHUB_EVENT_NAME': 'pull_request'},
                                {'INPUT_SHARED-KEY': 'ci-shared-native-trusted-v4'},
                                {'INPUT_SHARED-KEY': admission.maintenance.RUST_IMAGE_DEPENDENCY_NAMESPACE},

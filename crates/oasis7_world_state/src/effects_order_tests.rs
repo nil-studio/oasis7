@@ -375,20 +375,35 @@ fn isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_pare
     // visits stopped at row 30; 100m visits then exhausted 2^34 virtual work
     // bytes after 26,933,326 visits. These are neither IO/wire limits nor a
     // production default or M1 performance qualification.
-    isolated_effects_bootstrap_fixture(100_000_000, 1 << 36, false);
+    let duplicates = if cfg!(feature = "test_tier_full") {
+        66
+    } else {
+        10
+    };
+    isolated_effects_bootstrap_fixture(duplicates, 100_000_000, 1 << 36, false);
 }
 
 #[test]
 fn isolated_effects_bootstrap_insufficient_work_keeps_parent_and_originals() {
-    isolated_effects_bootstrap_fixture(10_000_000, 1 << 34, true);
+    let (duplicates, visits) = if cfg!(feature = "test_tier_full") {
+        (66, 10_000_000)
+    } else {
+        (10, 500_000)
+    };
+    isolated_effects_bootstrap_fixture(duplicates, visits, 1 << 34, true);
 }
 
-fn isolated_effects_bootstrap_fixture(visits: u64, virtual_bytes: u64, insufficient: bool) {
+fn isolated_effects_bootstrap_fixture(
+    duplicates: usize,
+    visits: u64,
+    virtual_bytes: u64,
+    insufficient: bool,
+) {
     let memory = MemoryBudget::new(256 << 20, 0).unwrap();
     let pages = Pages::new(&memory);
     let parent = RootSetV1::empty("effects-bootstrap".into(), [7; 32]).unwrap();
     let mut pending = crate::control_page_cbor::tests::effects(3, 64);
-    for _ in 0..66 {
+    for _ in 0..duplicates {
         pending.push_back(pending[0].clone());
     }
     let mut other_era = pending[0].clone();
@@ -486,7 +501,7 @@ fn isolated_effects_bootstrap_fixture(visits: u64, virtual_bytes: u64, insuffici
     assert!(consumed > 0 && consumed < visits);
     assert!(virtual_bytes_consumed > 0 && virtual_bytes_consumed < virtual_bytes);
     assert_eq!(parent.state_root(StateNamespaceV1::Effects).leaf_count, 0);
-    assert_eq!(pending.len(), 70);
+    assert_eq!(pending.len(), 4 + duplicates);
     assert_eq!(inflight.len(), 2);
     let copied = copy_standard_closure(&pages, &roots);
     change(&copied, roots, |io| {
@@ -501,11 +516,14 @@ fn isolated_effects_bootstrap_fixture(visits: u64, virtual_bytes: u64, insuffici
                 sequences.push(loc.sequence);
                 Ok(())
             })?,
-            67
+            (1 + duplicates) as u64
         );
         assert_eq!(sequences[0], 0);
-        assert_eq!(sequences[66], 68);
-        assert_eq!(identity::visit(io, &pending[69], head.8, |_, _| Ok(()))?, 1);
+        assert_eq!(sequences[duplicates], (2 + duplicates) as u64);
+        assert_eq!(
+            identity::visit(io, &pending[3 + duplicates], head.8, |_, _| Ok(()))?,
+            1
+        );
         let linked = io.find(b"z")?.unwrap();
         let value = reader::read_link_value_owned(io.source, &linked.payload, io.ctx, 32 << 10)?;
         assert_eq!(value.value(), links.get("z").unwrap());
