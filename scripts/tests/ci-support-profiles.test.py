@@ -762,7 +762,7 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
                 (member / 'Cargo.toml').write_text('[package]\nname="' + package + '"\n'
                     '[features]\ntrusted_feature=[]\ncandidate_feature=[]\ntest_tier_full=[]\n')
             marker = '  run_group "$group"\n'
-            driver = DRIVER.replace(marker, '  run_cargo() { printf "cargo %s\\n" "$*"; }\n' + marker)
+            driver = DRIVER.replace(marker, '  run_cargo() { printf "cargo %s\\n" "$*"; if [[ "$*" == "test -p oasis7_proto --locked --doc" ]]; then echo "running 1 test"; echo "test result: ok. 1 passed; 0 failed; 0 ignored;"; echo "running 4 tests"; echo "test result: ok. 4 passed; 0 failed; 0 ignored;"; fi; }\n' + marker)
             (scripts / 'ci-tests.sh').write_text(driver)
             plan = dict(scope='full', groups=['workspace_support'], fast_plan_version=1,
                         test_policy_changed=True, execution_profile='pr-fast',
@@ -859,6 +859,13 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
                     '[features]\ntest_tier_required=[]\ntest_tier_full=["test_tier_required"]\ntrusted_feature=[]\n')
                 (crate / 'src/lib.rs').write_text('#![cfg_attr(target_arch="wasm32", no_std)]\n'
                     '#[cfg(all(test, feature="trusted_feature"))] #[test] fn trusted_feature_case() {}\n')
+                if package == 'oasis7_proto':
+                    # Exercise actual rustdoc with the same positive/negative
+                    # inventory as the selected support contract.
+                    with (crate / 'src/lib.rs').open('a') as stream:
+                        stream.write('/// ```\n/// assert_eq!(1, 1);\n/// ```\n'
+                                     + '/// ```compile_fail\n/// let _: u8 = "bad";\n/// ```\n' * 4
+                                     + 'pub fn frame_fixture() {}\n')
             def command(*args, check=True):
                 result = subprocess.run(args, cwd=root, text=True, capture_output=True,
                                         env=dict(os.environ, CARGO_TARGET_DIR=str(root / 'target')))
@@ -1015,6 +1022,7 @@ run() {
   if [[ "$1" == */tools/action_seed_codegen/check-json-features.py ]]; then "$@"; fi
 }
 run_cargo() {
+  if [[ "$*" == "test -p oasis7_proto --locked --doc" ]]; then echo "running 1 test"; echo "test result: ok. 1 passed; 0 failed; 0 ignored;"; echo "running 4 tests"; echo "test result: ok. 4 passed; 0 failed; 0 ignored;"; fi
   if [[ "$*" == "test -p action_seed_codegen --all-targets --locked" ]]; then
     echo '["tool-test"]' >> "$ACTION_CALLS"
     [[ "$ACTION_FAIL" != tool-test ]] || return 29
@@ -1521,7 +1529,7 @@ class MaterializedDualContractAndZeroEngineImportTests(unittest.TestCase):
             self.assertFalse((scripts / 'ci_engine').exists())
             self.assertFalse((scripts / 'plan-rust-required-scope.py').exists())
             marker = '  run_group "$group"\n'
-            driver = DRIVER.replace(marker, '  run_cargo() { printf "cargo %s\\n" "$*"; }\n  run_cargo_clippy() { :; }\n' + marker)
+            driver = DRIVER.replace(marker, '  run_cargo() { printf "cargo %s\\n" "$*"; if [[ "$*" == "test -p oasis7_proto --locked --doc" ]]; then echo "running 1 test"; echo "test result: ok. 1 passed; 0 failed; 0 ignored;"; echo "running 4 tests"; echo "test result: ok. 4 passed; 0 failed; 0 ignored;"; fi; }\n  run_cargo_clippy() { :; }\n' + marker)
             (scripts / 'ci-tests.sh').write_text(driver, encoding='utf-8')
 
             # 1. Test ci-test-artifacts.py S2 -> S5 fail-closed rejection and S5 direct contract read.
