@@ -407,6 +407,7 @@ impl World {
         self.verify_catalog_freshness_with_input_work(
             catalog,
             manifest,
+            self.journal.events.last().map_or(0, |event| event.id),
             &mut crate::world::paged_actions::commands::authorization::input::HotInputWork {
                 root: &mut root,
             },

@@ -11,11 +11,34 @@ impl World {
         staged_context: Option<&(String, oasis7_agent_api::CapabilityInvocationContext)>,
         work: &mut K,
     ) -> Result<CommandPreflight<'_>, K::Error> {
+        self.validate_trusted_command_inputs_in_view(
+            &crate::world::paged_actions::commands::authorization::read_view::CommandReadView::base(
+                self,
+            ),
+            grant,
+            catalog,
+            response,
+            staged_context,
+            work,
+        )
+    }
+
+    pub(in crate::world) fn validate_trusted_command_inputs_in_view<
+        K: crate::world::paged_actions::commands::authorization::input::CommandInputWork,
+    >(
+        &self,
+        view: &crate::world::paged_actions::commands::authorization::read_view::CommandReadView<'_>,
+        grant: &CapabilityGrantV2,
+        catalog: &CapabilityCatalogSnapshot,
+        response: &AgentCommandResponse,
+        staged_context: Option<&(String, oasis7_agent_api::CapabilityInvocationContext)>,
+        work: &mut K,
+    ) -> Result<CommandPreflight<'_>, K::Error> {
         work.grant_shape(grant)?;
         if !work.grant_hashes(grant)? {
             return Err(work.denied("grant canonical body hash or id mismatch"));
         }
-        work.root(self)?;
+        work.root(view)?;
         work.catalog_shape(catalog)?;
         work.response_shape(response)?;
         let catalog_hash = work.catalog_hash(catalog)?;
@@ -26,15 +49,16 @@ impl World {
         if !work.matches_catalog(response, catalog)? {
             return Err(work.denied("response does not match catalog snapshot"));
         }
-        work.invocation(self, grant, catalog, response, staged_context)?;
+        work.invocation(view, grant, catalog, response, staged_context)?;
         if grant.issued_at_tick > self.state.time {
             return Err(work.denied("grant is not issued at the current logical tick"));
         }
         let request_hash = work.request_hash(response)?;
         let nonce_key_hash = work.nonce_key(grant, &response.response_nonce)?;
-        work.lookup(self.capability_nonce_records.len(), &nonce_key_hash)?;
-
-        if let Some(record) = self.capability_nonce_records.get(&nonce_key_hash) {
+        for count in view.nonce_reads().into_iter().flatten() {
+            work.lookup(count, &nonce_key_hash)?;
+        }
+        if let Some(record) = view.nonce(&nonce_key_hash) {
             work.compare(&[&record.request_hash, &request_hash], 1)?;
             if record.request_hash != request_hash {
                 return Err(work.nonce_conflict(
@@ -44,10 +68,12 @@ impl World {
                 ));
             }
             if let Some(receipt_id) = &record.committed_receipt_id {
-                work.lookup(self.capability_authorization_receipts.len(), receipt_id)?;
-                if let Some(receipt) = self.capability_authorization_receipts.get(receipt_id) {
+                for count in view.audit_reads().into_iter().flatten() {
+                    work.lookup(count, receipt_id)?;
+                }
+                if let Some(receipt) = view.audit(receipt_id) {
                     return Ok(CommandPreflight::Idempotent(Box::new(
-                        work.idempotent(receipt)?,
+                        work.idempotent(view, receipt_id, receipt)?,
                     )));
                 }
             }
@@ -99,7 +125,7 @@ impl World {
         }
         work.audience(self, grant, catalog, response)?;
 
-        work.authority(self, grant)?;
+        work.authority(view, grant)?;
 
         let manifest = work.manifest(
             self,
@@ -206,20 +232,16 @@ impl World {
         {
             return Err(work.denied("grant is not eligible for selected catalog entry"));
         }
-        work.freshness(self, catalog, manifest)?;
-        work.immutable(self, grant)?;
-        let state_hash_before = work.state_hash(self)?;
-        let world_head_before = self
-            .journal
-            .events
-            .last()
-            .map(|event| event.id)
-            .unwrap_or(0);
+        work.freshness(view, catalog, manifest)?;
+        work.immutable(view, grant)?;
+        let state_hash_before = work.state_hash(view)?;
+        let world_head_before = view.head;
         let budget_key = work.budget_key(grant)?;
-        work.lookup(self.capability_budget_accounts.len(), &budget_key)?;
-        let budget_account = self
-            .capability_budget_accounts
-            .get(&budget_key)
+        for count in view.budget_reads().into_iter().flatten() {
+            work.lookup(count, &budget_key)?;
+        }
+        let budget_account = view
+            .budget(&budget_key)
             .ok_or_else(|| work.denied("capability budget account is not available"))?;
         let budget_before = budget_account.remaining_units;
         let budget_before_spent = budget_account.spent_units;
@@ -251,9 +273,34 @@ impl World {
         staged_context: Option<(&str, &oasis7_agent_api::CapabilityInvocationContext)>,
         work: &mut K,
     ) -> Result<(), K::Error> {
+        self.verify_invocation_context_in_view(
+            &crate::world::paged_actions::commands::authorization::read_view::CommandReadView::base(
+                self,
+            ),
+            grant,
+            catalog,
+            response,
+            staged_context,
+            work,
+        )
+    }
+
+    pub(in crate::world) fn verify_invocation_context_in_view<
+        K: crate::world::paged_actions::commands::authorization::input::CommandInputWork,
+    >(
+        &self,
+        view: &crate::world::paged_actions::commands::authorization::read_view::CommandReadView<'_>,
+        grant: &CapabilityGrantV2,
+        catalog: &CapabilityCatalogSnapshot,
+        response: &AgentCommandResponse,
+        staged_context: Option<(&str, &oasis7_agent_api::CapabilityInvocationContext)>,
+        work: &mut K,
+    ) -> Result<(), K::Error> {
         let key = work.context_key(&grant.grant_id, &response.response_nonce)?;
-        work.lookup(self.capability_invocation_contexts.len(), &key)?;
-        let mut hot_context = self.capability_invocation_contexts.get(&key);
+        for count in view.context_reads().into_iter().flatten() {
+            work.lookup(count, &key)?;
+        }
+        let mut hot_context = view.context(&key);
         if hot_context.is_none()
             && let Some((staged_key, value)) = staged_context
         {
@@ -263,8 +310,10 @@ impl World {
             }
         }
         if hot_context.is_none() {
-            work.lookup(self.capability_invocation_contexts.len(), &grant.grant_id)?;
-            hot_context = self.capability_invocation_contexts.get(&grant.grant_id);
+            for count in view.context_reads().into_iter().flatten() {
+                work.lookup(count, &grant.grant_id)?;
+            }
+            hot_context = view.context(&grant.grant_id);
         }
         let retained_context;
         let context = if let Some(context) = hot_context {
@@ -305,6 +354,23 @@ impl World {
         inputs: crate::world::paged_actions::commands::authorization::input::CommandLiveInputs<'_>,
         work: &mut K,
     ) -> Result<(), K::Error> {
+        self.verify_live_authorization_in_view(
+            &crate::world::paged_actions::commands::authorization::read_view::CommandReadView::base(
+                self,
+            ),
+            inputs,
+            work,
+        )
+    }
+
+    pub(in crate::world) fn verify_live_authorization_in_view<
+        K: crate::world::paged_actions::commands::authorization::input::CommandInputWork,
+    >(
+        &self,
+        view: &crate::world::paged_actions::commands::authorization::read_view::CommandReadView<'_>,
+        inputs: crate::world::paged_actions::commands::authorization::input::CommandLiveInputs<'_>,
+        work: &mut K,
+    ) -> Result<(), K::Error> {
         let crate::world::paged_actions::commands::authorization::input::CommandLiveInputs {
             grant,
             catalog,
@@ -313,15 +379,8 @@ impl World {
             world_head_before,
             staged_context,
         } = inputs;
-        work.root(self)?;
-        if self
-            .journal
-            .events
-            .last()
-            .map(|event| event.id)
-            .unwrap_or(0)
-            < world_head_before
-        {
+        work.root(view)?;
+        if view.head < world_head_before {
             return Err(work.denied("staged world head moved backwards"));
         }
         if self.state.time > catalog.valid_until_tick {
@@ -367,8 +426,8 @@ impl World {
         if grant.status != "verified" {
             return Err(work.denied("grant status changed before commit"));
         }
-        work.invocation_parts(self, grant, catalog, response, staged_context)?;
-        work.authority(self, grant)
+        work.invocation_parts(view, grant, catalog, response, staged_context)?;
+        work.authority(view, grant)
     }
 
     pub(in crate::world) fn verify_catalog_freshness_with_input_work<
@@ -377,14 +436,9 @@ impl World {
         &self,
         catalog: &CapabilityCatalogSnapshot,
         manifest: &oasis7_wasm_abi::ModuleManifest,
+        head: u64,
         work: &mut K,
     ) -> Result<(), K::Error> {
-        let head = self
-            .journal
-            .events
-            .last()
-            .map(|event| event.id)
-            .unwrap_or(0);
         if catalog.world_head != head
             || catalog.logical_tick != self.state.time
             || self.state.time > catalog.valid_until_tick

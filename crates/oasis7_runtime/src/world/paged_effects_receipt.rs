@@ -2,7 +2,7 @@
 use super::*;
 #[path = "paged_effects_receipt_allocations.rs"]
 mod allocations;
-pub(in super::super) use allocations::PreparedAuditData;
+pub(in super::super) use allocations::{PreparedAuditBatch, PreparedAuditData, ReadyAuditBatch};
 use oasis7_world_state::{
     commitment_envelope::AuthorizationRootCommitmentView,
     control_page_cbor::{ReceiptClosure, indexed_effect_authorization_root},
@@ -35,12 +35,18 @@ struct Candidate {
     key: MemoryReservation,
     data: MemoryReservation,
 }
-pub(super) struct ReceiptFrameState {
+pub(in crate::world::paged_actions) struct ReceiptFrameState {
     changes: Vec<Candidate>,
     root: Option<String>,
     root_fee: Option<MemoryReservation>,
     _capacity: MemoryReservation,
     maximum: usize,
+    ordered: bool,
+}
+/// The actual closure fields precede the batch that owns their funders in the
+/// mixed Ready carrier. No audit body or signature is reconstructed here.
+pub(in crate::world::paged_actions) struct ReadyMixedReceiptChanges {
+    state: ReceiptFrameState,
 }
 pub(super) struct ReadyReceiptFrame {
     state: ReceiptFrameState,
@@ -57,9 +63,12 @@ fn mul(a: usize, b: usize) -> Result<usize, PagedActionError> {
 }
 fn search_work<C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
-    keys: impl Iterator<Item = usize>,
+    keys: impl ExactSizeIterator<Item = usize>,
     id: &str,
 ) -> Result<(), PagedActionError> {
+    let count = keys.len();
+    let height = (usize::BITS - count.max(1).leading_zeros()) as usize;
+    ctx.charge_work(add(add(mul(count, 2)?, height)?, 1)? as u64, 0)?;
     for len in keys {
         ctx.charge_work(1, add(len, id.len())? as u64)?;
     }
@@ -76,6 +85,23 @@ impl ReceiptFrameState {
         if maximum == 0 || maximum > 64 {
             return Err(PagedActionError::Invalid("receipt batch bound"));
         }
+        Self::allocate(ctx, maximum, false)
+    }
+    pub(in crate::world::paged_actions) fn new_mixed<C: FnMut() -> bool>(
+        ctx: &mut ControlPageContext<'_, C>,
+        maximum: usize,
+    ) -> Result<Self, PagedActionError> {
+        ctx.qualify_owned_control_allocations()?;
+        if maximum == 0 {
+            return Err(PagedActionError::Invalid("receipt batch bound"));
+        }
+        Self::allocate(ctx, maximum, true)
+    }
+    fn allocate<C: FnMut() -> bool>(
+        ctx: &mut ControlPageContext<'_, C>,
+        maximum: usize,
+        ordered: bool,
+    ) -> Result<Self, PagedActionError> {
         let capacity = ctx
             .memory_budget()
             .reserve(mul(maximum, size_of::<Candidate>())?, MemoryClass::Ordinary)?;
@@ -89,7 +115,38 @@ impl ReceiptFrameState {
             root_fee: None,
             _capacity: capacity,
             maximum,
+            ordered,
         })
+    }
+    pub(in crate::world::paged_actions) fn closures<'a, C: FnMut() -> bool>(
+        &'a self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<
+        impl ExactSizeIterator<Item = &'a ReceiptClosure> + Clone + use<'a, C>,
+        PagedActionError,
+    > {
+        ctx.charge_work(add(mul(self.changes.len(), 2)?, 1)? as u64, 0)?;
+        Ok(self.changes.iter().map(|c| &c.closure))
+    }
+    pub(in crate::world::paged_actions) fn discard_replaced_audit<C: FnMut() -> bool>(
+        &mut self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        search_work(
+            ctx,
+            self.changes.iter().map(|c| c.closure.receipt_id.len()),
+            key,
+        )?;
+        if let Some(index) = self
+            .changes
+            .iter()
+            .position(|c| c.closure.receipt_id == key)
+        {
+            ctx.charge_work((self.changes.len() - index) as u64, 0)?;
+            drop(self.changes.remove(index));
+        }
+        Ok(())
     }
     fn candidate<C: FnMut() -> bool>(
         &mut self,
@@ -125,6 +182,43 @@ impl ReceiptFrameState {
                 "effect receipt authorization link has no audit receipt",
             )?);
         };
+        self.candidate_from_audit(previous, audit, audit_id, identity, ctx)
+    }
+    pub(in crate::world::paged_actions) fn candidate_in_view<C: FnMut() -> bool>(
+        &mut self,
+        view: &crate::world::paged_actions::commands::authorization::read_view::CommandReadView<'_>,
+        audit_id: &str,
+        identity: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        search_work(
+            ctx,
+            self.changes.iter().map(|c| c.closure.receipt_id.len()),
+            audit_id,
+        )?;
+        let previous = self
+            .changes
+            .iter()
+            .position(|c| c.closure.receipt_id == audit_id);
+        if previous.is_none() && self.changes.len() == self.maximum {
+            return Err(PagedActionError::Invalid("receipt audit batch bound"));
+        }
+        let Some(audit) = view.paid_audit(audit_id, ctx)? else {
+            return Err(denied(
+                ctx,
+                "effect receipt authorization link has no audit receipt",
+            )?);
+        };
+        self.candidate_from_audit(previous, audit, audit_id, identity, ctx)
+    }
+    fn candidate_from_audit<C: FnMut() -> bool>(
+        &mut self,
+        previous: Option<usize>,
+        audit: &crate::CapabilityAuthorizationAuditReceipt,
+        audit_id: &str,
+        identity: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
         let (first, ids) = previous.map_or(
             (
                 &audit.committed_effect_receipt_id,
@@ -184,6 +278,21 @@ impl ReceiptFrameState {
         let candidate = Candidate { closure, key, data };
         if let Some(i) = previous {
             self.changes[i] = candidate;
+        } else if self.ordered {
+            // Only the new mixed constructor selects ordered storage. Original
+            // single-Effects candidates retain their existing append order.
+            let levels = (usize::BITS - self.changes.len().max(1).leading_zeros()) as usize;
+            let comparisons = mul(add(levels, 1)?, 2)?;
+            ctx.charge_work(
+                comparisons as u64,
+                mul(comparisons, mul(audit_id.len(), 2)?)? as u64,
+            )?;
+            let index = self
+                .changes
+                .binary_search_by(|c| c.closure.receipt_id.as_str().cmp(audit_id))
+                .expect_err("new mixed closure key");
+            ctx.charge_work((self.changes.len() - index) as u64, 0)?;
+            self.changes.insert(index, candidate);
         } else {
             self.changes.push(candidate);
         }
@@ -313,6 +422,24 @@ impl ReceiptFrameState {
         }
         stage.push_receipt(world, receipt, ctx).map_err(stage_error)
     }
+    pub(in crate::world::paged_actions) fn prepare_mixed<C: FnMut() -> bool>(
+        mut self,
+        audit_bound: usize,
+        ledger: &mut PreparedAuditBatch,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ReadyMixedReceiptChanges, PagedActionError> {
+        let levels = (usize::BITS - audit_bound.max(1).leading_zeros()) as usize;
+        let comparisons = mul(add(levels, 1)?, 12)?;
+        ctx.charge_work(add(self.changes.len(), 1)? as u64, 0)?;
+        for candidate in &mut self.changes {
+            ctx.charge_work(
+                comparisons as u64,
+                mul(comparisons, mul(candidate.closure.receipt_id.len(), 2)?)? as u64,
+            )?;
+            ledger.adopt(&candidate.closure.receipt_id, &mut candidate.data, ctx)?;
+        }
+        Ok(ReadyMixedReceiptChanges { state: self })
+    }
     pub(super) fn finish<C: FnMut() -> bool>(
         self,
         world: &World,
@@ -355,6 +482,27 @@ impl ReceiptFrameState {
             slots,
             capacity,
         })
+    }
+}
+impl ReadyMixedReceiptChanges {
+    pub(in crate::world::paged_actions) fn install(mut self, world: &mut World) {
+        for candidate in self.state.changes.drain(..) {
+            let Candidate { closure, key, data } = candidate;
+            let audit = world
+                .capability_authorization_receipts
+                .get_mut(&closure.receipt_id)
+                .expect("prepared mixed audit key");
+            let old_first =
+                std::mem::replace(&mut audit.committed_effect_receipt_id, closure.first);
+            let old_set =
+                std::mem::replace(&mut audit.committed_effect_receipt_ids, closure.committed);
+            drop((old_first, old_set));
+            // The real data reservation was already adopted by the final batch.
+            // These zero-sized source funders/key temporaries die only now.
+            drop(closure.receipt_id);
+            drop(key);
+            drop(data);
+        }
     }
 }
 impl ReadyReceiptFrame {
@@ -408,9 +556,14 @@ pub(in crate::world::paged_actions) fn validate_binding<C: FnMut() -> bool>(
         None => receipt.world.is_none() && receipt.intent_payload_digest.is_none(),
         Some(_) => {
             let mut bytes = 0usize;
-            for scope in [receipt.world.as_ref(), world.effect_world_scope()].into_iter().flatten() {
+            for scope in [receipt.world.as_ref(), world.effect_world_scope()]
+                .into_iter()
+                .flatten()
+            {
                 let oasis7_formal_protocol::controlled_authority::formal::FormalWorldIdentityV1 {
-                    world_id, chain_id, genesis_digest,
+                    world_id,
+                    chain_id,
+                    genesis_digest,
                 } = scope;
                 for text in [world_id, chain_id, genesis_digest] {
                     bytes = add(bytes, text.len())?;
@@ -450,7 +603,13 @@ pub(in crate::world::paged_actions) fn validate_binding<C: FnMut() -> bool>(
                 }
                 result.map_err(|_| PagedActionError::Invalid("effect binding encoding"))?;
                 let digest = hash.hash.finalize().to_hex();
-                let bytes = add(receipt.intent_payload_digest.as_ref().map_or(0, String::len), digest.len())?;
+                let bytes = add(
+                    receipt
+                        .intent_payload_digest
+                        .as_ref()
+                        .map_or(0, String::len),
+                    digest.len(),
+                )?;
                 hash.ctx.charge_work(1, bytes as u64)?;
                 receipt.intent_payload_digest.as_deref() == Some(digest.as_str())
             }

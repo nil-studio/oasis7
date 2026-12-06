@@ -219,6 +219,9 @@ impl<'a> TrustedCommandStage<'a> {
         })
     }
 
+    pub(in crate::world) fn effect_allocator(&self) -> (u64, u64) {
+        (self.next_intent_id, self.next_intent_id_era)
+    }
     pub(super) fn next_event_id(&self) -> u64 {
         self.next_event_id.max(1)
     }
@@ -282,11 +285,45 @@ impl<'a> TrustedCommandStage<'a> {
     pub(in crate::world) fn queued_effect_scan_len(&self) -> usize {
         self.events.len()
     }
-    pub(super) fn queued_effects(&self) -> impl Iterator<Item = &EffectIntent> {
-        self.events.iter().filter_map(|event| match &event.body {
-            WorldEventBody::EffectQueued(intent) => Some(intent),
-            _ => None,
-        })
+    pub(super) fn prefix_journal_len(&self) -> Result<usize, WorldError> {
+        Ok(self
+            .base
+            .journal
+            .events
+            .len()
+            .checked_add(self.events.len())
+            .ok_or(WorldError::JournalMismatch)?
+            .min(self.base.runtime_memory_limits.max_journal_events.max(1)))
+    }
+    pub(super) fn retained_event_prefix(
+        &self,
+    ) -> Result<impl Iterator<Item = &WorldEvent> + Clone, WorldError> {
+        let total = self
+            .base
+            .journal
+            .events
+            .len()
+            .checked_add(self.events.len())
+            .ok_or(WorldError::JournalMismatch)?;
+        let overflow =
+            total.saturating_sub(self.base.runtime_memory_limits.max_journal_events.max(1));
+        Ok(self
+            .base
+            .journal
+            .events
+            .iter()
+            .chain(self.events.iter())
+            .skip(overflow))
+    }
+    pub(super) fn queued_effects_from(&self, start: usize) -> impl Iterator<Item = &EffectIntent> {
+        self.events
+            .get(start..)
+            .expect("command event range")
+            .iter()
+            .filter_map(|event| match &event.body {
+                WorldEventBody::EffectQueued(intent) => Some(intent),
+                _ => None,
+            })
     }
 
     pub(super) fn reserve_capability_budget(
@@ -576,12 +613,21 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     pub(super) fn append_event(&mut self, body: WorldEventBody) -> Result<u64, WorldError> {
+        self.append_event_with_cause(body, None)
+    }
+    pub(super) fn append_event_with_cause(
+        &mut self,
+        body: WorldEventBody,
+        cause: Option<crate::CausedBy>,
+    ) -> Result<u64, WorldError> {
         self.ensure_indexed_event_capacity(1)?;
         match &body {
             WorldEventBody::CapabilityAuthorization(
                 CapabilityAuthorizationEvent::CommandCommitted { .. }
-                | CapabilityAuthorizationEvent::InvocationContextInstalled { .. },
+                | CapabilityAuthorizationEvent::InvocationContextInstalled { .. }
+                | CapabilityAuthorizationEvent::EffectReceiptCommitted { .. },
             ) => {}
+            WorldEventBody::ReceiptAppended(_) => {}
             WorldEventBody::PolicyDecisionRecorded(_) => {}
             WorldEventBody::ModuleEmitted(event) => {
                 if self.control.is_indexed() {
@@ -655,7 +701,7 @@ impl<'a> TrustedCommandStage<'a> {
         self.events.push(WorldEvent {
             id: event_id,
             time: self.base.state.time,
-            caused_by: None,
+            caused_by: cause,
             body,
         });
         self.next_event_id = next_event_id;
