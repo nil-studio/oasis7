@@ -188,9 +188,9 @@ impl Protocol {
 
     fn request_snapshot(&mut self) -> NativeHostSnapshot {
         self.send(serde_json::json!({"type":"request_snapshot"}));
-        let response: crate::viewer::ViewerResponse =
+        let response: oasis7_legacy_viewer_host::viewer::ViewerResponse =
             serde_json::from_value(self.receive("snapshot")).expect("valid Viewer response");
-        let crate::viewer::ViewerResponse::Snapshot { snapshot } = response else {
+        let oasis7_legacy_viewer_host::viewer::ViewerResponse::Snapshot { snapshot } = response else {
             panic!("expected the requested snapshot")
         };
         snapshot
@@ -308,7 +308,7 @@ fn real_tcp_shipped_viewer_lost_ack_preserves_original_lookup() {
 }
 
 fn verify_signed_collect_data(lost_ack: bool) {
-    use crate::viewer::{
+    use oasis7_legacy_viewer_host::viewer::{
         CollectDataCommand, CollectDataRequest, sign_collect_data_auth_proof,
     };
     let fixture = Fixture::with_options(true, false);
@@ -326,7 +326,7 @@ fn verify_signed_collect_data(lost_ack: bool) {
     let public = sign_read_request("owner", (), &fixture.owner)
         .unwrap()
         .subject_public_key;
-    let mut registration = crate::viewer::AuthoritativeSessionRegisterRequest {
+    let mut registration = oasis7_legacy_viewer_host::viewer::AuthoritativeSessionRegisterRequest {
         player_id: "owner-a".into(),
         public_key: Some(public.clone()),
         registration_grant: None,
@@ -335,7 +335,7 @@ fn verify_signed_collect_data(lost_ack: bool) {
         force_rebind: false,
     };
     registration.auth = Some(
-        crate::viewer::sign_session_register_auth_proof(
+        oasis7_legacy_viewer_host::viewer::sign_session_register_auth_proof(
             &registration,
             54,
             &public,
@@ -464,7 +464,7 @@ fn verify_collect_data_feedback_isolation(process: &mut ViewerProcess, owner: &m
     let initial: NativeHostSnapshot =
         serde_json::from_value(observer.subscribe()).expect("valid anonymous WorldSnapshot");
     assert_snapshot_feedback_absent(initial, "fresh anonymous connection");
-    let request = crate::viewer::AuthoritativeReconnectSyncRequest {
+    let request = oasis7_legacy_viewer_host::viewer::AuthoritativeReconnectSyncRequest {
         player_id: "owner-a".into(),
         session_pubkey: None,
         last_known_log_cursor: None,
@@ -473,15 +473,15 @@ fn verify_collect_data_feedback_isolation(process: &mut ViewerProcess, owner: &m
     observer.send(serde_json::json!({"type":"authoritative_recovery","command":{"mode":"reconnect_sync","request":request}}));
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        let response: crate::viewer::ViewerResponse =
+        let response: oasis7_legacy_viewer_host::viewer::ViewerResponse =
             serde_json::from_value(observer.receive("authoritative_recovery_ack"))
                 .expect("valid reconnect response");
-        let crate::viewer::ViewerResponse::AuthoritativeRecoveryAck { ack } =
+        let oasis7_legacy_viewer_host::viewer::ViewerResponse::AuthoritativeRecoveryAck { ack } =
             response
         else {
             panic!("expected reconnect acknowledgement")
         };
-        if ack.status == crate::viewer::AuthoritativeRecoveryStatus::CatchUpReady
+        if ack.status == oasis7_legacy_viewer_host::viewer::AuthoritativeRecoveryStatus::CatchUpReady
             && ack.player_id.as_deref() == Some("owner-a")
         {
             assert!(ack.session_pubkey.is_none());

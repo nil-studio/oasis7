@@ -4,7 +4,7 @@ use super::*;
 pub(super) fn legacy_seed(
     commit: bool,
 ) -> (Fixture, SubmitIntentRequest<WorldServicePayloadV1>, String) {
-    use crate::viewer::{
+    use oasis7_legacy_viewer_host::viewer::{
         CollectDataCommand, CollectDataRequest, sign_collect_data_auth_proof,
     };
     let fixture = Fixture::with_controlled_commits(true);

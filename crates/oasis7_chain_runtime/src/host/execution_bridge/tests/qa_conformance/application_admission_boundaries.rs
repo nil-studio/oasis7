@@ -1,6 +1,6 @@
 //! Real metadata/control/checkpoint boundaries for ordinary fresh hosted admission.
 use super::*;
-use crate::viewer::{
+use oasis7_legacy_viewer_host::viewer::{
     ControlCompletionStatus, ViewerResponse, ViewerRuntimeLiveServer,
 };
 use std::io::{BufRead, BufReader, Write};
@@ -61,7 +61,7 @@ pub(super) fn verify(client: &RemoteWorldServiceClient, mode: &str) {
     ));
     if mode == "fresh-bad-store" {
         match created {
-            Err(crate::viewer::ViewerRuntimeLiveServerError::Init(reason)) => {
+            Err(oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerError::Init(reason)) => {
                 assert!(
                     reason.contains("Not a directory") || reason.contains("not a directory"),
                     "actual regular-file parent filesystem rejection required"
@@ -538,7 +538,7 @@ fn ready(value: &serde_json::Value) -> bool {
 }
 
 fn control_diagnostic(
-    ack: &crate::viewer::ControlCompletionAck,
+    ack: &oasis7_legacy_viewer_host::viewer::ControlCompletionAck,
 ) -> serde_json::Value {
     serde_json::json!({"request_id":ack.request_id,"status":ack.status,"error_code":ack.error_code,"error_message":ack.error_message.as_ref().map(|s|s.chars().take(256).collect::<String>())})
 }

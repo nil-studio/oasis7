@@ -157,15 +157,15 @@ fn local_world_is_exclusive_readable_and_resumes_after_parent_exit() {
         .expect("second writer did not disturb original world");
     #[cfg(any(feature = "legacy-viewer-host", feature = "test_tier_required"))]
     {
-        oasis7_chain_runtime::viewer::generate_viewer_demo(
+        oasis7_legacy_viewer_host::viewer::generate_viewer_demo(
             world.join("generated-scenario-world"),
             oasis7_simulator::WorldScenario::Minimal,
         )
         .unwrap();
         // Same native archive fixture marker as runtime_host's canonical loader test.
         std::fs::write(world.join("world-generation-provenance.json"), "{}").unwrap();
-        let observer = oasis7_chain_runtime::viewer::ViewerRuntimeLiveServer::new(
-            oasis7_chain_runtime::viewer::ViewerRuntimeLiveServerConfig::new(
+        let observer = oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer::new(
+            oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerConfig::new(
                 oasis7_simulator::WorldScenario::Minimal,
             )
             .with_world_id("local-process")
@@ -256,9 +256,9 @@ fn legacy_hello(address: &str, _holder: &Running) -> Value {
     stream
         .set_write_timeout(Some(Duration::from_secs(3)))
         .unwrap();
-    let request = oasis7_chain_runtime::viewer::ViewerRequest::HelloV2 {
+    let request = oasis7_legacy_viewer_host::viewer::ViewerRequest::HelloV2 {
         client: "cross-profile-writer-test".into(),
-        version: oasis7_chain_runtime::viewer::VIEWER_PROTOCOL_VERSION,
+        version: oasis7_legacy_viewer_host::viewer::VIEWER_PROTOCOL_VERSION,
         capabilities: Vec::new(),
     };
     writeln!(stream, "{}", serde_json::to_string(&request).unwrap()).unwrap();
