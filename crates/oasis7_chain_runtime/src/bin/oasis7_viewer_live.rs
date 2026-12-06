@@ -76,8 +76,8 @@ impl Default for CliOptions {
             chain_link_policy: ChainLinkPolicy::Enforcing,
             auto_play: true,
             allow_debug_scenario: false,
-            agent_chat_echo: oasis7_legacy_viewer_host::viewer::runtime_agent_chat_echo_enabled_from_env(
-            ),
+            agent_chat_echo:
+                oasis7_legacy_viewer_host::viewer::runtime_agent_chat_echo_enabled_from_env(),
             major_world_event_visibility: MajorWorldEventVisibilityPermission::Unknown,
             generated_world_dir: None,
             provider_lineage_store: None,
