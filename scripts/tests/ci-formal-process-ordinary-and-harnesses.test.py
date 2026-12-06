@@ -607,6 +607,89 @@ class UnitTimingSampleTests(unittest.TestCase):
             self.assertEqual(rows[2]['samples'], 1)
 
 
+class SameConfigFingerprintReportTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            'cargo_unit_report', HERE / 'governance/cargo-unit-report.py')
+        self.report = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.report)
+
+    def fixture(self):
+        header = dict(event='run', schema_version=1, source_sha='a' * 40,
+                      tested_sha='a' * 40, policy_sha='a' * 40, run='123',
+                      attempt='1', job='producer', partition=None, image='fixture',
+                      toolchain='1.96.0')
+        unit = dict(event='unit', package='crates/core/Cargo.toml', package_label='core@0.1.0',
+                    target='core', kind=['lib'], crate_types=['lib'], profile={'test': False},
+                    features=['support'], local=True, fresh=False, compile_kind='host',
+                    target_triple='host-triple', fingerprint='0123456789abcdef')
+        rows, timings = [header], [dict(header, event='timing_run')]
+        for i, variant, fp, fresh, warmup in (
+                (1, 'required', '0123456789abcdef', False, False),
+                (2, 'snapshot', '1234567890abcdef', False, False),
+                (3, 'supplement', '1234567890abcdef', True, False),
+                (4, 'warmup', 'abcdef0123456789', False, True)):
+            rows += [dict(event='invocation', id=i, variant=variant, warmup=warmup),
+                     dict(unit, invocation=i, fingerprint=fp, fresh=fresh),
+                     dict(event='invocation_end', id=i, exit_code=0)]
+            if not fresh:
+                timings.append(dict(event='timing_sample', invocation=i,
+                    source='cargo-stable-html-unit-data', units=[dict(i=0, name='core',
+                        version='0.1.0', mode='todo', target='', duration_ms=100*i)]))
+            else:
+                timings.append(dict(event='timing_unknown', invocation=i))
+        rows.append(dict(event='summary', complete=True, dropped=0,
+                         build_success=True, events=len(rows)))
+        timings.append(dict(event='timing_summary', samples=3, missing=1, truncated=False))
+        return rows, timings
+
+    def test_same_features_different_fingerprint_costs_exclude_warmup(self):
+        rows, timings = self.fixture()
+        evidence = self.report.analyze(rows, timing_rows=timings)['same_config_fingerprint_evidence']
+        self.assertEqual(evidence['count'], 1)
+        candidate = evidence['candidates'][0]
+        self.assertEqual(candidate['features'], ['support'])
+        self.assertEqual(candidate['fingerprint_count'], 2)
+        self.assertEqual(candidate['rebuilt_fingerprint_count'], 2)
+        self.assertEqual((candidate['observations'], candidate['fresh'], candidate['rebuilt']), (3, 1, 2))
+        self.assertEqual(candidate['measured_duration_ms_sum'], 300)
+        self.assertEqual(candidate['measured_rebuilt'], 2)
+        self.assertEqual(candidate['unknown_rebuilt'], 0)
+        self.assertEqual(candidate['fingerprints'][0]['fingerprint'], '1234567890abcdef')
+        self.assertIsNone(candidate['dependency_closure_equivalent'])
+        self.assertFalse(evidence['duration_sum_is_wall_clock'])
+        self.assertFalse(evidence['complete_resolver_equivalence_proven'])
+        no_timing = self.report.analyze(rows)['same_config_fingerprint_evidence']['candidates'][0]
+        self.assertIsNone(no_timing['measured_duration_ms_sum'])
+        self.assertEqual(no_timing['unknown_rebuilt'], 2)
+        # Ambiguous matching is unknown, not a zero-cost rebuild.
+        timings[2]['units'].append(dict(timings[2]['units'][0], i=1))
+        partial = self.report.analyze(rows, timing_rows=timings)['same_config_fingerprint_evidence']['candidates'][0]
+        self.assertEqual((partial['measured_duration_ms_sum'], partial['unknown_rebuilt']), (100, 1))
+
+    def test_different_layout_features_unknown_and_unsuccessful_are_not_candidates(self):
+        for field, value in (('features', []), ('compile_kind', 'target'),
+                             ('compile_kind', 'unknown'), ('target_triple', None),
+                             ('target_triple', 'different'), ('crate_types', ['rlib']),
+                             ('profile', {'test': True}), ('profile', {'test': False, 'opt_level': '2'}),
+                             ('local', False), ('fingerprint', None),
+                             ('fingerprint', '0123456789abcdef')):
+            rows, _ = self.fixture()
+            for index in (5, 8):
+                rows[index][field] = value
+            with self.subTest(field=field, value=value):
+                self.assertEqual(self.report.analyze(rows)['same_config_fingerprint_evidence']['count'], 0)
+        rows, _ = self.fixture()
+        for index in (4, 7):
+            rows[index]['variant'] = 'required'
+        self.assertEqual(self.report.analyze(rows)['same_config_fingerprint_evidence']['count'], 0)
+        for footer in ({'dropped': 1}, {'build_success': False}):
+            rows, _ = self.fixture()
+            rows[-1].update(footer)
+            self.assertEqual(self.report.analyze(rows)['same_config_fingerprint_evidence']['status'],
+                             'run_not_successful')
+
+
 class FullFastBatchTests(unittest.TestCase):
     def trio(self):
         return [fast_target(package='oasis7_runtime', target_name=name, cases=['common'])
