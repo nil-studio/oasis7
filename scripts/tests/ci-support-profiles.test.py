@@ -679,6 +679,21 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn('cargo test', result.stdout)
 
+    def test_action_pilot_doctests_are_required_before_client_profile_completion(self):
+        # The actual temporary feature is admitted in the workspace inventory.
+        # A successful ordinary lib test cannot substitute for rustdoc.
+        command = 'cargo test -p oasis7_client_api --locked --features action-frame-pilot --doc'
+        for fail in (False, True):
+            result = self.invoke('["oasis7_client_api"]', fail_expanded=fail)
+            self.assertEqual(result.returncode, 23 if fail else 0, result.stdout + result.stderr)
+            self.assertEqual(result.stdout.count(command), 1)
+            self.assertEqual('support profile completed: oasis7_client_api' in result.stdout, not fail)
+        unrelated = self.invoke('["oasis7_context"]')
+        self.assertEqual(unrelated.returncode, 0, unrelated.stderr)
+        self.assertNotIn('action-frame-pilot', unrelated.stdout)
+        legacy = DRIVER.split('run_oasis7_workspace_support_crate_tests() {', 1)[1].split('\n}', 1)[0]
+        self.assertIn('run_' + command, legacy)
+
     def test_agent_api_runs_protocol_contract_before_cargo(self):
         result = self.invoke('["oasis7_agent_api"]')
         self.assertEqual(result.returncode, 0, result.stderr)
