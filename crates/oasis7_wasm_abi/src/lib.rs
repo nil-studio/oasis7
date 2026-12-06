@@ -7,6 +7,7 @@ mod canonical_cbor;
 mod canonical_cbor_stream;
 mod capability_v2;
 mod economy;
+mod gameplay_defaults;
 mod module_artifact_identity_payload;
 pub mod module_raw_output;
 mod recipe_substitution;
@@ -18,6 +19,7 @@ pub use canonical_cbor_stream::{
 };
 pub use capability_v2::*;
 pub use economy::*;
+pub use gameplay_defaults::gameplay_min_players_default;
 pub use recipe_substitution::*;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -202,8 +204,7 @@ impl<V> BoundedFifoCache<V> {
                 break;
             }
         }
-mod gameplay_defaults;
-pub use gameplay_defaults::gameplay_min_players_default;
+
         self.insertion_order.push_back(key.clone());
         self.cache.insert(key, value);
     }
