@@ -167,6 +167,19 @@ fn bootstrap_discovery_has_resolvable_schemas_and_enforced_limits() {
             vec!["get"]
         );
     }
+    let raw_openapi: serde_json::Value =
+        serde_json::from_str(include_str!("../../src/game/read_bootstrap.openapi.json")).unwrap();
+    assert!(
+        raw_openapi["components"]["schemas"]
+            .get("ReadError")
+            .is_none(),
+        "manual OpenAPI source must not duplicate Rust-exported ReadError component"
+    );
+    #[cfg(feature = "schema")]
+    assert_eq!(
+        document["components"]["schemas"]["ReadError"],
+        oasis7_agent_api::schema::read_bootstrap_error_schema()
+    );
 }
 
 #[test]

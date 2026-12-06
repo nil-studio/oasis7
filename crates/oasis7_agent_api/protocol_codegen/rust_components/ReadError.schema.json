@@ -1,0 +1,17 @@
+{
+  "additionalProperties": true,
+  "properties": {
+    "code": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "retryable": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "code",
+    "retryable"
+  ],
+  "type": "object"
+}

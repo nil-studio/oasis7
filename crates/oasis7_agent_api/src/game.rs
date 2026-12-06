@@ -48,8 +48,21 @@ pub const MAX_READ_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
 /// Machine-readable contract for the implemented signed-read bootstrap only.
 /// Publishing this document grants no authority or action capability.
 pub fn read_bootstrap_openapi() -> serde_json::Value {
-    serde_json::from_str(include_str!("game/read_bootstrap.openapi.json"))
-        .expect("bundled Game API OpenAPI document must be valid JSON")
+    let mut document: serde_json::Value =
+        serde_json::from_str(include_str!("game/read_bootstrap.openapi.json"))
+            .expect("bundled Game API OpenAPI document must be valid JSON");
+    let read_error: serde_json::Value = serde_json::from_str(include_str!(
+        "../protocol_codegen/rust_components/ReadError.schema.json"
+    ))
+    .expect("bundled Rust-exported ReadError component schema must be valid JSON");
+    let schemas = document["components"]["schemas"]
+        .as_object_mut()
+        .expect("OpenAPI document must contain components.schemas");
+    assert!(
+        schemas.insert("ReadError".to_owned(), read_error).is_none(),
+        "ReadError must be sourced exclusively from rust_components/ReadError.schema.json"
+    );
+    document
 }
 
 pub fn read_bootstrap_limits() -> serde_json::Value {

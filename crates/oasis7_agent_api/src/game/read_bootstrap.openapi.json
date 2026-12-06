@@ -562,23 +562,6 @@
         ],
         "additionalProperties": false
       },
-      "ReadError": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string",
-            "minLength": 1
-          },
-          "retryable": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "code",
-          "retryable"
-        ],
-        "additionalProperties": true
-      },
       "ReadProjection": {
         "type": "object",
         "properties": {
