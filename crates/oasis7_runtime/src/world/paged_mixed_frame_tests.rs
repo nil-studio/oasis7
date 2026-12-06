@@ -267,7 +267,7 @@ fn mixed_frame_two_commands_share_nonce_budget_state_and_receipt_prefix_with_one
         };
         let base = parent(cold.roots().clone());
         let fence = base.fence().unwrap();
-        let tick = base.roots.simulation_tick;
+
         let mut tx = ExecutionTransaction::begin(base, [91; 32], &p, &memory, limits()).unwrap();
         let mut q = quota();
         let mut ctx =
@@ -307,6 +307,7 @@ fn mixed_frame_two_commands_share_nonce_budget_state_and_receipt_prefix_with_one
             )
             .unwrap();
         assert_eq!(prepared.outcomes().len(), 6);
+        let tick = prepared.simulation_tick();
         let guard = tx.guard();
         let sealed = tx.seal_with_binding(&guard, &fence, tick).unwrap();
         persist(&p, &sealed);
@@ -462,7 +463,7 @@ fn mixed_frame_cache_a_c_a_matches_three_original_hot_field_commits() {
             calls: 0,
         };
         let base = parent(cold.roots().clone());
-        let tick = base.roots.simulation_tick;
+
         let fence = base.fence().unwrap();
         let mut tx = ExecutionTransaction::begin(base, [92; 32], &p, &memory, limits()).unwrap();
         let mut q = quota();
@@ -499,6 +500,7 @@ fn mixed_frame_cache_a_c_a_matches_three_original_hot_field_commits() {
                 mixed_limits(),
             )
             .unwrap();
+        let tick = prepared.simulation_tick();
         let guard = tx.guard();
         let sealed = tx.seal_with_binding(&guard, &fence, tick).unwrap();
         persist(&p, &sealed);
@@ -673,7 +675,7 @@ mod linux_raw {
             let signed = signed.clone();
             hot.record_tick_consensus_for_tick(hot.state.time).unwrap();
             let base = parent(cold.roots().clone());
-            let tick = base.roots.simulation_tick;
+
             let fence = base.fence().unwrap();
             let mut tx =
                 ExecutionTransaction::begin(base, [93; 32], &p, &memory, limits()).unwrap();
@@ -709,6 +711,7 @@ mod linux_raw {
                     mixed_limits(),
                 )
                 .unwrap();
+            let tick = prepared.simulation_tick();
             let guard = tx.guard();
             let sealed = tx.seal_with_binding(&guard, &fence, tick).unwrap();
             persist(&p, &sealed);

@@ -33,7 +33,7 @@ fn mixed_frame_real_final_tc_error_after_seal_returns_no_ready_and_keeps_error_f
         let mut actual = sandbox(&hot, &response, output, false);
         let before = memory.used() - source_page_charge(&p);
         let base = parent(cold.roots().clone());
-        let tick = base.roots.simulation_tick;
+
         let fence = base.fence().unwrap();
         let mut tx = ExecutionTransaction::begin(base, [96; 32], &p, &memory, limits()).unwrap();
         let mut q = quota();
@@ -55,6 +55,7 @@ fn mixed_frame_real_final_tc_error_after_seal_returns_no_ready_and_keeps_error_f
             )
             .unwrap();
         assert_eq!(actual.calls, 1);
+        let tick = prepared.simulation_tick();
         let guard = tx.guard();
         let sealed = tx.seal_with_binding(&guard, &fence, tick).unwrap();
         persist(&p, &sealed);
