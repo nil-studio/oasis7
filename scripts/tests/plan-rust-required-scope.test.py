@@ -67,6 +67,8 @@ class Selection(unittest.TestCase):
 
     def test_feature_registry_shadow_keeps_original_routing(self):
         registry = 'scripts/cargo-dev-architecture.json'
+        self.config['rules'].append({'match': [registry], 'groups': ['rust_baseline'],
+                                     'reason': 'architecture registry contract'})
 
         def entry(name, state):
             return dict(fact=['feature', 'core', 'crates/core/Cargo.toml', name],
