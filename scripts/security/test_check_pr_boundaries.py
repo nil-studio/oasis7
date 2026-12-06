@@ -619,6 +619,116 @@ class PrBoundaryGateTests(unittest.TestCase):
         for run_block in re.findall(r"run:\s*\|\n((?:          .*\n)+)", wf_text):
             self.assertNotIn("github.event.pull_request", run_block)
 
+    def test_10_merge_hold_blocks_even_with_override_or_dependabot(self) -> None:
+        self.git("checkout", "-b", "task/merge-hold")
+        self.write("doc/readme.md", "# Hold test\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "docs: add hold test")
+
+        for label in ("do-not-merge", "hold", "implementation:paused"):
+            with self.subTest(label=label):
+                res = self.run_gate(
+                    "--slice",
+                    "Docs",
+                    "--allowed-crates",
+                    "none",
+                    env_overrides={
+                        "PR_LABELS": f"pr-boundary-override,{label}",
+                        "PR_AUTHOR": "dependabot[bot]",
+                    },
+                )
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn(f"Merge hold active via PR label '{label}'", res.stderr)
+
+        for body in (
+            "- Merge-Hold: active\n",
+            "- **Merge-Hold:** `ACTIVE`\n",
+        ):
+            with self.subTest(body=body):
+                res = self.run_gate(
+                    "--slice",
+                    "Docs",
+                    "--allowed-crates",
+                    "none",
+                    env_overrides={
+                        "PR_LABELS": "pr-boundary-override",
+                        "PR_BODY": body,
+                    },
+                )
+                self.assertNotEqual(res.returncode, 0)
+                self.assertIn("Merge hold active via PR body", res.stderr)
+
+        # Inactive or commented-out Merge-Hold must not block
+        for ok_body in (
+            "- Merge-Hold: none\n",
+            "<!-- Merge-Hold: active -->\n",
+        ):
+            with self.subTest(ok_body=ok_body):
+                res = self.run_gate(
+                    "--slice",
+                    "Docs",
+                    "--allowed-crates",
+                    "none",
+                    env_overrides={"PR_BODY": ok_body},
+                )
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_11_english_only_pr_title_and_commit_messages(self) -> None:
+        self.git("checkout", "-b", "task/english-checks")
+        self.write("doc/note.md", "# Note\n")
+        self.git("add", ".")
+        self.git(
+            "commit",
+            "-m",
+            "docs: update workflow note\n\nCo-authored-by: 张三 <zhangsan@example.com>\nSigned-off-by: 李四 <lisi@example.com>",
+        )
+
+        # Pure English title + English commit with CJK attribution trailers must pass
+        ok = self.run_gate(
+            "--slice",
+            "Docs",
+            "--allowed-crates",
+            "none",
+            env_overrides={"PR_TITLE": "[Slice: Docs] docs: update workflow note"},
+        )
+        self.assertEqual(ok.returncode, 0, ok.stdout + ok.stderr)
+
+        # Chinese PR title must fail
+        bad_title = self.run_gate(
+            "--slice",
+            "Docs",
+            "--allowed-crates",
+            "none",
+            env_overrides={"PR_TITLE": "[Slice: Docs] 更新流程文档"},
+        )
+        self.assertNotEqual(bad_title.returncode, 0)
+        self.assertIn("PR title must be written in English", bad_title.stderr)
+
+        # Fullwidth CJK punctuation in PR title must fail
+        bad_punct = self.run_gate(
+            "--slice",
+            "Docs",
+            "--allowed-crates",
+            "none",
+            env_overrides={"PR_TITLE": "[Slice: Docs] docs：update note"},
+        )
+        self.assertNotEqual(bad_punct.returncode, 0)
+        self.assertIn("PR title must be written in English", bad_punct.stderr)
+
+        # Chinese commit body must fail
+        self.write("doc/note.md", "# Note v2\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "docs: update note\n\n补充中文说明")
+        bad_commit = self.run_gate(
+            "--slice",
+            "Docs",
+            "--allowed-crates",
+            "none",
+            env_overrides={"PR_TITLE": "[Slice: Docs] docs: update note"},
+        )
+        self.assertNotEqual(bad_commit.returncode, 0)
+        self.assertIn("message must be written in English", bad_commit.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

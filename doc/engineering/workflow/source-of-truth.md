@@ -292,7 +292,7 @@ Trace ID: O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c
 
 ## 4. PR 与合入
 
-PR 标题和完整 commit message 使用英文。
+PR 标题和完整 commit message 使用英文（由 `scripts/check-pr-boundaries.sh` 校验，自动豁免 `Co-authored-by:` / `Signed-off-by:` 等署名 trailer）。
 
 <a id="pr-description"></a>
 ### 4.1 PR 描述
@@ -313,7 +313,7 @@ Trace refs: O7-REQ-45815c91-fc25-43b0-b91b-e0ec221b6a20；本节落实[语言与
 
 普通独立修改可先建草稿或完成后建 PR；需前置锁边界的切片按[前置契约 Draft PR 工作流](pr-slicing-and-circuit-breaker.md#1-前置契约-draft-pr-工作流scope-lock-before-coding)仅为当前片建零改动空提交 Draft 锁定 `Slice-Type` 与 `Allowed-Crates`（跳过重型编译 CI）。已有同范围 PR 持续更新不重复建单，本地收敛后成批推送；触熔断转只读拆骨。
 
-用户要求暂停合入、发布或部署时，将限制记录在 PR/操作入口可见位置并确保自动路径遵守，仅用户或已授权主体的后续指令可解除（不阻止无冲突开发测试）。合入前核对当前 PR、source HEAD、全部必需检查、适用评审与阻断项、冲突、权限及用户限制；默认走受保护合入路径，禁止 `--admin`、关保护或伪造成功绕过门禁。合入须绑定预期 source HEAD（`--match-head-commit`），source HEAD 变化后重核受影响的验证与评审；自动合入仅在实际配置支持且条件满足时使用。
+用户要求暂停合入、发布或部署时，将限制记录在 PR/操作入口可见位置并确保自动路径遵守（PR 带有 `do-not-merge` / `hold` / `implementation:paused` 标签或正文 `Merge-Hold: active` 时由 `scripts/check-pr-boundaries.sh` 物理阻断且不被 `pr-boundary-override` 绕过），仅用户或已授权主体的后续指令可解除（不阻止无冲突开发测试）。合入前核对当前 PR、source HEAD、全部必需检查、适用评审与阻断项、冲突、权限及用户限制；默认走受保护合入路径，禁止 `--admin`、关保护或伪造成功绕过门禁。合入须绑定预期 source HEAD（`--match-head-commit`），source HEAD 变化后重核受影响的验证与评审；自动合入仅在实际配置支持且条件满足时使用。
 
 <a id="ci-priority-label"></a>
 ### 4.3 高优 CI 快车道标签（`ci-priority`）

@@ -92,6 +92,53 @@ extract_body_field() {
   '
 }
 
+contains_cjk() {
+  local text="$1"
+  [[ -z "$text" ]] && return 1
+  if command -v jq >/dev/null 2>&1; then
+    local hit
+    hit="$(printf '%s' "$text" | jq -R -s '
+      explode | any(
+        (. >= 13312 and . <= 19903) or
+        (. >= 19968 and . <= 40959) or
+        (. >= 12288 and . <= 12351) or
+        (. >= 65280 and . <= 65519)
+      )
+    ')"
+    [[ "$hit" == "true" ]]
+    return $?
+  elif command -v python3 >/dev/null 2>&1; then
+    printf '%s' "$text" | python3 -c '
+import sys
+s = sys.stdin.read()
+found = any(
+    0x3400 <= ord(c) <= 0x4DBF or
+    0x4E00 <= ord(c) <= 0x9FFF or
+    0x3000 <= ord(c) <= 0x303F or
+    0xFF00 <= ord(c) <= 0xFFEF
+    for c in s
+)
+sys.exit(0 if found else 1)
+'
+    return $?
+  fi
+  return 1
+}
+
+strip_commit_trailers() {
+  awk '
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      low = tolower(line)
+      if (low ~ /^[[:space:]]*(co-authored-by|signed-off-by|reviewed-by|acked-by|tested-by|reported-by|helped-by):/) {
+        next
+      }
+      print line
+    }
+  '
+}
+
 is_excluded_churn_path() {
   case "$1" in
     Cargo.lock|*/Cargo.lock|*package-lock.json|*pnpm-lock.yaml|skills-lock.json|*.snap) return 0 ;;
@@ -184,6 +231,22 @@ crate_to_ring() {
   esac
 }
 
+# 0. Merge-Hold Protection (must run BEFORE any override or bot exemption)
+for hold_label in do-not-merge hold implementation:paused; do
+  if [[ ",${PR_LABELS}," == *",${hold_label},"* ]]; then
+    echo "[FAIL] Merge hold active via PR label '${hold_label}'. Remove the hold label after authorized release." >&2
+    exit 1
+  fi
+done
+
+if [[ -n "$PR_BODY" ]]; then
+  MERGE_HOLD_VAL="$(extract_body_field "Merge-Hold" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+  if [[ "$MERGE_HOLD_VAL" == "active" ]]; then
+    echo "[FAIL] Merge hold active via PR body ('Merge-Hold: active'). Clear or remove it after authorized release." >&2
+    exit 1
+  fi
+fi
+
 # 1. Human Escape Hatch & Bot Exemption
 if [[ "$PR_AUTHOR" == "dependabot[bot]" ]]; then
   echo "[PASS] Exempting automated dependency PR from dependabot[bot]."
@@ -210,6 +273,23 @@ if ! git rev-parse --verify "${HEAD_REF}^{commit}" >/dev/null 2>&1; then
 fi
 
 MERGE_BASE="$(git merge-base -- "$BASE_REF" "$HEAD_REF")"
+
+# 1.5 English-Only PR Title & Commit Messages (stripping standard attribution trailers)
+if [[ -n "$PR_TITLE" ]] && contains_cjk "$PR_TITLE"; then
+  echo "[FAIL] PR title must be written in English (CJK characters detected): ${PR_TITLE}" >&2
+  exit 1
+fi
+
+while IFS= read -r commit_sha; do
+  [[ -z "$commit_sha" ]] && continue
+  commit_body_filtered="$(git show -s --format=%B "$commit_sha" | strip_commit_trailers)"
+  if contains_cjk "$commit_body_filtered"; then
+    short_sha="$(git rev-parse --short "$commit_sha")"
+    commit_subject="$(git show -s --format=%s "$commit_sha")"
+    echo "[FAIL] Commit ${short_sha} message must be written in English (CJK characters detected): ${commit_subject}" >&2
+    exit 1
+  fi
+done < <(git rev-list --reverse "${MERGE_BASE}..${HEAD_REF}")
 
 # 2. Parse Slice-Type & Allowed-Crates Contract
 SLICE_TYPE=""
