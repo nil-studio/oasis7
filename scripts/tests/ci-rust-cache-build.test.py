@@ -67,6 +67,24 @@ class SharedNativeCacheRetirementTests(unittest.TestCase):
             scope['workflow_governance_python_tests'],
         )
 
+    def test_main_push_trigger_warms_image_caches_on_digest_or_warmup_changes(self):
+        workflow_text = RUST_CACHE_WORKFLOW.read_text(encoding='utf-8')
+        header = workflow_text.split('\njobs:\n', 1)[0]
+        self.assertIn('  push:\n    branches: ["main"]\n    paths:\n', header)
+        for required_path in (
+            '- ".github/workflows/rust-cache.yml"',
+            '- "scripts/ci-image-cache.py"',
+            '- "scripts/ci-rust-cache-admission.py"',
+            '- "rust-toolchain.toml"',
+        ):
+            self.assertIn(required_path, header)
+        jobs = parse_workflow_jobs(workflow_text)
+        for job_name in ('rust-image-native-cache', 'rust-image-component-cache', 'web-wasm-cache'):
+            with self.subTest(job=job_name):
+                body = jobs[job_name]
+                self.assertIn("github.ref == 'refs/heads/main' && github.workflow_sha == github.sha", body)
+                self.assertIn("github.event_name == 'push'", body)
+
 
 if __name__ == '__main__':
     unittest.main()

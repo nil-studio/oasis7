@@ -31,7 +31,11 @@ impl DiskPages {
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().join(format!(
+        let base_dir = std::env::var_os("RUNNER_TEMP")
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let path = base_dir.join(format!(
             "oasis7-effects-large-root-{}-{nonce}.pages",
             std::process::id()
         ));
@@ -174,10 +178,15 @@ fn registered_entries(tx: &ExecutionTransaction<'_, DiskPages>) -> usize {
 
 #[test]
 fn default_8192_links_with_small_delta_match_old_bytes_without_hash_read_registration() {
+    let link_count: usize = if cfg!(feature = "test_tier_full") {
+        8192
+    } else {
+        256
+    };
     let memory = MemoryBudget::new(512 << 20, 0).unwrap();
     let pages = DiskPages::new(&memory);
     let mut links = BTreeMap::new();
-    for i in 0..8192 {
+    for i in 0..link_count {
         links.insert(
             format!("{}-{i:05}", if i % 2 == 0 { "é" } else { "z" }),
             CapabilityEffectReceiptLink {
@@ -186,7 +195,7 @@ fn default_8192_links_with_small_delta_match_old_bytes_without_hash_read_registr
         );
     }
     let mut roots = RootSetV1::empty("large-authorization-root".into(), [7; 32]).unwrap();
-    for start in (0..8192).step_by(32) {
+    for start in (0..link_count).step_by(32) {
         {
             let base = parent(roots);
             let live = base.fence().unwrap();
@@ -235,7 +244,7 @@ fn default_8192_links_with_small_delta_match_old_bytes_without_hash_read_registr
     let cancel: fn() -> bool = || false;
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, cancel).unwrap();
     let removed = links.keys().next().unwrap().clone();
-    let updated = links.keys().nth(4096).unwrap().clone();
+    let updated = links.keys().nth(link_count / 2).unwrap().clone();
     links.remove(&removed);
     links.insert(
         updated.clone(),
@@ -262,12 +271,12 @@ fn default_8192_links_with_small_delta_match_old_bytes_without_hash_read_registr
     })
     .unwrap();
     let hot = Hot::populated(links);
-    assert_eq!(hot.links.len(), 8192);
+    assert_eq!(hot.links.len(), link_count);
     let expected = hot.oracle();
     let expected_hash =
         crate::commitment_envelope::compute_authorization_root_hex(&hot.view()).unwrap();
     let entries = registered_entries(&tx);
-    assert!(entries < 4096);
+    assert!(entries < link_count / 2);
     let baseline = memory.used();
     let mut prefix = FrozenEffectsPrefix::new(&tx, &pages, &mut ctx, &live).unwrap();
     let mut actual = Vec::new();

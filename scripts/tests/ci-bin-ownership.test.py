@@ -724,20 +724,25 @@ class Ownership(unittest.TestCase):
         self.assertEqual(host['target'][native_target]['dependencies']['oasis7_runtime'], runtime_edge)
         self.assertEqual(chain['target'][native_target]['dependencies']['oasis7_runtime_host'],
                          {'path': '../oasis7_runtime_host'})
+        self.assertNotIn('test_tier_required', features)
+        self.assertEqual(cli['dev-dependencies']['oasis7_chain_runtime'],
+                         {'path': '../oasis7_chain_runtime', 'default-features': False,
+                          'features': ['test_tier_required']})
         service = manifest('oasis7_world_service')
         runtime = manifest('oasis7_runtime')
         self.assertEqual(chain['dependencies']['oasis7_world_service'],
                          {'path': '../oasis7_world_service', 'default-features': False})
         self.assertEqual(service['dependencies']['oasis7_runtime'], runtime_edge)
         for feature in ('wasmtime', 'test_tier_required', 'test_tier_full'):
-            self.assertIn(f'oasis7_chain_runtime/{feature}', features[feature])
+            if feature != 'test_tier_required':
+                self.assertIn(f'oasis7_chain_runtime/{feature}', features[feature])
             self.assertIn(f'oasis7_world_service/{feature}', native[feature])
             self.assertIn(f'oasis7_runtime/{feature}', service['features'][feature])
             self.assertNotIn(f'oasis7_runtime/{feature}', native[feature])
             if feature != 'wasmtime':
                 self.assertIn(f'oasis7_simulator/{feature}', native[feature])
                 self.assertIn(f'oasis7_runtime_host/{feature}', native[feature])
-            self.assertNotIn(f'oasis7_runtime/{feature}', features[feature])
+            self.assertNotIn(f'oasis7_runtime/{feature}', features.get(feature, []))
         chain_native = chain['target'][native_target]['dependencies']
         self.assertEqual(chain_native['oasis7_wasm_executor'],
                          {'version': '0.1.0', 'path': '../oasis7_wasm_executor', 'default-features': False})
