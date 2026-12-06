@@ -153,8 +153,9 @@ def trusted_writer(environment, api):
     rust_full = formal_image or family in ('shared-native', 'windows-qualification', 'formal-debug', 'formal-endpoint', 'release-web', 'release-web-image')
     component_image = family in COMPONENT_IMAGE_FAMILIES
     ordinary_image = family == 'ordinary-image'
-    events = (('push', 'schedule', 'workflow_dispatch') if ordinary_image else
-              ('schedule', 'workflow_dispatch') if rust_full or component_image or family == 'rust-image-native' else ('workflow_dispatch',))
+    image_push_writer = component_image or family in ('rust-image-native', 'release-web-image')
+    events = (('push', 'schedule', 'workflow_dispatch') if ordinary_image or image_push_writer else
+              ('schedule', 'workflow_dispatch') if rust_full else ('workflow_dispatch',))
     dual_rust_workflows = (
         (ordinary_image or formal_image or family in ('formal-debug', 'formal-endpoint'))
         and event != 'push'
