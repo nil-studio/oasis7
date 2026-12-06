@@ -352,6 +352,24 @@ def analyze(rows, cold=None, timing_rows=None):
                            'rebuilt_events': sum(not u['fresh'] for u in observations),
                            'evidence': 'observed_feature_difference_not_equivalence'})
     splits.sort(key=lambda row: (-row['rebuilt_events'], row['package'], row['target']))
+    # A partial set of exact matches is a useful diagnostic, not a
+    # denominator for the entire local library population.
+    successful = complete and footer.get('build_success') is True
+    if not complete:
+        coverage_status = 'incomplete_run'
+    elif not successful:
+        coverage_status = 'unsuccessful_run'
+    elif weight_status != 'matched_environment':
+        coverage_status = weight_status
+    elif library_total == 0:
+        coverage_status = 'no_observations'
+    elif matched == 0:
+        coverage_status = 'unmatched'
+    elif matched < library_total:
+        coverage_status = 'partial'
+    else:
+        coverage_status = 'complete'
+    matched_ratio = fresh_weight / total_weight if successful and total_weight else None
     return {
         'schema_version': 1, 'complete': complete,
         'build_success': footer.get('build_success') if footer.get('event') == 'summary' else None,
@@ -367,7 +385,11 @@ def analyze(rows, cold=None, timing_rows=None):
         'cold_weight_matches': matched,
         'cold_weight_identity_eligible': identity_eligible,
         'cold_weight_identity_unknown': library_total - identity_eligible,
-        'weighted_library_fresh': fresh_weight / total_weight if total_weight else None,
+        'cold_weight_coverage_status': coverage_status,
+        'cold_weight_unmatched': library_total - matched,
+        'cold_weight_observation_coverage': matched / library_total if library_total else None,
+        'weighted_library_fresh_matched_only': matched_ratio,
+        'weighted_library_fresh': matched_ratio if coverage_status == 'complete' else None,
         'timing_evidence': correlate_timings(header, invocations, finished, units,
                                              timing_rows, complete=complete),
         'critical_path_saved_seconds': None,

@@ -800,9 +800,46 @@ class CargoUnitReportTests(unittest.TestCase):
         self.assertEqual(result['cold_weight_matches'], 2)
         self.assertEqual(result['weighted_library_fresh'], .75)
         rows[5]['compile_kind'] = 'unknown'
-        self.assertEqual(self.report.analyze(rows, cold)['cold_weight_matches'], 1)
+        partial = self.report.analyze(rows, cold)
+        self.assertEqual(partial['cold_weight_matches'], 1)
+        self.assertEqual(partial['cold_weight_unmatched'], 1)
+        self.assertEqual(partial['cold_weight_observation_coverage'], .5)
+        self.assertEqual(partial['cold_weight_coverage_status'], 'partial')
+        self.assertEqual(partial['weighted_library_fresh_matched_only'], 0)
+        self.assertIsNone(partial['weighted_library_fresh'])
         cold['environment']['tested_sha'] = 'c' * 40
-        self.assertIsNone(self.report.analyze(rows, cold)['weighted_library_fresh'])
+        incompatible = self.report.analyze(rows, cold)
+        self.assertEqual(incompatible['cold_weight_coverage_status'], 'incompatible_environment')
+        self.assertIsNone(incompatible['weighted_library_fresh'])
+        self.assertIsNone(incompatible['weighted_library_fresh_matched_only'])
+
+    def test_weighted_fresh_requires_complete_successful_coverage(self):
+        rows = self.fixture()
+        cold = {'schema_version': 1,
+                'environment': {key: rows[0][key] for key in self.report.ENV_KEYS},
+                'units': [{'fresh': False, 'unit': dict(rows[index], fresh=False),
+                           'invocation': rows[index - 1], 'duration_ms': duration}
+                          for index, duration in ((2, 100), (5, 300))]}
+        report = self.report.analyze(rows, cold)
+        self.assertEqual(report['cold_weight_coverage_status'], 'complete')
+        self.assertEqual(report['cold_weight_observation_coverage'], 1)
+        self.assertEqual(report['cold_weight_unmatched'], 0)
+        self.assertEqual(report['weighted_library_fresh'], .75)
+        self.assertEqual(report['weighted_library_fresh_matched_only'], .75)
+        for changes, status in (({'dropped': 1}, 'incomplete_run'),
+                                ({'build_success': False}, 'unsuccessful_run')):
+            changed = rows[:-1] + [dict(rows[-1], **changes)]
+            report = self.report.analyze(changed, cold)
+            self.assertEqual(report['cold_weight_coverage_status'], status)
+            self.assertIsNone(report['weighted_library_fresh'])
+            self.assertIsNone(report['weighted_library_fresh_matched_only'])
+        for weights, status in ((None, 'not_supplied'),
+                                (dict(cold, units=[]), 'unmatched')):
+            report = self.report.analyze(rows, weights)
+            self.assertEqual(report['cold_weight_coverage_status'], status)
+            self.assertEqual(report['cold_weight_unmatched'], 2)
+            self.assertIsNone(report['weighted_library_fresh'])
+            self.assertIsNone(report['weighted_library_fresh_matched_only'])
 
     def test_incomplete_and_invalid_rows(self):
         rows = self.fixture()
