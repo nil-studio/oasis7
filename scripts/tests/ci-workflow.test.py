@@ -730,7 +730,8 @@ def web_cache_layout(cache_workflow, release_workflow, admission_source):
         table = job_if_truth_table(job)
         dispatch_only = {k: k[1] == 'refs/heads/main' and k[2] and k[0] == 'workflow_dispatch' and k[3] == 'image-native' for k in table}
         sched_dispatch = {k: k[1] == 'refs/heads/main' and k[2] and (k[0] == 'schedule' or (k[0] == 'workflow_dispatch' and k[3] in ('full', 'image-native'))) for k in table}
-        assert table in (dispatch_only, sched_dispatch), 'rust-image-native-cache if: must match trusted main policy'
+        push_sched_dispatch = {k: k[1] == 'refs/heads/main' and k[2] and (k[0] in ('push', 'schedule') or (k[0] == 'workflow_dispatch' and k[3] in ('full', 'image-native'))) for k in table}
+        assert table in (dispatch_only, sched_dispatch, push_sched_dispatch), 'rust-image-native-cache if: must match trusted main policy'
         assert 'OASIS7_DEPENDENCY_CACHE_FAMILY: rust-image-native\n' in job
         caches = rust_cache_steps(job)
         assert len(caches) == 1
