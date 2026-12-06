@@ -278,7 +278,13 @@ ci_python="$1"; driver_dir="$2"; support_profiles="$3"
         script += support_driver_definitions()
         script += '''
 run() { echo "contract $*"; }
-run_cargo() { echo "cargo $*"; }
+run_cargo() {
+    echo "cargo $*"
+    if [[ "$*" == "test -p oasis7_proto --locked --doc" ]]; then
+        echo "running 5 tests"
+        echo "test result: ok. 5 passed; 0 failed; 0 ignored;"
+    fi
+}
 run_cargo_clippy() { echo "clippy $*"; }
 run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
 '''
