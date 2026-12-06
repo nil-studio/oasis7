@@ -653,6 +653,8 @@ def support_complete(commands, profiles, root=None):
     expected.extend(('clippy', profile) for profile in profiles if profile in SUPPORT_CLIPPY_PROFILES)
     if 'oasis7_client_api' in profiles:
         expected.append(('doc', 'oasis7_client_api'))
+    if 'oasis7_proto' in profiles:
+        expected.append(('doc', 'oasis7_proto'))
     actual = []
     feature_driver = None
     for index, item in enumerate(commands):
@@ -695,6 +697,8 @@ def support_complete(commands, profiles, root=None):
         if args[:1] == ['--verbose']:
             args = args[1:]
         if '--' in args:
+            if '--doc' in args[:args.index('--')]:
+                return False
             args = args[:args.index('--')]
         if not args or args[0] not in ('test', 'clippy'):
             return False
@@ -703,18 +707,24 @@ def support_complete(commands, profiles, root=None):
         if selectors != ['-p'] or args.index('-p') + 1 == len(args):
             return False
         if '--doc' in args:
-            # A2 temporary probe; distinguish it from the ordinary lib run.
-            # The exact admitted feature and all four rustdoc cases are required.
-            if (args != ['test', '-p', 'oasis7_client_api', '--locked',
-                         '--features', 'action-frame-pilot', '--doc']
+            doc_contracts = {
+                'oasis7_client_api': (
+                    ['test', '-p', 'oasis7_client_api', '--locked',
+                     '--features', 'action-frame-pilot', '--doc'], 4),
+                'oasis7_proto': (
+                    ['test', '-p', 'oasis7_proto', '--locked', '--doc'], 5),
+            }
+            package = args[args.index('-p') + 1]
+            contract = doc_contracts.get(package)
+            if (contract is None or args != contract[0]
                     or item.get('status') != 'passed'
                     or type(item.get('tests_expected')) is not int
-                    or item['tests_expected'] != 4
+                    or item['tests_expected'] != contract[1]
                     or type(item.get('tests_executed')) is not int
-                    or item['tests_executed'] != 4
-                    or ('test', 'oasis7_client_api') not in actual):
+                    or item['tests_executed'] != contract[1]
+                    or ('test', package) not in actual):
                 return False
-            actual.append(('doc', 'oasis7_client_api'))
+            actual.append(('doc', package))
         else:
             actual.append((args[0], args[args.index('-p') + 1]))
     return (sorted(actual) == sorted(expected)
