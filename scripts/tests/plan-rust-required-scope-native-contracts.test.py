@@ -806,7 +806,6 @@ class AuthorityConsumerContracts(_ScopeFixtureBase):
         self.assertEqual(target['features'], ['node-libp2p', 'test_tier_required', 'wasmtime'])
         self.assertFalse(target['default_features'])
         self.assertEqual(set(target['case_prefixes']), {
-            'native_viewer_codec::tests::',
             'execution_bridge_real_tests::real_execution_bridge::formal_writer::tests::',
             'execution_bridge_real_tests::real_execution_bridge::formal_node_hook::tests::',
             'execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::',

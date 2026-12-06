@@ -65,13 +65,12 @@ impl ViewerRuntimeLiveServerConfig {
         }
         Ok(())
     }
-    #[cfg(not(test))]
     pub(super) fn validate_connection_mode(&self) -> Result<(), String> {
-        self.validate_production_connection_mode()
-    }
-    #[cfg(test)]
-    pub(super) fn validate_connection_mode(&self) -> Result<(), String> {
-        Ok(())
+        if cfg!(test) {
+            Ok(())
+        } else {
+            self.validate_production_connection_mode()
+        }
     }
     pub(super) fn validate_response_limits(&self) -> Result<(), String> {
         if self.response_frame_max_bytes == 0
