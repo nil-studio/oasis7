@@ -1,4 +1,5 @@
 /// Allocation-free shared seed default; the original Serde callback remains the source.
+/// Shared-seed consumer and transition closure: #8335.
 pub fn gameplay_min_players_default() -> u16 {
     super::default_gameplay_min_players()
 }
@@ -26,10 +27,10 @@ mod tests {
         let maximum: GameplayContract =
             serde_json::from_str(r#"{"kind":"war","min_players":65535}"#).unwrap();
         assert_eq!(maximum.min_players, u16::MAX);
-        assert!(serde_json::from_str::<GameplayContract>(
-            r#"{"kind":"war","min_players":65536}"#
-        )
-        .is_err());
+        assert!(
+            serde_json::from_str::<GameplayContract>(r#"{"kind":"war","min_players":65536}"#)
+                .is_err()
+        );
         assert_eq!(
             serde_json::to_value(&absent).unwrap()["min_players"],
             serde_json::json!(1)
