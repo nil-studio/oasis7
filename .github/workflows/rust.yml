@@ -643,7 +643,7 @@ jobs:
         id: windows-wal
         if: github.event_name != 'pull_request' || !github.event.pull_request.draft
         env:
-          WAL_PACKAGE: oasis7_runtime
+          WAL_PACKAGE: oasis7_local_wal
           CAS_PACKAGE: oasis7_cas
           PRIVATE_FS_PACKAGE: oasis7_private_fs
         run: |
@@ -667,7 +667,7 @@ jobs:
               return (
                   path in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/rust.yml',
                            'crates/oasis7_runtime/src/lib.rs', 'crates/oasis7_runtime/Cargo.toml')
-                  or path.startswith(('.cargo/', 'crates/oasis7_cas/',
+                  or path.startswith(('.cargo/', 'crates/oasis7_cas/', 'crates/oasis7_local_wal/',
                                       'crates/oasis7_runtime/src/stage_s1/',
                                       'crates/oasis7_runtime/src/tests/stage_s1_',
                                       'crates/oasis7_proto/src/orthogonal_intent'))
@@ -3969,7 +3969,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
-          args=(-p "$WAL_PACKAGE" --no-default-features --lib --features test_tier_required --locked)
+          args=(-p "$WAL_PACKAGE" --no-default-features --lib --locked)
           filter=stage_s1
           env -u RUSTC_WRAPPER cargo test "${args[@]}" "$filter" -- --list > "$RUNNER_TEMP/wal-list.txt"
           env -u RUSTC_WRAPPER cargo test "${args[@]}" "$filter" -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/wal-test.txt"

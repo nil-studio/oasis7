@@ -293,7 +293,8 @@ fn anchored_missing_replaced_corrupt_names_and_epoch_are_rejected_before_write()
 fn three_sealed_anchored_wal_segments_survive_cold_cas_roundtrip() {
     use crate::stage_s1::commit_record::CommitRecord;
     use oasis7_cas::{
-        LocalCasStore, archive_manifest::WalOriginalV1,
+        LocalCasStore,
+        archive_manifest::WalOriginalV1,
         cold_wal_bundle::{seal_wal_segment_to_cas, stream_cold_wal_bundle},
     };
 

@@ -532,7 +532,7 @@ jobs:
         if: steps.windows-cache.outputs.cache-hit != 'true' && steps.cache-idempotency.outputs.skip != 'true'
         run: |
           set -euo pipefail
-          env -u RUSTC_WRAPPER cargo test --locked -p oasis7_runtime --no-default-features --lib --features test_tier_required --no-run
+          env -u RUSTC_WRAPPER cargo test --locked -p oasis7_local_wal --no-default-features --lib --no-run
           env -u RUSTC_WRAPPER cargo test --locked -p oasis7_cas --no-default-features --lib --test verified_scope_platform_contract --test bao_stream_tests --no-run
           env -u RUSTC_WRAPPER cargo test --locked -p oasis7_private_fs --lib --no-run
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_service --no-default-features --lib
