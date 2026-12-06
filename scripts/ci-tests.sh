@@ -2047,8 +2047,12 @@ run_rust_baseline() {
   local rust_hygiene_args=()
   if [[ -n "${OASIS7_PRODUCT_DOC_BASE:-}" && -n "${OASIS7_PRODUCT_DOC_HEAD:-}" ]]; then
     rust_hygiene_args=(--base "$OASIS7_PRODUCT_DOC_BASE" --head "$OASIS7_PRODUCT_DOC_HEAD")
+    if [[ "${GITHUB_ACTIONS:-}" == "true" && -n "${GITHUB_REPOSITORY:-}" ]]; then
+      rust_hygiene_args+=(--check-github-issues --github-repo "$GITHUB_REPOSITORY")
+    fi
   fi
   run python3 ./scripts/check-rust-hygiene.py "${rust_hygiene_args[@]}"
+  unset GITHUB_TOKEN GH_TOKEN
   run_oasis7_required_clippy_for_group rust_baseline
   while IFS= read -r check; do
     case "$check" in
