@@ -326,18 +326,62 @@ fn rule_value_multiple_invalid_fields_preserve_precise_original_error_order() {
 
 #[test]
 fn rule_value_nested_json_number_and_feature_sensitive_private_keys() {
-    for raw in [
-        r#"null"#,
-        r#"{"z":-0.0,"a":[1.25,18446744073709551615,"界"]}"#,
-        r#"{"$serde_json::private::Number":"1.2500"}"#,
-        r#"{"$serde_json::private::Number":false}"#,
-        r#"{"$serde_json::private::RawValue":"{\"x\":1}"}"#,
-        r#"{"$serde_json::private::RawValue":"{\"x\":1} trailing"}"#,
-        r#"{"!first":0,"$serde_json::private::RawValue":"{\"x\":1}"}"#,
-    ] {
-        let payload: Value = serde_json::from_str(raw).unwrap();
+    // Build private-key objects as actual input DTO Values. Parsing their JSON
+    // text can itself invoke Number/RawValue magic and reject/normalize the
+    // adversarial object before either Rule decoder is called.
+    let object = |fields: Vec<(&str, Value)>| {
+        Value::Object(
+            fields
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value))
+                .collect(),
+        )
+    };
+    let inputs = [
+        ("null", Value::Null),
+        (
+            "nested-number-values",
+            serde_json::from_str(r#"{"z":-0.0,"a":[1.25,18446744073709551615,"界"]}"#).unwrap(),
+        ),
+        (
+            "private-Number-text",
+            object(vec![(
+                "$serde_json::private::Number",
+                Value::String("1.2500".into()),
+            )]),
+        ),
+        (
+            "private-Number-bool",
+            object(vec![("$serde_json::private::Number", Value::Bool(false))]),
+        ),
+        (
+            "private-RawValue-valid",
+            object(vec![(
+                "$serde_json::private::RawValue",
+                Value::String(r#"{"x":1}"#.into()),
+            )]),
+        ),
+        (
+            "private-RawValue-trailing",
+            object(vec![(
+                "$serde_json::private::RawValue",
+                Value::String(r#"{"x":1} trailing"#.into()),
+            )]),
+        ),
+        (
+            "nonfirst-private-RawValue",
+            object(vec![
+                ("!first", json!(0)),
+                (
+                    "$serde_json::private::RawValue",
+                    Value::String(r#"{"x":1}"#.into()),
+                ),
+            ]),
+        ),
+    ];
+    for (label, payload) in inputs {
         let _ = paired(
-            raw,
+            label,
             decision(
                 json!({"type":"BodyAction","data":{"agent_id":"a","kind":"fixture","payload":payload}}),
             ),

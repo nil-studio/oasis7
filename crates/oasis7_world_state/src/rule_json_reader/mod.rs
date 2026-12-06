@@ -30,6 +30,16 @@ struct Seed<T>(PhantomData<T>);
 trait Read {
     type Value;
     fn read(input: Input<'_>) -> Result<Self::Value>;
+    // Number's Content representation has a single owned String leaf. Move
+    // that leaf into its actual destination instead of cloning it into a DOM.
+    fn owned_string(value: String) -> Result<Self::Value> {
+        let value = Value::String(value);
+        Self::read(Input {
+            value: &value,
+            content: true,
+            offset: 0,
+        })
+    }
 }
 pub(super) fn decode(value: &Value) -> Result<super::super::rules::RuleDecision> {
     <Seed<crate::rules::RuleDecision> as Read>::read(Input {
@@ -66,7 +76,10 @@ fn invalid(input: Input<'_>, expected: &str) -> Error {
             .deserialize_any(Reject(expected))
             .unwrap_err()
     } else {
-        input.value.deserialize_any(Reject(expected)).unwrap_err()
+        input
+            .value
+            .deserialize_struct("", &[], Reject(expected))
+            .unwrap_err()
     }
 }
 fn leaf<T: for<'de> Deserialize<'de>>(input: Input<'_>) -> Result<T> {
@@ -77,6 +90,7 @@ fn leaf<T: for<'de> Deserialize<'de>>(input: Input<'_>) -> Result<T> {
     }
 }
 mod content;
+mod number;
 fn extra_sequence(input: Input<'_>, actual: usize, expected: usize) -> Error {
     if input.content {
         Error::invalid_length(
@@ -90,7 +104,7 @@ fn extra_sequence(input: Input<'_>, actual: usize, expected: usize) -> Error {
         Error::invalid_length(actual, &Expected("fewer elements in array"))
     }
 }
-macro_rules! leaves {($($ty:ty),*)=>{$(impl Read for Seed<$ty> {type Value=$ty;fn read(input:Input<'_>)->Result<Self::Value>{leaf::<$ty>(input)}})*};}
+macro_rules! leaves {($($ty:ty),*)=>{$(impl Read for Seed<$ty> {type Value=$ty;fn read(input:Input<'_>)->Result<Self::Value>{leaf::<$ty>(input)} fn owned_string(value:String)->Result<Self::Value>{<$ty>::deserialize(de::value::StringDeserializer::<Error>::new(value))}})*};}
 leaves!(
     String,
     bool,
@@ -204,6 +218,9 @@ fn map<K: Ord + for<'de> Deserialize<'de>, V>(
 where
     Seed<V>: Read<Value = V>,
 {
+    if input.content && input.value.is_number() {
+        return number::map::<K, V>(input, limit);
+    }
     let Value::Object(values) = input.value else {
         return Err(invalid(
             input,
@@ -231,6 +248,7 @@ where
         input: Input<'a>,
         limit: Option<usize>,
         marker: PhantomData<(K, V)>,
+        failure: &'a mut Option<Error>,
     }
     impl<'de, K: Ord + Deserialize<'de>, V> Visitor<'de> for Map<'_, K, V>
     where
@@ -250,8 +268,14 @@ where
             let mut values = values.values();
             let mut out = BTreeMap::new();
             while let Some(key) = access.next_key::<K>()? {
-                let value = <Seed<V> as Read>::read(self.input.child(values.next().unwrap()))
-                    .map_err(A::Error::custom)?;
+                let value = match <Seed<V> as Read>::read(self.input.child(values.next().unwrap()))
+                {
+                    Ok(value) => value,
+                    Err(error) => {
+                        *self.failure = Some(error);
+                        return Err(A::Error::custom("borrowed rule field failed"));
+                    }
+                };
                 access.next_value::<de::IgnoredAny>()?;
                 if self.limit.is_some_and(|n| out.len() >= n)
                     || out.insert(key, value).is_some() && self.limit.is_some()
@@ -262,11 +286,17 @@ where
             Ok(out)
         }
     }
-    input.value.deserialize_map(Map::<K, V> {
+    let mut failure = None;
+    let result = input.value.deserialize_map(Map::<K, V> {
         input,
         limit,
         marker: PhantomData,
-    })
+        failure: &mut failure,
+    });
+    match failure {
+        Some(error) => Err(error),
+        None => result,
+    }
 }
 fn signatures(input: Input<'_>) -> Result<BTreeMap<String, String>> {
     map::<String, String>(input, Some(32))
@@ -302,13 +332,12 @@ impl<'a> Tagged<'a> {
                 offset,
                 ..
             }) = self.payload
+                && values.len() > offset
             {
-                if values.len() > offset {
-                    return Err(Error::invalid_length(
-                        values.len() - offset,
-                        &Expected("0 elements in sequence"),
-                    ));
-                }
+                return Err(Error::invalid_length(
+                    values.len() - offset,
+                    &Expected("0 elements in sequence"),
+                ));
             }
             return Ok(());
         }
@@ -444,12 +473,26 @@ fn tagged<'a>(input: Input<'a>, spec: EnumSpec) -> Result<Tagged<'a>> {
             _ => Err(invalid(input, "string or map")),
         };
     }
+    if input.value.is_number() && (input.content || kind == "internal") {
+        return number::tagged(
+            input,
+            EnumSpec {
+                name,
+                kind,
+                tag,
+                content,
+                names,
+                deny,
+                outer_fields,
+            },
+        );
+    }
     match input.value {
         Value::Object(map) => {
             let mut index = None;
             let mut payload = None;
             let mut iter = map.iter();
-            while let Some((key, value)) = iter.next() {
+            for (key, value) in iter.by_ref() {
                 if key == tag {
                     index = Some(variant(
                         input.child(value),
@@ -634,6 +677,9 @@ impl Read for Seed<oasis7_agent_api::world_action::GeoPos> {
                     }
                 }
             }
+            Value::Number(_) if input.content => {
+                number::ignore_map(input, "struct GeoPosRepr")?;
+            }
             Value::Array(values) => {
                 for (i, target) in [&mut x, &mut y, &mut z].into_iter().enumerate() {
                     let Some(value) = values.get(i) else {
@@ -692,6 +738,14 @@ macro_rules! read_value {
         <Seed<$ty> as Read>::read($input)
     };
 }
+macro_rules! signature_mode {
+    (unique_signatures) => {
+        true
+    };
+    ($other:ident) => {
+        false
+    };
+}
 macro_rules! fields {
     ($input:ident,$expected:expr,$deny:expr,$ignore:expr,{$($field:ident:($wire:literal,$ty:ty,$mode:ident $(($arg:expr))?,$seq:ident $(($seqarg:expr))?),)*})=>{{
         $(let mut $field=None;)*
@@ -700,6 +754,28 @@ macro_rules! fields {
                 $($wire=>$field=Some(read_value!($input.child(value),$ty,$mode $(($arg))?)?),)*
                 unknown=>if Some(unknown)!=$ignore&&$deny{return Err(Error::unknown_field(unknown,&[$($wire,)*]));},
             }},
+            Value::Number(_) if $input.content=>{
+                struct NumberFields<'a>{failure:&'a mut Option<Error>,ignore:Option<&'a str>,expected:&'a str}
+                impl<'de> Visitor<'de> for NumberFields<'_>{
+                    type Value=($(Option<$ty>,)*);
+                    fn expecting(&self,f:&mut fmt::Formatter<'_>)->fmt::Result{f.write_str(self.expected)}
+                    fn visit_map<A:MapAccess<'de>>(self,mut map:A)->std::result::Result<Self::Value,A::Error>{
+                        $(let mut $field=None;)*
+                        while let Some(key)=map.next_key::<&'de str>()?{match key{
+                            $($wire=>$field=Some(map.next_value_seed(number::StringSeed::<$ty>::new(&mut *self.failure,signature_mode!($mode)))?),)*
+                            unknown=>{
+                                if Some(unknown)!=self.ignore&&$deny{return Err(A::Error::unknown_field(unknown,&[$($wire,)*]));}
+                                map.next_value::<de::IgnoredAny>()?;
+                            }
+                        }}
+                        Ok(($($field,)*))
+                    }
+                }
+                let mut failure=None;
+                let result=$input.value.deserialize_any(NumberFields{failure:&mut failure,ignore:$ignore,expected:$expected});
+                if let Some(error)=failure{return Err(error);}
+                ($($field,)*)=result?;
+            }
             Value::Array(all_values)=>{
                 let values=&all_values[$input.offset..];
                 let count=0usize $(+{let _=$wire;1})*;
