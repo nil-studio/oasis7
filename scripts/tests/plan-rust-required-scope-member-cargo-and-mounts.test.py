@@ -747,5 +747,56 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
             self.assertEqual(old_source_plan['ordinary_partitions'][0], 'controls')
 
 
+class DependencyImpactCandidateTests(unittest.TestCase):
+    """A terminal dev edge is an explicit proof input, never a default."""
+
+    def test_conservative_and_terminal_dev_closure(self):
+        from ci_engine.dependency_impact import dependency_impact_candidates
+
+        dev = ('dep', 'harness', 'dev')
+        edges = {dev, ('harness', 'client', 'normal'),
+                 ('client', 'app', 'normal'), ('dep', 'builder', 'build')}
+        all_nodes = frozenset({'dep', 'harness', 'client', 'app', 'builder'})
+        self.assertEqual(dependency_impact_candidates({'dep'}, edges),
+                         (all_nodes, all_nodes, frozenset()))
+        self.assertEqual(
+            dependency_impact_candidates({'dep'}, edges, proven_terminal_dev={dev}),
+            (all_nodes, frozenset({'dep', 'builder'}), frozenset({'harness'})))
+
+        for kind in ('normal', 'build', 'unknown'):
+            with self.subTest(kind=kind):
+                self.assertEqual(
+                    dependency_impact_candidates(
+                        {'dep'}, edges | {('dep', 'harness', kind)},
+                        proven_terminal_dev={dev}),
+                    (all_nodes, all_nodes, frozenset()))
+
+        # A second changed production root or a different transitive route
+        # invalidates terminal-only treatment of the same consumer.
+        self.assertEqual(
+            dependency_impact_candidates({'dep', 'harness'}, edges,
+                                         proven_terminal_dev={dev}),
+            (all_nodes, all_nodes, frozenset()))
+        self.assertEqual(
+            dependency_impact_candidates(
+                {'dep'}, edges | {('builder', 'harness', 'normal')},
+                proven_terminal_dev={dev}),
+            (all_nodes, all_nodes, frozenset()))
+
+        # A test-only reached consumer must not propagate even via another dev
+        # edge. An unproven edge still propagates, including across a cycle.
+        next_dev = ('harness', 'extra', 'dev')
+        cyclic = edges | {next_dev, ('app', 'dep', 'normal')}
+        full = all_nodes | {'extra'}
+        self.assertEqual(
+            dependency_impact_candidates({'dep'}, cyclic, proven_terminal_dev={dev}),
+            (full, frozenset({'dep', 'builder'}), frozenset({'harness'})))
+        self.assertEqual(dependency_impact_candidates({'dep'}, cyclic),
+                         (full, full, frozenset()))
+        for invalid in ({('dep', 'builder', 'build')}, {('dep', 'missing', 'dev')}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                dependency_impact_candidates({'dep'}, edges, proven_terminal_dev=invalid)
+
+
 if __name__ == '__main__':
     unittest.main()
