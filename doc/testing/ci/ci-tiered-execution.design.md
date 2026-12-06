@@ -41,7 +41,7 @@ Rust 变化覆盖自身及需要验证的反向消费者，删除和重命名覆
 
 ### 精确选测的结构化合同与按需核验（Target，尚未启用）
 
-承接[快速检查的准入与迁出规则](ci-tiered-execution.prd.md#快速检查的准入与迁出规则)；现行 `workspace_member_cargo_manifest_scope_version=1/2`、平台资格、普通 full 及完整回归继续生效。本节是待验证、独立版本化启用的目标合同，不授予当前候选额外裁剪资格。按真实剩余需求及净收益优先实施以下三项，可独立交付，不以双树 Cargo Oracle 或 Rust 领域拆包为前置：
+承接[快速检查的准入与迁出规则](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full)；现行 `workspace_member_cargo_manifest_scope_version=1/2`、平台资格、普通 full 及完整回归继续生效。本节是待验证、独立版本化启用的目标合同，不授予当前候选额外裁剪资格。按真实剩余需求及净收益优先实施以下三项，可独立交付，不以双树 Cargo Oracle 或 Rust 领域拆包为前置：
 
 1. **架构规则与 Feature 登记、平台义务分流。** 对全部实际比较树验证 `scripts/cargo-dev-architecture.json` 的规范化结构（拒绝重复/未知键，版本、规则及除 `feature_policy` 外其余字段完整不变），仅合法的精确退役或已由可信 BASE 批准 pending→active 消费可作为窄化候选；不得将新增授权、规则/版本变更、未知或混合高风险控制输入解释为等价。保留原受信 `--check-feature-policy`、完整 active inventory 对齐与必要架构/编译/治理义务；经证明未受影响的 profile 才不必因 registry 单独变化而 full。由受信计划分别物化架构矩阵、平台资格和 job 投影，平台真实根/目标/feature/运行输入及其他触发源独立决定 Windows、Viewer、support 等适用合同；不得仅改变 `architecture.mode` 绕过现有 Windows 保护。复用 job 按逻辑义务而非 job 名去重（例如 scenario-regression 承接 cargo_tooling_contracts）。
 2. **先确定影响传播，再划分编译和行为义务。** 保留现有 independent_target_input、integration_test_targets、library reader/include/生成及 host 事实。对旧新图按实际 root/target/kind/feature 上下文区分 normal/build 与 test/dev 边；只服务独立测试目标、且不改变生产单元输入的 test-only 变化，不向无关生产反向消费者传播编译或行为义务。A 被 B 的 dev-only 边消费时保留 B 的受影响测试单元及其必要编译/行为合同，但不因此向仅消费 B 生产库的上游 C 传播两类义务。必须覆盖其他 normal/build 路径、host/proc-macro、共享生成/fixture、旧新边并集，以及实际多包合批 Cargo invocation 中的 dev feature unification；未知保守，不全局删除 dev 边，不假设单根解析代表合批。
