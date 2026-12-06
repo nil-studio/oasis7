@@ -1,0 +1,57 @@
+name: Action shard regeneration once
+on:
+  push:
+    branches: [task/8333-regenerate-action-shards]
+    paths: [.github/workflows/action-shard-regeneration-once.yml]
+permissions:
+  contents: read
+  packages: read
+jobs:
+  regenerate:
+    if: github.repository == 'nil-studio/oasis7' && github.ref == 'refs/heads/task/8333-regenerate-action-shards'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container:
+      image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: a65994f40d4f40570831aef390660bfe24d381de
+          persist-credentials: false
+      - name: Regenerate with the repository emitter
+        env:
+          RUSTUP_TOOLCHAIN: '1.96.0'
+          CARGO_TERM_COLOR: never
+          CARGO_INCREMENTAL: '0'
+        run: |
+          set -euo pipefail
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          test "$(git rev-parse HEAD)" = "a65994f40d4f40570831aef390660bfe24d381de"
+          env -u RUSTC_WRAPPER cargo run --locked -p action_seed_codegen --
+          env -u RUSTC_WRAPPER cargo run --locked -p action_seed_codegen -- --check
+          python3 - <<'PY'
+          import base64, hashlib, pathlib, subprocess
+          root = pathlib.Path('crates/oasis7_world_state/src/action_reader')
+          allowed = {
+              root / ('generated_' + name + '.rs')
+              for name in ('action_support', 'action_wasm', 'actions', 'commands', 'support_001', 'support_002', 'support_003', 'wasm')
+          } | {root / 'generated.rs'}
+          changed = subprocess.check_output(['git', 'status', '--porcelain=v1', '--untracked-files=all'], text=True).splitlines()
+          for record in changed:
+              path = pathlib.Path(record[3:])
+              assert path in allowed and path.is_file(), record
+              data = path.read_bytes()
+              oid = hashlib.sha1(b'blob ' + str(len(data)).encode() + b'\0' + data).hexdigest()
+              encoded = base64.b64encode(data).decode()
+              print(f'REGEN_FILE {path} {len(data)} {oid}')
+              for offset in range(0, len(encoded), 2048):
+                  print(f'REGEN_CHUNK {path} {offset} {encoded[offset:offset+2048]}')
+              print(f'REGEN_END {path} {len(encoded)}')
+          print(f'REGEN_COUNT {len(changed)}')
+          PY
