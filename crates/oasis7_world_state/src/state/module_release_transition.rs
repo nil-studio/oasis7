@@ -153,16 +153,14 @@ impl PreparedModuleRelease {
             ),
         };
         if let Some(proposal_id) = proposal_id {
-            if !self.agents.contains_key(operator) && !state.agents.contains_key(operator) {
-                return Err(WorldError::AgentNotFound {
-                    agent_id: operator.clone(),
-                });
-            }
-            if proposal_id == 0 {
-                return Err(WorldError::ResourceBalanceInvalid {
-                    reason: format!("{profile_kind} profile governed proposal_id must be > 0"),
-                });
-            }
+            super::profile_governance_validation::validate_operator(
+                self.agents
+                    .get(operator)
+                    .or_else(|| state.agents.get(operator)),
+                operator,
+                proposal_id,
+                profile_kind,
+            )?;
         }
         match event {
             DomainEvent::ModuleReleaseRequested {
@@ -601,56 +599,22 @@ impl PreparedModuleRelease {
                 self.requests.insert(*request_id, request);
             }
             DomainEvent::ProductProfileGoverned { profile, .. } => {
-                if profile.product_id.trim().is_empty() {
-                    return Err(invalid("product profile product_id cannot be empty"));
-                }
-                if profile.role_tag.trim().is_empty() {
-                    return Err(invalid(format!(
-                        "product profile role_tag cannot be empty: {}",
-                        profile.product_id
-                    )));
-                }
+                super::profile_governance_validation::validate_product_profile(profile)?;
                 self.products
                     .insert(profile.product_id.clone(), profile.clone());
             }
             DomainEvent::RecipeProfileGoverned { profile, .. } => {
-                profile.validate_substitution_rules().map_err(|error| {
-                    invalid(format!("invalid recipe substitution profile: {error}"))
-                })?;
-                if profile.recipe_id.trim().is_empty() {
-                    return Err(invalid("recipe profile recipe_id cannot be empty"));
-                }
+                super::profile_governance_validation::validate_recipe_profile(profile)?;
                 self.recipes
                     .insert(profile.recipe_id.clone(), profile.clone());
             }
             DomainEvent::FactoryProfileGoverned { profile, .. } => {
-                if profile.factory_id.trim().is_empty() {
-                    return Err(invalid("factory profile factory_id cannot be empty"));
-                }
-                if profile.tier == 0 {
-                    return Err(invalid(format!(
-                        "factory profile tier must be >= 1: {}",
-                        profile.factory_id
-                    )));
-                }
-                if profile.recipe_slots == 0 {
-                    return Err(invalid(format!(
-                        "factory profile recipe_slots must be > 0: {}",
-                        profile.factory_id
-                    )));
-                }
-                if let Some(existing) = self
+                let existing = self
                     .factories
                     .get(&profile.factory_id)
-                    .or_else(|| state.factory_profiles.get(&profile.factory_id))
-                {
-                    if existing != profile {
-                        return Err(invalid(format!(
-                            "factory profile id is immutable and conflicts with persisted profile: factory_id={}",
-                            profile.factory_id
-                        )));
-                    }
-                } else {
+                    .or_else(|| state.factory_profiles.get(&profile.factory_id));
+                super::profile_governance_validation::validate_factory_profile(profile, existing)?;
+                if existing.is_none() {
                     self.factories
                         .insert(profile.factory_id.clone(), profile.clone());
                 }

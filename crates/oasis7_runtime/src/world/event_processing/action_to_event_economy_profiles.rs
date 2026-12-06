@@ -90,8 +90,12 @@ impl World {
             proposal_id,
             profile: profile.clone(),
         };
-        let mut preview_state = self.state.clone();
-        if let Err(err) = preview_state.apply_domain_event(&event, self.state.time) {
+        let read =
+            oasis7_world_state::state::profile_governance_validation::ProfileGovernanceRead {
+                agents: &self.state.agents,
+                factory_profiles: &self.state.factory_profiles,
+            };
+        if let Err(err) = read.validate(&event) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -139,8 +143,12 @@ impl World {
             proposal_id,
             profile: profile.clone(),
         };
-        let mut preview_state = self.state.clone();
-        if let Err(err) = preview_state.apply_domain_event(&event, self.state.time) {
+        let read =
+            oasis7_world_state::state::profile_governance_validation::ProfileGovernanceRead {
+                agents: &self.state.agents,
+                factory_profiles: &self.state.factory_profiles,
+            };
+        if let Err(err) = read.validate(&event) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -188,8 +196,12 @@ impl World {
             proposal_id,
             profile: profile.clone(),
         };
-        let mut preview_state = self.state.clone();
-        if let Err(err) = preview_state.apply_domain_event(&event, self.state.time) {
+        let read =
+            oasis7_world_state::state::profile_governance_validation::ProfileGovernanceRead {
+                agents: &self.state.agents,
+                factory_profiles: &self.state.factory_profiles,
+            };
+        if let Err(err) = read.validate(&event) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
@@ -231,8 +243,12 @@ impl World {
             proposal_id,
             profile: profile.clone(),
         };
-        let mut preview_state = self.state.clone();
-        if let Err(err) = preview_state.apply_domain_event(&event, self.state.time) {
+        let read =
+            oasis7_world_state::state::profile_governance_validation::ProfileGovernanceRead {
+                agents: &self.state.agents,
+                factory_profiles: &self.state.factory_profiles,
+            };
+        if let Err(err) = read.validate(&event) {
             return DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
