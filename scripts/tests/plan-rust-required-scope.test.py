@@ -65,6 +65,49 @@ class Selection(unittest.TestCase):
     def plan(self, head=None):
         return selector.select(self.config, self.base, head or self.commit())
 
+    def test_feature_registry_shadow_keeps_original_routing(self):
+        registry = 'scripts/cargo-dev-architecture.json'
+        self.config['rules'].append({'match': [registry], 'groups': ['rust_baseline'],
+                                     'reason': 'architecture registry contract'})
+
+        def entry(name, state):
+            return dict(fact=['feature', 'core', 'crates/core/Cargo.toml', name],
+                        state=state, reason='fixture', owner_role='test', issue=1,
+                        exit_condition='fixture retirement')
+
+        def document(entries):
+            return dict(revision=1, rules=[], source_rules=[],
+                        feature_policy=dict(revision=1, entries=entries))
+
+        active, pending = entry('alpha', 'active'), entry('beta', 'pending')
+        self.write(registry, json.dumps(document([active, pending])))
+        base = self.commit()
+        self.write(registry, json.dumps(document([dict(pending, state='active')])))
+        head = self.commit()
+        self.assertEqual(selector.feature_policy_shadow_reason([registry], [(base, head)], base),
+                         'feature registry delta shadow: retired=1 consumed=1; routing unchanged')
+        with patch.object(selector, 'feature_policy_shadow_reason', return_value=None):
+            original = selector.select(self.config, base, head, policy_ref=base)
+        actual = selector.select(self.config, base, head, policy_ref=base)
+        self.assertEqual(actual['architecture']['mode'], 'full')
+        self.assertEqual(actual['scope'], original['scope'])
+        self.assertEqual(actual['groups'], original['groups'])
+        actual['reasons'] = [reason for reason in actual['reasons']
+                             if not reason.startswith('feature registry delta shadow:')]
+        self.assertEqual(actual, original)
+
+        self.write(registry, json.dumps(document([active, pending, entry('new', 'pending')])))
+        unsupported_head = self.commit()
+        unsupported = 'feature registry delta shadow: unsupported; routing unchanged'
+        self.assertEqual(selector.feature_policy_shadow_reason(
+            [registry], [(base, unsupported_head)], base), unsupported)
+        self.assertEqual(selector.feature_policy_shadow_reason(
+            [registry], [(base, head), (head, unsupported_head)], base), unsupported)
+        self.assertEqual(selector.feature_policy_shadow_reason(
+            [registry], [(base, head)], 'missing-ref'), unsupported)
+        self.assertIsNone(selector.feature_policy_shadow_reason(
+            ['doc/readme.md'], [(base, head)], base))
+
     def test_portable_cache_sdk_inputs_require_exact_trusted_ownership(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         old = copy.deepcopy(config)
