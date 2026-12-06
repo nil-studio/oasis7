@@ -1393,5 +1393,152 @@ class CommittedWorkspaceFeaturePolicy(unittest.TestCase):
                 checker._committed_feature_policy(root, ref)
 
 
+class SourceRuleTests(unittest.TestCase):
+    def setUp(self):
+        self.repo_root = HERE.parent
+        self.real_config = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))
+        self.node_rule = next(r for r in self.real_config['source_rules'] if r['key'] == 'node-network-policy-facts')
+
+    def _fixture(self, rust_source, rule_overrides=None):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        upstream = root / 'doc/engineering/rust-governance/rust-engineering-contracts.design.md'
+        upstream.parent.mkdir(parents=True, exist_ok=True)
+        upstream.write_text('<a id="module-error-boundary"></a>\n# Module Error Boundary\n', encoding='utf-8')
+        target = root / self.node_rule['file']
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(rust_source, encoding='utf-8')
+        rule = copy.deepcopy(self.node_rule)
+        if rule_overrides:
+            rule.update(rule_overrides)
+        return root, {'source_rules': [rule]}
+
+    def test_real_repo_node_network_policy_facts_passes(self):
+        results = checker.inspect_source_rules(self.repo_root, self.real_config)
+        self.assertEqual(len(results), 1)
+        self.assertEqual(results[0]['rule'], 'node-network-policy-facts')
+        self.assertEqual(results[0]['view'], 'source_rule')
+        self.assertEqual(results[0]['status'], 'pass')
+        self.assertIn('replication_network_error_is_timeout_protocol', results[0]['checked_functions'])
+        self.assertIn('replication_network_error_mentions_protocol', results[0]['checked_functions'])
+        self.assertIn('replication_network_error_should_keep_timeout_over_provider_gap', results[0]['checked_functions'])
+        self.assertNotIn('replication_network_failure', results[0]['checked_functions'])
+        self.assertNotIn('persisted_network_reason', results[0]['checked_functions'])
+
+    def test_comments_strings_allowed_entries_and_cfg_test_do_not_false_positive(self):
+        source = '''
+pub(crate) fn replication_network_failure(err: &NodeError) -> NetworkFailure {
+    if let NodeError::ReplicationNetwork { failure, .. } = err {
+        return (**failure).clone();
+    }
+    interpret_node_diagnostic(err)
+}
+pub(crate) fn persisted_network_reason(ctx: String, err: &NodeError) -> String {
+    format!("{ctx} {}", err.to_string())
+}
+pub(crate) fn replication_network_error_is_timeout_protocol(err: &NodeError, protocol: &str) -> bool {
+    // Do NOT use err.to_string() or NodeError::Replication or format! here.
+    let _note = "NodeError::Replication format! replication_reason err.to_string()";
+    if let NodeError::ReplicationNetwork { .. } = err {
+        let facts = replication_network_failure(err);
+        return matches!(facts.cause, FailureCause::Timeout) && facts.matches_protocol(protocol);
+    }
+    false
+}
+pub(crate) fn replication_network_error_mentions_protocol(err: &NodeError, protocol: &str) -> bool {
+    replication_network_failure(err).matches_protocol(protocol)
+}
+pub(crate) fn replication_network_error_should_keep_timeout_over_provider_gap(
+    current: Option<&NodeError>, candidate: &NodeError, protocol: &str,
+) -> bool {
+    current.is_some_and(|c| replication_network_error_is_timeout_protocol(c, protocol))
+        && replication_network_error_mentions_protocol(candidate, protocol)
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sample() {
+        let _ = NodeError::Replication { reason: format!("{}", err.to_string()) };
+    }
+}
+'''
+        root, cfg = self._fixture(source)
+        results = checker.inspect_source_rules(root, cfg)
+        self.assertEqual([r['status'] for r in results], ['pass'])
+
+    def test_forbidden_text_matching_constructs_fail_with_violation(self):
+        base_others = '''
+pub(crate) fn replication_network_error_mentions_protocol(err: &NodeError, protocol: &str) -> bool {
+    replication_network_failure(err).matches_protocol(protocol)
+}
+pub(crate) fn replication_network_error_should_keep_timeout_over_provider_gap(
+    _c: Option<&NodeError>, _cand: &NodeError, _p: &str,
+) -> bool { false }
+'''
+        cases = [
+            ('.to_string()', 'err.to_string().contains("timed out")'),
+            ('ToString::to_string', 'ToString::to_string(err).contains("timed out")'),
+            ('format!', 'format!("{err}").contains("timed out")'),
+            ('NodeError::Replication', 'matches!(err, NodeError::Replication { .. })'),
+            ('replication_reason', 'replication_reason(err).contains("timed out")'),
+            ('diagnostic_source', 'diagnostic_source(err).is_some()'),
+            ('interpret_node_diagnostic', 'interpret_node_diagnostic(err).is_connection_gap()'),
+        ]
+        for expected_construct, body in cases:
+            with self.subTest(construct=expected_construct):
+                source = f'pub(crate) fn replication_network_error_is_timeout_protocol(err: &NodeError) -> bool {{ {body} }}\n' + base_others
+                root, cfg = self._fixture(source)
+                results = checker.inspect_source_rules(root, cfg)
+                self.assertEqual(results[0]['status'], 'violation')
+                self.assertEqual(results[0]['function'], 'replication_network_error_is_timeout_protocol')
+                self.assertEqual(results[0]['construct'], expected_construct)
+
+    def test_unsupported_macro_reports_coverage_gap_and_warning_level_stays_warning(self):
+        source = '''
+pub(crate) fn replication_network_error_is_timeout_protocol(err: &NodeError) -> bool {
+    custom_check!(err)
+}
+pub(crate) fn replication_network_error_mentions_protocol(err: &NodeError, _p: &str) -> bool {
+    format!("{err}").is_empty()
+}
+pub(crate) fn replication_network_error_should_keep_timeout_over_provider_gap(
+    _c: Option<&NodeError>, _cand: &NodeError, _p: &str,
+) -> bool { false }
+'''
+        root, cfg = self._fixture(source, {'level': 'warning'})
+        results = checker.inspect_source_rules(root, cfg)
+        by_fn = {r['function']: r for r in results}
+        self.assertEqual(by_fn['replication_network_error_is_timeout_protocol']['status'], 'coverage_gap')
+        self.assertEqual(by_fn['replication_network_error_is_timeout_protocol']['construct'], 'custom_check!')
+        self.assertEqual(by_fn['replication_network_error_mentions_protocol']['status'], 'warning')
+
+    def test_missing_file_missing_function_duplicate_function_and_unclosed_body_fail_inspection(self):
+        root, cfg = self._fixture('pub(crate) fn replication_network_error_is_timeout_protocol() -> bool { false }\n')
+        results = checker.inspect_source_rules(root, cfg)
+        self.assertEqual(results[0]['status'], 'inspection_error')
+        self.assertIn('missing functions', results[0]['reason'])
+
+        dup_source = '''
+pub(crate) fn replication_network_error_is_timeout_protocol() -> bool { false }
+pub(crate) fn replication_network_error_is_timeout_protocol() -> bool { true }
+pub(crate) fn replication_network_error_mentions_protocol() -> bool { false }
+pub(crate) fn replication_network_error_should_keep_timeout_over_provider_gap() -> bool { false }
+'''
+        root_dup, cfg_dup = self._fixture(dup_source)
+        res_dup = checker.inspect_source_rules(root_dup, cfg_dup)
+        self.assertEqual(res_dup[0]['status'], 'inspection_error')
+        self.assertIn('duplicate', res_dup[0]['reason'])
+
+        root_unclosed, cfg_unclosed = self._fixture('pub(crate) fn replication_network_error_is_timeout_protocol() -> bool {\n')
+        res_unclosed = checker.inspect_source_rules(root_unclosed, cfg_unclosed)
+        self.assertEqual(res_unclosed[0]['status'], 'inspection_error')
+
+        (root_dup / self.node_rule['file']).unlink()
+        res_missing = checker.inspect_source_rules(root_dup, cfg_dup)
+        self.assertEqual(res_missing[0]['status'], 'inspection_error')
+        self.assertIn('not found', res_missing[0]['reason'])
+
+
 if __name__ == '__main__':
     unittest.main()
