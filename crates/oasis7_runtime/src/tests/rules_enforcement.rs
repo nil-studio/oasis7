@@ -811,9 +811,18 @@ fn m1_transfer_rule_moves_resources() {
 }
 
 #[cfg(feature = "wasmtime")]
+fn transfer_rule_test_executor() -> WasmExecutor {
+    let mut config = super::test_wasm_executor_config();
+    // The frozen Guest now also runs in ordinary native CI. Like the full-tier
+    // builtin tests, this cold-compile integration test needs a test-only
+    // wall-clock allowance; fuel, memory and production defaults are unchanged.
+    config.max_call_ms = 60_000;
+    WasmExecutor::new(config).expect("initialize wasm executor")
+}
+
+#[cfg(feature = "wasmtime")]
 fn assert_transfer_rule_moves_resources(mut world: World) {
-    let mut sandbox =
-        WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor");
+    let mut sandbox = transfer_rule_test_executor();
 
     world.submit_action(Action::RegisterAgent {
         agent_id: "agent-1".to_string(),
@@ -917,8 +926,7 @@ fn m1_transfer_rule_rejects_when_insufficient() {
 
 #[cfg(feature = "wasmtime")]
 fn assert_transfer_rule_rejects_when_insufficient(mut world: World) {
-    let mut sandbox =
-        WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor");
+    let mut sandbox = transfer_rule_test_executor();
 
     world.submit_action(Action::RegisterAgent {
         agent_id: "agent-1".to_string(),
@@ -961,8 +969,7 @@ fn m1_transfer_rule_denies_when_not_colocated() {
 
 #[cfg(feature = "wasmtime")]
 fn assert_transfer_rule_denies_when_not_colocated(mut world: World) {
-    let mut sandbox =
-        WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor");
+    let mut sandbox = transfer_rule_test_executor();
 
     world.submit_action(Action::RegisterAgent {
         agent_id: "agent-1".to_string(),
