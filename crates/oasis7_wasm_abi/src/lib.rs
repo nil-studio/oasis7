@@ -202,7 +202,8 @@ impl<V> BoundedFifoCache<V> {
                 break;
             }
         }
-
+mod gameplay_defaults;
+pub use gameplay_defaults::gameplay_min_players_default;
         self.insertion_order.push_back(key.clone());
         self.cache.insert(key, value);
     }
@@ -365,8 +366,7 @@ pub struct GameplayContract {
     pub max_players: Option<u16>,
 }
 
-/// Allocation-free owner default for Serde and bounded Action decoding.
-pub fn default_gameplay_min_players() -> u16 {
+fn default_gameplay_min_players() -> u16 {
     1
 }
 

@@ -1,4 +1,4 @@
-use oasis7_wasm_abi::{GameplayContract, GameplayModuleKind, default_gameplay_min_players};
+use oasis7_wasm_abi::{GameplayContract, GameplayModuleKind, gameplay_min_players_default};
 
 #[test]
 fn gameplay_min_players_owner_preserves_serde_and_default_contracts() {
@@ -8,10 +8,10 @@ fn gameplay_min_players_owner_preserves_serde_and_default_contracts() {
     assert_eq!(absent, explicit);
     assert_eq!(absent.kind, GameplayModuleKind::War);
     assert_eq!(absent.min_players, 1);
-    assert_eq!(absent.min_players, default_gameplay_min_players());
+    assert_eq!(absent.min_players, gameplay_min_players_default());
     assert_eq!(
         GameplayContract::default().min_players,
-        default_gameplay_min_players()
+        gameplay_min_players_default()
     );
     let zero: GameplayContract =
         serde_json::from_str(r#"{"kind":"war","min_players":0}"#).unwrap();
