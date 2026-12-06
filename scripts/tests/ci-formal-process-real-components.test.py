@@ -347,6 +347,75 @@ fn rendezvous(name: &str, peer: &str) {
                         with self.assertRaisesRegex(ValueError, f'required Formal batch binary is missing: {binary}'):
                             artifacts.resolve_suites(artifacts.formal_configuration(), manifest['binaries'])
 
+    def test_real_runtime_worker_survives_component_merge_pack_and_checked_load(self):
+        # Tiny real Cargo packages exercise transport and inventory, not Wasm
+        # execution or the production Runtime's paid command qualification.
+        checkout = self.case / 'worker-checkout'
+        shutil.copytree(self.root, checkout, ignore=shutil.ignore_patterns('target'))
+        workspace = checkout / 'Cargo.toml'
+        workspace.write_text(workspace.read_text().replace('"distfs"', '"distfs","worker"'))
+        runtime = checkout / 'world/Cargo.toml'
+        runtime.write_text(runtime.read_text().replace('name="oasis7"', 'name="oasis7_runtime"')
+                           .replace('default=[]', 'default=["wasmtime"]\nwasmtime=[]'))
+        with (checkout / 'world/src/lib.rs').open('a') as source:
+            source.write('''
+#[test] fn formal_worker_material() {
+    let worker = std::env::var("OASIS7_WASM_WORKER_TEST_BIN").expect("worker missing");
+    assert!(std::path::Path::new(&worker).is_file());
+    assert!(std::process::Command::new(worker).status().unwrap().success());
+}
+''')
+        worker = checkout / 'worker'
+        (worker / 'src').mkdir(parents=True)
+        (worker / 'Cargo.toml').write_text(
+            '[package]\nname="oasis7_wasm_executor"\nversion="0.1.0"\nedition="2024"\n'
+            '[features]\nwasmtime=[]\n[[bin]]\nname="oasis7-wasm-worker"\npath="src/main.rs"\n')
+        (worker / 'src/main.rs').write_text('fn main() {}\n')
+        configuration = checkout / 'scripts/ci-formal-process-suites.json'
+        runtime_logical = 'required-test-oasis7_runtime-lib-oasis7_runtime'
+        config = json.loads(configuration.read_text().replace('oasis7-lib-tests', runtime_logical))
+        for key in ('binary_dependencies', 'environment_formal_batches', 'legacy_ignored_filters', 'parallel_cases'):
+            config[key].pop('runtime-tests', None)
+        for entries in config['suites'].values():
+            entries[:] = [entry for entry in entries if entry['binary'] != 'runtime-tests']
+        configuration.write_text(json.dumps(config))
+        subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=checkout, check=True)
+        scope = copy.deepcopy(artifacts._load_scope_config())
+        scope['artifact_build_contracts']['formal_required_package'] = 'oasis7_runtime'
+        debug, endpoint, merged = [self.case / ('worker-' + name) for name in ('debug', 'endpoint', 'merged')]
+        original_output = artifacts.output
+        def reported_output(command):
+            value = original_output(command)
+            if command == ['rustc', '-vV']:
+                # Model the Linux role while exercising real host-native
+                # transport fixtures; this is not a Linux/Wasm execution proof.
+                value = '\n'.join('host: aarch64-unknown-linux-gnu' if line.startswith('host: ')
+                                  else line for line in value.splitlines())
+            return value
+        with patch.object(artifacts, 'ROOT', checkout), patch.object(artifacts, 'CONFIG', configuration), \
+             patch.object(artifacts, '_load_scope_config', return_value=scope), \
+             patch.object(artifacts, 'output', side_effect=reported_output), \
+             patch.object(artifacts, 'native_worker_host', return_value=True):
+            artifacts.build(debug, 'formal-debug')
+            artifacts.build(endpoint, 'formal-endpoint')
+            artifacts.merge_formal(debug, endpoint, merged)
+            manifest = json.loads((merged / 'manifest.json').read_text())
+            self.assertIn(artifacts._WASM_WORKER_LOGICAL, manifest['binaries'])
+            self.assertEqual([row['variant'] for row in manifest['build_timings']].count(
+                artifacts._WASM_WORKER_LOGICAL), 1)
+            archive = self.case / 'worker-runtime.tar.gz'
+            artifacts.pack(merged, archive, shard='runtime-protocol')
+            consumer = self.case / 'worker-consumer'
+            with tarfile.open(archive) as package:
+                package.extractall(consumer, filter='data')
+            results = self.case / 'worker-results.jsonl'
+            with patch.dict(os.environ, OASIS7_WASM_WORKER_TEST_BIN='/untrusted/worker'):
+                artifacts.execute(consumer, 'ordinary', results, shard='runtime-protocol')
+            records = [json.loads(line) for line in results.read_text().splitlines()]
+            executed = [row for row in records if row['test_name'] == 'formal_worker_material']
+            self.assertEqual(len(executed), 1)
+            self.assertTrue(executed[0]['passed'])
+
     def test_observer_failure_cannot_turn_a_successful_real_build_into_failure(self):
         for mode in ('spawn-error', 'nonzero-exit'):
             observer, observed = self.failed_observer(mode)

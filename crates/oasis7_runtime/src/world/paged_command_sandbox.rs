@@ -19,6 +19,14 @@ pub(in crate::world) struct IndexedCommandInput<'a> {
     pub subject: &'a CapabilitySubject,
     pub maximum_grant_owned_bytes: usize,
 }
+#[path = "paged_command_raw.rs"]
+mod raw;
+use raw::CommandSandboxOutput;
+pub use raw::PaidCommandWorkerFailure;
+#[cfg(test)]
+pub(in crate::world) use raw::run_raw_call;
+pub(in crate::world) use raw::{IndexedCommandSandbox, RawCommandWorker};
+
 #[derive(serde::Serialize)]
 struct BorrowedInput<'a> {
     ctx: &'a ModuleContext,
@@ -125,8 +133,8 @@ impl World {
         staged: &mut TrustedCommandStage<'_>,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         input: IndexedCommandInput<'_>,
-        sandbox: &mut dyn ModuleSandbox,
-    ) -> Result<oasis7_wasm_abi::ModuleOutput, StageError> {
+        sandbox: IndexedCommandSandbox<'_>,
+    ) -> Result<CommandSandboxOutput, StageError> {
         use std::fmt::Write;
         if !std::ptr::eq(self, staged.base) {
             return Err(StageError::Invalid("command World mismatch"));
@@ -146,9 +154,11 @@ impl World {
                 .retain_world_error(super::super::capability_authorization::deny(reason), fee)
                 .into());
         }
-        let output = staged.call_indexed_module_raw(io, input.manifest, &prepared, sandbox)?;
-        // The old sandbox owns this returned candidate. We do not count its
-        // pre-return allocations as paid by this consumer or call it H/RSS.
+        let output_holder =
+            staged.call_indexed_module_raw(io, input.manifest, &prepared, sandbox)?;
+        let output = output_holder.output();
+        // The legacy candidate remains external. The raw opt-in instead
+        // retains its paid holder through this entire shared command suffix.
         if input.manifest.kind == oasis7_wasm_abi::ModuleKind::Pure && output.new_state.is_some() {
             return Err(paid_deny(io, "pure module returned state in trusted command", "")?.into());
         }
@@ -176,7 +186,7 @@ impl World {
                 .retain_world_error(WorldError::ModuleChangeInvalid { reason }, fee)
                 .into());
         }
-        staged.reserve_indexed_output_events(&output)?;
+        staged.reserve_indexed_output_events(output)?;
         let vector_bytes = output
             .effects
             .len()
@@ -210,7 +220,7 @@ impl World {
             input.manifest,
             &prepared.trace,
             prepared.bytes.len() as u64,
-            &output,
+            output,
         )?;
         if let Some(state) = &output.new_state {
             let bytes = add(
@@ -267,7 +277,7 @@ impl World {
                 },
             ))?;
         }
-        Ok(output)
+        Ok(output_holder)
     }
 }
 fn json_hash<T: serde::Serialize + ?Sized>(
@@ -459,8 +469,8 @@ impl TrustedCommandStage<'_> {
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         manifest: &ModuleManifest,
         input: &PreparedSandboxInput,
-        sandbox: &mut dyn ModuleSandbox,
-    ) -> Result<oasis7_wasm_abi::ModuleOutput, WorldError> {
+        sandbox: IndexedCommandSandbox<'_>,
+    ) -> Result<CommandSandboxOutput, StageError> {
         use oasis7_proto::memory_budget::requested_btree_bytes;
         let hash = &manifest.wasm_hash;
         let n = self
@@ -559,10 +569,9 @@ impl TrustedCommandStage<'_> {
                     "sandbox: load module failed: ModuleChangeInvalid {{ reason: {inner:?} }}"
                 )
                 .expect("String write");
-                return Err(io.retain_world_error(
-                    super::super::capability_authorization::deny(reason),
-                    fee,
-                ));
+                return Err(io
+                    .retain_world_error(super::super::capability_authorization::deny(reason), fee)
+                    .into());
             };
             let retained = super::indexed_memory::artifact_backing_bytes(bytes.len())?;
             let mut retained_fee = io.reserve_owned(retained)?;
@@ -610,9 +619,12 @@ impl TrustedCommandStage<'_> {
             limits: manifest.limits.clone(),
             wasm_bytes: bytes,
         };
-        match sandbox.call(&request) {
-            Ok(output) => Ok(output),
-            Err(failure) => Err(paid_deny(io, "sandbox: ", &failure.detail)?),
+        match sandbox {
+            IndexedCommandSandbox::Legacy(sandbox) => match sandbox.call(&request) {
+                Ok(output) => Ok(CommandSandboxOutput::Legacy(output)),
+                Err(failure) => Err(paid_deny(io, "sandbox: ", &failure.detail)?.into()),
+            },
+            IndexedCommandSandbox::Raw(worker) => raw::execute(io, &request, worker),
         }
     }
     pub(super) fn indexed_module_state(&self, module: &str) -> Option<&Vec<u8>> {
@@ -736,9 +748,9 @@ impl TrustedCommandStage<'_> {
                 .ok_or(WorldError::JournalMismatch)? as u64,
             1,
         )?;
+        let empty_state = Vec::new();
         let state = (manifest.kind == oasis7_wasm_abi::ModuleKind::Reducer)
-            .then(|| self.indexed_module_state(&manifest.module_id))
-            .flatten();
+            .then(|| self.indexed_module_state(&manifest.module_id).unwrap_or(&empty_state));
         let call = BorrowedInput {
             ctx: &context,
             event: None,

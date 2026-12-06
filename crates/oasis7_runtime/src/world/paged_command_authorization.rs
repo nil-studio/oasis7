@@ -721,6 +721,7 @@ pub(in crate::world) struct IndexedCommandRequest<'a> {
     pub(in crate::world) grant: &'a oasis7_wasm_abi::CapabilityGrantV2,
     pub(in crate::world) catalog: &'a oasis7_wasm_abi::CapabilityCatalogSnapshot,
     pub(in crate::world) response: &'a oasis7_wasm_abi::AgentCommandResponse,
-    pub(in crate::world) sandbox: &'a mut dyn oasis7_wasm_abi::ModuleSandbox,
+    pub(in crate::world) sandbox:
+        crate::world::capability_authorization_command_stage::IndexedCommandSandbox<'a>,
     pub(in crate::world) staged_context: Option<&'a (String, CapabilityInvocationContext)>,
 }

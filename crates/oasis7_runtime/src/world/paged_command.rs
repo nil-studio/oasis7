@@ -30,6 +30,18 @@ pub struct PagedCommandRequest<'a> {
     pub sandbox: &'a mut dyn oasis7_wasm_abi::ModuleSandbox,
     pub staged_context: Option<&'a (String, crate::CapabilityInvocationContext)>,
 }
+/// Explicit paid raw-worker execution. Native executable provenance remains
+/// the caller's responsibility; the invocation allocator is created internally.
+pub struct PagedRawCommandRequest<'a> {
+    pub grant: &'a oasis7_wasm_abi::CapabilityGrantV2,
+    pub catalog: &'a oasis7_wasm_abi::CapabilityCatalogSnapshot,
+    pub response: &'a oasis7_wasm_abi::AgentCommandResponse,
+    pub staged_context: Option<&'a (String, crate::CapabilityInvocationContext)>,
+    pub executable: oasis7_wasm_executor::bounded_worker::WorkerExecutableV1<'a>,
+    pub worker_limits: oasis7_wasm_executor::bounded_worker::WorkerLimitsV1,
+    pub cancelled: &'a std::sync::atomic::AtomicBool,
+    pub maximum_output_owned_bytes: usize,
+}
 pub struct PreparedPagedCommand<'a, R> {
     owner: &'a mut PagedActionWorld<R>,
     guard: PreparedGuard,
@@ -52,6 +64,50 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         sink: &mut W,
         ctx: &mut ControlPageContext<'_, C>,
         request: PagedCommandRequest<'_>,
+        limits: PagedCommandLimits,
+    ) -> Result<PreparedPagedCommand<'a, R>, PagedActionError> {
+        self.prepare_command(tx, sink, ctx, IndexedCommandRequest {
+            grant: request.grant, catalog: request.catalog, response: request.response,
+            sandbox: super::super::capability_authorization_command_stage::IndexedCommandSandbox::Legacy(request.sandbox),
+            staged_context: request.staged_context,
+        }, limits)
+    }
+    pub fn prepare_trusted_command_raw<'a, W: ValueNodeWriter, C: FnMut() -> bool>(
+        &'a mut self,
+        tx: &mut ExecutionTransaction<'_, R>,
+        sink: &mut W,
+        ctx: &mut ControlPageContext<'_, C>,
+        request: PagedRawCommandRequest<'_>,
+        limits: PagedCommandLimits,
+    ) -> Result<PreparedPagedCommand<'a, R>, PagedActionError> {
+        use super::super::capability_authorization_command_stage::{
+            IndexedCommandSandbox, RawCommandWorker,
+        };
+        self.prepare_command(
+            tx,
+            sink,
+            ctx,
+            IndexedCommandRequest {
+                grant: request.grant,
+                catalog: request.catalog,
+                response: request.response,
+                sandbox: IndexedCommandSandbox::Raw(RawCommandWorker {
+                    executable: request.executable,
+                    limits: request.worker_limits,
+                    cancelled: request.cancelled,
+                    maximum_owned: request.maximum_output_owned_bytes,
+                }),
+                staged_context: request.staged_context,
+            },
+            limits,
+        )
+    }
+    fn prepare_command<'a, W: ValueNodeWriter, C: FnMut() -> bool>(
+        &'a mut self,
+        tx: &mut ExecutionTransaction<'_, R>,
+        sink: &mut W,
+        ctx: &mut ControlPageContext<'_, C>,
+        request: IndexedCommandRequest<'_>,
         limits: PagedCommandLimits,
     ) -> Result<PreparedPagedCommand<'a, R>, PagedActionError> {
         let (metadata, audit, fields, authorization, stage, state_root) = tx.contribute(|tx| {
@@ -88,13 +144,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     &self.state().command_allocations,
                     &self.state().receipt_allocations,
                     limits,
-                    IndexedCommandRequest {
-                        grant: request.grant,
-                        catalog: request.catalog,
-                        response: request.response,
-                        sandbox: request.sandbox,
-                        staged_context: request.staged_context,
-                    },
+                    request,
                 );
                 // The object-safe legacy call boundary only carries a unit
                 // marker. Preserve the actual first paid/control error.

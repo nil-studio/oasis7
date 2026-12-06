@@ -617,5 +617,5 @@ pub mod stage_s1;
 pub use world::{PagedReplayLimits, PreparedPagedReplay, ReadyPagedReplay, PagedActionWorld, PagedActionSnapshot, PagedActionRequest, PagedActionOutcome, PreparedPagedActions, ReadyPagedActionInstall, PagedActionError, PagedEffectFailure, PagedEffectRequest, PagedEffectOutcome, PreparedPagedEffects, ReadyPagedEffectInstall};
 
 pub use world::{
-    PagedCommandLimits, PagedCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall,
+    PagedCommandLimits, PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall,
 };
