@@ -3,7 +3,9 @@
 use super as fixture;
 use oasis7_formal_protocol::controlled_authority::formal::{incremental::*, *};
 use oasis7_formal_protocol::controlled_authority::replicated_protocol::ArtifactRole;
-use oasis7_formal_protocol::incremental_execution::{ExecutionFactKindV1, ExecutionFactRefV1, RootSetV1};
+use oasis7_formal_protocol::incremental_execution::{
+    ExecutionFactKindV1, ExecutionFactRefV1, RootSetV1,
+};
 use oasis7_formal_protocol::incremental_history::{
     CatalogRootV1, GenesisConfigV1, HeaderPreparation, PreparedHistoryV1,
 };
@@ -202,7 +204,9 @@ fn setup_with_config_roots_and_facts(
     let fact_count = extra_genesis_facts
         .len()
         .checked_add(1)
-        .filter(|count| *count <= oasis7_formal_protocol::incremental_execution::EXECUTION_MAX_FACTS)
+        .filter(|count| {
+            *count <= oasis7_formal_protocol::incremental_execution::EXECUTION_MAX_FACTS
+        })
         .expect("fixture GEN fact limit");
     assert!(
         extra_genesis_facts

@@ -1,6 +1,8 @@
-use oasis7_formal_protocol::controlled_authority::formal::*;
-use oasis7_formal_protocol::controlled_authority::replicated_protocol::{ArtifactRole, EndpointRole};
 use ed25519_dalek::{Signer, SigningKey};
+use oasis7_formal_protocol::controlled_authority::formal::*;
+use oasis7_formal_protocol::controlled_authority::replicated_protocol::{
+    ArtifactRole, EndpointRole,
+};
 use std::collections::BTreeMap;
 
 pub fn h(n: u8) -> String {
@@ -129,12 +131,12 @@ pub fn initial_with_profile(
         schema_version: 1,
         durable_set_transition_digest: None,
         kind: FormalRecordKindV1::InitialActivation,
-        world: authority.definition.world.clone(),
+        world: authority.definition().world.clone(),
         position: 1,
-        parent_record_id: authority.definition.world.genesis_head().unwrap().record_id,
+        parent_record_id: authority.definition().world.genesis_head().unwrap().record_id,
         original_authority_id: authority.authority_id().unwrap(),
         original_epoch: 1,
-        activation_ref: authority.activation_ref.clone(),
+        activation_ref: authority.activation_ref().to_owned(),
         request_digest: h(51),
         payload_digest: input,
         frozen_reservation_id: None,
@@ -196,8 +198,8 @@ pub fn proof(
     let decision = FormalDecisionProofV1 {
         schema_version: 1,
         writer_signature_hex: sign(canonical_candidate_signing_bytes(&record).unwrap(), writer),
-        primary: receipt(EndpointRole::Primary, &finalizer.definition.primary, p),
-        replica: receipt(EndpointRole::Replica, &finalizer.definition.replica, r),
+        primary: receipt(EndpointRole::Primary, &finalizer.definition().primary, p),
+        replica: receipt(EndpointRole::Replica, &finalizer.definition().replica, r),
         record,
         branch,
         frozen,
@@ -221,8 +223,8 @@ pub fn proof(
     };
     FormalQualifiedCommitProofV1 {
         schema_version: 1,
-        primary_complete: complete(EndpointRole::Primary, &finalizer.definition.primary, p),
-        replica_complete: complete(EndpointRole::Replica, &finalizer.definition.replica, r),
+        primary_complete: complete(EndpointRole::Primary, &finalizer.definition().primary, p),
+        replica_complete: complete(EndpointRole::Replica, &finalizer.definition().replica, r),
         decision,
     }
 }
@@ -233,10 +235,10 @@ pub fn frozen(
 ) -> FormalFrozenCertificateV1 {
     let body = FormalFrozenBodyV1 {
         schema_version: 1,
-        world: authority.definition.world.clone(),
+        world: authority.definition().world.clone(),
         authority_id: authority.authority_id().unwrap(),
-        epoch: authority.definition.epoch,
-        activation_ref: authority.activation_ref.clone(),
+        epoch: authority.definition().epoch,
+        activation_ref: authority.activation_ref().to_owned(),
         parent: cut.head(),
         next_position: cut.record().position + 1,
         request_digest: h(60),
@@ -263,8 +265,8 @@ pub fn frozen(
     FormalFrozenCertificateV1 {
         primary: receipt(
             EndpointRole::Primary,
-            &authority.definition.primary,
-            if authority.definition.epoch == 1 {
+            &authority.definition().primary,
+            if authority.definition().epoch == 1 {
                 5
             } else {
                 11
@@ -272,8 +274,8 @@ pub fn frozen(
         ),
         replica: receipt(
             EndpointRole::Replica,
-            &authority.definition.replica,
-            if authority.definition.epoch == 1 {
+            &authority.definition().replica,
+            if authority.definition().epoch == 1 {
                 6
             } else {
                 12
@@ -282,7 +284,7 @@ pub fn frozen(
         reservation: SignedFormalFrozenV1 {
             signature_hex: sign(
                 frozen_signing_bytes(&body).unwrap(),
-                if authority.definition.epoch == 1 {
+                if authority.definition().epoch == 1 {
                     4
                 } else {
                     10
@@ -307,7 +309,7 @@ pub fn execution(
         position: body.next_position,
         parent_record_id: body.parent.record_id.clone(),
         original_authority_id: authority.authority_id().unwrap(),
-        original_epoch: authority.definition.epoch,
+        original_epoch: authority.definition().epoch,
         activation_ref: body.activation_ref.clone(),
         request_digest: body.request_digest.clone(),
         payload_digest: body.payload_digest.clone(),
@@ -395,7 +397,7 @@ pub fn recovery_fixture_with_profile(
             handoff,
         }
     };
-    let mut successor = authority.definition.clone();
+    let mut successor = authority.definition().clone();
     successor.epoch = 2;
     successor.writer_public_key = public(writer);
     successor.primary = endpoint(EndpointRole::Primary, 11, 2);
@@ -408,12 +410,14 @@ pub fn recovery_fixture_with_profile(
         } else {
             fencing::SealedTailKindV1::Prepared
         },
-        request: Some(oasis7_formal_protocol::controlled_authority::LocalRequestIdentity {
-            verified_subject: "writer".into(),
-            operation_domain: "formal-execution".into(),
-            nonce_scope: "world".into(),
-            request_id: "request-2".into(),
-        }),
+        request: Some(
+            oasis7_formal_protocol::controlled_authority::LocalRequestIdentity {
+                verified_subject: "writer".into(),
+                operation_domain: "formal-execution".into(),
+                nonce_scope: "world".into(),
+                request_id: "request-2".into(),
+            },
+        ),
         position: Some(2),
         frozen_input_digest: Some(frozen.reservation.body.reservation_id().unwrap()),
         frozen_certificate_digest: None,
@@ -434,7 +438,7 @@ pub fn recovery_fixture_with_profile(
     let seal = verified_seal(
         fencing::EpochSealBodyV1 {
             schema_version: 1,
-            instance: authority.definition.primary.instance.clone(),
+            instance: authority.definition().primary.instance.clone(),
             recovery_operation: h(70),
             highest_complete: head.clone(),
             checkpoint_before: fencing::EndpointCheckpointBindingV1 {
@@ -448,7 +452,7 @@ pub fn recovery_fixture_with_profile(
         5,
     );
     let mut replica_seal_body = seal.seal_body().clone();
-    replica_seal_body.instance = authority.definition.replica.instance.clone();
+    replica_seal_body.instance = authority.definition().replica.instance.clone();
     let replica_seal = verified_seal(replica_seal_body, 6);
     let normal = if record.handoff.is_some() {
         None
@@ -458,7 +462,7 @@ pub fn recovery_fixture_with_profile(
     let body = RecoveryCertificateBodyV1 {
         retained_context: None,
         schema_version: 1,
-        world: authority.definition.world.clone(),
+        world: authority.definition().world.clone(),
         operation_id: h(70),
         predecessor_authority_id: authority.authority_id().unwrap(),
         predecessor_epoch: 1,
@@ -539,7 +543,8 @@ pub fn signed_epoch_seal_receipt(
         seal_digest: Some(body.digest().unwrap()),
     };
     let provider = fencing::MonotonicProviderEvidenceV1 {
-        signature: fencing::sign(fencing::PROVIDER_DOMAIN, &statement, provider_key).unwrap(),
+        signature: fencing::sign_fencing_body(fencing::PROVIDER_DOMAIN, &statement, provider_key)
+            .unwrap(),
         statement,
     };
     let mut receipt = fencing::EpochSealReceiptV1::sign(body, provider, endpoint_key).unwrap();
