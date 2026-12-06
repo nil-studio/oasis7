@@ -856,6 +856,27 @@ class WindowsWalContract(unittest.TestCase):
         self.assertTrue(self.select(plan([self.package]), changed_files=['# unavailable']))
         self.assertTrue(self.select(plan([self.package]), changed_files=[]))
 
+    def test_independent_windows_contract_preserves_native_routes(self):
+        legacy = dict(scope='targeted', execution_profile='pr-fast',
+                      architecture=dict(version=1, mode='targeted', packages=[]))
+        for packages in ([], [self.package], [self.cas], [self.private_fs]):
+            old = dict(legacy, architecture=dict(version=1, mode='targeted', packages=packages))
+            explicit = dict(old, windows_qualification=dict(version=1, mode='targeted', packages=packages))
+            for cas, private_fs in ((False, False), (True, False), (False, True)):
+                self.assertEqual(self.select(old, cas=cas, private_fs=private_fs),
+                                 self.select(explicit, cas=cas, private_fs=private_fs))
+        full_arch = dict(legacy, architecture=dict(version=1, mode='full', packages=[]))
+        targeted = dict(version=1, mode='targeted', packages=[])
+        self.assertFalse(self.select(dict(full_arch, windows_qualification=targeted)))
+        for invalid in (None, {}, dict(targeted, version=2), dict(targeted, version=True),
+                        dict(targeted, packages=['x', 'x']), dict(targeted, extra=True),
+                        dict(targeted, mode='full')):
+            value = dict(legacy, windows_qualification=invalid)
+            self.assertTrue(self.select(value))
+            self.assertTrue(self.select(value, cas=True))
+            self.assertTrue(self.select(value, private_fs=True))
+        self.assertTrue(self.select(dict(legacy, scope='full', windows_qualification=targeted)))
+
     def test_selection_artifact_stages_single_directory_without_multiline_path(self):
         select_job = workflow_jobs(self.raw)['select']
         upload_block = select_job.split(
@@ -1285,6 +1306,23 @@ class WindowsClientQualification(unittest.TestCase):
                                     changed_files=['crates/oasis7_runtime/src/domains/monetary/settlement.rs']))
         self.assertTrue(self.select(plan(['oasis7_world_service']), changed_files=['# unavailable']))
         self.assertTrue(self.select(plan(['oasis7_world_service']), changed_files=[]))
+
+    def test_independent_windows_contract_preserves_client_route(self):
+        for packages in ([], ['other'], list(self.packages), ['oasis7_world_service']):
+            legacy = dict(scope='targeted', execution_profile='pr-fast',
+                          architecture=dict(version=1, mode='targeted', packages=packages))
+            explicit = dict(legacy, windows_qualification=dict(version=1, mode='targeted', packages=packages))
+            self.assertEqual(self.select(legacy), self.select(explicit))
+        legacy = dict(scope='targeted', execution_profile='pr-fast',
+                      architecture=dict(version=1, mode='targeted', packages=[]))
+        full_arch = dict(legacy, architecture=dict(version=1, mode='full', packages=[]))
+        targeted = dict(version=1, mode='targeted', packages=[])
+        self.assertFalse(self.select(dict(full_arch, windows_qualification=targeted)))
+        for invalid in (None, {}, dict(targeted, version=2), dict(targeted, version=True),
+                        dict(targeted, packages=[{}]), dict(targeted, extra=True),
+                        dict(targeted, mode='full')):
+            self.assertTrue(self.select(dict(legacy, windows_qualification=invalid)))
+        self.assertTrue(self.select(dict(legacy, scope='full', windows_qualification=targeted)))
 
     def test_gate_checks_both_real_libraries_before_removing_only_its_job(self):
         from types import SimpleNamespace
