@@ -138,6 +138,29 @@ def evidence(command, output, returncode, group):
         status, reason = 'incomplete', 'test command has no supported case-count evidence'
     if is_test and group != 'baseline' and expected == 0:
         status, reason = 'incomplete', 'selected test command executed zero cases'
+    feature_inventory = None
+    if (group == 'workspace_support' and len(command) == 1
+            and command[0].endswith('/tools/action_seed_codegen/check-json-features.py')):
+        # This specific driver proves two independent suites per real feature
+        # profile. A total count alone cannot prove either suite was executed.
+        cases = ('normal', 'raw_value', 'preserve_order', 'arbitrary_precision',
+                 'unknown_rustc', 'raw_float_roundtrip')
+        required = {(suite, name): count for suite, count in (
+            ('action-reader-allocation-contract', 1), ('rule-reader-json-contract', 9))
+            for name in cases}
+        feature_inventory = [{key: item.get(key) for key in
+                              ('suite', 'test_name', 'expected_count', 'passed', 'count_ok')}
+                             for item in structured]
+        identities = [(item['suite'], item['test_name']) for item in feature_inventory]
+        if (len(identities) != len(required)
+                or any(not isinstance(suite, str) or not isinstance(name, str)
+                       for suite, name in identities)
+                or set(identities) != set(required)
+                or any(type(item['expected_count']) is not int
+                       or item['expected_count'] != required.get((item['suite'], item['test_name']))
+                       or item['passed'] is not True or item['count_ok'] is not True
+                       for item in feature_inventory)):
+            status, reason = 'incomplete', 'Action/Rule feature receipt inventory is incomplete or invalid'
     if returncode:
         status, reason = 'failed', f'command exited {returncode}'
     if (group == 'cargo_tooling_contracts' and returncode == 0
@@ -145,7 +168,9 @@ def evidence(command, output, returncode, group):
         reason = 'Windows-only fallback is not applicable on this Linux host; no Windows cases executed'
     return dict(status=status, reason=reason, tests_expected=expected, tests_executed=executed,
                 business_tests_executed=0 if (group in TOOL_GROUPS or viewer_fixture_command(command, group)
-                    or action_seed_fixture_command(command, group)) else executed)
+                    or action_seed_fixture_command(command, group)) else executed,
+                **({'action_rule_json_receipts': feature_inventory}
+                   if feature_inventory is not None else {}))
 
 
 def write_record(path, value):
