@@ -119,7 +119,16 @@ fn root_memory_work_and_visits_difference_one() {
     drop(root(&memory, &mut allowance, &mut || false, ROOT_BYTES, build).unwrap());
     let bytes = 1024 - allowance.bytes_remaining;
     let visits = 1024 - allowance.visits_remaining;
-    drop(root(&memory, &mut work(bytes, visits), &mut || false, ROOT_BYTES, build).unwrap());
+    drop(
+        root(
+            &memory,
+            &mut work(bytes, visits),
+            &mut || false,
+            ROOT_BYTES,
+            build,
+        )
+        .unwrap(),
+    );
     for (b, v) in [(bytes - 1, visits), (bytes, visits - 1)] {
         assert!(matches!(
             root(&memory, &mut work(b, v), &mut || false, ROOT_BYTES, build),
@@ -128,18 +137,36 @@ fn root_memory_work_and_visits_difference_one() {
         assert_eq!(memory.used(), 0);
     }
     assert!(matches!(
-        root(&memory, &mut work(1024, 1024), &mut || false, ROOT_BYTES - 1, build),
+        root(
+            &memory,
+            &mut work(1024, 1024),
+            &mut || false,
+            ROOT_BYTES - 1,
+            build
+        ),
         Err(DecodeError::Memory)
     ));
     let compare_short = MemoryBudget::new(PEAK_BYTES - 1, 0).unwrap();
     assert!(matches!(
-        root(&compare_short, &mut work(1024, 1024), &mut || false, ROOT_BYTES, build),
+        root(
+            &compare_short,
+            &mut work(1024, 1024),
+            &mut || false,
+            ROOT_BYTES,
+            build
+        ),
         Err(DecodeError::CompareResource)
     ));
     assert_eq!(compare_short.used(), 0);
     let short = MemoryBudget::new(ROOT_BYTES - 1, 0).unwrap();
     assert!(matches!(
-        root(&short, &mut work(1024, 1024), &mut || false, ROOT_BYTES, build),
+        root(
+            &short,
+            &mut work(1024, 1024),
+            &mut || false,
+            ROOT_BYTES,
+            build
+        ),
         Err(DecodeError::Memory)
     ));
     assert_eq!(short.used(), 0);
@@ -166,8 +193,15 @@ fn construction_verification_error_and_unwind_drop_before_refund() {
         let mut allowance = work(1024, 1024);
         assert!(
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let _ = root(&memory, &mut allowance, &mut || false, ROOT_BYTES, construct);
-            })).is_err()
+                let _ = root(
+                    &memory,
+                    &mut allowance,
+                    &mut || false,
+                    ROOT_BYTES,
+                    construct,
+                );
+            }))
+            .is_err()
         );
         assert!(allowance.bytes_remaining < 1024);
         assert_eq!(DROPS.with(Cell::get), before + 1);
@@ -179,17 +213,32 @@ fn construction_verification_error_and_unwind_drop_before_refund() {
 fn every_cancellation_poll_leaves_no_charge() {
     let memory = MemoryBudget::new(PEAK_BYTES, 0).unwrap();
     let mut polls = 0;
-    drop(root(&memory, &mut work(1024, 1024), &mut || {
-        polls += 1;
-        false
-    }, ROOT_BYTES, build).unwrap());
+    drop(
+        root(
+            &memory,
+            &mut work(1024, 1024),
+            &mut || {
+                polls += 1;
+                false
+            },
+            ROOT_BYTES,
+            build,
+        )
+        .unwrap(),
+    );
     for at in 1..=polls {
         let mut current = 0;
         assert!(matches!(
-            root(&memory, &mut work(1024, 1024), &mut || {
-                current += 1;
-                current == at
-            }, ROOT_BYTES, build),
+            root(
+                &memory,
+                &mut work(1024, 1024),
+                &mut || {
+                    current += 1;
+                    current == at
+                },
+                ROOT_BYTES,
+                build
+            ),
             Err(DecodeError::Cancelled)
         ));
         assert_eq!(memory.used(), 0);
@@ -202,28 +251,77 @@ fn paid_transfer_refuses_full_duplicate_and_foreign_destinations() {
     let foreign = MemoryBudget::new(4096, 0).unwrap();
     let mut fee = memory.reserve(0, MemoryClass::Ordinary).unwrap();
     let mut foreign_fee = foreign.reserve(0, MemoryClass::Ordinary).unwrap();
-    let backing = memory.reserve(size_of::<Root>(), MemoryClass::Ordinary).unwrap();
+    let backing = memory
+        .reserve(size_of::<Root>(), MemoryClass::Ordinary)
+        .unwrap();
     let mut values = Vec::with_capacity(1);
-    let paid = root(&memory, &mut work(1024, 1024), &mut || false, ROOT_BYTES, build).unwrap();
-    assert!(paid.append_into_preallocated_vec(&mut values, &mut foreign_fee).is_err());
+    let paid = root(
+        &memory,
+        &mut work(1024, 1024),
+        &mut || false,
+        ROOT_BYTES,
+        build,
+    )
+    .unwrap();
+    assert!(
+        paid.append_into_preallocated_vec(&mut values, &mut foreign_fee)
+            .is_err()
+    );
     assert!(values.is_empty());
     assert_eq!(memory.used(), backing.bytes());
-    let paid = root(&memory, &mut work(1024, 1024), &mut || false, ROOT_BYTES, build).unwrap();
-    paid.append_into_preallocated_vec(&mut values, &mut fee).unwrap();
+    let paid = root(
+        &memory,
+        &mut work(1024, 1024),
+        &mut || false,
+        ROOT_BYTES,
+        build,
+    )
+    .unwrap();
+    paid.append_into_preallocated_vec(&mut values, &mut fee)
+        .unwrap();
     assert_eq!(fee.bytes(), ROOT_BYTES);
-    let paid = root(&memory, &mut work(1024, 1024), &mut || false, ROOT_BYTES, build).unwrap();
-    assert!(paid.append_into_preallocated_vec(&mut values, &mut fee).is_err());
+    let paid = root(
+        &memory,
+        &mut work(1024, 1024),
+        &mut || false,
+        ROOT_BYTES,
+        build,
+    )
+    .unwrap();
+    assert!(
+        paid.append_into_preallocated_vec(&mut values, &mut fee)
+            .is_err()
+    );
     assert_eq!(values.len(), 1);
     assert_eq!(fee.bytes(), ROOT_BYTES);
     drop(values);
     drop(fee);
     drop(backing);
-    let backing = memory.reserve(crate::memory_budget::requested_btree_bytes::<u64, Root>(1).unwrap(), MemoryClass::Ordinary).unwrap();
+    let backing = memory
+        .reserve(
+            crate::memory_budget::requested_btree_bytes::<u64, Root>(1).unwrap(),
+            MemoryClass::Ordinary,
+        )
+        .unwrap();
     let mut map = std::collections::BTreeMap::new();
     let mut fee = memory.reserve(0, MemoryClass::Ordinary).unwrap();
-    let paid = root(&memory, &mut work(1024, 1024), &mut || false, ROOT_BYTES, build).unwrap();
+    let paid = root(
+        &memory,
+        &mut work(1024, 1024),
+        &mut || false,
+        ROOT_BYTES,
+        build,
+    )
+    .unwrap();
     paid.insert_unique_btree(1, &mut map, &mut fee).unwrap();
-    let paid = root(&memory, &mut work(1024, 1024), &mut || false, ROOT_BYTES, build).unwrap();
+    let paid = root(
+        &memory,
+        &mut work(1024, 1024),
+        &mut || false,
+        ROOT_BYTES,
+        build,
+    )
+    .unwrap();
     assert!(paid.insert_unique_btree(1, &mut map, &mut fee).is_err());
     assert_eq!(map.len(), 1);
     assert_eq!(fee.bytes(), ROOT_BYTES);
@@ -244,7 +342,13 @@ fn untrusted_escape(frame: &mut DecodeFrame<'_, '_>, _: CborSpan) -> DecodeResul
 fn no_capture_fn_does_not_prove_no_global_escape() {
     let memory = MemoryBudget::new(ROOT_BYTES + 3, 0).unwrap();
     assert!(matches!(
-        root(&memory, &mut work(1024, 1024), &mut || false, ROOT_BYTES + 3, untrusted_escape),
+        root(
+            &memory,
+            &mut work(1024, 1024),
+            &mut || false,
+            ROOT_BYTES + 3,
+            untrusted_escape
+        ),
         Err(DecodeError::Invalid)
     ));
     assert_eq!(memory.used(), 0);
@@ -262,11 +366,7 @@ fn read_string(
     frame.string(span, depth)
 }
 
-fn read_number(
-    frame: &mut DecodeFrame<'_, '_>,
-    span: CborSpan,
-    depth: usize,
-) -> DecodeResult<u64> {
+fn read_number(frame: &mut DecodeFrame<'_, '_>, span: CborSpan, depth: usize) -> DecodeResult<u64> {
     frame.integer(span, depth)
 }
 
@@ -278,7 +378,10 @@ fn numbers(frame: &mut DecodeFrame<'_, '_>, span: CborSpan) -> DecodeResult<[u64
     frame.fixed_array(span, 0, read_number)
 }
 
-fn map(frame: &mut DecodeFrame<'_, '_>, span: CborSpan) -> DecodeResult<std::collections::BTreeMap<String, u64>> {
+fn map(
+    frame: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+) -> DecodeResult<std::collections::BTreeMap<String, u64>> {
     frame.ordered_map(span, 0, read_string, read_number)
 }
 
@@ -287,19 +390,51 @@ fn typed_container_roots_keep_exact_owned_ceiling_and_strict_original() {
     let pool = MemoryBudget::new(1 << 20, 0).unwrap();
     let max = size_of::<Vec<String>>() + 2 * size_of::<String>() + 3;
     let wire = b"\x82\x61a\x62bc";
-    let value = decode_budgeted_cbor_root(wire, &pool, &mut work(1 << 20, 1 << 20),
-        &mut || false, max, strings).unwrap();
+    let value = decode_budgeted_cbor_root(
+        wire,
+        &pool,
+        &mut work(1 << 20, 1 << 20),
+        &mut || false,
+        max,
+        strings,
+    )
+    .unwrap();
     assert_eq!(value.value().as_slice(), &["a", "bc"]);
     assert_eq!(value.reserved_bytes(), max);
     drop(value);
-    assert!(matches!(decode_budgeted_cbor_root(wire, &pool, &mut work(1 << 20, 1 << 20),
-        &mut || false, max - 1, strings), Err(DecodeError::Memory)));
-    let value = decode_budgeted_cbor_root(&[0x82, 1, 2], &pool, &mut work(1 << 20, 1 << 20),
-        &mut || false, size_of::<[u64; 2]>(), numbers).unwrap();
+    assert!(matches!(
+        decode_budgeted_cbor_root(
+            wire,
+            &pool,
+            &mut work(1 << 20, 1 << 20),
+            &mut || false,
+            max - 1,
+            strings
+        ),
+        Err(DecodeError::Memory)
+    ));
+    let value = decode_budgeted_cbor_root(
+        &[0x82, 1, 2],
+        &pool,
+        &mut work(1 << 20, 1 << 20),
+        &mut || false,
+        size_of::<[u64; 2]>(),
+        numbers,
+    )
+    .unwrap();
     assert_eq!(value.value(), &[1, 2]);
     drop(value);
     // Duplicate map keys cannot silently overwrite a paid value.
-    assert!(matches!(decode_budgeted_cbor_root(b"\xa2\x61a\x01\x61a\x02", &pool,
-        &mut work(1 << 20, 1 << 20), &mut || false, 1 << 16, map), Err(DecodeError::Invalid)));
+    assert!(matches!(
+        decode_budgeted_cbor_root(
+            b"\xa2\x61a\x01\x61a\x02",
+            &pool,
+            &mut work(1 << 20, 1 << 20),
+            &mut || false,
+            1 << 16,
+            map
+        ),
+        Err(DecodeError::Invalid)
+    ));
     assert_eq!(pool.used(), 0);
 }

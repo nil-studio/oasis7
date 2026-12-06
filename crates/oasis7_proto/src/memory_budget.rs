@@ -239,6 +239,7 @@ impl MemoryReservation {
 
 /// Move-only decoded graph; the value is destroyed before its charge.
 #[derive(Debug)]
+// Consumer transfer migration: #8336.
 pub struct PaidValue<T> {
     value: Option<T>,
     fee: MemoryReservation,
@@ -246,7 +247,10 @@ pub struct PaidValue<T> {
 
 impl<T> PaidValue<T> {
     pub(crate) fn new(value: T, fee: MemoryReservation) -> Self {
-        Self { value: Some(value), fee }
+        Self {
+            value: Some(value),
+            fee,
+        }
     }
 
     pub fn value(&self) -> &T {

@@ -71,6 +71,7 @@ pub struct CborTag<'b>(pub &'b str);
 
 /// Private construction and fee ownership. Only repository-audited root
 /// functions may compose typed values inside this frame.
+// Shared seed and consumer integration: #8335, #8336.
 pub struct DecodeFrame<'b, 'ctx> {
     bytes: &'b [u8],
     memory: &'ctx MemoryBudget,
@@ -90,10 +91,17 @@ impl<'b> DecodeFrame<'b, '_> {
 
     pub fn pay(&mut self, n: usize) -> DecodeResult<()> {
         self.check()?;
-        if self.fee.bytes().checked_add(n).is_none_or(|v| v > self.maximum) {
+        if self
+            .fee
+            .bytes()
+            .checked_add(n)
+            .is_none_or(|v| v > self.maximum)
+        {
             return Err(allocation());
         }
-        let mut next = self.memory.reserve(n, MemoryClass::Ordinary)
+        let mut next = self
+            .memory
+            .reserve(n, MemoryClass::Ordinary)
             .map_err(|_| allocation())?;
         self.fee.merge(&mut next).map_err(|_| allocation())
     }
@@ -103,20 +111,32 @@ impl<'b> DecodeFrame<'b, '_> {
         if depth > self.work.max_depth.min(64) {
             return Err(DecodeError::Work);
         }
-        self.work.bytes_remaining = self.work.bytes_remaining
-            .checked_sub(n as u64).ok_or(DecodeError::Work)?;
-        self.work.visits_remaining = self.work.visits_remaining
-            .checked_sub(1).ok_or(DecodeError::Work)?;
+        self.work.bytes_remaining = self
+            .work
+            .bytes_remaining
+            .checked_sub(n as u64)
+            .ok_or(DecodeError::Work)?;
+        self.work.visits_remaining = self
+            .work
+            .visits_remaining
+            .checked_sub(1)
+            .ok_or(DecodeError::Work)?;
         Ok(())
     }
 
     pub fn comparisons(&mut self, count: usize, bytes_each: usize) -> DecodeResult<()> {
         self.check()?;
         let bytes = count.checked_mul(bytes_each).ok_or(DecodeError::Work)?;
-        self.work.bytes_remaining = self.work.bytes_remaining
-            .checked_sub(bytes as u64).ok_or(DecodeError::Work)?;
-        self.work.visits_remaining = self.work.visits_remaining
-            .checked_sub(count as u64).ok_or(DecodeError::Work)?;
+        self.work.bytes_remaining = self
+            .work
+            .bytes_remaining
+            .checked_sub(bytes as u64)
+            .ok_or(DecodeError::Work)?;
+        self.work.visits_remaining = self
+            .work
+            .visits_remaining
+            .checked_sub(count as u64)
+            .ok_or(DecodeError::Work)?;
         Ok(())
     }
 
@@ -149,11 +169,7 @@ impl<'b> DecodeFrame<'b, '_> {
         Ok(value)
     }
 
-    pub fn integer<T: TryFrom<i128>>(
-        &mut self,
-        span: CborSpan,
-        depth: usize,
-    ) -> DecodeResult<T> {
+    pub fn integer<T: TryFrom<i128>>(&mut self, span: CborSpan, depth: usize) -> DecodeResult<T> {
         let (major, n) = self.scalar(span, depth)?;
         let value = match major {
             0 => i128::from(n),
@@ -550,7 +566,8 @@ struct Allocator<'a>(&'a MemoryBudget);
 impl CanonicalCborAllocator for Allocator<'_> {
     type Charge = MemoryReservation;
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
-        self.0.reserve(bytes, MemoryClass::Ordinary)
+        self.0
+            .reserve(bytes, MemoryClass::Ordinary)
             .map_err(|_| CanonicalCborStreamError::ResourceLimited("paid compare memory"))
     }
 }
@@ -601,6 +618,7 @@ impl CanonicalCborAllocator for Allocator<'_> {
 /// use oasis7_proto::memory_budget::PaidValue;
 /// fn extract(value: PaidValue<String>) { let _ = value.into_inner(); }
 /// ```
+// Consumer migration and trusted root graph: #8335, #8336.
 pub fn decode_budgeted_cbor_root<R: Serialize>(
     bytes: &[u8],
     memory: &MemoryBudget,
@@ -631,7 +649,8 @@ pub fn decode_budgeted_cbor_root<R: Serialize>(
     if size_of::<R>() > maximum {
         return Err(allocation());
     }
-    let fee = memory.reserve(size_of::<R>(), MemoryClass::Ordinary)
+    let fee = memory
+        .reserve(size_of::<R>(), MemoryClass::Ordinary)
         .map_err(|_| allocation())?;
     let mut frame = DecodeFrame {
         bytes,
@@ -641,18 +660,27 @@ pub fn decode_budgeted_cbor_root<R: Serialize>(
         cancelled,
         maximum,
     };
-    let value = build(&mut frame, CborSpan { start: 0, end: bytes.len() })?;
+    let value = build(
+        &mut frame,
+        CborSpan {
+            start: 0,
+            end: bytes.len(),
+        },
+    )?;
     frame.check()?;
     let allocator = Allocator(frame.memory);
     let mut compare = CanonicalCborStreamContextV1::new(
         &allocator,
-        std::mem::replace(frame.work, CanonicalCborWorkV1 {
-            bytes_remaining: 0,
-            visits_remaining: 0,
-            max_depth: 0,
-            max_map_keys: 0,
-            max_key_bytes: 0,
-        }),
+        std::mem::replace(
+            frame.work,
+            CanonicalCborWorkV1 {
+                bytes_remaining: 0,
+                visits_remaining: 0,
+                max_depth: 0,
+                max_map_keys: 0,
+                max_key_bytes: 0,
+            },
+        ),
         &mut *frame.cancelled,
     );
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -662,7 +690,9 @@ pub fn decode_budgeted_cbor_root<R: Serialize>(
     let equal = match result {
         Ok(result) => result.map_err(|error| match error {
             CanonicalCborStreamError::Cancelled => DecodeError::Cancelled,
-            CanonicalCborStreamError::ResourceLimited("paid compare memory") => DecodeError::CompareResource,
+            CanonicalCborStreamError::ResourceLimited("paid compare memory") => {
+                DecodeError::CompareResource
+            }
             CanonicalCborStreamError::ResourceLimited(_) => DecodeError::Work,
             _ => DecodeError::Verify,
         })?,

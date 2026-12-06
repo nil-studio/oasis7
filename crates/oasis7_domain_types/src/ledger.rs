@@ -100,7 +100,10 @@ pub enum LedgerClassificationError {
 }
 
 /// Preserve the exact suffix, including nonempty surrounding whitespace.
-pub fn classify_material_ledger(value: &str) -> Result<BorrowedMaterialLedgerId<'_>, LedgerClassificationError> {
+// Shared seed and old reader migration: #8335, #8336.
+pub fn classify_material_ledger(
+    value: &str,
+) -> Result<BorrowedMaterialLedgerId<'_>, LedgerClassificationError> {
     if value == "world" {
         return Ok(BorrowedMaterialLedgerId::World);
     }
@@ -127,8 +130,19 @@ mod classification_tests {
     fn borrowed_classification_matches_historical_owned_conversion() {
         let large = format!("agent:{}", "x".repeat(1 << 20));
         for input in [
-            "world", "agent:a", "site:s", "factory:f", "agent: a ", "site: é ",
-            "", "World", "world ", "agent:", "site: ", "factory:\u{2003}", "unknown:a",
+            "world",
+            "agent:a",
+            "site:s",
+            "factory:f",
+            "agent: a ",
+            "site: é ",
+            "",
+            "World",
+            "world ",
+            "agent:",
+            "site: ",
+            "factory:\u{2003}",
+            "unknown:a",
             large.as_str(),
         ] {
             let owned = MaterialLedgerId::try_from(input.to_owned());
