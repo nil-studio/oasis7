@@ -811,9 +811,18 @@ fn m1_transfer_rule_moves_resources() {
 }
 
 #[cfg(feature = "wasmtime")]
+fn transfer_rule_test_executor() -> WasmExecutor {
+    let mut config = super::test_wasm_executor_config();
+    // The frozen Guest now also runs in ordinary native CI. Like the full-tier
+    // builtin tests, this cold-compile integration test needs a test-only
+    // wall-clock allowance; fuel, memory and production defaults are unchanged.
+    config.max_call_ms = 60_000;
+    WasmExecutor::new(config).expect("initialize wasm executor")
+}
+
+#[cfg(feature = "wasmtime")]
 fn assert_transfer_rule_moves_resources(mut world: World) {
-    let mut sandbox =
-        WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor");
+    let mut sandbox = transfer_rule_test_executor();
 
     world.submit_action(Action::RegisterAgent {
         agent_id: "agent-1".to_string(),
@@ -829,13 +838,53 @@ fn assert_transfer_rule_moves_resources(mut world: World) {
         .set_agent_resource_balance("agent-1", ResourceKind::Electricity, 5)
         .unwrap();
 
-    world.submit_action(Action::TransferResource {
+    let original = Action::TransferResource {
         from_agent_id: "agent-1".to_string(),
         to_agent_id: "agent-2".to_string(),
         kind: ResourceKind::Electricity,
         amount: 3,
-    });
+    };
+    let effective = Action::EmitResourceTransfer {
+        from_agent_id: "agent-1".to_string(),
+        to_agent_id: "agent-2".to_string(),
+        kind: ResourceKind::Electricity,
+        amount: 3,
+    };
+    let action_id = world.submit_action(original.clone());
     world.step_with_modules(&mut sandbox).unwrap();
+
+    // The old Guest itself returns Modify, not an ordinary Host transfer.
+    // Check the durable decision and effective payload before the result.
+    let mut trace = Vec::new();
+    for event in &world.journal().events {
+        if event.caused_by != Some(CausedBy::Action(action_id)) {
+            continue;
+        }
+        match &event.body {
+            WorldEventBody::RuleDecisionRecorded(record) => {
+                assert_eq!(record.action_id, action_id);
+                assert_eq!(record.module_id, M1_TRANSFER_RULE_MODULE_ID);
+                assert_eq!(record.stage, ModuleSubscriptionStage::PreAction);
+                assert_eq!(record.verdict, RuleVerdict::Modify);
+                assert_eq!(record.override_action.as_ref(), Some(&effective));
+                trace.push("decision");
+            }
+            WorldEventBody::ActionOverridden(record) => {
+                assert_eq!(record.action_id, action_id);
+                assert_eq!(record.original_action, original);
+                assert_eq!(record.override_action, effective);
+                trace.push("override");
+            }
+            WorldEventBody::Domain(DomainEvent::ResourceTransferred { .. }) => {
+                trace.push("result");
+            }
+            WorldEventBody::Domain(DomainEvent::ActionRejected { .. }) => {
+                panic!("co-located funded transfer must not be rejected");
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(trace, ["decision", "override", "result"]);
 
     let last = world.journal().events.last().unwrap();
     match &last.body {
@@ -877,8 +926,7 @@ fn m1_transfer_rule_rejects_when_insufficient() {
 
 #[cfg(feature = "wasmtime")]
 fn assert_transfer_rule_rejects_when_insufficient(mut world: World) {
-    let mut sandbox =
-        WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor");
+    let mut sandbox = transfer_rule_test_executor();
 
     world.submit_action(Action::RegisterAgent {
         agent_id: "agent-1".to_string(),
@@ -921,8 +969,7 @@ fn m1_transfer_rule_denies_when_not_colocated() {
 
 #[cfg(feature = "wasmtime")]
 fn assert_transfer_rule_denies_when_not_colocated(mut world: World) {
-    let mut sandbox =
-        WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor");
+    let mut sandbox = transfer_rule_test_executor();
 
     world.submit_action(Action::RegisterAgent {
         agent_id: "agent-1".to_string(),
@@ -938,13 +985,39 @@ fn assert_transfer_rule_denies_when_not_colocated(mut world: World) {
         .set_agent_resource_balance("agent-1", ResourceKind::Electricity, 5)
         .unwrap();
 
-    world.submit_action(Action::TransferResource {
+    let action_id = world.submit_action(Action::TransferResource {
         from_agent_id: "agent-1".to_string(),
         to_agent_id: "agent-2".to_string(),
         kind: ResourceKind::Electricity,
         amount: 3,
     });
     world.step_with_modules(&mut sandbox).unwrap();
+    let mut trace = Vec::new();
+    for event in &world.journal().events {
+        if event.caused_by != Some(CausedBy::Action(action_id)) {
+            continue;
+        }
+        match &event.body {
+            WorldEventBody::RuleDecisionRecorded(record) => {
+                assert_eq!(record.action_id, action_id);
+                assert_eq!(record.module_id, M1_TRANSFER_RULE_MODULE_ID);
+                assert_eq!(record.stage, ModuleSubscriptionStage::PreAction);
+                assert_eq!(record.verdict, RuleVerdict::Deny);
+                assert!(record.override_action.is_none());
+                trace.push("deny");
+            }
+            WorldEventBody::ActionOverridden(_)
+            | WorldEventBody::Domain(DomainEvent::ResourceTransferred { .. }) => {
+                panic!("denied transfer must not modify or execute");
+            }
+            WorldEventBody::Domain(DomainEvent::ActionRejected { .. }) => {
+                trace.push("reject");
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(trace, ["deny", "reject"]);
+
 
     let last = world.journal().events.last().unwrap();
     match &last.body {
