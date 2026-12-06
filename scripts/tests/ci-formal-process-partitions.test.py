@@ -183,6 +183,7 @@ class CompleteArtifactPartitions(unittest.TestCase):
         # The fixture models three distinct package contracts, including Viewer.
         config = copy.deepcopy(artifacts._load_scope_config())
         config['targeted_policy_required_packages']['viewer_runtime_package'] = 'oasis7_viewer_runtime'
+        config['snapshot_regression_owners']['viewer-snapshot-tests'] = 'oasis7_viewer_runtime'
         scoped = patch.object(artifacts, '_load_scope_config', return_value=config)
         scoped.start()
         self.addCleanup(scoped.stop)
