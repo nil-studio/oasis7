@@ -133,7 +133,12 @@ pub fn initial_with_profile(
         kind: FormalRecordKindV1::InitialActivation,
         world: authority.definition().world.clone(),
         position: 1,
-        parent_record_id: authority.definition().world.genesis_head().unwrap().record_id,
+        parent_record_id: authority
+            .definition()
+            .world
+            .genesis_head()
+            .unwrap()
+            .record_id,
         original_authority_id: authority.authority_id().unwrap(),
         original_epoch: 1,
         activation_ref: authority.activation_ref().to_owned(),
