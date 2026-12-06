@@ -6098,6 +6098,14 @@ dependencies = [
 [[package]]
 name = "oasis7_local_wal"
 version = "0.1.0"
+dependencies = [
+ "blake3",
+ "hex",
+ "libc",
+ "oasis7_cas",
+ "oasis7_proto",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "oasis7_model_provider"
@@ -6273,6 +6281,7 @@ dependencies = [
  "oasis7_distfs",
  "oasis7_domain_types",
  "oasis7_formal_protocol",
+ "oasis7_local_wal",
  "oasis7_proto",
  "oasis7_wasm_abi",
  "oasis7_wasm_executor",
@@ -6284,7 +6293,6 @@ dependencies = [
  "serde_cbor_2",
  "serde_json",
  "sha2 0.11.0",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

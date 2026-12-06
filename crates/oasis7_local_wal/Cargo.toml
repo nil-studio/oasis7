@@ -1,7 +1,19 @@
 [package]
 name = "oasis7_local_wal"
 version = "0.1.0"
-edition = "2021"
+edition = "2024"
 license = "MIT OR Apache-2.0"
 
 [dependencies]
+blake3 = "1"
+oasis7_proto = { path = "../oasis7_proto" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+hex = "0.4"
+oasis7_cas = { path = "../oasis7_cas" }
