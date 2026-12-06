@@ -896,6 +896,20 @@ fn default_logistics_capacity_units() -> i64 {
     i64::MAX
 }
 
+/// Shared seed owner default; consumer and transition closure: #8335.
+pub fn governance_validator_admission_stake_default() -> u64 {
+    default_governance_validator_admission_stake()
+}
+
+/// Shared seed owner default; consumer and transition closure: #8335.
+pub fn logistics_capacity_units_default() -> i64 {
+    default_logistics_capacity_units()
+}
+
+#[cfg(test)]
+#[path = "action_owner_default_tests.rs"]
+mod action_owner_default_tests;
+
 #[cfg(test)]
 #[path = "action_serialize_call_trace_test_support.rs"]
 mod action_serialize_call_trace_test_support;
