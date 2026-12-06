@@ -47,7 +47,10 @@ fn unique_signatures<'de, D: serde::Deserializer<'de>>(
         ) -> Result<Self::Value, M::Error> {
             let mut signatures = BTreeMap::new();
             while let Some((public, signature)) = map.next_entry::<String, String>()? {
-                if !governance_signature_slot_allowed(signatures.len(), signatures.contains_key(&public)) {
+                if !governance_signature_slot_allowed(
+                    signatures.len(),
+                    signatures.contains_key(&public),
+                ) {
                     return Err(serde::de::Error::custom(
                         "duplicate or excessive governance signer",
                     ));
@@ -338,7 +341,9 @@ mod tests {
             }
         }
         for index in 0..32 {
-            proof.signatures.insert(format!("{index:064x}"), "b".repeat(128));
+            proof
+                .signatures
+                .insert(format!("{index:064x}"), "b".repeat(128));
         }
         let exact = serde_json::to_string(&proof).unwrap();
         assert_eq!(
@@ -347,7 +352,9 @@ mod tests {
                 .signatures,
             proof.signatures
         );
-        proof.signatures.insert(format!("{:064x}", 32), "c".repeat(128));
+        proof
+            .signatures
+            .insert(format!("{:064x}", 32), "c".repeat(128));
         let excessive = serde_json::to_string(&proof).unwrap();
         assert!(
             serde_json::from_str::<GovernanceAuthorizationV1>(&excessive)
