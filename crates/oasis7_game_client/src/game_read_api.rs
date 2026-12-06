@@ -3,8 +3,8 @@
 use crate::{WorldServiceClientError, remote_world_service::RemoteWorldServiceReader};
 use oasis7_agent_api::game::{
     API_REVISION, MAX_ACTIVE_READS, MAX_READ_HTTP_HEADER_BYTES, MAX_READ_PROOF_HEADER_BYTES,
-    MAX_READ_RESPONSE_BYTES, READ_OPENAPI_PATH, READ_SCHEMA_REVISION, parse_request,
-    read_bootstrap_limits, read_bootstrap_openapi,
+    MAX_READ_RESPONSE_BYTES, READ_OPENAPI_PATH, READ_SCHEMA_REVISION, ReadBootstrapError,
+    parse_request, read_bootstrap_limits, read_bootstrap_openapi,
 };
 use oasis7_client_api::world_service as authority;
 use oasis7_client_api::world_service::ReadWorldViewRequest;
@@ -85,12 +85,17 @@ fn render_response(result: Result<Value, (u16, &'static str)>) -> ErrorResponse 
         Ok(value) => (200, value),
         Err((status, code)) => (
             status,
-            json!({"code":code, "retryable":matches!(status, 429 | 503)}),
+            serde_json::to_value(ReadBootstrapError::new(
+                code,
+                matches!(status, 429 | 503),
+            ))
+            .expect("ReadBootstrapError must serialize"),
         ),
     };
     if body.to_string().len() > MAX_READ_RESPONSE_BYTES {
         status = 503;
-        body = json!({"code":"response_limit_exceeded", "retryable":false});
+        body = serde_json::to_value(ReadBootstrapError::new("response_limit_exceeded", false))
+            .expect("ReadBootstrapError must serialize");
     }
     tungstenite::http::Response::builder()
         .status(status)

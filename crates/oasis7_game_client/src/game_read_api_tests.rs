@@ -330,6 +330,44 @@ fn read_errors_distinguish_transient_limits_from_invalid_requests() {
 }
 
 #[test]
+fn render_response_read_bootstrap_error_preserves_wire_bytes_and_503_retryability() {
+    let rate_limited = render_response(Err((429, "read_limit_exceeded")));
+    assert_eq!(rate_limited.status(), 429);
+    assert_eq!(
+        rate_limited.body().as_deref(),
+        Some(r#"{"code":"read_limit_exceeded","retryable":true}"#)
+    );
+    let parsed: ReadBootstrapError =
+        serde_json::from_str(rate_limited.body().as_ref().unwrap()).unwrap();
+    assert_eq!(
+        parsed,
+        ReadBootstrapError::new("read_limit_exceeded", true)
+    );
+
+    let backend_down = render_response(Err((503, "backend_unavailable")));
+    assert_eq!(backend_down.status(), 503);
+    assert_eq!(
+        backend_down.body().as_deref(),
+        Some(r#"{"code":"backend_unavailable","retryable":true}"#)
+    );
+
+    let oversized = render_response(Ok(json!({
+        "payload": "x".repeat(MAX_READ_RESPONSE_BYTES + 1)
+    })));
+    assert_eq!(oversized.status(), 503);
+    assert_eq!(
+        oversized.body().as_deref(),
+        Some(r#"{"code":"response_limit_exceeded","retryable":false}"#)
+    );
+    let parsed_limit: ReadBootstrapError =
+        serde_json::from_str(oversized.body().as_ref().unwrap()).unwrap();
+    assert_eq!(
+        parsed_limit,
+        ReadBootstrapError::new("response_limit_exceeded", false)
+    );
+}
+
+#[test]
 fn machine_discovery_is_public_and_matches_real_read_transport() {
     let info = handle(
         &Request::builder().uri("/v1/game/info").body(()).unwrap(),
