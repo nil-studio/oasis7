@@ -640,7 +640,8 @@ class TemporaryHostedFeatureGraphProbe(unittest.TestCase):
                     i += 1
                 elif arg in ('--lib', '--tests', '--no-run'):
                     i += 1
-                elif arg == '--test':
+                elif arg in ('--test', '--bin', '--example', '--bench'):
+                    # cargo tree projects package roots, not selected targets.
                     i += 2
                 else:
                     self.fail('unexpected test invocation option: ' + arg)
