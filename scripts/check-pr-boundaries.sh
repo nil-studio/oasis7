@@ -100,6 +100,60 @@ is_excluded_churn_path() {
   esac
 }
 
+is_disallowed_docs_path() {
+  case "$1" in
+    tools/*|scripts/*|.github/workflows/*|.github/actions/*|docker/*|.codex/*|vendor/*|third_party/*)
+      return 0
+      ;;
+    Cargo.toml|Cargo.lock|deny.toml|rust-toolchain.toml|package.json|package-lock.json|pnpm-lock.yaml|Makefile|justfile|Dockerfile|Dockerfile.*)
+      return 0
+      ;;
+    *.rs|*.py|*.sh|*.bash|*.zsh|*.ps1|*.js|*.mjs|*.cjs|*.ts|*.tsx|*.jsx|*.toml|*.c|*.cc|*.cpp|*.h|*.go|*.wasm)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+load_workspace_tool_members() {
+  local ref members="," parsed=""
+  local has_root_manifest=0
+  for ref in "$MERGE_BASE" "$HEAD_REF"; do
+    if git cat-file -e "${ref}:Cargo.toml" 2>/dev/null; then
+      has_root_manifest=1
+      parsed="$(git show "${ref}:Cargo.toml" | awk '
+        /^\[workspace\]/ { in_ws = 1; next }
+        /^\[/ { in_ws = 0; in_members = 0; next }
+        in_ws && /^[[:space:]]*members[[:space:]]*=/ { in_members = 1 }
+        in_members {
+          line = $0
+          sub(/#.*/, "", line)
+          while (match(line, /"tools\/[^"\/]+"/)) {
+            seg = substr(line, RSTART + 1, RLENGTH - 2)
+            sub(/^tools\//, "", seg)
+            print seg
+            line = substr(line, RSTART + RLENGTH)
+          }
+          if (index(line, "]") > 0) { in_members = 0 }
+        }
+      ')"
+      while IFS= read -r tool_name; do
+        [[ -z "$tool_name" ]] && continue
+        if [[ "$members" != *",${tool_name},"* ]]; then
+          members="${members}${tool_name},"
+        fi
+      done <<< "$parsed"
+    fi
+  done
+  if (( has_root_manifest == 1 )); then
+    printf '%s' "$members"
+  else
+    printf '__no_manifest__'
+  fi
+}
+
 crate_to_ring() {
   case "$1" in
     oasis7_private_fs|oasis7_proto|oasis7_node|oasis7_net|oasis7_consensus|oasis7_distfs|\
@@ -109,7 +163,8 @@ crate_to_ring() {
       echo 0
       ;;
     oasis7|oasis7_simulator|oasis7_runtime|oasis7_wasm_*|\
-    oasis7_builtin_wasm_modules|oasis7_executable_image|oasis7_runtime_host)
+    oasis7_builtin_wasm_modules|oasis7_executable_image|oasis7_runtime_host|\
+    scenario_test_runner|wasm_build_suite|wasm_module_observe)
       echo 1
       ;;
     oasis7_world_state|oasis7_world_projection|oasis7_world_service|\
@@ -119,7 +174,8 @@ crate_to_ring() {
       ;;
     oasis7_agent_*|oasis7_model_provider|oasis7_client_*|oasis7_game_client|\
     oasis7_browser_game_client|oasis7_launcher_*|oasis7_ops_tools|\
-    oasis7_protocol_tools|oasis7_provider_tools|oasis7_viewer*|pixel_world_bridge)
+    oasis7_protocol_tools|oasis7_provider_tools|oasis7_viewer*|pixel_world_bridge|\
+    action_seed_codegen)
       echo 3
       ;;
     *)
@@ -271,17 +327,42 @@ if [[ -n "$ALLOWED_CRATES_RAW" ]]; then
 fi
 
 # 3. Scan Changed Paths (core.quotePath=false + -z + --no-renames prevents C-quote & rename bypasses)
+WORKSPACE_TOOL_MEMBERS="$(load_workspace_tool_members)"
 CHANGED_FILES_COUNT=0
 TOUCHED_CRATES=()
 while IFS= read -r -d '' path; do
   [[ -z "$path" ]] && continue
   CHANGED_FILES_COUNT=$((CHANGED_FILES_COUNT + 1))
-  if [[ "$SLICE_TYPE" == "Docs" && "$path" == crates/* ]]; then
-    echo "[FAIL] [Slice: Docs] cannot modify Rust/Viewer crate files ('$path')." >&2
+  if [[ "$path" == "third_party" || "$path" == third_party/* ]]; then
+    echo "[FAIL] 'third_party/' is read-only ('$path'). Revert or request maintainer 'pr-boundary-override'." >&2
     exit 1
   fi
+  if [[ "$SLICE_TYPE" == "Docs" ]]; then
+    if [[ "$path" == crates/* ]]; then
+      echo "[FAIL] [Slice: Docs] cannot modify Rust/Viewer crate files ('$path')." >&2
+      exit 1
+    fi
+    if is_disallowed_docs_path "$path"; then
+      echo "[FAIL] [Slice: Docs] cannot modify code, script, build, or workflow file ('$path')." >&2
+      exit 1
+    fi
+  fi
+  crate_name=""
   if [[ "$path" =~ ^crates/([^/]+)/ ]]; then
     crate_name="${BASH_REMATCH[1]}"
+  elif [[ "$path" =~ ^tools/([^/]+)/ ]]; then
+    candidate_tool="${BASH_REMATCH[1]}"
+    if [[ "$WORKSPACE_TOOL_MEMBERS" == "__no_manifest__" ]]; then
+      if [[ "$candidate_tool" != "oasis7-command-center" ]] \
+        && (git cat-file -e "${HEAD_REF}:tools/${candidate_tool}/Cargo.toml" 2>/dev/null \
+            || git cat-file -e "${MERGE_BASE}:tools/${candidate_tool}/Cargo.toml" 2>/dev/null); then
+        crate_name="$candidate_tool"
+      fi
+    elif [[ "$WORKSPACE_TOOL_MEMBERS" == *",${candidate_tool},"* ]]; then
+      crate_name="$candidate_tool"
+    fi
+  fi
+  if [[ -n "$crate_name" ]]; then
     already_seen=0
     for existing in ${TOUCHED_CRATES[@]+"${TOUCHED_CRATES[@]}"}; do
       if [[ "$existing" == "$crate_name" ]]; then
