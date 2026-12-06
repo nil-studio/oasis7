@@ -1,14 +1,13 @@
 //! Final ownership conversion of already-funded, original command events.
 use super::*;
-const RETAINED_EVENT_CAPACITY: bool = true;
-#[path = "paged_command_event_memory.rs"]
-mod authorization;
 
 pub(super) fn authorization_allocation<C: FnMut() -> bool>(
     event: &crate::CapabilityAuthorizationEvent,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> StageResult<usize> {
-    authorization::command_event_allocation(event, ctx)
+    crate::world::paged_actions::commands::authorization::retained_command_event_allocation(
+        event, ctx,
+    )
 }
 
 /// The only production constructor is ReadyCommandFields::prepare, after it
