@@ -415,6 +415,121 @@ mod tests {
     }
 
     #[test]
+    fn iws_predicate_rejects_oversized_canonical_values() {
+        // Text predicates admit at most 128 bytes. A canonical CBOR text
+        // string can be exactly 512 or 513 encoded bytes, but neither is
+        // a valid typed IWS value. Keep the wire cap and typed bound distinct.
+        for (text_len, accepted) in [(128, true), (129, false), (509, false), (510, false)] {
+            let text = "a".repeat(text_len);
+            let wire = oasis7_wasm_abi::encode_canonical_cbor(&text).unwrap();
+            if text_len >= 509 {
+                assert_eq!(wire.len(), text_len + 3);
+            }
+            assert_eq!(serde_cbor::from_slice::<String>(&wire).unwrap(), text);
+            let row = WakeConditionV1 {
+                schema_version: IWS_WAKE_CONDITION_SCHEMA_V2.into(),
+                kind: "state_predicate".into(),
+                logical_tick: None,
+                event_digest: None,
+                receipt_id: None,
+                subject: Some(PreconditionSubjectV1 {
+                    kind: "agent".into(),
+                    id: "agent".into(),
+                }),
+                path_or_rule: Some("agent.inventory_digest".into()),
+                operator: Some("eq".into()),
+                expected_value_bytes: Some(wire),
+            };
+            let constructed = IwsWakeConditionV2::try_from(row.clone());
+            let borrowed =
+                IwsWakeConditionValidatorV2::validate_data_rows(std::slice::from_ref(&row));
+            if accepted {
+                constructed.unwrap();
+                borrowed.unwrap();
+            } else {
+                assert_eq!(constructed.unwrap_err().code(), "wake_condition_invalid");
+                assert_eq!(borrowed.unwrap_err().code(), "wake_condition_invalid");
+            }
+        }
+    }
+
+    #[test]
+    fn iws_continuation_rejects_stale_digest_after_data_or_locator_changes() {
+        use crate::legacy_scheduler::{CognitionContinuationProposalV1, ContinuationBudgetV1};
+
+        let registration = IwsJournalReferenceV2 {
+            journal_ordinal: 1,
+            fact_height: 2,
+            fact_ordinal: 3,
+            original: [4; 32],
+            encoded_bytes: 128,
+        };
+        let proposal = CognitionContinuationProposalV1 {
+            schema_version: 2,
+            continuation_proposal_id: "proposal-1".into(),
+            world_id: "world-1".into(),
+            branch_id: "main".into(),
+            finality_epoch: 0,
+            finality_block_hash: None,
+            finality_status: "pending".into(),
+            reorg_epoch: 0,
+            runtime_manifest_hash: "manifest-1".into(),
+            agent_id: "agent-1".into(),
+            agent_session_id: "session-1".into(),
+            agent_turn_id: "turn-1".into(),
+            decision_request_id: "request-1".into(),
+            origin_turn_id: "origin-1".into(),
+            origin_request_digest: "origin-digest".into(),
+            action_or_plan_kind: "plan".into(),
+            proposal_digest: String::new(),
+            action_or_envelope_digest: None,
+            baseline_observation_digest: "observation-1".into(),
+            goal_digest: "goal-1".into(),
+            policy_digest: "policy-1".into(),
+            policy_revision: 1,
+            precondition_summary: "ready".into(),
+            wake_conditions: vec![IwsWakeConditionV2::at_or_after_tick(7).as_data().clone()],
+            next_wake_tick: Some(7),
+            remaining_budget: ContinuationBudgetV1 {
+                unit: "steps".into(),
+                value: 1,
+            },
+            valid_until_tick: Some(10),
+            precondition_digest: "precondition-1".into(),
+            source: "provider".into(),
+        };
+        let valid =
+            IwsContinuationProposalV2::with_computed_digest_v2(registration, proposal).unwrap();
+        valid.validate_data().unwrap();
+        IwsContinuationProposalV2::try_new(valid.registration.clone(), valid.proposal.clone())
+            .unwrap();
+
+        let mut wrong_digest = valid.clone();
+        let other_digest = format!("blake3:{}", "00".repeat(32));
+        assert_ne!(valid.as_data().proposal_digest, other_digest);
+        wrong_digest.proposal.proposal_digest = other_digest;
+
+        let mut changed_locator = valid.clone();
+        changed_locator.registration.journal_ordinal += 1;
+
+        let mut changed_body = valid.clone();
+        changed_body.proposal.goal_digest = "goal-2".into();
+
+        for tampered in [wrong_digest, changed_locator, changed_body] {
+            assert_eq!(
+                tampered.validate_data().unwrap_err().code(),
+                "continuation_proposal_invalid"
+            );
+            assert_eq!(
+                IwsContinuationProposalV2::try_new(tampered.registration, tampered.proposal)
+                    .unwrap_err()
+                    .code(),
+                "continuation_proposal_invalid"
+            );
+        }
+    }
+
+    #[test]
     fn iws_evaluation_binds_current_commitment_and_tick_without_legacy_conversion() {
         let conditions = vec![IwsWakeConditionV2::at_or_after_tick(7)];
         let commitment = format!("sha256:{}", "ab".repeat(32));
