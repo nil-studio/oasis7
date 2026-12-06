@@ -490,6 +490,25 @@ impl World {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
+        self.verify_indexed_grant_authority_in_view(
+            &super::read_view::CommandReadView::base(self),
+            control,
+            grant,
+            maximum_owned,
+        )
+    }
+    pub(in crate::world) fn verify_indexed_grant_authority_in_view<R, W, C>(
+        &self,
+        view: &super::read_view::CommandReadView<'_>,
+        control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        grant: &CapabilityGrantV2,
+        maximum_owned: usize,
+    ) -> Result<()>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
         let mut work = IndexedAuthorityWork::new(control, maximum_owned)?;
         self.verify_issuer_with_validation(&self.capability_revocation_state, grant, &mut work)?;
         Self::verify_revocation_with_validation(
@@ -497,7 +516,8 @@ impl World {
             grant,
             &mut work,
         )?;
-        self.verify_parent_chain_with_validation(
+        self.verify_parent_chain_in_view(
+            view,
             grant,
             &self.capability_revocation_state,
             self.state.time,
@@ -635,7 +655,7 @@ fn audience_work<C: FnMut() -> bool>(
     }
     Ok(())
 }
-impl World {
+impl super::read_view::CommandReadView<'_> {
     pub(in crate::world) fn verify_indexed_trusted_effect_grant<R, W, C>(
         &self,
         control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -651,10 +671,11 @@ impl World {
         C: FnMut() -> bool,
     {
         let mut work = IndexedAuthorityWork::new(control, maximum_owned)?;
-        work.lookup(self.capability_grants_v2.len(), cap_ref)?;
+        for count in self.grant_reads().into_iter().flatten() {
+            work.lookup(count, cap_ref)?;
+        }
         let encoded = self
-            .capability_grants_v2
-            .get(cap_ref)
+            .grant(cap_ref)
             .ok_or_else(|| work.denied("trusted effect grant is not in the durable registry"))?;
         let grant = work.decode(encoded, "trusted effect grant is malformed")?;
         work.validate_shape(&grant, "trusted effect grant validation")?;
@@ -695,8 +716,8 @@ impl World {
             || grant.expires_at_tick.is_none()
             || grant
                 .expires_at_tick
-                .is_some_and(|expiry| self.state.time > expiry)
-            || grant.issued_at_tick > self.state.time
+                .is_some_and(|expiry| self.base.state.time > expiry)
+            || grant.issued_at_tick > self.base.state.time
             || grant.scope.module_id != manifest.module_id
             || grant.scope.module_version != manifest.version
             || grant.scope.object_kind != "effect"
@@ -724,16 +745,21 @@ impl World {
         {
             return Err(work.denied("trusted effect payload exceeds grant bound"));
         }
-        self.verify_issuer_with_validation(&self.capability_revocation_state, &grant, &mut work)?;
-        Self::verify_revocation_with_validation(
-            &self.capability_revocation_state,
+        self.base.verify_issuer_with_validation(
+            &self.base.capability_revocation_state,
             &grant,
             &mut work,
         )?;
-        self.verify_parent_chain_with_validation(
+        World::verify_revocation_with_validation(
+            &self.base.capability_revocation_state,
             &grant,
-            &self.capability_revocation_state,
-            self.state.time,
+            &mut work,
+        )?;
+        self.base.verify_parent_chain_in_view(
+            self,
+            &grant,
+            &self.base.capability_revocation_state,
+            self.base.state.time,
             &mut work,
         )
     }

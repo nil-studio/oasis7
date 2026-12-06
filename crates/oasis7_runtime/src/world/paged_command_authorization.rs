@@ -10,19 +10,30 @@ mod indexed_input;
 pub(in crate::world) mod input;
 #[path = "paged_command_json.rs"]
 mod json;
+#[path = "paged_mixed.rs"]
+pub(in crate::world) mod mixed;
+#[path = "paged_mixed_authorization.rs"]
+mod mixed_authorization;
+#[path = "paged_mixed_commands.rs"]
+mod mixed_commands;
+#[path = "paged_mixed_effects.rs"]
+mod mixed_effects;
 #[path = "paged_command_owned.rs"]
 mod owned;
 #[path = "paged_command_payload.rs"]
 mod payload;
 #[path = "paged_command_prepare.rs"]
 mod prepare;
+#[path = "paged_command_read_view.rs"]
+pub(in crate::world) mod read_view;
 #[path = "paged_command_recorded.rs"]
 mod recorded;
 use crate::world::World;
 use crate::world::paged_actions::effects::{PreparedAuditData, ReceiptAllocations};
 pub(in crate::world) use event_memory::{
     audience as command_audience_allocation, command_event_allocation,
-    context as command_context_allocation, subject as command_subject_allocation,
+    context as command_context_allocation, retained_command_event_allocation,
+    subject as command_subject_allocation,
 };
 pub(in crate::world) use event_memory::{
     audit as command_audit_allocation, budget as command_budget_allocation,
@@ -93,232 +104,10 @@ fn mul(a: usize, b: usize) -> Result<usize, PagedActionError> {
     a.checked_mul(b)
         .ok_or(PagedActionError::Invalid("command allocation overflow"))
 }
-/// Ordered alongside the actual World map. None denotes pre-existing Hot data,
-/// never an assertion that new values require no charge.
-#[derive(Default)]
-pub(super) struct MapAllocations {
-    values: Vec<(String, Option<MemoryReservation>)>,
-    values_fee: Option<MemoryReservation>,
-    structure_fee: Option<MemoryReservation>,
-}
-/// The new V must already have its complete dynamic graph admitted. Its key is
-/// admitted independently as part of the exact key/node skeleton below.
-pub(super) struct Admitted<V> {
-    value: V,
-    fee: MemoryReservation,
-}
-pub(super) struct Update<V> {
-    key: String,
-    value: V,
-    fee: MemoryReservation,
-    _key_fee: MemoryReservation,
-}
-impl<V> Admitted<V> {
-    pub(super) fn new(value: V, fee: MemoryReservation) -> Self {
-        Self { value, fee }
-    }
-}
-impl<V> Update<V> {
-    pub(super) fn new<C: FnMut() -> bool>(
-        key: &str,
-        admitted: Admitted<V>,
-        ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<Self, PagedActionError> {
-        ctx.qualify_owned_control_allocations()?;
-        if !admitted.fee.uses_budget(ctx.memory_budget()) {
-            return Err(PagedActionError::Invalid("command value fee pool"));
-        }
-        ctx.charge_work(1, key.len() as u64)?;
-        let key_fee = ctx
-            .memory_budget()
-            .reserve(key.len(), MemoryClass::Ordinary)?;
-        let key = key.to_owned();
-        Ok(Self {
-            key,
-            value: admitted.value,
-            fee: admitted.fee,
-            _key_fee: key_fee,
-        })
-    }
-}
-// Qualified std BTree nodes have at most 11 keys plus a node visit; every non-leaf has at
-// least two children. bit_length(count) therefore bounds visited levels.
-fn tree_comparisons(count: usize, calls: usize) -> Result<usize, PagedActionError> {
-    let depth = (usize::BITS - count.max(1).leading_zeros()) as usize;
-    mul(mul(12, depth)?, calls)
-}
-pub(super) struct PreparedMap<V> {
-    skeleton: BTreeMap<String, V>,
-    old_positions: Vec<usize>,
-    values: Vec<(String, Option<MemoryReservation>)>,
-    update: Option<Update<V>>,
-    update_position: usize,
-    structure_fee: MemoryReservation,
-    values_fee: MemoryReservation,
-    _positions_fee: MemoryReservation,
-}
-impl<V> PreparedMap<V> {
-    fn proposal(&self) -> (&str, &V) {
-        let update = self.update.as_ref().expect("prepared command proposal");
-        (&update.key, &update.value)
-    }
-    pub(super) fn prepare<C: FnMut() -> bool>(
-        base: &BTreeMap<String, V>,
-        update: Update<V>,
-        empty: fn() -> V,
-        previous: &MapAllocations,
-        ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<Self, PagedActionError> {
-        ctx.qualify_owned_control_allocations()?;
-        if !update.fee.uses_budget(ctx.memory_budget()) {
-            return Err(PagedActionError::Invalid("command allocation ledger"));
-        }
-        ctx.charge_work(previous.values.len() as u64, 0)?;
-        for (_, fee) in &previous.values {
-            if fee
-                .as_ref()
-                .is_some_and(|f| !f.uses_budget(ctx.memory_budget()))
-            {
-                return Err(PagedActionError::Invalid("command allocation ledger pool"));
-            }
-        }
-        for fee in [&previous.values_fee, &previous.structure_fee]
-            .into_iter()
-            .flatten()
-        {
-            if !fee.uses_budget(ctx.memory_budget()) {
-                return Err(PagedActionError::Invalid("command allocation ledger pool"));
-            }
-        }
-        // Admission precedes the actual key walk and every std insertion/Eq.
-        ctx.charge_work(base.len() as u64, 0)?;
-        let mut key_bytes = 0;
-        let mut longest = update.key.len();
-        for key in base.keys() {
-            ctx.charge_work(1, key.len() as u64)?;
-            key_bytes = add(key_bytes, key.len())?;
-            longest = longest.max(key.len());
-        }
-        let n = add(base.len(), 1)?;
-        let comparisons = add(tree_comparisons(n, add(n, 1)?)?, mul(base.len(), 2)?)?;
-        ctx.charge_work(
-            comparisons as u64,
-            mul(comparisons, mul(longest, 2)?)? as u64,
-        )?;
-        let exists = base.contains_key(&update.key);
-        let count = add(base.len(), usize::from(!exists))?;
-        if !exists {
-            key_bytes = add(key_bytes, update.key.len())?;
-        }
-        let nodes = requested_btree_bytes::<String, V>(count)
-            .ok_or(PagedActionError::Invalid("command tree allocation"))?;
-        let structure_fee = ctx
-            .memory_budget()
-            .reserve(add(nodes, key_bytes)?, MemoryClass::Ordinary)?;
-        let values_fee = ctx.memory_budget().reserve(
-            add(
-                mul(count, size_of::<(String, Option<MemoryReservation>)>())?,
-                key_bytes,
-            )?,
-            MemoryClass::Ordinary,
-        )?;
-        let positions_fee = ctx
-            .memory_budget()
-            .reserve(mul(base.len(), size_of::<usize>())?, MemoryClass::Ordinary)?;
-        let mut skeleton = BTreeMap::new();
-        let mut old_positions = Vec::with_capacity(base.len());
-        let mut values = Vec::with_capacity(count);
-        if old_positions.capacity() != base.len() || values.capacity() != count {
-            return Err(PagedActionError::Invalid("command Vec allocation"));
-        }
-        // Empty constructors below own no heap. Only old keys are copied;
-        // JSON/subject/audit values stay in the original World until install.
-        for key in base.keys() {
-            skeleton.insert(key.clone(), empty());
-        }
-        if !exists {
-            skeleton.insert(update.key.clone(), empty());
-        }
-        ctx.charge_work(count as u64, key_bytes as u64)?;
-        for key in skeleton.keys() {
-            values.push((key.clone(), None));
-        }
-        let mut update_position = 0;
-        for (position, key) in base.keys().enumerate() {
-            if !exists && key > &update.key {
-                old_positions.push(position + 1);
-            } else {
-                old_positions.push(position);
-            }
-            if key < &update.key {
-                update_position += 1;
-            }
-        }
-        // Prepay installation's key lookups before exposing Ready. Old keys
-        // and the one update are all known, so no post-install accounting is used.
-        // The immutable private ledger is key-sorted. A binary search costs
-        // no more comparisons than this already-qualified logarithmic bound.
-        let fee_search = if previous.values.is_empty() {
-            0
-        } else {
-            tree_comparisons(previous.values.len(), base.len())?
-        };
-        let install_comparisons = add(
-            add(tree_comparisons(count, add(base.len(), 1)?)?, base.len())?,
-            fee_search,
-        )?;
-        ctx.charge_work(previous.values.len() as u64, 0)?;
-        ctx.charge_work(
-            install_comparisons as u64,
-            mul(install_comparisons, mul(longest, 2)?)? as u64,
-        )?;
-        Ok(Self {
-            skeleton,
-            old_positions,
-            values,
-            update: Some(update),
-            update_position,
-            structure_fee,
-            values_fee,
-            _positions_fee: positions_fee,
-        })
-    }
-    pub(super) fn install(
-        mut self,
-        target: &mut BTreeMap<String, V>,
-        previous: &mut MapAllocations,
-    ) {
-        let update = self.update.take().expect("prepared command update");
-        let mut old_fees = std::mem::take(&mut previous.values);
-        for ((key, value), &position) in std::mem::take(target).into_iter().zip(&self.old_positions)
-        {
-            let fee = old_fees
-                .binary_search_by(|(old_key, _)| old_key.as_str().cmp(&key))
-                .ok()
-                .and_then(|i| old_fees[i].1.take());
-            if key == update.key {
-                // The actual overwritten value is destroyed before its fee.
-                drop(value);
-                drop(fee);
-            } else {
-                *self.skeleton.get_mut(&key).expect("prepared old key") = value;
-                self.values[position].1 = fee;
-            }
-            drop(key);
-        }
-        drop(old_fees);
-        *self
-            .skeleton
-            .get_mut(&update.key)
-            .expect("prepared new key") = update.value;
-        self.values[self.update_position].1 = Some(update.fee);
-        *target = self.skeleton;
-        // The old map and old fee-vector allocations are already destroyed.
-        previous.values = self.values;
-        previous.values_fee = Some(self.values_fee);
-        previous.structure_fee = Some(self.structure_fee);
-    }
-}
+#[path = "paged_command_maps.rs"]
+mod maps;
+use maps::tree_comparisons;
+pub(super) use maps::{Admitted, MapAllocations, PreparedMap, Update, Updates};
 
 /// Every field is constructed only after its own admission; unlike the base
 /// World these new values may never detach from their corresponding charge.
@@ -334,6 +123,21 @@ impl CommandAuthorizationValues {
     /// a substitute for the original event verifier or the owner Ready guard.
     pub(in crate::world) fn from_committed<C: FnMut() -> bool>(
         world: &World,
+        event: &crate::CapabilityAuthorizationEvent,
+        encoded_grant: PaidCommandJson,
+        staged_context: Option<&(String, CapabilityInvocationContext)>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, PagedActionError> {
+        Self::from_committed_in_view(
+            &read_view::CommandReadView::base(world),
+            event,
+            encoded_grant,
+            staged_context,
+            ctx,
+        )
+    }
+    pub(super) fn from_committed_in_view<C: FnMut() -> bool>(
+        view: &read_view::CommandReadView<'_>,
         event: &crate::CapabilityAuthorizationEvent,
         encoded_grant: PaidCommandJson,
         staged_context: Option<&(String, CapabilityInvocationContext)>,
@@ -369,14 +173,16 @@ impl CommandAuthorizationValues {
             let audit = clone_audit(receipt, ctx)?;
             let audit = Update::new(&receipt.receipt_id, audit, ctx)?;
             let context = if let Some((key, value)) = staged_context {
-                let comparisons = tree_comparisons(world.capability_invocation_contexts.len(), 1)?;
-                ctx.charge_work(
-                    comparisons as u64,
-                    mul(comparisons, mul(key.len(), 2)?)? as u64,
-                )?;
+                for count in view.context_reads().into_iter().flatten() {
+                    let comparisons = tree_comparisons(count, 1)?;
+                    ctx.charge_work(
+                        comparisons as u64,
+                        mul(comparisons, mul(key.len(), 2)?)? as u64,
+                    )?;
+                }
                 // Preserve Hot's entry.or_insert: an existing context is not
                 // overwritten by fields from an ignored staged proposal.
-                if world.capability_invocation_contexts.contains_key(key) {
+                if view.context(key).is_some() {
                     None
                 } else {
                     let bytes = event_memory::context(value, 2, ctx)
@@ -701,17 +507,24 @@ fn audit_data_bytes<C: FnMut() -> bool>(
     audit: &CapabilityAuthorizationAuditReceipt,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<usize, PagedActionError> {
-    ctx.charge_work(audit.committed_effect_receipt_ids.len() as u64, 0)?;
-    let mut bytes = requested_btree_bytes::<String, ()>(audit.committed_effect_receipt_ids.len())
+    audit_fields_bytes(
+        &audit.committed_effect_receipt_id,
+        &audit.committed_effect_receipt_ids,
+        ctx,
+    )
+}
+fn audit_fields_bytes<C: FnMut() -> bool>(
+    first: &Option<String>,
+    ids: &std::collections::BTreeSet<String>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<usize, PagedActionError> {
+    let n = ids.len();
+    let height = (usize::BITS - n.max(1).leading_zeros()) as usize;
+    ctx.charge_work(add(add(mul(n, 2)?, height)?, 1)? as u64, 0)?;
+    let mut bytes = requested_btree_bytes::<String, ()>(ids.len())
         .ok_or(PagedActionError::Invalid("audit Set allocation"))?;
-    bytes = add(
-        bytes,
-        audit
-            .committed_effect_receipt_id
-            .as_ref()
-            .map_or(0, String::capacity),
-    )?;
-    for id in &audit.committed_effect_receipt_ids {
+    bytes = add(bytes, first.as_ref().map_or(0, String::capacity))?;
+    for id in ids {
         bytes = add(bytes, id.capacity())?;
     }
     Ok(bytes)

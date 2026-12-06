@@ -193,3 +193,15 @@ Trace refs: O7-REQ-5f1aded7-fa06-40f7-a3ff-7a42a2cbefcc；依据[真实 DTO 增�
 3. 使用公开测试身份和明确的失效签名/权限夹具，核对原 Runtime/接口 owner 的实际结果；不访问生产密钥或以生成器返回成功代替授权判断。
 
 通过条件：所触及行为的正负例符合原接口合同；未执行的远程恢复、权限或世界最终性范围明确标为未验证，不能由本专题检查代签。
+
+<a id="compile-topology-regressions"></a>
+## RG-T01：编译拓扑拆分的边界、接线与收益
+
+适用于[编译拓扑与领域 crate 边界](rust-engineering-contracts.design.md#compile-topology-governance)登记的试点与后续批次。
+
+1. **边界。** 用 `cargo metadata` 和 `cargo tree -e normal,build` / `-e dev` 分别确认新成员没有被禁止的反向边或环。在 `scripts/cargo-dev-architecture.json` 中为禁止边加入真实反例：临时声明反向依赖后，检查器应报 `violation`。
+2. **登记。** 核对新成员已出现在 workspace members、`crate_to_ring`、切片规范环清单、`ci-required-scope.json` 及 bin/产物归属测试中；修改新成员源码时，旧基线拒绝未知路径，新基线能选中对应验证。
+3. **接线与退役。** 列出迁移前后每个真实消费者的导入与 Cargo 边。facade 退役切片完成后，新路径以外不应残留对迁出模块的导入；原有正式回归（含 golden 字节与 Viewer/BFT 行为测试）在新位置继续执行。
+4. **收益。** 在同一 runner 类型、工具链、`Cargo.lock`、flags 与缓存策略下，分别对“只改留下部分”和“只改迁出部分”采集迁移前后的 Unit Profiler 或 `--timings` 样本，记录重编 unit、相关 unit 耗时、产物字节与作业墙钟。冷缓存与暖缓存分开报告；样本数和缺失项如实记录。
+
+通过条件：边界与登记反例生效，真实消费者完成切换，原回归保持通过，收益或其未知范围有可复核记录。结构通过不证明运行时权限、恢复或世界结果。

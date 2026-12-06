@@ -91,6 +91,21 @@ impl World {
         input_bytes: u64,
         work: &mut impl FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<Option<ModuleRuntimeResourceShortage<'a>>, E> {
+        self.module_runtime_resource_shortage_in_overlay(manifest, input_bytes, None, work)
+    }
+
+    pub(in crate::world) fn module_runtime_resource_shortage_in_overlay<'a, E>(
+        &'a self,
+        manifest: &ModuleManifest,
+        input_bytes: u64,
+        updates: Option<
+            &std::collections::BTreeMap<
+                String,
+                oasis7_world_state::state::CommandAgentResourceUpdate,
+            >,
+        >,
+        work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<Option<ModuleRuntimeResourceShortage<'a>>, E> {
         preflight_lookup_work(
             self.state.module_artifact_owners.len(),
             manifest.wasm_hash.len(),
@@ -104,10 +119,18 @@ impl World {
         let Some(cell) = self.state.agents.get(payer_agent_id) else {
             return Ok(None);
         };
+        let resources = if let Some(updates) = updates {
+            preflight_lookup_work(updates.len(), payer_agent_id.len(), work)?;
+            updates
+                .get(payer_agent_id)
+                .map_or(&cell.state.resources, |patch| &patch.resources)
+        } else {
+            &cell.state.resources
+        };
         work(32, 0)?;
         let amounts = super::incremental_module_fee::upper_bound(&manifest.limits, input_bytes);
-        let available_compute = cell.state.resources.get(ResourceKind::Data);
-        let available_electricity = cell.state.resources.get(ResourceKind::Electricity);
+        let available_compute = resources.get(ResourceKind::Data);
+        let available_electricity = resources.get(ResourceKind::Electricity);
         Ok(
             (available_compute < amounts.compute || available_electricity < amounts.electricity)
                 .then_some(ModuleRuntimeResourceShortage {
