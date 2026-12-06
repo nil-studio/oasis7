@@ -39,6 +39,16 @@ __pycache__/
 # Persistent task-scoped post-merge finalizer flock state.
 .pm/github-project-sync/tasks.json
 .pm/github-project-sync/tasks.json.task_*.finalizer-lock
+# Runtime scratch files aligned with scripts/check-governance-hygiene.py
+# (.pm/ runtime paths are additionally scoped in .pm/.gitignore to preserve historical tracked records)
+.codex/*
+!.codex/config.toml
+!.codex/agents/
+!.codex/agents/*.toml
+**/session.meta
+*.log
+!third_party/**/*.log
+!vendor/**/*.log
 # Local generated builtin wasm artifacts; tracked release truth lives in manifests/DistFS blobs.
 crates/oasis7/src/runtime/world/artifacts/m1_builtin_modules/*.wasm
 crates/oasis7/src/runtime/world/artifacts/m4_builtin_modules/*.wasm
