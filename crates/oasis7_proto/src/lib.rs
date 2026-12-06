@@ -45,3 +45,5 @@ pub mod orthogonal_intent;
 
 #[cfg(test)]
 mod budgeted_root_frame_pilot;
+
+pub mod budgeted_cbor;

@@ -83,3 +83,38 @@ impl TryFrom<String> for MaterialLedgerId {
         Err(format!("invalid material ledger id: {value}"))
     }
 }
+
+/// Borrowed classification only; callers admit suffix allocation separately.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BorrowedMaterialLedgerId<'a> {
+    World,
+    Agent(&'a str),
+    Site(&'a str),
+    Factory(&'a str),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LedgerClassificationError {
+    Empty,
+    Unknown,
+}
+
+/// Preserve the exact suffix, including nonempty surrounding whitespace.
+pub fn classify_material_ledger(value: &str) -> Result<BorrowedMaterialLedgerId<'_>, LedgerClassificationError> {
+    if value == "world" {
+        return Ok(BorrowedMaterialLedgerId::World);
+    }
+    for (prefix, kind) in [("agent:", 0), ("site:", 1), ("factory:", 2)] {
+        if let Some(rest) = value.strip_prefix(prefix) {
+            if rest.trim().is_empty() {
+                return Err(LedgerClassificationError::Empty);
+            }
+            return Ok(match kind {
+                0 => BorrowedMaterialLedgerId::Agent(rest),
+                1 => BorrowedMaterialLedgerId::Site(rest),
+                _ => BorrowedMaterialLedgerId::Factory(rest),
+            });
+        }
+    }
+    Err(LedgerClassificationError::Unknown)
+}
