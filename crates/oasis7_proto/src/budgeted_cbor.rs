@@ -106,6 +106,90 @@ impl<'b> DecodeFrame<'b, '_> {
         self.bytes.get(span.start..span.end).ok_or_else(invalid)
     }
 
+    /// Borrowed definite text with a separately admitted exact owned copy.
+    pub fn string(&mut self, span: CborSpan, depth: usize) -> DecodeResult<String> {
+        let (major, n, start) = self.head(span.start, depth)?;
+        let n = usize::try_from(n).map_err(|_| invalid())?;
+        if major != 3 || start.checked_add(n) != Some(span.end) {
+            return Err(invalid());
+        }
+        self.comparisons(2, n)?;
+        let text = std::str::from_utf8(self.bytes.get(start..span.end).ok_or_else(invalid)?)
+            .map_err(|_| invalid())?;
+        self.pay(n)?;
+        let mut value = String::new();
+        value.try_reserve_exact(n).map_err(|_| allocation())?;
+        if value.capacity() != n {
+            return Err(allocation());
+        }
+        value.push_str(text);
+        Ok(value)
+    }
+
+    pub fn integer<T: TryFrom<i128>>(
+        &mut self,
+        span: CborSpan,
+        depth: usize,
+    ) -> DecodeResult<T> {
+        let (major, n) = self.scalar(span, depth)?;
+        let value = match major {
+            0 => i128::from(n),
+            1 => -1 - i128::from(n),
+            _ => return Err(invalid()),
+        };
+        T::try_from(value).map_err(|_| invalid())
+    }
+
+    pub fn boolean(&mut self, span: CborSpan, depth: usize) -> DecodeResult<bool> {
+        match self.scalar(span, depth)? {
+            (7, 20) => Ok(false),
+            (7, 21) => Ok(true),
+            _ => Err(invalid()),
+        }
+    }
+
+    pub fn null(&mut self, span: CborSpan, depth: usize) -> DecodeResult<bool> {
+        if self.bytes(span)? == [0xf6] {
+            self.work(1, depth)?;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
+
+    /// Admit the backing before allocation. The seed is an audited, concrete
+    /// owner function; this does not qualify arbitrary element implementations.
+    pub fn sequence<T>(
+        &mut self,
+        span: CborSpan,
+        depth: usize,
+        read: fn(&mut Self, CborSpan, usize) -> DecodeResult<T>,
+    ) -> DecodeResult<Vec<T>> {
+        let (major, n, mut at) = self.head(span.start, depth)?;
+        if major != 4 {
+            return Err(invalid());
+        }
+        let n = usize::try_from(n).map_err(|_| invalid())?;
+        self.pay(n.checked_mul(size_of::<T>()).ok_or_else(allocation)?)?;
+        let mut out = Vec::new();
+        out.try_reserve_exact(n).map_err(|_| allocation())?;
+        if size_of::<T>() != 0 && out.capacity() != n {
+            return Err(allocation());
+        }
+        for _ in 0..n {
+            let end = self.skip(at, depth + 1)?;
+            if end > span.end {
+                return Err(invalid());
+            }
+            out.push(read(self, self.span(at, end)?, depth + 1)?);
+            at = end;
+        }
+        if at != span.end {
+            return Err(invalid());
+        }
+        Ok(out)
+    }
+
     pub fn tree_comparisons<K>(&mut self, n: usize, encoded_key: usize) -> DecodeResult<()> {
         // The qualified BTree uses at most eleven comparisons per level.
         // Its height is bounded by bit_length(n); add one node visit per level.
@@ -258,10 +342,7 @@ impl<'b> DecodeFrame<'b, '_> {
                 return Err(invalid());
             }
             let end = self.skip(at, depth + 1)?;
-            let data = CborSpan {
-                start: end,
-                end: s.end,
-            };
+            let data = self.span(end, s.end)?;
             let value = self.text(CborSpan { start: at, end }, depth + 1)?;
             return Ok((CborTag(value), Some(data), depth + 1));
         }
@@ -317,6 +398,47 @@ impl CanonicalCborAllocator for Allocator<'_> {
 /// trusted repository composition seam, NOT an arbitrary callback extension.
 /// The caller must latch failures (including unwind) in its operation context.
 /// A no-capture function pointer does not prevent globals or mem::forget.
+///
+/// The public path is a repository composition seam, not a general-purpose
+/// allocation authority. A minimal positive linkage and real paid result:
+///
+/// ```
+/// use oasis7_proto::budgeted_cbor::{CborSpan, DecodeFrame, DecodeResult, decode_budgeted_cbor_root};
+/// use oasis7_proto::memory_budget::MemoryBudget;
+/// use oasis7_wasm_abi::CanonicalCborWorkV1;
+/// fn root(frame: &mut DecodeFrame<'_, '_>, span: CborSpan) -> DecodeResult<u64> {
+///     frame.integer(span, 0)
+/// }
+/// let pool = MemoryBudget::new(1024, 0).unwrap();
+/// let mut work = CanonicalCborWorkV1 {
+///     bytes_remaining: 1024, visits_remaining: 1024,
+///     max_depth: 8, max_map_keys: 8, max_key_bytes: 64,
+/// };
+/// let paid = decode_budgeted_cbor_root(&[1], &pool, &mut work, &mut || false, 8, root).unwrap();
+/// assert_eq!(*paid.value(), 1);
+/// ```
+///
+/// ```compile_fail
+/// use oasis7_proto::budgeted_cbor::{CborSpan, DecodeFrame, DecodeResult};
+/// let captured = 1u64;
+/// let _: fn(&mut DecodeFrame<'_, '_>, CborSpan) -> DecodeResult<u64> =
+///     |_, _| Ok(captured);
+/// ```
+///
+/// ```compile_fail
+/// use oasis7_proto::budgeted_cbor::DecodeFrame;
+/// fn escape(frame: DecodeFrame<'_, '_>) { drop(frame.fee); }
+/// ```
+///
+/// ```compile_fail
+/// use oasis7_proto::budgeted_cbor::DecodeFrame;
+/// fn extract(frame: DecodeFrame<'_, '_>) { let _ = frame.into_inner(); }
+/// ```
+///
+/// ```compile_fail
+/// use oasis7_proto::memory_budget::PaidValue;
+/// fn extract(value: PaidValue<String>) { let _ = value.into_inner(); }
+/// ```
 pub fn decode_budgeted_cbor_root<R: Serialize>(
     bytes: &[u8],
     memory: &MemoryBudget,
@@ -388,3 +510,7 @@ pub fn decode_budgeted_cbor_root<R: Serialize>(
     frame.check()?;
     Ok(PaidValue::new(value, frame.fee))
 }
+
+#[cfg(test)]
+#[path = "budgeted_cbor_tests.rs"]
+mod tests;

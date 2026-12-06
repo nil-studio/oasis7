@@ -118,3 +118,34 @@ pub fn classify_material_ledger(value: &str) -> Result<BorrowedMaterialLedgerId<
     }
     Err(LedgerClassificationError::Unknown)
 }
+
+#[cfg(test)]
+mod classification_tests {
+    use super::*;
+
+    #[test]
+    fn borrowed_classification_matches_historical_owned_conversion() {
+        let large = format!("agent:{}", "x".repeat(1 << 20));
+        for input in [
+            "world", "agent:a", "site:s", "factory:f", "agent: a ", "site: é ",
+            "", "World", "world ", "agent:", "site: ", "factory:\u{2003}", "unknown:a",
+            large.as_str(),
+        ] {
+            let owned = MaterialLedgerId::try_from(input.to_owned());
+            let borrowed = classify_material_ledger(input).map(|id| match id {
+                BorrowedMaterialLedgerId::World => MaterialLedgerId::World,
+                BorrowedMaterialLedgerId::Agent(s) => MaterialLedgerId::Agent(s.to_owned()),
+                BorrowedMaterialLedgerId::Site(s) => MaterialLedgerId::Site(s.to_owned()),
+                BorrowedMaterialLedgerId::Factory(s) => MaterialLedgerId::Factory(s.to_owned()),
+            });
+            match (owned, borrowed) {
+                (Ok(a), Ok(b)) => {
+                    assert_eq!(a, b);
+                    assert_eq!(b.to_string(), input);
+                }
+                (Err(_), Err(_)) => {}
+                _ => panic!("classification differs from historical conversion"),
+            }
+        }
+    }
+}
