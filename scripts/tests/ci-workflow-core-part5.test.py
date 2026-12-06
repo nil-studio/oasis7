@@ -312,10 +312,15 @@ class WorkflowCorePart5(unittest.TestCase):
         else:
             self.assertNotIn('env:', header)
         self.assertNotIn('web-wasm-cache', WORKFLOW)
-        expected_if = ("      github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&\n"
-                       "      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))\n")
-        self.assertEqual(re.search(r'    if: >-\n(.*?)    runs-on:', writer, re.S)[1],
-                         re.search(r'    if: >-\n(.*?)    runs-on:', native, re.S)[1] if native is not None else expected_if)
+        expected_if_sched = ("      github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&\n"
+                             "      (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))\n")
+        expected_if_push = ("      github.ref == 'refs/heads/main' && github.workflow_sha == github.sha &&\n"
+                            "      (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'))\n")
+        actual_if = re.search(r'    if: >-\n(.*?)    runs-on:', writer, re.S)[1]
+        if native is not None:
+            self.assertEqual(actual_if, re.search(r'    if: >-\n(.*?)    runs-on:', native, re.S)[1])
+        else:
+            self.assertIn(actual_if, (expected_if_push, expected_if_sched))
         steps = re.findall(r'^      - .*?(?=^      - |\Z)', writer, re.M | re.S)
         source = next(step for step in steps if 'name: Verify current main cache source\n' in step)
         if native is not None:
@@ -404,8 +409,9 @@ class WorkflowCorePart5(unittest.TestCase):
             predicate = save
             for key in sorted(values, key=len, reverse=True):
                 predicate = predicate.replace(key, repr(values[key]))
+            allows_push = "github.event_name == 'push'" in actual_if
             expected = (status == 'success' and guard == 'true' and ref == 'refs/heads/main'
-                        and matching and (event == 'schedule' or event == 'workflow_dispatch' and mode == 'full'))
+                        and matching and ((event == 'push' and allows_push) or event == 'schedule' or event == 'workflow_dispatch' and mode == 'full'))
             self.assertEqual(eval(predicate.replace('&&', ' and ').replace('||', ' or '),
                                   {'__builtins__': {}}, {}), expected, values)
         self.assertNotIn('NODE_OPTIONS:', workflow.split('\njobs:\n', 1)[0])

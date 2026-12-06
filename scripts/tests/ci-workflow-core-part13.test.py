@@ -229,7 +229,7 @@ class WorkflowCorePart13(unittest.TestCase):
                 predicate = predicate.replace(token, repr(value))
             with self.subTest(event=event, ref=ref, matching=matching, mode=mode):
                 self.assertEqual(eval(predicate.replace('&&', ' and ').replace('||', ' or '), {'__builtins__': {}}, {}),
-                    ref == 'refs/heads/main' and matching and (event == 'schedule'
+                    ref == 'refs/heads/main' and matching and (event in ('push', 'schedule')
                     or event == 'workflow_dispatch' and (mode in ('full', 'image-native')
                         or mode == 'image-support' and repository == 'nil-studio/oasis7' and supports_image_support)))
 
