@@ -455,6 +455,8 @@ fn assert_modify_phase_contract(
             .expect("post_action result event bytes"),
     )
     .expect("decode post_action event");
+    let result_event_id = observed_event.id;
+    assert_eq!(observed_event.caused_by, Some(CausedBy::Action(action_id)));
     match observed_event.body {
         WorldEventBody::Domain(DomainEvent::AgentMoved { agent_id, to, .. }) => {
             assert_eq!(agent_id, "agent-1");
@@ -466,6 +468,40 @@ fn assert_modify_phase_contract(
         world.state().agents.get("agent-1").unwrap().state.pos,
         pos(9, 0)
     );
+
+    // Observe the real journal, not a reconstruction from sandbox outputs.
+    // The exact durable order is decision -> override -> movement result.
+    let mut trace = Vec::new();
+    for event in &world.journal().events {
+        if event.caused_by != Some(CausedBy::Action(action_id)) {
+            continue;
+        }
+        match &event.body {
+            WorldEventBody::RuleDecisionRecorded(record) => {
+                assert_eq!(record.action_id, action_id);
+                assert_eq!(record.module_id, "m.rule.override");
+                assert_eq!(record.stage, ModuleSubscriptionStage::PreAction);
+                assert_eq!(record.verdict, RuleVerdict::Modify);
+                assert_eq!(record.override_action.as_ref(), Some(&override_action));
+                trace.push("decision");
+            }
+            WorldEventBody::ActionOverridden(record) => {
+                assert_eq!(record.action_id, action_id);
+                assert_eq!(record.original_action, original_action);
+                assert_eq!(record.override_action, override_action);
+                trace.push("override");
+            }
+            WorldEventBody::Domain(DomainEvent::AgentMoved { .. }) => {
+                assert_eq!(event.id, result_event_id);
+                trace.push("result");
+            }
+            WorldEventBody::Domain(DomainEvent::ActionRejected { .. }) => {
+                panic!("modified action must not be rejected");
+            }
+            _ => {}
+        }
+    }
+    assert_eq!(trace, ["decision", "override", "result"]);
 }
 
 impl ModuleSandbox for TickLifecycleSandbox {
