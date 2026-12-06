@@ -19,6 +19,7 @@ pub enum DecodeError {
     Cancelled,
     Verify,
     CompareResource,
+    UnsupportedLayout,
 }
 pub type DecodeResult<T> = Result<T, DecodeError>;
 
@@ -27,6 +28,27 @@ fn invalid() -> DecodeError {
 }
 fn allocation() -> DecodeError {
     DecodeError::Memory
+}
+
+/// This is a requested-allocation contract for the pinned Global/RawVec and
+/// BTree implementation, not allocator metadata, stack or process-RSS metering.
+pub fn qualify_allocations() -> DecodeResult<()> {
+    // serde_json's pinned source has two possible Map backends and two Number
+    // representations. These layouts distinguish the actual unified features,
+    // including features enabled through a different workspace consumer.
+    if env!("O7_PROTO_FRAME_JSON_QUALIFIED") != "true"
+        || env!("O7_PROTO_FRAME_RUSTC") != "1.96.0"
+        || env!("O7_PROTO_FRAME_RUSTC_COMMIT") != "ac68faa20c58cbccd01ee7208bf3b6e93a7d7f96"
+        || !cfg!(target_pointer_width = "64")
+        || size_of::<serde_json::Map<String, serde_json::Value>>()
+            != size_of::<std::collections::BTreeMap<String, serde_json::Value>>()
+        || std::mem::align_of::<serde_json::Map<String, serde_json::Value>>()
+            != std::mem::align_of::<std::collections::BTreeMap<String, serde_json::Value>>()
+        || size_of::<serde_json::Number>() != 16
+    {
+        return Err(DecodeError::UnsupportedLayout);
+    }
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -587,6 +609,7 @@ pub fn decode_budgeted_cbor_root<R: Serialize>(
     maximum: usize,
     build: fn(&mut DecodeFrame<'_, '_>, CborSpan) -> DecodeResult<R>,
 ) -> DecodeResult<PaidValue<R>> {
+    qualify_allocations()?;
     let mut preflight = CborPreflightWorkV1 {
         bytes_remaining: work.bytes_remaining,
         values_remaining: work.visits_remaining,
