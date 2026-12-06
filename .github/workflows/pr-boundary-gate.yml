@@ -53,7 +53,7 @@ jobs:
 
       - name: Run PR boundary gatekeeper
         env:
-          BASE_REF: origin/${{ github.event.pull_request.base.ref }}
+          BASE_REF: ${{ github.event.pull_request.base.sha }}
           HEAD_REF: ${{ github.event.pull_request.head.sha }}
           PR_TITLE: ${{ github.event.pull_request.title }}
           PR_BODY: ${{ github.event.pull_request.body }}
@@ -62,7 +62,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if ! git cat-file -e "${BASE_REF}^{commit}" 2>/dev/null; then
+            git fetch --no-tags origin "${BASE_REF}"
+          fi
           if ! git cat-file -e "${HEAD_REF}^{commit}" 2>/dev/null; then
             git fetch --no-tags origin "${HEAD_REF}"
           fi
-          ./scripts/check-pr-boundaries.sh
+          gate_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/pr-boundary-gate.XXXXXX")"
+          trap 'rm -rf -- "$gate_dir"' EXIT
+          if git cat-file -e "${BASE_REF}:scripts/check-pr-boundaries.sh" 2>/dev/null \
+            && git cat-file -e "${BASE_REF}:scripts/governance/pr-boundary-limits.sh" 2>/dev/null; then
+            mkdir -p "$gate_dir/governance"
+            git show "${BASE_REF}:scripts/check-pr-boundaries.sh" >"$gate_dir/check-pr-boundaries.sh"
+            git show "${BASE_REF}:scripts/governance/pr-boundary-limits.sh" >"$gate_dir/governance/pr-boundary-limits.sh"
+            chmod +x "$gate_dir/check-pr-boundaries.sh"
+            "$gate_dir/check-pr-boundaries.sh"
+          else
+            ./scripts/check-pr-boundaries.sh
+          fi
