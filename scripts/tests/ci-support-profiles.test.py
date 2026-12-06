@@ -1116,20 +1116,18 @@ run_selected_workspace_support
         # Stub only the actual process boundary, not run_cargo: this exercises
         # the hosted receipt validator separately from the dispatcher inventory.
         for summaries, expected in (
-            ('running 1 test\\ntest result: ok. 1 passed; 0 failed; 0 ignored;\\n'
-             'running 4 tests\\ntest result: ok. 4 passed; 0 failed; 0 ignored;\\n', 0),
-            ('running 4 tests\\ntest result: ok. 4 passed; 0 failed; 0 ignored;\\n', 1),
-            ('running 5 tests\\ntest result: ok. 4 passed; 0 failed; 1 ignored;\\n', 1),
-            ('running 5 tests\\ntest result: FAILED. 4 passed; 1 failed; 0 ignored;\\n', 1),
-            ('running 5 tests\\ntest result: ok. 5 passed; 0 failed; 0 ignored;\\n', 0),
-            ('test result: ok. 5 passed; 0 failed; 0 ignored;\\n', 1),
+            ('running 1 test\ntest result: ok. 1 passed; 0 failed; 0 ignored;\n'
+             'running 4 tests\ntest result: ok. 4 passed; 0 failed; 0 ignored;\n', 0),
+            ('running 4 tests\ntest result: ok. 4 passed; 0 failed; 0 ignored;\n', 1),
+            ('running 5 tests\ntest result: ok. 4 passed; 0 failed; 1 ignored;\n', 1),
+            ('running 5 tests\ntest result: FAILED. 4 passed; 1 failed; 0 ignored;\n', 1),
+            ('running 5 tests\ntest result: ok. 5 passed; 0 failed; 0 ignored;\n', 0),
+            ('test result: ok. 5 passed; 0 failed; 0 ignored;\n', 1),
         ):
             with self.subTest(summaries=summaries):
-                script = ('set -euo pipefail\\nsource "$1"\\n'
-                          'run() { printf "%s" "$2_FIXTURE"; }\\n')
-                # Pass output through the environment rather than shell source.
-                script = script.replace('$2_FIXTURE', '$DOC_FIXTURE')
-                script += 'run_cargo test -p oasis7_proto --locked --doc\\n'
+                script = ('set -euo pipefail\nsource "$1"\n'
+                          'run() { printf "%s" "$DOC_FIXTURE"; }\n')
+                script += 'run_cargo test -p oasis7_proto --locked --doc\n'
                 result = subprocess.run(
                     ['bash', '-c', script, 'test', str(ROOT / 'scripts/ci-tests.sh')],
                     text=True, capture_output=True,
