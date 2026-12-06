@@ -839,8 +839,7 @@ impl<
         limits: crate::world::PagedCommandLimits,
     ) -> Result<Self> {
         Self::new_in_view(
-            world,
-            &CommandReadView::base(world),
+            (world, &CommandReadView::base(world)),
             control,
             grant,
             catalog,
@@ -850,8 +849,7 @@ impl<
         )
     }
     pub(super) fn new_in_view(
-        world: &'w World,
-        view: &CommandReadView<'_>,
+        source: (&'w World, &CommandReadView<'_>),
         control: &'b IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>,
         grant: &CapabilityGrantV2,
         catalog: &CapabilityCatalogSnapshot,
@@ -859,6 +857,7 @@ impl<
         staged: Option<&(String, oasis7_agent_api::CapabilityInvocationContext)>,
         limits: crate::world::PagedCommandLimits,
     ) -> Result<Self> {
+        let (world, view) = source;
         let mut work = IndexedInputWork::new(
             control,
             limits.maximum_grant_owned_bytes,
