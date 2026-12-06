@@ -17,6 +17,8 @@ use oasis7_world_state::control_page_cbor::{
 
 #[path = "paged_tick_agents.rs"]
 mod agents;
+#[path = "paged_tick_manifest_hash.rs"]
+mod manifest_hash;
 #[path = "paged_tick_module_failure.rs"]
 mod module_failure;
 #[path = "paged_tick_module_states.rs"]

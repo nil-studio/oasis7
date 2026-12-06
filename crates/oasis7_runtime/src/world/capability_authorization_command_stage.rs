@@ -36,6 +36,9 @@ pub(super) use command_control::{CommandEffectBackend, IndexedCommandControl};
 #[path = "capability_authorization_command_memory.rs"]
 mod indexed_memory;
 pub(super) use indexed_memory::IndexedCommandParts;
+#[path = "capability_authorization_module_state.rs"]
+mod module_state;
+pub(in crate::world) use module_state::FactoryStateCandidate;
 #[path = "paged_command_sandbox.rs"]
 mod indexed_sandbox;
 #[path = "paged_command_visual.rs"]
