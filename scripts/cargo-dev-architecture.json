@@ -1278,6 +1278,9 @@
           "name": "action_seed_codegen"
         },
         {
+          "name": "oasis7_local_wal"
+        },
+        {
           "name": "oasis7_private_fs"
         },
         {
@@ -1473,6 +1476,9 @@
           "name": "action_seed_codegen"
         },
         {
+          "name": "oasis7_local_wal"
+        },
+        {
           "name": "oasis7_private_fs"
         },
         {
@@ -1666,6 +1672,9 @@
       "forbidden": [
         {
           "name": "action_seed_codegen"
+        },
+        {
+          "name": "oasis7_local_wal"
         },
         {
           "name": "oasis7_private_fs"

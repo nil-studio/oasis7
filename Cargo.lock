@@ -6096,6 +6096,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_local_wal"
+version = "0.1.0"
+
+[[package]]
 name = "oasis7_model_provider"
 version = "0.1.0"
 dependencies = [
