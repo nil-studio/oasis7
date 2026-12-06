@@ -508,6 +508,30 @@ def _git_regular_blob_bytes(ref, path, *, max_bytes=4 * 1024 * 1024, repo=None):
     return git('cat-file', 'blob', oid, repo=repo)
 
 
+
+def feature_policy_shadow_reason(paths, comparisons, policy_ref):
+    """Observe bounded registry transitions without changing selection."""
+    registry = 'scripts/cargo-dev-architecture.json'
+    if registry not in paths:
+        return None
+    unsupported = 'feature registry delta shadow: unsupported; routing unchanged'
+    try:
+        if not comparisons or not policy_ref:
+            return unsupported
+        trusted = _git_regular_blob_bytes(policy_ref, registry)
+        pairs = [(_git_regular_blob_bytes(before, registry),
+                  _git_regular_blob_bytes(after, registry))
+                 for before, after in comparisons]
+        delta = _load_sibling_ci_engine().classify_feature_policy_delta(trusted, pairs)
+        if delta is None:
+            return unsupported
+        retired, consumed = delta
+        return (f'feature registry delta shadow: retired={len(retired)} '
+                f'consumed={len(consumed)}; routing unchanged')
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+        return unsupported
+
+
 def _tracked_tree_paths(ref, *, repo=None):
     raw = git('ls-tree', '-r', '--name-only', '-z', ref, repo=repo)
     return tuple(entry.decode('utf-8', 'surrogateescape') for entry in raw.split(b'\0') if entry)
@@ -7429,6 +7453,9 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
             pass
     if unknown_paths:
         raise UnknownInputsError(unknown_paths)
+    shadow_reason = feature_policy_shadow_reason(paths, policy_comparisons, policy_ref or base)
+    if shadow_reason is not None:
+        reasons.append(shadow_reason)
     python_controls = python_control_plan(config, paths)
     if python_controls.get('python_control_paths'):
         chosen.add('workflow_governance')
