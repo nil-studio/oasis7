@@ -132,7 +132,7 @@ pub(in crate::world) trait CommandInputWork {
     ) -> Result<bool, Self::Error>;
     fn freshness(
         &mut self,
-        world: &World,
+        view: &CommandReadView<'_>,
         catalog: &CapabilityCatalogSnapshot,
         manifest: &ModuleManifest,
     ) -> Result<(), Self::Error>;
@@ -369,11 +369,11 @@ impl<F: FnMut(&World) -> Result<(), WorldError>> CommandInputWork for HotInputWo
     }
     fn freshness(
         &mut self,
-        w: &World,
+        view: &CommandReadView<'_>,
         c: &CapabilityCatalogSnapshot,
         m: &ModuleManifest,
     ) -> Result<(), WorldError> {
-        w.verify_catalog_freshness(c, m)
+        view.base.verify_catalog_freshness(c, m)
     }
     fn immutable(
         &mut self,

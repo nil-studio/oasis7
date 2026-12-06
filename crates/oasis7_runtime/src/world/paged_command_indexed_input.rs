@@ -633,11 +633,12 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
     }
     fn freshness(
         &mut self,
-        w: &World,
+        view: &CommandReadView<'_>,
         c: &CapabilityCatalogSnapshot,
         m: &ModuleManifest,
     ) -> Result<()> {
-        w.verify_catalog_freshness_with_input_work(c, m, self)
+        view.base
+            .verify_catalog_freshness_with_input_work(c, m, view.head, self)
     }
     fn manifest_equal(&mut self, a: &ModuleManifest, b: &ModuleManifest) -> Result<()> {
         self.control.with_io(|_, _, _, ctx| {

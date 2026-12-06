@@ -754,9 +754,11 @@ impl TrustedCommandStage<'_> {
                 .ok_or(WorldError::JournalMismatch)? as u64,
             1,
         )?;
-        let state = (manifest.kind == oasis7_wasm_abi::ModuleKind::Reducer)
-            .then(|| self.indexed_module_state(&manifest.module_id))
-            .flatten();
+        let empty_state = Vec::new();
+        let state = (manifest.kind == oasis7_wasm_abi::ModuleKind::Reducer).then(|| {
+            self.indexed_module_state(&manifest.module_id)
+                .unwrap_or(&empty_state)
+        });
         let call = BorrowedInput {
             ctx: &context,
             event: None,

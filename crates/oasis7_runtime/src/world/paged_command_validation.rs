@@ -232,7 +232,7 @@ impl World {
         {
             return Err(work.denied("grant is not eligible for selected catalog entry"));
         }
-        work.freshness(self, catalog, manifest)?;
+        work.freshness(view, catalog, manifest)?;
         work.immutable(view, grant)?;
         let state_hash_before = work.state_hash(view)?;
         let world_head_before = view.head;
@@ -436,14 +436,9 @@ impl World {
         &self,
         catalog: &CapabilityCatalogSnapshot,
         manifest: &oasis7_wasm_abi::ModuleManifest,
+        head: u64,
         work: &mut K,
     ) -> Result<(), K::Error> {
-        let head = self
-            .journal
-            .events
-            .last()
-            .map(|event| event.id)
-            .unwrap_or(0);
         if catalog.world_head != head
             || catalog.logical_tick != self.state.time
             || self.state.time > catalog.valid_until_tick
