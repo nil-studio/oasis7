@@ -39,7 +39,7 @@ pub(crate) fn test_env_lock() -> &'static std::sync::Mutex<()> {
 
 /// Run a builtin-artifact environment writer alone in an exact-test child.
 /// Readers in the parent process need no lock and cannot observe fault injection.
-#[cfg(all(test, feature = "test_tier_full"))]
+#[cfg(test)]
 pub(crate) fn isolated_builtin_env_test(body: impl FnOnce()) {
     const CHILD_ARGUMENT: &str = "__oasis7_builtin_env_child__";
     const RECEIPT: &str = "oasis7 builtin environment assertions completed";
