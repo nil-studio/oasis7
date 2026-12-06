@@ -1086,4 +1086,5 @@ mod incremental_scheduler_controls;
 mod incremental_module_instance_tests;
 
 mod paged_actions;
+pub use paged_actions::{PagedMixedRequest, PagedMixedLimits, PagedMixedOutcome, PreparedPagedMixed, ReadyPagedMixed};
 pub use paged_actions::{PagedReplayLimits, PreparedPagedReplay, ReadyPagedReplay, PagedActionWorld, PagedCommandLimits, PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall, PagedActionSnapshot, PagedActionRequest, PagedActionOutcome, PreparedPagedActions, ReadyPagedActionInstall, PagedActionError, PagedEffectFailure, PagedEffectRequest, PagedEffectOutcome, PreparedPagedEffects, ReadyPagedEffectInstall};

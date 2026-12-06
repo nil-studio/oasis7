@@ -185,17 +185,38 @@ impl World {
         tick: u64,
         work: &mut K,
     ) -> Result<(), K::Error> {
+        self.verify_parent_chain_in_view(
+            &crate::world::paged_actions::commands::authorization::read_view::CommandReadView::base(
+                self,
+            ),
+            grant,
+            rev,
+            tick,
+            work,
+        )
+    }
+    pub(in crate::world) fn verify_parent_chain_in_view<
+        K: crate::world::capability_authorization::validation_work::AuthorityValidationWork,
+    >(
+        &self,
+        view: &crate::world::paged_actions::commands::authorization::read_view::CommandReadView<'_>,
+        grant: &CapabilityGrantV2,
+        rev: &crate::capability_authorization::CapabilityRevocationState,
+        tick: u64,
+        work: &mut K,
+    ) -> Result<(), K::Error> {
         work.charge(2, 0)?;
         if grant.delegation_depth == 1 && grant.parent_grant_id.is_none() {
             return Err(work.denied("delegated grant must carry an explicit parent authorization"));
         }
         let mut visited = work.new_visited()?;
-        self.verify_parent_chain_inner_with_validation(grant, rev, &mut visited, tick, work)
+        self.verify_parent_chain_inner_with_validation(view, grant, rev, &mut visited, tick, work)
     }
     fn verify_parent_chain_inner_with_validation<
         K: crate::world::capability_authorization::validation_work::AuthorityValidationWork,
     >(
         &self,
+        view: &crate::world::paged_actions::commands::authorization::read_view::CommandReadView<'_>,
         grant: &CapabilityGrantV2,
         rev: &crate::capability_authorization::CapabilityRevocationState,
         visited: &mut K::Visited,
@@ -224,10 +245,11 @@ impl World {
             if !work.insert_visited(visited, parent_id)? {
                 return Err(work.denied("delegated grant parent chain contains a cycle"));
             }
-            work.lookup(self.capability_grants_v2.len(), parent_id)?;
-            let encoded = self
-                .capability_grants_v2
-                .get(parent_id)
+            for count in view.grant_reads().into_iter().flatten() {
+                work.lookup(count, parent_id)?;
+            }
+            let encoded = view
+                .grant(parent_id)
                 .ok_or_else(|| work.denied("parent grant is not in the durable registry"))?;
             let parent = work.parent(encoded)?;
             work.validate_parent(&parent)?;

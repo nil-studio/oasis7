@@ -8,8 +8,9 @@ use oasis7_formal_protocol::incremental_execution::{
 mod authorization;
 pub(super) use authorization::stream_cold_authorization_root;
 pub use authorization::{
-    CommandAuthorizationOverlay, ReceiptClosure, indexed_command_authorization_root,
-    indexed_effect_authorization_root,
+    CommandAuthorizationOverlay, MixedCommandAuthorizationOverlay, ReceiptClosure,
+    indexed_command_authorization_root, indexed_effect_authorization_root,
+    indexed_mixed_authorization_root,
 };
 #[path = "effects_snapshot.rs"]
 mod snapshot;

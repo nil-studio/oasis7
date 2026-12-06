@@ -252,6 +252,11 @@ impl ModuleCache {
         self.artifacts.set_capacity(max_cached_modules);
     }
 
+    /// Borrow an artifact without changing the cache's recency ordering.
+    pub fn peek(&self, wasm_hash: &str) -> Option<&ModuleArtifact> {
+        self.artifacts.cache.get(wasm_hash)
+    }
+
     pub fn get(&mut self, wasm_hash: &str) -> Option<ModuleArtifact> {
         self.artifacts.get_cloned(wasm_hash)
     }

@@ -2,6 +2,7 @@
 use super::authority::IndexedAuthorityWork;
 use super::input::CommandInputWork;
 use crate::world::capability_authorization::validation_work::AuthorityValidationWork;
+use crate::world::paged_actions::commands::authorization::read_view::CommandReadView;
 use crate::world::paged_actions::{PagedActionError, effects::stage_error};
 use crate::world::{
     World, capability_authorization_command_stage::IndexedCommandControl,
@@ -113,34 +114,14 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
     fn grant_hashes(&mut self, g: &CapabilityGrantV2) -> Result<bool> {
         self.authority.parent_hash_valid(g).map_err(stage_error)
     }
-    fn root(&mut self, w: &World) -> Result<()> {
+    fn root(&mut self, view: &CommandReadView<'_>) -> Result<()> {
         let matches = self.control.with_io(|tx, source, _, ctx| {
-            use oasis7_world_state::{
-                commitment_envelope::AuthorizationRootCommitmentView,
-                control_page_cbor::indexed_effect_authorization_root,
-            };
-            let view = AuthorizationRootCommitmentView {
-                grants: &w.capability_grants_v2,
-                revocation: &w.capability_revocation_state,
-                invocation_contexts: &w.capability_invocation_contexts,
-                budget_accounts: &w.capability_budget_accounts,
-                nonce_records: &w.capability_nonce_records,
-                receipts: &w.capability_authorization_receipts,
-                effect_receipt_links: &w.capability_effect_receipt_links,
-            };
-            let digest = indexed_effect_authorization_root(
-                tx,
-                source,
-                ctx,
-                &view,
-                &[],
-                self.maximum_original,
-            )?;
+            let digest = view.root(tx, source, ctx, self.maximum_original)?;
             ctx.charge_work(2, 128)?;
             let mut text = [0u8; 64];
             hex::encode_to_slice(digest, &mut text)
                 .map_err(|_| PagedActionError::Invalid("command root hex"))?;
-            Ok::<_, PagedActionError>(w.capability_authorization_root.as_bytes() == text)
+            Ok::<_, PagedActionError>(view.expected_root.as_bytes() == text)
         })?;
         if !matches {
             return Err(self.denied("capability authorization root does not match durable state"));
@@ -210,8 +191,9 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
         w.verify_live_capability_audience_with_validation(g, c, r, &mut self.authority)
             .map_err(stage_error)
     }
-    fn authority(&mut self, w: &World, g: &CapabilityGrantV2) -> Result<()> {
-        w.verify_indexed_grant_authority(self.control, g, self.maximum_owned)
+    fn authority(&mut self, view: &CommandReadView<'_>, g: &CapabilityGrantV2) -> Result<()> {
+        view.base
+            .verify_indexed_grant_authority_in_view(view, self.control, g, self.maximum_owned)
             .map_err(stage_error)
     }
     fn scope(
@@ -427,6 +409,8 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
     }
     fn idempotent(
         &mut self,
+        view: &CommandReadView<'_>,
+        key: &str,
         value: &crate::CapabilityAuthorizationAuditReceipt,
     ) -> Result<crate::CapabilityAuthorizationAuditReceipt> {
         let control = self.control;
@@ -447,6 +431,22 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
                     .map_err(PagedActionError::Invalid)?;
                 let mut result = value.clone();
                 result.decision = "idempotent".to_owned();
+                if let Some(closure) = view.paid_closure(key, ctx)? {
+                    let bytes = super::audit_fields_bytes(&closure.first, &closure.committed, ctx)?;
+                    ctx.charge_work(1, closure.first.as_ref().map_or(0, String::len) as u64)?;
+                    let n = closure.committed.len();
+                    let height = (usize::BITS - n.max(1).leading_zeros()) as usize;
+                    ctx.charge_work(add(add(mul(n, 2)?, height)?, 1)? as u64, 0)?;
+                    for id in &closure.committed {
+                        ctx.charge_work(1, id.len() as u64)?;
+                    }
+                    let mut fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+                    self.temporary
+                        .merge(&mut fee)
+                        .map_err(PagedActionError::Invalid)?;
+                    result.committed_effect_receipt_id = closure.first.clone();
+                    result.committed_effect_receipt_ids = closure.committed.clone();
+                }
                 Ok(result)
             })
         })
@@ -479,8 +479,10 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
             }
         })
     }
-    fn immutable(&mut self, w: &World, g: &CapabilityGrantV2) -> Result<()> {
-        self.lookup(w.capability_grants_v2.len(), &g.grant_id)?;
+    fn immutable(&mut self, view: &CommandReadView<'_>, g: &CapabilityGrantV2) -> Result<()> {
+        for count in view.grant_reads().into_iter().flatten() {
+            self.lookup(count, &g.grant_id)?;
+        }
         let equal = self.control.with_io(|_, _, _, ctx| {
             let encoded = super::command_grant_json(g, ctx)?;
             for _ in 0..2 {
@@ -492,8 +494,7 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
                 .map_err(stage_error)?;
             }
             Ok::<_, PagedActionError>(
-                w.capability_grants_v2
-                    .get(&g.grant_id)
+                view.grant(&g.grant_id)
                     .is_none_or(|old| old == encoded.value()),
             )
         })?;
@@ -502,8 +503,22 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
         }
         Ok(())
     }
-    fn state_hash(&mut self, w: &World) -> Result<String> {
+    fn state_hash(&mut self, view: &CommandReadView<'_>) -> Result<String> {
         let control = self.control;
+        if let Some(stage) = view.stage {
+            let value = stage.indexed_state_hash(control).map_err(stage_error)?;
+            return control.with_io(|_, _, _, ctx| {
+                ctx.charge_work(1, value.len() as u64)?;
+                let mut fee = ctx
+                    .memory_budget()
+                    .reserve(value.len(), MemoryClass::Ordinary)?;
+                self.temporary
+                    .merge(&mut fee)
+                    .map_err(PagedActionError::Invalid)?;
+                Ok(value.as_str().to_owned())
+            });
+        }
+        let w = view.base;
         control.with_io(|_, _, _, ctx| {
             let validation =
                 World::admit_state_rotation_validation(&w.state, ctx, 1, 0).map_err(stage_error)?;
@@ -597,31 +612,33 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
     }
     fn invocation(
         &mut self,
-        w: &World,
+        view: &CommandReadView<'_>,
         g: &CapabilityGrantV2,
         c: &CapabilityCatalogSnapshot,
         r: &AgentCommandResponse,
         s: Option<&(String, oasis7_agent_api::CapabilityInvocationContext)>,
     ) -> Result<()> {
-        self.invocation_parts(w, g, c, r, s.map(|(k, v)| (k.as_str(), v)))
+        self.invocation_parts(view, g, c, r, s.map(|(k, v)| (k.as_str(), v)))
     }
     fn invocation_parts(
         &mut self,
-        w: &World,
+        view: &CommandReadView<'_>,
         g: &CapabilityGrantV2,
         c: &CapabilityCatalogSnapshot,
         r: &AgentCommandResponse,
         s: Option<(&str, &oasis7_agent_api::CapabilityInvocationContext)>,
     ) -> Result<()> {
-        w.verify_invocation_context_with_input_work(g, c, r, s, self)
+        view.base
+            .verify_invocation_context_in_view(view, g, c, r, s, self)
     }
     fn freshness(
         &mut self,
-        w: &World,
+        view: &CommandReadView<'_>,
         c: &CapabilityCatalogSnapshot,
         m: &ModuleManifest,
     ) -> Result<()> {
-        w.verify_catalog_freshness_with_input_work(c, m, self)
+        view.base
+            .verify_catalog_freshness_with_input_work(c, m, view.head, self)
     }
     fn manifest_equal(&mut self, a: &ModuleManifest, b: &ModuleManifest) -> Result<()> {
         self.control.with_io(|_, _, _, ctx| {
@@ -811,6 +828,7 @@ impl<
     C: FnMut() -> bool,
 > PaidInputFrame<'w, 'b, 'io, 'tx, 'ctx, R, W, C>
 {
+    #[cfg(test)]
     pub(super) fn new(
         world: &'w World,
         control: &'b IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>,
@@ -820,13 +838,33 @@ impl<
         staged: Option<&(String, oasis7_agent_api::CapabilityInvocationContext)>,
         limits: crate::world::PagedCommandLimits,
     ) -> Result<Self> {
+        Self::new_in_view(
+            (world, &CommandReadView::base(world)),
+            control,
+            grant,
+            catalog,
+            response,
+            staged,
+            limits,
+        )
+    }
+    pub(super) fn new_in_view(
+        source: (&'w World, &CommandReadView<'_>),
+        control: &'b IndexedCommandControl<'io, 'tx, 'ctx, R, W, C>,
+        grant: &CapabilityGrantV2,
+        catalog: &CapabilityCatalogSnapshot,
+        response: &AgentCommandResponse,
+        staged: Option<&(String, oasis7_agent_api::CapabilityInvocationContext)>,
+        limits: crate::world::PagedCommandLimits,
+    ) -> Result<Self> {
+        let (world, view) = source;
         let mut work = IndexedInputWork::new(
             control,
             limits.maximum_grant_owned_bytes,
             limits.maximum_effect_original_bytes,
         )?;
-        let checked = world.validate_trusted_command_inputs_with_work(
-            grant, catalog, response, staged, &mut work,
+        let checked = world.validate_trusted_command_inputs_in_view(
+            view, grant, catalog, response, staged, &mut work,
         )?;
         Ok(Self { checked, work })
     }

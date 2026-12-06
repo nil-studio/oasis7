@@ -335,3 +335,86 @@ fn indexed_command_fixture_from_world(
     super::capability_grant_v2::install_invocation_context(&mut world, &grant, &catalog, &response);
     (world, grant, catalog, response)
 }
+
+/// Two real signed command scopes and registered modules; the unused B artifact
+/// is retained legally so A(hit), C(miss), A(miss) detects hit-recency drift.
+pub(crate) fn indexed_command_cache_pair_fixture() -> (
+    World,
+    oasis7_wasm_abi::CapabilityGrantV2,
+    oasis7_wasm_abi::CapabilityGrantV2,
+) {
+    let (mut world, a, _, _) = indexed_command_fixture(4, 4);
+    let key =
+        oasis7_wasm_abi::ModuleRegistry::record_key(&a.scope.module_id, &a.scope.module_version);
+    let mut c = world.module_registry.records[&key].manifest.clone();
+    c.module_id = "module.weather.cache-c".into();
+    let c_bytes = b"mixed-cache-c-legacy-artifact";
+    c.wasm_hash = util::sha256_hex(c_bytes);
+    c.artifact_identity = Some(super::signed_test_artifact_identity(&c.wasm_hash));
+    world
+        .register_module_artifact(c.wasm_hash.clone(), c_bytes)
+        .unwrap();
+    let changes = oasis7_wasm_abi::ModuleChangeSet {
+        register: vec![c.clone()],
+        activate: vec![oasis7_wasm_abi::ModuleActivation {
+            module_id: c.module_id.clone(),
+            version: c.version.clone(),
+        }],
+        ..Default::default()
+    };
+    let proposal = world
+        .propose_manifest_update(
+            Manifest {
+                version: world.manifest().version + 1,
+                content: json!({"module_changes":changes}),
+            },
+            "tester",
+        )
+        .unwrap();
+    world.shadow_proposal(proposal).unwrap();
+    world
+        .approve_proposal(proposal, "tester", ProposalDecision::Approve)
+        .unwrap();
+    world.apply_proposal(proposal).unwrap();
+    let grant_c =
+        super::capability_grant_v2::signed_grant(super::capability_grant_v2::grant_json(json!({
+            "scope":{"module_id":c.module_id}, "grant_nonce":"mixed-cache-c-signed"
+        })));
+    world.register_capability_grant_v2(a.clone()).unwrap();
+    world.register_capability_grant_v2(grant_c.clone()).unwrap();
+    super::capability_grant_v2::install_budget_for_grant(&mut world, &grant_c, i64::MAX);
+    let b_bytes = b"mixed-cache-b-retained-artifact";
+    let b_hash = util::sha256_hex(b_bytes);
+    world
+        .register_module_artifact(b_hash.clone(), b_bytes)
+        .unwrap();
+    world.module_cache = oasis7_wasm_abi::ModuleCache::new(2);
+    let a_hash = world.module_registry.records[&key]
+        .manifest
+        .wasm_hash
+        .clone();
+    for hash in [a_hash, b_hash] {
+        world.module_cache.insert(oasis7_wasm_abi::ModuleArtifact {
+            bytes: world.module_artifact_bytes[&hash].clone(),
+            wasm_hash: hash,
+        });
+    }
+    (world, a, grant_c)
+}
+
+pub(crate) fn indexed_command_fixture_with_budget(
+    max_effects: u32,
+    max_emits: u32,
+    budget_units: i64,
+) -> (
+    World,
+    oasis7_wasm_abi::CapabilityGrantV2,
+    oasis7_wasm_abi::CapabilityCatalogSnapshot,
+    oasis7_wasm_abi::AgentCommandResponse,
+) {
+    let world = super::capability_grant_v2::fixture_world_with_revocations_and_budget(
+        std::collections::BTreeSet::new(),
+        budget_units,
+    );
+    indexed_command_fixture_from_world(world, max_effects, max_emits)
+}

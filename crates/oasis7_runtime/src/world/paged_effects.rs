@@ -9,11 +9,18 @@ use std::{fmt::Write as _, io::Write, mem::size_of};
 
 #[path = "paged_effects_receipt.rs"]
 mod receipt;
-pub(super) use receipt::{ReceiptAllocations, PreparedAuditData};
+pub(super) use receipt::{ReceiptAllocations, PreparedAuditData, PreparedAuditBatch, ReadyAuditBatch};
 pub(in crate::world::paged_actions) use receipt::validate_binding as validate_replayed_receipt_binding;
-use receipt::{ReceiptFrameState, ReadyReceiptFrame, ReceiptIo};
+pub(super) use receipt::{ReceiptFrameState, ReadyMixedReceiptChanges};
+use receipt::{ReadyReceiptFrame, ReceiptIo};
 #[derive(Debug)]
 pub struct PagedEffectFailure(StageError);
+#[cfg(test)]
+impl PagedEffectFailure {
+    pub(super) fn world_error(&self) -> Option<&WorldError> {
+        match &self.0 { StageError::World(error) | StageError::PaidWorld { error, .. } => Some(error), _ => None }
+    }
+}
 impl std::fmt::Display for PagedEffectFailure {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         std::fmt::Debug::fmt(&self.0, f)
@@ -67,7 +74,7 @@ pub struct ReadyPagedEffectInstall<'a, R> {
     stage: Option<ReadyEffectEventStage>,
     receipts: Option<ReadyReceiptFrame>,
 }
-fn paid_world_error<C: FnMut() -> bool>(
+pub(super) fn paid_world_error<C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
     bytes: usize,
     make: impl FnOnce() -> WorldError,
@@ -82,7 +89,7 @@ fn paid_world_error<C: FnMut() -> bool>(
     let error = make();
     Ok(stage_error(StageError::PaidWorld { error, _fee: fee }))
 }
-fn copy_output<C: FnMut() -> bool>(
+pub(super) fn copy_output<C: FnMut() -> bool>(
     value: &str,
     fee: &mut MemoryReservation,
     ctx: &mut ControlPageContext<'_, C>,
@@ -94,7 +101,7 @@ fn copy_output<C: FnMut() -> bool>(
     fee.merge(&mut child).map_err(PagedActionError::Invalid)?;
     Ok(value.to_owned())
 }
-fn policy<C: FnMut() -> bool>(
+pub(super) fn policy<C: FnMut() -> bool>(
     world: &World,
     intent: &crate::EffectIntent,
     ctx: &mut ControlPageContext<'_, C>,
@@ -138,11 +145,11 @@ fn policy<C: FnMut() -> bool>(
     let record = PolicyDecisionRecord::from_intent(intent, decision);
     Ok(fee.retain(record))
 }
-struct EventRefs<'a>(&'a EffectEventStage);
+struct EventRefs<'a>(Option<&'a EffectEventStage>);
 impl Serialize for EventRefs<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let mut seq = serializer.serialize_seq(Some(self.0.events().count()))?;
-        for event in self.0.events() {
+        let mut seq = serializer.serialize_seq(Some(self.0.into_iter().flat_map(|stage| stage.events()).count()))?;
+        for event in self.0.into_iter().flat_map(|stage| stage.events()) {
             seq.serialize_element(event)?;
         }
         seq.end()
@@ -404,12 +411,18 @@ impl<R> ReadyPagedEffectInstall<'_, R> {
 mod tests;
 
 pub(super) fn bind_event_metadata<C: FnMut() -> bool>(world: &World,
-    stage: &EffectEventStage, mut metadata: EffectOwnerMetadata,
+    stage: &EffectEventStage, metadata: EffectOwnerMetadata,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<EffectOwnerMetadata, PagedActionError> {
+    bind_mixed_event_metadata(world, Some(stage), metadata, ctx)
+}
+pub(super) fn bind_mixed_event_metadata<C: FnMut() -> bool>(world: &World,
+    stage: Option<&EffectEventStage>, mut metadata: EffectOwnerMetadata,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<EffectOwnerMetadata, PagedActionError> {
     let (mut next, mut era) = (world.next_event_id, world.next_event_id_era);
     let mut count = 0u64;
-    for event in stage.events() {
+    for event in stage.into_iter().flat_map(|stage| stage.events()) {
         ctx.charge_work(1, 0)?;
         let (id, new_next, new_era) = World::preview_next_event_id(next, era);
         if event.id != id || event.time != world.state.time {
@@ -417,6 +430,7 @@ pub(super) fn bind_event_metadata<C: FnMut() -> bool>(world: &World,
         }
         next = new_next; era = new_era; count += 1;
     }
+    ctx.charge_work(count, 0)?;
     let mut hash = EventHash { hash: blake3::Hasher::new(), ctx, error: None };
     let encoded = serde_cbor::to_writer(&mut hash, &EventRefs(stage));
     if let Some(error) = hash.error { return Err(error.into()); }

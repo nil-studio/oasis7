@@ -4,6 +4,15 @@ use super::*;
 use crate::commitment_envelope::AuthorizationRootCommitmentView;
 use serde::ser::{Error as _, Impossible, SerializeMap, SerializeStruct};
 use std::collections::BTreeMap;
+#[path = "effects_authorization_mixed.rs"]
+mod mixed;
+pub use mixed::{MixedCommandAuthorizationOverlay, indexed_mixed_authorization_root};
+#[derive(Clone, Copy)]
+struct AuthorizationPatches<'a> {
+    closures: &'a [&'a ReceiptClosure],
+    command: Option<&'a CommandAuthorizationOverlay<'a>>,
+    mixed: Option<&'a MixedCommandAuthorizationOverlay<'a>>,
+}
 
 /// Output is provisional until this function and the owner's fresh-fence
 /// finish succeed. No cold key collection, independent root or seal is made.
@@ -21,7 +30,17 @@ where
     let cache_on_entry = order.cache.is_some();
     let state_on_entry = order.prefix.ctx.state_data.is_some();
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        stream(order, view, &[], None, max_link_bytes, output)
+        stream(
+            order,
+            view,
+            AuthorizationPatches {
+                closures: &[],
+                command: None,
+                mixed: None,
+            },
+            max_link_bytes,
+            output,
+        )
     }));
     // New read workspace belongs to this operation, including its error and
     // unwind paths. Preserve a cache already owned by the caller on entry.
@@ -65,7 +84,18 @@ where
     R: MerkleNodeReader + ValueNodeReader,
     C: FnMut() -> bool,
 {
-    indexed_authorization_root(tx, source, ctx, view, &[], Some(overlay), maximum)
+    indexed_authorization_root(
+        tx,
+        source,
+        ctx,
+        view,
+        AuthorizationPatches {
+            closures: &[],
+            command: Some(overlay),
+            mixed: None,
+        },
+        maximum,
+    )
 }
 /// Current transaction DATA root with prepared two-field audit replacements.
 /// Overrides must name existing distinct audits; no authority or ACK is granted.
@@ -81,15 +111,25 @@ where
     R: MerkleNodeReader + ValueNodeReader,
     C: FnMut() -> bool,
 {
-    indexed_authorization_root(tx, source, ctx, view, closures, None, maximum)
+    indexed_authorization_root(
+        tx,
+        source,
+        ctx,
+        view,
+        AuthorizationPatches {
+            closures,
+            command: None,
+            mixed: None,
+        },
+        maximum,
+    )
 }
 fn indexed_authorization_root<R, C>(
     tx: &ExecutionTransaction<'_, R>,
     source: &R,
     ctx: &mut ControlPageContext<'_, C>,
     view: &AuthorizationRootCommitmentView<'_>,
-    closures: &[&ReceiptClosure],
-    command: Option<&CommandAuthorizationOverlay<'_>>,
+    patches: AuthorizationPatches<'_>,
     maximum: usize,
 ) -> Result<[u8; 32]>
 where
@@ -107,14 +147,22 @@ where
             Ok(())
         }
     }
+    let AuthorizationPatches {
+        closures,
+        command,
+        mixed,
+    } = patches;
     ctx.state_data_phase(|ctx| {
         ctx.qualify_owned_control_allocations()?;
-        if closures.len() > 64 {
+        if mixed.is_none() && closures.len() > 64 {
             return Err(bad("receipt overlay bound"));
         }
         let _phase = ctx.memory.reserve(PHASE_BYTES, MemoryClass::Ordinary)?;
         let result = (|| {
-            if !closures.is_empty() {
+            if let Some(mixed) = mixed {
+                mixed::prepare(ctx, view, mixed, closures)?;
+            }
+            if mixed.is_none() && !closures.is_empty() {
                 // Canonical map encoding collects once then replays the entire map
                 // once per key. Prepay every linear overlay lookup in all n+1 passes.
                 let n = view.receipts.len();
@@ -139,7 +187,7 @@ where
                     update_work(ctx, view.invocation_contexts, key)?;
                 }
             }
-            for (i, closure) in closures.iter().enumerate() {
+            for (i, closure) in closures.iter().enumerate().filter(|_| mixed.is_none()) {
                 if !view.receipts.keys().any(|k| k == &closure.receipt_id)
                     || closures[..i]
                         .iter()
@@ -154,7 +202,7 @@ where
             let mut order = prefix.order(OrderKind::Links);
             let cache_on_entry = order.cache.is_some();
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                stream(&mut order, view, closures, command, maximum, &mut hash)
+                stream(&mut order, view, patches, maximum, &mut hash)
             }));
             if !cache_on_entry {
                 drop(order.cache.take());
@@ -185,8 +233,7 @@ where
 fn stream<M, R, C>(
     order: &mut FrozenOrder<'_, '_, '_, '_, M, R, C>,
     view: &AuthorizationRootCommitmentView<'_>,
-    closures: &[&ReceiptClosure],
-    command: Option<&CommandAuthorizationOverlay<'_>>,
+    patches: AuthorizationPatches<'_>,
     max_link_bytes: usize,
     output: &mut impl Write,
 ) -> Result<()>
@@ -195,6 +242,11 @@ where
     R: MerkleNodeReader + ValueNodeReader,
     C: FnMut() -> bool,
 {
+    let AuthorizationPatches {
+        closures,
+        command,
+        mixed,
+    } = patches;
     action_reader::qualify_allocations()?;
     order.check()?;
     if !matches!(order.kind, OrderKind::Links) {
@@ -238,13 +290,25 @@ where
     field(
         order.prefix.ctx,
         "grants",
-        &UpdatedMap {
+        &mixed::SelectedMap {
             base: grants,
             update: command.map(|c| c.grant),
+            updates: mixed.map(|m| m.grants),
         },
         output,
     )?;
-    if let Some(command) = command {
+    if let Some(mixed) = mixed {
+        field(
+            order.prefix.ctx,
+            "receipts",
+            &mixed::Receipts {
+                base: receipts,
+                updates: mixed.audits,
+                closures,
+            },
+            output,
+        )?;
+    } else if let Some(command) = command {
         field(
             order.prefix.ctx,
             "receipts",
@@ -274,27 +338,30 @@ where
     field(
         order.prefix.ctx,
         "nonce_records",
-        &UpdatedMap {
+        &mixed::SelectedMap {
             base: nonce_records,
             update: command.map(|c| c.nonce),
+            updates: mixed.map(|m| m.nonces),
         },
         output,
     )?;
     field(
         order.prefix.ctx,
         "budget_accounts",
-        &UpdatedMap {
+        &mixed::SelectedMap {
             base: budget_accounts,
             update: command.map(|c| c.budget),
+            updates: mixed.map(|m| m.budgets),
         },
         output,
     )?;
     field(
         order.prefix.ctx,
         "invocation_contexts",
-        &UpdatedMap {
+        &mixed::SelectedMap {
             base: invocation_contexts,
             update: command.and_then(|c| c.context),
+            updates: mixed.map(|m| m.contexts),
         },
         output,
     )?;

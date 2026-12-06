@@ -5,6 +5,7 @@ use crate::world::capability_authorization::deny;
 use crate::world::capability_authorization_state::{
     budget_reservation_units, capability_budget_key,
 };
+use crate::world::paged_actions::commands::authorization::read_view::CommandReadView;
 use crate::{CapabilityAuthorizationAuditReceipt, WorldError};
 use oasis7_wasm_abi::{
     AgentCommandResponse, CapabilityCatalogSnapshot, CapabilityGrantV2, canonical_hash,
@@ -43,7 +44,7 @@ pub(in crate::world) trait CommandInputWork {
     ) -> Result<(), Self::Error>;
     fn invocation_parts(
         &mut self,
-        w: &World,
+        view: &CommandReadView<'_>,
         g: &CapabilityGrantV2,
         c: &CapabilityCatalogSnapshot,
         r: &AgentCommandResponse,
@@ -52,7 +53,7 @@ pub(in crate::world) trait CommandInputWork {
     fn denied(&mut self, message: &'static str) -> Self::Error;
     fn grant_shape(&mut self, grant: &CapabilityGrantV2) -> Result<(), Self::Error>;
     fn grant_hashes(&mut self, grant: &CapabilityGrantV2) -> Result<bool, Self::Error>;
-    fn root(&mut self, world: &World) -> Result<(), Self::Error>;
+    fn root(&mut self, view: &CommandReadView<'_>) -> Result<(), Self::Error>;
     fn catalog_shape(&mut self, value: &CapabilityCatalogSnapshot) -> Result<(), Self::Error>;
     fn response_shape(&mut self, value: &AgentCommandResponse) -> Result<(), Self::Error>;
     fn catalog_hash(&mut self, value: &CapabilityCatalogSnapshot) -> Result<String, Self::Error>;
@@ -63,7 +64,7 @@ pub(in crate::world) trait CommandInputWork {
     ) -> Result<bool, Self::Error>;
     fn invocation(
         &mut self,
-        world: &World,
+        view: &CommandReadView<'_>,
         grant: &CapabilityGrantV2,
         catalog: &CapabilityCatalogSnapshot,
         response: &AgentCommandResponse,
@@ -76,6 +77,8 @@ pub(in crate::world) trait CommandInputWork {
     fn nonce_conflict(&mut self, key: String, committed: &str, supplied: String) -> Self::Error;
     fn idempotent(
         &mut self,
+        view: &CommandReadView<'_>,
+        key: &str,
         value: &CapabilityAuthorizationAuditReceipt,
     ) -> Result<CapabilityAuthorizationAuditReceipt, Self::Error>;
     fn retained_nonce(
@@ -97,7 +100,11 @@ pub(in crate::world) trait CommandInputWork {
         catalog: &CapabilityCatalogSnapshot,
         response: &AgentCommandResponse,
     ) -> Result<(), Self::Error>;
-    fn authority(&mut self, world: &World, grant: &CapabilityGrantV2) -> Result<(), Self::Error>;
+    fn authority(
+        &mut self,
+        view: &CommandReadView<'_>,
+        grant: &CapabilityGrantV2,
+    ) -> Result<(), Self::Error>;
     fn manifest<'w>(
         &mut self,
         world: &'w World,
@@ -125,12 +132,16 @@ pub(in crate::world) trait CommandInputWork {
     ) -> Result<bool, Self::Error>;
     fn freshness(
         &mut self,
-        world: &World,
+        view: &CommandReadView<'_>,
         catalog: &CapabilityCatalogSnapshot,
         manifest: &ModuleManifest,
     ) -> Result<(), Self::Error>;
-    fn immutable(&mut self, world: &World, grant: &CapabilityGrantV2) -> Result<(), Self::Error>;
-    fn state_hash(&mut self, world: &World) -> Result<String, Self::Error>;
+    fn immutable(
+        &mut self,
+        view: &CommandReadView<'_>,
+        grant: &CapabilityGrantV2,
+    ) -> Result<(), Self::Error>;
+    fn state_hash(&mut self, view: &CommandReadView<'_>) -> Result<String, Self::Error>;
     fn budget_key(&mut self, grant: &CapabilityGrantV2) -> Result<String, Self::Error>;
     fn reservation(&mut self, bytes: usize, limits: &ModuleLimits) -> Result<i64, Self::Error>;
 }
@@ -179,13 +190,14 @@ impl<F: FnMut(&World) -> Result<(), WorldError>> CommandInputWork for HotInputWo
     }
     fn invocation_parts(
         &mut self,
-        w: &World,
+        view: &CommandReadView<'_>,
         g: &CapabilityGrantV2,
         c: &CapabilityCatalogSnapshot,
         r: &AgentCommandResponse,
         s: Option<(&str, &oasis7_agent_api::CapabilityInvocationContext)>,
     ) -> Result<(), WorldError> {
-        w.verify_invocation_context_with_staged(g, c, r, s)
+        view.base
+            .verify_invocation_context_in_view(view, g, c, r, s, self)
     }
     fn denied(&mut self, s: &'static str) -> WorldError {
         deny(s)
@@ -201,8 +213,8 @@ impl<F: FnMut(&World) -> Result<(), WorldError>> CommandInputWork for HotInputWo
                 .map_err(|e| deny(format!("grant id hash: {e}")))?
                 == g.grant_id)
     }
-    fn root(&mut self, w: &World) -> Result<(), WorldError> {
-        (self.root)(w)
+    fn root(&mut self, view: &CommandReadView<'_>) -> Result<(), WorldError> {
+        (self.root)(view.base)
     }
     fn catalog_shape(&mut self, v: &CapabilityCatalogSnapshot) -> Result<(), WorldError> {
         v.validate()
@@ -225,13 +237,14 @@ impl<F: FnMut(&World) -> Result<(), WorldError>> CommandInputWork for HotInputWo
     }
     fn invocation(
         &mut self,
-        w: &World,
+        view: &CommandReadView<'_>,
         g: &CapabilityGrantV2,
         c: &CapabilityCatalogSnapshot,
         r: &AgentCommandResponse,
         s: Option<&(String, oasis7_agent_api::CapabilityInvocationContext)>,
     ) -> Result<(), WorldError> {
-        w.verify_invocation_context_with_staged(g, c, r, s.map(|(k, c)| (k.as_str(), c)))
+        view.base
+            .verify_invocation_context_with_staged(g, c, r, s.map(|(k, c)| (k.as_str(), c)))
     }
     fn request_hash(&mut self, r: &AgentCommandResponse) -> Result<String, WorldError> {
         r.canonical_request_hash()
@@ -255,6 +268,8 @@ impl<F: FnMut(&World) -> Result<(), WorldError>> CommandInputWork for HotInputWo
     }
     fn idempotent(
         &mut self,
+        _view: &CommandReadView<'_>,
+        _key: &str,
         v: &CapabilityAuthorizationAuditReceipt,
     ) -> Result<CapabilityAuthorizationAuditReceipt, WorldError> {
         let mut v = v.clone();
@@ -298,10 +313,20 @@ impl<F: FnMut(&World) -> Result<(), WorldError>> CommandInputWork for HotInputWo
     ) -> Result<(), WorldError> {
         w.verify_live_capability_audience(g, c, r)
     }
-    fn authority(&mut self, w: &World, g: &CapabilityGrantV2) -> Result<(), WorldError> {
-        w.verify_issuer(g)?;
-        w.verify_live_revocation(g)?;
-        w.verify_parent_chain(g)
+    fn authority(
+        &mut self,
+        view: &CommandReadView<'_>,
+        g: &CapabilityGrantV2,
+    ) -> Result<(), WorldError> {
+        view.base.verify_issuer(g)?;
+        view.base.verify_live_revocation(g)?;
+        view.base.verify_parent_chain_in_view(
+            view,
+            g,
+            &view.base.capability_revocation_state,
+            view.base.state.time,
+            &mut crate::world::capability_authorization::validation_work::HotAuthorityValidation,
+        )
     }
     fn manifest<'w>(
         &mut self,
@@ -344,24 +369,25 @@ impl<F: FnMut(&World) -> Result<(), WorldError>> CommandInputWork for HotInputWo
     }
     fn freshness(
         &mut self,
-        w: &World,
+        view: &CommandReadView<'_>,
         c: &CapabilityCatalogSnapshot,
         m: &ModuleManifest,
     ) -> Result<(), WorldError> {
-        w.verify_catalog_freshness(c, m)
+        view.base.verify_catalog_freshness(c, m)
     }
-    fn immutable(&mut self, w: &World, g: &CapabilityGrantV2) -> Result<(), WorldError> {
+    fn immutable(
+        &mut self,
+        view: &CommandReadView<'_>,
+        g: &CapabilityGrantV2,
+    ) -> Result<(), WorldError> {
         let v = serde_json::to_value(g)?;
-        if w.capability_grants_v2
-            .get(&g.grant_id)
-            .is_some_and(|old| old != &v)
-        {
+        if view.grant(&g.grant_id).is_some_and(|old| old != &v) {
             return Err(deny("immutable grant body changed"));
         }
         Ok(())
     }
-    fn state_hash(&mut self, w: &World) -> Result<String, WorldError> {
-        canonical_hash(&w.state).map_err(|e| deny(format!("state hash: {e}")))
+    fn state_hash(&mut self, view: &CommandReadView<'_>) -> Result<String, WorldError> {
+        canonical_hash(&view.base.state).map_err(|e| deny(format!("state hash: {e}")))
     }
     fn budget_key(&mut self, g: &CapabilityGrantV2) -> Result<String, WorldError> {
         capability_budget_key(&g.subject, &g.grant_id)

@@ -11,7 +11,12 @@ use super::super::{
 };
 use super::World;
 
-struct PreparedReceiptIngestion {
+pub(in crate::world) struct PreparedReceiptIngestion {
+    fields: PreparedReceiptFields,
+    consensus_record: super::super::TickConsensusRecord,
+}
+
+struct PreparedReceiptFields {
     authorization_receipts: Option<BTreeMap<String, CapabilityAuthorizationAuditReceipt>>,
     capability_authorization_root: Option<String>,
     control: PreparedControlDelta,
@@ -20,7 +25,6 @@ struct PreparedReceiptIngestion {
     next_event_id_era: u64,
     journal_events: Vec<WorldEvent>,
     journal_events_evicted: u64,
-    consensus_record: super::super::TickConsensusRecord,
 }
 
 impl World {
@@ -297,15 +301,17 @@ impl World {
         )?;
 
         Ok(PreparedReceiptIngestion {
-            authorization_receipts,
-            capability_authorization_root,
-            control,
-            events,
-            next_event_id,
-            next_event_id_era,
-            journal_events,
-            journal_events_evicted,
             consensus_record,
+            fields: PreparedReceiptFields {
+                authorization_receipts,
+                capability_authorization_root,
+                control,
+                events,
+                next_event_id,
+                next_event_id_era,
+                journal_events,
+                journal_events_evicted,
+            },
         })
     }
 
@@ -374,11 +380,32 @@ impl World {
         ))
     }
 
+    /// Original Hot preparation for the independent single-consensus oracle.
+    #[cfg(test)]
+    pub(in crate::world) fn prepare_hot_receipt_for_mixed_oracle(
+        &self,
+        receipt: EffectReceipt,
+    ) -> Result<PreparedReceiptIngestion, WorldError> {
+        self.prepare_receipt_ingestion(receipt)
+    }
+
+    #[cfg(test)]
+    pub(in crate::world) fn apply_hot_receipt_fields_without_consensus(
+        &mut self,
+        prepared: PreparedReceiptIngestion,
+    ) -> WorldEventId {
+        self.apply_prepared_receipt_fields(prepared.fields)
+    }
+
     fn install_prepared_receipt_ingestion(
         &mut self,
         prepared: PreparedReceiptIngestion,
     ) -> Result<WorldEventId, WorldError> {
         self.install_prepared_tick_consensus_record(prepared.consensus_record)?;
+        Ok(self.apply_prepared_receipt_fields(prepared.fields))
+    }
+
+    fn apply_prepared_receipt_fields(&mut self, prepared: PreparedReceiptFields) -> WorldEventId {
         if let Some(receipts) = prepared.authorization_receipts {
             self.capability_authorization_receipts = receipts;
         }
@@ -394,11 +421,11 @@ impl World {
             .journal_events_evicted
             .saturating_add(prepared.journal_events_evicted);
 
-        Ok(prepared
+        prepared
             .events
             .last()
             .map(|event| event.id)
-            .expect("prepared receipt ingestion contains an event"))
+            .expect("prepared receipt ingestion contains an event")
     }
 }
 

@@ -6,6 +6,9 @@ pub use replay::{PagedReplayLimits,PreparedPagedReplay,ReadyPagedReplay};
 #[path = "paged_command.rs"]
 pub(in crate::world) mod commands;
 pub use commands::{PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall};
+pub use commands::authorization::mixed::{PagedMixedRequest, PagedMixedLimits, PagedMixedOutcome, PreparedPagedMixed, ReadyPagedMixed};
+#[cfg(test)]
+pub(in crate::world) use commands::authorization::mixed::PagedMixedLegacyRequest;
 use crate::{Action, ActionEnvelope, ActionId, CommittedRecipeOrigin};
 use oasis7_formal_protocol::{
     incremental_execution::{
@@ -98,6 +101,9 @@ impl<R> Drop for PagedActionWorld<R> {
         }
     }
 }
+
+#[path = "paged_action_contribution.rs"]
+mod action_contribution;
 
 pub enum PagedActionRequest {
     Submit(Action),
@@ -309,88 +315,11 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 if outcomes.len() == 64 {
                     return Err(PagedActionError::Invalid("action batch hard cap"));
                 }
-                match request {
-                    PagedActionRequest::ConsumeFront => {
-                        let value = consume_indexed_action_front(
-                            tx,
-                            &*self.state().source,
-                            sink,
-                            ctx,
-                            max_record_output,
-                        )?;
-                        outcomes.push(PagedActionOutcome::Consumed(value.map(Box::new)));
-                    }
-                    PagedActionRequest::RemoveId(id) => {
-                        let n = edit_indexed_actions(
-                            tx,
-                            &*self.state().source,
-                            sink,
-                            ctx,
-                            IndexedActionEdit::RemoveId(id),
-                            max_record_output,
-                        )?;
-                        outcomes.push(PagedActionOutcome::Removed(n));
-                    }
-                    submit => {
-                        let (action, authorization, origin) = match submit {
-                            PagedActionRequest::Submit(a) => (a, None, None),
-                            PagedActionRequest::Governance(a, g) => (a, Some(g), None),
-                            PagedActionRequest::Recipe(a, o) => {
-                                match &a {
-                                    Action::ScheduleRecipe {
-                                        requester_agent_id,
-                                        factory_id,
-                                        recipe_id,
-                                        ..
-                                    } if o.matches_recipe(
-                                        requester_agent_id,
-                                        factory_id,
-                                        recipe_id,
-                                    ) => {}
-                                    _ => {
-                                        return Err(PagedActionError::Invalid(
-                                            "committed recipe origin action mismatch",
-                                        ));
-                                    }
-                                }
-                                (a, None, Some(o))
-                            }
-                            _ => unreachable!(),
-                        };
-                        let (id, next, era) =
-                            World::preview_rolling_sequence_id(metadata.next_id, metadata.era);
-                        let original = ActionEnvelope {
-                            id,
-                            action,
-                            governance_authorization: authorization,
-                            committed_recipe_origin: origin,
-                        };
-                        edit_indexed_actions(
-                            tx,
-                            &*self.state().source,
-                            sink,
-                            ctx,
-                            IndexedActionEdit::Append(&original),
-                            max_record_output,
-                        )?;
-                        metadata.next_id = next;
-                        metadata.era = era;
-                        let maximum =
-                            self.state().world.runtime_memory_limits.max_pending_actions.max(1) as u64;
-                        while indexed_action_count(tx, &*self.state().source, ctx)? > maximum {
-                            edit_indexed_actions(
-                                tx,
-                                &*self.state().source,
-                                sink,
-                                ctx,
-                                IndexedActionEdit::PopFront,
-                                max_record_output,
-                            )?;
-                            metadata.evicted = metadata.evicted.saturating_add(1);
-                        }
-                        outcomes.push(PagedActionOutcome::Submitted(id));
-                    }
-                }
+                outcomes.push(action_contribution::ActionContributionIo {
+                    tx, source: &*self.state().source, sink, ctx, metadata: &mut metadata,
+                    maximum_pending: self.state().world.runtime_memory_limits.max_pending_actions.max(1) as u64,
+                    maximum_original: max_record_output,
+                }.apply(request)?);
             }
             write_action_owner_metadata(tx, &*self.state().source, sink, ctx, metadata)?;
             Ok::<_, PagedActionError>((metadata, outcomes, charge))
@@ -539,3 +468,7 @@ mod raw_command_tests;
 #[cfg(all(test, target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"), feature = "wasmtime"))]
 #[path = "paged_command_raw_worker_tests.rs"]
 mod raw_command_worker_tests;
+
+#[cfg(test)]
+#[path = "paged_mixed_frame_tests.rs"]
+mod mixed_frame_tests;

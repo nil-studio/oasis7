@@ -699,9 +699,15 @@ class Ownership(unittest.TestCase):
             self.assertNotIn('oasis7::runtime::', source, relative)
             self.assertIn('oasis7_runtime::', source, relative)
         cli = manifest('oasis7_client_cli')
+        # Both unconditional dev edges activate the same target Runtime;
+        # retain the direct dependency without redundant feature requests.
         self.assertEqual(
             cli['dev-dependencies']['oasis7_runtime'],
-            {'path': '../oasis7_runtime', 'default-features': False,
+            {'path': '../oasis7_runtime', 'default-features': False},
+        )
+        self.assertEqual(
+            cli['dev-dependencies']['oasis7_world_service'],
+            {'path': '../oasis7_world_service', 'default-features': False,
              'features': ['test_tier_required', 'wasmtime']},
         )
         for spec in (cli, *cli.get('target', {}).values()):
