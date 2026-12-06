@@ -1112,6 +1112,30 @@ run_selected_workspace_support
                         'oasis7_local_signer --test context_cli --locked']:
             self.assertIn(command, result.stdout)
 
+    def test_proto_frame_real_runner_requires_complete_doctest_receipts(self):
+        # Stub only the actual process boundary, not run_cargo: this exercises
+        # the hosted receipt validator separately from the dispatcher inventory.
+        for summaries, expected in (
+            ('running 1 test\\ntest result: ok. 1 passed; 0 failed; 0 ignored;\\n'
+             'running 4 tests\\ntest result: ok. 4 passed; 0 failed; 0 ignored;\\n', 0),
+            ('running 4 tests\\ntest result: ok. 4 passed; 0 failed; 0 ignored;\\n', 1),
+            ('running 5 tests\\ntest result: ok. 4 passed; 0 failed; 1 ignored;\\n', 1),
+            ('running 5 tests\\ntest result: FAILED. 4 passed; 1 failed; 0 ignored;\\n', 1),
+            ('running 5 tests\\ntest result: ok. 5 passed; 0 failed; 0 ignored;\\n', 0),
+            ('test result: ok. 5 passed; 0 failed; 0 ignored;\\n', 1),
+        ):
+            with self.subTest(summaries=summaries):
+                script = ('set -euo pipefail\\nsource "$1"\\n'
+                          'run() { printf "%s" "$2_FIXTURE"; }\\n')
+                # Pass output through the environment rather than shell source.
+                script = script.replace('$2_FIXTURE', '$DOC_FIXTURE')
+                script += 'run_cargo test -p oasis7_proto --locked --doc\\n'
+                result = subprocess.run(
+                    ['bash', '-c', script, 'test', str(ROOT / 'scripts/ci-tests.sh')],
+                    text=True, capture_output=True,
+                    env=dict(os.environ, OASIS7_LOCAL_CHECK='0', DOC_FIXTURE=summaries))
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+
     def test_old_trusted_plan_cannot_narrow_support(self):
         result = self.invoke('plan:' + json.dumps(dict(groups=['workspace_support'], scope='targeted')))
         self.assertEqual(result.returncode, 0, result.stderr)
