@@ -1,5 +1,5 @@
-use crate::controlled_authority::formal::*;
-use crate::controlled_authority::replicated_protocol::{ArtifactRole, EndpointRole};
+use oasis7_formal_protocol::controlled_authority::formal::*;
+use oasis7_formal_protocol::controlled_authority::replicated_protocol::{ArtifactRole, EndpointRole};
 use ed25519_dalek::{Signer, SigningKey};
 use std::collections::BTreeMap;
 
@@ -408,7 +408,7 @@ pub fn recovery_fixture_with_profile(
         } else {
             fencing::SealedTailKindV1::Prepared
         },
-        request: Some(crate::controlled_authority::LocalRequestIdentity {
+        request: Some(oasis7_formal_protocol::controlled_authority::LocalRequestIdentity {
             verified_subject: "writer".into(),
             operation_domain: "formal-execution".into(),
             nonce_scope: "world".into(),
@@ -426,7 +426,7 @@ pub fn recovery_fixture_with_profile(
         primary_receipt_digest: None,
         replica_receipt_digest: None,
     };
-    let head = crate::controlled_authority::replicated_protocol::HeadAnchor {
+    let head = oasis7_formal_protocol::controlled_authority::replicated_protocol::HeadAnchor {
         position: 1,
         decision_hash: cut.head().record_id,
         qualified: true,
@@ -497,7 +497,7 @@ pub fn verified_recovery(
             request: IssuanceRequestBodyV1 {
                 schema_version: 1,
                 issuer_public_key: public(1),
-                policy_binding: issuer::test_policy_binding(intent.policy()).unwrap(),
+                policy_binding: issuer::policy_binding(intent.policy()).unwrap(),
                 predecessor_authority_id: intent.body().predecessor_authority_id.clone(),
                 certificate_digest: recovery_certificate_digest(&certificate).unwrap(),
                 observation_nonce: h(72),
