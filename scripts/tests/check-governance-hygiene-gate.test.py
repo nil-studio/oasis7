@@ -183,5 +183,54 @@ class GovernanceHygieneIncrementalGateTests(unittest.TestCase):
             self.assertIn("must be supplied together", res.stderr)
 
 
+    def test_gitignore_matches_runtime_scratch_classification_without_ignoring_tracked_files(self) -> None:
+        repo_root = SCRIPTS_DIR.parent
+        # Verify representative scratch vs allowed paths agree between .gitignore and classify_runtime_scratch_path.
+        sample_cases = [
+            (".codex/sessions/cache.json", True),
+            (".codex/auth.json", True),
+            (".codex/config.toml", False),
+            (".codex/agents/qa_engineer.toml", False),
+            (".pm/tasks/run-1.json", True),
+            (".pm/README.md", False),
+            (".pm/.gitignore", False),
+            ("session.meta", True),
+            ("nested/dir/session.meta", True),
+            ("debug.log", True),
+            ("nested/run.log", True),
+            ("third_party/rust-skills/sample.log", False),
+            ("vendor/snow-0.10.0/sample.log", False),
+        ]
+        for rel_path, expected_ignored in sample_cases:
+            with self.subTest(path=rel_path):
+                is_scratch = gov_hygiene.classify_runtime_scratch_path(rel_path) is not None
+                self.assertEqual(is_scratch, expected_ignored)
+                res = subprocess.run(
+                    ["git", "check-ignore", "-q", "--no-index", rel_path],
+                    cwd=repo_root,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertEqual(
+                    res.returncode == 0,
+                    expected_ignored,
+                    f"git check-ignore mismatch for {rel_path}: rc={res.returncode}, stderr={res.stderr}",
+                )
+
+        # Ensure new rules do not accidentally ignore any tracked files (only pre-existing .cargo/config.toml).
+        ignored_tracked = [
+            line
+            for line in subprocess.check_output(
+                ["git", "ls-files", "-i", "-c", "--exclude-standard"],
+                cwd=repo_root,
+                text=True,
+            ).splitlines()
+            if line
+        ]
+        unexpected = [p for p in ignored_tracked if p != ".cargo/config.toml"]
+        self.assertEqual(unexpected, [], f"unexpected tracked files matched by .gitignore: {unexpected}")
+
+
 if __name__ == "__main__":
     unittest.main()
