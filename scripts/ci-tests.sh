@@ -2019,6 +2019,7 @@ run_rust_baseline() {
     fi
   fi
   run python3 ./scripts/check-rust-hygiene.py "${rust_hygiene_args[@]}"
+  unset GITHUB_TOKEN GH_TOKEN
   run_oasis7_required_clippy_for_group rust_baseline
   while IFS= read -r check; do
     case "$check" in

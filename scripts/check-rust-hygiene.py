@@ -286,6 +286,9 @@ def _split_rust_code_and_comment(line_text: str) -> tuple[str, str]:
     return line_text, ""
 
 
+GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+
 def fetch_github_issue_status(
     repo: str,
     issue_num: int,
@@ -301,6 +304,10 @@ def fetch_github_issue_status(
     Returns `(status, detail)` where status is one of:
     `open`, `closed`, `is_pr`, `not_found`, or `warn` (transient API/network error after retries).
     """
+    if not GITHUB_REPO_RE.fullmatch(repo) or ".." in repo.split("/"):
+        return ("warn", f"invalid GitHub repository slug `{repo}`; skipping API lookup")
+    if issue_num <= 0:
+        return ("not_found", f"issue #{issue_num} is not a valid positive issue number")
     url = f"https://api.github.com/repos/{repo}/issues/{issue_num}"
     headers = {
         "Accept": "application/vnd.github+json",

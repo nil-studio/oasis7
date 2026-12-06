@@ -497,6 +497,23 @@ class DocCargoTestCommandsTests(unittest.TestCase):
             )
             self.assertEqual(rc_bad, 1)
 
+            # Advance base (main) by deleting the legacy broken line; un-rebased good_sha must still pass via merge-base
+            subprocess.run(["git", "checkout", "-q", "-b", "main-advanced", base_sha], cwd=root, check=True)
+            doc.write_text("# Guide\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "main-removed-legacy"], cwd=root, check=True)
+            advanced_base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            rc_behind = doc_cargo.main(
+                ["--repo-root", str(root), "--base", advanced_base_sha, "--head", good_sha, "--diff-added-only", "--strict"]
+            )
+            self.assertEqual(rc_behind, 0)
+
+            # Invalid git ref must fail closed with exit code 2
+            rc_invalid = doc_cargo.main(
+                ["--repo-root", str(root), "--base", "deadbeef", "--head", good_sha, "--diff-added-only", "--strict"]
+            )
+            self.assertEqual(rc_invalid, 2)
+
 
 class RustHygieneGitHubIssueTests(unittest.TestCase):
     def test_fetch_github_issue_status_handles_open_closed_pr_404_and_transient_retry(self) -> None:
@@ -515,6 +532,19 @@ class RustHygieneGitHubIssueTests(unittest.TestCase):
 
             def __exit__(self, *args: object) -> None:
                 return None
+
+        # Invalid repo slug must be rejected before issuing any HTTP request
+        called = False
+
+        def fail_if_called(req: object, timeout: float = 8.0) -> object:
+            nonlocal called
+            called = True
+            raise AssertionError("opener must not be called for invalid repo slug")
+
+        for bad_repo in ("../evil/repo", "owner/repo?x=1", "bad slug", "onlyone"):
+            st, _ = rust_hygiene.fetch_github_issue_status(bad_repo, 101, "tok", opener=fail_if_called)
+            self.assertEqual(st, "warn")
+        self.assertFalse(called)
 
         st, _ = rust_hygiene.fetch_github_issue_status(
             "nil-studio/oasis7",

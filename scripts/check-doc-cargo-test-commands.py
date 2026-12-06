@@ -101,15 +101,54 @@ def crate_contains_filter(crate_dir: Path, test_filter: str) -> bool:
     return False
 
 
+class DocCargoTestError(RuntimeError):
+    """Raised when git diff inputs cannot be resolved reliably."""
+
+
+def _resolve_merge_base(repo_root: Path, base: str, head: str) -> str:
+    for rev in (base, head):
+        verify = subprocess.run(
+            ["git", "-C", str(repo_root), "rev-parse", "--verify", f"{rev}^{{commit}}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if verify.returncode != 0:
+            raise DocCargoTestError(f"invalid git revision `{rev}`: {verify.stderr.strip()}")
+    mb = subprocess.run(
+        ["git", "-C", str(repo_root), "merge-base", base, head],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if mb.returncode != 0 or not mb.stdout.strip():
+        raise DocCargoTestError(
+            f"unable to resolve merge-base between `{base}` and `{head}`: {mb.stderr.strip()}"
+        )
+    return mb.stdout.strip()
+
+
 def collect_changed_docs(repo_root: Path, base: str, head: str) -> list[Path]:
+    merge_base = _resolve_merge_base(repo_root, base, head)
     result = subprocess.run(
-        ["git", "-C", str(repo_root), "diff", "--name-only", "--diff-filter=AM", base, head],
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "--name-only",
+            "--diff-filter=ACMR",
+            merge_base,
+            head,
+        ],
         capture_output=True,
         text=True,
         check=False,
     )
     if result.returncode != 0:
-        return []
+        raise DocCargoTestError(f"git diff failed ({result.returncode}): {result.stderr.strip()}")
     docs: list[Path] = []
     for line in result.stdout.splitlines():
         rel = line.strip()
@@ -121,16 +160,19 @@ def collect_changed_docs(repo_root: Path, base: str, head: str) -> list[Path]:
 
 
 def collect_added_doc_lines(repo_root: Path, base: str, head: str) -> list[tuple[str, int, str]]:
+    merge_base = _resolve_merge_base(repo_root, base, head)
     result = subprocess.run(
         [
             "git",
             "-C",
             str(repo_root),
+            "-c",
+            "core.quotePath=false",
             "diff",
             "--unified=0",
-            "--diff-filter=AM",
+            "--diff-filter=ACMR",
             "--no-color",
-            base,
+            merge_base,
             head,
         ],
         capture_output=True,
@@ -138,29 +180,38 @@ def collect_added_doc_lines(repo_root: Path, base: str, head: str) -> list[tuple
         check=False,
     )
     if result.returncode != 0:
-        return []
+        raise DocCargoTestError(f"git diff failed ({result.returncode}): {result.stderr.strip()}")
 
     added: list[tuple[str, int, str]] = []
     current_file: str | None = None
     current_line_no = 0
+    in_hunk = False
     hunk_re = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
     for raw_line in result.stdout.splitlines():
-        if raw_line.startswith("diff --git ") or raw_line == "+++ /dev/null":
+        if raw_line.startswith("diff --git "):
             current_file = None
+            in_hunk = False
             continue
-        if raw_line.startswith("+++ b/"):
-            candidate = raw_line[6:]
-            current_file = candidate if is_active_doc(candidate) else None
-            continue
+        if not in_hunk:
+            if raw_line == "+++ /dev/null":
+                current_file = None
+                continue
+            if raw_line.startswith("+++ b/"):
+                candidate = raw_line[6:]
+                current_file = candidate if is_active_doc(candidate) else None
+                continue
         if raw_line.startswith("@@"):
             m = hunk_re.match(raw_line)
             current_line_no = int(m.group(1)) if m else 0
+            in_hunk = bool(m)
             continue
-        if current_file is None:
+        if not in_hunk or current_file is None:
             continue
-        if raw_line.startswith("+") and not raw_line.startswith("+++"):
+        if raw_line.startswith("+"):
             added.append((current_file, current_line_no, raw_line[1:]))
+            current_line_no += 1
+        elif raw_line.startswith(" "):
             current_line_no += 1
     return added
 
@@ -215,22 +266,26 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     repo_root = Path(args.repo_root).resolve()
-    if args.files:
-        doc_paths = [
-            (repo_root / f).resolve()
-            for f in args.files
-            if is_active_doc(f) and (repo_root / f).is_file()
-        ]
-        warnings = check_docs(repo_root, doc_paths)
-    elif args.base and args.head:
-        if args.diff_added_only:
-            entries = collect_added_doc_lines(repo_root, args.base, args.head)
-            warnings = check_lines(repo_root, entries)
-        else:
-            doc_paths = collect_changed_docs(repo_root, args.base, args.head)
+    try:
+        if args.files:
+            doc_paths = [
+                (repo_root / f).resolve()
+                for f in args.files
+                if is_active_doc(f) and (repo_root / f).is_file()
+            ]
             warnings = check_docs(repo_root, doc_paths)
-    else:
-        return 0
+        elif args.base and args.head:
+            if args.diff_added_only:
+                entries = collect_added_doc_lines(repo_root, args.base, args.head)
+                warnings = check_lines(repo_root, entries)
+            else:
+                doc_paths = collect_changed_docs(repo_root, args.base, args.head)
+                warnings = check_docs(repo_root, doc_paths)
+        else:
+            return 0
+    except DocCargoTestError as exc:
+        print(f"doc-cargo-test-check: ERROR: {exc}", file=sys.stderr)
+        return 2
 
     if warnings:
         severity = "FAIL" if args.strict else "advisory"
