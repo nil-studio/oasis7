@@ -39,23 +39,21 @@ Rust 变化覆盖自身及需要验证的反向消费者，删除和重命名覆
 
 <a id="ci-precise-contract-selection"></a>
 
-### 精确选测的双树有限差量与验证合同分层（Target，尚未启用）
+### 精确选测的结构化合同与按需核验（Target，尚未启用）
 
-承接 [PR 快速反馈与四小时完整回归](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full) 的适用验证义务。既有 `workspace_member_cargo_manifest_scope_version=1/2` 与普通 full 回退继续生效；以下为待独立验证、版本化启用的目标合同，不授予当前候选额外裁剪资格。工程拓扑与物理编译单元治理另由 Rust 工程契约承接，本节只消费真实结构事实。
+承接[快速检查的准入与迁出规则](ci-tiered-execution.prd.md#快速检查的准入与迁出规则)；现行 `workspace_member_cargo_manifest_scope_version=1/2`、平台资格、普通 full 及完整回归继续生效。本节是待验证、独立版本化启用的目标合同，不授予当前候选额外裁剪资格。按真实剩余需求及净收益优先实施以下三项，可独立交付，不以双树 Cargo Oracle 或 Rust 领域拆包为前置：
 
-**规划与核验职责分离。** Stage 1 `select` 保持现有轻量 `ci-runtime`、五分钟预算、固定 Git 树内存 blob 与标准库解析，不安装/执行 Cargo、恢复 registry、联网解析或切换重型镜像；纯文档/脚本快速路径不新增 Rust job。机制层仍遵循 [纯机制与权威隔离](ci-engine-and-policy-decoupling.design.md#three-layer-architecture)，不重写 Cargo resolver。首先在已有 v2 安全前提上，仅评估成员 `[features]` 冗余转发 token 的狭窄删除子集：
+1. **架构规则与 Feature 登记、平台义务分流。** 对全部实际比较树验证 `scripts/cargo-dev-architecture.json` 的规范化结构（拒绝重复/未知键，版本、规则及除 `feature_policy` 外其余字段完整不变），仅合法的精确退役或已由可信 BASE 批准 pending→active 消费可作为窄化候选；不得将新增授权、规则/版本变更、未知或混合高风险控制输入解释为等价。保留原受信 `--check-feature-policy`、完整 active inventory 对齐与必要架构/编译/治理义务；经证明未受影响的 profile 才不必因 registry 单独变化而 full。由受信计划分别物化架构矩阵、平台资格和 job 投影，平台真实根/目标/feature/运行输入及其他触发源独立决定 Windows、Viewer、support 等适用合同；不得仅改变 `architecture.mode` 绕过现有 Windows 保护。复用 job 按逻辑义务而非 job 名去重（例如 scenario-regression 承接 cargo_tooling_contracts）。
+2. **先确定影响传播，再划分编译和行为义务。** 保留现有 independent_target_input、integration_test_targets、library reader/include/生成及 host 事实。对旧新图按实际 root/target/kind/feature 上下文区分 normal/build 与 test/dev 边；只服务独立测试目标、且不改变生产单元输入的 test-only 变化，不向无关生产反向消费者传播编译或行为义务。A 被 B 的 dev-only 边消费时保留 B 的受影响测试单元及其必要编译/行为合同，但不因此向仅消费 B 生产库的上游 C 传播两类义务。必须覆盖其他 normal/build 路径、host/proc-macro、共享生成/fixture、旧新边并集，以及实际多包合批 Cargo invocation 中的 dev feature unification；未知保守，不全局删除 dev 边，不假设单根解析代表合批。
+3. **独立测试目标与实际执行。** 在已有目标发现及输入归属上补齐新增/变化 integration target 的普通快速合同；目标存在不代表测试已选中或真实执行。保留测试层级/required-features、实际 harness/非零用例、跨输入读者与合法退役检查，无法证明独立时按现行包级或 full 路径。不得以目录名或自动发现单独证明隔离，不为每个普通测试新增手工路径白名单。
 
-- 各实际比较树中根 manifest/lock、workspace 成员与身份、工具链、构建配置、生产/测试目标、依赖声明（含 alias/kind/default/optional/target）及未修改的转发定义保持一致；候选的 feature 声明集合不变，仅删除可明确追踪的重复转发 token。保留的替代路径须经已存在的显式、非 optional、无条件 normal workspace path dependency 传播到同一 feature，不能靠默认启用、weak forwarding、optional activation 或未知表达式猜测。与其他变更混合时仍独立应用原风险及控制输入规则，取必要覆盖并集。
-- 旧新树完整影响根、直接变更 owner、必要反向消费者及非 Cargo/共享输入合同继续纳入；外部 lock 相同不足以证明外部 feature 或编译身份不变。新增/删除 feature 名、改变 target、build.rs/host/proc-macro、conditional/optional/weak、外部依赖、生成输入、锁/共享控制和未知输入仍走既有保守范围，除非另有经正式验证启用的独立合同。不得因新增这类能力移除既有 full 负控。
-- 受信规划一次物化拟收窄的输入与配置、旧新保守集合、必要合同、被排除义务及理由、独立核验范围和失败回退；候选不能改写本轮策略。命中新增收窄能力时必须选择现有 Stage 3 `rust-architecture` 的可信核验路径，不增加通用 CI 档位。
+在上述真实受影响单元内，编译合同与行为合同分别计算：保留必要传递编译、真实 build/link/WASM/平台义务及直接/传递实际行为消费者；只有独立环境/目标输入确实不适用、或同候选同配置同义务的真实执行等价覆盖时，才允许相关行为合同不运行或去重，而编译义务仍按实际适用性执行。两类合同不按依赖跳数或 API 指纹裁剪；已有 test build 完整覆盖同配置编译合同则不重复 check，check 不代签行为、链接或真实平台。协议、权限、数据完整性、恢复、资源及跨进程合入前义务不因周期完整回归而降低。
 
-**Stage 3 独立对账。** 在已有 Rust 工具链及缓存环境中，以受信 `policy_sha` verifier、固定旧/新比较树、真实支持的 root/target/profile/feature/kind/host-target 配置，使用 Cargo 解析事实核验 Stage 1 保守覆盖。独立核验范围由原安全计划、拟裁剪边界及受信合同确定，覆盖可能被错误省略的根/配置，不由待验证的窄计划自我限定。优先复用既有 `cargo-dev-architecture.py` 的图/profile 命令与身份记录；相同命令、架构规则 pass、`--no-deps`、单次 all-features 或相同 lock 都不等价于完整 resolved graph。真实图事实必须可核对 feature/依赖 kind、实际 root/target 与必要消费者；不能证明完整覆盖时不启用该收窄。现有编译/实际行为义务另行保留，不以图核验替代真实编译、链接或测试。
+**按需双树 Cargo Oracle（条件性后续，不预建）。** 对存量没有合格候选或无法证明净收益的冗余 feature forwarding 子集，不建设新解析器或多树核验。未来有真实高价值样本且现有有限结构规则不足时，先独立审读最小子集和净收益，再决定是否启用。Stage 1 保持 `ci-runtime`、现有五分钟预算、固定 Git blob/标准库，不安装/运行 Cargo、恢复 registry、联网或切换重镜像；只允许可证明的有限声明事实推导，未知保留原安全计划，纯文档/脚本不新增 Rust job。外部 lock 不变不是 feature 或编译身份等价证明，禁止完整 resolver 重写。
 
-**编译与行为合同。** 以现有 package capabilities、目标/组件和环境输入合同表达两类义务，不另建注册表。编译集合保留全部适用传递消费者的编译、必要真实 build/link、WASM 与平台资格；行为集合保留被改变组件及直接/传递实际行为消费者，特别是协议、权限、数据完整性、恢复、资源与跨进程合同。只有可独立验证的目标或输入边界能够收窄后者：test-only target（生产单元输入不变）；在实际配置下仅服务测试 harness 的 dev-only 依赖（不改变生产解析/feature、无其他 normal/build/生成/共享 fixture 消费路径）；环境/平台真实输入不适用；或同候选同配置、同义务的真实执行已覆盖。旧新边并集及所有必要测试保留；未知时保守覆盖，不按依赖跳数、API 指纹或仅凭文件目录名排除。现有 test build 已等价覆盖相同编译合同则不重复 check。
+若确需 Stage 3，对账器及全部依赖模块从 `policy_sha` 提取至独立 `$authority`，按[受信接缝](ci-engine-and-policy-decoupling.design.md#precise-selection-authority-handoff)隔离启动；现有候选 `cargo-dev-architecture.py` profile 步骤和只含 report SHA 的输出不能充当独立证明。仅在外部锁/工具链及依赖来源固定时，从必要旧树及 tested 树物化隔离只读输入（`$RUNNER_TEMP`），复用同轮受控只读 registry/cache，以固定 Cargo `--offline --locked` 及实际 root/target/profile/feature/kind/host-target 配置核验；不得执行候选代码作为解析证明。缺失依赖、未知配置、外部变化不获收窄资格。核验范围由可信旧安全合同和拟省略边界独立决定，包括可能被漏选的根/配置；相同命令、架构规则 pass、单次 all-features 或 `--no-deps` 不代表完整 resolved graph。
 
-**架构矩阵与平台路由分离。** 现行 Windows 资格选择以 `architecture.mode=targeted` 为已知计划前提，保守 architecture full 可能在总体 targeted 时连带唤醒 Windows。未来收窄须以真实平台根/目标/feature/运行输入与可核验合同决定，独立表达架构矩阵、平台适用性和执行 job 投影；不通过修改 architecture.mode 间接跳过 Windows，不取消现行 full/unknown 保护。Viewer、support 及复用 job（例如承接 cargo_tooling_contracts 的 scenario-regression）按逻辑义务而非 job 名判断。没有完整输入证据的合同保留，不将本应合入前完成的行为/真实平台验证迁出至周期层。
-
-**结果、版本及止损。** 复用唯一 required-gate 与既有架构报告/上下文，新增收窄版本必须强制真实对账执行并绑定可信策略、实际 source/tested/tree、plan digest、全部核验根配置和结果；缺失、失配、异常 skipped、错误身份或候选篡改均阻断。仅允许重新生成原安全计划并实际执行全部必要合同后回退，不能用窄计划直接通过。旧基线无能力时原范围不变，periodic-full/candidate-full、发布及安全义务不降低。先 Shadow 与固定历史/实际候选正负例验证，核算 Stage 1/3 的真实增量及冷暖、排队/缓存/重复编译、PR/main/full/release/重跑成本，净收益不成立则不启用该类收窄。启用前还须通过独立评审、实际旧新 Cargo 配置对账与 hosted 证据；本节不预定未实测的耗时或收益。
+**版本、结果及止损。** 各独立目标合同先经实际固定树回放、正负例及 hosted 净收益验证，再通过可信版本启用；仅增加内部计划契约或纯机制推导不必等待共用 select，涉及新增顶层 workflow 输出或共享投影时按共用 select 及共享文件单飞顺序实施。旧基线不支持时保持原范围。对需要独立 Oracle 的计划，受信 Gate 必须验证必要核验真实成功、结构化证据覆盖应查集合且身份一致；当轮 Stage 3 失配、缺证、跳过或错误身份直接使 required-gate 失败，不在同一静态 DAG 动态补跑已 skipped 兄弟 job。Stage 1 可静态回退；Stage 3 失败只能通过新提交或受信策略回退触发新一次完整安全运行，不能以同轮窄计划通过或原参数盲目重跑代签。保持 periodic-full/candidate-full、发布、安全义务；任何新增核验/缓存/排队/编译成本计入总净收益，不能以历史绿灯、mock/no-run 或未测分钟数承诺收益。
 
 | 独立输入 | 精确路径 | 普通验证组 |
 | --- | --- | --- |
