@@ -625,24 +625,36 @@ class PrBoundaryGateTests(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-m", "docs: add hold test")
 
-        for label in ("do-not-merge", "hold", "implementation:paused"):
-            with self.subTest(label=label):
+        for labels_val, expected_label in (
+            ("pr-boundary-override,do-not-merge", "do-not-merge"),
+            ("pr-boundary-override,hold", "hold"),
+            ("pr-boundary-override,implementation:paused", "implementation:paused"),
+            ("pr-boundary-override, Do-Not-Merge ", "do-not-merge"),
+            ("pr-boundary-override, HOLD", "hold"),
+            ("pr-boundary-override, Implementation:Paused", "implementation:paused"),
+        ):
+            with self.subTest(labels_val=labels_val):
                 res = self.run_gate(
                     "--slice",
                     "Docs",
                     "--allowed-crates",
                     "none",
                     env_overrides={
-                        "PR_LABELS": f"pr-boundary-override,{label}",
+                        "PR_LABELS": labels_val,
                         "PR_AUTHOR": "dependabot[bot]",
                     },
                 )
                 self.assertNotEqual(res.returncode, 0)
-                self.assertIn(f"Merge hold active via PR label '{label}'", res.stderr)
+                self.assertIn(f"Merge hold active via PR label '{expected_label}'", res.stderr)
 
         for body in (
             "- Merge-Hold: active\n",
             "- **Merge-Hold:** `ACTIVE`\n",
+            "- **Merge-Hold: active**\n",
+            "- Merge-Hold: active (waiting for approval)\n",
+            "- Merge-Hold: active - blocked by #1234\n",
+            "<!--\n- Merge-Hold: none\n-->\n- Merge-Hold: active\n",
+            "- Merge-Hold: none\n- Merge-Hold: active\n",
         ):
             with self.subTest(body=body):
                 res = self.run_gate(
@@ -658,10 +670,11 @@ class PrBoundaryGateTests(unittest.TestCase):
                 self.assertNotEqual(res.returncode, 0)
                 self.assertIn("Merge hold active via PR body", res.stderr)
 
-        # Inactive or commented-out Merge-Hold must not block
+        # Inactive or commented-out Merge-Hold (single-line and multi-line) must not block
         for ok_body in (
             "- Merge-Hold: none\n",
             "<!-- Merge-Hold: active -->\n",
+            "<!--\n- Merge-Hold: active\n-->\n",
         ):
             with self.subTest(ok_body=ok_body):
                 res = self.run_gate(

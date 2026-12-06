@@ -61,17 +61,33 @@ normalize_slice_name() {
 extract_body_field() {
   local field_name="$1"
   printf '%s\n' "$PR_BODY" | awk -v key="$field_name" '
-    BEGIN { key_l = tolower(key) }
+    BEGIN { key_l = tolower(key); in_comment = 0 }
     {
       line = $0
       sub(/\r$/, "", line)
-      while ((s = index(line, "<!--")) > 0) {
-        rest_comment = substr(line, s + 4)
-        e = index(rest_comment, "-->")
-        if (e > 0) {
-          line = substr(line, 1, s - 1) substr(rest_comment, e + 3)
+      while (1) {
+        if (in_comment) {
+          e = index(line, "-->")
+          if (e > 0) {
+            line = substr(line, e + 3)
+            in_comment = 0
+          } else {
+            line = ""
+            break
+          }
+        }
+        s = index(line, "<!--")
+        if (s > 0) {
+          rest_comment = substr(line, s + 4)
+          e = index(rest_comment, "-->")
+          if (e > 0) {
+            line = substr(line, 1, s - 1) substr(rest_comment, e + 3)
+          } else {
+            line = substr(line, 1, s - 1)
+            in_comment = 1
+            break
+          }
         } else {
-          line = substr(line, 1, s - 1)
           break
         }
       }
@@ -82,8 +98,8 @@ extract_body_field() {
         if (match(rest, /^[*]*:[[:space:]*]*/)) {
           val = substr(rest, RLENGTH + 1)
           gsub(/`/, "", val)
-          sub(/^[[:space:]]+/, "", val)
-          sub(/[[:space:]]+$/, "", val)
+          sub(/^[[:space:]*]+/, "", val)
+          sub(/[[:space:]*]+$/, "", val)
           print val
           exit
         }
@@ -92,9 +108,67 @@ extract_body_field() {
   '
 }
 
+has_active_merge_hold_in_body() {
+  [[ -z "$PR_BODY" ]] && return 1
+  local found
+  found="$(printf '%s\n' "$PR_BODY" | awk '
+    BEGIN { key_l = "merge-hold"; in_comment = 0; hit = 0 }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      while (1) {
+        if (in_comment) {
+          e = index(line, "-->")
+          if (e > 0) {
+            line = substr(line, e + 3)
+            in_comment = 0
+          } else {
+            line = ""
+            break
+          }
+        }
+        s = index(line, "<!--")
+        if (s > 0) {
+          rest_comment = substr(line, s + 4)
+          e = index(rest_comment, "-->")
+          if (e > 0) {
+            line = substr(line, 1, s - 1) substr(rest_comment, e + 3)
+          } else {
+            line = substr(line, 1, s - 1)
+            in_comment = 1
+            break
+          }
+        } else {
+          break
+        }
+      }
+      trimmed = line
+      sub(/^[-[:space:]*]+/, "", trimmed)
+      if (tolower(substr(trimmed, 1, length(key_l))) == key_l) {
+        rest = substr(trimmed, length(key_l) + 1)
+        if (match(rest, /^[*]*:[[:space:]*]*/)) {
+          val = substr(rest, RLENGTH + 1)
+          gsub(/`/, "", val)
+          sub(/^[[:space:]*]+/, "", val)
+          sub(/[[:space:]*]+$/, "", val)
+          low = tolower(val)
+          if (low ~ /^active($|[[:space:]:;,.(\/-])/) {
+            hit = 1
+            exit
+          }
+        }
+      }
+    }
+    END { print hit ? "true" : "false" }
+  ')"
+  [[ "$found" == "true" ]]
+}
+
 contains_cjk() {
   local text="$1"
-  [[ -z "$text" ]] && return 1
+  if [[ -z "$text" ]]; then
+    return 1
+  fi
   if command -v jq >/dev/null 2>&1; then
     local hit
     hit="$(printf '%s' "$text" | jq -R -s '
@@ -110,7 +184,7 @@ contains_cjk() {
   elif command -v python3 >/dev/null 2>&1; then
     printf '%s' "$text" | python3 -c '
 import sys
-s = sys.stdin.read()
+s = sys.stdin.buffer.read().decode("utf-8", errors="replace")
 found = any(
     0x3400 <= ord(c) <= 0x4DBF or
     0x4E00 <= ord(c) <= 0x9FFF or
@@ -232,19 +306,17 @@ crate_to_ring() {
 }
 
 # 0. Merge-Hold Protection (must run BEFORE any override or bot exemption)
+PR_LABELS_NORM="$(printf '%s' "$PR_LABELS" | tr '[:upper:]' '[:lower:]' | sed 's/[[:space:]]*,[[:space:]]*/,/g; s/^[[:space:]]*//; s/[[:space:]]*$//')"
 for hold_label in do-not-merge hold implementation:paused; do
-  if [[ ",${PR_LABELS}," == *",${hold_label},"* ]]; then
+  if [[ ",${PR_LABELS_NORM}," == *",${hold_label},"* ]]; then
     echo "[FAIL] Merge hold active via PR label '${hold_label}'. Remove the hold label after authorized release." >&2
     exit 1
   fi
 done
 
-if [[ -n "$PR_BODY" ]]; then
-  MERGE_HOLD_VAL="$(extract_body_field "Merge-Hold" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
-  if [[ "$MERGE_HOLD_VAL" == "active" ]]; then
-    echo "[FAIL] Merge hold active via PR body ('Merge-Hold: active'). Clear or remove it after authorized release." >&2
-    exit 1
-  fi
+if has_active_merge_hold_in_body; then
+  echo "[FAIL] Merge hold active via PR body ('Merge-Hold: active'). Clear or remove it after authorized release." >&2
+  exit 1
 fi
 
 # 1. Human Escape Hatch & Bot Exemption
