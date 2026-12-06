@@ -1,0 +1,226 @@
+{
+  "schema_version": 4,
+  "recorded_at_unix_ms": 1796398531463,
+  "module_id": "m1.rule.transfer",
+  "target": "wasm32-unknown-unknown",
+  "profile": "release",
+  "wasm_toolchain": "nightly-2025-12-11",
+  "wasm_build_std": "1",
+  "wasm_build_std_components": "std,panic_abort",
+  "wasm_build_std_features": "",
+  "wasm_deterministic_guard": "1",
+  "build_suite_version": "0.1.0",
+  "source_manifest_path": "/workspace/crates/oasis7_builtin_wasm_modules/m1_rule_transfer/Cargo.toml",
+  "source_artifact_path": "/workspace/crates/oasis7_builtin_wasm_modules/m1_rule_transfer/target/wasm32-unknown-unknown/release/oasis7_builtin_wasm_m1_rule_transfer.wasm",
+  "packaged_wasm_path": "/workspace/target/ci-builtin-resources-hchdbfbp/m1.rule.transfer.wasm",
+  "source_input_rule_version": 2,
+  "source_inputs": [
+    {
+      "kind": "source-file",
+      "path": "crates/oasis7_builtin_wasm_modules/m1_rule_transfer/Cargo.lock",
+      "sha256": "4d4d5c59bcb45534aedbee594f801f7756df4f5c393db6c9dcb4acfa2e0741e7"
+    },
+    {
+      "kind": "source-file",
+      "path": "crates/oasis7_builtin_wasm_modules/m1_rule_transfer/Cargo.toml",
+      "sha256": "9d6ed9aff5172c99586619459a9d5da5ae1a9de5f4c1187535b5256179fa46d3"
+    },
+    {
+      "kind": "source-file",
+      "path": "crates/oasis7_builtin_wasm_modules/m1_rule_transfer/src/lib.rs",
+      "sha256": "fc98cc8d418f613996a969913c8b58311e5a977ae1f14a7505ef45a9f085c6ce"
+    },
+    {
+      "kind": "source-file",
+      "path": "crates/oasis7_wasm_sdk/Cargo.toml",
+      "sha256": "9da9cdedd34b3b186a33779a07dee91d0d62d36875e9e14a107fd4033590170d"
+    },
+    {
+      "kind": "source-file",
+      "path": "crates/oasis7_wasm_sdk/src/lib.rs",
+      "sha256": "54abdfd4ebaf83840ad3c58d7fba377a5181e169f71d81afdb0c6e3ea22b658e"
+    }
+  ],
+  "source_hash": "5051b20629bdee193fcf0c9c9e95716970fe83426f323e7828b9ef319554f97f",
+  "build_manifest_hash": "f90a50fa658dbcec7ae258d322b05ea0278a7181deff21a7f3bfef76594301bd",
+  "canonicalizer_version": "strip-custom-sections-v1",
+  "container_platform": "linux-x86_64",
+  "purpose": "candidate-build",
+  "build_manifest_schema_version": 3,
+  "builder_recipe": {
+    "recipe_schema_version": 1,
+    "kind": "producer-content",
+    "producer_recipe_hash": "c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+    "arguments": [
+      {
+        "name": "GUEST_CARGO_BUILD_JOBS",
+        "value": "2"
+      },
+      {
+        "name": "WASM_TARGET",
+        "value": "wasm32-unknown-unknown"
+      },
+      {
+        "name": "WASM_TOOLCHAIN",
+        "value": "nightly-2025-12-11"
+      },
+      {
+        "name": "platform",
+        "value": "linux/amd64"
+      },
+      {
+        "name": "purpose",
+        "value": "candidate-build"
+      }
+    ],
+    "inputs": [
+      {
+        "kind": "source-file",
+        "path": ".dockerignore",
+        "sha256": "5370b476d63b0f516e04e8d07de716518bfb37f9bba00502fc47195978971abb"
+      },
+      {
+        "kind": "source-file",
+        "path": ".github/actions/setup-linux-mold/setup.py",
+        "sha256": "faeda82b8ad40217a4a1be9c27aa1d6a67984d959aff8587baa48573298c4a65"
+      },
+      {
+        "kind": "source-file",
+        "path": "crates/oasis7_wasm_build/Cargo.toml",
+        "sha256": "d873b5a3e0ebcb9b6ad724659fd2cb04f78de03b90627eb8586032c65a0bafe7"
+      },
+      {
+        "kind": "source-file",
+        "path": "crates/oasis7_wasm_build/src/build_manifest.rs",
+        "sha256": "fbecf858e59c8d2ccfe991e41fcd0d7cd28d24d73dab64b90c51c5efcc47bdd0"
+      },
+      {
+        "kind": "source-file",
+        "path": "crates/oasis7_wasm_build/src/lib.rs",
+        "sha256": "c16e90dbe194c7ea81d48de4f9fbdc9b863bf2d5d0600d18bed14b2038e4eb89"
+      },
+      {
+        "kind": "source-file",
+        "path": "crates/oasis7_wasm_build/src/producer_recipe.rs",
+        "sha256": "dae20db6d1c94c9079602076439e6d9625ddb017644a9a40a18f28d55a07a1dd"
+      },
+      {
+        "kind": "source-file",
+        "path": "crates/oasis7_wasm_build/src/producer_recipe_guard.rs",
+        "sha256": "4d1174a0631ca84e3a723709d765cd072d3794536aa64a6adf17b6d3fc11eeeb"
+      },
+      {
+        "kind": "source-file",
+        "path": "crates/oasis7_wasm_build/src/source_input_scan.rs",
+        "sha256": "8793be4e9f75df4e4999fd95146cf93c7e18076826ae7c8839f7ef967d9c721f"
+      },
+      {
+        "kind": "source-file",
+        "path": "crates/oasis7_wasm_build/src/source_inputs.rs",
+        "sha256": "a6743c2edea5df649a699f7fd46816bf83d9befe01a10979b2a1ca5cd7157b02"
+      },
+      {
+        "kind": "source-file",
+        "path": "crates/oasis7_wasm_build/src/source_inputs_tests.rs",
+        "sha256": "a3da7eeb568ed4e51b91e7e2a6e7f2deb49facff3465555643a1c6a54e8c54be"
+      },
+      {
+        "kind": "source-file",
+        "path": "crates/oasis7_wasm_build/src/workspace_inputs.rs",
+        "sha256": "5d9e84a29dac270a5ae5bc26393b7b4023e8dde40ee330775ee8762944c75ae7"
+      },
+      {
+        "kind": "source-file",
+        "path": "crates/oasis7_wasm_build/src/workspace_inputs_tests.rs",
+        "sha256": "70765b8708cfe5bcbc7d10032a80f3718a295653b12a5e4087f314b573aea765"
+      },
+      {
+        "kind": "source-file",
+        "path": "docker/wasm-builder/Cargo.lock",
+        "sha256": "054831846963e859ff7daab97ffdf17e515f4f416b9a87bfeab6eefc2fb4d007"
+      },
+      {
+        "kind": "source-file",
+        "path": "docker/wasm-builder/Cargo.toml",
+        "sha256": "329c191cec52fb5c31f91e56c611820251cbb6697e1e761e945da471fd6c121f"
+      },
+      {
+        "kind": "source-file",
+        "path": "docker/wasm-builder/Dockerfile",
+        "sha256": "ce26e815810b5f07cfea13c4e82e923cfe9502f9f3346f7b03cb1fe01b7f12ed"
+      },
+      {
+        "kind": "source-file",
+        "path": "docker/wasm-builder/src/main.rs",
+        "sha256": "5dfd8ab622f5b83fac8cfd968cdedb04ef6d57d720bda70c2469c35e5efbb371"
+      },
+      {
+        "kind": "source-file",
+        "path": "scripts/build-wasm-module.sh",
+        "sha256": "6ac2b50141023e4d013be1feddea7a7b5b4ac27e6f1a8b7ef2d24c76130358a8"
+      },
+      {
+        "kind": "source-file",
+        "path": "tools/wasm_build_suite/Cargo.toml",
+        "sha256": "b0493548255d8de8cefed21d419d49e730a8874058272e971f59f03b144db540"
+      },
+      {
+        "kind": "source-file",
+        "path": "tools/wasm_build_suite/src/artifact_pipeline_contract_tests.rs",
+        "sha256": "a2c67c2a50c7ad0a9eff1c3e59c0ddc7527e697c7c6f026f0a11ce7cebe46d88"
+      },
+      {
+        "kind": "source-file",
+        "path": "tools/wasm_build_suite/src/build_timing.rs",
+        "sha256": "fdd1ea5259998e2d3dc31aaf32b270367df97fbce06361e36460e255fd45f00c"
+      },
+      {
+        "kind": "source-file",
+        "path": "tools/wasm_build_suite/src/build_util.rs",
+        "sha256": "ba76e631311943a2a18ea09ba4516b3cc97a5a8c6947080c48df39185a03faf9"
+      },
+      {
+        "kind": "source-file",
+        "path": "tools/wasm_build_suite/src/builder_context_tests.rs",
+        "sha256": "2a45468887b049b461054ce7dddfc490f7d27cc79b7ee19b40dc2d7a1ffd4fed"
+      },
+      {
+        "kind": "source-file",
+        "path": "tools/wasm_build_suite/src/cli.rs",
+        "sha256": "79c5d9ebfb8862ec309bb3381c6902b84b9225441eb71969001c58d4483bb899"
+      },
+      {
+        "kind": "source-file",
+        "path": "tools/wasm_build_suite/src/env_prefix_tests.rs",
+        "sha256": "0fc1c2f558f4c22915efded4674d061585651ab04a3aa25739b41220d309633f"
+      },
+      {
+        "kind": "source-file",
+        "path": "tools/wasm_build_suite/src/lib.rs",
+        "sha256": "754f8506987034f912ccaf970c536c5f2917bf8d1ccbed2c3cdba23463e9b589"
+      },
+      {
+        "kind": "source-file",
+        "path": "tools/wasm_build_suite/src/main.rs",
+        "sha256": "5dfd8ab622f5b83fac8cfd968cdedb04ef6d57d720bda70c2469c35e5efbb371"
+      }
+    ]
+  },
+  "builder_execution": {
+    "execution_schema_version": 1,
+    "kind": "local-docker-build",
+    "image_ref": "oasis7/wasm-builder:candidate-c9786244a61ab2d2ec9c387da69452679ac82228683d019a7570b7e7c36b30c2",
+    "image_id": "sha256:5e89943445f60e5ed50736d484d13eee5d43988af4ace471c62d877be2201804",
+    "docker_platform": "linux/amd64"
+  },
+  "build_timing": {
+    "total_build_wall_ms": 20997,
+    "cargo_build_ms": 20670,
+    "canonicalize_ms": 0,
+    "hash_ms": 53,
+    "receipt_write_ms": 0,
+    "metadata_write_ms": 0
+  },
+  "wasm_hash_sha256": "2d3a20151d9b8f7766ecc89a8353d0de10bb65c877e10bb898fbbec616cda316",
+  "wasm_size_bytes": 349764
+}
