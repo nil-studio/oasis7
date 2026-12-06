@@ -17,6 +17,12 @@ const FAULT_SIG_MANIFEST_IDENTITY_DRIFT: &str =
 
 #[test]
 fn production_policy_surfaces_fault_signature_when_online_manifest_unreachable() {
+    crate::env_mut::isolated_builtin_env_test(
+        production_policy_surfaces_fault_signature_when_online_manifest_unreachable_isolated,
+    );
+}
+
+fn production_policy_surfaces_fault_signature_when_online_manifest_unreachable_isolated() {
     let _env_lock = lock_release_manifest_env();
     let temp_root = temp_dir("builtin-release-manifest-unreachable");
     fs::create_dir_all(temp_root.join("blobs")).expect("create temp distfs blobs");
@@ -108,6 +114,12 @@ fn production_policy_surfaces_fault_signature_when_manifest_entry_is_rolled_back
 
 #[test]
 fn production_policy_surfaces_fault_signature_when_manifest_identity_drifts() {
+    crate::env_mut::isolated_builtin_env_test(
+        production_policy_surfaces_fault_signature_when_manifest_identity_drifts_isolated,
+    );
+}
+
+fn production_policy_surfaces_fault_signature_when_manifest_identity_drifts_isolated() {
     let _env_lock = lock_release_manifest_env();
     let temp_root = temp_dir("builtin-release-manifest-drift");
     fs::create_dir_all(temp_root.join("blobs")).expect("create temp distfs blobs");
