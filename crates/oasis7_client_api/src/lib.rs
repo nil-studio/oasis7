@@ -82,7 +82,3 @@ pub mod orthogonal_control;
 pub mod orthogonal_blob_read;
 
 pub mod orthogonal_blob_upload;
-
-#[cfg(all(feature = "action-frame-pilot", not(target_arch = "wasm32")))]
-#[doc(hidden)]
-pub mod action_frame_pilot;
