@@ -260,17 +260,33 @@ def generate(root=ROOT):
     if config_path.stat().st_size > 65536:
         raise Invalid("profile capacity exceeded")
     profile = load(config_path.read_bytes())
-    if set(profile) != {"profile", "format_version", "source", "output", "export_roots", "target", "features", "limits"}:
+    if set(profile) != {"profile", "format_version", "source", "output", "export_roots", "target", "features", "limits", "rust_components"}:
         raise Invalid("unsupported profile configuration")
-    if profile["format_version"] != 1 or profile["target"] != "http-json" or profile["features"] != [] or profile["export_roots"] != ["components/schemas", "paths"]:
+    if profile["format_version"] != 1 or profile["target"] != "http-json" or profile["features"] != ["schema"] or profile["export_roots"] != ["components/schemas", "paths"]:
         raise Invalid("unsupported profile configuration")
     if profile["profile"] != "signed-read-bootstrap" or profile["source"] != "crates/oasis7_agent_api/src/game/read_bootstrap.openapi.json" or profile["output"] != logical(base / "generated"):
         raise Invalid("profile source/output outside explicit managed paths")
+    rust_components = profile["rust_components"]
+    if not isinstance(rust_components, dict) or not rust_components:
+        raise Invalid("invalid rust_components configuration")
+    for comp_name, meta in rust_components.items():
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", comp_name) or comp_name in RESERVED:
+            raise Invalid("invalid rust component name: " + comp_name)
+        if not isinstance(meta, dict) or set(meta) != {"crate", "feature", "rust_type", "schema_path"}:
+            raise Invalid("invalid rust component metadata: " + comp_name)
+        if any(not isinstance(meta[k], str) or not meta[k].strip() for k in meta):
+            raise Invalid("invalid rust component metadata value: " + comp_name)
+        if meta["feature"] not in profile["features"]:
+            raise Invalid("unregistered rust component feature: " + meta["feature"])
+        expected_prefix = logical(base / "rust_components") + "/"
+        if not meta["schema_path"].startswith(expected_prefix):
+            raise Invalid("rust component outside managed rust_components path: " + meta["schema_path"])
     limits = profile["limits"]
     maxima = {"input_bytes": 2097152, "output_bytes": 4194304, "depth": 64, "nodes": 50000, "timeout_seconds": 10}
     if set(limits) != set(maxima) or any(type(value) is not int or value < 1 or value > maxima[key] for key, value in limits.items()):
         raise Invalid("invalid profile capacity limits")
     paths = [profile["source"], logical(base / "profile.json"), logical(base / "toolchain.lock.json"), logical(base / "generate.py")]
+    paths += sorted(meta["schema_path"] for meta in rust_components.values())
     inputs = {}
     for relative in paths:
         path = safe(root, relative)
@@ -294,7 +310,13 @@ def generate(root=ROOT):
         raise Invalid("unsupported OpenAPI root/component construct")
     if source["jsonSchemaDialect"] != lock["schema_dialect"]:
         raise Invalid("unsupported schema dialect")
-    schemas = source["components"]["schemas"]
+    schemas = dict(source["components"]["schemas"])
+    for comp_name, meta in sorted(rust_components.items()):
+        if comp_name in schemas:
+            raise Invalid("duplicate editable authority for rust component: " + comp_name)
+        comp_schema = load(inputs[meta["schema_path"]])
+        bounded(comp_schema, limits)
+        schemas[comp_name] = comp_schema
     for name, schema in schemas.items():
         if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) or name in RESERVED:
             raise Invalid("invalid exported name")
@@ -344,7 +366,7 @@ def generate(root=ROOT):
     outputs["manifest.json"] = encoded(manifest)
     # Verify the complete staged representation before publishing any file.
     staged_schema = load(outputs["schema.json"])
-    if rewrite(source["components"]["schemas"]) != staged_schema["$defs"]:
+    if rewrite(schemas) != staged_schema["$defs"]:
         raise Invalid("staged schema differs from authority")
     def refs(value):
         if isinstance(value, dict):
