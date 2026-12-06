@@ -24,25 +24,25 @@
 | **兼容适配单** | `[Slice: Adapter]` | `<= 3000` 行 | 在投影、服务、客户端或 Harness 补齐类型转换与双路径读取兼容，保持主干旧链路 100% 可用。 | 核对边界转换与兼容性 Fixture |
 | **状态机切换单** | `[Slice: Cutover]` | `<= 600` 行 | 将已合入 `main` 的暗代码接线至 `actions_resolution`、运行时路由或 Viewer 入口并清理旧开关。**严禁顺手夹带新业务逻辑或无关重构。** | 集中精力深度审查规则与安全边界 |
 
-*(注：独立小修补与纯文档/维护可分别使用 `[Slice: Bugfix]` `<= 2000` 行、`[Slice: Docs]` / `[Slice: Chore]` `<= 4800` 行。`Docs` 禁止修改 `crates/*`；`Chore` 适用于不改变产品业务语义的机械或工具维护，如测试/样式文件切分、工具配置和格式化。不得将新业务/宿主实现或跨层入口切换伪装为 `Chore` 规避串行切片。)*
+*(注：独立小修补与纯文档/维护可分别使用 `[Slice: Bugfix]` `<= 2000` 行、`[Slice: Docs]` / `[Slice: Chore]` `<= 4800` 行。`Docs` 禁止修改 `crates/*`、`tools/*`、`scripts/*`、`.github/workflows/*`、`.github/actions/*`、`docker/*`、`.codex/*`、构建/锁清单及代码/可执行脚本文件，放行说明文档、Issue/PR 模板与文档静态资源；`Chore` 适用于不改变产品业务语义的机械或工具维护，如测试/样式文件切分、工具配置和格式化。不得将新业务/宿主实现或跨层入口切换伪装为 `Chore` 规避串行切片。)*
 
 <a id="transitional-code-and-cutover-retirement"></a>
 **过渡实现标记与 `Cutover` 退役收口：** 先行合入的 `[Slice: Dark]` 未接线实现、`[Slice: Adapter]` 过渡兼容分支，以及非测试源码中新增的 `#[allow(dead_code)]`，须在同行或紧邻前一行注释中关联承接后续接线/拆除的 `#<issue>`（例如 `// dark: #7863`），以便在关联 Issue 关闭后识别滞留代码；不另设多字段注释语法、固定日历到期挂红或第四种切片类型。`[Slice: Cutover]` 切换生效时，收口义务同步涵盖已替代的旧代码开关/桥接、过期的活跃文档口径、废弃配置项以及仅验证旧兼容路径的临时测试；若完整拆除超出单片 Cutover 行数或 Crate 数量上限，须在同一父/子任务计划内紧接安排按 `L3 -> L2 -> L1 -> L0` 自顶向下（先拆调用方、后拆下层定义）的清理切片闭环，不让过渡层长期滞留。
 
 ## 3. L0–L3 架构环隔离与白名单红线（Architecture Ring & Whitelist Limits）
 
-PR 爆炸半径按 `crates/*` 划分为四个相邻架构环（Cargo 细粒度单向依赖与禁止边仍由 [Rust 工程契约方向矩阵](../rust-governance/rust-engineering-contracts.design.md#boundary-matrix)与 `scripts/cargo-dev-architecture.json` 裁定）：
+PR 爆炸半径按根 workspace 成员（`crates/*` 及 `Cargo.toml` 声明的 `tools/*` 成员）划分为四个相邻架构环（Cargo 细粒度单向依赖与禁止边仍由 [Rust 工程契约方向矩阵](../rust-governance/rust-engineering-contracts.design.md#boundary-matrix)与 `scripts/cargo-dev-architecture.json` 裁定）：
 
 - **L0（协议、底层原语与网络共识）：** `oasis7_proto`, `oasis7_node`, `oasis7_net`, `oasis7_consensus`, `oasis7_distfs`（及底层原语/存储密码学支撑：`oasis7_domain_types`, `oasis7_formal_protocol`, `oasis7_cas`, `oasis7_context`, `oasis7_custody_core`, `oasis7_local_signer`, `oasis7_secure_envelope`, `oasis7_signer_protocol`, `oasis7_observability`）
-- **L1（世界模拟、运行时与 WASM 扩展）：** `oasis7`, `oasis7_simulator`, `oasis7_runtime`, `oasis7_wasm_build`, `oasis7_wasm_sdk`, `oasis7_wasm_executor`, `oasis7_wasm_router`（及同环 WASM/宿主支撑：`oasis7_wasm_abi`, `oasis7_wasm_materializer`, `oasis7_wasm_store`, `oasis7_builtin_wasm_modules`, `oasis7_executable_image`, `oasis7_runtime_host`）
+- **L1（世界模拟、运行时与 WASM 扩展）：** `oasis7`, `oasis7_simulator`, `oasis7_runtime`, `oasis7_wasm_build`, `oasis7_wasm_sdk`, `oasis7_wasm_executor`, `oasis7_wasm_router`（及同环 WASM/宿主与工具支撑：`oasis7_wasm_abi`, `oasis7_wasm_materializer`, `oasis7_wasm_store`, `oasis7_builtin_wasm_modules`, `oasis7_executable_image`, `oasis7_runtime_host`, `scenario_test_runner`, `wasm_build_suite`, `wasm_module_observe`）
 - **L2（世界状态、投影与服务门面）：** `oasis7_world_state`, `oasis7_world_projection`, `oasis7_world_service`（及服务/桥接/Worker：`oasis7_chain_runtime`, `oasis7_dev_test_worker`, `oasis7_hosted_access`, `oasis7_provider_local_bridge`）
-- **L3（Agent、客户端、启动器与 Viewer）：** `oasis7_agent_api`, `oasis7_agent_harness`, `oasis7_model_provider`, `oasis7_client_api`, `oasis7_game_client`, `oasis7_viewer_runtime`, `oasis7_viewer`（及客户端/工具/渲染桥接：`oasis7_viewer_codec`, `oasis7_browser_game_client`, `oasis7_client_cli`, `oasis7_client_storage`, `oasis7_launcher_backend`, `oasis7_ops_tools`, `oasis7_protocol_tools`, `oasis7_provider_tools`, `pixel_world_bridge`）
+- **L3（Agent、客户端、启动器与 Viewer）：** `oasis7_agent_api`, `oasis7_agent_harness`, `oasis7_model_provider`, `oasis7_client_api`, `oasis7_game_client`, `oasis7_viewer_runtime`, `oasis7_viewer`（及客户端/工具/渲染桥接：`oasis7_viewer_codec`, `oasis7_browser_game_client`, `oasis7_client_cli`, `oasis7_client_storage`, `oasis7_launcher_backend`, `oasis7_ops_tools`, `oasis7_protocol_tools`, `oasis7_provider_tools`, `pixel_world_bridge`, `action_seed_codegen`）
 
 **硬性跨度与防越界约束：**
 
-1. 实际修改的每个 `crates/*` 必须落在 PR 声明的 `Allowed-Crates` 白名单内（纯文档/脚本填写 `none`）；适用前置锁边界的切片，以编码前契约 Draft 锁定的白名单为准，严禁编码途中私自扩权修改白名单外的 Crate。
-2. 单个 PR 最多触碰 **6 个** `crates/*` 成员，且最多跨越 **3 个相邻架构环**（`max_ring - min_ring <= 2`，允许覆盖 `L0–L2` 或 `L1–L3`，严禁 `L0 + L3` 跨层穿透）。
-3. 例外豁免：全仓机械性重命名或底层公共依赖升级，须由人类维护者在 PR 添加 `pr-boundary-override` 标签显式放行（`dependabot[bot]` 自动依赖 PR 默认豁免），Agent 严禁自行添加该标签或绕过门禁。
+1. 实际修改的每个根 workspace 成员（`crates/*` 与已声明 `tools/*`）必须落在 PR 声明的 `Allowed-Crates` 白名单内（纯文档/脚本填写 `none`）；`third_party/` 只读，无豁免标签禁止修改。适用前置锁边界的切片，以编码前契约 Draft 锁定的白名单为准，严禁编码途中私自扩权修改白名单外的 Crate。
+2. 单个 PR 最多触碰 **6 个** `crates/*` 及已声明 `tools/*` workspace 成员，且最多跨越 **3 个相邻架构环**（`max_ring - min_ring <= 2`，允许覆盖 `L0–L2` 或 `L1–L3`，严禁 `L0 + L3` 跨层穿透）。
+3. 例外豁免：全仓机械性重命名、底层公共依赖升级或受控 `third_party/` 更新，须由人类维护者在 PR 添加 `pr-boundary-override` 标签显式放行（`dependabot[bot]` 自动依赖 PR 默认豁免），Agent 严禁自行添加该标签或绕过门禁。
 
 ## 4. 自动熔断阈值与“只读拆骨”止损协议（Salvage Protocol）
 

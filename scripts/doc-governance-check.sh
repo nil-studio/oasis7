@@ -85,6 +85,11 @@ run_system_design_traceability_check() {
     --repo-root "$repo_root" --base "$base_oid" --head "$head_oid" --worktree
 }
 
+run_requirement_trace_deterministic_check() {
+  "$PYTHON_BIN" scripts/requirement-trace.py \
+    --root "$repo_root" check --head "$head_oid" --worktree
+}
+
 regex_match_with_line_numbers() {
   local regex="$1"
   shift
@@ -289,6 +294,10 @@ fi
 
 if ! run_system_design_traceability_check; then
   fail "system-design traceability contract failed"
+fi
+
+if ! run_requirement_trace_deterministic_check; then
+  fail "requirement trace deterministic check failed"
 fi
 
 if [[ -f scripts/check-doc-cargo-test-commands.py && -n "${OASIS7_PRODUCT_DOC_BASE:-}" && -n "${OASIS7_PRODUCT_DOC_HEAD:-}" ]]; then
