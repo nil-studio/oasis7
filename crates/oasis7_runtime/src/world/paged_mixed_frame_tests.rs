@@ -49,11 +49,16 @@ fn sandbox(
     context_event: bool,
 ) -> StateSandbox {
     StateSandbox {
-        state: world
-            .state
-            .module_states
-            .get(&response.selected_entry.module_id)
-            .cloned(),
+        // The original command input always carries Some, including an empty
+        // initial module state; later prefixes still compare exact bytes.
+        state: Some(
+            world
+                .state
+                .module_states
+                .get(&response.selected_entry.module_id)
+                .cloned()
+                .unwrap_or_default(),
+        ),
         height: (world.journal.events.len() + usize::from(context_event)) as u64,
         output,
         calls: 0,
@@ -114,6 +119,8 @@ fn next_invocation(
         })
         .unwrap()
         .clone();
+    // Eligibility belongs to the served catalog, not the provider selection.
+    response.selected_entry.eligible_grant_ids.clear();
     // Select a real catalog entry; the original validator checks every pending
     // context field against that actual signed grant, without a new authority.
     context.grant_id = grant.grant_id.clone();
