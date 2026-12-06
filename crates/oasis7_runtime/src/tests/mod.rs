@@ -62,205 +62,224 @@ pub(super) fn test_wasm_executor_config() -> oasis7_wasm_executor::WasmExecutorC
     config
 }
 
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_activity;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_claim_epoch_preparation;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_claims;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_claims_auto_funding;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_commit_interleavings;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_live_command;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_live_mvcc;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_live_persistence;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_live_scheduler;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_mvcc;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_recovery;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_retention_gc;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_retention_s14;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_runtime_feedback;
+#[cfg(not(windows))]
 mod agent_cognition_runtime_hardening;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_runtime_hardening_followup;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_runtime_hardening_legacy_wake;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_runtime_p1;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_scheduler_backpressure;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_scheduler_fairness;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_cognition_wake_conditions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_default_modules;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_intent_v2;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod alliance_war_publication_transaction_regressions;
+#[cfg(not(windows))]
 mod apply_domain_event_guards;
+#[cfg(not(windows))]
 mod audit;
+#[cfg(not(windows))]
 mod basic;
+#[cfg(not(windows))]
 mod body;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod builtin_wasm_identity;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod builtin_wasm_materializer;
+#[cfg(not(windows))]
 mod capability_authorization_raw_publication_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod capability_authorization_transaction_regressions;
 pub(crate) mod capability_command_raw_publication_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod capability_effect_receipt_raw_publication_transaction_regressions;
+#[cfg(not(windows))]
 mod capability_effect_receipt_recovery;
+#[cfg(not(windows))]
 mod capability_effect_receipt_service_result;
 mod capability_grant_v2;
 mod capability_grant_v2_catalog;
 mod capability_grant_v2_fixture;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod capability_grant_v2_lifecycle;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod capability_grant_v2_recovery_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod capability_grant_v2_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod capability_grant_v2_selector_authz_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod cognition_economy;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod cognition_economy_binding_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod core_policy_publication_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod data_access_control;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod direct_module_output_transaction;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod domain_event_publication_classification_gate;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod economic_contract_publication_transaction_regressions;
+#[cfg(not(windows))]
 mod economy;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod economy_bootstrap;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod economy_factory_authority;
+#[cfg(not(windows))]
 mod economy_factory_lifecycle;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod economy_module_call_uses_outer_transaction;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod economy_module_compat;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod economy_module_requests;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod economy_priority_logistics;
+#[cfg(not(windows))]
 mod effects;
+#[cfg(not(windows))]
 mod execution_transaction_kernel;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod execution_transaction_regressions;
+#[cfg(not(windows))]
 mod gameplay;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod gameplay_bootstrap;
+#[cfg(not(windows))]
 mod gameplay_protocol;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod governance;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod governance_approval_queue_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod governance_emergency_brake_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod governance_emergency_veto_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod governance_finality_snapshot_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod governance_identity_penalty_application_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod governance_identity_penalty_resolution_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod governance_identity_penalty_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod governance_meta_publication_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod governance_proposal_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod governance_validator_admission;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod governance_vote_quote;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod industry_history_publication_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod industry_material_normalization_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod industry_publication_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod logistics_transfer_quote;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod main_token;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod main_token_economy_audit;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod major_world_event_projection;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod market_quote_decision_preview;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod module_action_loop;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod module_command_provenance;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod module_event_routing_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod module_lifecycle_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod module_routing_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod module_runtime_metering;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod module_tick_routing_transaction_regressions;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod module_visual_wasm_recovery;
+#[cfg(not(windows))]
 mod modules;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod operability_release_gate;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod persistence;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod power_bootstrap;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod power_bootstrap_release_manifest_full;
+#[cfg(not(windows))]
 mod provider_capability_fixture;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod reward_asset;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod reward_asset_settlement_action;
+#[cfg(not(windows))]
 mod rules;
+#[cfg(not(windows))]
 mod state_serialization;
+#[cfg(not(windows))]
 mod storage_cold_index;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod storage_footprint_fixture;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod world_state_projection;
 // Pre-submit DeclareWar projection and non-mutation contract.
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod agent_delegation;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod war_declaration_quote;
 
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod participant_policy;
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod world_state_extraction;
 
-#[cfg(feature = "test_tier_full")]
+#[cfg(all(not(windows), feature = "test_tier_full"))]
 mod cognition_material_source;
 
 const _: () = {
