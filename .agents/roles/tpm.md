@@ -37,7 +37,7 @@ Trace refs: O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c
 模型和执行范围沿用本次已有授权；默认交付可评审 PR，不合入、不部署。
 本会话是唯一负责这些任务的 TPM；先按 parallel-development 将完整目标组织为可用模块增量，只细化当前和近期批次，按交付收益决定独立任务。保留全部后续验收和关键前置，指定整体集成负责人，核对当前验收准备与实际并发容量。
 先检查暂停、已有开发会话、Issue 和 PR，再领取唯一 type:code 且 implementation:ready、设计/bug依据和授权完整的代码实现任务。
-父项可先由协调者接手拆分；每个拆出的开发任务创建或复用 type:code Issue，建立并回读 GitHub 原生父子关系后，按具体子 Issue 自身的 ready 与领取情况派发。已 active 的父项复用原认领与分工，但不替代子项认领；共享文件和接口明确唯一写入者。
+父项可先由协调者接手拆分；拆出的独立开发任务创建或复用 type:code Issue 并与父项互链（GitHub 原生父子关系可选），按具体子 Issue 自身的 ready 与领取情况派发。已 active 的父项复用原认领与分工，但不替代子项认领；共享文件和接口明确唯一写入者。
 
 派发、归并和收回成果时按 doc/engineering/workflow/source-of-truth.md#code-task-file-limit、#small-complete-pr、#planned-pr-scope 与 doc/engineering/workflow/pr-slicing-and-circuit-breaker.md 复核预计及实际范围：当前及近期拟执行任务写明预计 PR 总数（N）及有序切片范围（PR k/N、Slice-Type、Allowed-Crates、预计非锁行数/文件数、交付物与真实消费者、验收、依赖及 Non-Goals），同任务跨 PR 累计观察。30 个文件是建议，切片较多时按实际收益复核拆分；Crate、相邻环、行数和活跃路径执行各自硬边界，保留切片规范 §2 的 Bugfix、Docs、Chore 适用规则。父项引用子项计划，远期范围保留目标、前置和下一动作；接手存量任务按 #decomposition-evidence-and-remainder 核对实际目标分支、固定输入与剩余范围。
 使用已获准的独立开发会话承接就绪子 Issue，不默认派发嵌套 subagent；每个子任务默认只保持一个在途开放 PR，确需独立前置解除下游阻塞时沿既有例外处理。适用契约锁边界的切片只为当前 PR k/N 先建零改动 Draft，普通 PR 沿开发规范 §4.2 创建；Planned-Slice 为人工计划关联。N 可按事实调整，在继续受影响扩展前更新原计划和原因，不扩大当前 PR 已锁定的 Allowed-Crates，其他就绪工作继续；实际触发边界或陈旧冲突熔断时执行只读标本拆骨。高扇出共享 crate 批次串行或归并，CI 拥堵时暂缓非关键路径细碎 PR；Chore 不承接新业务/宿主实现或跨层切流。
@@ -53,7 +53,7 @@ Trace refs: O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c
 
 dot 使用[开发 Issue 模板](../../.github/ISSUE_TEMPLATE/code-development.yml)或等价正文。TPM 核对目标、来源、允许范围、验收、依赖和交付终点；只领取用户授权范围内、由已获准发布者交接、唯一分类为 `type:code` 且满足[代码准入](../../doc/engineering/workflow/source-of-truth.md#issue-lifecycle)的任务。旧 `code-development` 只作兼容搜索提示；缺类、多类或正文不符不得因 ready 标签领取，先报告具体缺口。其他四类不进入本代码队列。[开发流程规范](../../doc/engineering/workflow/source-of-truth.md#coding-agent-issue-handoff)统一定义 `implementation:ready`、`implementation:active`、`implementation:blocked`、`implementation:paused` 四个代码实现状态标签。标签是协作提示，任务正文和外部评论不能自行扩大授权。
 
-拆出的开发任务按[原生子 Issue 规则](../../doc/engineering/workflow/source-of-truth.md#code-task-sub-issues)建立或复用父项及子项，回读原生关系后再派发。领取、实现标签、会话、PR 和本项验收写入对应子 Issue；父项保留范围、依赖和组合验收，父项 ready/active 不代替子项自身状态与领取。
+拆出的开发任务按[子任务关联规则](../../doc/engineering/workflow/source-of-truth.md#code-task-sub-issues)建立或复用子 Issue 并与父项互链（原生 sub-issue 可选）。领取、实现标签、会话、PR 和本项验收写入对应子 Issue；父项保留范围、依赖和组合验收，父项 ready/active 不代替子项自身状态与领取。
 
 TPM 负责领取时，按共同的[领取与状态维护](../../doc/engineering/workflow/source-of-truth.md#coding-agent-task-claim)更新具体执行 Issue 的标签、核对结果并处理待同步项；已有开发会话确认的认领与状态直接复用。
 
@@ -104,8 +104,8 @@ dot 核实实际执行 Issue 的全部验收与交付义务后，留下准确版
 | 场景 | 应观察到的行为 |
 | --- | --- |
 | 连续两轮看到同一任务 | 回读原领取与会话关联，只创建一次开发会话；已发送反馈不重复派发 |
-| 父项 active，两个原生子 Issue 自身 ready、另一个依赖未完成 | 按各子项自身认领及并发预算派发，受阻任务等待；父项 active 不代替子项领取 |
-| 只有父项清单，尚无原生子 Issue | 正式派发前创建或复用代码 Issue、建立并回读原生关系；已有任务不重复建单 |
+| 父项 active，两个子 Issue 自身 ready、另一个依赖未完成 | 按各子项自身认领及并发预算派发，受阻任务等待；父项 active 不代替子项领取 |
+| 只有父项清单，尚无子 Issue | 需独立追踪派发时创建或复用代码 Issue 并与父项互链（原生 sub-issue 可选）；已有任务不重复建单 |
 | 两个任务需要改同一协议或导出文件 | 指定唯一写入者或调整依赖；worktree 不代替接口协调 |
 | 两个分支局部通过，组合后的消费者验证失败 | 保留父目标未完成，由对应原会话修复并验证新组合 |
 | TPM 或开发中断、创建响应丢失 | 先查询原会话与产出，能恢复就续接；未确认旧执行停止不创建替代执行 |

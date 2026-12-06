@@ -120,11 +120,75 @@ def collect_changed_docs(repo_root: Path, base: str, head: str) -> list[Path]:
     return docs
 
 
-def check_docs(repo_root: Path, doc_paths: list[Path]) -> list[str]:
+def collect_added_doc_lines(repo_root: Path, base: str, head: str) -> list[tuple[str, int, str]]:
+    result = subprocess.run(
+        [
+            "git",
+            "-C",
+            str(repo_root),
+            "diff",
+            "--unified=0",
+            "--diff-filter=AM",
+            "--no-color",
+            base,
+            head,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return []
+
+    added: list[tuple[str, int, str]] = []
+    current_file: str | None = None
+    current_line_no = 0
+    hunk_re = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+
+    for raw_line in result.stdout.splitlines():
+        if raw_line.startswith("diff --git ") or raw_line == "+++ /dev/null":
+            current_file = None
+            continue
+        if raw_line.startswith("+++ b/"):
+            candidate = raw_line[6:]
+            current_file = candidate if is_active_doc(candidate) else None
+            continue
+        if raw_line.startswith("@@"):
+            m = hunk_re.match(raw_line)
+            current_line_no = int(m.group(1)) if m else 0
+            continue
+        if current_file is None:
+            continue
+        if raw_line.startswith("+") and not raw_line.startswith("+++"):
+            added.append((current_file, current_line_no, raw_line[1:]))
+            current_line_no += 1
+    return added
+
+
+def check_lines(repo_root: Path, entries: list[tuple[str, int, str]]) -> list[str]:
     crates = crate_dir_map(repo_root)
     cache: dict[tuple[str, str], bool] = {}
     warnings: list[str] = []
 
+    for rel, lineno, line in entries:
+        for m in CARGO_TEST_CMD_RE.finditer(line):
+            crate_name = m.group(1)
+            test_filter = extract_test_filter(m.group(2))
+            if not test_filter or crate_name not in crates:
+                continue
+            key = (crate_name, test_filter)
+            if key not in cache:
+                cache[key] = crate_contains_filter(crates[crate_name], test_filter)
+            if not cache[key]:
+                warnings.append(
+                    f"{rel}:{lineno}: `cargo test -p {crate_name} ... {test_filter}` "
+                    f"did not match any symbol in {crates[crate_name].relative_to(repo_root).as_posix()}"
+                )
+    return warnings
+
+
+def check_docs(repo_root: Path, doc_paths: list[Path]) -> list[str]:
+    entries: list[tuple[str, int, str]] = []
     for doc_path in doc_paths:
         rel = doc_path.relative_to(repo_root).as_posix()
         try:
@@ -132,28 +196,21 @@ def check_docs(repo_root: Path, doc_paths: list[Path]) -> list[str]:
         except OSError:
             continue
         for lineno, line in enumerate(lines, 1):
-            for m in CARGO_TEST_CMD_RE.finditer(line):
-                crate_name = m.group(1)
-                test_filter = extract_test_filter(m.group(2))
-                if not test_filter or crate_name not in crates:
-                    continue
-                key = (crate_name, test_filter)
-                if key not in cache:
-                    cache[key] = crate_contains_filter(crates[crate_name], test_filter)
-                if not cache[key]:
-                    warnings.append(
-                        f"{rel}:{lineno}: `cargo test -p {crate_name} ... {test_filter}` "
-                        f"did not match any symbol in {crates[crate_name].relative_to(repo_root).as_posix()}"
-                    )
-    return warnings
+            entries.append((rel, lineno, line))
+    return check_lines(repo_root, entries)
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Advisory static check for doc cargo test commands.")
+    parser = argparse.ArgumentParser(description="Static check for doc cargo test commands.")
     parser.add_argument("--repo-root", default=".", help="Repository root directory")
     parser.add_argument("--base", default=None, help="Git base ref")
     parser.add_argument("--head", default=None, help="Git head ref")
-    parser.add_argument("--strict", action="store_true", help="Exit non-zero on warnings")
+    parser.add_argument(
+        "--diff-added-only",
+        action="store_true",
+        help="When --base and --head are set, scan only newly added lines in changed active docs",
+    )
+    parser.add_argument("--strict", action="store_true", help="Exit non-zero on findings")
     parser.add_argument("files", nargs="*", help="Explicit markdown files to check")
     args = parser.parse_args(argv)
 
@@ -164,15 +221,21 @@ def main(argv: list[str] | None = None) -> int:
             for f in args.files
             if is_active_doc(f) and (repo_root / f).is_file()
         ]
+        warnings = check_docs(repo_root, doc_paths)
     elif args.base and args.head:
-        doc_paths = collect_changed_docs(repo_root, args.base, args.head)
+        if args.diff_added_only:
+            entries = collect_added_doc_lines(repo_root, args.base, args.head)
+            warnings = check_lines(repo_root, entries)
+        else:
+            doc_paths = collect_changed_docs(repo_root, args.base, args.head)
+            warnings = check_docs(repo_root, doc_paths)
     else:
         return 0
 
-    warnings = check_docs(repo_root, doc_paths)
     if warnings:
+        severity = "FAIL" if args.strict else "advisory"
         for item in warnings:
-            print(f"doc-cargo-test-check: advisory: {item}", file=sys.stderr)
+            print(f"doc-cargo-test-check: {severity}: {item}", file=sys.stderr)
         return 1 if args.strict else 0
     return 0
 

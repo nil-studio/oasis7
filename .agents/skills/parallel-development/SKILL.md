@@ -11,7 +11,7 @@ Trace refs: O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c；承接任务拆分、�
 
 ## 1. 核对现状，判断拆分
 
-读父目标及验收、适用设计、当前源码、原生父子 Issue 与评论、实际会话和在途 PR，确认已有成果、有效认领、暂停与剩余义务；复用现任分工，不重复领取。按[项目拆解](../../../doc/engineering/workflow/source-of-truth.md#project-decomposition)组织可用模块增量、关键依赖与整体验收，只细化当前和近期批次；后续范围保留目标、前置和解除动作。简单修改直接交付。
+读父目标及验收、适用设计、当前源码、父子 Issue 与评论、实际会话和在途 PR，确认已有成果、有效认领、暂停与剩余义务；复用现任分工，不重复领取。按[项目拆解](../../../doc/engineering/workflow/source-of-truth.md#project-decomposition)组织可用模块增量、关键依赖与整体验收，只细化当前和近期批次；后续范围保留目标、前置和解除动作。简单修改直接交付。
 
 ## 2. 按交付结果建立依赖与切片
 
@@ -43,7 +43,7 @@ Trace refs: O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c；承接任务拆分、�
 
 ## 3. 维护父子 Issue 索引与 PR 实施 checklist
 
-按[原生子 Issue 规则](../../../doc/engineering/workflow/source-of-truth.md#code-task-sub-issues)建立并回读 GitHub 原生 parent/sub-issue 关系（正文链接/checkbox 不能替代）。父 Issue 放以下简表索引，不复制子项全文、不新建外部台账：
+按[子任务关联规则](../../../doc/engineering/workflow/source-of-truth.md#code-task-sub-issues)通过 `#<issue>` 互链、checklist 或按需使用 GitHub 原生 parent/sub-issue 关联父子任务（原生 sub-issue 可选）。父 Issue 放以下简表索引，不复制子项全文、不新建外部台账：
 
 ```text
 父目标及未完成验收：
@@ -56,7 +56,7 @@ Trace refs: O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c；承接任务拆分、�
 
 | 子 Issue 及对应结果 / 验收 | 前置及当前阻塞 | 负责人 / 实际会话 | 当前计划的预计 PR 数量与切片 / 实际 PR / 下一步 |
 | --- | --- | --- | --- |
-| 原生子 Issue 与可观察结果 | 输入来源及未满足条件 | 实际执行关联 / 待派发 | 计划 `N` 与切片链、在途/已合入 PR、已交付范围与剩余承接 |
+| 子 Issue 与可观察结果 | 输入来源及未满足条件 | 实际执行关联 / 待派发 | 计划 `N` 与切片链、在途/已合入 PR、已交付范围与剩余承接 |
 
 承接当前/近期执行范围的子 Issue 正文按[PR 实施清单](../../../doc/engineering/workflow/source-of-truth.md#planned-pr-checklist)维护一份 checklist（仅实际合入且本片验收通过后勾选 `[x]`；格式示例，`#<实际编号>` 替换为真实 PR，不为填清单预建 Draft）：
 

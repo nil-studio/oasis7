@@ -13,15 +13,23 @@ Checks:
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import re
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 from pathlib import Path
+from typing import Callable
 
 try:
     import tomllib
 except ImportError:  # pragma: no cover
     tomllib = None  # type: ignore[assignment]
+
+ISSUE_NUM_RE = re.compile(r"(?<![A-Za-z0-9_])#(\d+)\b")
 
 
 INCLUDE_RE = re.compile(r"""\binclude!\s*\(\s*"([^"]+)"\s*\)""")
@@ -278,7 +286,73 @@ def _split_rust_code_and_comment(line_text: str) -> tuple[str, str]:
     return line_text, ""
 
 
-def check_allow_dead_code_comments(repo_root: Path, base: str, head: str) -> list[str]:
+def fetch_github_issue_status(
+    repo: str,
+    issue_num: int,
+    token: str | None = None,
+    *,
+    max_retries: int = 2,
+    timeout_s: float = 8.0,
+    opener: Callable[..., object] | None = None,
+    sleep_fn: Callable[[float], None] = time.sleep,
+) -> tuple[str, str]:
+    """Check whether `#<issue_num>` is an OPEN non-PR issue in `repo`.
+
+    Returns `(status, detail)` where status is one of:
+    `open`, `closed`, `is_pr`, `not_found`, or `warn` (transient API/network error after retries).
+    """
+    url = f"https://api.github.com/repos/{repo}/issues/{issue_num}"
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "oasis7-check-rust-hygiene",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+
+    open_fn = opener or urllib.request.urlopen
+    last_err = ""
+    for attempt in range(max_retries + 1):
+        req = urllib.request.Request(url, headers=headers, method="GET")
+        try:
+            with open_fn(req, timeout=timeout_s) as resp:  # type: ignore[union-attr]
+                raw = resp.read().decode("utf-8", errors="replace")
+            payload = json.loads(raw)
+            if not isinstance(payload, dict):
+                return ("warn", f"unexpected GitHub API payload for #{issue_num}")
+            if "pull_request" in payload:
+                return ("is_pr", f"#{issue_num} is a pull request, not an open tracking issue")
+            state = str(payload.get("state", "")).lower()
+            if state == "open":
+                return ("open", "")
+            return ("closed", f"issue #{issue_num} is {state or 'not open'}")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return ("not_found", f"issue #{issue_num} does not exist in {repo}")
+            last_err = f"HTTP {exc.code}"
+            if exc.code in (403, 429, 500, 502, 503, 504) and attempt < max_retries:
+                sleep_fn(0.5 * (attempt + 1))
+                continue
+            return ("warn", f"GitHub API returned {last_err} for #{issue_num}; degrading to warning")
+        except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
+            last_err = str(exc)
+            if attempt < max_retries:
+                sleep_fn(0.5 * (attempt + 1))
+                continue
+            return ("warn", f"GitHub API error for #{issue_num} ({last_err}); degrading to warning")
+    return ("warn", f"GitHub API error for #{issue_num} ({last_err}); degrading to warning")
+
+
+def check_allow_dead_code_comments(
+    repo_root: Path,
+    base: str,
+    head: str,
+    *,
+    check_github_issues: bool = False,
+    github_repo: str = "",
+    github_token: str | None = None,
+    issue_fetcher: Callable[[str, int, str | None], tuple[str, str]] | None = None,
+) -> list[str]:
     for rev in (base, head):
         verify = subprocess.run(
             ["git", "-C", str(repo_root), "rev-parse", "--verify", f"{rev}^{{commit}}"],
@@ -322,6 +396,7 @@ def check_allow_dead_code_comments(repo_root: Path, base: str, head: str) -> lis
         raise RustHygieneError(f"git diff failed ({result.returncode}): {result.stderr.strip()}")
 
     violations: list[str] = []
+    referenced_entries: list[tuple[str, int, list[int]]] = []
     current_file: str | None = None
     prev_comment_text = ""
     current_line_no = 0
@@ -360,11 +435,49 @@ def check_allow_dead_code_comments(repo_root: Path, base: str, head: str) -> lis
                         "Add an explanatory comment referencing `#<issue>` on the same or preceding line "
                         "(e.g. `// dark: #7863`)."
                     )
+                else:
+                    nums: list[int] = []
+                    for src in (comment_part, prev_comment_text, attr_text):
+                        for raw_num in ISSUE_NUM_RE.findall(src):
+                            num = int(raw_num)
+                            if num not in nums:
+                                nums.append(num)
+                    if nums:
+                        referenced_entries.append((current_file, current_line_no, nums))
             prev_comment_text = comment_part
             current_line_no += 1
         elif raw_line.startswith(" "):
             _, prev_comment_text = _split_rust_code_and_comment(raw_line[1:])
             current_line_no += 1
+
+    if check_github_issues and github_repo and referenced_entries:
+        fetcher = issue_fetcher or fetch_github_issue_status
+        cache: dict[int, tuple[str, str]] = {}
+        warned: set[int] = set()
+        for rel_file, line_no, nums in referenced_entries:
+            statuses: list[tuple[int, str, str]] = []
+            for num in nums:
+                if num not in cache:
+                    cache[num] = fetcher(github_repo, num, github_token)
+                status, detail = cache[num]
+                if status == "warn" and num not in warned:
+                    print(f"check-rust-hygiene: WARN: {detail}", file=sys.stderr)
+                    warned.add(num)
+                statuses.append((num, status, detail))
+            if any(st in ("open", "warn") for _, st, _ in statuses):
+                continue
+            code_map = {
+                "not_found": "RUST_ALLOW_DEAD_CODE_ISSUE_NOT_FOUND",
+                "closed": "RUST_ALLOW_DEAD_CODE_ISSUE_CLOSED",
+                "is_pr": "RUST_ALLOW_DEAD_CODE_REF_IS_PR",
+            }
+            first_num, first_st, first_detail = statuses[0]
+            err_code = code_map.get(first_st, "RUST_ALLOW_DEAD_CODE_INVALID_ISSUE")
+            violations.append(
+                f"{rel_file}:{line_no} | {err_code} | "
+                f"Referenced #{first_num} is invalid ({first_detail}); reference an OPEN tracking issue."
+            )
+
     return violations
 
 
@@ -373,6 +486,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo-root", default=".", help="Repository root directory")
     parser.add_argument("--base", default=None, help="Optional git base ref for diff checks")
     parser.add_argument("--head", default=None, help="Optional git head ref for diff checks")
+    parser.add_argument(
+        "--check-github-issues",
+        action="store_true",
+        help="Verify that newly added allow(dead_code) `#<issue>` references are OPEN non-PR issues via GitHub API",
+    )
+    parser.add_argument(
+        "--github-repo",
+        default=os.environ.get("GITHUB_REPOSITORY", ""),
+        help="GitHub owner/repo slug for --check-github-issues (defaults to $GITHUB_REPOSITORY)",
+    )
     args = parser.parse_args(argv)
 
     if bool(args.base) != bool(args.head):
@@ -388,7 +511,14 @@ def main(argv: list[str] | None = None) -> int:
     violations: list[str] = []
     if args.base and args.head:
         try:
-            violations = check_allow_dead_code_comments(repo_root, args.base, args.head)
+            violations = check_allow_dead_code_comments(
+                repo_root,
+                args.base,
+                args.head,
+                check_github_issues=args.check_github_issues,
+                github_repo=args.github_repo,
+                github_token=os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN"),
+            )
         except RustHygieneError as exc:
             print(f"check-rust-hygiene: ERROR: {exc}", file=sys.stderr)
             return 2
@@ -398,7 +528,7 @@ def main(argv: list[str] | None = None) -> int:
         for path in orphans:
             print(f"  - {path}:1 | RUST_ORPHAN_SOURCE_FILE | Mount via `mod` / `include!` or delete unused source file.", file=sys.stderr)
     if violations:
-        print("check-rust-hygiene: FAIL: allow(dead_code) addition(s) missing `#<issue>` comment:", file=sys.stderr)
+        print("check-rust-hygiene: FAIL: allow(dead_code) addition(s) failed `#<issue>` hygiene check:", file=sys.stderr)
         for item in violations:
             print(f"  - {item}", file=sys.stderr)
     if orphans or violations:
