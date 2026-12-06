@@ -50,7 +50,7 @@ impl World {
             return Err(work.denied("response does not match catalog snapshot"));
         }
         work.invocation(view, grant, catalog, response, staged_context)?;
-        if grant.issued_at_tick > self.state.time {
+        if grant.issued_at_tick > view.time() {
             return Err(work.denied("grant is not issued at the current logical tick"));
         }
         let request_hash = work.request_hash(response)?;
@@ -97,7 +97,7 @@ impl World {
         }
         if grant
             .expires_at_tick
-            .is_some_and(|expiry| self.state.time > expiry)
+            .is_some_and(|expiry| view.time() > expiry)
         {
             return Err(work.denied("grant expired"));
         }
@@ -383,7 +383,7 @@ impl World {
         if view.head < world_head_before {
             return Err(work.denied("staged world head moved backwards"));
         }
-        if self.state.time > catalog.valid_until_tick {
+        if view.time() > catalog.valid_until_tick {
             return Err(work.denied("catalog expired before commit"));
         }
         let catalog_hash = work.catalog_hash(catalog)?;
@@ -437,11 +437,12 @@ impl World {
         catalog: &CapabilityCatalogSnapshot,
         manifest: &oasis7_wasm_abi::ModuleManifest,
         head: u64,
+        now: crate::WorldTime,
         work: &mut K,
     ) -> Result<(), K::Error> {
         if catalog.world_head != head
-            || catalog.logical_tick != self.state.time
-            || self.state.time > catalog.valid_until_tick
+            || catalog.logical_tick != now
+            || now > catalog.valid_until_tick
         {
             return Err(work.denied("catalog is stale"));
         }

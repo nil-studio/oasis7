@@ -68,7 +68,11 @@ impl<'world> MixedCommands<'world> {
                             }
                         })?);
                     };
-                    if grant.is_expired(world.state.time) {
+                    let now = self
+                        .stage
+                        .as_ref()
+                        .map_or(world.state.time, |stage| stage.state_time_for_route());
+                    if grant.is_expired(now) {
                         return Err(effects::paid_world_error(ctx, cap_ref.len(), || {
                             crate::WorldError::CapabilityExpired {
                                 cap_ref: cap_ref.to_owned(),

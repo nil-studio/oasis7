@@ -520,7 +520,7 @@ impl World {
             view,
             grant,
             &self.capability_revocation_state,
-            self.state.time,
+            view.time(),
             &mut work,
         )
     }
@@ -716,8 +716,8 @@ impl super::read_view::CommandReadView<'_> {
             || grant.expires_at_tick.is_none()
             || grant
                 .expires_at_tick
-                .is_some_and(|expiry| self.base.state.time > expiry)
-            || grant.issued_at_tick > self.base.state.time
+                .is_some_and(|expiry| self.time() > expiry)
+            || grant.issued_at_tick > self.time()
             || grant.scope.module_id != manifest.module_id
             || grant.scope.module_version != manifest.version
             || grant.scope.object_kind != "effect"
@@ -759,7 +759,7 @@ impl super::read_view::CommandReadView<'_> {
             self,
             &grant,
             &self.base.capability_revocation_state,
-            self.base.state.time,
+            self.time(),
             &mut work,
         )
     }

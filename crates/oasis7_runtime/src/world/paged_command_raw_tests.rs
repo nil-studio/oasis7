@@ -1,7 +1,9 @@
 //! One-shot host protocol tests use the actual paid reader and command context.
 use super::tests::{bootstrap, limits, pages, parent, quota, work};
 use super::*;
-use crate::world::capability_authorization_command_stage::{IndexedCommandControl, run_raw_call};
+use crate::world::capability_authorization_command_stage::{
+    IndexedCommandControl, PaidRawModuleOutcome, run_raw_call, run_raw_outcome,
+};
 use crate::world::effect_event_stage::StageError;
 use oasis7_wasm_abi::{
     ModuleCallErrorCode, ModuleCallFailure, ModuleCallRequest, ModuleLimits, ModuleOutput,
@@ -395,4 +397,200 @@ fn raw_command_public_entry_distinguishes_host_and_same_pool_resource_failure() 
         drop(error);
         assert_eq!(memory.used(), 0);
     }
+}
+
+#[test]
+fn raw_command_generic_outcome_preserves_vm_failure_and_defers_output_suffix() {
+    for mode in 0..4 {
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let p = pages(&memory);
+        let owner = bootstrap(World::new(), &p);
+        let mut q = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+        let owner = owner
+            .bootstrap_effects(&mut p.clone(), &mut ctx)
+            .map_err(|(_, e)| e)
+            .unwrap();
+        let mut tx = ExecutionTransaction::begin(
+            parent(owner.roots().clone()),
+            [8; 32],
+            &p,
+            &memory,
+            limits(),
+        )
+        .unwrap();
+        let mut request = request();
+        request.limits.max_effects = 0;
+        request.limits.max_emits = 0;
+        request.limits.max_output_bytes = 0;
+        let raw = serde_cbor::to_vec(&ModuleOutput {
+            new_state: Some(vec![7; 8192]),
+            effects: vec![oasis7_wasm_abi::ModuleEffectIntent {
+                kind: "effect".into(),
+                params: serde_json::Value::Null,
+                cap_ref: "cap".into(),
+                cap_slot: None,
+            }],
+            emits: vec![oasis7_wasm_abi::ModuleEmit {
+                kind: "emit".into(),
+                payload: serde_json::Value::Null,
+            }],
+            tick_lifecycle: None,
+            output_bytes: 0,
+        })
+        .unwrap();
+        let expected_code = if mode == 0 {
+            ModuleCallErrorCode::Trap
+        } else {
+            ModuleCallErrorCode::PolicyDenied
+        };
+        let expected_detail = "provider-specific VM detail";
+        let mut sink = p.clone();
+        let outcome = tx
+            .contribute(|tx| {
+                ctx.contribute(|ctx| {
+                    let control =
+                        IndexedCommandControl::new(tx, &p, &mut sink, ctx, 8192, 1 << 20)?;
+                    let result =
+                        run_raw_outcome(&control, &request, 1 << 20, &mut |output, _, _| {
+                            if mode < 2 {
+                                return Err(WorkerExecutionErrorV1::Vm(ModuleCallFailure {
+                                    module_id: "original-module-id".into(),
+                                    trace_id: "original-trace-id".into(),
+                                    code: expected_code.clone(),
+                                    detail: expected_detail.into(),
+                                }));
+                            }
+                            output
+                                .consume_output(if mode == 2 { &[0xff] } else { &raw })
+                                .unwrap();
+                            Ok(())
+                        });
+                    if let Some((error, fee)) = control.take_owned_failure() {
+                        return Err(PagedActionError::from(StageError::PaidWorld {
+                            error,
+                            _fee: fee,
+                        }));
+                    }
+                    if let Some(error) = control.take_failure() {
+                        return Err(error.into());
+                    }
+                    result.map_err(PagedActionError::from)
+                })
+            })
+            .unwrap();
+        // A VM outcome is not a Host/Control failure and does not itself
+        // execute any consumer-specific denial or mutate the World.
+        assert!(!ctx.is_poisoned());
+        drop(sink);
+        drop(ctx);
+        drop(tx);
+        drop(owner);
+        drop(p);
+        match &outcome {
+            PaidRawModuleOutcome::Vm(paid) if mode < 2 => {
+                let failure = paid.failure();
+                assert_eq!(failure.module_id, "original-module-id");
+                assert_eq!(failure.trace_id, "original-trace-id");
+                assert_eq!(failure.code, expected_code);
+                assert_eq!(failure.detail, expected_detail);
+                assert!(memory.used() >= failure.detail.len());
+            }
+            PaidRawModuleOutcome::Vm(paid) if mode == 2 => {
+                assert_eq!(paid.failure().code, ModuleCallErrorCode::InvalidOutput);
+                assert_eq!(paid.failure().detail, "invalid module output");
+                assert_eq!(paid.failure().module_id, request.module_id);
+                assert_eq!(paid.failure().trace_id, request.trace_id);
+            }
+            PaidRawModuleOutcome::Output(paid) if mode == 3 => {
+                // A pure consumer must see this state before its own output
+                // limit check. The generic gate has no manifest/purity input.
+                assert_eq!(paid.output().new_state.as_deref(), Some(&vec![7; 8192][..]));
+                assert_eq!(paid.output().output_bytes, raw.len() as u64);
+                assert!(
+                    oasis7_wasm_abi::module_raw_output::validate_module_output_limits_v1(
+                        &request,
+                        paid.output()
+                    )
+                    .is_err()
+                );
+                assert_eq!(memory.used(), paid.reserved_owned_bytes());
+            }
+            _ => panic!("wrong generic outcome mode={mode}"),
+        }
+        drop(outcome);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn raw_command_adapter_releases_overlimit_graph_before_paid_denial_at_seam() {
+    let capacity = 256 << 20;
+    let memory = MemoryBudget::new(capacity, 0).unwrap();
+    let p = pages(&memory);
+    let owner = bootstrap(World::new(), &p);
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let owner = owner
+        .bootstrap_effects(&mut p.clone(), &mut ctx)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    let mut tx = ExecutionTransaction::begin(
+        parent(owner.roots().clone()),
+        [8; 32],
+        &p,
+        &memory,
+        limits(),
+    )
+    .unwrap();
+    let mut sink = p.clone();
+    let mut request = request();
+    request.limits.max_output_bytes = 0;
+    let bytes = wire();
+    let error = tx
+        .contribute(|tx| {
+            ctx.contribute(|ctx| {
+                let control = IndexedCommandControl::new(tx, &p, &mut sink, ctx, 8192, 1 << 20)?;
+                let outcome = run_raw_outcome(&control, &request, 1 << 20, &mut |output, _, _| {
+                    output.consume_output(&bytes).unwrap();
+                    Ok(())
+                })
+                .map_err(PagedActionError::from)?;
+                // This deliberately isolates the adapter seam. A real bounded worker
+                // has already returned/released its transport lease at this point;
+                // no claim is made that this blocker reproduces a native worker peak.
+                let blocker = memory
+                    .reserve(
+                        capacity - memory.used() - 1,
+                        oasis7_proto::memory_budget::MemoryClass::Ordinary,
+                    )
+                    .unwrap();
+                let result = outcome.into_command(&control, &request);
+                drop(blocker);
+                if let Some((error, fee)) = control.take_owned_failure() {
+                    return Err(PagedActionError::from(StageError::PaidWorld {
+                        error,
+                        _fee: fee,
+                    }));
+                }
+                if let Some(error) = control.take_failure() {
+                    return Err(error.into());
+                }
+                result.map_err(PagedActionError::from)
+            })
+        })
+        .err()
+        .expect("overlimit graph was accepted");
+    assert!(matches!(&error, PagedActionError::Effects(_)), "{error:?}");
+    assert!(format!("{error:?}").contains("output bytes exceeded"));
+    assert!(ctx.is_poisoned());
+    drop(sink);
+    drop(ctx);
+    drop(tx);
+    drop(owner);
+    drop(p);
+    assert!(memory.used() > 0, "escaping denial lost its fee");
+    drop(error);
+    assert_eq!(memory.used(), 0);
 }

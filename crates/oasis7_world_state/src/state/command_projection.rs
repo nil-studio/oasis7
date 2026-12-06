@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 /// Changed state projections owned by a trusted command stage.
 #[derive(Debug, Clone, Copy)]
 pub struct CommandStateOverlay<'a> {
+    /// The actual candidate clock, when preparation advances the base tick.
+    pub time: Option<u64>,
     pub module_states: &'a BTreeMap<String, Vec<u8>>,
     pub resources: &'a BTreeMap<ResourceKind, i64>,
     pub agents: &'a BTreeMap<String, AgentCell>,

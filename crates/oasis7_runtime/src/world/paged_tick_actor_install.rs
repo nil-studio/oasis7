@@ -1,0 +1,188 @@
+//! Private prepared installation for actual ordinary-tick Agent field deltas.
+//!
+//! Registration is the only path that rebuilds the native Agent map's key
+//! skeleton. The skeleton remains private and unreadable until its Ready install
+//! moves every old cell or paid registration cell into the prepared slots.
+use super::{AgentRows, LatestMapFee};
+use crate::{agent_cell::AgentCell, world::World};
+use oasis7_agent_api::{
+    world_action::{BodyKernelView, GeoPos},
+    world_entity::RobotBodySpec,
+    world_resource::ResourceStock,
+};
+use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
+use oasis7_world_state::{
+    agent_state::{AgentBodyState, AgentState},
+    control_page_cbor::ControlPageContext,
+    state::core_policy_transition::PreparedAgentMove,
+};
+use std::{collections::BTreeMap, mem::size_of};
+
+use super::super::super::{
+    Admitted, MapAllocations, PagedActionError, PreparedMap, Update, Updates,
+};
+
+/// Persistent charge ledger for the native canonical `WorldState.agents` map.
+/// The Paged owner must drop its World before this ledger.
+#[derive(Default)]
+pub(in crate::world) struct AgentFieldAllocations {
+    map: MapAllocations,
+}
+
+/// Complete private actor-field work product for one future final Ready.
+/// Neither the skeleton nor its placeholder cells may be read or serialized.
+pub(in crate::world) struct PreparedAgentFields {
+    registrations: Option<PreparedMap<AgentCell>>,
+    moves: BTreeMap<String, Update<PreparedAgentMove>>,
+    // Update values, keys and their BTree nodes must die before this fee.
+    movement_structure: LatestMapFee,
+    _holder: MemoryReservation,
+}
+
+/// Heapless placeholder used only inside the private prepared map skeleton and
+/// paid update carriers. Its empty values are replaced before any map escapes.
+/// Every field is spelled out so a schema addition fails compilation here.
+fn unread_agent_slot() -> AgentCell {
+    AgentCell {
+        state: AgentState {
+            agent_id: String::new(),
+            pos: GeoPos {
+                x_cm: 0,
+                y_cm: 0,
+                z_cm: 0,
+            },
+            body: RobotBodySpec {
+                kind: String::new(),
+                height_cm: 0,
+            },
+            resources: ResourceStock {
+                amounts: BTreeMap::new(),
+            },
+            body_view: BodyKernelView {
+                mass_kg: 0,
+                radius_cm: 0,
+                thrust_limit: 0,
+                cross_section_cm2: 0,
+            },
+            body_state: AgentBodyState {
+                frame_kind: String::new(),
+                slot_capacity: 0,
+                slots: Vec::new(),
+                expansion_level: 0,
+                cargo_entries: Vec::new(),
+            },
+        },
+        mailbox: std::collections::VecDeque::new(),
+        last_active: 0,
+        activity: None,
+        intent: None,
+    }
+}
+
+impl PreparedAgentFields {
+    /// Freeze the latest registrations and Copy moves before the final P/Ready.
+    /// No registration means no canonical Agent map reconstruction.
+    pub(in crate::world) fn prepare<C: FnMut() -> bool>(
+        rows: AgentRows<'_>,
+        previous: &AgentFieldAllocations,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, PagedActionError> {
+        ctx.contribute(|ctx| Self::prepare_inner(rows, previous, ctx))
+    }
+
+    fn prepare_inner<C: FnMut() -> bool>(
+        mut rows: AgentRows<'_>,
+        previous: &AgentFieldAllocations,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, PagedActionError> {
+        ctx.qualify_owned_control_allocations()?;
+        ctx.charge_work(1, 0)?;
+        let maximum_agent_count = rows
+            .base
+            .state
+            .agents
+            .len()
+            .checked_add(rows.registered.len())
+            .ok_or(PagedActionError::Invalid("tick actor install count"))?;
+        ctx.charge_work(rows.values.len() as u64, 0)?;
+        for id in rows.values.keys() {
+            super::pay_lookup(maximum_agent_count, id, ctx)?;
+        }
+        let holder = ctx
+            .memory_budget()
+            .reserve(size_of::<Self>(), MemoryClass::Ordinary)?;
+
+        let registrations = if rows.registered.is_empty() {
+            None
+        } else {
+            let count = rows.registered.len();
+            let mut updates = Updates::<AgentCell>::new(count, ctx)?;
+            // The source latest map keeps its own node fee while entries are
+            // consumed. Its values are opaque paid cells, never cloned.
+            for (id, registered) in std::mem::take(&mut rows.registered) {
+                let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+                let mut update = Update::new(&id, Admitted::new(unread_agent_slot(), marker), ctx)?;
+                if !matches!(
+                    registered.value.cell().mailbox.front(),
+                    Some(crate::DomainEvent::AgentRegistered { agent_id, .. })
+                        if agent_id == &id
+                ) {
+                    return Err(PagedActionError::Invalid(
+                        "tick registration mailbox missing actual registration event",
+                    ));
+                }
+                registered
+                    .value
+                    .prepare_into_slot(&mut update.value, &mut update.fee)?;
+                updates.push(update)?;
+            }
+            // All actual source entries are gone; only now return their node
+            // fee. This also runs on error after the consumed map drops.
+            drop(std::mem::take(&mut rows.registered_structure));
+            Some(PreparedMap::prepare_many(
+                &rows.base.state.agents,
+                updates,
+                unread_agent_slot,
+                &previous.map,
+                ctx,
+            )?)
+        };
+
+        Ok(Self {
+            registrations,
+            moves: std::mem::take(&mut rows.values),
+            movement_structure: std::mem::take(&mut rows.structure),
+            _holder: holder,
+        })
+    }
+
+    /// Install into the canonical World after the complete E has qualified.
+    /// This path performs only map lookups, moves and Copy-field assignments.
+    pub(in crate::world) fn install(self, world: &mut World, previous: &mut AgentFieldAllocations) {
+        let Self {
+            registrations,
+            moves,
+            movement_structure,
+            _holder,
+        } = self;
+        if let Some(registrations) = registrations {
+            registrations.install(&mut world.state.agents, &mut previous.map);
+        }
+        for (id, update) in moves {
+            let cell = world
+                .state
+                .agents
+                .get_mut(&id)
+                .expect("prepared Agent move target");
+            cell.state.pos = update.value.pos;
+            cell.last_active = update.value.last_active;
+        }
+        // `moves` and every key/value have been consumed before their nodes fee.
+        drop(movement_structure);
+        drop(_holder);
+    }
+}
+
+#[cfg(test)]
+#[path = "paged_tick_actor_install_tests.rs"]
+mod tests;

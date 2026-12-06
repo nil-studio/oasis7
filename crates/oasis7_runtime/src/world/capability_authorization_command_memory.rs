@@ -164,6 +164,7 @@ impl<'a> TrustedCommandStage<'a> {
         } = CommandSeed::new(base, backend)?;
         Ok(Self {
             base,
+            now: base.state.time,
             base_head: None,
             module_cache: cache,
             module_cache_additions: Vec::new(),
@@ -424,7 +425,7 @@ impl TrustedCommandStage<'_> {
             charge.payer_agent_id.clone(),
             super::super::super::state::CommandAgentResourceUpdate {
                 resources,
-                last_active: base.state.time,
+                last_active: self.now,
             },
         );
         self.add_resource_update(charge.compute_fee_kind, charge.compute_fee_amount);
@@ -489,7 +490,7 @@ impl TrustedCommandStage<'_> {
         )?;
         let error_kind = match self.base.capabilities.get(cap_ref) {
             None => Some(0),
-            Some(grant) if grant.is_expired(self.base.state.time) => Some(1),
+            Some(grant) if grant.is_expired(self.now) => Some(1),
             Some(grant) => {
                 for allowed in &grant.effect_kinds {
                     io.charge_work_at_depth(1, add(allowed.len(), kind.len())? as u64, 2)?;

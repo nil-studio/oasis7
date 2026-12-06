@@ -71,6 +71,142 @@ impl ModuleSandbox for CountingSandbox {
 }
 
 #[test]
+fn command_projection_uses_candidate_clock_without_mutating_base_state() {
+    use crate::state::{CommandStateOverlay, WorldStateProjection};
+    let mut world = World::new();
+    world.state.time = 7;
+    let before = serde_cbor::to_vec(&world.state).unwrap();
+    let module_states = std::collections::BTreeMap::from([("instance.clock".into(), vec![3, 5])]);
+    let resources = std::collections::BTreeMap::new();
+    let agents = std::collections::BTreeMap::new();
+    for time in [None, Some(8), Some(u64::MAX)] {
+        let projection = WorldStateProjection::borrowed(&world.state).with_command_overlay(
+            CommandStateOverlay {
+                time,
+                module_states: &module_states,
+                resources: &resources,
+                agents: &agents,
+            },
+        );
+        // The independent oracle is the original state encoder on a materialized
+        // test-only copy, with both actual changed fields applied.
+        let mut expected = world.state.clone();
+        expected.time = time.unwrap_or(7);
+        expected
+            .module_states
+            .insert("instance.clock".into(), vec![3, 5]);
+        assert_eq!(
+            serde_cbor::to_vec(&projection).unwrap(),
+            serde_cbor::to_vec(&expected).unwrap()
+        );
+        assert_eq!(
+            serde_json::to_vec(&projection).unwrap(),
+            serde_json::to_vec(&expected).unwrap()
+        );
+    }
+    assert_eq!(world.state.time, 7);
+    assert_eq!(serde_cbor::to_vec(&world.state).unwrap(), before);
+}
+
+#[test]
+fn ordinary_module_output_rejects_pure_state_before_output_byte_limit() {
+    let mut world = World::new();
+    let mut manifest = manifest_with_subscription("hash-priority", "world.tick");
+    manifest.kind = ModuleKind::Pure;
+    manifest.limits.max_output_bytes = 0;
+    let output = ModuleOutput {
+        new_state: Some(vec![7]),
+        effects: Vec::new(),
+        emits: Vec::new(),
+        tick_lifecycle: None,
+        output_bytes: 1,
+    };
+    let mut sandbox = CountingSandbox::default();
+    let error = process_module_output_for_target(
+        &mut world,
+        "m.priority",
+        "instance.priority",
+        "trace-priority",
+        &manifest,
+        0,
+        &output,
+        &mut sandbox,
+    )
+    .map_err(super::super::capability_authorization_command_stage::legacy_module_call_error)
+    .expect_err("pure state is invalid even when the byte limit is also exceeded");
+    match error {
+        WorldError::ModuleCallFailed { code, detail, .. } => {
+            assert_eq!(code, ModuleCallErrorCode::InvalidOutput);
+            assert_eq!(detail, "pure module returned new_state");
+        }
+        other => panic!("unexpected failure: {other:?}"),
+    }
+    assert_eq!(sandbox.calls, 0);
+}
+
+#[test]
+fn ordinary_module_output_preserves_capability_rejection_details() {
+    for (slot, cap_ref, expected) in [
+        (Some("missing-slot"), "", "cap_slot not bound missing-slot"),
+        (
+            Some("bound-slot"),
+            "cap.other",
+            "cap_slot bound-slot conflicts with cap_ref cap.other",
+        ),
+        (None, "", "cap_ref is empty"),
+        (None, "cap.other", "cap_ref not allowed cap.other"),
+    ] {
+        let mut world = World::new();
+        let mut manifest = manifest_with_subscription("hash-caps", "world.tick");
+        manifest
+            .abi_contract
+            .cap_slots
+            .insert("bound-slot".into(), "cap.bound".into());
+        manifest.required_caps = vec!["cap.bound".into()];
+        let output = ModuleOutput {
+            new_state: None,
+            effects: vec![oasis7_wasm_abi::ModuleEffectIntent {
+                kind: "effect".into(),
+                params: serde_json::Value::Null,
+                cap_ref: cap_ref.into(),
+                cap_slot: slot.map(str::to_owned),
+            }],
+            emits: Vec::new(),
+            tick_lifecycle: None,
+            output_bytes: 0,
+        };
+        let mut sandbox = CountingSandbox::default();
+        let error = process_module_output_for_target(
+            &mut world,
+            "m.caps",
+            "instance.caps",
+            "trace-caps",
+            &manifest,
+            0,
+            &output,
+            &mut sandbox,
+        )
+        .map_err(super::super::capability_authorization_command_stage::legacy_module_call_error)
+        .expect_err("invalid capability must be rejected before policy execution");
+        match error {
+            WorldError::ModuleCallFailed {
+                module_id,
+                trace_id,
+                code,
+                detail,
+            } => {
+                assert_eq!(module_id, "m.caps");
+                assert_eq!(trace_id, "trace-caps");
+                assert_eq!(code, ModuleCallErrorCode::CapsDenied);
+                assert_eq!(detail, expected);
+            }
+            other => panic!("unexpected failure: {other:?}"),
+        }
+        assert_eq!(sandbox.calls, 0);
+    }
+}
+
+#[test]
 fn prepared_subscription_cache_key_tracks_manifest_identity() {
     let base = manifest_with_subscription("hash-a", "world.tick");
     let changed_hash = manifest_with_subscription("hash-b", "world.tick");

@@ -625,6 +625,7 @@ impl World {
         let module_states = std::collections::BTreeMap::new();
         let state_projection = WorldStateProjection::borrowed(&self.state)
             .with_command_overlay(CommandStateOverlay {
+                time: None,
                 module_states: &module_states,
                 resources: &prepared.resources,
                 agents: &agents,
@@ -649,6 +650,7 @@ impl World {
         let module_states = std::collections::BTreeMap::new();
         let mut projection = WorldStateProjection::borrowed(&self.state)
             .with_command_overlay(CommandStateOverlay {
+                time: None,
                 module_states: &module_states,
                 resources: instance
                     .map(|delta| &delta.resources)
@@ -676,6 +678,7 @@ impl World {
         let empty_module_states = std::collections::BTreeMap::new();
         let projection = WorldStateProjection::borrowed(&self.state)
             .with_command_overlay(CommandStateOverlay {
+                time: None,
                 module_states: &empty_module_states,
                 resources: &empty_resources,
                 agents: &agents,
@@ -879,6 +882,7 @@ impl World {
         let module_states = std::collections::BTreeMap::new();
         let projection = WorldStateProjection::borrowed(&self.state)
             .with_command_overlay(CommandStateOverlay {
+                time: None,
                 module_states: &module_states,
                 resources: &market.resources,
                 agents: &agents,

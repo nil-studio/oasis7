@@ -235,7 +235,11 @@ where
                 .is_empty(),
         );
     let mut output = serializer.serialize_struct("WorldState", field_count)?;
-    serialize_prefix(&mut output, state)?;
+    serialize_prefix(
+        &mut output,
+        state,
+        command_overlay.and_then(|overlay| overlay.time),
+    )?;
     if let Some(overlay) = world_rule_overlay {
         output.serialize_field("world_rules", &overlay.rules)?;
     } else if let Some(continuity) =

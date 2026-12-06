@@ -19,7 +19,10 @@ use super::super::{
 use super::PreparedSubscriptionCacheEntry;
 use super::World;
 use super::capability_authorization_command_stage::{
-    ModuleCallTarget, TrustedCommandStage, execute_module_call_for_target,
+    ModuleBusinessFailureView, ModuleCallFailureForTarget, ModuleCallFaultOf, ModuleCallOutput,
+    ModuleCallTarget, ModuleManifestView, ModulePreparationFailure, ModulePreparationFaultOf,
+    ModuleTraceOwner, ModuleVmFailureView, PreparedPolicyCall, TrustedCommandStage,
+    execute_module_call_for_target, legacy_module_call_error,
 };
 use super::module_runtime_labels::{module_kind_label, module_role_label};
 use oasis7_agent_api::world_action::ModuleInstallTarget;
@@ -44,87 +47,98 @@ pub(super) fn process_module_output_for_target<T: ModuleCallTarget + ?Sized>(
     manifest: &ModuleManifest,
     input_bytes: u64,
     output: &ModuleOutput,
-    sandbox: &mut dyn ModuleSandbox,
-) -> Result<(), WorldError> {
+    sandbox: &mut T::Backend<'_>,
+) -> Result<(), ModuleCallFaultOf<T>> {
     if manifest.kind == ModuleKind::Pure && output.new_state.is_some() {
-        return target.module_call_failed_for_call(ModuleCallFailure {
-            module_id: module_id.to_string(),
-            trace_id: trace_id.to_string(),
-            code: ModuleCallErrorCode::InvalidOutput,
-            detail: "pure module returned new_state".to_string(),
-        });
+        return reject_module_output(
+            target,
+            module_id,
+            trace_id,
+            ModuleCallErrorCode::InvalidOutput,
+            format_args!("pure module returned new_state"),
+        );
     }
     if count_exceeds_limit(output.effects.len(), manifest.limits.max_effects) {
-        return target.module_call_failed_for_call(ModuleCallFailure {
-            module_id: module_id.to_string(),
-            trace_id: trace_id.to_string(),
-            code: ModuleCallErrorCode::EffectLimitExceeded,
-            detail: "effects exceeded".to_string(),
-        });
+        return reject_module_output(
+            target,
+            module_id,
+            trace_id,
+            ModuleCallErrorCode::EffectLimitExceeded,
+            format_args!("effects exceeded"),
+        );
     }
     if count_exceeds_limit(output.emits.len(), manifest.limits.max_emits) {
-        return target.module_call_failed_for_call(ModuleCallFailure {
-            module_id: module_id.to_string(),
-            trace_id: trace_id.to_string(),
-            code: ModuleCallErrorCode::EmitLimitExceeded,
-            detail: "emits exceeded".to_string(),
-        });
+        return reject_module_output(
+            target,
+            module_id,
+            trace_id,
+            ModuleCallErrorCode::EmitLimitExceeded,
+            format_args!("emits exceeded"),
+        );
     }
     if output.output_bytes > manifest.limits.max_output_bytes {
-        return target.module_call_failed_for_call(ModuleCallFailure {
-            module_id: module_id.to_string(),
-            trace_id: trace_id.to_string(),
-            code: ModuleCallErrorCode::OutputTooLarge,
-            detail: "output bytes exceeded".to_string(),
-        });
+        return reject_module_output(
+            target,
+            module_id,
+            trace_id,
+            ModuleCallErrorCode::OutputTooLarge,
+            format_args!("output bytes exceeded"),
+        );
     }
 
+    let _caps_backing = target
+        .reserve_module_call_scratch(output.effects.len(), std::mem::size_of::<&str>())
+        .map_err(ModuleCallFailureForTarget::Fatal)?;
     let mut resolved_caps = Vec::with_capacity(output.effects.len());
     for effect in &output.effects {
         let resolved_cap_ref = if let Some(slot) = effect.cap_slot.as_deref() {
             let Some(bound_cap_ref) = manifest.abi_contract.cap_slots.get(slot) else {
-                return target.module_call_failed_for_call(ModuleCallFailure {
-                    module_id: module_id.to_string(),
-                    trace_id: trace_id.to_string(),
-                    code: ModuleCallErrorCode::CapsDenied,
-                    detail: format!("cap_slot not bound {}", slot),
-                });
+                return reject_module_output(
+                    target,
+                    module_id,
+                    trace_id,
+                    ModuleCallErrorCode::CapsDenied,
+                    format_args!("cap_slot not bound {}", slot),
+                );
             };
             if !effect.cap_ref.trim().is_empty() && effect.cap_ref != *bound_cap_ref {
-                return target.module_call_failed_for_call(ModuleCallFailure {
-                    module_id: module_id.to_string(),
-                    trace_id: trace_id.to_string(),
-                    code: ModuleCallErrorCode::CapsDenied,
-                    detail: format!(
+                return reject_module_output(
+                    target,
+                    module_id,
+                    trace_id,
+                    ModuleCallErrorCode::CapsDenied,
+                    format_args!(
                         "cap_slot {} conflicts with cap_ref {}",
                         slot, effect.cap_ref
                     ),
-                });
+                );
             }
-            bound_cap_ref.clone()
+            bound_cap_ref.as_str()
         } else {
             if effect.cap_ref.trim().is_empty() {
-                return target.module_call_failed_for_call(ModuleCallFailure {
-                    module_id: module_id.to_string(),
-                    trace_id: trace_id.to_string(),
-                    code: ModuleCallErrorCode::CapsDenied,
-                    detail: "cap_ref is empty".to_string(),
-                });
+                return reject_module_output(
+                    target,
+                    module_id,
+                    trace_id,
+                    ModuleCallErrorCode::CapsDenied,
+                    format_args!("cap_ref is empty"),
+                );
             }
-            effect.cap_ref.clone()
+            effect.cap_ref.as_str()
         };
 
         if !manifest
             .required_caps
             .iter()
-            .any(|cap| cap == &resolved_cap_ref)
+            .any(|cap| cap == resolved_cap_ref)
         {
-            return target.module_call_failed_for_call(ModuleCallFailure {
-                module_id: module_id.to_string(),
-                trace_id: trace_id.to_string(),
-                code: ModuleCallErrorCode::CapsDenied,
-                detail: format!("cap_ref not allowed {}", resolved_cap_ref),
-            });
+            return reject_module_output(
+                target,
+                module_id,
+                trace_id,
+                ModuleCallErrorCode::CapsDenied,
+                format_args!("cap_ref not allowed {}", resolved_cap_ref),
+            );
         }
 
         if let Err(failure) = enforce_pure_policy_hooks_for_target(
@@ -133,10 +147,20 @@ pub(super) fn process_module_output_for_target<T: ModuleCallTarget + ?Sized>(
             trace_id,
             manifest,
             effect,
-            &resolved_cap_ref,
+            resolved_cap_ref,
             sandbox,
         ) {
-            return target.module_call_failed_for_call(failure);
+            return match failure {
+                ModuleCallFailureForTarget::Vm(failure) => {
+                    target
+                        .module_call_failed_for_call(&failure)
+                        .map_err(ModuleCallFailureForTarget::Fatal)?;
+                    Err(ModuleCallFailureForTarget::Vm(failure))
+                }
+                ModuleCallFailureForTarget::Fatal(error) => {
+                    Err(ModuleCallFailureForTarget::Fatal(error))
+                }
+            };
         }
         resolved_caps.push(resolved_cap_ref);
     }
@@ -148,74 +172,125 @@ pub(super) fn process_module_output_for_target<T: ModuleCallTarget + ?Sized>(
         input_bytes,
         output,
     ) {
-        return target.module_call_failed_for_call(failure);
+        return match failure {
+            ModuleCallFailureForTarget::Vm(failure) => {
+                target
+                    .module_call_failed_for_call(&failure)
+                    .map_err(ModuleCallFailureForTarget::Fatal)?;
+                Err(ModuleCallFailureForTarget::Vm(failure))
+            }
+            ModuleCallFailureForTarget::Fatal(error) => {
+                Err(ModuleCallFailureForTarget::Fatal(error))
+            }
+        };
     }
 
-    let mut intents = Vec::new();
+    let _intent_backing = target
+        .reserve_module_call_scratch(output.effects.len(), std::mem::size_of::<T::Intent>())
+        .map_err(ModuleCallFailureForTarget::Fatal)?;
+    let mut intents = Vec::with_capacity(output.effects.len());
     for (effect, resolved_cap_ref) in output.effects.iter().zip(resolved_caps) {
         let intent = match target.build_effect_intent_for_call(
             &effect.kind,
             &effect.params,
-            &resolved_cap_ref,
+            resolved_cap_ref,
             module_id,
         ) {
             Ok(intent) => intent,
-            Err(err) => {
-                let (code, detail) = match err {
-                    WorldError::CapabilityMissing { cap_ref } => (
+            Err(ModulePreparationFailure::Fatal(error)) => {
+                return Err(ModuleCallFailureForTarget::Fatal(error));
+            }
+            Err(ModulePreparationFailure::Business(error)) => {
+                return match error.world_error() {
+                    WorldError::CapabilityMissing { cap_ref } => reject_module_output(
+                        target,
+                        module_id,
+                        trace_id,
                         ModuleCallErrorCode::CapsDenied,
-                        format!("cap missing {cap_ref}"),
+                        format_args!("cap missing {cap_ref}"),
                     ),
-                    WorldError::CapabilityExpired { cap_ref } => (
+                    WorldError::CapabilityExpired { cap_ref } => reject_module_output(
+                        target,
+                        module_id,
+                        trace_id,
                         ModuleCallErrorCode::CapsDenied,
-                        format!("cap expired {cap_ref}"),
+                        format_args!("cap expired {cap_ref}"),
                     ),
-                    WorldError::CapabilityNotAllowed { cap_ref, kind } => (
+                    WorldError::CapabilityNotAllowed { cap_ref, kind } => reject_module_output(
+                        target,
+                        module_id,
+                        trace_id,
                         ModuleCallErrorCode::CapsDenied,
-                        format!("cap not allowed {cap_ref} {kind}"),
+                        format_args!("cap not allowed {cap_ref} {kind}"),
                     ),
-                    WorldError::PolicyDenied { reason, .. } => {
-                        (ModuleCallErrorCode::PolicyDenied, reason)
-                    }
-                    other => (ModuleCallErrorCode::InvalidOutput, format!("{other:?}")),
+                    WorldError::PolicyDenied { reason, .. } => reject_module_output(
+                        target,
+                        module_id,
+                        trace_id,
+                        ModuleCallErrorCode::PolicyDenied,
+                        format_args!("{reason}"),
+                    ),
+                    other => reject_module_output(
+                        target,
+                        module_id,
+                        trace_id,
+                        ModuleCallErrorCode::InvalidOutput,
+                        format_args!("{other:?}"),
+                    ),
                 };
-                return target.module_call_failed_for_call(ModuleCallFailure {
-                    module_id: module_id.to_string(),
-                    trace_id: trace_id.to_string(),
-                    code,
-                    detail,
-                });
             }
         };
         intents.push(intent);
     }
 
     if let Some(state) = &output.new_state {
-        target.append_module_event_for_call(WorldEventBody::ModuleStateUpdated(
-            ModuleStateUpdate {
-                module_id: state_key.to_string(),
-                trace_id: trace_id.to_string(),
-                state: state.clone(),
-            },
-        ))?;
+        target
+            .append_module_state_for_call(state_key, trace_id, state)
+            .map_err(ModuleCallFailureForTarget::Fatal)?;
     }
 
     for intent in intents {
-        target.append_module_event_for_call(WorldEventBody::EffectQueued(intent))?;
+        target
+            .append_module_effect_for_call(intent)
+            .map_err(ModuleCallFailureForTarget::Fatal)?;
     }
 
     for emit in &output.emits {
-        target.append_module_event_for_call(WorldEventBody::ModuleEmitted(ModuleEmitEvent {
-            module_id: module_id.to_string(),
-            trace_id: trace_id.to_string(),
-            kind: emit.kind.clone(),
-            payload: emit.payload.clone(),
-        }))?;
+        target
+            .append_module_emit_for_call(module_id, trace_id, &emit.kind, &emit.payload)
+            .map_err(ModuleCallFailureForTarget::Fatal)?;
     }
 
     Ok(())
 }
 
+fn make_module_rejection<T: ModuleCallTarget + ?Sized>(
+    target: &mut T,
+    module_id: &str,
+    trace_id: &str,
+    code: ModuleCallErrorCode,
+    detail: std::fmt::Arguments<'_>,
+) -> ModuleCallFaultOf<T> {
+    match target.module_call_rejected_for_call(module_id, trace_id, code, detail) {
+        Ok(failure) => ModuleCallFailureForTarget::Vm(failure),
+        Err(error) => ModuleCallFailureForTarget::Fatal(error),
+    }
+}
+fn reject_module_output<T: ModuleCallTarget + ?Sized>(
+    target: &mut T,
+    module_id: &str,
+    trace_id: &str,
+    code: ModuleCallErrorCode,
+    detail: std::fmt::Arguments<'_>,
+) -> Result<(), ModuleCallFaultOf<T>> {
+    let failure = target
+        .module_call_rejected_for_call(module_id, trace_id, code, detail)
+        .map_err(ModuleCallFailureForTarget::Fatal)?;
+    target
+        .module_call_failed_for_call(&failure)
+        .map_err(ModuleCallFailureForTarget::Fatal)?;
+    Err(ModuleCallFailureForTarget::Vm(failure))
+}
 fn enforce_pure_policy_hooks_for_target<T: ModuleCallTarget + ?Sized>(
     target: &mut T,
     module_id: &str,
@@ -223,142 +298,98 @@ fn enforce_pure_policy_hooks_for_target<T: ModuleCallTarget + ?Sized>(
     manifest: &ModuleManifest,
     effect: &oasis7_wasm_abi::ModuleEffectIntent,
     resolved_cap_ref: &str,
-    sandbox: &mut dyn ModuleSandbox,
-) -> Result<(), ModuleCallFailure> {
+    sandbox: &mut T::Backend<'_>,
+) -> Result<(), ModuleCallFaultOf<T>> {
     for policy_module_id in &manifest.abi_contract.policy_hooks {
-        let policy_manifest = target
-            .active_manifest_for_call(policy_module_id)
-            .map_err(|err| ModuleCallFailure {
-                module_id: module_id.to_string(),
-                trace_id: trace_id.to_string(),
-                code: ModuleCallErrorCode::PolicyDenied,
-                detail: format!(
-                    "pure policy hook {} not available: {err:?}",
-                    policy_module_id
-                ),
-            })?;
+        let policy_manifest_owner = match target.active_manifest_for_call(policy_module_id) {
+            Ok(manifest) => manifest,
+            Err(ModulePreparationFailure::Fatal(error)) => {
+                return Err(ModuleCallFailureForTarget::Fatal(error));
+            }
+            Err(ModulePreparationFailure::Business(error)) => {
+                return Err(make_module_rejection(
+                    target,
+                    module_id,
+                    trace_id,
+                    ModuleCallErrorCode::PolicyDenied,
+                    format_args!(
+                        "pure policy hook {} not available: {:?}",
+                        policy_module_id,
+                        error.world_error()
+                    ),
+                ));
+            }
+        };
+        let policy_manifest = policy_manifest_owner.manifest();
         if policy_manifest.kind != ModuleKind::Pure {
-            return Err(ModuleCallFailure {
-                module_id: module_id.to_string(),
-                trace_id: trace_id.to_string(),
-                code: ModuleCallErrorCode::PolicyDenied,
-                detail: format!("pure policy hook {} is not pure", policy_module_id),
-            });
+            return Err(make_module_rejection(
+                target,
+                module_id,
+                trace_id,
+                ModuleCallErrorCode::PolicyDenied,
+                format_args!("pure policy hook {} is not pure", policy_module_id),
+            ));
         }
-        let hook_trace_id = format!("policy-{trace_id}-{policy_module_id}");
-        let world_config_hash =
-            target
-                .current_manifest_hash_for_call()
-                .map_err(|err| ModuleCallFailure {
-                    module_id: module_id.to_string(),
-                    trace_id: trace_id.to_string(),
-                    code: ModuleCallErrorCode::PolicyDenied,
-                    detail: format!(
-                        "pure policy hook {} cannot read world config hash: {err:?}",
-                        policy_module_id
+        let PreparedPolicyCall {
+            trace: hook_trace,
+            input,
+        } = target.prepare_policy_hook_input_for_call(
+            module_id,
+            trace_id,
+            policy_module_id,
+            policy_manifest,
+            effect,
+            resolved_cap_ref,
+        )?;
+        let hook_output_owner = match target.call_module_raw_for_call(
+            policy_module_id,
+            hook_trace.text(),
+            input,
+            policy_manifest,
+            sandbox,
+        ) {
+            Ok(output) => output,
+            Err(ModuleCallFailureForTarget::Fatal(error)) => {
+                return Err(ModuleCallFailureForTarget::Fatal(error));
+            }
+            Err(ModuleCallFailureForTarget::Vm(failure)) => {
+                return Err(make_module_rejection(
+                    target,
+                    module_id,
+                    trace_id,
+                    ModuleCallErrorCode::PolicyDenied,
+                    format_args!(
+                        "pure policy hook {} call failed: {}",
+                        policy_module_id,
+                        failure.failure().detail
                     ),
-                })?;
-        let policy_manifest_hash =
-            hash_json(&policy_manifest).map_err(|err| ModuleCallFailure {
-                module_id: module_id.to_string(),
-                trace_id: trace_id.to_string(),
-                code: ModuleCallErrorCode::PolicyDenied,
-                detail: format!(
-                    "pure policy hook {} cannot hash module manifest: {err:?}",
-                    policy_module_id
-                ),
-            })?;
-        let ctx = ModuleContext {
-            v: "wasm-1".to_string(),
-            module_id: policy_module_id.clone(),
-            trace_id: hook_trace_id.clone(),
-            time: target.state_time_for_call(),
-            origin: ModuleCallOrigin {
-                kind: "module_policy".to_string(),
-                id: trace_id.to_string(),
-            },
-            caller: ModuleCallCaller::Module {
-                module_id: module_id.to_string(),
-            },
-            limits: policy_manifest.limits.clone(),
-            stage: Some("module_policy".to_string()),
-            world_config_hash: Some(world_config_hash),
-            manifest_hash: Some(policy_manifest_hash),
-            journal_height: Some(target.journal_height_for_call()),
-            module_version: Some(policy_manifest.version.clone()),
-            module_kind: Some(module_kind_label(&policy_manifest.kind).to_string()),
-            module_role: Some(module_role_label(&policy_manifest.role).to_string()),
+                ));
+            }
         };
-        let policy_payload = serde_json::json!({
-            "source_module_id": module_id,
-            "trace_id": trace_id,
-            "effect_kind": effect.kind,
-            "effect_params": effect.params,
-            "cap_ref": resolved_cap_ref,
-        });
-        let input = ModuleCallInput {
-            ctx,
-            event: None,
-            action: Some(
-                to_canonical_cbor(&policy_payload).map_err(|err| ModuleCallFailure {
-                    module_id: module_id.to_string(),
-                    trace_id: trace_id.to_string(),
-                    code: ModuleCallErrorCode::PolicyDenied,
-                    detail: format!(
-                        "pure policy hook {} input encode failed: {err:?}",
-                        policy_module_id
-                    ),
-                })?,
-            ),
-            state: None,
-        };
-        let input_bytes = to_canonical_cbor(&input).map_err(|err| ModuleCallFailure {
-            module_id: module_id.to_string(),
-            trace_id: trace_id.to_string(),
-            code: ModuleCallErrorCode::PolicyDenied,
-            detail: format!(
-                "pure policy hook {} input envelope encode failed: {err:?}",
-                policy_module_id
-            ),
-        })?;
-        let hook_output = target
-            .call_module_raw_for_call(
-                policy_module_id,
-                &hook_trace_id,
-                input_bytes,
-                &policy_manifest,
-                sandbox,
-            )
-            .map_err(|failure| ModuleCallFailure {
-                module_id: module_id.to_string(),
-                trace_id: trace_id.to_string(),
-                code: ModuleCallErrorCode::PolicyDenied,
-                detail: format!(
-                    "pure policy hook {} call failed: {}",
-                    policy_module_id, failure.detail
-                ),
-            })?;
+        let hook_output = hook_output_owner.module_output();
         if hook_output.new_state.is_some() || !hook_output.effects.is_empty() {
-            return Err(ModuleCallFailure {
-                module_id: module_id.to_string(),
-                trace_id: trace_id.to_string(),
-                code: ModuleCallErrorCode::PolicyDenied,
-                detail: format!(
+            return Err(make_module_rejection(
+                target,
+                module_id,
+                trace_id,
+                ModuleCallErrorCode::PolicyDenied,
+                format_args!(
                     "pure policy hook {} returned state/effects",
                     policy_module_id
                 ),
-            });
+            ));
         }
         if hook_output.emits.len() > 1 {
-            return Err(ModuleCallFailure {
-                module_id: module_id.to_string(),
-                trace_id: trace_id.to_string(),
-                code: ModuleCallErrorCode::PolicyDenied,
-                detail: format!(
+            return Err(make_module_rejection(
+                target,
+                module_id,
+                trace_id,
+                ModuleCallErrorCode::PolicyDenied,
+                format_args!(
                     "pure policy hook {} returned multiple emits",
                     policy_module_id
                 ),
-            });
+            ));
         }
         if let Some(emit) = hook_output.emits.first() {
             match emit.kind.as_str() {
@@ -367,34 +398,40 @@ fn enforce_pure_policy_hooks_for_target<T: ModuleCallTarget + ?Sized>(
                     let reason = emit
                         .payload
                         .get("reason")
-                        .and_then(|value| value.as_str())
+                        .and_then(|v| v.as_str())
                         .unwrap_or("pure_policy_denied");
-                    return Err(ModuleCallFailure {
-                        module_id: module_id.to_string(),
-                        trace_id: trace_id.to_string(),
-                        code: ModuleCallErrorCode::PolicyDenied,
-                        detail: format!(
+                    return Err(make_module_rejection(
+                        target,
+                        module_id,
+                        trace_id,
+                        ModuleCallErrorCode::PolicyDenied,
+                        format_args!(
                             "pure policy hook {} denied effect: {}",
                             policy_module_id, reason
                         ),
-                    });
+                    ));
                 }
                 other => {
-                    return Err(ModuleCallFailure {
-                        module_id: module_id.to_string(),
-                        trace_id: trace_id.to_string(),
-                        code: ModuleCallErrorCode::PolicyDenied,
-                        detail: format!(
+                    return Err(make_module_rejection(
+                        target,
+                        module_id,
+                        trace_id,
+                        ModuleCallErrorCode::PolicyDenied,
+                        format_args!(
                             "pure policy hook {} returned unknown emit {}",
                             policy_module_id, other
                         ),
-                    });
+                    ));
                 }
             }
         }
     }
     Ok(())
 }
+
+#[path = "module_policy_input.rs"]
+mod policy_input;
+pub(super) use policy_input::{policy_hook_payload, prepare_legacy_policy_hook_input};
 
 #[cfg(test)]
 #[path = "module_runtime_tests.rs"]
@@ -621,10 +658,11 @@ impl World {
             module_id,
             module_id,
             &manifest,
-            trace_id,
+            ModuleTraceOwner::Legacy(trace_id),
             input_bytes,
             sandbox,
         )
+        .map_err(legacy_module_call_error)
     }
 
     fn validate_required_module_capabilities(
@@ -647,8 +685,15 @@ impl World {
         sandbox: &mut dyn ModuleSandbox,
     ) -> Result<ModuleOutput, WorldError> {
         execute_module_call_for_target(
-            self, module_id, state_key, manifest, trace_id, input, sandbox,
+            self,
+            module_id,
+            state_key,
+            manifest,
+            ModuleTraceOwner::Legacy(trace_id),
+            input,
+            sandbox,
         )
+        .map_err(legacy_module_call_error)
     }
 
     pub(super) fn collect_active_module_invocations(
@@ -909,12 +954,37 @@ impl PreparedModuleArtifactRegistration {
 }
 
 impl ModuleCallTarget for World {
-    fn active_manifest_for_call(&self, module_id: &str) -> Result<ModuleManifest, WorldError> {
-        self.active_module_manifest(module_id).cloned()
+    type Output = ModuleOutput;
+    type Backend<'backend> = dyn ModuleSandbox + 'backend;
+    type Manifest = ModuleManifest;
+    type Hash = String;
+    type Intent = super::super::EffectIntent;
+    type Scratch = ();
+    type Input = Vec<u8>;
+    type VmFailure = ModuleCallFailure;
+    type BusinessFailure = WorldError;
+    type FatalError = WorldError;
+
+    fn reserve_module_call_scratch(
+        &mut self,
+        _count: usize,
+        _element_bytes: usize,
+    ) -> Result<(), WorldError> {
+        Ok(())
     }
 
-    fn current_manifest_hash_for_call(&self) -> Result<String, WorldError> {
+    fn active_manifest_for_call(
+        &self,
+        module_id: &str,
+    ) -> Result<ModuleManifest, ModulePreparationFaultOf<Self>> {
+        self.active_module_manifest(module_id)
+            .cloned()
+            .map_err(ModulePreparationFailure::Business)
+    }
+
+    fn current_manifest_hash_for_call(&self) -> Result<Self::Hash, ModulePreparationFaultOf<Self>> {
         self.current_manifest_hash()
+            .map_err(ModulePreparationFailure::Business)
     }
 
     fn state_time_for_call(&self) -> WorldTime {
@@ -931,20 +1001,93 @@ impl ModuleCallTarget for World {
         trace_id: &str,
         input: Vec<u8>,
         manifest: &ModuleManifest,
-        sandbox: &mut dyn ModuleSandbox,
-    ) -> Result<ModuleOutput, ModuleCallFailure> {
+        sandbox: &mut Self::Backend<'_>,
+    ) -> Result<ModuleOutput, ModuleCallFaultOf<Self>> {
         self.call_module_raw(module_id, trace_id, input, manifest, sandbox)
+            .map_err(ModuleCallFailureForTarget::Vm)
     }
 
     fn module_call_failed_for_call(
         &mut self,
-        failure: ModuleCallFailure,
+        failure: &ModuleCallFailure,
     ) -> Result<(), WorldError> {
-        self.module_call_failed(failure)
+        self.append_event(WorldEventBody::ModuleCallFailed(failure.clone()), None)
+            .map(|_| ())
     }
 
-    fn append_module_event_for_call(&mut self, body: WorldEventBody) -> Result<u64, WorldError> {
-        self.append_event(body, None)
+    fn prepare_policy_hook_input_for_call(
+        &mut self,
+        module_id: &str,
+        trace_id: &str,
+        policy_module_id: &str,
+        manifest: &ModuleManifest,
+        effect: &oasis7_wasm_abi::ModuleEffectIntent,
+        resolved_cap_ref: &str,
+    ) -> Result<PreparedPolicyCall<Vec<u8>>, ModuleCallFaultOf<Self>> {
+        prepare_legacy_policy_hook_input(
+            self,
+            module_id,
+            trace_id,
+            policy_module_id,
+            manifest,
+            effect,
+            resolved_cap_ref,
+        )
+    }
+    fn append_module_state_for_call(
+        &mut self,
+        state_key: &str,
+        trace_id: &str,
+        state: &[u8],
+    ) -> Result<u64, WorldError> {
+        self.append_event(
+            WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
+                module_id: state_key.to_owned(),
+                trace_id: trace_id.to_owned(),
+                state: state.to_vec(),
+            }),
+            None,
+        )
+    }
+
+    fn append_module_emit_for_call(
+        &mut self,
+        module_id: &str,
+        trace_id: &str,
+        kind: &str,
+        payload: &serde_json::Value,
+    ) -> Result<u64, WorldError> {
+        self.append_event(
+            WorldEventBody::ModuleEmitted(ModuleEmitEvent {
+                module_id: module_id.to_owned(),
+                trace_id: trace_id.to_owned(),
+                kind: kind.to_owned(),
+                payload: payload.clone(),
+            }),
+            None,
+        )
+    }
+
+    fn append_module_effect_for_call(
+        &mut self,
+        intent: super::super::EffectIntent,
+    ) -> Result<u64, WorldError> {
+        self.append_event(WorldEventBody::EffectQueued(intent), None)
+    }
+
+    fn module_call_rejected_for_call(
+        &mut self,
+        module_id: &str,
+        trace_id: &str,
+        code: ModuleCallErrorCode,
+        detail: std::fmt::Arguments<'_>,
+    ) -> Result<ModuleCallFailure, WorldError> {
+        Ok(ModuleCallFailure {
+            module_id: module_id.to_owned(),
+            trace_id: trace_id.to_owned(),
+            code,
+            detail: detail.to_string(),
+        })
     }
 
     fn try_charge_module_runtime_for_call(
@@ -954,8 +1097,9 @@ impl ModuleCallTarget for World {
         manifest: &ModuleManifest,
         input_bytes: u64,
         output: &ModuleOutput,
-    ) -> Result<(), ModuleCallFailure> {
+    ) -> Result<(), ModuleCallFaultOf<Self>> {
         self.try_charge_module_runtime(module_id, trace_id, manifest, input_bytes, output)
+            .map_err(ModuleCallFailureForTarget::Vm)
     }
 
     fn build_effect_intent_for_call(
@@ -964,7 +1108,7 @@ impl ModuleCallTarget for World {
         params: &serde_json::Value,
         cap_ref: &str,
         module_id: &str,
-    ) -> Result<super::super::EffectIntent, WorldError> {
+    ) -> Result<super::super::EffectIntent, ModulePreparationFaultOf<Self>> {
         self.build_effect_intent(
             kind.to_owned(),
             params.clone(),
@@ -973,5 +1117,6 @@ impl ModuleCallTarget for World {
                 module_id: module_id.to_owned(),
             },
         )
+        .map_err(ModulePreparationFailure::Business)
     }
 }

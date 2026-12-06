@@ -1,8 +1,30 @@
 use super::*;
 use crate::AgentActivityV1;
 use crate::agent_state::BodyModuleSlot;
+use oasis7_agent_api::world_action::GeoPos;
 use serde::Serialize;
 use serde::ser::{SerializeMap, SerializeStruct};
+
+/// The two fields changed by the original AgentMoved state transition.
+/// The caller supplies its actual current cell; this carries no actor authority.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PreparedAgentMove {
+    pub pos: GeoPos,
+    pub last_active: WorldTime,
+}
+
+/// Prepare a move without copying the cell's persistent children.
+/// Missing agents retain the original silent no-op behavior.
+pub fn prepare_agent_move(
+    current: Option<&AgentCell>,
+    to: GeoPos,
+    now: WorldTime,
+) -> Option<PreparedAgentMove> {
+    current.map(|_| PreparedAgentMove {
+        pos: to,
+        last_active: now,
+    })
+}
 
 #[derive(Debug)]
 pub struct PreparedCorePolicyEvent {
@@ -65,11 +87,16 @@ impl PreparedCorePolicyEvent {
                 prepared.agent = Some((agent_id.clone(), cell));
             }
             DomainEvent::AgentMoved { agent_id, to, .. } => {
-                prepared.agent = state.agents.get(agent_id).cloned().map(|mut cell| {
-                    cell.state.pos = *to;
-                    cell.last_active = now;
-                    (agent_id.clone(), cell)
-                });
+                let current = state.agents.get(agent_id);
+                prepared.agent =
+                    current
+                        .zip(prepare_agent_move(current, *to, now))
+                        .map(|(cell, moved)| {
+                            let mut cell = cell.clone();
+                            cell.state.pos = moved.pos;
+                            cell.last_active = moved.last_active;
+                            (agent_id.clone(), cell)
+                        });
             }
             DomainEvent::ActionAccepted { actor_id, .. } => {
                 prepared.agent = unchanged_agent(state, actor_id);
@@ -378,3 +405,7 @@ impl<K: Ord + Serialize, V: Serialize> Serialize for SparseMap<'_, K, V> {
         map.end()
     }
 }
+
+#[cfg(test)]
+#[path = "core_policy_move_tests.rs"]
+mod move_tests;

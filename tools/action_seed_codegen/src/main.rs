@@ -11,6 +11,8 @@ mod emitter;
 mod fixtures;
 mod model_fields;
 mod rule_json;
+mod owned_graph;
+mod registration;
 mod wire_profile;
 
 use emitter::produce;
@@ -247,6 +249,7 @@ struct Model {
     manual_defaults: BTreeSet<String>,
     manual_order: BTreeSet<String>,
     manual_drop: BTreeSet<String>,
+    manual_clone: BTreeSet<String>,
     graph: bindings::Graph,
 }
 fn collect_aliases(items: &[Item], aliases: &mut Vec<(String, String)>) -> Result<(), String> {
@@ -379,6 +382,7 @@ impl Model {
             manual_defaults: BTreeSet::new(),
             manual_order: BTreeSet::new(),
             manual_drop: BTreeSet::new(),
+            manual_clone: BTreeSet::new(),
             graph: bindings::Graph::load(root)?,
         };
         for p in paths {
@@ -536,6 +540,17 @@ impl Model {
                     Item::Impl(i) => {
                         if let Type::Path(t) = &*i.self_ty {
                             let n = t.path.segments.last().unwrap().ident.to_string();
+                            let clone_trait = i.trait_.as_ref().is_some_and(|(_, path, _)| {
+                                path.segments.last().is_some_and(|segment| segment.ident == "Clone")
+                            });
+                            let clone_method = i.trait_.is_none() && i.items.iter().any(|item| {
+                                matches!(item, syn::ImplItem::Fn(method)
+                                    if method.sig.ident == "clone" || method.sig.ident == "clone_from")
+                            });
+                            if clone_trait || clone_method {
+                                out.manual_clone.insert(n.clone());
+                            }
+
                             if i.trait_.is_none()
                                 && [
                                     "MaterialStack",
@@ -884,6 +899,7 @@ fn run() -> Result<(), String> {
                 "--inspect-graph",
                 "--inspect-wire-contracts",
                 "--inspect-wire-graph",
+                "--inspect-registration-contracts",
                 "--rule-json",
             ]
             .contains(&a.as_str())
@@ -895,6 +911,12 @@ fn run() -> Result<(), String> {
         .find(|a| !a.starts_with("--"))
         .map(PathBuf::from)
         .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+    if args.iter().any(|a| a == "--inspect-registration-contracts") {
+        if args.iter().any(|a| a.starts_with("--") && a != "--inspect-registration-contracts") {
+            return Err("registration inspection cannot combine generator modes".into());
+        }
+        return registration::inspect(&root);
+    }
     if args.iter().any(|a| a == "--rule-json") {
         return rule_json::produce(&root, args.iter().any(|a| a == "--check"));
     }
@@ -913,9 +935,11 @@ fn run() -> Result<(), String> {
     produce_all(&root, check, inspect)
 }
 fn produce_all(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
+    let _owned_bootstrap = owned_graph::bootstrap(root, check, inspect)?;
     produce(root, check, inspect)?;
     if !inspect {
         rule_json::produce(root, check)?;
+        owned_graph::produce(root, check)?;
     }
     Ok(())
 }

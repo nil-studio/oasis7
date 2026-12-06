@@ -408,6 +408,7 @@ impl World {
             catalog,
             manifest,
             self.journal.events.last().map_or(0, |event| event.id),
+            self.state.time,
             &mut crate::world::paged_actions::commands::authorization::input::HotInputWork {
                 root: &mut root,
             },

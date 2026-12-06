@@ -190,10 +190,9 @@ impl ReadyCommandFields {
             // Pinned std removal can retain the empty root leaf. The closed
             // Data/Electricity stock fits one leaf even after both debits;
             // logical length zero cannot prove that its backing has died.
-            let bytes = requested_btree_bytes::<ResourceKind, i64>(
-                update.resources.amounts.len().max(1),
-            )
-            .ok_or(PagedActionError::Invalid("command resource nodes"))?;
+            let bytes =
+                requested_btree_bytes::<ResourceKind, i64>(update.resources.amounts.len().max(1))
+                    .ok_or(PagedActionError::Invalid("command resource nodes"))?;
             fees.push(ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?);
         }
         if let Some(mut event_fee) = parts.event_fee.take() {
@@ -277,6 +276,7 @@ pub(super) fn command_state_root<C: FnMut() -> bool>(
             .map_err(super::super::effects::stage_error)?;
         let projection = WorldStateProjection::borrowed(validation.state())
             .with_command_overlay(CommandStateOverlay {
+                time: None,
                 module_states: &parts.module_states,
                 resources: &parts.resource_updates,
                 agents: &parts.agent_updates,

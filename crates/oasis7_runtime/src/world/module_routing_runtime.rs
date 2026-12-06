@@ -12,9 +12,7 @@ use super::super::{
     ActionEnvelope, ModuleKind, ModuleSubscriptionStage, WorldError, WorldEvent, WorldEventBody,
 };
 use super::World;
-use super::capability_authorization_command_stage::{
-    PreparedTrustedCommand, TrustedCommandStage, execute_module_call_for_target,
-};
+use super::capability_authorization_command_stage::{PreparedTrustedCommand, TrustedCommandStage};
 use super::module_runtime_labels::{
     action_kind_label, event_kind_label, module_kind_label, module_role_label,
     subscription_stage_label,
@@ -136,8 +134,7 @@ impl World {
                 },
             };
             let input_bytes = to_canonical_cbor(&input)?;
-            execute_module_call_for_target(
-                staged,
+            staged.execute_module_call_with_manifest_and_state_key(
                 module_id.as_str(),
                 instance_id.as_str(),
                 &manifest,
@@ -288,8 +285,7 @@ impl World {
                 },
             };
             let input_bytes = to_canonical_cbor(&input)?;
-            execute_module_call_for_target(
-                staged,
+            staged.execute_module_call_with_manifest_and_state_key(
                 module_id.as_str(),
                 instance_id.as_str(),
                 &manifest,

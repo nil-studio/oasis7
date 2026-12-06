@@ -60,13 +60,11 @@ fn formal_tick_qualified_gate_allows_exact_original_and_rejects_rewrite_atomical
     assert!(
         world
             .append_event(
-                crate::WorldEventBody::Domain(
-                    crate::DomainEvent::AgentRegistered {
-            registration_contract_version: 0,
-                        agent_id: "new".into(),
-                        pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0)
-                    }
-                ),
+                crate::WorldEventBody::Domain(crate::DomainEvent::AgentRegistered {
+                    registration_contract_version: 0,
+                    agent_id: "new".into(),
+                    pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0)
+                }),
                 None
             )
             .is_err()
@@ -80,8 +78,15 @@ fn formal_tick_successor_executes_prologue_once_and_keeps_qualified_original() {
     let ctx = context(&world);
     world.begin_formal_execution_tick(&ctx).unwrap();
     let begun = serde_cbor::to_vec(&world.snapshot()).unwrap();
-    assert!(world.step().is_err());
-    assert!(world.step_with_modules(&mut Sandbox).is_err());
+    for error in [
+        world.step().unwrap_err(),
+        world.step_with_modules(&mut Sandbox).unwrap_err(),
+    ] {
+        assert!(matches!(error,
+            crate::WorldError::DistributedValidationFailed { reason }
+                if reason == "formal successor requires its exact committed context step"
+        ));
+    }
     assert_eq!(begun, serde_cbor::to_vec(&world.snapshot()).unwrap());
     world.submit_action(crate::Action::RegisterAgent {
         agent_id: "successor".into(),
@@ -113,7 +118,7 @@ fn formal_tick_administrative_successor_has_final_certificate_and_no_durable_pha
     world
         .append_event(
             crate::WorldEventBody::Domain(crate::DomainEvent::AgentRegistered {
-            registration_contract_version: 0,
+                registration_contract_version: 0,
                 agent_id: "admin".into(),
                 pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
             }),

@@ -16,6 +16,7 @@ mod locked;
 mod lookup;
 mod macro_imports;
 mod method_scope;
+mod registration;
 mod semantics;
 mod source_macro_adapters;
 

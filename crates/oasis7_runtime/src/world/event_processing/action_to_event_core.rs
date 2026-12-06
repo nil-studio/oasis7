@@ -71,38 +71,41 @@ impl World {
                     }))
                 }
             }
-            Action::MoveAgent { agent_id, to } => match self.state.agents.get(agent_id) {
-                Some(cell) => {
-                    let target_location_id = format!("{}:{}:{}", to.x_cm, to.y_cm, to.z_cm);
-                    if self
-                        .state
-                        .gameplay_policy
-                        .forbidden_location_ids
-                        .iter()
-                        .any(|value| value == &target_location_id)
-                    {
-                        return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
+            Action::MoveAgent { agent_id, to } => {
+                use super::super::movement_plan::{MovementPlan, plan_movement};
+                match plan_movement(
+                    self.state.agents.get(agent_id).map(|cell| cell.state.pos),
+                    *to,
+                    &self.state.gameplay_policy.forbidden_location_ids,
+                ) {
+                    MovementPlan::MissingAgent => {
+                        Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
+                            action_id,
+                            reason: RejectReason::AgentNotFound {
+                                agent_id: agent_id.clone(),
+                            },
+                        }))
+                    }
+                    MovementPlan::Forbidden => {
+                        Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                             action_id,
                             reason: RejectReason::RuleDenied {
                                 notes: vec![format!(
-                                    "move denied by gameplay forbidden_location_ids: {target_location_id}"
+                                    "move denied by gameplay forbidden_location_ids: {}:{}:{}",
+                                    to.x_cm, to.y_cm, to.z_cm
                                 )],
                             },
-                        }));
+                        }))
                     }
-                    Ok(WorldEventBody::Domain(DomainEvent::AgentMoved {
-                        agent_id: agent_id.clone(),
-                        from: cell.state.pos,
-                        to: *to,
-                    }))
+                    MovementPlan::Move { from, to } => {
+                        Ok(WorldEventBody::Domain(DomainEvent::AgentMoved {
+                            agent_id: agent_id.clone(),
+                            from,
+                            to,
+                        }))
+                    }
                 }
-                None => Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::AgentNotFound {
-                        agent_id: agent_id.clone(),
-                    },
-                })),
-            },
+            }
             Action::QueryObservation { agent_id } => {
                 if self.state.agents.contains_key(agent_id) {
                     Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {

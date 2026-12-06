@@ -25,9 +25,12 @@ pub(in crate::world) struct IndexedCommandInput<'a> {
 mod raw;
 use raw::CommandSandboxOutput;
 pub use raw::PaidCommandWorkerFailure;
-#[cfg(test)]
-pub(in crate::world) use raw::run_raw_call;
 pub(in crate::world) use raw::{IndexedCommandSandbox, RawCommandWorker};
+pub(in crate::world) use raw::{
+    PaidRawModuleFailure, PaidRawModuleOutcome, execute_outcome, execute_outcome_borrowed,
+};
+#[cfg(test)]
+pub(in crate::world) use raw::{run_raw_call, run_raw_outcome};
 
 #[derive(serde::Serialize)]
 struct BorrowedInput<'a> {
@@ -704,7 +707,7 @@ impl TrustedCommandStage<'_> {
             v: "wasm-1".to_owned(),
             module_id: manifest.module_id.clone(),
             trace_id: trace.clone(),
-            time: self.base.state.time,
+            time: self.now,
             origin: ModuleCallOrigin {
                 kind: "trusted_module_command".to_owned(),
                 id: response.response_nonce.clone(),

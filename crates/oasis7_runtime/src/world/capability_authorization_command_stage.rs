@@ -41,78 +41,26 @@ mod indexed_sandbox;
 #[path = "paged_command_visual.rs"]
 mod indexed_visual;
 pub use indexed_sandbox::PaidCommandWorkerFailure;
-#[cfg(test)]
-pub(in crate::world) use indexed_sandbox::run_raw_call;
 pub(super) use indexed_sandbox::{IndexedCommandInput, IndexedCommandSandbox, RawCommandWorker};
+pub(in crate::world) use indexed_sandbox::{
+    PaidRawModuleFailure, PaidRawModuleOutcome, execute_outcome, execute_outcome_borrowed,
+};
+#[cfg(test)]
+pub(in crate::world) use indexed_sandbox::{run_raw_call, run_raw_outcome};
 pub(in crate::world) use indexed_visual::{
     PaidVisualTarget, admit_visual_target, apply_paid_visual_event,
 };
 
 const MODULE_RUNTIME_FEE_BYTES_PER_UNIT: u64 = 1_024;
 
-pub(super) trait ModuleCallTarget {
-    fn active_manifest_for_call(&self, module_id: &str) -> Result<ModuleManifest, WorldError>;
-    fn current_manifest_hash_for_call(&self) -> Result<String, WorldError>;
-    fn state_time_for_call(&self) -> WorldTime;
-    fn journal_height_for_call(&self) -> u64;
-    fn call_module_raw_for_call(
-        &mut self,
-        module_id: &str,
-        trace_id: &str,
-        input: Vec<u8>,
-        manifest: &ModuleManifest,
-        sandbox: &mut dyn ModuleSandbox,
-    ) -> Result<ModuleOutput, ModuleCallFailure>;
-    fn module_call_failed_for_call(&mut self, failure: ModuleCallFailure)
-    -> Result<(), WorldError>;
-    fn append_module_event_for_call(&mut self, body: WorldEventBody) -> Result<u64, WorldError>;
-    fn try_charge_module_runtime_for_call(
-        &mut self,
-        module_id: &str,
-        trace_id: &str,
-        manifest: &ModuleManifest,
-        input_bytes: u64,
-        output: &ModuleOutput,
-    ) -> Result<(), ModuleCallFailure>;
-    fn build_effect_intent_for_call(
-        &mut self,
-        kind: &str,
-        params: &serde_json::Value,
-        cap_ref: &str,
-        module_id: &str,
-    ) -> Result<EffectIntent, WorldError>;
-}
-
-pub(super) fn execute_module_call_for_target<T: ModuleCallTarget + ?Sized>(
-    target: &mut T,
-    module_id: &str,
-    state_key: &str,
-    manifest: &ModuleManifest,
-    trace_id: String,
-    input: Vec<u8>,
-    sandbox: &mut dyn ModuleSandbox,
-) -> Result<ModuleOutput, WorldError> {
-    let input_bytes = input.len() as u64;
-    let output =
-        match target.call_module_raw_for_call(module_id, &trace_id, input, manifest, sandbox) {
-            Ok(output) => output,
-            Err(failure) => {
-                target.module_call_failed_for_call(failure)?;
-                unreachable!("module_call_failed_for_call always returns Err")
-            }
-        };
-    super::module_runtime::process_module_output_for_target(
-        target,
-        module_id,
-        state_key,
-        &trace_id,
-        manifest,
-        input_bytes,
-        &output,
-        sandbox,
-    )?;
-    Ok(output)
-}
+#[path = "module_call_ports.rs"]
+mod module_call_ports;
+pub(super) use module_call_ports::{
+    ModuleBusinessFailureView, ModuleCallFailureForTarget, ModuleCallFaultOf, ModuleCallOutput,
+    ModuleCallTarget, ModuleManifestView, ModulePreparationFailure, ModulePreparationFaultOf,
+    ModuleTraceOwner, ModuleVmFailureView, PreparedPolicyCall, execute_module_call_for_target,
+    legacy_module_call_error,
+};
 
 fn metering_units(bytes: u64) -> i64 {
     if bytes == 0 {
@@ -170,6 +118,7 @@ pub(crate) struct PreparedTrustedCommand {
 /// A command-local overlay over immutable canonical state.
 pub(super) struct TrustedCommandStage<'a> {
     base: &'a World,
+    now: WorldTime,
     base_head: Option<WorldPreparedBaseHead>,
     module_cache: oasis7_wasm_abi::ModuleCache,
     module_cache_additions: Vec<ModuleArtifact>,
@@ -193,9 +142,18 @@ pub(super) struct TrustedCommandStage<'a> {
 }
 
 impl<'a> TrustedCommandStage<'a> {
+    pub(in crate::world) fn at_ordinary_tick(
+        mut self,
+        clock: super::step_staged_clock::TickClockDelta,
+    ) -> Self {
+        self.now = clock.time();
+        self
+    }
+
     pub(super) fn new(base: &'a World) -> Result<Self, WorldError> {
         Ok(Self {
             base,
+            now: base.state.time,
             base_head: Some(WorldPreparedBaseHead::capture(base)?),
             module_cache: base.module_cache.clone(),
             module_cache_additions: Vec::new(),
@@ -387,7 +345,7 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     pub(super) fn state_time_for_route(&self) -> WorldTime {
-        self.base.state.time
+        self.now
     }
 
     pub(super) fn journal_height_for_route(&self) -> u64 {
@@ -431,8 +389,15 @@ impl<'a> TrustedCommandStage<'a> {
         sandbox: &mut dyn ModuleSandbox,
     ) -> Result<ModuleOutput, WorldError> {
         execute_module_call_for_target(
-            self, module_id, state_key, manifest, trace_id, input, sandbox,
+            self,
+            module_id,
+            state_key,
+            manifest,
+            ModuleTraceOwner::Legacy(trace_id),
+            input,
+            sandbox,
         )
+        .map_err(legacy_module_call_error)
     }
 
     fn build_effect_intent(
@@ -459,7 +424,7 @@ impl<'a> TrustedCommandStage<'a> {
                 .ok_or_else(|| WorldError::CapabilityMissing {
                     cap_ref: cap_ref.clone(),
                 })?;
-        if grant.is_expired(self.base.state.time) {
+        if grant.is_expired(self.now) {
             return Err(WorldError::CapabilityExpired { cap_ref });
         }
         if !grant.allows(&kind) {
@@ -483,6 +448,7 @@ impl<'a> TrustedCommandStage<'a> {
 
     pub(super) fn state_hash(&self) -> Result<String, WorldError> {
         let overlay = CommandStateOverlay {
+            time: Some(self.now),
             module_states: &self.module_states,
             resources: &self.resource_updates,
             agents: &self.agent_updates,
@@ -520,6 +486,7 @@ impl<'a> TrustedCommandStage<'a> {
                 let validation =
                     World::admit_state_rotation_validation(&self.base.state, ctx, 1, 0)?;
                 let overlay = CommandStateOverlay {
+                    time: Some(self.now),
                     module_states: &self.module_states,
                     resources: &self.resource_updates,
                     agents: &self.agent_updates,
@@ -540,6 +507,7 @@ impl<'a> TrustedCommandStage<'a> {
         if self.control.is_indexed() {
             return self.base.state_root_hash_with_indexed_command_overlay(
                 CommandStateOverlay {
+                    time: Some(self.now),
                     module_states: &self.module_states,
                     resources: &self.resource_updates,
                     agents: &self.agent_updates,
@@ -551,6 +519,7 @@ impl<'a> TrustedCommandStage<'a> {
         self.base
             .state_root_hash_with_command_and_module_visual_overlay(
                 CommandStateOverlay {
+                    time: Some(self.now),
                     module_states: &self.module_states,
                     resources: &self.resource_updates,
                     agents: &self.agent_updates,
@@ -637,7 +606,7 @@ impl<'a> TrustedCommandStage<'a> {
                     .state
                     .prepare_module_visual_event_at_with_entities(
                         event,
-                        self.base.state.time,
+                        self.now,
                         &self.module_visual_entities,
                     )?
                 {
@@ -700,7 +669,7 @@ impl<'a> TrustedCommandStage<'a> {
             World::preview_next_event_id(self.next_event_id, self.next_event_id_era);
         self.events.push(WorldEvent {
             id: event_id,
-            time: self.base.state.time,
+            time: self.now,
             caused_by: cause,
             body,
         });
@@ -864,7 +833,7 @@ impl<'a> TrustedCommandStage<'a> {
                     ),
                 })?;
         }
-        cell.last_active = self.base.state.time;
+        cell.last_active = self.now;
         self.agent_updates
             .insert(charge.payer_agent_id.clone(), cell);
         self.add_resource_update(charge.compute_fee_kind, charge.compute_fee_amount);
@@ -890,11 +859,11 @@ impl<'a> TrustedCommandStage<'a> {
         let (journal_events, overflow) = self.journal_projection();
         let tick_events: Vec<WorldEvent> = journal_events
             .iter()
-            .filter(|event| event.time == self.base.state.time)
+            .filter(|event| event.time == self.now)
             .cloned()
             .collect();
         let consensus_record = self.base.build_tick_consensus_record_for_prepared_events(
-            self.base.state.time,
+            self.now,
             tick_events.as_slice(),
             state_root.as_str().to_string(),
         )?;
@@ -973,16 +942,43 @@ impl<'a> TrustedCommandStage<'a> {
 }
 
 impl ModuleCallTarget for TrustedCommandStage<'_> {
-    fn active_manifest_for_call(&self, module_id: &str) -> Result<ModuleManifest, WorldError> {
-        self.base.active_module_manifest(module_id).cloned()
+    type Output = ModuleOutput;
+    type Backend<'backend> = dyn ModuleSandbox + 'backend;
+    type Manifest = ModuleManifest;
+    type Hash = String;
+    type Intent = EffectIntent;
+    type Scratch = ();
+    type Input = Vec<u8>;
+    type VmFailure = ModuleCallFailure;
+    type BusinessFailure = WorldError;
+    type FatalError = WorldError;
+
+    fn reserve_module_call_scratch(
+        &mut self,
+        _count: usize,
+        _element_bytes: usize,
+    ) -> Result<(), WorldError> {
+        self.control.require_hot()
     }
 
-    fn current_manifest_hash_for_call(&self) -> Result<String, WorldError> {
-        self.base.current_manifest_hash()
+    fn active_manifest_for_call(
+        &self,
+        module_id: &str,
+    ) -> Result<ModuleManifest, ModulePreparationFaultOf<Self>> {
+        self.base
+            .active_module_manifest(module_id)
+            .cloned()
+            .map_err(ModulePreparationFailure::Business)
+    }
+
+    fn current_manifest_hash_for_call(&self) -> Result<Self::Hash, ModulePreparationFaultOf<Self>> {
+        self.base
+            .current_manifest_hash()
+            .map_err(ModulePreparationFailure::Business)
     }
 
     fn state_time_for_call(&self) -> WorldTime {
-        self.base.state.time
+        self.now
     }
 
     fn journal_height_for_call(&self) -> u64 {
@@ -995,25 +991,96 @@ impl ModuleCallTarget for TrustedCommandStage<'_> {
         trace_id: &str,
         input: Vec<u8>,
         manifest: &ModuleManifest,
-        sandbox: &mut dyn ModuleSandbox,
-    ) -> Result<ModuleOutput, ModuleCallFailure> {
+        sandbox: &mut Self::Backend<'_>,
+    ) -> Result<ModuleOutput, ModuleCallFaultOf<Self>> {
+        self.control
+            .require_hot()
+            .map_err(ModuleCallFailureForTarget::Fatal)?;
         self.call_module_raw(module_id, trace_id, input, manifest, sandbox)
+            .map_err(ModuleCallFailureForTarget::Vm)
     }
 
     fn module_call_failed_for_call(
         &mut self,
-        failure: ModuleCallFailure,
+        _failure: &ModuleCallFailure,
     ) -> Result<(), WorldError> {
-        Err(WorldError::ModuleCallFailed {
-            module_id: failure.module_id,
-            trace_id: failure.trace_id,
-            code: failure.code,
-            detail: failure.detail,
-        })
+        // The original staged Hot call publishes no failure event here; its
+        // real outer publication boundary records a failed attempt once.
+        self.control.require_hot()
     }
 
-    fn append_module_event_for_call(&mut self, body: WorldEventBody) -> Result<u64, WorldError> {
-        self.append_event(body)
+    fn prepare_policy_hook_input_for_call(
+        &mut self,
+        module_id: &str,
+        trace_id: &str,
+        policy_module_id: &str,
+        manifest: &ModuleManifest,
+        effect: &oasis7_wasm_abi::ModuleEffectIntent,
+        resolved_cap_ref: &str,
+    ) -> Result<PreparedPolicyCall<Vec<u8>>, ModuleCallFaultOf<Self>> {
+        self.control
+            .require_hot()
+            .map_err(ModuleCallFailureForTarget::Fatal)?;
+        super::module_runtime::prepare_legacy_policy_hook_input(
+            self,
+            module_id,
+            trace_id,
+            policy_module_id,
+            manifest,
+            effect,
+            resolved_cap_ref,
+        )
+    }
+    fn append_module_state_for_call(
+        &mut self,
+        state_key: &str,
+        trace_id: &str,
+        state: &[u8],
+    ) -> Result<u64, WorldError> {
+        self.append_event(WorldEventBody::ModuleStateUpdated(
+            oasis7_wasm_abi::ModuleStateUpdate {
+                module_id: state_key.to_owned(),
+                trace_id: trace_id.to_owned(),
+                state: state.to_vec(),
+            },
+        ))
+    }
+
+    fn append_module_emit_for_call(
+        &mut self,
+        module_id: &str,
+        trace_id: &str,
+        kind: &str,
+        payload: &JsonValue,
+    ) -> Result<u64, WorldError> {
+        self.append_event(WorldEventBody::ModuleEmitted(
+            oasis7_wasm_abi::ModuleEmitEvent {
+                module_id: module_id.to_owned(),
+                trace_id: trace_id.to_owned(),
+                kind: kind.to_owned(),
+                payload: payload.clone(),
+            },
+        ))
+    }
+
+    fn append_module_effect_for_call(&mut self, intent: EffectIntent) -> Result<u64, WorldError> {
+        self.append_event(WorldEventBody::EffectQueued(intent))
+    }
+
+    fn module_call_rejected_for_call(
+        &mut self,
+        module_id: &str,
+        trace_id: &str,
+        code: ModuleCallErrorCode,
+        detail: std::fmt::Arguments<'_>,
+    ) -> Result<ModuleCallFailure, WorldError> {
+        self.control.require_hot()?;
+        Ok(ModuleCallFailure {
+            module_id: module_id.to_owned(),
+            trace_id: trace_id.to_owned(),
+            code,
+            detail: detail.to_string(),
+        })
     }
 
     fn try_charge_module_runtime_for_call(
@@ -1023,20 +1090,24 @@ impl ModuleCallTarget for TrustedCommandStage<'_> {
         manifest: &ModuleManifest,
         input_bytes: u64,
         output: &ModuleOutput,
-    ) -> Result<(), ModuleCallFailure> {
+    ) -> Result<(), ModuleCallFaultOf<Self>> {
+        self.control
+            .require_hot()
+            .map_err(ModuleCallFailureForTarget::Fatal)?;
         self.try_charge_module_runtime(module_id, trace_id, manifest, input_bytes, output)
+            .map_err(ModuleCallFailureForTarget::Vm)
     }
 
     fn build_effect_intent_for_call(
         &mut self,
         kind: &str,
-        params: &serde_json::Value,
+        params: &JsonValue,
         cap_ref: &str,
         module_id: &str,
-    ) -> Result<EffectIntent, WorldError> {
-        if self.control.is_indexed() {
-            return self.build_indexed_effect_intent_parts(kind, params, cap_ref, module_id);
-        }
+    ) -> Result<EffectIntent, ModulePreparationFaultOf<Self>> {
+        self.control
+            .require_hot()
+            .map_err(ModulePreparationFailure::Fatal)?;
         self.build_effect_intent(
             kind.to_owned(),
             params.clone(),
@@ -1045,6 +1116,7 @@ impl ModuleCallTarget for TrustedCommandStage<'_> {
                 module_id: module_id.to_owned(),
             },
         )
+        .map_err(ModulePreparationFailure::Business)
     }
 }
 

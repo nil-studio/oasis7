@@ -940,3 +940,21 @@ Effects Emit 返回的 PolicyDenied 保留原可提交事件、allocator 与幂�
 公开 mixed command 保持真实 Raw worker 输入。Mac 连续业务回归可使用仅 cfg(test)、World 内部的 Legacy mixed driver，直接委托同一内部贡献核并保旧单项兼容；它不新增公开 Legacy mixed API，也不证明 Raw 解码、worker 或分配资格。正式 Linux 必须另跑公开 Raw 两 command 的真实跨 prefix 正控，覆盖 nonce、预算、模块 state 与 receipt，不以单次 smoke 或本地 Legacy 结果代签。
 
 Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39；本节只细化同 World、mixed-prefix 与唯一封板的当前组件，剩余义务继续见 #8159 / #7865 / #7990 / #8021。
+
+### 同一候选上的完整普通 FIFO tick
+
+#8451 / #8452 承接完整普通 tick 的 E 实现；本节规定其合同，不声明已交付。新入口消费唯一 opaque owner、真实 indexed FIFO、原模块和 Rule 路由，完整保留原 92 Action 的成功与拒绝域、任意合法跨 family Modify 及全部普通尾处理。内部纵向样板不是公开的部分执行 API；不得对未迁移的合法 Action 返回 Unsupported，也不接受外部 Selected、actor、费用或 RuleOutcome 证明。
+
+普通 tick 的时间由 owner 的原 World.time 与同事务 parent RootSet.simulation_tick、guard/fence 一致性验证后推导一次，沿原 ordinary saturating_add 语义保留 MAX 边界。所有动作、模块、到期判断、事件及投影共享该 now。旧 IwsStepContext 的 Allocator 双 Time 原件和 BodyMutationContext 不是当前 mixed bootstrap 已提供的前件，不能借其存在名义新造上下文或第二 work 预算；需要注册字段记录时，由同 ControlPageContext 的真实 producer 写入并纳入根核验。外层提交 height 不代替 simulation tick。
+
+后继读取具体 latest 字段：Agent 位置、资源、body、last_active、mailbox，业务 family 的实际字段、ID 和索引，模块 registry/instance/artifact/cache/subscription，以及 Runtime metrics、cognition 和调度状态。未替换字段借唯一 base，已替换字段读同候选。复用 PreparedEventStateDelta 的原 family 分派和业务核，提供具体 borrowed 输入和可读取结果，由旧 Hot 与新 E 实际消费；不得延迟一串仍读 base 的 install closure，或构造第二 World/WorldState 让旧 mutating 方法运行。
+
+原治理、safe alternative、economy、General/Pricing/All Rule、override、outcome-dependent RuleFee、dispatcher、preflight、领域及模块路由的顺序保持。Modify 后的 envelope 不继承原治理授权或 recipe origin。Raw output holder 贯穿原通用模块 suffix，不能套用 trusted command 的专用 suffix；instance_id 保持原 state_key。业务拒绝与 fatal Control/Memory/Cancel/Host/panic 分开处理。
+
+同一 AST/Model 的 owned 出口穷尽真实 Rust 存储字段，不能按 Serde skip/flatten 等 wire 属性漏掉仍持有堆内存的字段。typed clone 预量与 retained 容量核分开，显式审 derived/custom Clone 和 clone_from；首次构造由真实 borrowed/scalar parts 在 clone、format、String/Vec/Map/Box 分配前准入。最终事件 visitor 不替此前裸造的 RuleDecision、执行 Action、审计副本、错误或 mailbox 副本补签费用。源图、新图及各容器费用分别活到对应物理析构。
+
+普通 with_modules 的 product-validation checkpoint 沿原 noop profile，所有 due economy/product、transit、world-rule、gameplay、organization/continuity、starter/agent claims、heatmap、TC 和 cognition 仍完整执行。原 TC 位于 cognition 前：同 frame 保留该时点的事件前缀和根，再继续准备 cognition 后的最终字段，分别与原 Hot oracle 核验。不能拿末 snapshot 根替 TC，或把有 cognition 的尾处理省略。committed checkpoint/resume 的真实 durable Host port、WAL/ACK、Checkpoint/GC 与可服务恢复继续由父项承接，本普通 profile 不为其授执行或恢复资格。
+
+所有 keyset、安装槽、owned 字段、事件及根在 seal 前完成可失败准备；外部一次 seal 后核完整 binding，Ready 仅 move。seal 前 fatal 保 TX/ctx 双 latch；seal 后 qualify 失败仅保 ctx sticky、无 Ready，不声称撤销已 seal 的事务。正式验收覆盖完整原域、连续动作/跨 family Modify、前项安装后项 route、非空 due product/cognition 尾链、原 TC 和末 snapshot 双预期，以及实际 Linux Raw worker、费用和失败寿命。
+
+Trace refs: O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-0bb14512-622e-48fc-879f-bd9f00127b39；#8451 只承接完整普通 E，#7990 / #7865 / #8021 / #7867 的 Host profiles、性能、默认 Continue 和实玩义务不因此完成。

@@ -66,7 +66,7 @@ fn final_updates<V, C: FnMut() -> bool>(
     Ok(Some(result))
 }
 #[derive(Default)]
-struct LatestMapFee {
+pub(super) struct LatestMapFee {
     bytes: usize,
     fee: Option<MemoryReservation>,
 }
@@ -114,7 +114,7 @@ impl CommandAuthorizationUpdates {
         Ok(())
     }
 }
-fn latest<V, C: FnMut() -> bool>(
+pub(super) fn latest<V, C: FnMut() -> bool>(
     target: &mut BTreeMap<String, Update<V>>,
     retained: &mut LatestMapFee,
     mut update: Update<V>,
@@ -181,6 +181,11 @@ fn borrowed_updates<'a, V, C: FnMut() -> bool>(
     Ok(BorrowedUpdates { values, _fee: fee })
 }
 impl<'a> CommandReadView<'a> {
+    pub(in crate::world) fn time(&self) -> crate::WorldTime {
+        self.stage
+            .map_or(self.base.state.time, |stage| stage.state_time_for_route())
+    }
+
     pub(in crate::world) fn base(base: &'a World) -> Self {
         Self {
             base,

@@ -1,0 +1,149 @@
+//! Field-level candidate tests; these do not confer FIFO/Rule qualification.
+use super::*;
+use crate::world::paged_actions::tests::{quota, work};
+use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_world_state::control_page_cbor::ControlPageError;
+
+#[test]
+fn registration_and_movement_read_latest_fields_and_reregistration_resets_move() {
+    let base = World::new();
+    let before = serde_cbor::to_vec(&base.state).unwrap();
+    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let mut rows = AgentRows::new(&base);
+    let first = GeoPos::new(1, 2, 3);
+    let second = GeoPos::new(4, 5, 6);
+    let replacement = GeoPos::new(7, 8, 9);
+    assert!(rows.read("new", &mut ctx).unwrap().is_none());
+    rows.contribute_registration("new", first, 9, 1 << 20, &mut ctx)
+        .unwrap();
+    let registered_event = crate::DomainEvent::AgentRegistered {
+        agent_id: "new".into(),
+        pos: first,
+        registration_contract_version: 0,
+    };
+    assert!(
+        rows.try_registered_mailbox_append(&registered_event, 1 << 20, &mut ctx)
+            .unwrap()
+    );
+    let current = rows.read("new", &mut ctx).unwrap().unwrap();
+    assert_eq!(current.position(), first);
+    assert_eq!(current.last_active(), 9);
+    assert_eq!(current.cell.mailbox.front(), Some(&registered_event));
+    assert_eq!(
+        rows.plan_movement("new", second, &[], &mut ctx).unwrap(),
+        MovementPlan::Move {
+            from: first,
+            to: second
+        }
+    );
+    rows.contribute_move("new", second, 9, &mut ctx).unwrap();
+    assert_eq!(
+        rows.read("new", &mut ctx).unwrap().unwrap().position(),
+        second
+    );
+    rows.contribute_registration("new", replacement, 9, 1 << 20, &mut ctx)
+        .unwrap();
+    assert!(
+        rows.read("new", &mut ctx)
+            .unwrap()
+            .unwrap()
+            .cell
+            .mailbox
+            .is_empty()
+    );
+    assert_eq!(
+        rows.read("new", &mut ctx).unwrap().unwrap().position(),
+        replacement
+    );
+    assert_eq!(
+        rows.plan_movement("new", first, &[], &mut ctx).unwrap(),
+        MovementPlan::Move {
+            from: replacement,
+            to: first
+        }
+    );
+    assert_eq!(serde_cbor::to_vec(&base.state).unwrap(), before);
+    drop(ctx);
+    assert!(
+        memory.used() > 0,
+        "latest cells/keys lost their reservations"
+    );
+    drop(rows);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn registration_replaces_an_existing_base_cell_without_cloning_or_mutating_it() {
+    let mut base = World::new();
+    let mut original = AgentCell::new(
+        crate::agent_state::AgentState::new("same", GeoPos::new(1, 2, 3)),
+        2,
+    );
+    original
+        .state
+        .resources
+        .set(
+            oasis7_agent_api::world_action::ResourceKind::Electricity,
+            77,
+        )
+        .unwrap();
+    base.state.agents.insert("same".into(), original);
+    let before = serde_cbor::to_vec(&base.state).unwrap();
+    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let mut rows = AgentRows::new(&base);
+    rows.contribute_move("same", GeoPos::new(4, 5, 6), 9, &mut ctx)
+        .unwrap();
+    let replacement = GeoPos::new(7, 8, 9);
+    rows.contribute_registration("same", replacement, 9, 1 << 20, &mut ctx)
+        .unwrap();
+    let current = rows.read("same", &mut ctx).unwrap().unwrap();
+    assert_eq!(current.position(), replacement);
+    assert_eq!(current.last_active(), 9);
+    assert_eq!(
+        current
+            .cell
+            .state
+            .resources
+            .get(oasis7_agent_api::world_action::ResourceKind::Electricity),
+        0
+    );
+    assert_eq!(serde_cbor::to_vec(&base.state).unwrap(), before);
+    drop(rows);
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn registration_allocation_failure_poison_prevents_reading_an_earlier_candidate() {
+    let base = World::new();
+    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    let mut quota = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let mut rows = AgentRows::new(&base);
+    rows.contribute_registration("first", GeoPos::new(1, 2, 3), 9, 1 << 20, &mut ctx)
+        .unwrap();
+    let error = rows
+        .contribute_registration("second", GeoPos::new(4, 5, 6), 9, 1, &mut ctx)
+        .expect_err("undersized destination budget accepted");
+    assert!(
+        matches!(
+            error,
+            PagedActionError::Page(ControlPageError::Value(
+                oasis7_formal_protocol::incremental_value::ValueTreeError::ResourceLimited(_)
+            ))
+        ),
+        "{error:?}"
+    );
+    assert!(ctx.is_poisoned());
+    assert!(rows.read("first", &mut ctx).is_err());
+    drop(rows);
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+}

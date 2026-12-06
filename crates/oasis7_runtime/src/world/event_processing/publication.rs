@@ -699,6 +699,7 @@ impl World {
             PreparedEventStateDelta::ModuleStateUpdated { module_states } => self
                 .state_root_hash_with_command_overlay(
                     super::super::super::state::CommandStateOverlay {
+                        time: None,
                         module_states,
                         resources: &BTreeMap::new(),
                         agents: &BTreeMap::new(),
@@ -710,6 +711,7 @@ impl World {
             PreparedEventStateDelta::ModuleRuntimeCharged(prepared) => self
                 .state_root_hash_with_command_overlay(
                     super::super::super::state::CommandStateOverlay {
+                        time: None,
                         module_states: &BTreeMap::new(),
                         resources: &prepared.resources,
                         agents: &prepared.agents,

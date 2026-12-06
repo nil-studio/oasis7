@@ -608,7 +608,8 @@ class PlannerTests(unittest.TestCase):
     def test_action_codegen_declaration_manifest_routes_actual_rust_input(self):
         for path in ('tools/action_seed_codegen/source_declarations.tsv',
                      'tools/action_seed_codegen/module_output_wire_declarations.tsv',
-                     'tools/action_seed_codegen/module_output_wire_contracts.txt'):
+                     'tools/action_seed_codegen/module_output_wire_contracts.txt',
+                     'tools/action_seed_codegen/registration_contracts.txt'):
             for value in ('Action\tsrc/action.rs\tfirst', 'Action\tsrc/action.rs\tsecond', None):
                 self.base = self.git('rev-parse', 'HEAD')
                 if value is None:
@@ -621,6 +622,17 @@ class PlannerTests(unittest.TestCase):
                 self.assertIn(path, result['reasons']['rust-repo'])
                 self.assertEqual(result['fallback_reasons'], [])
                 self.assertIn('rust-repo', self.run_plan(full=True)['candidate_units'])
+
+    def test_registration_contract_text_neighbors_do_not_expand_exact_rust_routing(self):
+        for path in ('tools/action_seed_codegen/registration_contracts_v2.txt',
+                     'tools/action_seed_codegen/nested/registration_contracts.txt'):
+            self.base = self.git('rev-parse', 'HEAD')
+            self.write(path); self.commit()
+            result = self.run_plan()
+            self.assertNotIn(path, planner.MANAGED_ROOT_OR_CONFIG_INPUTS)
+            self.assertNotIn('rust-repo', result['selected_units'])
+            self.assertEqual(result['fallback_reasons'], [])
+            (self.root / path).unlink(); self.commit()
 
     def test_action_codegen_manifest_neighbors_remain_unregistered(self):
         for path in ('tools/action_seed_codegen/other.tsv',

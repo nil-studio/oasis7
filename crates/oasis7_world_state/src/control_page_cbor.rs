@@ -296,6 +296,17 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
         value: &T,
         maximum: usize,
     ) -> Result<ReservedValue<Vec<u8>>> {
+        self.canonical_bytes_prefixed(value, maximum, &[])
+    }
+
+    // Shared encoding kernel. Only concrete typed producers may choose a
+    // fixed prefix; the generic public DATA writer retains its original wire.
+    fn canonical_bytes_prefixed<T: Serialize + ?Sized>(
+        &mut self,
+        value: &T,
+        maximum: usize,
+        prefix: &[u8],
+    ) -> Result<ReservedValue<Vec<u8>>> {
         self.run(|ctx| {
             action_reader::qualify_allocations()?;
             let length = canonical(
@@ -307,10 +318,17 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
             )?;
             let length = usize::try_from(length)
                 .map_err(|_| ControlPageError::Invalid("canonical output length"))?;
-            if length > maximum {
+            let total = length
+                .checked_add(prefix.len())
+                .ok_or(ControlPageError::Invalid("canonical output length"))?;
+            if total > maximum {
                 return Err(ValueTreeError::ResourceLimited("canonical output bound").into());
             }
-            let mut output = paid_output::PaidBytes::new(ctx.memory, length)?;
+            let mut output = paid_output::PaidBytes::new(ctx.memory, total)?;
+            if !prefix.is_empty() {
+                ctx.charge_work(1, prefix.len() as u64)?;
+                output.append_prefix(prefix)?;
+            }
             let actual = canonical(
                 ctx.memory,
                 &mut ctx.work,
@@ -318,7 +336,7 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
                 value,
                 &mut output,
             )?;
-            if actual != length as u64 || output.len() != length {
+            if actual != length as u64 || output.len() != total {
                 return Err(ControlPageError::Invalid("canonical output changed"));
             }
             Ok(output.finish())
@@ -651,3 +669,8 @@ mod grant_json_reader;
 #[path = "module_output_wire.rs"]
 mod module_output_wire;
 pub use module_output_wire::PaidModuleOutput;
+pub(crate) use module_output_wire::{RuleJsonValueFailure, read_rule_json_value};
+
+#[path = "typed_owned_graph/mod.rs"]
+mod typed_owned_graph;
+pub use typed_owned_graph::*;

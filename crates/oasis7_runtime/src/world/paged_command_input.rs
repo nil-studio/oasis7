@@ -324,7 +324,7 @@ impl<F: FnMut(&World) -> Result<(), WorldError>> CommandInputWork for HotInputWo
             view,
             g,
             &view.base.capability_revocation_state,
-            view.base.state.time,
+            view.time(),
             &mut crate::world::capability_authorization::validation_work::HotAuthorityValidation,
         )
     }
@@ -373,7 +373,8 @@ impl<F: FnMut(&World) -> Result<(), WorldError>> CommandInputWork for HotInputWo
         c: &CapabilityCatalogSnapshot,
         m: &ModuleManifest,
     ) -> Result<(), WorldError> {
-        view.base.verify_catalog_freshness(c, m)
+        view.base
+            .verify_catalog_freshness_with_input_work(c, m, view.head, view.time(), self)
     }
     fn immutable(
         &mut self,

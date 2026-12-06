@@ -1,0 +1,275 @@
+use super::*;
+use syn::parse::Parser as _;
+fn load_model() -> Model {
+    Model::load(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap(),
+    )
+    .unwrap()
+}
+#[test]
+fn graph_clone_must_be_the_original_derived_implementation() {
+    let mut model = load_model();
+    model.manual_clone.insert("Action".into());
+    let (_, decl) = &model.types["Action"];
+    assert!(
+        audit(&model, "Action", decl)
+            .unwrap_err()
+            .contains("Clone/clone_from")
+    );
+    let mut model = load_model();
+    let (_, decl) = model.types.get_mut("Action").unwrap();
+    let Decl::Enum(en) = decl else {
+        panic!("Action enum")
+    };
+    en.attrs.retain(|a| !a.path().is_ident("derive"));
+    let (_, decl) = &model.types["Action"];
+    assert!(
+        audit(&model, "Action", decl)
+            .unwrap_err()
+            .contains("Clone/clone_from")
+    );
+}
+#[test]
+fn graph_storage_fields_do_not_follow_serde_skip() {
+    let mut model = load_model();
+    let (path, decl) = model.types.get_mut("RuleDecisionRecord").unwrap();
+    let path = path.clone();
+    let Decl::Struct(st) = decl else {
+        panic!("record struct")
+    };
+    let field = st
+        .fields
+        .iter_mut()
+        .find(|f| f.ident.as_ref().is_some_and(|i| i == "notes"))
+        .unwrap();
+    field.attrs.push(syn::parse_quote!(#[serde(skip)]));
+    let storage = st.fields.clone();
+    let actual = fields(&model, &path, &storage).unwrap();
+    assert!(actual.contains("notes:"));
+    assert!(actual.contains("Vec"));
+}
+#[test]
+fn generated_parts_cover_the_actual_domain_and_rule_declarations() {
+    let model = load_model();
+    let parts = render_parts(&model).unwrap();
+    let (_, Decl::Enum(domain)) = &model.types["DomainEvent"] else {
+        panic!("DomainEvent enum")
+    };
+    for variant in &domain.variants {
+        assert!(parts.contains(&format!("{}{{", variant.ident)));
+    }
+    assert!(parts.contains("RuleDecisionRecordParts"));
+    assert!(parts.contains("ActionOverrideRecordParts"));
+    assert!(parts.contains("TickTextList<'a>"));
+    assert!(!parts.contains("Serde"));
+}
+
+#[test]
+fn first_construction_parts_borrow_optional_actions_and_text_lists() {
+    let model = load_model();
+    let parts = render_parts(&model).unwrap();
+    assert!(parts.contains("Option<&'a crate::events::Action>"));
+    assert!(parts.contains("TickTextList<'a>"));
+    assert!(!parts.contains("override_action:(&'a Option"));
+}
+
+#[test]
+fn bootstrap_is_exclusive_to_normal_generation() {
+    let root = std::env::temp_dir().join(format!("o7-owned-bootstrap-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let path = root.join("crates/oasis7_world_state/src/typed_owned_graph/generated/mod.rs");
+    assert!(
+        bootstrap(&root, true, false)
+            .unwrap_err()
+            .contains("output missing")
+    );
+    assert!(!path.exists());
+    assert!(
+        bootstrap(&root, false, true)
+            .unwrap_err()
+            .contains("output missing")
+    );
+    assert!(!path.exists());
+    bootstrap(&root, false, false).unwrap();
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("Incomplete generator bootstrap")
+    );
+    std::fs::write(&path, "existing").unwrap();
+    bootstrap(&root, false, false).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "existing");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn body_parts_cover_every_real_payload_and_do_not_invent_heapless_lifetimes() {
+    let model = load_model();
+    let parts = render_parts(&model).unwrap();
+    let (_, Decl::Enum(body)) = &model.types["WorldEventBody"] else {
+        panic!("body");
+    };
+    assert_eq!(body.variants.len(), 17);
+    for variant in &body.variants {
+        assert!(parts.contains(&format!("{}:", variant.ident)));
+    }
+    assert!(parts.contains("pub struct SnapshotMetaParts {"));
+    assert!(parts.contains("pub struct ProductValidationDeliveryCursorParts {"));
+    assert!(!parts.contains("struct SnapshotMetaParts<'a>"));
+    assert!(parts.contains("pub state:&'a [u8]"));
+    assert!(parts.contains("tick_body_parts!"));
+}
+
+#[test]
+fn exact_legacy_index_migration_restores_failure_but_never_a_new_index() {
+    let root = std::env::temp_dir().join(format!("o7-owned-migration-{}", std::process::id()));
+    let directory = root.join("crates/oasis7_world_state/src/typed_owned_graph/generated");
+    std::fs::create_dir_all(&directory).unwrap();
+    let path = directory.join("mod.rs");
+    let legacy = directory.join("parts.rs");
+    let original = format!("{GENERATED}use super::*;\nmod parts;\npub use parts::*;\n");
+    std::fs::write(&path, &original).unwrap();
+    std::fs::write(
+        &legacy,
+        format!("{GENERATED}pub enum WorldEventBodyParts<'a>{{Domain(&'a str)}}"),
+    )
+    .unwrap();
+    drop(bootstrap(&root, true, false).unwrap());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    drop(bootstrap(&root, false, true).unwrap());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    {
+        let _guard = bootstrap(&root, false, false).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), INCOMPLETE);
+        assert!(legacy.exists());
+    }
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    {
+        let _guard = bootstrap(&root, false, false).unwrap();
+        std::fs::write(&path, "new complete index").unwrap();
+    }
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "new complete index"
+    );
+    // Even a matching former index cannot authorize migration of non-generated content.
+    std::fs::write(&path, &original).unwrap();
+    std::fs::write(&legacy, "pub enum WorldEventBodyParts {}").unwrap();
+    drop(bootstrap(&root, false, false).unwrap());
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn parts_split_at_complete_items_under_the_repository_file_cap() {
+    let files = render(&load_model()).unwrap();
+    assert!(!files.contains_key("parts.rs"));
+    let parts: Vec<_> = files
+        .iter()
+        .filter(|(name, _)| name.starts_with("parts_"))
+        .collect();
+    assert!(parts.len() > 1);
+    for (_, source) in parts {
+        assert!(source.lines().count() <= 1200);
+        syn::parse_file(source).unwrap();
+    }
+}
+
+#[test]
+fn module_call_input_parts_follow_complete_abi_fields_and_all_caller_shapes() {
+    let model = load_model();
+    let parts = render_parts(&model).unwrap();
+    for name in ["ModuleCallInput", "ModuleContext", "ModuleCallOrigin"] {
+        let (_, Decl::Struct(st)) = &model.types[name] else {
+            panic!("ABI struct");
+        };
+        assert!(parts.contains(&format!("pub struct {name}Parts<'a>")));
+        for field in &st.fields {
+            assert!(parts.contains(&format!("pub {}:", field.ident.as_ref().unwrap())));
+        }
+    }
+    let (_, Decl::Enum(caller)) = &model.types["ModuleCallCaller"] else {
+        panic!("caller enum");
+    };
+    assert_eq!(caller.variants.len(), 4);
+    for variant in &caller.variants {
+        let suffix = if matches!(variant.fields, Fields::Unit) {
+            ","
+        } else {
+            "{"
+        };
+        assert!(parts.contains(&format!("{}{suffix}", variant.ident)));
+    }
+    assert!(parts.contains("pub ctx:ModuleContextParts<'a>"));
+    assert!(parts.contains("pub origin:ModuleCallOriginParts<'a>"));
+    assert!(parts.contains("pub caller:ModuleCallCallerParts<'a>"));
+    for field in ["event", "action", "state"] {
+        assert!(parts.contains(&format!("pub {field}:Option<&'a [u8]>")));
+    }
+    assert!(parts.contains("pub module_version:Option<&'a str>"));
+    assert!(parts.contains("ModuleContextParts::borrow_fields(&source.ctx)"));
+    let files = render(&model).unwrap();
+    let all = files.values().cloned().collect::<String>();
+    for name in [
+        "ModuleCallInput",
+        "ModuleContext",
+        "ModuleCallOrigin",
+        "ModuleCallCaller",
+    ] {
+        assert!(all.contains(&format!(":: {name}\n")));
+    }
+}
+#[test]
+fn input_parts_include_skipped_new_storage_and_reject_unreviewed_clone_or_tuple() {
+    let mut model = load_model();
+    let (_, Decl::Struct(st)) = model.types.get_mut("ModuleContext").unwrap() else {
+        panic!("context");
+    };
+    let mut field: Field = syn::Field::parse_named
+        .parse_str("pub hidden_storage: String")
+        .unwrap();
+    field.attrs.push(syn::parse_quote!(#[serde(skip)]));
+    let Fields::Named(fields) = &mut st.fields else {
+        panic!("named");
+    };
+    fields.named.push(field);
+    let parts = render_parts(&model).unwrap();
+    assert!(parts.contains("pub hidden_storage:&'a str"));
+    assert!(parts.contains("part_measure!(hidden_storage,text,w,d+1)"));
+    assert!(parts.contains("hidden_storage:part_build!(self.hidden_storage,text)"));
+    model.manual_clone.insert("ModuleCallInput".into());
+    assert!(render(&model).unwrap_err().contains("Clone/clone_from"));
+    let mut model = load_model();
+    let (_, Decl::Enum(en)) = model.types.get_mut("ModuleCallCaller").unwrap() else {
+        panic!("caller");
+    };
+    en.variants.push(syn::parse_quote!(UnknownTuple(String)));
+    assert!(
+        render_parts(&model)
+            .unwrap_err()
+            .contains("unsupported tuple")
+    );
+}
+#[test]
+fn input_heapless_leaf_gaining_storage_becomes_nested_first_construction_parts() {
+    let mut model = load_model();
+    let (_, Decl::Struct(st)) = model.types.get_mut("ModuleLimits").unwrap() else {
+        panic!("limits");
+    };
+    let Fields::Named(fields) = &mut st.fields else {
+        panic!("named");
+    };
+    fields.named.push(
+        syn::Field::parse_named
+            .parse_str("pub new_storage: String")
+            .unwrap(),
+    );
+    let parts = render_parts(&model).unwrap();
+    assert!(parts.contains("pub struct ModuleLimitsParts<'a>"));
+    assert!(parts.contains("pub limits:ModuleLimitsParts<'a>"));
+    assert!(parts.contains("pub new_storage:&'a str"));
+}

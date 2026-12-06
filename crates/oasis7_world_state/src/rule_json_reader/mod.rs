@@ -16,12 +16,15 @@ struct Input<'a> {
     value: &'a Value,
     content: bool,
     offset: usize,
+    policy: Option<&'a dyn allocation::Policy>,
+    depth: usize,
 }
 impl<'a> Input<'a> {
     fn child(self, value: &'a Value) -> Self {
         Self {
             value,
             offset: 0,
+            depth: self.depth.saturating_add(1),
             ..self
         }
     }
@@ -38,6 +41,8 @@ trait Read {
             value: &value,
             content: true,
             offset: 0,
+            policy: None,
+            depth: 0,
         })
     }
 }
@@ -46,6 +51,8 @@ pub(super) fn decode(value: &Value) -> Result<super::super::rules::RuleDecision>
         value,
         content: false,
         offset: 0,
+        policy: None,
+        depth: 0,
     })
 }
 struct Expected<'a>(&'a str);
@@ -99,6 +106,11 @@ fn leaf<T: for<'de> Deserialize<'de>>(input: Input<'_>) -> Result<T> {
         T::deserialize(input.value)
     }
 }
+mod allocation;
+mod diagnostics;
+pub(crate) use diagnostics::prepare_at_depth as prepare_rule_json_diagnostic;
+mod paid;
+pub use paid::{OwnedRuleJsonError, OwnedTickRuleDecision, TickRuleDecodeFailure};
 mod content;
 mod number;
 fn extra_sequence(input: Input<'_>, actual: usize, expected: usize) -> Error {
@@ -114,25 +126,98 @@ fn extra_sequence(input: Input<'_>, actual: usize, expected: usize) -> Error {
         Error::invalid_length(actual, &Expected("fewer elements in array"))
     }
 }
-macro_rules! leaves {($($ty:ty),*)=>{$(impl Read for Seed<$ty> {type Value=$ty;fn read(input:Input<'_>)->Result<Self::Value>{leaf::<$ty>(input)} fn owned_string(value:String)->Result<Self::Value>{<$ty>::deserialize(de::value::StringDeserializer::<Error>::new(value))}})*};}
-leaves!(
-    String,
-    bool,
-    u8,
-    u16,
-    u32,
-    u64,
-    usize,
-    i8,
-    i16,
-    i32,
-    i64,
-    f32,
-    f64,
-    serde_json::Value,
-    oasis7_agent_api::game::DecimalU64,
-    oasis7_agent_api::world_action::MaterialLedgerId
-);
+macro_rules! leaves {($($ty:ty),* $(,)?)=>{$(impl Read for Seed<$ty> {type Value=$ty;fn read(input:Input<'_>)->Result<Self::Value>{input.work(1,0)?;leaf::<$ty>(input)} fn owned_string(value:String)->Result<Self::Value>{<$ty>::deserialize(de::value::StringDeserializer::<Error>::new(value))}})*};}
+leaves!(bool, u8, u16, u32, u64, usize, i8, i16, i32, i64, f32, f64,);
+// DecimalU64's original Deserialize owns its input String and formats the
+// parsed u64 once more for the canonical-spelling comparison. Neither String
+// is retained by the scalar result, so both belong to an independent phase.
+impl Read for Seed<oasis7_agent_api::game::DecimalU64> {
+    type Value = oasis7_agent_api::game::DecimalU64;
+    fn read(input: Input<'_>) -> Result<Self::Value> {
+        if input.policy.is_none() {
+            return leaf::<Self::Value>(input);
+        }
+        let length = input.value.as_str().map_or(0, str::len);
+        input.work(
+            length
+                .checked_mul(2)
+                .and_then(|n| n.checked_add(32))
+                .ok_or_else(|| input.overflow())?,
+            length
+                .checked_mul(4)
+                .and_then(|n| n.checked_add(20))
+                .ok_or_else(|| input.overflow())?,
+        )?;
+        // Pinned integer ToString emits at most the twenty decimal u64 digits
+        // in one write; the original input String remains live beside it.
+        let temporary = input.temporary(length.checked_add(20).ok_or_else(|| input.overflow())?)?;
+        let value = leaf::<Self::Value>(input)?;
+        drop(temporary);
+        Ok(value)
+    }
+    fn owned_string(value: String) -> Result<Self::Value> {
+        Self::Value::deserialize(de::value::StringDeserializer::<Error>::new(value))
+    }
+}
+impl Read for Seed<String> {
+    type Value = String;
+    fn read(input: Input<'_>) -> Result<String> {
+        input.work(1, input.value.as_str().map_or(0, str::len))?;
+        if let Value::String(v) = input.value {
+            input.owned(v.len())?;
+        }
+        leaf::<String>(input)
+    }
+    fn owned_string(value: String) -> Result<String> {
+        Ok(value)
+    }
+}
+impl Read for Seed<serde_json::Value> {
+    type Value = Value;
+    fn read(input: Input<'_>) -> Result<Value> {
+        match input.policy {
+            Some(policy) => policy.json(input),
+            None => leaf::<Value>(input),
+        }
+    }
+    fn owned_string(value: String) -> Result<Value> {
+        Ok(Value::String(value))
+    }
+}
+impl Read for Seed<oasis7_agent_api::world_action::MaterialLedgerId> {
+    type Value = oasis7_agent_api::world_action::MaterialLedgerId;
+    fn read(input: Input<'_>) -> Result<Self::Value> {
+        if input.policy.is_none() {
+            return leaf::<Self::Value>(input);
+        }
+        let phase_bytes = if let Value::String(v) = input.value {
+            input.work(8, v.len().checked_mul(6).ok_or_else(|| input.overflow())?)?;
+            v.len().checked_mul(2).ok_or_else(|| input.overflow())?
+        } else {
+            input.work(1, 0)?;
+            0
+        };
+        let mut phase = input.temporary(phase_bytes)?;
+        let value = leaf::<Self::Value>(input)?;
+        // The original parser is the only authority for prefix, whitespace,
+        // errors and accepted variants. Inspect its real owned result only.
+        use oasis7_agent_api::world_action::MaterialLedgerId;
+        let retained = match &value {
+            MaterialLedgerId::World => 0,
+            MaterialLedgerId::Agent(s)
+            | MaterialLedgerId::Site(s)
+            | MaterialLedgerId::Factory(s) => s.capacity(),
+        };
+        if let Some(fee) = &mut phase {
+            input.retain_temporary(fee, retained)?;
+        }
+        drop(phase);
+        Ok(value)
+    }
+    fn owned_string(value: String) -> Result<Self::Value> {
+        Self::Value::deserialize(de::value::StringDeserializer::<Error>::new(value))
+    }
+}
 impl<T> Read for Seed<Option<T>>
 where
     Seed<T>: Read<Value = T>,
@@ -152,6 +237,7 @@ where
 {
     type Value = Box<T>;
     fn read(input: Input<'_>) -> Result<Self::Value> {
+        input.owned(std::mem::size_of::<T>())?;
         <Seed<T> as Read>::read(input).map(Box::new)
     }
 }
@@ -162,6 +248,14 @@ where
     type Value = Vec<T>;
     fn read(input: Input<'_>) -> Result<Self::Value> {
         match input.value {
+            Value::Array(values) if input.policy.is_some() => {
+                input.list::<T>(values.len())?;
+                let mut out = Vec::with_capacity(values.len());
+                for value in values {
+                    out.push(<Seed<T> as Read>::read(input.child(value))?);
+                }
+                Ok(out)
+            }
             Value::Array(values) => values
                 .iter()
                 .map(|v| <Seed<T> as Read>::read(input.child(v)))
@@ -177,6 +271,23 @@ where
     type Value = BTreeSet<T>;
     fn read(input: Input<'_>) -> Result<Self::Value> {
         match input.value {
+            Value::Array(values) if input.policy.is_some() => {
+                input.work(values.len().saturating_add(1), 0)?;
+                let mut out = BTreeSet::new();
+                for value in values {
+                    input.compare_tree_key(value, values.len())?;
+                    let mark = input.mark();
+                    let candidate = <Seed<T> as Read>::read(input.child(value))?;
+                    if out.contains(&candidate) {
+                        drop(candidate);
+                        input.refund_since(mark)?;
+                    } else {
+                        input.tree_growth::<T, ()>(out.len(), out.len() + 1)?;
+                        out.insert(candidate);
+                    }
+                }
+                Ok(out)
+            }
             Value::Array(values) => values
                 .iter()
                 .map(|v| <Seed<T> as Read>::read(input.child(v)))
@@ -194,6 +305,7 @@ where
         let Value::Array(values) = input.value else {
             return Err(invalid(input, &format!("an array of length {N}")));
         };
+        let temporary = input.temporary_list::<T>(N)?;
         let mut out = Vec::with_capacity(N);
         for i in 0..N {
             let Some(v) = values.get(i) else {
@@ -207,10 +319,26 @@ where
         if values.len() > N {
             return Err(extra_sequence(input, values.len(), N));
         }
-        Ok(out.try_into().ok().unwrap())
+        let value = out.try_into().ok().unwrap();
+        // try_into has physically deallocated the temporary Vec backing.
+        drop(temporary);
+        Ok(value)
     }
 }
-impl<K: Ord + for<'de> Deserialize<'de>, V> Read for Seed<BTreeMap<K, V>>
+trait RuleMapKey {
+    fn allocation(text: &str) -> usize;
+}
+impl RuleMapKey for String {
+    fn allocation(text: &str) -> usize {
+        text.len()
+    }
+}
+impl RuleMapKey for oasis7_agent_api::world_action::ResourceKind {
+    fn allocation(_: &str) -> usize {
+        0
+    }
+}
+impl<K: RuleMapKey + Ord + for<'de> Deserialize<'de>, V> Read for Seed<BTreeMap<K, V>>
 where
     Seed<V>: Read<Value = V>,
 {
@@ -221,7 +349,7 @@ where
 }
 // The original Value map-key deserializer parses numeric JSON keys; buffered
 // serde Content keys instead use StringDeserializer. Keep those two paths.
-fn map<K: Ord + for<'de> Deserialize<'de>, V>(
+fn map<K: RuleMapKey + Ord + for<'de> Deserialize<'de>, V>(
     input: Input<'_>,
     limit: Option<usize>,
 ) -> Result<BTreeMap<K, V>>
@@ -241,11 +369,16 @@ where
             },
         ));
     };
+    input.map_keys(values)?;
     if input.content {
         let mut out = BTreeMap::new();
         for (key, value) in values {
+            input.owned(K::allocation(key))?;
             let key = K::deserialize(de::value::BorrowedStrDeserializer::<Error>::new(key))?;
             let value = <Seed<V> as Read>::read(input.child(value))?;
+            if !limit.is_some_and(|n| out.len() >= n) {
+                input.tree_growth::<K, V>(out.len(), out.len() + 1)?;
+            }
             if limit.is_some_and(|n| out.len() >= n)
                 || out.insert(key, value).is_some() && limit.is_some()
             {
@@ -260,7 +393,7 @@ where
         marker: PhantomData<(K, V)>,
         failure: &'a mut Option<Error>,
     }
-    impl<'de, K: Ord + Deserialize<'de>, V> Visitor<'de> for Map<'_, K, V>
+    impl<'de, K: RuleMapKey + Ord + Deserialize<'de>, V> Visitor<'de> for Map<'_, K, V>
     where
         Seed<V>: Read<Value = V>,
     {
@@ -275,11 +408,20 @@ where
             let Value::Object(values) = self.input.value else {
                 unreachable!()
             };
-            let mut values = values.values();
+            let mut entries = values.iter();
             let mut out = BTreeMap::new();
-            while let Some(key) = access.next_key::<K>()? {
-                let value = match <Seed<V> as Read>::read(self.input.child(values.next().unwrap()))
-                {
+            loop {
+                let source = entries.next();
+                if let Some((key, _)) = source {
+                    self.input.owned(K::allocation(key)).map_err(|error| {
+                        *self.failure = Some(error);
+                        A::Error::custom("borrowed rule field failed")
+                    })?;
+                }
+                let Some(key) = access.next_key::<K>()? else {
+                    break;
+                };
+                let value = match <Seed<V> as Read>::read(self.input.child(source.unwrap().1)) {
                     Ok(value) => value,
                     Err(error) => {
                         *self.failure = Some(error);
@@ -287,6 +429,14 @@ where
                     }
                 };
                 access.next_value::<de::IgnoredAny>()?;
+                if !self.limit.is_some_and(|n| out.len() >= n) {
+                    self.input
+                        .tree_growth::<K, V>(out.len(), out.len() + 1)
+                        .map_err(|error| {
+                            *self.failure = Some(error);
+                            A::Error::custom("borrowed rule field failed")
+                        })?;
+                }
                 if self.limit.is_some_and(|n| out.len() >= n)
                     || out.insert(key, value).is_some() && self.limit.is_some()
                 {
@@ -444,6 +594,7 @@ struct EnumSpec {
     outer_fields: &'static [&'static str],
 }
 fn tagged<'a>(input: Input<'a>, spec: EnumSpec) -> Result<Tagged<'a>> {
+    input.fields(&[spec.tag, spec.content])?;
     let EnumSpec {
         name,
         kind,
@@ -514,16 +665,16 @@ fn tagged<'a>(input: Input<'a>, spec: EnumSpec) -> Result<Tagged<'a>> {
                         break;
                     }
                 } else if kind == "internal" {
-                    content::check(value)?;
+                    input.child(value).content_check()?;
                 } else if key == content {
                     let buffered = input.content || index.is_none();
                     if index.is_none() {
-                        content::check(value)?;
+                        input.child(value).content_check()?;
                     }
                     payload = Some(Input {
                         value,
                         content: buffered,
-                        offset: 0,
+                        ..input.child(value)
                     });
                     if index.is_some() {
                         break;
@@ -547,6 +698,7 @@ fn tagged<'a>(input: Input<'a>, spec: EnumSpec) -> Result<Tagged<'a>> {
                     outer_fields,
                 });
             }
+            input.variant_work(names)?;
             // Serde checks remaining outer fields only after its chosen payload
             // has decoded successfully. Value keys are already unique.
             let unknown = if deny {
@@ -572,7 +724,7 @@ fn tagged<'a>(input: Input<'a>, spec: EnumSpec) -> Result<Tagged<'a>> {
                 };
                 let index = variant(input.child(tag_value), names, name, false)?;
                 for value in &values[1..] {
-                    content::check(value)?;
+                    input.child(value).content_check()?;
                 }
                 return Ok(Tagged {
                     name: names[index],
@@ -631,7 +783,7 @@ enum Coordinate {
 impl Read for Seed<Coordinate> {
     type Value = Coordinate;
     fn read(input: Input<'_>) -> Result<Self::Value> {
-        content::check(input.value)?;
+        input.content_check()?;
         if let Ok(value) = leaf::<i64>(Input {
             content: true,
             ..input
@@ -677,6 +829,8 @@ impl Coordinate {
 impl Read for Seed<oasis7_agent_api::world_action::GeoPos> {
     type Value = oasis7_agent_api::world_action::GeoPos;
     fn read(input: Input<'_>) -> Result<Self::Value> {
+        input.fields(&["x_cm", "y_cm", "z_cm"])?;
+        input.work(16, 0)?;
         let (mut x, mut y, mut z) = (None, None, None);
         match input.value {
             Value::Object(map) => {
@@ -760,6 +914,7 @@ macro_rules! signature_mode {
 }
 macro_rules! fields {
     ($input:ident,$expected:expr,$deny:expr,$ignore:expr,{$($field:ident:($wire:literal,$ty:ty,$mode:ident $(($arg:expr))?,$seq:ident $(($seqarg:expr))?),)*})=>{{
+        $input.fields(&[$($wire,)*])?;
         $(let mut $field=None;)*
         match $input.value {
             Value::Object(map)=>for(key,value)in map{match key.as_str(){
@@ -837,6 +992,7 @@ macro_rules! enum_value {
 macro_rules! json_enum {
     ($($ty:ident)::+,$name:literal,$deny:literal,external,$tag:literal,$content:literal,{$($wire:literal=>$variant:ident,)*})=>{
         impl Read for Seed<$($ty)::+>{type Value=$($ty)::+;fn read(input:Input<'_>)->Result<Self::Value>{
+            input.variant_work(&[$($wire,)*])?;
             leaf::<$($ty)::+>(input)
         }}
     };
@@ -856,3 +1012,5 @@ macro_rules! json_enum {
 #[cfg(test)]
 mod contract_tests;
 mod generated;
+#[cfg(test)]
+mod paid_tests;

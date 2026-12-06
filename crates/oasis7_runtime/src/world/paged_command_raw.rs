@@ -35,6 +35,28 @@ impl CommandSandboxOutput {
         }
     }
 }
+/// DATA returned by the one-shot provider gate, before any consumer suffix.
+/// In particular, pure/state rules and output limits belong to that consumer.
+pub(in crate::world) enum PaidRawModuleOutcome {
+    Output(PaidModuleOutput),
+    Vm(PaidRawModuleFailure),
+}
+/// The original VM category, code and detail remain funded and borrowable.
+/// The concrete failure is dropped before its same-pool reservation.
+pub(in crate::world) struct PaidRawModuleFailure {
+    failure: ModuleCallFailure,
+    _fee: MemoryReservation,
+}
+impl ModuleVmFailureView for PaidRawModuleFailure {
+    fn failure(&self) -> &ModuleCallFailure {
+        &self.failure
+    }
+}
+impl PaidRawModuleFailure {
+    pub(in crate::world) fn failure(&self) -> &ModuleCallFailure {
+        &self.failure
+    }
+}
 /// The genuine worker Host category remains typed and owns its diagnostic fee.
 #[derive(Debug)]
 pub struct PaidCommandWorkerFailure {
@@ -61,7 +83,6 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
 }
 struct OutputSink<'b, 'a, 'tx, 'ctx, R: MerkleNodeReader, W, C> {
     control: &'b IndexedCommandControl<'a, 'tx, 'ctx, R, W, C>,
-    request: &'b ModuleCallRequest,
     maximum_owned: usize,
     entered: bool,
     output: Option<PaidModuleOutput>,
@@ -95,14 +116,7 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
             None => {
                 self.guest = Some((ModuleCallErrorCode::InvalidOutput, "invalid module output"))
             }
-            Some(output) => {
-                if let Err(reason) = validate_module_output_limits_v1(self.request, output.output())
-                {
-                    self.guest = Some(reason);
-                } else {
-                    self.output = Some(output);
-                }
-            }
+            Some(output) => self.output = Some(output),
         }
         // A guest rejection is a completed VM outcome. Returning Err here
         // would incorrectly turn it into the worker's Host category.
@@ -118,15 +132,51 @@ pub(super) fn execute<
     request: &ModuleCallRequest,
     worker: RawCommandWorker<'_>,
 ) -> Result<CommandSandboxOutput, StageError> {
+    let outcome = execute_outcome(control, request, worker)?;
+    outcome.into_command(control, request)
+}
+pub(in crate::world) fn execute_outcome<
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+>(
+    control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    request: &ModuleCallRequest,
+    worker: RawCommandWorker<'_>,
+) -> Result<PaidRawModuleOutcome, StageError> {
+    execute_outcome_borrowed(control, request, &worker)
+}
+/// Reuse the actual authenticated worker configuration for source and policy
+/// calls. Each invocation still enters the one original provider gate.
+pub(in crate::world) fn execute_outcome_borrowed<
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+>(
+    control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    request: &ModuleCallRequest,
+    worker: &RawCommandWorker<'_>,
+) -> Result<PaidRawModuleOutcome, StageError> {
     let allocator = InvocationAllocator { control };
     let maximum_owned = worker.maximum_owned;
     let mut host = BoundedWorkerSandboxV1 {
-        executable: worker.executable,
+        executable: match &worker.executable {
+            WorkerExecutableV1::FixturePath(path) => WorkerExecutableV1::FixturePath(path),
+            WorkerExecutableV1::SealedFd(file) => WorkerExecutableV1::SealedFd(file),
+            WorkerExecutableV1::NativeBoundSealedFd { file, descriptor } => {
+                WorkerExecutableV1::NativeBoundSealedFd { file, descriptor }
+            }
+        },
         allocator: &allocator,
-        limits: worker.limits,
+        limits: WorkerLimitsV1 {
+            address_space_bytes: worker.limits.address_space_bytes,
+            max_request_bytes: worker.limits.max_request_bytes,
+            max_output_bytes: worker.limits.max_output_bytes,
+            wall_time_ms: worker.limits.wall_time_ms,
+        },
         cancelled: worker.cancelled,
     };
-    run_raw_call(control, request, maximum_owned, &mut |sink, poll, work| {
+    run_raw_outcome(control, request, maximum_owned, &mut |sink, poll, work| {
         host.call_to_typed_with_work_v1(request, sink, &mut || poll(), &mut |v, b| work(v, b))
     })
 }
@@ -148,13 +198,58 @@ pub(in crate::world) fn run_raw_call<
     maximum_owned: usize,
     provider: &mut RawInvocation<'_>,
 ) -> Result<CommandSandboxOutput, StageError> {
+    let outcome = run_raw_outcome(control, request, maximum_owned, provider)?;
+    outcome.into_command(control, request)
+}
+impl PaidRawModuleOutcome {
+    pub(in crate::world) fn into_command<
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    >(
+        self,
+        control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        request: &ModuleCallRequest,
+    ) -> Result<CommandSandboxOutput, StageError> {
+        match self {
+            PaidRawModuleOutcome::Output(output) => {
+                if let Err((_, detail)) = validate_module_output_limits_v1(request, output.output())
+                {
+                    // The old command sink released an over-limit decoded graph
+                    // before allocating its denial. Restore that overlap boundary.
+                    drop(output);
+                    return Err(paid_deny(control, "sandbox: ", detail)?.into());
+                }
+                Ok(CommandSandboxOutput::Paid(output))
+            }
+            PaidRawModuleOutcome::Vm(failure) => {
+                Err(paid_deny(control, "sandbox: ", &failure.failure().detail)?.into())
+            }
+        }
+    }
+}
+/// The shared gate deliberately does not interpret a successful output's
+/// effect/emit/byte limits. The original command adapter above still does so;
+/// the ordinary Rule suffix must first apply its own pure/new-state contract.
+pub(in crate::world) fn run_raw_outcome<
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+>(
+    control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    request: &ModuleCallRequest,
+    maximum_owned: usize,
+    provider: &mut RawInvocation<'_>,
+) -> Result<PaidRawModuleOutcome, StageError> {
     // Worker diagnostics are bounded to 4096 bytes and two 256-byte identity
     // strings by this exact backend. This charge also owns their typed root.
-    let failure_fee =
-        control.reserve_owned(4096 + 512 + std::mem::size_of::<PaidCommandWorkerFailure>())?;
+    let failure_fee = control.reserve_owned(
+        4096 + 512
+            + std::mem::size_of::<PaidCommandWorkerFailure>()
+                .max(std::mem::size_of::<PaidRawModuleFailure>()),
+    )?;
     let mut sink = OutputSink {
         control,
-        request,
         maximum_owned,
         entered: false,
         output: None,
@@ -199,7 +294,10 @@ pub(in crate::world) fn run_raw_call<
             if sink.entered {
                 return Err(StageError::Invalid("VM failure after command raw output"));
             }
-            Err(paid_deny(control, "sandbox: ", &failure.detail)?.into())
+            Ok(PaidRawModuleOutcome::Vm(PaidRawModuleFailure {
+                failure,
+                _fee: failure_fee,
+            }))
         }
         Ok(()) => {
             if !sink.entered {
@@ -208,12 +306,28 @@ pub(in crate::world) fn run_raw_call<
                 });
                 return Err(control.record(result).unwrap_err().into());
             }
-            if let Some((_, detail)) = sink.guest {
-                return Err(paid_deny(control, "sandbox: ", detail)?.into());
+            if let Some((code, detail)) = sink.guest {
+                let bytes = add(
+                    add(request.module_id.len(), request.trace_id.len())?,
+                    detail.len(),
+                )?;
+                control.charge_work_at_depth(4, bytes as u64, 1)?;
+                let fee = control
+                    .reserve_owned(add(bytes, std::mem::size_of::<PaidRawModuleFailure>())?)?;
+                let failure = ModuleCallFailure {
+                    module_id: request.module_id.clone(),
+                    trace_id: request.trace_id.clone(),
+                    code,
+                    detail: detail.to_owned(),
+                };
+                return Ok(PaidRawModuleOutcome::Vm(PaidRawModuleFailure {
+                    failure,
+                    _fee: fee,
+                }));
             }
             sink.output
                 .take()
-                .map(CommandSandboxOutput::Paid)
+                .map(PaidRawModuleOutcome::Output)
                 .ok_or(StageError::Invalid("missing paid command output"))
         }
     }

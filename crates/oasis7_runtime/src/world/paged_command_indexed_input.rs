@@ -638,7 +638,7 @@ impl<R: MerkleNodeReader + ValueNodeReader, W: ValueNodeWriter, C: FnMut() -> bo
         m: &ModuleManifest,
     ) -> Result<()> {
         view.base
-            .verify_catalog_freshness_with_input_work(c, m, view.head, self)
+            .verify_catalog_freshness_with_input_work(c, m, view.head, view.time(), self)
     }
     fn manifest_equal(&mut self, a: &ModuleManifest, b: &ModuleManifest) -> Result<()> {
         self.control.with_io(|_, _, _, ctx| {

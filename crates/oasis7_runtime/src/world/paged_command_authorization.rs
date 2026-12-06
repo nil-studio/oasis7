@@ -12,6 +12,8 @@ pub(in crate::world) mod input;
 mod json;
 #[path = "paged_mixed.rs"]
 pub(in crate::world) mod mixed;
+#[path = "paged_tick.rs"]
+mod tick;
 #[path = "paged_mixed_authorization.rs"]
 mod mixed_authorization;
 #[path = "paged_mixed_commands.rs"]
