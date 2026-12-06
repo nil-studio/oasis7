@@ -191,6 +191,27 @@ run_cargo() {
   fi
 }
 
+# The production frame's positive and four compile-fail cases must actually
+# execute. Keep local evidence on the ordinary command-runner path.
+run_proto_frame_doctests() {
+  if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
+    run_cargo test -p oasis7_proto --locked --doc
+    return
+  fi
+  local log
+  log=$(mktemp)
+  if ! (set -o pipefail; run_cargo test -p oasis7_proto --locked --doc 2>&1 | tee "$log"); then
+    rm -f "$log"
+    return 1
+  fi
+  if ! grep -Eq 'test result: ok\. 5 passed; 0 failed; 0 ignored;' "$log"; then
+    echo "Proto frame rustdoc: expected five executed passing cases" >&2
+    rm -f "$log"
+    return 1
+  fi
+  rm -f "$log"
+}
+
 run_cargo_clippy() {
   # The required (all) artifact consumer must not rewrite Cargo.lock
   # after the verified provider checkout was sealed. Limit the extra lock to
@@ -734,6 +755,7 @@ run_oasis7_workspace_support_crate_tests() {
     -p oasis7_wasm_store \
     -p pixel_world_bridge \
     --lib
+  run_proto_frame_doctests
   # A2 temporary ownership proof. Retire this exact probe with #8334.
   run_cargo test -p oasis7_client_api --locked --features action-frame-pilot --doc
   # The native worker is an executable + integration-test contract, not only
@@ -1006,6 +1028,11 @@ PY
         [[ "$base_target_arg" != --all-targets ]] || complete_targets=true
         # A2 positive linkage and compile-fail probes; remove with #8334.
         run_cargo test -p "$profile" --locked --features action-frame-pilot --doc
+        ;;
+      oasis7_proto)
+        run_cargo test -p "$profile" "$base_target_arg"
+        [[ "$base_target_arg" != --all-targets ]] || complete_targets=true
+        run_proto_frame_doctests
         ;;
       oasis7_model_provider) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" --all-targets; complete_targets=true ;;
       oasis7_agent_harness) run_cargo_clippy -p "$profile" --all-targets; run_cargo test -p "$profile" "$base_target_arg"; [[ "$base_target_arg" != --all-targets ]] || complete_targets=true ;;
