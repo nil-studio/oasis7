@@ -1415,6 +1415,7 @@ class SourceRuleTests(unittest.TestCase):
         return root, {'source_rules': [rule]}
 
     def test_real_repo_node_network_policy_facts_passes(self):
+        checker.validate(self.real_config)
         results = checker.inspect_source_rules(self.repo_root, self.real_config)
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0]['rule'], 'node-network-policy-facts')
@@ -1426,7 +1427,7 @@ class SourceRuleTests(unittest.TestCase):
         self.assertNotIn('replication_network_failure', results[0]['checked_functions'])
         self.assertNotIn('persisted_network_reason', results[0]['checked_functions'])
 
-    def test_comments_strings_allowed_entries_and_cfg_test_do_not_false_positive(self):
+    def test_comments_strings_operators_allowed_entries_and_cfg_test_do_not_false_positive(self):
         source = '''
 pub(crate) fn replication_network_failure(err: &NodeError) -> NetworkFailure {
     if let NodeError::ReplicationNetwork { failure, .. } = err {
@@ -1442,7 +1443,11 @@ pub(crate) fn replication_network_error_is_timeout_protocol(err: &NodeError, pro
     let _note = "NodeError::Replication format! replication_reason err.to_string()";
     if let NodeError::ReplicationNetwork { .. } = err {
         let facts = replication_network_failure(err);
-        return matches!(facts.cause, FailureCause::Timeout) && facts.matches_protocol(protocol);
+        let ok = facts.matches_protocol(protocol);
+        if !ok || !(ok && facts.cause != FailureCause::NotFound) {
+            return !ok;
+        }
+        return matches!(facts.cause, FailureCause::Timeout) && facts.cause != FailureCause::NotFound;
     }
     false
 }

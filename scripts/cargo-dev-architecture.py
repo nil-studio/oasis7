@@ -260,12 +260,43 @@ def matches(condition, package):
 
 
 def validate(config):
-    if (set(config) not in ({'revision', 'rules'}, {'revision', 'rules', 'feature_policy'})
+    allowed_top = {'revision', 'rules', 'feature_policy', 'source_rules'}
+    if (not {'revision', 'rules'} <= set(config)
+            or set(config) - allowed_top
             or config['revision'] != VERSION or not config['rules']):
         raise InspectionError('invalid rule document')
     if 'feature_policy' in config:
         feature_policy_entries(config['feature_policy'])
     seen = set()
+    if 'source_rules' in config:
+        if not isinstance(config['source_rules'], list):
+            raise InspectionError('source_rules must be a list')
+        src_required = {'key', 'upstream', 'owner', 'level', 'file'}
+        src_optional = {
+            'function_prefixes', 'functions', 'allowed_macros', 'forbidden_paths',
+            'forbidden_calls', 'forbidden_methods', 'forbidden_macros',
+            'allowed_entries', 'exceptions',
+        }
+        for srule in config['source_rules']:
+            if (not isinstance(srule, dict)
+                    or not src_required <= srule.keys()
+                    or set(srule) - (src_required | src_optional)):
+                raise InspectionError('invalid source rule fields')
+            if (not isinstance(srule['key'], str) or not srule['key'].strip()
+                    or srule['key'] in seen):
+                raise InspectionError('duplicate or invalid source rule key')
+            seen.add(srule['key'])
+            if not isinstance(srule['upstream'], str) or srule['upstream'].count('#') != 1:
+                raise InspectionError('source rule upstream must include path#anchor')
+            if srule['level'] not in ('error', 'warning'):
+                raise InspectionError('invalid source rule level')
+            if not isinstance(srule['file'], str) or not srule['file'].strip():
+                raise InspectionError('invalid source rule file')
+            if not (srule.get('functions') or srule.get('function_prefixes')):
+                raise InspectionError('source rule must register functions or function_prefixes')
+            for list_field in src_optional:
+                if list_field in srule and not isinstance(srule[list_field], list):
+                    raise InspectionError(f'source rule field must be a list: {list_field}')
     for rule in config['rules']:
         required = {'key', 'upstream', 'roots', 'forbidden', 'kinds',
                     'declaration_kinds', 'profiles', 'required_profiles', 'allows', 'exceptions'}
@@ -715,6 +746,11 @@ def _extract_top_level_functions(tokens, closing):
     return functions
 
 
+_NON_MACRO_PREFIX_KEYWORDS = frozenset({
+    'if', 'return', 'while', 'match', 'in', 'break', 'yield', 'else', 'as',
+})
+
+
 def _scan_function_body(body_tokens, rule):
     """Scan a tokenized function body for forbidden syntax and unsupported macros."""
     forbidden_paths = [tuple(p) for p in rule.get('forbidden_paths', [])]
@@ -730,7 +766,10 @@ def _scan_function_body(body_tokens, rule):
         if kind != 'identifier':
             continue
         ident = val.removeprefix('r#')
-        if idx + 1 < n and body_tokens[idx + 1][0] == 'punct' and body_tokens[idx + 1][1] == '!':
+        if (ident not in _NON_MACRO_PREFIX_KEYWORDS
+                and idx + 2 < n
+                and body_tokens[idx + 1][0] == 'punct' and body_tokens[idx + 1][1] == '!'
+                and body_tokens[idx + 2][0] == 'delim' and body_tokens[idx + 2][1] in ('(', '[', '{')):
             if ident in forbidden_macros:
                 findings.append({'construct': f'{ident}!', 'line': line, 'reason': 'forbidden macro'})
             elif ident not in allowed_macros:
