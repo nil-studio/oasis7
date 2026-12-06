@@ -125,6 +125,19 @@ flowchart TD
    - `scripts/plan-rust-required-scope.py` 读取各相关 Git 比较树与 `cargo metadata`，调用 `ci_engine` 计算并在 `selection.json` 中同时物化 `ordinary_execution_contract` 与 `workspace_support_execution_contract`。
    - `rust.yml` `workflow-plan`、`scripts/ci-test-artifacts.py` 与 `scripts/ci-tests.sh`（含全部 3 处原内联 Python 调用点）在 `S4`/`S5` 均按物化契约与无引擎标准库逻辑直读执行，不在候选侧直接或经 `importlib` 间接导入 `plan-rust-required-scope.py` / `ci_engine`。
 
+<a id="precise-selection-authority-handoff"></a>
+
+### 4.2 精确选测的机制与独立核验接缝（Target，尚未启用）
+
+[双树有限差量与验证合同分层](ci-tiered-execution.design.md#ci-precise-contract-selection) 不改变本设计已生效的三层方向、候选同树全集登记与执行侧零引擎导入红线。新增目标合同按以下职责接线，现有版本不支持时仍使用旧必要范围：
+
+- L3 受信 `select` 继续在轻量镜像读实际 Git 比较树及配置，向 L1 传入不可变规范化 manifest/依赖/输入事实；L1 仅做有限图推导与保守集合计算，零 Git/Cargo/网络 I/O、零业务 package/target 字面量。禁止将 Cargo 解析器嵌入机制层或为新收窄给所有 PR 引入 registry 与重型镜像依赖。
+- L2 复用 `package_capabilities`、现有目标与环境合同声明；新增字段必须是可复用物理属性，不引入平行 contracts 表、业务包特判或逐函数测试白名单。声明图与实际 Cargo 激活图分开；候选 manifest/metadata 仅是待验证事实，不能修改 `policy_sha` 权威。
+- L3 一次物化编译及行为义务、拟裁剪理由与核验范围，执行侧不另行推导选测；复用现有普通/支持执行契约及跨版本演进机制。真实 Cargo 对账只在已有 Rust 工具链的架构核验入口按受信能力执行，不以候选脚本或窄计划自证排除范围。对账失败不能转为成功或静默缩减。
+- Gate 继续消费受信 plan 与实际执行结果；支持新收窄的版本还须核对必要核验已真实执行、输入身份及完整范围一致，保留失败/缺失/跳过阻断和旧版本兼容。架构矩阵范围与平台资格选择是不同的验证义务，未来的独立投影必须由受信规划物化并统一校验，不在候选 workflow 重复推导或以改变矩阵 mode 自授平台豁免。共用 select 后再演进输出，避免双工作流分叉。
+
+以上是目标接缝而非当前能力声明；具体 schema/版本、核验根与可裁剪合同必须由实际固定树对账、独立负控及净收益证据确认。保持 [当前权威隔离](#authority-and-digest-isolation)、同树登记与固定治理测试要求，旧派生键仅在全部消费者双态迁移后退役。
+
 ---
 
 ## 5. 权威隔离、精确提取布局与受信启动契约
