@@ -987,12 +987,17 @@ case = ('unknown_rustc' if 'unqualified-rustc' in os.environ.get('RUSTC', '') el
         {'raw':'raw_value','preserve':'preserve_order','arbitrary':'arbitrary_precision',
          'raw,float_roundtrip':'raw_float_roundtrip'}.get(
             args[args.index('--features') + 1] if '--features' in args else '', 'normal'))
+rule = 'rule_contract_tests::' in args
+case += '-rule' if rule else ''
 with pathlib.Path(os.environ['ACTION_CALLS']).open('a') as stream:
     stream.write(json.dumps(['fixture',case,args]) + '\n')
 if os.environ.get('ACTION_FAIL') == case: raise SystemExit(31)
-print('running 1 test')
-print('test tests::actual_unified_json_features_gate_the_public_action_reader_before_source_or_allocation ... ok')
-print('test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;')
+count = 9 if rule else 1
+print(f'running {count} tests')
+for n in range(count):
+    name = f'rule_contract_tests::oracle_{n}' if rule else 'tests::actual_unified_json_features_gate_the_public_action_reader_before_source_or_allocation'
+    print(f'test {name} ... ok')
+print(f'test result: ok. {count} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;')
 ''')
             cargo.chmod(0o755)
             script = ('''set -euo pipefail
@@ -1015,39 +1020,50 @@ run_cargo_clippy() {
 }
 run_selected_workspace_support
 ''')
-            expected = ['tool-test', 'tool-clippy', 'normal', 'raw_value',
-                        'preserve_order', 'arbitrary_precision', 'unknown_rustc', 'raw_float_roundtrip']
+            cases = ['normal', 'raw_value', 'preserve_order', 'arbitrary_precision',
+                     'unknown_rustc', 'raw_float_roundtrip']
+            expected = ['tool-test', 'tool-clippy',
+                        *[name for case in cases for name in (case, case + '-rule')]]
             fixture_cases = expected[2:]
-            for fail in ['', *expected]:
+            for fail in ['', *expected, 'parallel-success']:
                 with self.subTest(fail=fail):
                     calls.unlink(missing_ok=True)
                     environment = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
-                                       ACTION_CALLS=str(calls), ACTION_FAIL=fail)
+                                       ACTION_CALLS=str(calls),
+                                       ACTION_FAIL='' if fail == 'parallel-success' else fail,
+                                       OASIS7_ACTION_JSON_FEATURES_WORKERS='3' if fail == 'parallel-success' else '1',
+                                       OASIS7_LOCAL_CHECK='0')
                     result = subprocess.run(['bash', '-c', script, 'test', sys.executable,
                                              str(ROOT / 'scripts'), 'plan:' + json.dumps(plan)],
                                             text=True, capture_output=True, cwd=ROOT,
                                             env=environment, timeout=90)
                     events = [json.loads(line) for line in calls.read_text().splitlines()] if calls.exists() else []
                     actual = [e[1] if e[0] == 'fixture' else e[0] for e in events]
-                    if not fail:
+                    success = fail in ('', 'parallel-success')
+                    if success:
                         self.assertEqual(actual[:2], expected[:2], result.stdout + result.stderr)
                         self.assertEqual(sorted(actual[2:]), sorted(fixture_cases), result.stdout + result.stderr)
                         self.assertEqual(len(actual), len(expected), result.stdout + result.stderr)
-                    elif fail in expected[:2]:
+                        if not fail:
+                            self.assertEqual(actual, expected, result.stdout + result.stderr)
+                        else:
+                            targets = {event[2][event[2].index('--target-dir') + 1]
+                                       for event in events if event[0] == 'fixture'}
+                            self.assertEqual(len(targets), 6)
+                    else:
                         self.assertEqual(actual, expected[:expected.index(fail) + 1],
                                          result.stdout + result.stderr)
-                    else:
-                        self.assertEqual(actual[:2], expected[:2], result.stdout + result.stderr)
-                        self.assertIn(fail, actual[2:], result.stdout + result.stderr)
-                        self.assertEqual(len(actual[2:]), len(set(actual[2:])), result.stdout + result.stderr)
-                        self.assertTrue(set(actual[2:]).issubset(set(fixture_cases)),
-                                        result.stdout + result.stderr)
-                    self.assertEqual(result.returncode == 0, not fail, result.stdout + result.stderr)
-                    self.assertEqual('+ support profile completed: action_seed_codegen' in result.stdout, not fail)
+                    self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+                    self.assertEqual('+ support profile completed: action_seed_codegen' in result.stdout, success)
                     for event in events:
                         if event[0] == 'fixture':
                             self.assertEqual(event[2][:3], ['test', '--locked', '--manifest-path'])
-                            self.assertIn('--exact', event[2])
+                            if event[1].endswith('-rule'):
+                                self.assertNotIn('--exact', event[2])
+                                self.assertIn('rule_contract_tests::', event[2])
+                            else:
+                                self.assertIn('--exact', event[2])
+                                self.assertIn('tests::actual_unified_json_features_gate_the_public_action_reader_before_source_or_allocation', event[2])
                             self.assertEqual(event[2][-1], '--test-threads=1')
 
     def test_full_inventory_preserves_packages_and_special_commands(self):

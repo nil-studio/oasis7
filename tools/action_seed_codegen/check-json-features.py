@@ -17,6 +17,11 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 from ci_process_runner import run
 
 TEST = 'tests::actual_unified_json_features_gate_the_public_action_reader_before_source_or_allocation'
+RULE_TEST_PREFIX = 'rule_contract_tests::'
+SUITES = (
+    ('action-reader-allocation-contract', ('--exact', TEST), 1),
+    ('rule-reader-json-contract', (RULE_TEST_PREFIX,), 9),
+)
 CASES = (('normal', None, False), ('raw_value', 'raw', False),
          ('preserve_order', 'preserve', True), ('arbitrary_precision', 'arbitrary', True),
          ('unknown_rustc', None, True),
@@ -56,9 +61,13 @@ def _run_case(name, feature, unsupported, *, manifest, case_target, wrapper,
                '--manifest-path', str(manifest), '--target-dir', str(case_target), '--lib']
     if feature:
         command.extend(['--features', feature])
-    command.extend(['--', '--exact', TEST, '--test-threads=1'])
-    record = run(command, ROOT, environment, 'action-reader-allocation-contract', name,
-                 case_results, expected_count=1, timeout_seconds=600, heartbeat_seconds=20)
+    for suite, selection, expected_count in SUITES:
+        invocation = command + ['--', *selection, '--test-threads=1']
+        record = run(invocation, ROOT, environment, suite, name,
+                     case_results, expected_count=expected_count,
+                     timeout_seconds=600, heartbeat_seconds=20)
+        if not (record.get('passed') is True and record.get('count_ok') is True):
+            return name, record
     return name, record
 
 
@@ -131,7 +140,11 @@ def main():
                 if not all_passed:
                     return 1
         records = [json.loads(line) for line in results.read_text().splitlines()]
-        return 0 if len(records) == len(CASES) else 1
+        expected = {(suite, name) for suite, _, _ in SUITES for name, _, _ in CASES}
+        actual = {(record.get('suite'), record.get('test_name')) for record in records}
+        return 0 if (len(records) == len(expected) and actual == expected
+                     and all(record.get('passed') is True and record.get('count_ok') is True
+                             for record in records)) else 1
 
 
 if __name__ == '__main__':

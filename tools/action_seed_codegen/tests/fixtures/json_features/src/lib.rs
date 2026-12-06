@@ -11,3 +11,9 @@ use oasis7_world_state::{
 mod constructions;
 #[cfg(test)]
 mod tests;
+
+// Same independent legacy Rule oracles under each real dependency-feature
+// unification. The existing test-private `rules` import supplies the public API.
+#[cfg(test)]
+#[path = "../../../../../../crates/oasis7_world_state/src/rule_json_reader/contract_tests.rs"]
+mod rule_contract_tests;

@@ -789,6 +789,13 @@ class Entry(GitFixture):
         self.assertEqual(path.read_bytes(), before)
 
 
+def action_rule_feature_receipts():
+    return [dict(suite=suite, test_name=name, expected_count=count, passed=True, count_ok=True)
+            for suite, count in (('action-reader-allocation-contract', 1), ('rule-reader-json-contract', 9))
+            for name in ('normal', 'raw_value', 'preserve_order', 'arbitrary_precision',
+                         'unknown_rustc', 'raw_float_roundtrip')]
+
+
 class ActionReaderSupportEvidence(unittest.TestCase):
     def test_feature_receipts_are_required_after_both_canonical_cargo_commands(self):
         root = Path('/reviewed/worktree')
@@ -796,8 +803,8 @@ class ActionReaderSupportEvidence(unittest.TestCase):
                            '-p', 'action_seed_codegen', '--all-targets', '--locked'])
                  for kind in ('test', 'clippy')]
         driver = dict(argv=[str(root / 'tools/action_seed_codegen/check-json-features.py')],
-                      status='passed', tests_expected=6, tests_executed=6,
-                      business_tests_executed=0)
+                      status='passed', tests_expected=60, tests_executed=60,
+                      business_tests_executed=0, action_rule_json_receipts=action_rule_feature_receipts())
         self.assertTrue(entry.support_complete([*cargo, driver], ['action_seed_codegen'], root))
         verbose = [dict(cargo[0], argv=[*cargo[0]['argv'][:4], '--verbose', *cargo[0]['argv'][4:]]),
                    dict(cargo[1], argv=[*cargo[1]['argv'][:5], '--verbose', *cargo[1]['argv'][5:]])]
@@ -810,13 +817,35 @@ class ActionReaderSupportEvidence(unittest.TestCase):
             self.assertFalse(entry.support_complete([*cargo, dict(driver, **changes)],
                                                     ['action_seed_codegen'], root))
 
+    def test_feature_inventory_rejects_missing_rule_duplicate_identity_and_wrong_count(self):
+        root = Path('/reviewed/worktree')
+        argv = [str(root / 'tools/action_seed_codegen/check-json-features.py')]
+        cargo = [dict(argv=['env', '-u', 'RUSTC_WRAPPER', 'cargo', kind,
+                           '-p', 'action_seed_codegen', '--all-targets', '--locked'])
+                 for kind in ('test', 'clippy')]
+        good = action_rule_feature_receipts()
+        variants = [[], good[:6], good[:-1], [*good[:-1], good[-2]],
+                    [dict(row, expected_count=9) if index == 0 else
+                     dict(row, expected_count=1) if index == 6 else row
+                     for index, row in enumerate(good)],
+                    [dict(row, expected_count=1) if row['suite'] == 'rule-reader-json-contract' else row
+                     for row in good],
+                    [dict(row, count_ok=False) if index == 7 else row for index, row in enumerate(good)],
+                    [dict(row, expected_count=True) if index == 0 else row for index, row in enumerate(good)]]
+        for rows in variants:
+            with self.subTest(rows=rows):
+                record = command.evidence(argv, '\n'.join(map(json.dumps, rows)), 0, 'workspace_support')
+                self.assertNotEqual(record['status'], 'passed')
+                # Even forged aggregate totals cannot bypass inventory checks.
+                forged = dict(record, argv=argv, status='passed', tests_expected=60, tests_executed=60)
+                self.assertFalse(entry.support_complete([*cargo, forged], ['action_seed_codegen'], root))
+
     def test_feature_driver_counts_are_fixture_evidence_not_business_cases(self):
         argv = ['/reviewed/worktree/tools/action_seed_codegen/check-json-features.py']
-        output = '\n'.join(json.dumps(dict(expected_count=1, passed=True, count_ok=True))
-                           for _ in range(6))
+        output = '\n'.join(map(json.dumps, action_rule_feature_receipts()))
         record = command.evidence(argv, output, 0, 'workspace_support')
         self.assertEqual((record['tests_expected'], record['tests_executed'],
-                          record['business_tests_executed']), (6, 6, 0))
+                          record['business_tests_executed']), (60, 60, 0))
         self.assertEqual(record['status'], 'passed')
         self.assertNotEqual(command.evidence(argv, output, 1, 'workspace_support')['status'], 'passed')
         tool = ['env', '-u', 'RUSTC_WRAPPER', 'cargo', 'test', '-p', 'action_seed_codegen']
@@ -927,16 +956,16 @@ fi
                          ['test', 'clippy'])
         self.assertNotEqual(missing['groups'][0]['status'], 'passed')
         self.write(driver, '#!/usr/bin/env python3\nimport json\n'
-                   'for name in ("normal","raw_value","preserve_order","arbitrary_precision","unknown_rustc","raw_float_roundtrip"):\n'
-                   ' print(json.dumps(dict(test_name=name,expected_count=1,count_ok=True,passed=True)))\n', True)
+                   + 'for row in ' + repr(action_rule_feature_receipts()) + ':\n'
+                   + ' print(json.dumps(row))\n', True)
         result = self.result(('action_seed_codegen',))
         self.execute(result, CI_VERBOSE='1')
         self.assertEqual(result['groups'][0]['status'], 'passed')
         records = result['groups'][0]['commands']
         calls = [args[0] for args in self.recorded_calls() if args[0] != 'metadata']
         self.assertEqual(calls, ['test', 'clippy', 'test', 'clippy'])
-        self.assertEqual(records[2]['tests_expected'], 6)
-        self.assertEqual(records[2]['tests_executed'], 6)
+        self.assertEqual(records[2]['tests_expected'], 60)
+        self.assertEqual(records[2]['tests_executed'], 60)
         self.assertEqual(records[2]['business_tests_executed'], 0)
         self.assertFalse(entry.support_complete(records[:2], ['action_seed_codegen'], self.root))
         self.assertFalse(entry.support_complete([records[2], *records[:2]], ['action_seed_codegen'], self.root))
