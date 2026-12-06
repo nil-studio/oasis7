@@ -18,6 +18,8 @@ pub(in crate::world) struct IndexedCommandInput<'a> {
     pub response: &'a AgentCommandResponse,
     pub subject: &'a CapabilitySubject,
     pub maximum_grant_owned_bytes: usize,
+    pub authorization_prefix:
+        Option<crate::world::paged_actions::commands::authorization::read_view::CommandPrefix<'a>>,
 }
 #[path = "paged_command_raw.rs"]
 mod raw;
@@ -140,9 +142,10 @@ impl World {
             return Err(StageError::Invalid("command World mismatch"));
         }
         let prepared = staged.prepare_indexed_sandbox_input(io, &input)?;
-        if let Some(shortage) = self.module_runtime_resource_shortage_with_work(
+        if let Some(shortage) = self.module_runtime_resource_shortage_in_overlay(
             input.manifest,
             prepared.bytes.len() as u64,
+            Some(&staged.agent_resource_updates),
             &mut |visits, bytes| io.charge_work_at_depth(visits, bytes, 1),
         )? {
             let maximum = add(shortage.payer_agent_id.len(), 288)?;
@@ -200,7 +203,9 @@ impl World {
         }
         for effect in &output.effects {
             let reference = resolve_cap(input.manifest, effect, io)?;
-            self.verify_indexed_trusted_effect_grant(
+            crate::world::paged_actions::commands::authorization::read_view::CommandReadView::staged(
+                self, None, input.authorization_prefix,
+            ).verify_indexed_trusted_effect_grant(
                 io,
                 reference,
                 input.manifest,
@@ -531,8 +536,8 @@ impl TrustedCommandStage<'_> {
         // Declared before the request so its Strings/Vec and retained Arc are
         // destroyed first on every sandbox success, error or unwind.
         let _request_fee = io.reserve_owned(request_bytes)?;
-        let bytes = if let Some(artifact) = self.module_cache.get(hash) {
-            artifact.bytes
+        let bytes = if let Some(artifact) = self.module_cache.peek(hash) {
+            artifact.bytes.clone()
         } else {
             let height = usize::BITS as usize
                 - self.base.module_artifact_bytes.len().max(1).leading_zeros() as usize;
@@ -647,6 +652,7 @@ impl TrustedCommandStage<'_> {
             response,
             subject,
             maximum_grant_owned_bytes: _,
+            authorization_prefix: _,
         } = input;
         let caller = match subject {
             CapabilitySubject::Agent { agent_id, .. } => agent_id,
@@ -708,7 +714,7 @@ impl TrustedCommandStage<'_> {
             stage: Some("trusted_module_command".to_owned()),
             world_config_hash: Some(json_hash(&self.base.manifest, io)?),
             manifest_hash: Some(json_hash(*manifest, io)?),
-            journal_height: Some(self.base.journal.events.len() as u64),
+            journal_height: Some(self.prefix_journal_len()? as u64),
             module_version: Some(manifest.version.clone()),
             module_kind: Some(
                 match manifest.kind {
@@ -749,8 +755,10 @@ impl TrustedCommandStage<'_> {
             1,
         )?;
         let empty_state = Vec::new();
-        let state = (manifest.kind == oasis7_wasm_abi::ModuleKind::Reducer)
-            .then(|| self.indexed_module_state(&manifest.module_id).unwrap_or(&empty_state));
+        let state = (manifest.kind == oasis7_wasm_abi::ModuleKind::Reducer).then(|| {
+            self.indexed_module_state(&manifest.module_id)
+                .unwrap_or(&empty_state)
+        });
         let call = BorrowedInput {
             ctx: &context,
             event: None,

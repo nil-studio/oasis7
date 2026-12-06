@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tarfile
 import sys
 import tempfile
 import threading
@@ -604,6 +605,111 @@ class UnitTimingSampleTests(unittest.TestCase):
             self.assertTrue(any(row['name'] == 'sample' for row in rows[0]['units']))
             self.assertEqual(rows[1], {'event': 'timing_unknown', 'invocation': 2})
             self.assertEqual(rows[2]['samples'], 1)
+
+
+class FullFastBatchTests(unittest.TestCase):
+    def trio(self):
+        return [fast_target(package='oasis7_runtime', target_name=name, cases=['common'])
+                for name in ('pr_fast_runtime', 'pr_fast_incremental')] + [
+                    fast_target(package='oasis7_runtime', target_kind='lib',
+                                target_name='oasis7_runtime', cases=['fast_only'])]
+
+    def variants(self, targets, prefix='required-full-fast-'):
+        variants = artifacts.target_build_variants(targets, prefix)
+        return variants, {v[0]: spec for v, spec in zip(variants, targets)}
+
+    def test_exact_trio_preserves_ordinals_and_falls_back_without_metadata_proof(self):
+        trio = self.trio()
+        targets = [fast_target(target_name='other'), *trio, fast_target(target_name='last')]
+        serial, specs = self.variants(targets)
+        metadata = [{'name': trio[0]['package'], 'targets': [
+            {'kind': [spec['target_kind']], 'name': spec['target_name']} for spec in trio]}]
+        batched, members = artifacts.batch_full_fast(serial, specs, packages=metadata)
+        self.assertEqual([v[0] for v in batched],
+                         ['required-full-fast-0', 'required-full-fast-1', 'required-full-fast-4'])
+        self.assertEqual(batched[1][1],
+            ['test', '-p', 'oasis7_runtime', '--test', 'pr_fast_runtime', '--test',
+             'pr_fast_incremental', '--lib', '--no-default-features', '--features',
+             'test_tier_required', '--no-run'])
+        self.assertEqual(list(members['required-full-fast-1']), list(specs)[1:4])
+        for unproved in ([], metadata * 2, [{'name': trio[0]['package'], 'targets': []}],
+                         [{'name': trio[0]['package'], 'targets': metadata[0]['targets'] + [
+                             {'kind': ['bin'], 'name': 'side'}]}]):
+            self.assertEqual(artifacts.batch_full_fast(serial, specs, packages=unproved), (serial, {}))
+        for changed in ([trio[0], trio[1] | {'features': []}, trio[2]],
+                        [*trio[:2], trio[2] | {'default_features': True}],
+                        [trio[0], fast_target(target_name='other'), *trio[1:]],
+                        trio[:2], [trio[0], trio[0], trio[2]]):
+            variants, inventory = self.variants(changed)
+            self.assertEqual(artifacts.batch_full_fast(variants, inventory, packages=metadata), (variants, {}))
+        variants, inventory = self.variants(trio, 'required-risk-')
+        self.assertEqual(artifacts.batch_full_fast(variants, inventory, packages=metadata), (variants, {}))
+        with patch.object(artifacts.subprocess, 'run', side_effect=subprocess.TimeoutExpired('cargo', 30)):
+            self.assertEqual(artifacts.batch_full_fast(serial, specs), (serial, {}))
+
+    def test_real_cargo_serial_and_batch_keep_full_harness_inventory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / 'src').mkdir()
+            (root / 'tests').mkdir()
+            (root / 'Cargo.toml').write_text(
+                '[package]\nname="oasis7_runtime"\nversion="0.1.0"\nedition="2021"\n'
+                '[workspace]\nmembers=["."]\nresolver="2"\n'
+                '[features]\ndefault=[]\ntest_tier_required=[]\n')
+            (root / 'src/lib.rs').write_text(
+                '#[test] fn common() {}\n'
+                '#[cfg(feature="default")] #[test] fn original_only() {}\n'
+                '#[cfg(not(feature="default"))] #[test] fn fast_only() {}\n'
+                '#[test] #[ignore] fn ignored() {}\n')
+            (root / 'build.rs').write_text('fn main() {}\n')
+            for spec in self.trio()[:2]:
+                (root / 'tests' / (spec['target_name'] + '.rs')).write_text(
+                    '#[test] fn common() {}\n#[test] fn additional() {}\n')
+            config = root / 'scripts/ci-formal-process-suites.json'
+            config.parent.mkdir()
+            config.write_text('{}')
+            subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=root, check=True)
+            for command in (['git', 'init', '-q'], ['git', 'add', '.'],
+                            ['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                             'commit', '-qm', 'fixture']):
+                subprocess.run(command, cwd=root, check=True, capture_output=True)
+            sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+            plan = fast_target_selection(self.trio(), full=True)
+            plan.update(oasis7_required_packages=['oasis7_runtime'], oasis7_required_wasm_packages=[],
+                        architecture=dict(source=sha, tested=sha))
+            with patch.object(artifacts, 'ROOT', root), patch.object(artifacts, 'CONFIG', config), \
+                 patch.object(artifacts, 'required_packages', return_value=['oasis7_runtime']), \
+                 patch.dict(os.environ, SOURCE_SHA=sha):
+                serial, batched = root / 'serial', root / 'batched'
+                with patch.object(artifacts, 'batch_full_fast', side_effect=lambda v, s: (v, {})):
+                    artifacts.build(serial, 'ordinary', plan=plan)
+                artifacts.build(batched, 'ordinary', plan=plan)
+                before, after = [json.loads((bundle / 'manifest.json').read_text())
+                                 for bundle in (serial, batched)]
+                fields = ('package', 'target_kind', 'target', 'variant', 'features',
+                          'requested_features', 'default_features', 'test', 'ordinary',
+                          'tests', 'ignored_tests', 'test_list_sha256')
+                def inventory(manifest):
+                    return {name: {key: item.get(key) for key in fields}
+                            for name, item in manifest['binaries'].items()}
+                self.assertEqual(inventory(before), inventory(after))
+                self.assertEqual(len([v for v in before['build_timings']
+                                      if v['variant'].startswith('required-full-fast-')]), 3)
+                combined = [v for v in after['build_timings']
+                            if v['variant'].startswith('required-full-fast-')]
+                self.assertEqual(len(combined), 1)
+                self.assertEqual(combined[0]['target_variants'],
+                                 ['required-full-fast-0', 'required-full-fast-1', 'required-full-fast-2'])
+                archive_path = root / 'ordinary.tar.gz'
+                consumer = root / 'consumer'
+                artifacts.pack(batched, archive_path, suite='ordinary', plan=plan)
+                with tarfile.open(archive_path) as archive:
+                    archive.extractall(consumer, filter='data')
+                results = root / 'results.jsonl'
+                artifacts.execute(consumer, 'ordinary', results, plan=plan)
+                records = [json.loads(line) for line in results.read_text().splitlines()]
+                self.assertTrue(records)
+                self.assertTrue(all(record['passed'] for record in records))
 
 
 if __name__ == '__main__':

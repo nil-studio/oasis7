@@ -74,7 +74,17 @@ fn command_five_map_insert_replace_and_optional_context_match_hot_bytes_and_root
                 assert_eq!(hex::encode(hash), expected_hash);
                 assert_eq!(order.prefix.ctx.memory.used(), baseline);
                 let mut bytes = Vec::new();
-                stream(order, &hot.view(), &[], Some(&command), 1 << 20, &mut bytes)?;
+                stream(
+                    order,
+                    &hot.view(),
+                    AuthorizationPatches {
+                        closures: &[],
+                        command: Some(&command),
+                        mixed: None,
+                    },
+                    1 << 20,
+                    &mut bytes,
+                )?;
                 assert_eq!(bytes, expected);
                 assert_eq!(Sha256::digest(bytes), Sha256::digest(&expected));
                 Ok(())

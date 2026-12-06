@@ -44,6 +44,7 @@ cp "$ROOT_DIR/scripts/doc-governance-check.sh" "$FIXTURE/scripts/doc-governance-
 cp "$ROOT_DIR/scripts/find-python-with-module.sh" "$FIXTURE/scripts/find-python-with-module.sh"
 cp "$ROOT_DIR/scripts/doc-governance-scope.py" "$FIXTURE/scripts/"
 cp "$ROOT_DIR/scripts/product_doc_markdown.py" "$FIXTURE/scripts/"
+cp "$ROOT_DIR/scripts/requirement-trace.py" "$FIXTURE/scripts/"
 cat >"$FIXTURE/scripts/product-doc-governance-check.py" <<'PY'
 #!/usr/bin/env python3
 raise SystemExit(0)

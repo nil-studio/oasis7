@@ -1,10 +1,10 @@
 //! Concrete non-control installation for a single indexed command. The old
 //! World values remain in place until the unique Ready boundary.
 use super::super::{ControlPageContext, PagedActionError};
-use super::authorization::{Admitted, MapAllocations, PreparedMap, Update};
-use crate::WorldEvent;
+use super::authorization::{Admitted, MapAllocations, PreparedMap, Update, Updates};
 use crate::world::World;
 use crate::world::capability_authorization_command_stage::IndexedCommandParts;
+use crate::world::effect_event_stage::StageOwnedEvents;
 
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_entity::ModuleVisualEntity;
@@ -65,15 +65,16 @@ impl ReadyCommandFields {
         previous: &CommandFieldAllocations,
         mut parts: IndexedCommandParts,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<(Self, ReservedValue<Vec<WorldEvent>>), PagedActionError> {
+    ) -> Result<(Self, StageOwnedEvents), PagedActionError> {
         ctx.qualify_owned_control_allocations()?;
-        if !parts.agent_updates.is_empty()
-            || parts.module_tick_routing_sample.is_some()
-            || parts.module_states.len() > 1
-        {
+        if !parts.agent_updates.is_empty() || parts.module_tick_routing_sample.is_some() {
             return Err(PagedActionError::Invalid("command non-control producer"));
         }
-        let module_states = if let Some((key, value)) = parts.module_states.pop_first() {
+        let module_states = if parts.module_states.is_empty() {
+            None
+        } else if parts.module_states.len() == 1 {
+            // Preserve the existing single-update carrier without a new Vec.
+            let (key, value) = parts.module_states.pop_first().expect("one module state");
             ctx.charge_work(1, value.capacity() as u64)?;
             let fee = ctx
                 .memory_budget()
@@ -87,7 +88,24 @@ impl ReadyCommandFields {
                 ctx,
             )?)
         } else {
-            None
+            let count = parts.module_states.len();
+            let mut updates = Updates::new(count, ctx)?;
+            let depth = usize::BITS as usize - count.leading_zeros() as usize;
+            ctx.charge_work(mul(add(count, 1)?, mul(12, depth)?)? as u64, 0)?;
+            while let Some((key, value)) = parts.module_states.pop_first() {
+                ctx.charge_work(1, value.capacity() as u64)?;
+                let fee = ctx
+                    .memory_budget()
+                    .reserve(value.capacity(), MemoryClass::Ordinary)?;
+                updates.push(Update::new(&key, Admitted::new(value, fee), ctx)?)?;
+            }
+            Some(PreparedMap::prepare_many(
+                &world.state.module_states,
+                updates,
+                Vec::new,
+                &previous.module_states,
+                ctx,
+            )?)
         };
         // At most the two public ResourceKind variants exist. Fill untouched
         // entries in preparation, preserving negative/explicit-zero balances.
@@ -184,7 +202,7 @@ impl ReadyCommandFields {
                 .merge(&mut event_fee)
                 .map_err(PagedActionError::Invalid)?;
         }
-        let events = parts.fee.retain(parts.events);
+        let events = StageOwnedEvents::from_prepared(parts.events, parts.fee);
         Ok((
             Self {
                 module_states,

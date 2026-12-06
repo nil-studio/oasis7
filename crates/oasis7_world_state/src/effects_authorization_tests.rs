@@ -10,6 +10,9 @@ mod command_tests;
 #[path = "effects_authorization_snapshot_tests.rs"]
 mod snapshot_tests;
 
+#[path = "effects_mixed_authorization_tests.rs"]
+mod mixed_tests;
+
 #[test]
 fn permanent_terminal_validation_uses_root_context_before_scan_and_matches_hot_bytes() {
     let mut hot = Hot::populated(BTreeMap::new());
@@ -227,8 +230,11 @@ fn receipt_two_field_projection_matches_hot_for_optional_and_set_transitions() {
             stream(
                 order,
                 &hot.view(),
-                &closures.iter().collect::<Vec<_>>(),
-                None,
+                AuthorizationPatches {
+                    closures: &closures.iter().collect::<Vec<_>>(),
+                    command: None,
+                    mixed: None,
+                },
                 1 << 20,
                 &mut actual,
             )?;
