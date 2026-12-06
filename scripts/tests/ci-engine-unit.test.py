@@ -123,6 +123,27 @@ class CapabilitySchemaTests(unittest.TestCase):
                                              "extra_features": ["f1"], "wasm_compile_feature_sets": [["f1"]]}},
         }
 
+    def test_worker_executable_requires_declared_provider_and_real_features(self):
+        spec = dict(feature="engine", package="beta_pkg", bin="worker", features=["engine"],
+                    logical="required-executable-beta_pkg-bin-worker", env="TEST_WORKER_BIN")
+        def capabilities(value):
+            return {"alpha_pkg": dict(ordinary_package=True, test_worker_executable=value),
+                    "beta_pkg": dict(ordinary_package=True)}
+        validate_package_capabilities_static(capabilities(spec))
+        validate_package_capabilities_against_workspace(
+            capabilities(spec), {"alpha_pkg", "beta_pkg"},
+            package_features={"alpha_pkg": {"engine"}, "beta_pkg": {"engine"}})
+        for changes in (dict(package="missing"), dict(bin=""), dict(env="bad-env"),
+                        dict(logical="wrong"), dict(features=[]), dict(features=["engine", "engine"]),
+                        dict(feature="bad/feature"), dict(extra=True)):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                validate_package_capabilities_static(capabilities(spec | changes))
+        for features in ({"alpha_pkg": set(), "beta_pkg": {"engine"}},
+                         {"alpha_pkg": {"engine"}, "beta_pkg": set()}):
+            with self.subTest(features=features), self.assertRaises(ValueError):
+                validate_package_capabilities_against_workspace(
+                    capabilities(spec), {"alpha_pkg", "beta_pkg"}, package_features=features)
+
     def test_snapshot_assembly_preserves_default_only_coverage(self):
         def capabilities(value, ordinary=True):
             return {"alpha_pkg": dict(ordinary_package=ordinary, snapshot_assembly_features=value)}

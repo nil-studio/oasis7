@@ -43,13 +43,15 @@ impl Repository {
             .unwrap();
             prepare_dependency_paths(&manifest, &root.join(&relative));
         }
-        let contracts = root.join("tools/action_seed_codegen/semantic_contracts.txt");
-        std::fs::create_dir_all(contracts.parent().unwrap()).unwrap();
-        std::fs::copy(
-            source.join("tools/action_seed_codegen/semantic_contracts.txt"),
-            contracts,
-        )
-        .unwrap();
+        for name in ["semantic_contracts.txt", "module_output_wire_contracts.txt"] {
+            let contracts = root.join("tools/action_seed_codegen").join(name);
+            std::fs::create_dir_all(contracts.parent().unwrap()).unwrap();
+            std::fs::copy(
+                source.join("tools/action_seed_codegen").join(name),
+                contracts,
+            )
+            .unwrap();
+        }
         Self(root)
     }
 }

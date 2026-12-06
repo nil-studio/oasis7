@@ -575,23 +575,27 @@ class PlannerTests(unittest.TestCase):
                         self.run_plan(full=full)
 
     def test_action_codegen_declaration_manifest_routes_actual_rust_input(self):
-        path = 'tools/action_seed_codegen/source_declarations.tsv'
-        for value in ('Action\tsrc/action.rs\tfirst', 'Action\tsrc/action.rs\tsecond', None):
-            self.base = self.git('rev-parse', 'HEAD')
-            if value is None:
-                (self.root / path).unlink()
-            else:
-                self.write(path, value)
-            self.commit()
-            result = self.run_plan()
-            self.assertEqual(result['selected_units'], ['rust-repo'])
-            self.assertIn(path, result['reasons']['rust-repo'])
-            self.assertEqual(result['fallback_reasons'], [])
-            self.assertIn('rust-repo', self.run_plan(full=True)['candidate_units'])
+        for path in ('tools/action_seed_codegen/source_declarations.tsv',
+                     'tools/action_seed_codegen/module_output_wire_declarations.tsv',
+                     'tools/action_seed_codegen/module_output_wire_contracts.txt'):
+            for value in ('Action\tsrc/action.rs\tfirst', 'Action\tsrc/action.rs\tsecond', None):
+                self.base = self.git('rev-parse', 'HEAD')
+                if value is None:
+                    (self.root / path).unlink()
+                else:
+                    self.write(path, value)
+                self.commit()
+                result = self.run_plan()
+                self.assertEqual(result['selected_units'], ['rust-repo'])
+                self.assertIn(path, result['reasons']['rust-repo'])
+                self.assertEqual(result['fallback_reasons'], [])
+                self.assertIn('rust-repo', self.run_plan(full=True)['candidate_units'])
 
     def test_action_codegen_manifest_neighbors_remain_unregistered(self):
         for path in ('tools/action_seed_codegen/other.tsv',
                      'tools/action_seed_codegen/source_declarations_v2.tsv',
+                     'tools/action_seed_codegen/module_output_wire_declarations_v2.tsv',
+                     'tools/action_seed_codegen/nested/module_output_wire_declarations.tsv',
                      'tools/action_seed_codegen/nested/source_declarations.tsv'):
             self.base = self.git('rev-parse', 'HEAD')
             self.write(path); self.commit()

@@ -647,3 +647,7 @@ mod world_event_reader;
 pub use world_event_reader::OwnedWorldEvent;
 #[path = "grant_json_reader.rs"]
 mod grant_json_reader;
+
+#[path = "module_output_wire.rs"]
+mod module_output_wire;
+pub use module_output_wire::PaidModuleOutput;

@@ -13,6 +13,12 @@ const COMPILER_ENV: &str = "OASIS7_BUILTIN_WASM_COMPILER";
 
 #[test]
 fn materializer_fetch_miss_falls_back_to_compile_and_caches_blob() {
+    crate::env_mut::isolated_builtin_env_test(
+        materializer_fetch_miss_falls_back_to_compile_and_caches_blob_isolated,
+    );
+}
+
+fn materializer_fetch_miss_falls_back_to_compile_and_caches_blob_isolated() {
     let _env_guard = crate::env_mut::test_env_lock()
         .lock()
         .unwrap_or_else(|poison| poison.into_inner());
@@ -92,6 +98,12 @@ fn materializer_fetch_miss_falls_back_to_compile_and_caches_blob() {
 
 #[test]
 fn materializer_reuses_cached_module_hash_when_manifest_hashes_do_not_match() {
+    crate::env_mut::isolated_builtin_env_test(
+        materializer_reuses_cached_module_hash_when_manifest_hashes_do_not_match_isolated,
+    );
+}
+
+fn materializer_reuses_cached_module_hash_when_manifest_hashes_do_not_match_isolated() {
     let _env_guard = crate::env_mut::test_env_lock()
         .lock()
         .unwrap_or_else(|poison| poison.into_inner());

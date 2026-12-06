@@ -22,7 +22,10 @@ impl std::fmt::Display for PagedEffectFailure {
 impl std::error::Error for PagedEffectFailure {}
 
 pub(super) fn stage_error(error: StageError) -> PagedActionError {
-    PagedActionError::Effects(PagedEffectFailure(error))
+    match error {
+        StageError::Worker(error) => PagedActionError::Worker(error),
+        error => PagedActionError::Effects(PagedEffectFailure(error)),
+    }
 }
 impl From<StageError> for PagedActionError {
     fn from(error: StageError) -> Self {

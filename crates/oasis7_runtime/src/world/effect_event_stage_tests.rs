@@ -498,3 +498,6 @@ fn command_module_events_pay_children_before_copy_and_keep_exact_bodies() {
         assert_eq!(memory.used(), before);
     }
 }
+
+#[path = "effect_receipt_work_cause_tests.rs"]
+mod receipt_first_cause;

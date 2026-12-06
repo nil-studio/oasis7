@@ -1,3 +1,5 @@
+#[path = "module_output.rs"]
+mod module_output;
 use crate::constructions::Fixture;
 use oasis7_formal_protocol::{
     incremental_execution::{
@@ -107,6 +109,7 @@ fn work() -> CanonicalCborWorkV1 {
 fn actual_unified_json_features_gate_the_public_action_reader_before_source_or_allocation() {
     let unsupported = std::env::var_os("OASIS7_EXPECT_UNSUPPORTED_JSON_LAYOUT").is_some();
     world_event_public_reader_uses_the_actual_unified_contract(unsupported);
+    module_output::exercise_contract(unsupported);
     let memory = MemoryBudget::new(32 << 20, 0).unwrap();
     let source = Source {
         memory: memory.clone(),

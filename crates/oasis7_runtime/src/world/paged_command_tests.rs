@@ -577,3 +577,71 @@ fn whole_command_exact_nonce_retry_returns_an_independently_paid_audit_without_s
     drop(p);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn whole_command_initial_reducer_input_matches_hot_empty_state() {
+    struct InitialState {
+        seen: Option<Option<Vec<u8>>>,
+        calls: usize,
+    }
+    impl oasis7_wasm_abi::ModuleSandbox for InitialState {
+        fn call(&mut self, request: &ModuleCallRequest) -> Result<ModuleOutput, ModuleCallFailure> {
+            let input: oasis7_wasm_abi::ModuleCallInput =
+                serde_cbor::from_slice(&request.input).unwrap();
+            self.seen = Some(input.state);
+            self.calls += 1;
+            Ok(ModuleOutput {
+                new_state: None,
+                effects: Vec::new(),
+                emits: Vec::new(),
+                tick_lifecycle: None,
+                output_bytes: 0,
+            })
+        }
+    }
+    let memory = MemoryBudget::new(512 << 20, 0).unwrap();
+    {
+        let p = pages(&memory);
+        let (mut hot, grant, catalog, response) = indexed_command_fixture(4, 4);
+        assert!(hot.state.module_states.is_empty());
+        let mut cold = owner(hot.clone(), &p);
+        let mut hot_sandbox = InitialState {
+            seen: None,
+            calls: 0,
+        };
+        let mut cold_sandbox = InitialState {
+            seen: None,
+            calls: 0,
+        };
+        let expected = hot
+            .execute_trusted_module_command(
+                grant.clone(),
+                catalog.clone(),
+                response.clone(),
+                &mut (),
+                &mut hot_sandbox,
+            )
+            .unwrap();
+        let actual = apply(
+            &mut cold,
+            &p,
+            PagedCommandRequest {
+                grant: &grant,
+                catalog: &catalog,
+                response: &response,
+                sandbox: &mut cold_sandbox,
+                staged_context: None,
+            },
+        );
+        assert_eq!(hot_sandbox.seen, Some(Some(Vec::new())));
+        assert_eq!(cold_sandbox.seen, hot_sandbox.seen);
+        assert_eq!((hot_sandbox.calls, cold_sandbox.calls), (1, 1));
+        assert_eq!(*actual, expected);
+        assert_eq!(cold.state().world.journal, hot.journal);
+        assert_eq!(
+            cold.state().world.tick_consensus_records,
+            hot.tick_consensus_records
+        );
+    }
+    assert_eq!(memory.used(), 0);
+}
