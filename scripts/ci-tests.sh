@@ -1894,7 +1894,7 @@ run_full_required_superset() {
   run_oasis7_required_tier_clippy
   run_cargo check -p oasis7_launcher_backend --no-default-features --all-targets --locked
   run_oasis7_required_tier_tests
-  run_cargo test -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --lib snapshot_progress::
+  run_cargo test -p oasis7_legacy_viewer_host --lib snapshot_progress::
   run_cargo test -p oasis7_runtime_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields
   run_scenario_regression_tests
   run_group consensus
@@ -2045,7 +2045,7 @@ run_group() {
           run_oasis7_required_clippy_for_group oasis7_required
           run_oasis7_required_tier_tests
           if [[ -z "${OASIS7_CI_TEST_BUNDLE:-}" && -z "${required_plan:-}" ]]; then
-            run_cargo test -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host --lib snapshot_progress::
+            run_cargo test -p oasis7_legacy_viewer_host --lib snapshot_progress::
             run_cargo test -p oasis7_runtime_host --lib snapshot_player_gameplay_execution_state_backfills_from_legacy_fields
           fi
           ;;

@@ -119,16 +119,8 @@ mod enabled {
         gate.returned = true;
         changed.notify_all();
     }
-    pub(crate) struct Phase(Option<(u64, u64)>);
-    pub(crate) fn phase(kind: u64) -> Phase {
-        Phase(ENABLED.load(Ordering::Relaxed).then(|| (kind, now())))
-    }
-    impl Drop for Phase {
-        fn drop(&mut self) {
-            if let Some((kind, start)) = self.0 {
-                record(kind, start, 0, 0);
-            }
-        }
+    pub(super) fn start_phase(kind: u64) -> Option<(u64, u64)> {
+        ENABLED.load(Ordering::Relaxed).then(|| (kind, now()))
     }
     impl super::super::ViewerRuntimeLiveServer {
         /// Opt in only in the isolated slow-consumer child, before either stream starts.
@@ -178,18 +170,28 @@ mod enabled {
     }
 }
 #[cfg(any(test, feature = "test_tier_required"))]
-pub(super) use enabled::{identity_barrier, phase};
-#[cfg(not(any(test, feature = "test_tier_required")))]
-pub(super) struct Phase;
-#[cfg(not(any(test, feature = "test_tier_required")))]
-#[inline]
-pub(super) fn phase(_: u64) -> Phase {
-    Phase
+pub(super) use enabled::identity_barrier;
+
+pub(super) struct Phase {
+    #[cfg(any(test, feature = "test_tier_required"))]
+    inner: Option<(u64, u64)>,
 }
 
-#[cfg(not(any(test, feature = "test_tier_required")))]
+#[inline]
+pub(super) fn phase(_kind: u64) -> Phase {
+    Phase {
+        #[cfg(any(test, feature = "test_tier_required"))]
+        inner: enabled::start_phase(_kind),
+    }
+}
+
 impl Drop for Phase {
-    fn drop(&mut self) {}
+    fn drop(&mut self) {
+        #[cfg(any(test, feature = "test_tier_required"))]
+        if let Some((kind, start)) = self.inner {
+            enabled::record(kind, start, 0, 0);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -112,6 +112,7 @@ Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；承接 [REQ-RUST-002](
 | `client_launcher` | Launcher Config、Client API、UI 与各 target 界面/HTTP 栈 | 继承现有检查的 `libp2p`、`ring@0.16.20`、`rustls-webpki@0.101.7`、`hickory-proto@0.24.4` | [现有脚本](../../../scripts/check-launcher-p2p-dependency-surface.sh)只证明实际执行的 host/无默认 features 范围；不扩大为禁止所有版本，也不伪称已经分离 dev 图 |
 | `protocol_tools` | Client API、Proto、签名/HTTP；**dev → oasis7_runtime(default-features=false,test_tier_required) 与 oasis7_world_service(default-features=false,features=[])** | normal/build 不包含 Runtime/Wasmtime | [协议工具边界](../../world-runtime/design.md#1-设计定位)；dev 只承载真实 Runtime 签名互操作，不放行生产 |
 | `provider_local_bridge` | Agent API、Client API、**Simulator 动作/事件 DTO**、Observability、WASM ABI | 不依赖主 `oasis7` 宿主，不转发 Wasmtime/libp2p/Viewer 宿主 features | [Provider 边界](../../world-simulator/llm/agent-game-client-boundary.design.md#des-agc-001)；default features 为空，不套用到实际执行 World 的 `provider_tools` |
+| `legacy_viewer_host` | Runtime Host、Simulator、World Service/Projection/State、Runtime、Game Client、Agent Harness、Hosted Access、Node/DistFS（仅既有组合）、Formal Protocol、Client/Agent API、Proto、WASM ABI | normal/build/dev 声明及闭包均不得包含 `oasis7_chain_runtime` 或已退役伞包 `oasis7` | [编译拓扑边界](#compile-topology-governance)（#8416 / #8429）；防止 Viewer 宿主反向拉入 Chain Runtime 宿主核心形成编译环 |
 
 Service → Runtime/Projection/Game Client/Client Storage 是合法组合；原主 `oasis7` 宿主与兼容 facade 职责已归位至 `oasis7_runtime_host` 与 `oasis7_world_service`，伞包已于 `#7440` 从 `workspace.members` 退役。`client_cli` 中执行本地世界或解析权威 Simulator 配置的入口保留显式世界依赖；其**生产默认**不含 Wasmtime/libp2p 的要求不能被扩大为整个 package 禁止 Runtime/Simulator。以上是职责允许关系，不是待清理债务。
 
@@ -136,7 +137,7 @@ flowchart TB
     end
 
     subgraph L3["L3 · Service Facades, Runtime Host, Bridges, Workers & Agent Harness"]
-        L3_SVC["oasis7_world_service / oasis7_chain_runtime"]
+        L3_SVC["oasis7_world_service / oasis7_chain_runtime / oasis7_legacy_viewer_host"]
         L3_HOST["oasis7_runtime_host"]
         L3_HARN["oasis7_agent_harness"]
         L3_PROV["oasis7_provider_local_bridge"]

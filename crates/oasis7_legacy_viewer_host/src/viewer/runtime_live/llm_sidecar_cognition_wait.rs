@@ -12,7 +12,6 @@ enum ProviderWaitFault {
     PersistenceBlocker = 7,
 }
 
-#[cfg(not(test))]
 impl ProviderWaitFault {
     const ALL: [Self; 8] = [
         Self::None,
@@ -26,26 +25,24 @@ impl ProviderWaitFault {
     ];
 }
 
-#[cfg(test)]
 fn provider_wait_fault() -> ProviderWaitFault {
-    match std::env::var("OASIS7_TEST_PROVIDER_WAIT_FAULT").as_deref() {
-        Ok("projection") => ProviderWaitFault::Projection,
-        Ok("release") => ProviderWaitFault::Release,
-        Ok("runtime") => ProviderWaitFault::Runtime,
-        Ok("harness") => ProviderWaitFault::Harness,
-        Ok("actor") => ProviderWaitFault::Actor,
-        Ok("persistence") => ProviderWaitFault::Persistence,
-        Ok("persistence_blocker") => ProviderWaitFault::PersistenceBlocker,
-        _ => ProviderWaitFault::None,
+    if cfg!(test) {
+        match std::env::var("OASIS7_TEST_PROVIDER_WAIT_FAULT").as_deref() {
+            Ok("projection") => ProviderWaitFault::Projection,
+            Ok("release") => ProviderWaitFault::Release,
+            Ok("runtime") => ProviderWaitFault::Runtime,
+            Ok("harness") => ProviderWaitFault::Harness,
+            Ok("actor") => ProviderWaitFault::Actor,
+            Ok("persistence") => ProviderWaitFault::Persistence,
+            Ok("persistence_blocker") => ProviderWaitFault::PersistenceBlocker,
+            _ => ProviderWaitFault::None,
+        }
+    } else {
+        // Keep the complete fault taxonomy type-checked in production even though
+        // fault injection itself is test-only.
+        let _ = ProviderWaitFault::ALL;
+        ProviderWaitFault::None
     }
-}
-
-#[cfg(not(test))]
-fn provider_wait_fault() -> ProviderWaitFault {
-    // Keep the complete fault taxonomy type-checked in production even though
-    // fault injection itself is test-only.
-    let _ = ProviderWaitFault::ALL;
-    ProviderWaitFault::None
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -5,24 +5,21 @@ pub(super) fn ensure_viewer_runtime_binding(
     world: &mut RuntimeWorld,
     config: &ViewerRuntimeLiveServerConfig,
 ) -> Result<(), ViewerRuntimeLiveServerError> {
+    #[allow(unused_mut)]
+    let mut binding = ("main", 0, None, "pending", 0);
     #[cfg(test)]
-    let binding_override = config.test_cognition_runtime_binding.as_ref().map(
-        |(branch_id, finality_epoch, finality_block_hash, finality_status, reorg_epoch)| {
-            (
-                branch_id.as_str(),
-                *finality_epoch,
-                finality_block_hash.clone(),
-                finality_status.as_str(),
-                *reorg_epoch,
-            )
-        },
-    );
-    #[cfg(test)]
-    let (branch_id, finality_epoch, finality_block_hash, finality_status, reorg_epoch) =
-        binding_override.unwrap_or(("main", 0, None, "pending", 0));
-    #[cfg(not(test))]
-    let (branch_id, finality_epoch, finality_block_hash, finality_status, reorg_epoch) =
-        ("main", 0, None, "pending", 0);
+    if let Some((branch_id, finality_epoch, finality_block_hash, finality_status, reorg_epoch)) =
+        config.test_cognition_runtime_binding.as_ref()
+    {
+        binding = (
+            branch_id.as_str(),
+            *finality_epoch,
+            finality_block_hash.clone(),
+            finality_status.as_str(),
+            *reorg_epoch,
+        );
+    }
+    let (branch_id, finality_epoch, finality_block_hash, finality_status, reorg_epoch) = binding;
     let world_id = config.world_id.as_str();
     match world.cognition().get("runtime_binding") {
         None | Some(serde_json::Value::Null) => world

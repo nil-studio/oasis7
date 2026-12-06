@@ -34,7 +34,7 @@ pub(in crate::viewer::runtime_live) fn hosted_local_mock_test_lane_enabled(
         let execution_lane = named_env_var_any(&[VIEWER_AGENT_EXECUTION_LANE_ENV]);
         let provider_url = named_env_var_any(&[VIEWER_AGENT_PROVIDER_URL_ENV]);
 
-        decision_source
+        return decision_source
             .as_deref()
             .and_then(canonical_agent_decision_source)
             == Some(PROVIDER_BACKED_DECISION_SOURCE)
@@ -54,13 +54,11 @@ pub(in crate::viewer::runtime_live) fn hosted_local_mock_test_lane_enabled(
             && execution_lane.as_deref() == Some("player_parity")
             && provider_url
                 .as_deref()
-                .is_some_and(is_loopback_http_provider_url)
+                .is_some_and(is_loopback_http_provider_url);
     }
 
-    #[cfg(not(any(test, feature = "test_tier_required")))]
-    {
-        false
-    }
+    #[allow(unreachable_code)]
+    false
 }
 
 pub(in crate::viewer::runtime_live) fn install_hosted_local_mock_test_capability_fixtures(
@@ -89,10 +87,10 @@ pub(in crate::viewer::runtime_live) fn install_hosted_local_mock_test_capability
                     )
                 })?;
         }
-        Ok(true)
+        return Ok(true);
     }
 
-    #[cfg(not(any(test, feature = "test_tier_required")))]
+    #[allow(unreachable_code)]
     {
         let _ = world;
         Ok(false)
