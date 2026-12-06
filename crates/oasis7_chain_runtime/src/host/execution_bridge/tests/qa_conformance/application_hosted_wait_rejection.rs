@@ -1,6 +1,6 @@
 //! Actual original signed Wait Admit rejection after a real canonical clock commit.
 use super::*;
-use crate::viewer::ViewerRuntimeLiveServer;
+use oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer;
 use std::path::Path;
 pub(super) const STORE: &str = "hosted-wait-private-lineage.json";
 #[test]

@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use std::process;
 use std::thread;
 
-use oasis7_chain_runtime::viewer::{
+use oasis7_legacy_viewer_host::viewer::{
     ChainLinkPolicy, ProviderBackedBootstrapAuthorityV1, ViewerLiveDecisionMode,
     ViewerRuntimeLiveServer, ViewerRuntimeLiveServerConfig, ViewerRuntimeLiveServerError,
 };
-use oasis7_chain_runtime::{ViewerWebBridge, ViewerWebBridgeConfig};
+use oasis7_legacy_viewer_host::{ViewerWebBridge, ViewerWebBridgeConfig};
 use oasis7_observability::init_tracing;
 use oasis7_runtime::MajorWorldEventVisibilityPermission;
 use oasis7_simulator::WorldScenario;
@@ -76,7 +76,7 @@ impl Default for CliOptions {
             chain_link_policy: ChainLinkPolicy::Enforcing,
             auto_play: true,
             allow_debug_scenario: false,
-            agent_chat_echo: oasis7_chain_runtime::viewer::runtime_agent_chat_echo_enabled_from_env(
+            agent_chat_echo: oasis7_legacy_viewer_host::viewer::runtime_agent_chat_echo_enabled_from_env(
             ),
             major_world_event_visibility: MajorWorldEventVisibilityPermission::Unknown,
             generated_world_dir: None,

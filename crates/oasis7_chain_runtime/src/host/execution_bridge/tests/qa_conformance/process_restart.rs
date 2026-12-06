@@ -60,7 +60,7 @@ fn copy_cache_tree(from: &Path, to: &Path) {
     }
 }
 fn full_node_restart(stale_cache: bool) {
-    use crate::viewer::{
+    use oasis7_legacy_viewer_host::viewer::{
         CollectDataCommand, CollectDataRequest, sign_collect_data_auth_proof,
     };
     let mut fixture = Fixture::with_controlled_commits(true);

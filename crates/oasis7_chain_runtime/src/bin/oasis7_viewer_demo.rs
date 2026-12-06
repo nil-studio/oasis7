@@ -1,7 +1,7 @@
 use std::env;
 use std::process;
 
-use oasis7_chain_runtime::viewer::generate_viewer_demo;
+use oasis7_legacy_viewer_host::viewer::generate_viewer_demo;
 use oasis7_simulator::WorldScenario;
 
 fn main() {
