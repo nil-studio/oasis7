@@ -953,12 +953,6 @@ decode_enum!(crate::events::DomainEvent, roundtrip_domain_event, adjacent, "type
     },
 });
 
-// Source: crates/oasis7_agent_api/src/world_action/support.rs :: EconomicContractFulfillmentKind
-decode_enum!(oasis7_agent_api::world_action::EconomicContractFulfillmentKind, roundtrip_economic_contract_fulfillment_kind, external, "", "", {
-    "atomic_exchange" => AtomicExchange,
-    "service" => Service,
-});
-
 // Source: crates/oasis7_world_state/src/effect.rs :: EffectIntent
 decode_struct!(crate::effect::EffectIntent, roundtrip_effect_intent {
     birth_era: ("birth_era", Option<u64>, default),
@@ -997,17 +991,6 @@ decode_struct!(crate::effect::EffectReceipt, roundtrip_effect_receipt {
     payload: ("payload", serde_json::Value, required),
     cost_cents: ("cost_cents", Option<u64>, default),
     signature: ("signature", Option<crate::effect::ReceiptSignature>, default),
-});
-
-// Source: crates/oasis7_agent_api/src/world_action/support.rs :: EpochSettlementReport
-decode_struct!(oasis7_agent_api::world_action::EpochSettlementReport, roundtrip_epoch_settlement_report {
-    epoch_index: ("epoch_index", u64, required),
-    pool_points: ("pool_points", u64, required),
-    storage_pool_points: ("storage_pool_points", u64, required),
-    distributed_points: ("distributed_points", u64, required),
-    storage_distributed_points: ("storage_distributed_points", u64, required),
-    total_distributed_points: ("total_distributed_points", u64, required),
-    settlements: ("settlements", Vec<oasis7_agent_api::world_action::NodeSettlement>, required),
 });
 
 // Source: crates/oasis7_agent_api/src/world_quote/authority.rs :: FactoryBuildPowerObligationV1
@@ -1064,24 +1047,38 @@ decode_struct!(crate::state::FactorySiteAuthorityV1, roundtrip_factory_site_auth
     registered_at: ("registered_at", u64, default),
 });
 
-// Source: crates/oasis7_agent_api/src/world_action/finality_key_rotation.rs :: FinalityKeyRotationBodyV1
+// Source: crates/oasis7_client_api/src/safe_alternative.rs :: FineGrainedMoveRequestV1
+decode_struct!(oasis7_client_api::safe_alternative::FineGrainedMoveRequestV1, roundtrip_fine_grained_move_request_v1 {
+    goal: ("goal", String, required),
+    waypoints: ("waypoints", Vec<oasis7_agent_api::world_action::GeoPos>, required),
+    arrival_tick: ("arrival_tick", Option<u64>, default),
+});
+
+// Source: crates/oasis7_formal_protocol/src/controlled_authority/formal/types.rs :: FormalWorldIdentityV1
 decode_struct!(
-    oasis7_agent_api::world_action::FinalityKeyRotationBodyV1,
-    roundtrip_finality_key_rotation_body_v1 {
-        schema_version: ("schema_version", u16, required),
-        authorization: (
-            "authorization",
-            oasis7_agent_api::world_action::GovernanceAuthorizationV1,
+    oasis7_formal_protocol::controlled_authority::formal::types::FormalWorldIdentityV1,
+    roundtrip_formal_world_identity_v1 {
+        world_id: ("world_id", String, required),
+        chain_id: ("chain_id", String, required),
+        genesis_digest: ("genesis_digest", String, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/executor.rs :: GameExecutorBindingV1
+decode_struct!(
+    oasis7_agent_api::game::GameExecutorBindingV1,
+    roundtrip_game_executor_binding_v1 {
+        executor_id: ("executor_id", String, required),
+        executor_public_key: ("executor_public_key", String, required),
+        delegation_generation: (
+            "delegation_generation",
+            oasis7_agent_api::game::DecimalU64,
             required
         ),
-        rotation_id: ("rotation_id", String, required),
-        candidate_id: ("candidate_id", String, required),
-        node_id: ("node_id", String, required),
-        expected_generation: ("expected_generation", u64, required),
-        old_public_key_hex: ("old_public_key_hex", String, required),
-        new_public_key_hex: ("new_public_key_hex", String, required),
-        decision_height: ("decision_height", u64, required),
-        activation_height: ("activation_height", u64, required),
-        target_epoch: ("target_epoch", u64, required),
+        executor_epoch: (
+            "executor_epoch",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
     }
 );
