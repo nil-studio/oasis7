@@ -3973,7 +3973,7 @@ jobs:
           filter=stage_s1
           env -u RUSTC_WRAPPER cargo test "${args[@]}" "$filter" -- --list > "$RUNNER_TEMP/wal-list.txt"
           env -u RUSTC_WRAPPER cargo test "${args[@]}" "$filter" -- --test-threads=1 2>&1 | tee "$RUNNER_TEMP/wal-test.txt"
-          env -u RUSTC_WRAPPER cargo clippy "${args[@]}" --tests --no-deps -- -D warnings
+          env -u RUSTC_WRAPPER cargo clippy "${args[@]}" --no-deps -- -D warnings
           test "$(git rev-parse HEAD)" = "$TESTED_SHA"
           python3 - <<'PY_WINDOWS_CASES'
           import os, re

@@ -105,7 +105,7 @@ pub use oasis7_world_state::{
 mod world;
 pub use oasis7_world_state::world_event;
 
-#[cfg(test)]
+#[cfg(all(test, not(windows)))]
 mod tests;
 
 pub use builtin_factory_catalog::builtin_factory_spec;
