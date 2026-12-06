@@ -450,7 +450,10 @@ fn frozen_valid_recipe_origin_matches_both_real_consumers() {
     );
     let bytes = hex::decode(expected_v2).unwrap();
     assert_eq!(encode_canonical_cbor(&v2).unwrap(), bytes);
-    assert_eq!(decode_consensus_action_payload_envelope(&bytes).unwrap(), v2);
+    assert_eq!(
+        decode_consensus_action_payload_envelope(&bytes).unwrap(),
+        v2
+    );
 
     // Structural matching is not authority. Bad hash shapes remain DATA
     // when read from a control page, but do not match the recipe contract.
@@ -458,7 +461,7 @@ fn frozen_valid_recipe_origin_matches_both_real_consumers() {
     invalid.action_payload_hash = "B".repeat(64);
     assert!(!invalid.matches_recipe("builder-a", "factory.test", "recipe.test"));
     invalid.action_payload_hash = origin.action_payload_hash.clone();
-    invalid.action_root.pop();
+    assert_eq!(invalid.action_root.pop(), Some('c'));
     assert!(!invalid.matches_recipe("builder-a", "factory.test", "recipe.test"));
 
     let mut mismatched = v2;
