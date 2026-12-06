@@ -2404,5 +2404,47 @@
         "dev"
       ]
     }
+  ],
+  "source_rules": [
+    {
+      "key": "node-network-policy-facts",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#module-error-boundary",
+      "owner": "node/net owner & engineering",
+      "level": "error",
+      "file": "crates/oasis7_node/src/network_error_classification.rs",
+      "function_prefixes": [
+        "replication_network_error_is_"
+      ],
+      "functions": [
+        "replication_network_error_mentions_protocol",
+        "replication_network_error_should_keep_timeout_over_provider_gap"
+      ],
+      "allowed_macros": [
+        "matches"
+      ],
+      "forbidden_paths": [
+        [
+          "NodeError",
+          "Replication"
+        ]
+      ],
+      "forbidden_calls": [
+        "replication_reason",
+        "diagnostic_source",
+        "interpret_node_diagnostic"
+      ],
+      "forbidden_methods": [
+        "to_string"
+      ],
+      "forbidden_macros": [
+        "format"
+      ],
+      "allowed_entries": [
+        "replication_network_failure (single typed+legacy fact extractor)",
+        "crates/oasis7_node/src/network_error_legacy.rs (explicit bounded legacy adapter)",
+        "persisted_network_reason (explicit diagnostic persistence boundary)"
+      ],
+      "exceptions": []
+    }
   ]
 }

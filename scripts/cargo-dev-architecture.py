@@ -260,12 +260,43 @@ def matches(condition, package):
 
 
 def validate(config):
-    if (set(config) not in ({'revision', 'rules'}, {'revision', 'rules', 'feature_policy'})
+    allowed_top = {'revision', 'rules', 'feature_policy', 'source_rules'}
+    if (not {'revision', 'rules'} <= set(config)
+            or set(config) - allowed_top
             or config['revision'] != VERSION or not config['rules']):
         raise InspectionError('invalid rule document')
     if 'feature_policy' in config:
         feature_policy_entries(config['feature_policy'])
     seen = set()
+    if 'source_rules' in config:
+        if not isinstance(config['source_rules'], list):
+            raise InspectionError('source_rules must be a list')
+        src_required = {'key', 'upstream', 'owner', 'level', 'file'}
+        src_optional = {
+            'function_prefixes', 'functions', 'allowed_macros', 'forbidden_paths',
+            'forbidden_calls', 'forbidden_methods', 'forbidden_macros',
+            'allowed_entries', 'exceptions',
+        }
+        for srule in config['source_rules']:
+            if (not isinstance(srule, dict)
+                    or not src_required <= srule.keys()
+                    or set(srule) - (src_required | src_optional)):
+                raise InspectionError('invalid source rule fields')
+            if (not isinstance(srule['key'], str) or not srule['key'].strip()
+                    or srule['key'] in seen):
+                raise InspectionError('duplicate or invalid source rule key')
+            seen.add(srule['key'])
+            if not isinstance(srule['upstream'], str) or srule['upstream'].count('#') != 1:
+                raise InspectionError('source rule upstream must include path#anchor')
+            if srule['level'] not in ('error', 'warning'):
+                raise InspectionError('invalid source rule level')
+            if not isinstance(srule['file'], str) or not srule['file'].strip():
+                raise InspectionError('invalid source rule file')
+            if not (srule.get('functions') or srule.get('function_prefixes')):
+                raise InspectionError('source rule must register functions or function_prefixes')
+            for list_field in src_optional:
+                if list_field in srule and not isinstance(srule[list_field], list):
+                    raise InspectionError(f'source rule field must be a list: {list_field}')
     for rule in config['rules']:
         required = {'key', 'upstream', 'roots', 'forbidden', 'kinds',
                     'declaration_kinds', 'profiles', 'required_profiles', 'allows', 'exceptions'}
@@ -633,7 +664,244 @@ def inspect(root, config, builds=True, selected=None, plan=None):
                                             reason='full matrix' if not targeted else 'changed inputs: ' + ', '.join(affected)))
                 except InspectionError as error:
                     results.append(dict(scope, status='inspection_error', reason=str(error), command=command))
+    results.extend(inspect_source_rules(root, config))
     return {'evidence': evidence, 'timings': timings, 'commands': commands, 'results': results}
+
+
+def _load_rust_tokenizer(root):
+    candidates = [
+        Path(__file__).resolve().parent / 'ci_engine' / 'rust_source_graph.py',
+        root / 'scripts' / 'ci_engine' / 'rust_source_graph.py',
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            spec = importlib.util.spec_from_file_location('architecture_rust_source_graph', candidate)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            return module.tokenize_rust_source
+    raise InspectionError('missing scripts/ci_engine/rust_source_graph.py tokenizer')
+
+
+def _is_cfg_test_attr(attr_tokens):
+    vals = [(k, v.removeprefix('r#') if k == 'identifier' else v) for k, v, _ in attr_tokens]
+    return vals == [('identifier', 'cfg'), ('delim', '('), ('identifier', 'test'), ('delim', ')')]
+
+
+def _extract_top_level_functions(tokens, closing):
+    """Extract non-test top-level Rust functions with exact body token ranges."""
+    functions = []
+    pending_cfg_test = False
+    i, n = 0, len(tokens)
+    while i < n:
+        kind, val, _ = tokens[i]
+        if kind == 'punct' and val == '#' and i + 1 < n:
+            open_idx = i + (2 if tokens[i + 1][1] == '!' else 1)
+            if open_idx < n and tokens[open_idx][1] == '[':
+                if open_idx not in closing:
+                    raise InspectionError('unclosed Rust attribute delimiter')
+                end_idx = closing[open_idx]
+                if open_idx == i + 1 and _is_cfg_test_attr(tokens[open_idx + 1 : end_idx]):
+                    pending_cfg_test = True
+                i = end_idx + 1
+                continue
+        if kind == 'identifier' and val == 'fn' and i + 1 < n and tokens[i + 1][0] == 'identifier':
+            fn_name = tokens[i + 1][1].removeprefix('r#')
+            fn_line = tokens[i + 1][2]
+            j = i + 2
+            brace_idx = None
+            while j < n:
+                jk, jv, _ = tokens[j]
+                if jk == 'delim' and jv in ('(', '['):
+                    if j not in closing:
+                        raise InspectionError(f'unclosed delimiter in signature of {fn_name}')
+                    j = closing[j] + 1
+                    continue
+                if jk == 'delim' and jv == '{':
+                    brace_idx = j
+                    break
+                if jk == 'punct' and jv == ';':
+                    break
+                j += 1
+            if brace_idx is not None:
+                if brace_idx not in closing:
+                    raise InspectionError(f'unclosed function body for {fn_name}')
+                body_end = closing[brace_idx]
+                if not pending_cfg_test:
+                    functions.append((fn_name, fn_line, brace_idx, body_end))
+                pending_cfg_test = False
+                i = body_end + 1
+                continue
+            pending_cfg_test = False
+            i = j + 1
+            continue
+        if kind == 'delim' and val == '{':
+            if i not in closing:
+                raise InspectionError('unclosed top-level block delimiter')
+            pending_cfg_test = False
+            i = closing[i] + 1
+            continue
+        if kind == 'punct' and val == ';':
+            pending_cfg_test = False
+        i += 1
+    return functions
+
+
+_NON_MACRO_PREFIX_KEYWORDS = frozenset({
+    'if', 'return', 'while', 'match', 'in', 'break', 'yield', 'else', 'as',
+})
+
+
+def _scan_function_body(body_tokens, rule):
+    """Scan a tokenized function body for forbidden syntax and unsupported macros."""
+    forbidden_paths = [tuple(p) for p in rule.get('forbidden_paths', [])]
+    forbidden_calls = set(rule.get('forbidden_calls', []))
+    forbidden_methods = set(rule.get('forbidden_methods', []))
+    forbidden_macros = set(rule.get('forbidden_macros', []))
+    allowed_macros = set(rule.get('allowed_macros', []))
+
+    findings = []
+    gaps = []
+    n = len(body_tokens)
+    for idx, (kind, val, line) in enumerate(body_tokens):
+        if kind != 'identifier':
+            continue
+        ident = val.removeprefix('r#')
+        if (ident not in _NON_MACRO_PREFIX_KEYWORDS
+                and idx + 2 < n
+                and body_tokens[idx + 1][0] == 'punct' and body_tokens[idx + 1][1] == '!'
+                and body_tokens[idx + 2][0] == 'delim' and body_tokens[idx + 2][1] in ('(', '[', '{')):
+            if ident in forbidden_macros:
+                findings.append({'construct': f'{ident}!', 'line': line, 'reason': 'forbidden macro'})
+            elif ident not in allowed_macros:
+                gaps.append({'construct': f'{ident}!', 'line': line,
+                             'reason': 'unsupported macro expansion in registered boundary'})
+            continue
+        for seq in forbidden_paths:
+            if ident != seq[0]:
+                continue
+            matched = True
+            cursor = idx
+            for seg in seq[1:]:
+                if (cursor + 2 >= n
+                        or body_tokens[cursor + 1][0] != 'punct' or body_tokens[cursor + 1][1] != '::'
+                        or body_tokens[cursor + 2][0] != 'identifier'
+                        or body_tokens[cursor + 2][1].removeprefix('r#') != seg):
+                    matched = False
+                    break
+                cursor += 2
+            if matched:
+                findings.append({'construct': '::'.join(seq), 'line': line, 'reason': 'forbidden path'})
+        if ident in forbidden_calls:
+            findings.append({'construct': ident, 'line': line, 'reason': 'forbidden call'})
+        if (ident in forbidden_methods
+                and idx > 0 and body_tokens[idx - 1][0] == 'punct' and body_tokens[idx - 1][1] == '.'
+                and idx + 1 < n and body_tokens[idx + 1][0] == 'delim' and body_tokens[idx + 1][1] == '('):
+            findings.append({'construct': f'.{ident}()', 'line': line, 'reason': 'forbidden method call'})
+        if (ident == 'ToString' and 'to_string' in forbidden_methods
+                and idx + 2 < n
+                and body_tokens[idx + 1][0] == 'punct' and body_tokens[idx + 1][1] == '::'
+                and body_tokens[idx + 2][0] == 'identifier'
+                and body_tokens[idx + 2][1].removeprefix('r#') == 'to_string'):
+            findings.append({'construct': 'ToString::to_string', 'line': line, 'reason': 'forbidden method call'})
+    return findings, gaps
+
+
+def inspect_source_rules(root, config):
+    """Evaluate registered lexical source-level rules separately from Cargo graphs."""
+    source_rules = config.get('source_rules') or []
+    if not source_rules:
+        return []
+    tokenize = _load_rust_tokenizer(root)
+    results = []
+    for rule in source_rules:
+        upstream_path, anchor = rule['upstream'].split('#')
+        upstream_file = root / upstream_path
+        if not upstream_file.is_file():
+            raise InspectionError(f'missing upstream: {rule["upstream"]}')
+        upstream_text = upstream_file.read_text(encoding='utf-8')
+        anchors = [re.sub(r'[^\w\- ]', '', line.lstrip('# ').strip()).lower().replace(' ', '-')
+                   for line in upstream_text.splitlines() if line.startswith('#')]
+        if anchor not in upstream_text and anchor not in anchors:
+            raise InspectionError(f'missing upstream: {rule["upstream"]}')
+        level = rule.get('level', 'error')
+        if level not in ('error', 'warning'):
+            raise InspectionError(f'invalid source rule level: {level}')
+        context = {
+            'rule': rule['key'],
+            'view': 'source_rule',
+            'file': rule['file'],
+            'upstream': rule['upstream'],
+            'owner': rule.get('owner', ''),
+            'level': level,
+            'allowed_entries': rule.get('allowed_entries', []),
+            'exceptions': rule.get('exceptions', []),
+        }
+        target_path = root / rule['file']
+        if not target_path.is_file():
+            results.append(dict(context, status='inspection_error', reason='registered source file not found'))
+            continue
+        try:
+            text = target_path.read_text(encoding='utf-8')
+            tokens, closing = tokenize(text)
+            extracted = _extract_top_level_functions(tokens, closing)
+        except (OSError, UnicodeError, InspectionError) as error:
+            results.append(dict(context, status='inspection_error', reason=str(error)))
+            continue
+        prefixes = tuple(rule.get('function_prefixes', []))
+        exact_names = set(rule.get('functions', []))
+        matched_funcs = [entry for entry in extracted
+                         if entry[0] in exact_names or any(entry[0].startswith(p) for p in prefixes)]
+        seen_names = {}
+        duplicates = []
+        for fn_name, fn_line, _, _ in matched_funcs:
+            if fn_name in seen_names:
+                duplicates.append(fn_name)
+            seen_names[fn_name] = fn_line
+        if duplicates:
+            results.append(dict(context, status='inspection_error',
+                                reason='duplicate registered function definitions: ' + ', '.join(sorted(set(duplicates)))))
+            continue
+        missing_exact = sorted(exact_names - set(seen_names))
+        missing_prefixes = [p for p in prefixes if not any(name.startswith(p) for name in seen_names)]
+        if missing_exact or missing_prefixes:
+            reasons = []
+            if missing_exact:
+                reasons.append('missing functions: ' + ', '.join(missing_exact))
+            if missing_prefixes:
+                reasons.append('no functions matched prefixes: ' + ', '.join(missing_prefixes))
+            results.append(dict(context, status='inspection_error', reason='; '.join(reasons)))
+            continue
+        rule_start = len(results)
+        for fn_name, fn_line, brace_idx, body_end in matched_funcs:
+            body = tokens[brace_idx + 1 : body_end]
+            findings, gaps = _scan_function_body(body, rule)
+            for finding in findings:
+                results.append(dict(
+                    context,
+                    status='violation' if level == 'error' else 'warning',
+                    function=fn_name,
+                    function_line=fn_line,
+                    line=finding['line'],
+                    construct=finding['construct'],
+                    reason=finding['reason'],
+                ))
+            for gap in gaps:
+                results.append(dict(
+                    context,
+                    status='coverage_gap',
+                    function=fn_name,
+                    function_line=fn_line,
+                    line=gap['line'],
+                    construct=gap['construct'],
+                    reason=gap['reason'],
+                ))
+        if len(results) == rule_start:
+            results.append(dict(
+                context,
+                status='pass',
+                checked_functions=sorted(seen_names),
+            ))
+    return results
 
 
 
@@ -948,7 +1216,7 @@ def main():
     except (InspectionError, OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration) as error:
         report = {'results': [{'status': 'inspection_error', 'reason': str(error)}]}
     print(json.dumps(report, indent=2))
-    return int(any(r['status'] not in ('pass', 'not_required', 'deferred_to_full', 'covered_by_same_run') for r in report['results']))
+    return int(any(r['status'] not in ('pass', 'not_required', 'deferred_to_full', 'covered_by_same_run', 'warning') for r in report['results']))
 
 
 if __name__ == '__main__':
