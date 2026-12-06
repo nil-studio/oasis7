@@ -1383,6 +1383,40 @@ def target_build_variants(targets, prefix, combine=False):
     return variants
 
 
+def batch_runtime_full_fast(variants, target_specs):
+    """Pilot only the observed consecutive, identical Runtime full-fast trio.
+
+    Keep each old logical ordinal; do not group other roots, risk targets or
+    configurations. Unknown/missing/changed commands keep the serial path.
+    """
+    expected = {('test', 'pr_fast_runtime'), ('test', 'pr_fast_incremental'),
+                ('lib', 'oasis7_runtime')}
+    def eligible(variant):
+        name, args, features = variant
+        spec = target_specs.get(name)
+        return (name.startswith('required-full-fast-') and spec is not None
+                and spec['package'] == 'oasis7_runtime'
+                and spec['default_features'] is False
+                and spec['features'] == features == ['test_tier_required']
+                and (spec['target_kind'], spec['target_name']) in expected
+                and args == ['test', *target_native_arguments(spec), '--no-run'])
+
+    indices = [i for i, variant in enumerate(variants) if eligible(variant)]
+    if len(indices) != 3 or indices != list(range(indices[0], indices[0] + 3)):
+        return variants, {}
+    start = indices[0]
+    members = {name: target_specs[name] for name, _, _ in variants[start:start + 3]}
+    if {(s['target_kind'], s['target_name']) for s in members.values()} != expected:
+        return variants, {}
+    # Reuse the normal exact-key command construction, not a second Cargo path.
+    grouped = target_build_variants(list(members.values()), 'required-full-fast-', combine=True)
+    if len(grouped) != 1:
+        raise ValueError('Runtime full-fast batch has inconsistent target keys')
+    first = next(iter(members))
+    _, args, features = grouped[0]
+    return [*variants[:start], (first, args, features), *variants[start + 3:]], {first: members}
+
+
 def formal_suites(plan=None):
     plan = fast_plan(plan)
     if plan is None:
@@ -2844,6 +2878,9 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                                 ('required-full-fast-', ordinary_full_fast_targets(plan)),
                                 ('required-risk-', ordinary_risk_supplements(plan))):
             target_specs.update({prefix + str(index): target for index, target in enumerate(targets or [])})
+    runtime_full_batches = {}
+    if scope == 'ordinary':
+        variants, runtime_full_batches = batch_runtime_full_fast(variants, target_specs)
     # Keep each snapshot variant in its own Cargo invocation so dev-dependencies
     # (such as oasis7_viewer_runtime -> oasis7/test_tier_required) cannot unify
     # test_tier_required into the default-only oasis7 snapshot harness.
@@ -2853,7 +2890,9 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
             support_declared_features(args[args.index('-p') + 1], features, [])
         logical_variant = 'required' if variant.startswith(_ISOLATED_ORDINARY_BUILD_PREFIX) else variant
         members = {variant: target_specs[variant]} if variant in target_specs else {}
-        if (members and scope == 'ordinary' and plan is not None
+        if variant in runtime_full_batches:
+            members = runtime_full_batches[variant]
+        elif (members and scope == 'ordinary' and plan is not None
                 and plan.get('fast_execution_version') == 1):
             key = target_build_key(target_specs[variant])
             members = {name: target for name, target in target_specs.items()
@@ -2912,6 +2951,10 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                 manifest = Path(artifact['manifest_path'])
                 package = tomllib.loads(manifest.read_text())['package']['name']
                 artifact_variant = logical_variant
+                if variant in runtime_full_batches and not test:
+                    # Serial builds could deliver a side executable under each
+                    # ordinal. Never silently collapse that contract.
+                    raise ValueError('unexpected non-test executable in Runtime full-fast batch')
                 if members and test:
                     matching = [name for name, spec in members.items()
                                 if (spec['package'], [spec['target_kind']], spec['target_name']) ==
