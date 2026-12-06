@@ -886,3 +886,6 @@ mod tests;
 
 #[cfg(test)]
 mod world_event_tests;
+
+#[cfg(test)]
+mod owner_local_pilot;

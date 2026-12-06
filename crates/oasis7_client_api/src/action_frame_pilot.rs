@@ -290,3 +290,17 @@ pub fn decode_root<R: Serialize>(
     frame.check()?;
     Ok(frame.fee.retain(value))
 }
+
+// Alternative A2 diagnostic: export a declaration only, not a decoder or a
+// frame capability. The receiving owner's private visitor supplies all work
+// and memory admission. Never enable this pilot as a production API.
+#[doc(hidden)]
+#[macro_export]
+macro_rules! action_frame_pilot_move_agent_schema {
+    ($emit:ident) => {
+        $emit!("MoveAgent", MoveAgent, {
+            agent_id: ("agent_id", String, required),
+            to: ("to", oasis7_agent_api::world_action::GeoPos, required),
+        });
+    };
+}
