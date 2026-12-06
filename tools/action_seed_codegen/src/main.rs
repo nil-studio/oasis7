@@ -10,6 +10,7 @@ mod bindings;
 mod emitter;
 mod fixtures;
 mod model_fields;
+mod wire_profile;
 
 use emitter::produce;
 
@@ -876,7 +877,14 @@ fn run() -> Result<(), String> {
     let args: Vec<_> = std::env::args().skip(1).collect();
     if args.iter().any(|a| {
         a.starts_with("--")
-            && !["--check", "--inspect-contracts", "--inspect-graph"].contains(&a.as_str())
+            && ![
+                "--check",
+                "--inspect-contracts",
+                "--inspect-graph",
+                "--inspect-wire-contracts",
+                "--inspect-wire-graph",
+            ]
+            .contains(&a.as_str())
     }) {
         return Err("unknown generator option".into());
     }
@@ -885,6 +893,12 @@ fn run() -> Result<(), String> {
         .find(|a| !a.starts_with("--"))
         .map(PathBuf::from)
         .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+    if args.iter().any(|a| a == "--inspect-wire-graph") {
+        return wire_profile::inspect_graph(&root);
+    }
+    if args.iter().any(|a| a == "--inspect-wire-contracts") {
+        return wire_profile::inspect(&root);
+    }
     if args.iter().any(|a| a == "--inspect-graph") {
         print!("{}", closed_model(&root)?.0.graph.inspect());
         return Ok(());

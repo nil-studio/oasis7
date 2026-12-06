@@ -126,6 +126,37 @@ class PlannerTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'unregistered input: ' + re.escape(path)):
                     self.run_plan()
 
+    def test_historical_guest_inputs_route_exact_units_without_opening_wasm_suffix(self):
+        prefix = 'crates/oasis7_runtime/tests/fixtures/action_legacy_guest_v1/'
+        for name, units in (
+                ('m1.rule.transfer.wasm', ['rust-repo']),
+                ('provenance.json', ['python-repo', 'rust-repo']),
+                ('wasm-fixtures-manifest.json', ['python-repo', 'rust-repo'])):
+            path = prefix + name
+            for value in ('original', 'modified', None):
+                with self.subTest(path=path, value=value):
+                    self.base = self.git('rev-parse', 'HEAD')
+                    if value is None:
+                        (self.root / path).unlink()
+                    else:
+                        self.write(path, value)
+                    self.commit()
+                    result = self.run_plan()
+                    self.assertEqual(result['completeness']['diff_paths'], [path])
+                    self.assertEqual(sorted(result['candidate_units']), units)
+                    for unit in units:
+                        self.assertIn(path, result['reasons'][unit])
+        clean = self.git('rev-parse', 'HEAD')
+        for path in (prefix + 'unknown.wasm', prefix + 'm1.rule.transfer.wasm.exe',
+                     'crates/other/tests/fixtures/action_legacy_guest_v1/m1.rule.transfer.wasm'):
+            with self.subTest(unregistered=path):
+                self.git('reset', '--hard', clean)
+                self.base = clean
+                self.write(path)
+                self.commit()
+                with self.assertRaisesRegex(ValueError, 'unregistered input: ' + re.escape(path)):
+                    self.run_plan()
+
     def test_rust_crate_test_fixture_boundaries_stay_fail_closed(self):
         self.write('crates/oasis7_runtime_host/Cargo.toml', '[package]\nname="oasis7_runtime_host"\nversion="0.1.0"\n')
         self.write('crates/oasis7_hybrid/Cargo.toml', '[package]\nname="oasis7_hybrid"\nversion="0.1.0"\n')
@@ -575,23 +606,27 @@ class PlannerTests(unittest.TestCase):
                         self.run_plan(full=full)
 
     def test_action_codegen_declaration_manifest_routes_actual_rust_input(self):
-        path = 'tools/action_seed_codegen/source_declarations.tsv'
-        for value in ('Action\tsrc/action.rs\tfirst', 'Action\tsrc/action.rs\tsecond', None):
-            self.base = self.git('rev-parse', 'HEAD')
-            if value is None:
-                (self.root / path).unlink()
-            else:
-                self.write(path, value)
-            self.commit()
-            result = self.run_plan()
-            self.assertEqual(result['selected_units'], ['rust-repo'])
-            self.assertIn(path, result['reasons']['rust-repo'])
-            self.assertEqual(result['fallback_reasons'], [])
-            self.assertIn('rust-repo', self.run_plan(full=True)['candidate_units'])
+        for path in ('tools/action_seed_codegen/source_declarations.tsv',
+                     'tools/action_seed_codegen/module_output_wire_declarations.tsv',
+                     'tools/action_seed_codegen/module_output_wire_contracts.txt'):
+            for value in ('Action\tsrc/action.rs\tfirst', 'Action\tsrc/action.rs\tsecond', None):
+                self.base = self.git('rev-parse', 'HEAD')
+                if value is None:
+                    (self.root / path).unlink()
+                else:
+                    self.write(path, value)
+                self.commit()
+                result = self.run_plan()
+                self.assertEqual(result['selected_units'], ['rust-repo'])
+                self.assertIn(path, result['reasons']['rust-repo'])
+                self.assertEqual(result['fallback_reasons'], [])
+                self.assertIn('rust-repo', self.run_plan(full=True)['candidate_units'])
 
     def test_action_codegen_manifest_neighbors_remain_unregistered(self):
         for path in ('tools/action_seed_codegen/other.tsv',
                      'tools/action_seed_codegen/source_declarations_v2.tsv',
+                     'tools/action_seed_codegen/module_output_wire_declarations_v2.tsv',
+                     'tools/action_seed_codegen/nested/module_output_wire_declarations.tsv',
                      'tools/action_seed_codegen/nested/source_declarations.tsv'):
             self.base = self.git('rev-parse', 'HEAD')
             self.write(path); self.commit()

@@ -109,6 +109,26 @@ Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；对应 [REQ-RUST-004](
 4. 每条源级规则声明 owner、依据、路径/函数、支持语法、例外、诊断级别与启用阶段；可证明违规、解析失败和覆盖缺口分开。warning 不自动升级为 required 失败，error 也只有在实际选择和执行接线后才构成门禁；不能因规则文件存在宣称已阻断。
 5. 新增检查保留生产与测试范围，误报例外精确且可复核；未知宏/别名、跨函数数据流与所有 feature 的完整性不被普通语法扫描冒领。检查接入、行为回归和协议兼容分别提供证据；按[小而完整的 PR](../workflow/source-of-truth.md#small-complete-pr)组织交付，无下游阻塞且在建议规模内时单 PR 收口，确需分步交付时保留后续实现与最终验收。
 
+<a id="req-rust-005"></a>
+### REQ-RUST-005：编译单元边界沿真实领域演进，收益以实测证明
+
+Trace ID: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9
+
+调整 crate 边界的目的，是减少日常改动必须重编的源码量、编译身份和缓存失效传播范围。新边界须沿已有职责、调用与权限边界切分，无依赖环，并以真实生产消费者改为直接使用新边界作为终点。统一事务、状态 owner、资源预算、安全授权以及 WAL/replay/recovery 等原子合同不得因拆分被切断；不得复制类型、codec 或状态 owner，也不为拆分引入第二执行环或无收益的 trait facade。不以 crate 数量、LOC 上限或未实测的分钟数作为目标。
+
+产品适用性：N/A；reason=本要求只调整工程编译拓扑，不改变世界规则、协议字节、权限或玩家能力；scope=第一方 workspace 的 crate 边界、依赖方向、编译测量及新增成员的检查登记。
+
+<a id="ac-rust-005"></a>
+#### AC-RUST-005：候选可复核，试点真实接线并证明净收益
+
+Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；对应 [REQ-RUST-005](#req-rust-005)。
+
+1. 候选表基于固定 SHA 的实际包图、模块耦合与改动频率，写明预期不再重编的单元或消费者；不实施的候选同样记录理由。
+2. 新成员登记到[方向矩阵](rust-engineering-contracts.design.md#boundary-matrix)、`scripts/cargo-dev-architecture.json`、PR 切片环映射及 CI scope/产物归属，并验证禁止反向边的反例。
+3. 迁移覆盖实际调用者、测试入口与工具/发布消费者；兼容 facade 在同一计划内退役，只交付新库而无真实消费不算完成。
+4. 在同一配置下比较迁移前后的重编单元、相关 unit 耗时或关键路径、产物大小与维护触点；数据不足时如实标注未知，不以单次暖缓存或缩小测试范围代替。
+5. 协议字节、持久化、权限与恢复语义保持不变，原有正式回归继续执行；收益不成立时停止扩展该方向，并保留回退路径。
+
 ## 3. 设计覆盖与实现状态
 
 | 要求 | 系统设计覆盖 | 实现基线 | 剩余范围与证据入口 |
@@ -117,6 +137,7 @@ Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；对应 [REQ-RUST-004](
 | [REQ-RUST-002](#req-rust-002) | 已覆盖：[边界规则](rust-engineering-contracts.design.md#architecture-rules)、方向矩阵、覆盖与诊断 | 已有声明、依赖图与编译检查；规则/profile 集合以[当前配置](../../../scripts/cargo-dev-architecture.json)为准 | 局部执行保留全部图核查，按可信输入选择编译；未登记平台不声称覆盖 |
 | [REQ-RUST-003](#req-rust-003) | 已覆盖：[协议权威与首切片](rust-engineering-contracts.design.md#protocol-authority)、[真实 DTO 增量](rust-engineering-contracts.design.md#real-dto-increment)、生成与兼容生命周期 | 首版已落地：signed-read bootstrap TS/schema 生成、只读完整集检查和真实 handler consumer；Rust DTO 输入迁移尚未实施 | API revision 1 / read schema revision 5；新增真实错误 envelope 与生成输入按小切片验证，其他 profile 仍需独立登记 |
 | [REQ-RUST-004](#req-rust-004) | 已覆盖：[模块内部与错误保真](rust-engineering-contracts.design.md#module-error-boundary)、[源级检查接线](rust-engineering-contracts.design.md#source-rule-enforcement) | 已有 typed 分类及 Node 行为回归；本专题的源级规则/检查接线尚未实施 | 先完成 Node 精确边界、反例和实际 CI 消费，实施与组合验收继续由原 Issue 保留 |
+| [REQ-RUST-005](#req-rust-005) | 已覆盖：[编译拓扑与领域 crate 边界](rust-engineering-contracts.design.md#compile-topology-governance)，包括候选、试点、测量与新成员登记 | 未实施；审计基线 `f145ce36` | 试点与后续批次由 #8416 及其子 Issue 承接；逐 unit 耗时依赖 #8242 遥测 |
 
 上表以[固定基线与源文件](rust-engineering-contracts.design.md#baseline-gap)为实现依据，只说明本专题覆盖范围。工程设计的“已覆盖”不表示实现、CI 或相关产品 AC 已完成；执行进度与验证结果保留在 PR、实际 CI 和评审记录。
 
@@ -134,3 +155,4 @@ Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；对应 [REQ-RUST-004](
 - 架构 owner 改变边界、测试归属或支持组合时，同步复核规则及反例；不能仅为通过检查放宽原合同。
 - 错误事实、诊断/持久字段或实际 retry/fallback 消费方改变时，复核 REQ-RUST-004 的作用域和兼容例外；不把有意保留的文本边界当全仓清理目标。
 - 服务 profile、wire 编码、生成工具、导出根或跨语言消费者变化时，复核产物集合、兼容方向与验证计划。
+- 新增、删除或拆分 workspace 成员，或试点实测收益与预期不符时，复核 REQ-RUST-005 的候选表、新成员登记与后续批次。

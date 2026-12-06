@@ -7,7 +7,7 @@ use oasis7_wasm_abi::{
     ModuleSandbox,
 };
 use oasis7_wasm_executor::FixedSandbox;
-#[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
+#[cfg(feature = "wasmtime")]
 use oasis7_wasm_executor::WasmExecutor;
 use std::collections::BTreeMap;
 
@@ -160,7 +160,11 @@ fn install_m1_visibility_rule(world: &mut World) {
 #[cfg(all(feature = "wasmtime", feature = "test_tier_full"))]
 fn install_m1_transfer_rule(world: &mut World) {
     let wasm_hash = register_m1_builtin_wasm_artifact(world, M1_TRANSFER_RULE_MODULE_ID);
+    install_m1_transfer_rule_from_hash(world, wasm_hash);
+}
 
+#[cfg(feature = "wasmtime")]
+fn install_m1_transfer_rule_from_hash(world: &mut World, wasm_hash: String) {
     let module_manifest = ModuleManifest {
         module_id: M1_TRANSFER_RULE_MODULE_ID.to_string(),
         name: "M1TransferRule".to_string(),
@@ -803,7 +807,11 @@ fn m1_visibility_rule_denies_when_missing_agent() {
 fn m1_transfer_rule_moves_resources() {
     let mut world = World::new();
     install_m1_transfer_rule(&mut world);
+    assert_transfer_rule_moves_resources(world);
+}
 
+#[cfg(feature = "wasmtime")]
+fn assert_transfer_rule_moves_resources(mut world: World) {
     let mut sandbox =
         WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor");
 
@@ -864,7 +872,11 @@ fn m1_transfer_rule_moves_resources() {
 fn m1_transfer_rule_rejects_when_insufficient() {
     let mut world = World::new();
     install_m1_transfer_rule(&mut world);
+    assert_transfer_rule_rejects_when_insufficient(world);
+}
 
+#[cfg(feature = "wasmtime")]
+fn assert_transfer_rule_rejects_when_insufficient(mut world: World) {
     let mut sandbox =
         WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor");
 
@@ -904,7 +916,11 @@ fn m1_transfer_rule_rejects_when_insufficient() {
 fn m1_transfer_rule_denies_when_not_colocated() {
     let mut world = World::new();
     install_m1_transfer_rule(&mut world);
+    assert_transfer_rule_denies_when_not_colocated(world);
+}
 
+#[cfg(feature = "wasmtime")]
+fn assert_transfer_rule_denies_when_not_colocated(mut world: World) {
     let mut sandbox =
         WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor");
 
@@ -960,4 +976,33 @@ fn query_observation_requires_rule_module() {
         }
         other => panic!("unexpected event: {other:?}"),
     }
+}
+
+// Historical binary from #8351 CI, run 47365657191, artifact 15857236234.
+// Source HEAD 54ac407fbc27791bbf1ebce3bcb2615faaf86e68; tested tree
+// 94c2157c5722f9c89103066b168e054dff654e73. Never rebuild this fixture.
+// The original is checked in; ordinary native Wasmtime CI executes it.
+#[cfg(feature = "wasmtime")]
+#[test]
+fn historical_transfer_guest_executes_original_rule_contract() {
+    let bytes: &[u8] = include_bytes!(
+        "../../tests/fixtures/action_legacy_guest_v1/m1.rule.transfer.wasm"
+    );
+    assert_eq!(bytes.len(), 349_764);
+    let hash = util::sha256_hex(bytes);
+    assert_eq!(
+        hash,
+        "2d3a20151d9b8f7766ecc89a8353d0de10bb65c877e10bb898fbbec616cda316"
+    );
+    assert_eq!(&bytes[..8], b"\0asm\x01\0\0\0");
+
+    let original_world = || {
+        let mut world = World::new();
+        world.register_module_artifact(hash.clone(), bytes).unwrap();
+        install_m1_transfer_rule_from_hash(&mut world, hash.clone());
+        world
+    };
+    assert_transfer_rule_moves_resources(original_world());
+    assert_transfer_rule_rejects_when_insufficient(original_world());
+    assert_transfer_rule_denies_when_not_colocated(original_world());
 }

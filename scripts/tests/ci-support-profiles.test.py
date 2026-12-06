@@ -918,7 +918,58 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
         self.assertIn('support profile completed: oasis7_model_provider', result.stdout)
         self.assertIn('support profile completed: wasm_module_observe', result.stdout)
 
-    def test_old_full_plan_consumes_candidate_action_tool_and_all_five_configurations(self):
+    def test_direct_full_tier_prepares_worker_before_viewer_and_propagates_failure(self):
+        # Only the executable preparation is doubled: source the actual shell
+        # entry so a missing worker cannot silently reach the real Raw banks.
+        with tempfile.TemporaryDirectory() as temporary:
+            calls = Path(temporary) / 'calls'
+            script = r'''set -euo pipefail
+source "$1/scripts/ci-tests.sh"
+repo_root="$1"; driver_dir="$1/scripts"; ci_python="$2"
+run() {
+  [[ "$1" == python3 && "$3" == prepare-test-worker ]]
+  [[ "$*" == *"--worker-features test_tier_full,wasmtime"* ]]
+  [[ "$*" == *"--worker-default-features"* ]]
+  echo prepare >> "$WORKER_CALLS"
+  [[ "$PREPARE_FAIL" != 1 ]] || return 23
+  shift 3
+  while [[ "$#" != 0 ]]; do
+    if [[ "$1" == --worker-env-file ]]; then
+      printf '%s\n' 'unset OASIS7_WASM_WORKER_TEST_BIN' \
+        'export OASIS7_WASM_WORKER_TEST_BIN="/checked worker"' > "$2"
+      break
+    fi
+    shift
+  done
+}
+build_oasis7_viewer_binary() {
+  echo viewer >> "$WORKER_CALLS"
+  printf '%s\n' /checked-viewer
+}
+run_oasis7_package_tests() {
+  [[ "$OASIS7_WASM_WORKER_TEST_BIN" == '/checked worker' ]]
+  [[ "$PRE2_VIEWER_BINARY" == /checked-viewer ]]
+  [[ "$*" == 'test_tier_full,wasmtime --tests' ]]
+  echo tests >> "$WORKER_CALLS"
+}
+run_oasis7_test_tier_with_viewer test_tier_full,wasmtime
+[[ "$OASIS7_WASM_WORKER_TEST_BIN" == /untrusted ]]
+echo restored >> "$WORKER_CALLS"
+'''
+            for fail in ('0', '1'):
+                with self.subTest(fail=fail):
+                    calls.unlink(missing_ok=True)
+                    result = subprocess.run(
+                        ['bash', '-c', script, 'test', str(ROOT), sys.executable],
+                        capture_output=True, text=True, cwd=ROOT,
+                        env=dict(os.environ, WORKER_CALLS=str(calls), PREPARE_FAIL=fail,
+                                 OASIS7_WASM_WORKER_TEST_BIN='/untrusted'))
+                    self.assertEqual(result.returncode, 23 if fail == '1' else 0,
+                                     result.stdout + result.stderr)
+                    self.assertEqual(calls.read_text().splitlines(), ['prepare'] if fail == '1'
+                                     else ['prepare', 'viewer', 'tests', 'restored'])
+
+    def test_old_full_plan_consumes_candidate_action_tool_and_all_configurations(self):
         # The trusted JSON intentionally predates this candidate root member.
         # Exercise the real dispatcher and real sequential feature driver. Cargo
         # is the explicit executable double; this is wiring, not Rust evidence.
@@ -933,7 +984,8 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
             cargo.write_text('#!' + sys.executable + '\n' + r'''import json, os, pathlib, sys
 args = sys.argv[1:]
 case = ('unknown_rustc' if 'unqualified-rustc' in os.environ.get('RUSTC', '') else
-        {'raw':'raw_value','preserve':'preserve_order','arbitrary':'arbitrary_precision'}.get(
+        {'raw':'raw_value','preserve':'preserve_order','arbitrary':'arbitrary_precision',
+         'raw,float_roundtrip':'raw_float_roundtrip'}.get(
             args[args.index('--features') + 1] if '--features' in args else '', 'normal'))
 with pathlib.Path(os.environ['ACTION_CALLS']).open('a') as stream:
     stream.write(json.dumps(['fixture',case,args]) + '\n')
@@ -964,7 +1016,7 @@ run_cargo_clippy() {
 run_selected_workspace_support
 ''')
             expected = ['tool-test', 'tool-clippy', 'normal', 'raw_value',
-                        'preserve_order', 'arbitrary_precision', 'unknown_rustc']
+                        'preserve_order', 'arbitrary_precision', 'unknown_rustc', 'raw_float_roundtrip']
             fixture_cases = expected[2:]
             for fail in ['', *expected]:
                 with self.subTest(fail=fail):

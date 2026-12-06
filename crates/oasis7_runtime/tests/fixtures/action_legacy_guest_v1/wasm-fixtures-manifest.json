@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "tested_sha": "94c2157c5722f9c89103066b168e054dff654e73",
+  "source_sha": "54ac407fbc27791bbf1ebce3bcb2615faaf86e68",
+  "checkout_tree_sha256": "b186e0a89aa846c30daf043008a9834f02f4f176759f7c6befcc1f5c23ac30fb",
+  "fixtures": [
+    "builtin_test_modules",
+    "provider_preview_wasm"
+  ],
+  "preview_provider": {
+    "files": {
+      "wasm": {
+        "path": "preview-provider/module.runtime.local-test-provider.wasm",
+        "sha256": "80e323e4463434bedf79ffb1108904a72775fd6858c249b65f75b476e27419f4"
+      },
+      "metadata": {
+        "path": "preview-provider/module.runtime.local-test-provider.metadata.json",
+        "sha256": "39c9e6f2d7f9b82aa2515f4def59aedfc8983301abd4eafe3f3a90366f2c3add"
+      },
+      "receipt": {
+        "path": "preview-provider/module.runtime.local-test-provider.build-receipt.json",
+        "sha256": "b65e8d300a347ff77ada3c6f7504eb1516732a87b6316dcde159a74f56ba2838"
+      }
+    }
+  },
+  "builtin_test_resources": {
+    "modules": {
+      "m1.rule.transfer": {
+        "wasm": {
+          "path": "builtin-test-resources/m1.rule.transfer.wasm",
+          "sha256": "2d3a20151d9b8f7766ecc89a8353d0de10bb65c877e10bb898fbbec616cda316"
+        },
+        "metadata": {
+          "path": "builtin-test-resources/m1.rule.transfer.metadata.json",
+          "sha256": "5169e261937f244501d01cfcf3465cb2f81103c1d02e04874d9e7662cc0a7b6f"
+        },
+        "receipt": {
+          "path": "builtin-test-resources/m1.rule.transfer.build-receipt.json",
+          "sha256": "ab3e1eb20eeae06c26da1ef664613a240bafab97256ebcf18b209a65d294b397"
+        }
+      },
+      "m1.sensor.basic": {
+        "wasm": {
+          "path": "builtin-test-resources/m1.sensor.basic.wasm",
+          "sha256": "60be253bc11980a7e72cdca523c943aefe6b1a665cba54978f4d9a0c8833e12f"
+        },
+        "metadata": {
+          "path": "builtin-test-resources/m1.sensor.basic.metadata.json",
+          "sha256": "5a5eeb44e7f310c805e22675d0ccac6ecc74921012ef4ad4808e8d05fa64de7f"
+        },
+        "receipt": {
+          "path": "builtin-test-resources/m1.sensor.basic.build-receipt.json",
+          "sha256": "67a6db1ba0a553223e82a1b57a7c51b8a25eea271c957dcc30cb7bedb1e02fa8"
+        }
+      },
+      "m1.mobility.basic": {
+        "wasm": {
+          "path": "builtin-test-resources/m1.mobility.basic.wasm",
+          "sha256": "5ecda7dfaed000f85d7228d5571fcd506eb6ce321e5f58d4cc372dfa7c228877"
+        },
+        "metadata": {
+          "path": "builtin-test-resources/m1.mobility.basic.metadata.json",
+          "sha256": "61f3195a4329311818dd976898f963602e68c2625c67934610d14cec9acab202"
+        },
+        "receipt": {
+          "path": "builtin-test-resources/m1.mobility.basic.build-receipt.json",
+          "sha256": "39998444fdbf826bdf3486514e703c9ed0abd455f903c70832dba5b0fcff8f84"
+        }
+      },
+      "m1.memory.core": {
+        "wasm": {
+          "path": "builtin-test-resources/m1.memory.core.wasm",
+          "sha256": "ee1f693ceddff9e0908c1846f22a8c19fb1993a067e55959f4d5b6b64d8c1799"
+        },
+        "metadata": {
+          "path": "builtin-test-resources/m1.memory.core.metadata.json",
+          "sha256": "391ca5128c2b1523dc3bec84e14c66b52215bbe607aa5d0ffaacf58a4c2d3cab"
+        },
+        "receipt": {
+          "path": "builtin-test-resources/m1.memory.core.build-receipt.json",
+          "sha256": "1f7f493598dcf1cfb4f366fd71c00caa1dfe0708df9f204e4c9dc70f797252d9"
+        }
+      },
+      "m1.storage.cargo": {
+        "wasm": {
+          "path": "builtin-test-resources/m1.storage.cargo.wasm",
+          "sha256": "b28f225adae7295ed766e2d8399d21a8dc5331f86e627eecd9ab7ee7372fdf06"
+        },
+        "metadata": {
+          "path": "builtin-test-resources/m1.storage.cargo.metadata.json",
+          "sha256": "c6525c5b0429c952aced99b2a89d9a64cd8b906ec3f7dd279593f66728f6c12a"
+        },
+        "receipt": {
+          "path": "builtin-test-resources/m1.storage.cargo.build-receipt.json",
+          "sha256": "bf3d80450848cef46f99fe700d98129b4ca389789d9a123fcefa14ca9e4c273b"
+        }
+      }
+    }
+  }
+}

@@ -16,6 +16,7 @@ impl World {
         &self,
         action_id: ActionId,
         action: &Action,
+        recipe_resources: Option<RecipeResourceRead<'_>>,
     ) -> Result<WorldEventBody, WorldError> {
         if let Some(event) = self.profile_governance_event(action_id, action) {
             return Ok(WorldEventBody::Domain(event));
@@ -747,7 +748,12 @@ impl World {
                     .state
                     .agents
                     .get(&power_owner_agent_id)
-                    .map(|cell| cell.state.resources.get(ResourceKind::Electricity))
+                    .map(|cell| {
+                        recipe_resources
+                            .filter(|read| read.agent_id == power_owner_agent_id)
+                            .map_or(&cell.state.resources, |read| read.resources)
+                            .get(ResourceKind::Electricity)
+                    })
                     .unwrap_or(0);
                 if available_power < plan.power_required {
                     return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {

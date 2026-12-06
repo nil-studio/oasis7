@@ -40,7 +40,10 @@ pub(super) use indexed_memory::IndexedCommandParts;
 mod indexed_sandbox;
 #[path = "paged_command_visual.rs"]
 mod indexed_visual;
-pub(super) use indexed_sandbox::IndexedCommandInput;
+pub use indexed_sandbox::PaidCommandWorkerFailure;
+#[cfg(test)]
+pub(in crate::world) use indexed_sandbox::run_raw_call;
+pub(super) use indexed_sandbox::{IndexedCommandInput, IndexedCommandSandbox, RawCommandWorker};
 pub(in crate::world) use indexed_visual::{
     PaidVisualTarget, admit_visual_target, apply_paid_visual_event,
 };

@@ -287,9 +287,19 @@ run_oasis7_test_tier_with_viewer() {
   if [[ "$#" -eq 0 ]]; then
     set -- --tests
   fi
-  local viewer_binary
-  viewer_binary="$(build_oasis7_viewer_binary "$features")"
-  PRE2_VIEWER_BINARY="$viewer_binary" run_oasis7_package_tests "$features" "$@"
+  (
+    local worker_environment viewer_binary
+    worker_environment=$(mktemp) || return
+    trap 'rm -f "$worker_environment"' EXIT
+    # Direct Cargo tiers do not consume the ordinary executable bundle. Build
+    # their declared Runtime worker before running the same real Raw banks.
+    run python3 "$driver_dir/ci-test-artifacts.py" prepare-test-worker \
+      --repo-root "$repo_root" --worker-env-file "$worker_environment" \
+      --worker-features "$features" --worker-default-features || return
+    source "$worker_environment" || return
+    viewer_binary="$(build_oasis7_viewer_binary "$features")" || return
+    PRE2_VIEWER_BINARY="$viewer_binary" run_oasis7_package_tests "$features" "$@"
+  )
 }
 
 run_oasis7_required_tier_tests() {

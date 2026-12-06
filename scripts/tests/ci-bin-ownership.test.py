@@ -724,13 +724,43 @@ class Ownership(unittest.TestCase):
         self.assertEqual(host['target'][native_target]['dependencies']['oasis7_runtime'], runtime_edge)
         self.assertEqual(chain['target'][native_target]['dependencies']['oasis7_runtime_host'],
                          {'path': '../oasis7_runtime_host'})
+        self.assertNotIn('test_tier_required', features)
+        self.assertEqual(cli['dev-dependencies']['oasis7_chain_runtime'],
+                         {'path': '../oasis7_chain_runtime', 'default-features': False,
+                          'features': ['test_tier_required']})
+        service = manifest('oasis7_world_service')
+        runtime = manifest('oasis7_runtime')
+        self.assertEqual(chain['dependencies']['oasis7_world_service'],
+                         {'path': '../oasis7_world_service', 'default-features': False})
+        self.assertEqual(service['dependencies']['oasis7_runtime'], runtime_edge)
         for feature in ('wasmtime', 'test_tier_required', 'test_tier_full'):
-            self.assertIn(f'oasis7_chain_runtime/{feature}', features[feature])
-            self.assertIn(f'oasis7_runtime/{feature}', native[feature])
+            if feature != 'test_tier_required':
+                self.assertIn(f'oasis7_chain_runtime/{feature}', features[feature])
+            self.assertIn(f'oasis7_world_service/{feature}', native[feature])
+            self.assertIn(f'oasis7_runtime/{feature}', service['features'][feature])
+            self.assertNotIn(f'oasis7_runtime/{feature}', native[feature])
             if feature != 'wasmtime':
                 self.assertIn(f'oasis7_simulator/{feature}', native[feature])
                 self.assertIn(f'oasis7_runtime_host/{feature}', native[feature])
-            self.assertNotIn(f'oasis7_runtime/{feature}', features[feature])
+            self.assertNotIn(f'oasis7_runtime/{feature}', features.get(feature, []))
+        chain_native = chain['target'][native_target]['dependencies']
+        self.assertEqual(chain_native['oasis7_wasm_executor'],
+                         {'version': '0.1.0', 'path': '../oasis7_wasm_executor', 'default-features': False})
+        self.assertEqual(runtime['target'][native_target]['dependencies']['oasis7_wasm_executor'],
+                         {'path': '../oasis7_wasm_executor', 'default-features': False})
+        self.assertIn('oasis7_wasm_executor/wasmtime', runtime['features']['wasmtime'])
+        self.assertNotIn('oasis7_wasm_executor/wasmtime', native['wasmtime'])
+        node = manifest('oasis7_node')
+        self.assertEqual(chain_native['oasis7_node'],
+                         {'version': '0.1.0', 'path': '../oasis7_node', 'default-features': False})
+        self.assertEqual(chain_native['oasis7_net'],
+                         {'version': '0.1.0', 'path': '../oasis7_net', 'default-features': False, 'optional': True})
+        self.assertEqual(node['dependencies']['oasis7_net'],
+                         {'version': '0.1.0', 'path': '../oasis7_net', 'default-features': False})
+        self.assertIn('dep:oasis7_net', native['node-libp2p'])
+        self.assertIn('oasis7_node/libp2p', native['node-libp2p'])
+        self.assertIn('oasis7_net/libp2p', node['features']['libp2p'])
+        self.assertNotIn('oasis7_net/libp2p', native['node-libp2p'])
         for alias in ('runtime_wasmtime', 'runtime_test_tier_required', 'runtime_test_tier_full'):
             self.assertNotIn(alias, host['features'])
             self.assertFalse(any(f'oasis7_runtime_host/{alias}' in values for values in native.values()))

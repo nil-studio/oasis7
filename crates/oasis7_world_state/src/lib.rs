@@ -419,3 +419,6 @@ pub mod session_delegation;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod control_page_cbor;
+
+#[cfg(test)]
+mod module_output_wire_tests;
