@@ -473,7 +473,7 @@ Trace refs: O7-REQ-87c0cd77-0b20-4eba-90ff-5a492e85b3a0、O7-REQ-2d77214a-6c57-4
 
 **共享 seed 的演进边界（target）**：按 [Action 共享解码架构](../design-architecture-and-migration.md#runtime-action-schema-and-execution) 复用现有 reader 与 host AST 工具，先完整落地 Client API native Action 闭包，再由 WorldState 同帧组合本地 ActionEnvelope/CommittedRecipeOrigin 并删除已替代的旧生成体；不移动持久类型或重建 92 类 leaf。ControlPageContext 继续拥有物理 IO、操作限额、poison 与 root/range/hash，借用同 caller Memory/Work/cancel 进入 Proto 的受控 frame。严格 canonical compare、原 bytes、所有分配资格、同池收费、原错误/取消语义不变；不得将网络普通 CBOR fallback 引入存储入口。Ledger prefix/非空、治理签名最多32且去重、纯默认值须由原 owner 同源规则与原 Serde 对照，保持闭合语义指纹的 fail-closed 防线。共享接口的可信根与先析构后返费须先通过编译/运行反例；现有局部 reader 不是已共享的生产入口。
 
-迁移验收须保留本节现行完整库/五配置 public-API fixture、92 类真实 capture/seal/read 与独立历史差分；在实际组合版本核对 raw+typed+compare 峰值、N/N−1、取消/Err/unwind、foreign pool/slot/root、连续 Work/IO 和释放顺序。现有原件 DATA 测试不代表物理 CAS、FIFO 执行、恢复或 GC authority 验收。网络协议及公开意图的限制另见 [正交 wire](../design.md#des-runtime-orthogonal-wire-v2)，不得用网络 4KiB 上限截断合法控制页历史原件。
+迁移验收须保留本节现行完整库、全部已支持及拒绝配置的 public-API fixture、92 类真实 capture/seal/read 与独立历史差分；在实际组合版本核对 raw+typed+compare 峰值、N/N−1、取消/Err/unwind、foreign pool/slot/root、连续 Work/IO 和释放顺序。共享生成体删除的真实消费者范围、根级收费转移与可信调用边界遵循 [Action 多根组合合同](../design-architecture-and-migration.md#runtime-action-schema-and-execution)，不得仅以 SnapshotView 单入口覆盖替代四根回归。现有原件 DATA 测试不代表物理 CAS、FIFO 执行、恢复或 GC authority 验收。网络协议及公开意图的限制另见 [正交 wire](../design.md#des-runtime-orthogonal-wire-v2)，不得用网络 4KiB 上限截断合法控制页历史原件。
 
 ### Opt-in cold pending-actions World owner
 
