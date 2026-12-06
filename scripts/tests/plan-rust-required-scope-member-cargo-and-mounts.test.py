@@ -751,7 +751,11 @@ class DependencyImpactCandidateTests(unittest.TestCase):
     """A terminal dev edge is an explicit proof input, never a default."""
 
     def test_conservative_and_terminal_dev_closure(self):
-        from ci_engine.dependency_impact import dependency_impact_candidates
+        module_path = HERE / 'ci_engine' / 'dependency_impact.py'
+        module_spec = importlib.util.spec_from_file_location('dependency_impact', module_path)
+        module = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(module)
+        dependency_impact_candidates = module.dependency_impact_candidates
 
         dev = ('dep', 'harness', 'dev')
         edges = {dev, ('harness', 'client', 'normal'),
