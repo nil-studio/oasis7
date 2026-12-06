@@ -116,3 +116,13 @@ pub struct ActionOverrideRecord {
     pub original_action: Action,
     pub override_action: Action,
 }
+
+#[path = "rule_json_reader/mod.rs"]
+mod json_reader;
+
+/// Decode the original RuleDecision JSON representation without cloning its source payload.
+pub fn decode_rule_decision_value(
+    value: &serde_json::Value,
+) -> Result<RuleDecision, serde_json::Error> {
+    json_reader::decode(value)
+}

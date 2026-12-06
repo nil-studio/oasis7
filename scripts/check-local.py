@@ -658,10 +658,28 @@ def support_complete(commands, profiles, root=None):
     for index, item in enumerate(commands):
         command = item['argv']
         if root is not None and command == [str(root / 'tools/action_seed_codegen/check-json-features.py')]:
+            cases = ('normal', 'raw_value', 'preserve_order', 'arbitrary_precision',
+                     'unknown_rustc', 'raw_float_roundtrip')
+            required = {(suite, name): count for suite, count in (
+                ('action-reader-allocation-contract', 1), ('rule-reader-json-contract', 9))
+                for name in cases}
+            receipts = item.get('action_rule_json_receipts')
+            if (not isinstance(receipts, list) or len(receipts) != len(required)
+                    or any(not isinstance(row, dict) for row in receipts)):
+                return False
+            identities = [(row.get('suite'), row.get('test_name')) for row in receipts]
+            if (any(not isinstance(suite, str) or not isinstance(name, str)
+                    for suite, name in identities)
+                    or set(identities) != set(required)
+                    or any(type(row.get('expected_count')) is not int
+                           or row['expected_count'] != required.get((row.get('suite'), row.get('test_name')))
+                           or row.get('passed') is not True or row.get('count_ok') is not True
+                           for row in receipts)):
+                return False
             if ('action_seed_codegen' not in profiles or feature_driver is not None
                     or item.get('status') != 'passed'
-                    or type(item.get('tests_expected')) is not int or item['tests_expected'] != 6
-                    or type(item.get('tests_executed')) is not int or item['tests_executed'] != 6
+                    or type(item.get('tests_expected')) is not int or item['tests_expected'] != 60
+                    or type(item.get('tests_executed')) is not int or item['tests_executed'] != 60
                     or type(item.get('business_tests_executed')) is not int
                     or item['business_tests_executed'] != 0
                     or not all(kind in actual for kind in (

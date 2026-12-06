@@ -10,6 +10,7 @@ mod bindings;
 mod emitter;
 mod fixtures;
 mod model_fields;
+mod rule_json;
 mod wire_profile;
 
 use emitter::produce;
@@ -883,6 +884,7 @@ fn run() -> Result<(), String> {
                 "--inspect-graph",
                 "--inspect-wire-contracts",
                 "--inspect-wire-graph",
+                "--rule-json",
             ]
             .contains(&a.as_str())
     }) {
@@ -893,6 +895,9 @@ fn run() -> Result<(), String> {
         .find(|a| !a.starts_with("--"))
         .map(PathBuf::from)
         .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+    if args.iter().any(|a| a == "--rule-json") {
+        return rule_json::produce(&root, args.iter().any(|a| a == "--check"));
+    }
     if args.iter().any(|a| a == "--inspect-wire-graph") {
         return wire_profile::inspect_graph(&root);
     }
@@ -903,11 +908,16 @@ fn run() -> Result<(), String> {
         print!("{}", closed_model(&root)?.0.graph.inspect());
         return Ok(());
     }
-    produce(
-        &root,
-        args.iter().any(|a| a == "--check"),
-        args.iter().any(|a| a == "--inspect-contracts"),
-    )
+    let check = args.iter().any(|a| a == "--check");
+    let inspect = args.iter().any(|a| a == "--inspect-contracts");
+    produce_all(&root, check, inspect)
+}
+fn produce_all(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
+    produce(root, check, inspect)?;
+    if !inspect {
+        rule_json::produce(root, check)?;
+    }
+    Ok(())
 }
 #[cfg(test)]
 mod tests;

@@ -158,15 +158,16 @@ impl World {
                     format!("multiple rule decisions emitted for stage {stage:?}"),
                 );
             }
-            let parsed: RuleDecision = match serde_json::from_value(emit.payload.clone()) {
-                Ok(parsed) => parsed,
-                Err(err) => {
-                    return self.module_output_invalid(
-                        output,
-                        format!("rule decision decode failed: {err}"),
-                    );
-                }
-            };
+            let parsed: RuleDecision =
+                match oasis7_world_state::rules::decode_rule_decision_value(&emit.payload) {
+                    Ok(parsed) => parsed,
+                    Err(err) => {
+                        return self.module_output_invalid(
+                            output,
+                            format!("rule decision decode failed: {err}"),
+                        );
+                    }
+                };
             if parsed.action_id != action_id {
                 return self.module_output_invalid(
                     output,
@@ -221,5 +222,103 @@ fn format_rule_merge_error(err: &RuleDecisionMergeError) -> String {
         } => format!(
             "rule decision cost overflow for action {action_id}: kind={kind:?} current={current} delta={delta}"
         ),
+    }
+}
+
+#[cfg(test)]
+mod borrowed_rule_consumer_tests {
+    use super::*;
+    use oasis7_wasm_abi::ModuleEmit;
+    use serde_json::{Value, json};
+
+    fn output(payloads: Vec<Value>) -> CapturedOutput {
+        CapturedOutput {
+            module_id: "rule-json-oracle".into(),
+            trace_id: "original-trace".into(),
+            output: ModuleOutput {
+                new_state: None,
+                effects: Vec::new(),
+                emits: payloads
+                    .into_iter()
+                    .map(|payload| ModuleEmit {
+                        kind: RULE_DECISION_EMIT_KIND.into(),
+                        payload,
+                    })
+                    .collect(),
+                tick_lifecycle: None,
+                output_bytes: 0,
+            },
+        }
+    }
+
+    #[test]
+    fn borrowed_rule_consumer_preserves_failure_priority_and_original_audit() {
+        let valid = json!({"action_id":7,"verdict":"allow"});
+        let invalid = json!({"action_id":99,"verdict":7,"cost":{"entries":false}});
+        let old_error = serde_json::from_value::<RuleDecision>(invalid.clone()).unwrap_err();
+        let cases = [
+            (
+                vec![invalid.clone(), valid.clone()],
+                format!("rule decision decode failed: {old_error}"),
+            ),
+            (
+                vec![valid.clone(), invalid],
+                "multiple rule decisions emitted for stage PreAction".into(),
+            ),
+            (
+                vec![json!({"action_id":99,"verdict":"allow"}), valid],
+                "rule decision action_id mismatch expected 7 got 99".into(),
+            ),
+        ];
+        for (payloads, detail) in cases {
+            let mut world = World::new();
+            let before = world.journal().events.len();
+            let output = output(payloads);
+            let original = output.output.clone();
+            let error = world
+                .extract_rule_decision(&output, 7, ModuleSubscriptionStage::PreAction)
+                .unwrap_err();
+            assert!(matches!(error, WorldError::ModuleCallFailed {
+                module_id, trace_id, code: ModuleCallErrorCode::InvalidOutput, detail: actual
+            } if module_id == output.module_id && trace_id == output.trace_id && actual == detail));
+            assert_eq!(output.output, original);
+            assert_eq!(world.journal().events.len(), before + 1);
+            let audit = &world.journal().events[before];
+            assert_eq!(audit.caused_by, None);
+            assert_eq!(
+                audit.body,
+                WorldEventBody::ModuleCallFailed(ModuleCallFailure {
+                    module_id: output.module_id,
+                    trace_id: output.trace_id,
+                    code: ModuleCallErrorCode::InvalidOutput,
+                    detail,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn borrowed_rule_consumer_preserves_success_and_ignores_unrelated_emit() {
+        let mut world = World::new();
+        let before = world.journal().events.len();
+        let payload = json!({"action_id":7,"verdict":"modify","override_action":{
+            "type":"MoveAgent","data":{"agent_id":"agent","to":{"x_cm":1.0,"y_cm":2,"z_cm":3}}
+        },"notes":["legacy"]});
+        let expected = serde_json::from_value::<RuleDecision>(payload.clone()).unwrap();
+        let mut output = output(vec![payload]);
+        output.output.emits.insert(
+            0,
+            ModuleEmit {
+                kind: "unrelated".into(),
+                payload: Value::Null,
+            },
+        );
+        assert_eq!(
+            world
+                .extract_rule_decision(&output, 7, ModuleSubscriptionStage::PreAction)
+                .unwrap(),
+            Some(expected)
+        );
+        assert_eq!(world.journal().events.len(), before);
     }
 }
