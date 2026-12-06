@@ -607,6 +607,135 @@ class UnitTimingSampleTests(unittest.TestCase):
             self.assertEqual(rows[2]['samples'], 1)
 
 
+class TemporaryHostedFeatureGraphProbe(unittest.TestCase):
+    """One-shot #8456 experiment: do not merge this test into main."""
+
+    def test_actual_locked_cargo_feature_roots(self):
+        root = HERE.parent
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        packages = artifacts.load_oasis7_required_packages()
+        plan = fast_execution_selection(packages)
+        plan.update(scope='explicit-full', execution_profile='periodic-full')
+        variants = list(artifacts.isolate_ordinary_builds(
+            artifacts.build_variants('ordinary', plan),
+            artifacts.load_ordinary_artifact_isolated_packages()))
+        variants = artifacts.batch_ordinary_viewer_build(variants)
+        selected = {name: args for name, args, _ in variants
+                    if name in ('required', 'viewer-snapshot-tests')}
+        self.assertEqual(set(selected), {'required', 'viewer-snapshot-tests'})
+        for name in ('runtime-basic', 'world-reducers', 'world-projection-lib', 'world-service-lib'):
+            selected[name] = ['test', *artifacts.target_native_arguments(
+                config['ordinary_fast_targets'][name]), '--no-run']
+
+        def tree_options(args):
+            options = []
+            i = 1
+            while i < len(args):
+                arg = args[i]
+                if arg in ('-p', '--features'):
+                    options += args[i:i+2]
+                    i += 2
+                elif arg == '--no-default-features':
+                    options.append(arg)
+                    i += 1
+                elif arg in ('--lib', '--tests', '--no-run'):
+                    i += 1
+                elif arg == '--test':
+                    i += 2
+                else:
+                    self.fail('unexpected test invocation option: ' + arg)
+            return options
+
+        roots = {name: tree_options(args) for name, args in selected.items()}
+        custody = 'oasis7_custody_core'
+        shared = roots['required']
+        self.assertIn(custody, shared)
+        # Diagnostic counterfactual ONLY: dropping a root is not a valid CI
+        # selection or evidence that its tests are no longer necessary.
+        without_custody = []
+        i = 0
+        while i < len(shared):
+            if shared[i] == '-p' and shared[i+1] == custody:
+                i += 2
+            elif shared[i] == '--features':
+                retained = [f for f in shared[i+1].split(',') if not f.startswith(custody + '/')]
+                if retained:
+                    without_custody += ['--features', ','.join(retained)]
+                i += 2
+            else:
+                without_custody.append(shared[i])
+                i += 1
+        roots['diagnostic-without-custody'] = without_custody
+        watched = {'oasis7_agent_api', 'oasis7_domain_types', 'oasis7_client_api',
+                   'oasis7_formal_protocol', 'oasis7_proto', 'oasis7_world_state',
+                   'oasis7_runtime', 'oasis7_wasm_abi', 'serde', 'serde_derive',
+                   'serde_json', 'serde_cbor_2', 'syn', 'schemars', 'schemars_derive',
+                   'proc-macro2', 'quote', 'ed25519-dalek', 'curve25519-dalek',
+                   'curve25519-dalek-derive', 'crypto-common', 'subtle', 'getrandom'}
+        env = dict(os.environ, CARGO_NET_RETRY='0', CARGO_HTTP_TIMEOUT='20',
+                   CARGO_TERM_COLOR='never')
+        env.pop('RUSTC_WRAPPER', None)
+        sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+        rust = subprocess.check_output(['rustc', '-vV'], cwd=root, env=env, text=True)
+        print('feature_graph_probe=' + json.dumps(dict(tested_sha=sha,
+              rustc=rust.splitlines(), scope='diagnostic_only',
+              caveat='cargo_tree_not_exact_compiler_unit_dag')), flush=True)
+
+        def cargo_tree(options, extra, *, first=False):
+            common = ['cargo', 'tree', '--locked', *options, *extra]
+            result = subprocess.run([*common, '--offline'], cwd=root, env=env,
+                                    text=True, capture_output=True, timeout=45)
+            if result.returncode and first:
+                print('feature_graph_probe_offline_failure=' + result.stderr[-1000:], flush=True)
+                # Only the first locked graph may populate the runner-local
+                # registry. No changes to Cargo.lock or shared cache admission.
+                result = subprocess.run(common, cwd=root, env=env,
+                                        text=True, capture_output=True, timeout=150)
+            self.assertEqual(result.returncode, 0, result.stderr[-3000:])
+            return result.stdout
+
+        graph_sets = {}
+        for index, (label, options) in enumerate(roots.items()):
+            graph = cargo_tree(options, ['--edges', 'normal,build,dev',
+                                '--prefix', 'none', '--format', '{p}|{f}'], first=index == 0)
+            rows = set()
+            for line in graph.splitlines():
+                if '|' not in line:
+                    continue
+                package, features = line.split('|', 1)
+                parts = package.split()
+                if len(parts) >= 2 and parts[0] in watched:
+                    rows.add((parts[0], parts[1], features.removesuffix(' (*)').strip()))
+            self.assertTrue(any(row[0] == 'syn' for row in rows), label)
+            graph_sets[label] = rows
+            print('feature_graph_roots=' + json.dumps(dict(label=label, args=options,
+                  features=sorted(rows))), flush=True)
+
+        # Inverse trees expose feature requesters, not a reconstructed resolver
+        # or proof of equivalent rustc invocations. Keep logs bounded.
+        for label, spec in (('required', 'oasis7_agent_api'),
+                            ('required', 'syn@3.0.3'),
+                            ('viewer-snapshot-tests', 'syn@3.0.3'),
+                            ('runtime-basic', 'syn@2.0.119'),
+                            ('runtime-basic', 'crypto-common@0.2.2'),
+                            ('world-reducers', 'oasis7_formal_protocol'),
+                            ('world-service-lib', 'oasis7_formal_protocol')):
+            graph = cargo_tree(roots[label], ['--edges', 'features', '--invert', spec,
+                               '--prefix', 'depth', '--format', '{p}|{f}', '--depth', '12'])
+            lines = graph.splitlines()
+            self.assertTrue(lines, (label, spec))
+            print('feature_graph_reverse=' + json.dumps(dict(label=label, package=spec,
+                  lines=len(lines), truncated=len(lines)>180,
+                  head=lines[:120], tail=lines[-60:] if len(lines)>120 else [])),
+                  flush=True)
+        for label in roots:
+            if label == 'required':
+                continue
+            print('feature_graph_delta=' + json.dumps(dict(label=label,
+                  required_only=sorted(graph_sets['required'] - graph_sets[label]),
+                  other_only=sorted(graph_sets[label] - graph_sets['required']))), flush=True)
+
+
 class SameConfigFingerprintReportTests(unittest.TestCase):
     def setUp(self):
         spec = importlib.util.spec_from_file_location(
