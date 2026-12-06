@@ -511,5 +511,107 @@ class GithubTests(Base):
             self.assertEqual(calls, [], value)
 
 
+class TrackedCheckTests(Base):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / 'repo'
+        self.root.mkdir()
+        self.git('init', '-b', 'main')
+        self.git('config', 'user.email', 'test@example.com')
+        self.git('config', 'user.name', 'Test User')
+        self.put('doc/req.md', f'# Requirement\nTrace ID: {ID}\n')
+        self.put('doc/design.md', f'# Design\nTrace refs: {ID}\n')
+        self.git('add', 'doc/req.md', 'doc/design.md')
+        self.git('commit', '-m', 'init')
+
+    def git(self, *args):
+        result = subprocess.run(
+            ['git', '-C', str(self.root), *args],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return result.stdout.strip()
+
+    def put(self, rel, text):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding='utf-8')
+        return path
+
+    def run_check(self, *extra):
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = self.m.main(['--root', str(self.root), '--format', 'json', 'check', *extra])
+        return code, json.loads(out.getvalue()) if out.getvalue().strip() else None, err.getvalue()
+
+    def test_untracked_draft_and_cache_files_are_completely_ignored(self):
+        self.put('draft.md', f'Trace ID: {ID}\nTrace ID: O7-REQ-INVALID\nTrace refs: {OTHER}\n')
+        self.put('.cache/notes.md', f'Trace ID: {ID}\nTrace ID: {ID}, {THIRD}\n')
+        code, payload, err = self.run_check('--worktree')
+        self.assertEqual(code, 0, err)
+        self.assertTrue(payload['ok'])
+        self.assertEqual(payload['errors'], [])
+        self.assertEqual(payload['files_scanned'], 2)
+
+    def test_valid_single_decl_many_refs_examples_exclusions_and_spec_pass(self):
+        self.put(
+            'doc/design2.md',
+            f'# Design 2\nTrace refs: {ID}\n```md\nTrace ID: {ID}\nTrace ID: {OTHER}\n```\n'
+            f'`Trace ID: {OTHER}`\n## Example\nTrace ID: {OTHER}\n',
+        )
+        self.put(
+            'doc/engineering/doc-governance/cross-layer-requirements-traceability.design.md',
+            f'# Spec\nTrace ID: {THIRD}\nExample: `{OTHER}`\n',
+        )
+        self.put('doc/devlog/old.md', f'Trace ID: {ID}\nTrace ID: O7-REQ-BAD\n')
+        self.put('doc/foo/archive/old.md', f'Trace ID: {ID}\n')
+        self.put('doc/foo/evidence/run.md', f'Trace ID: {OTHER}\n')
+        self.put('third_party/ext.md', f'Trace ID: {ID}\n')
+        self.put('vendor/ext.md', f'Trace ID: {ID}\n')
+        self.git('add', '.')
+        self.git('commit', '-m', 'add valid and excluded docs')
+        code, payload, err = self.run_check('--worktree')
+        self.assertEqual(code, 0, err)
+        self.assertTrue(payload['ok'])
+        self.assertEqual(payload['errors'], [])
+
+    def test_non_blocking_diagnostics_do_not_fail_check(self):
+        self.put(
+            'doc/design.md',
+            f'# Design\nSee Trace refs: {THIRD} (unresolved)\n'
+            'Trace refs: TBD\n'
+            f'Trace refs: {ID}\n拆分为新要求，需人工核对。\n',
+        )
+        code, payload, err = self.run_check('--worktree')
+        self.assertEqual(code, 0, err)
+        self.assertTrue(payload['ok'])
+        self.assertEqual(payload['errors'], [])
+        self.assertGreater(payload['suppressed_non_blocking_count'], 0)
+
+    def test_deterministic_errors_fail_with_exact_codes(self):
+        cases = [
+            ('invalid_id', 'doc/bad.md', 'Trace ID: O7-REQ-276983b3-3187-505e-8453-e2785f01c5e6\n'),
+            ('ambiguous_declaration', 'doc/bad.md', f'Trace ID: {ID}, {THIRD}\n'),
+            ('duplicate_declaration', 'doc/dup.md', f'Trace ID: {ID}\n'),
+            ('example_id_used', 'doc/bad.md', f'Trace refs: {OTHER}\n'),
+            ('example_id_used', 'doc/bad.md', f'Trace ID: {OTHER}\n'),
+        ]
+        for expected_code, rel, content in cases:
+            with self.subTest(code=expected_code, content=content.strip()):
+                self.put(rel, content)
+                self.git('add', rel)
+                code, payload, err = self.run_check('--worktree')
+                self.assertEqual(code, 1, err)
+                self.assertFalse(payload['ok'])
+                self.assertIn(expected_code, [e['code'] for e in payload['errors']])
+                # Without --worktree, staged-only error is not in HEAD commit.
+                code_head, payload_head, _ = self.run_check()
+                self.assertEqual(code_head, 0)
+                self.assertTrue(payload_head['ok'])
+                self.git('rm', '-f', rel)
+
+
 if __name__ == '__main__':
     unittest.main()

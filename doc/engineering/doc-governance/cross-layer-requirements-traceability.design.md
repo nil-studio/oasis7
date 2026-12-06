@@ -60,7 +60,7 @@ Task 指现有任务说明，可以是 PR 描述、按需使用的 Issue，或�
 
 人工核对时从声明出发检查设计承接、Task 范围和真实结果；也可从 Task 的 ID 反查原始要求。共享 ID 表示关联，不证明关系完整或验收通过；以正文、真实链接和对应版本的证据判断。
 
-[只读要求追踪 CLI](../../../scripts/requirement-trace.README.md)已提供完整 ID 查询、文档/Task 反查、可重建索引和重复声明等有界诊断（规范由 PR #4680 采纳，工具由 PR #4682 交付）。默认只读本地文档；显式启用 GitHub 时读取其支持范围内的 Issue/PR 正文，并保留分页、权限、缓存新鲜度与已知链接失败边界。它不自动修复来源、不推导功能完成状态，也不是 CI/PR-prep 准入门禁。查询成功或零诊断不能证明全仓唯一性、三层完整或要求验收通过；具体能力与限制以工具 README 为准。
+[只读要求追踪 CLI](../../../scripts/requirement-trace.README.md)已提供完整 ID 查询、文档/Task 反查、可重建索引和重复声明等有界诊断（规范由 PR #4680 采纳，工具由 PR #4682 交付）。查询模式（`query` / `reverse` / `rebuild`）默认只读本地文档；显式启用 GitHub 时读取其支持范围内的 Issue/PR 正文，并保留分页、权限、缓存新鲜度与已知链接失败边界。其离线确定性校验子命令（`check --head <oid> --worktree`）已接入 `scripts/doc-governance-check.sh`，仅扫描受管 Git 树内的 Markdown 文件（绝不读取未跟踪本地文件或缓存），只阻断 `invalid_id`、`ambiguous_declaration`、`duplicate_declaration` 和保留示例 ID 误用（`example_id_used`）；`ambiguous_field`、`lifecycle_manual_review`、`broken_locator` 与 `unresolved_reference` 仍保持非阻断审阅提示。它不自动修复来源、不推导功能完成状态，也不强制普通 PR 申领 Trace ID；校验或查询通过不能证明三层完整或要求验收通过，具体能力与限制以工具 README 为准。
 
 ## 5. 内容与流程边界
 
