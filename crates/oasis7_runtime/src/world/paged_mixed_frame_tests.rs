@@ -278,7 +278,7 @@ fn mixed_frame_two_commands_share_nonce_budget_state_and_receipt_prefix_with_one
                 &mut p.clone(),
                 &mut ctx,
                 [
-                    PagedMixedLegacyRequest::Action(PagedActionRequest::Submit(queued)),
+                    PagedMixedLegacyRequest::Action(Box::new(PagedActionRequest::Submit(queued))),
                     PagedMixedLegacyRequest::Command(PagedCommandRequest {
                         grant: &grant,
                         catalog: &catalog1,
@@ -322,20 +322,16 @@ fn mixed_frame_two_commands_share_nonce_budget_state_and_receipt_prefix_with_one
         assert!(
             matches!(&outcomes[0], PagedMixedOutcome::Action(PagedActionOutcome::Submitted(id)) if *id == expected_action)
         );
+        assert!(matches!(&outcomes[1], PagedMixedOutcome::Command(audit) if ***audit == expected1));
+        assert!(matches!(&outcomes[2], PagedMixedOutcome::Command(audit) if ***audit == expected2));
         assert!(
-            matches!(&outcomes[1], PagedMixedOutcome::Command(audit) if &***audit == &expected1)
-        );
-        assert!(
-            matches!(&outcomes[2], PagedMixedOutcome::Command(audit) if &***audit == &expected2)
-        );
-        assert!(
-            matches!(&outcomes[3], PagedMixedOutcome::Effect(PagedEffectOutcome::Handoff(Some(actual))) if &***actual == &dispatched)
+            matches!(&outcomes[3], PagedMixedOutcome::Effect(PagedEffectOutcome::Handoff(Some(actual))) if ***actual == dispatched)
         );
         assert!(
             matches!(&outcomes[4], PagedMixedOutcome::Effect(PagedEffectOutcome::Receipt(id)) if *id == expected_receipt_event)
         );
         assert!(
-            matches!(&outcomes[5], PagedMixedOutcome::Command(audit) if &***audit == &expected_retry)
+            matches!(&outcomes[5], PagedMixedOutcome::Command(audit) if ***audit == expected_retry)
         );
         assert_eq!(cold_retry.calls, 0);
         assert_eq!(cold1.calls, 1);
@@ -724,13 +720,13 @@ mod linux_raw {
                 .unwrap()
                 .install();
             assert!(
-                matches!(&outcomes[0], PagedMixedOutcome::Command(audit) if &***audit == &expected1)
+                matches!(&outcomes[0], PagedMixedOutcome::Command(audit) if ***audit == expected1)
             );
             assert!(
-                matches!(&outcomes[1], PagedMixedOutcome::Command(audit) if &***audit == &expected2)
+                matches!(&outcomes[1], PagedMixedOutcome::Command(audit) if ***audit == expected2)
             );
             assert!(
-                matches!(&outcomes[2], PagedMixedOutcome::Effect(PagedEffectOutcome::Handoff(Some(actual))) if &***actual == &dispatched)
+                matches!(&outcomes[2], PagedMixedOutcome::Effect(PagedEffectOutcome::Handoff(Some(actual))) if ***actual == dispatched)
             );
             assert!(
                 matches!(&outcomes[3], PagedMixedOutcome::Effect(PagedEffectOutcome::Receipt(id)) if *id == receipt_event)
@@ -1071,10 +1067,10 @@ fn mixed_frame_late_cancel_memory_and_panic_never_install_prior_command_prefixes
             if mode == 2 {
                 assert!(result.is_err());
             } else {
-                let error = result
-                    .unwrap()
-                    .err()
-                    .expect("late failure cannot return a Prepared/Ready");
+                let error = match result.unwrap() {
+                    Err(error) => error,
+                    Ok(_) => panic!("late failure cannot return a Prepared/Ready"),
+                };
                 let text = format!("{error:?}");
                 assert!(
                     !text.contains("PaidWorld"),
