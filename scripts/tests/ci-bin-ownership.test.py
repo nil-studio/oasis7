@@ -724,13 +724,18 @@ class Ownership(unittest.TestCase):
         self.assertEqual(host['target'][native_target]['dependencies']['oasis7_runtime'], runtime_edge)
         self.assertEqual(chain['target'][native_target]['dependencies']['oasis7_runtime_host'],
                          {'path': '../oasis7_runtime_host'})
+        self.assertNotIn('test_tier_required', features)
+        self.assertEqual(cli['dev-dependencies']['oasis7_chain_runtime'],
+                         {'path': '../oasis7_chain_runtime', 'default-features': False,
+                          'features': ['test_tier_required']})
         for feature in ('wasmtime', 'test_tier_required', 'test_tier_full'):
-            self.assertIn(f'oasis7_chain_runtime/{feature}', features[feature])
+            if feature != 'test_tier_required':
+                self.assertIn(f'oasis7_chain_runtime/{feature}', features[feature])
             self.assertIn(f'oasis7_runtime/{feature}', native[feature])
             if feature != 'wasmtime':
                 self.assertIn(f'oasis7_simulator/{feature}', native[feature])
                 self.assertIn(f'oasis7_runtime_host/{feature}', native[feature])
-            self.assertNotIn(f'oasis7_runtime/{feature}', features[feature])
+            self.assertNotIn(f'oasis7_runtime/{feature}', features.get(feature, []))
         for alias in ('runtime_wasmtime', 'runtime_test_tier_required', 'runtime_test_tier_full'):
             self.assertNotIn(alias, host['features'])
             self.assertFalse(any(f'oasis7_runtime_host/{alias}' in values for values in native.values()))
