@@ -161,6 +161,13 @@ fn owner_local_schema_composes_real_envelope_and_transfers_map_fee() {
     assert_eq!(paid.value(), &expected);
     assert_eq!(paid.fee.bytes(), maximum);
     drop(old);
+    // The enclosing map owner admits its key and backing separately.
+    let backing = memory
+        .reserve(
+            tree_charge::<String, ActionEnvelope>(1).unwrap() + "row".len(),
+            MemoryClass::Ordinary,
+        )
+        .unwrap();
     let mut map = BTreeMap::new();
     let mut fee = memory.reserve(0, MemoryClass::Ordinary).unwrap();
     paid.insert("row".into(), &mut map, &mut fee).unwrap();
@@ -168,6 +175,7 @@ fn owner_local_schema_composes_real_envelope_and_transfers_map_fee() {
     assert_eq!(fee.bytes(), maximum);
     drop(map);
     drop(fee);
+    drop(backing);
     drop(raw);
     drop(ctx);
     assert_eq!(memory.used(), 0);
@@ -202,16 +210,21 @@ fn owner_local_schema_composes_two_children_and_preserves_event_transfer() {
     let mut events = Vec::with_capacity(1);
     let mut fee = memory.reserve(0, MemoryClass::Ordinary).unwrap();
     paid.append(&mut events, &mut fee).unwrap();
-    assert_eq!(events.as_slice(), &[expected.clone()]);
+    assert_eq!(events.as_slice(), std::slice::from_ref(&expected));
     assert_eq!(fee.bytes(), maximum);
 
     // Foreign transfer is rejected before inserting a value.
     let foreign = MemoryBudget::new(4096, 0).unwrap();
     let mut foreign_fee = foreign.reserve(0, MemoryClass::Ordinary).unwrap();
     let paid = read_local(&raw, &mut ctx, maximum, local_event).unwrap();
+    let rejected_backing = foreign
+        .reserve(size_of::<WorldEvent>(), MemoryClass::Ordinary)
+        .unwrap();
     let mut rejected = Vec::with_capacity(1);
     assert!(paid.append(&mut rejected, &mut foreign_fee).is_err());
     assert!(rejected.is_empty());
+    drop(rejected);
+    drop(rejected_backing);
     assert_eq!(foreign.used(), 0);
 
     // The second child cannot escape on a one-byte-short root allowance.
