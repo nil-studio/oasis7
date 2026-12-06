@@ -71,6 +71,13 @@ pub(super) use replay::{
     CompletionJson, ReplayEventControl, ReplayGrant, capability_context_completion_matches,
 };
 
+/// A preview changes only the named agent's resource reads, never the World.
+#[derive(Clone, Copy)]
+pub(super) struct RecipeResourceRead<'a> {
+    pub(super) agent_id: &'a str,
+    pub(super) resources: &'a oasis7_domain_types::world_resource::ResourceStock,
+}
+
 impl World {
     // ---------------------------------------------------------------------
     // Internal helpers
@@ -181,6 +188,14 @@ impl World {
     pub(super) fn action_to_event(
         &self,
         envelope: &ActionEnvelope,
+    ) -> Result<WorldEventBody, WorldError> {
+        self.action_to_event_with_recipe_resources(envelope, None)
+    }
+
+    fn action_to_event_with_recipe_resources(
+        &self,
+        envelope: &ActionEnvelope,
+        recipe_resources: Option<RecipeResourceRead<'_>>,
     ) -> Result<WorldEventBody, WorldError> {
         self.validate_governance_action_authorization(envelope)?;
         let action_id = envelope.id;
@@ -314,37 +329,39 @@ impl World {
                     self.state.time,
                     plan.power_required,
                 )?;
-                let mut preview = self.clone();
-                let agent = preview
+                let agent = self
                     .state
                     .agents
-                    .get_mut(requester_agent_id)
+                    .get(requester_agent_id)
                     .ok_or_else(|| crate::world_rules::invalid("actor_not_found"))?;
-                let available = agent
-                    .state
-                    .resources
-                    .get(oasis7_agent_api::world_action::ResourceKind::Electricity);
-                agent
-                    .state
-                    .resources
+                let mut resources = agent.state.resources.clone();
+                let available =
+                    resources.get(oasis7_agent_api::world_action::ResourceKind::Electricity);
+                resources
                     .set(
                         oasis7_agent_api::world_action::ResourceKind::Electricity,
                         available.max(plan.power_required),
                     )
                     .map_err(|_| crate::world_rules::invalid("power_preview_invalid"))?;
-                let mut body = preview.action_to_event(&ActionEnvelope {
-                    id: action_id,
-                    action: Action::ScheduleRecipe {
-                        requester_agent_id: requester_agent_id.clone(),
-                        factory_id: factory_id.clone(),
-                        recipe_id: recipe_id.clone(),
-                        plan,
-                        logistics_route_ids: vec![],
-                        logistics_path_ids: vec![],
+                let mut body = self.action_to_event_with_recipe_resources(
+                    &ActionEnvelope {
+                        id: action_id,
+                        action: Action::ScheduleRecipe {
+                            requester_agent_id: requester_agent_id.clone(),
+                            factory_id: factory_id.clone(),
+                            recipe_id: recipe_id.clone(),
+                            plan,
+                            logistics_route_ids: vec![],
+                            logistics_path_ids: vec![],
+                        },
+                        governance_authorization: None,
+                        committed_recipe_origin: envelope.committed_recipe_origin.clone(),
                     },
-                    governance_authorization: None,
-                    committed_recipe_origin: envelope.committed_recipe_origin.clone(),
-                })?;
+                    Some(RecipeResourceRead {
+                        agent_id: requester_agent_id,
+                        resources: &resources,
+                    }),
+                )?;
                 if let WorldEventBody::Domain(DomainEvent::RecipeStarted {
                     emergency_power_obligation,
                     ..
@@ -511,7 +528,8 @@ impl World {
             | Action::GovernProductProfile { .. }
             | Action::GovernRecipeProfile { .. }
             | Action::GovernFactoryProfile { .. } => {
-                let mut body = self.action_to_event_economy(action_id, &envelope.action)?;
+                let mut body =
+                    self.action_to_event_economy(action_id, &envelope.action, recipe_resources)?;
                 if let WorldEventBody::Domain(DomainEvent::RecipeStarted {
                     committed_recipe_origin,
                     ..
@@ -1005,3 +1023,7 @@ impl World {
         Ok(Some(receipt_event_id))
     }
 }
+
+#[cfg(test)]
+#[path = "action_preview_tests.rs"]
+mod action_preview_tests;
