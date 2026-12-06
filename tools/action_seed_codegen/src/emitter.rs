@@ -447,6 +447,80 @@ mod shard_tests {
     use super::*;
 
     #[test]
+    fn action_extraction_preserves_every_other_root_declaration() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let (model, original) = closed_model(root).unwrap();
+        validate_semantic_contracts(root, &model, false).unwrap();
+
+        let action = model.closure_from(&["ActionEnvelope"]).unwrap();
+        let all = model.closure().unwrap();
+        let other = model
+            .closure_from(&["EffectIntent", "CapabilityEffectReceiptLink", "WorldEvent"])
+            .unwrap();
+        let local = action
+            .iter()
+            .filter(|name| {
+                model.types[*name]
+                    .0
+                    .starts_with("crates/oasis7_world_state")
+            })
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        assert_eq!(
+            local,
+            BTreeSet::from([
+                "ActionEnvelope".to_owned(),
+                "CommittedRecipeOrigin".to_owned(),
+            ])
+        );
+        let shared = action.difference(&local).cloned().collect::<BTreeSet<_>>();
+        let retained = all.difference(&shared).cloned().collect::<BTreeSet<_>>();
+        assert_eq!(all, action.union(&other).cloned().collect::<BTreeSet<_>>());
+        assert!(shared.contains("Action"));
+        assert!(shared.contains("GovernanceAuthorizationV1"));
+        assert!(other.contains("Action"));
+        assert!(other.contains("ActionOverrideRecord"));
+        assert!(other.contains("RuleDecisionRecord"));
+        assert!(other.contains("WorldEvent"));
+        assert!(retained.contains("EffectIntent"));
+        assert!(retained.contains("CapabilityEffectReceiptLink"));
+        assert!(retained.contains("WorldEvent"));
+        assert!(retained.is_superset(&local));
+        assert!(shared.is_disjoint(&retained));
+
+        // Run the same AST emitter for the two disjoint ownership subsets.
+        // No second generator, regenerated files, or altered wire semantics.
+        fn blocks(source: &str) -> BTreeMap<&str, &str> {
+            let mut result = BTreeMap::new();
+            for block in source.split("// Source: ").skip(1) {
+                let name = block.lines().next().unwrap();
+                assert!(result.insert(name, block.trim_end()).is_none());
+            }
+            result
+        }
+        let shared_source = model.generate_types(shared).unwrap();
+        let retained_source = model.generate_types(retained).unwrap();
+        let mut reconstructed = blocks(&shared_source);
+        for (name, block) in blocks(&retained_source) {
+            assert!(reconstructed.insert(name, block).is_none());
+        }
+        assert_eq!(reconstructed, blocks(&original));
+
+        // Scope/size evidence only: this is not a compiled Client API seed
+        // or the final migration diff including glue, tests and shard moves.
+        println!(
+            "Action migration: {} shared blocks, {} retained blocks, {} formatted shared lines",
+            blocks(&shared_source).len(),
+            blocks(&retained_source).len(),
+            format_generated(&shared_source).unwrap().lines().count()
+        );
+    }
+
+    #[test]
     fn declaration_shards_preserve_every_item_in_order_and_enforce_the_line_bound() {
         let mut source = String::from("// Generated test fixture\nuse super::*;\n\n");
         for index in 0..600 {
