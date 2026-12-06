@@ -1527,22 +1527,20 @@ class Selection(unittest.TestCase):
     def test_new_integration_target_uses_real_package_execution_not_lib_inventory(self):
         self.integration_target_fixture()
         config = self.component_config()
-        self.write('crates/core/tests/existing.rs',
-                   '#[test] fn existing_target_case() { assert_eq!(2 + 2, 4); }\n')
-        base = self.commit()
-        self.write('crates/core/tests/new_integration.rs',
-                   '#[test] fn new_target_case() { assert_eq!(3 + 2, 5); }\n')
+        for name, case in (('existing', 'existing_target_case'), ('new_integration', 'new_target_case')):
+            if name == 'new_integration':
+                base = self.commit()
+            self.write(f'crates/core/tests/{name}.rs', f'#[test] fn {case}() {{ assert_eq!(2 + 2, 4); }}\n')
         head = self.commit()
         for profile in ('pr-fast', 'main-fast'):
-            with self.subTest(profile=profile):
-                plan = selector.select(config, base, head, profile=profile)
-                self.assertFalse(plan['test_policy_changed'])
-                self.assertEqual(plan['oasis7_required_packages'], ['core'])
-                self.assertNotIn('ordinary_fast_targets', plan)
-                self.assertNotIn('ordinary_execution', plan)
-                self.assertNotIn('build_policy_version', plan['architecture'])
-        output = self.ordinary_route_cargo(
-            ['-p', 'core', '--tests', '--no-default-features', '--features', 'test_tier_required'])
+            plan = selector.select(config, base, head, profile=profile)
+            self.assertFalse(plan['test_policy_changed'])
+            self.assertEqual(plan['oasis7_required_packages'], ['core'])
+            for field in ('ordinary_fast_targets', 'ordinary_execution'):
+                self.assertNotIn(field, plan)
+            self.assertNotIn('build_policy_version', plan['architecture'])
+        output = self.ordinary_route_cargo(['-p', 'core', '--tests', '--no-default-features',
+                                            '--features', 'test_tier_required'])
         self.assertIn('existing_target_case ... ok', output)
         self.assertIn('new_target_case ... ok', output)
 
