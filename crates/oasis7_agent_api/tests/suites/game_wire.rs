@@ -175,10 +175,13 @@ fn bootstrap_discovery_has_resolvable_schemas_and_enforced_limits() {
             .is_none(),
         "manual OpenAPI source must not duplicate Rust-exported ReadError component"
     );
-    #[cfg(feature = "schema")]
+    let exported_read_error: serde_json::Value = serde_json::from_str(include_str!(
+        "../../protocol_codegen/rust_components/ReadError.schema.json"
+    ))
+    .unwrap();
     assert_eq!(
         document["components"]["schemas"]["ReadError"],
-        oasis7_agent_api::schema::read_bootstrap_error_schema()
+        exported_read_error
     );
 }
 
