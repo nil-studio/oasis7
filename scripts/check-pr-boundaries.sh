@@ -156,7 +156,7 @@ load_workspace_tool_members() {
 
 crate_to_ring() {
   case "$1" in
-    oasis7_private_fs|oasis7_proto|oasis7_node|oasis7_net|oasis7_consensus|oasis7_distfs|\
+    oasis7_private_fs|oasis7_local_wal|oasis7_proto|oasis7_node|oasis7_net|oasis7_consensus|oasis7_distfs|\
     oasis7_domain_types|oasis7_formal_protocol|oasis7_cas|oasis7_context|\
     oasis7_custody_core|oasis7_local_signer|oasis7_secure_envelope|\
     oasis7_signer_protocol|oasis7_observability)
@@ -168,7 +168,7 @@ crate_to_ring() {
       echo 1
       ;;
     oasis7_world_state|oasis7_world_projection|oasis7_world_service|\
-    oasis7_chain_runtime|oasis7_dev_test_worker|\
+    oasis7_chain_runtime|oasis7_legacy_viewer_host|oasis7_dev_test_worker|\
     oasis7_hosted_access|oasis7_provider_local_bridge)
       echo 2
       ;;

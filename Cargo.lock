@@ -6076,6 +6076,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_legacy_viewer_host"
+version = "0.1.0"
+
+[[package]]
 name = "oasis7_local_signer"
 version = "0.1.0"
 dependencies = [
@@ -6094,6 +6098,10 @@ dependencies = [
  "tempfile",
  "zeroize",
 ]
+
+[[package]]
+name = "oasis7_local_wal"
+version = "0.1.0"
 
 [[package]]
 name = "oasis7_model_provider"

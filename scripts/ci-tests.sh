@@ -746,6 +746,8 @@ run_oasis7_workspace_support_crate_tests() {
   run "$(cd "$driver_dir/.." && pwd)/tools/action_seed_codegen/check-json-features.py"
   run_cargo test -p oasis7_private_fs --all-targets --locked
   run_cargo_clippy -p oasis7_private_fs --all-targets --locked
+  run_cargo test -p oasis7_local_wal --all-targets --locked
+  run_cargo_clippy -p oasis7_local_wal --all-targets --locked
   run_cargo test -p oasis7_local_signer --test context_cli --locked
   # Native tool tests build the real template with the installed stable WASM target.
   OASIS7_WASM_BUILD_STD=0 run_cargo test -p wasm_build_suite -p wasm_module_observe
