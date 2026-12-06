@@ -938,15 +938,15 @@ fi
         result = self.result(('oasis7_proto', 'oasis7_signer_protocol'))
         self.execute(result, CI_VERBOSE='1')
         raw = [json.loads(line) for line in self.calls.read_text().splitlines()]
-        self.assertEqual(sum(args[:2] == ['--verbose', 'test'] for args in raw), 2)
+        self.assertEqual(sum(args[:2] == ['--verbose', 'test'] for args in raw), 3)
         self.assertIn(['clippy', '--verbose', '--locked', '-p', 'oasis7_signer_protocol',
                        '--all-targets', '--', '-D', 'warnings', '-D', 'clippy::correctness',
                        '-D', 'clippy::suspicious'], raw)
         self.assertEqual([args[args.index('-p') + 1] for args in self.recorded_calls()
-                          if args[0] == 'test'], ['oasis7_proto', 'oasis7_signer_protocol'])
+                          if args[0] == 'test'], ['oasis7_proto', 'oasis7_proto', 'oasis7_signer_protocol'])
         self.assertEqual(result['status'], 'passed')
-        self.assertEqual(result['groups'][0]['tests_executed'], 2)
-        self.assertEqual(len(result['groups'][0]['commands']), 3)
+        self.assertEqual(result['groups'][0]['tests_executed'], 7)
+        self.assertEqual(len(result['groups'][0]['commands']), 4)
 
     def test_action_codegen_requires_the_serial_feature_driver_and_its_complete_receipts(self):
         driver = 'tools/action_seed_codegen/check-json-features.py'
@@ -1071,9 +1071,9 @@ fi
                     self.assertTrue(outcome['passed'])
                     records = [(path, json.loads(path.read_bytes()))
                                for path in (directory / 'commands').glob('*.json')]
-                    self.assertEqual(len(records), 3)
+                    self.assertEqual(len(records), 4)
                     proto = next((path, record) for path, record in records
-                                 if 'oasis7_proto' in record['argv'])
+                                 if 'oasis7_proto' in record['argv'] and '--doc' not in record['argv'])
                     clippy = next((path, record) for path, record in records
                                   if 'clippy' in record['argv'])
                     if mode == 'missing_test':

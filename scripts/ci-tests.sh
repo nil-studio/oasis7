@@ -204,7 +204,15 @@ run_proto_frame_doctests() {
     rm -f "$log"
     return 1
   fi
-  if ! grep -Eq 'test result: ok\. 5 passed; 0 failed; 0 ignored;' "$log"; then
+  if ! awk '
+    /^running [0-9]+ tests?$/ { declared += $2 }
+    /^test result:/ {
+      if ($3 != "ok." || $6 != 0 || $8 != 0) bad = 1
+      passed += $4
+      summaries++
+    }
+    END { exit !(summaries > 0 && !bad && declared == 5 && passed == 5) }
+  ' "$log"; then
     echo "Proto frame rustdoc: expected five executed passing cases" >&2
     rm -f "$log"
     return 1

@@ -281,8 +281,10 @@ run() { echo "contract $*"; }
 run_cargo() {
     echo "cargo $*"
     if [[ "$*" == "test -p oasis7_proto --locked --doc" ]]; then
-        echo "running 5 tests"
-        echo "test result: ok. 5 passed; 0 failed; 0 ignored;"
+        echo "running 1 test"
+        echo "test result: ok. 1 passed; 0 failed; 0 ignored;"
+        echo "running 4 tests"
+        echo "test result: ok. 4 passed; 0 failed; 0 ignored;"
     fi
 }
 run_cargo_clippy() { echo "clippy $*"; }
