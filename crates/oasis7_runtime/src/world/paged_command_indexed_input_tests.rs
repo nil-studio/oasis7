@@ -102,7 +102,7 @@ fn paid_idempotent_box_and_returned_audit_remain_funded_after_context_drop() {
                     grant: &grant,
                     catalog: &catalog,
                     response: &response,
-                    sandbox: &mut sandbox,
+                    sandbox: crate::world::capability_authorization_command_stage::IndexedCommandSandbox::Legacy(&mut sandbox),
                     staged_context: None,
                 },
             )

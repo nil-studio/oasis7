@@ -1681,7 +1681,154 @@ def validate_default_production_binary(manifest):
     validate_production_context(entry)
 
 
+# Support selectors also import this module with deliberately partial scope
+# fixtures. Declaration completeness belongs to actual worker-role use, not to
+# unrelated feature/inventory helpers at import time.
+_WORKER_DECLARATIONS = [(pkg, cap['test_worker_executable']) for pkg, cap in _DEFAULT_CAPS.items()
+                        if isinstance(cap, dict) and 'test_worker_executable' in cap]
+_WORKER_OWNER, _WORKER_SPEC = (_WORKER_DECLARATIONS[0]
+    if len(_WORKER_DECLARATIONS) == 1 and isinstance(_WORKER_DECLARATIONS[0][1], dict)
+    else (None, {}))
+_WASM_WORKER_LOGICAL = _WORKER_SPEC.get('logical')
+_WASM_WORKER_ENV = _WORKER_SPEC.get('env')
+
+
+def require_worker_declaration():
+    if len(_WORKER_DECLARATIONS) != 1:
+        raise ValueError('expected exactly one declared test worker executable')
+    spec = _WORKER_SPEC
+    if (not isinstance(_WORKER_OWNER, str) or not _WORKER_OWNER
+            or set(spec) != {'feature', 'package', 'bin', 'features', 'logical', 'env'}
+            or any(not isinstance(spec[key], str) or not spec[key]
+                   for key in ('feature', 'package', 'bin', 'logical', 'env'))
+            or _DEFAULT_CAPS.get(_WORKER_OWNER, {}).get('ordinary_package') is not True
+            or spec['package'] not in _DEFAULT_CAPS
+            or spec['logical'] != f"required-executable-{spec['package']}-bin-{spec['bin']}"
+            or not re.fullmatch(r'[A-Z][A-Z0-9_]*', spec['env'])
+            or not isinstance(spec['features'], list) or not spec['features']
+            or any(not isinstance(feature, str) or not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_+.-]*', feature)
+                   for feature in [spec['feature'], *spec['features']])
+            or spec['features'] != sorted(set(spec['features']))):
+        raise ValueError('invalid declared test worker executable')
+
+
+def runtime_worker_harness(binary):
+    require_worker_declaration()
+    return (binary.get('package') == _WORKER_OWNER
+            and binary.get('target_kind') == ['lib'] and binary.get('test') is True
+            and _WORKER_SPEC['feature'] in binary.get('features', binary.get('enabled_features', ())))
+
+
+def native_worker_host():
+    return sys.platform == 'linux' and os.uname().machine in ('x86_64', 'aarch64')
+
+
+def linux_worker_target(triple):
+    return isinstance(triple, str) and '-linux-' in triple and triple.split('-')[0] in ('x86_64', 'aarch64')
+
+
+def worker_build_variant():
+    require_worker_declaration()
+    return (_WASM_WORKER_LOGICAL,
+            ['build', '-p', _WORKER_SPEC['package'], '--bin', _WORKER_SPEC['bin'],
+             '--features', ','.join(_WORKER_SPEC['features'])],
+            list(_WORKER_SPEC['features']))
+
+
+def prepare_test_worker(env_file, features, default_features=False):
+    """Build the declared native test executable; never accept an inherited path."""
+    require_worker_declaration()
+    env_file = Path(env_file)
+    if not env_file.is_absolute() or env_file.is_symlink():
+        raise ValueError('worker environment file must be an absolute non-symlink path')
+    # A failed invocation must not leave a previous successful export behind.
+    env_file.unlink(missing_ok=True)
+    lines = ['unset ' + _WASM_WORKER_ENV]
+    requested = features.split(',') if features else []
+    if any(not re.fullmatch(r'[A-Za-z0-9_][A-Za-z0-9_+./-]*', feature) for feature in requested):
+        raise ValueError('invalid worker harness features')
+    if default_features:
+        owner_manifest = ROOT / 'crates' / _WORKER_OWNER / 'Cargo.toml'
+        owner = tomllib.loads(owner_manifest.read_text())
+        if owner.get('package', {}).get('name') != _WORKER_OWNER:
+            raise ValueError('invalid worker harness owner manifest')
+        definitions = owner.get('features', {})
+        pending, seen = ['default'], set()
+        while pending:
+            feature = pending.pop()
+            if feature in seen:
+                continue
+            seen.add(feature)
+            requested.append(feature)
+            children = definitions.get(feature, [])
+            if not isinstance(children, list) or any(not isinstance(child, str) for child in children):
+                raise ValueError('invalid worker harness default features')
+            pending.extend(child for child in children if child in definitions)
+    enabled = {_WORKER_SPEC['feature'], _WORKER_OWNER + '/' + _WORKER_SPEC['feature']}
+    if native_worker_host() and enabled.intersection(requested):
+        _, args, required = worker_build_variant()
+        env = build_environment('all')
+        env.pop(_WASM_WORKER_ENV, None)
+        matches = []
+        command = ['cargo', *args, '--locked', '--message-format=json-render-diagnostics']
+        print('+ ' + shlex.join(command), file=sys.stderr, flush=True)
+        with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env, cwd=ROOT) as process:
+            for line in process.stdout:
+                try:
+                    artifact = json.loads(line)
+                except ValueError:
+                    continue
+                if artifact.get('reason') == 'compiler-message':
+                    print(artifact['message'].get('rendered', ''), end='', file=sys.stderr)
+                if artifact.get('reason') != 'compiler-artifact' or not artifact.get('executable'):
+                    continue
+                target = artifact.get('target', {})
+                if target.get('kind') != ['bin'] or target.get('name') != _WORKER_SPEC['bin']:
+                    continue
+                manifest = Path(artifact['manifest_path']).resolve()
+                if (not manifest.is_relative_to(ROOT.resolve())
+                        or tomllib.loads(manifest.read_text())['package']['name'] != _WORKER_SPEC['package']
+                        or artifact.get('profile', {}).get('test') is not False
+                        or not set(required).issubset(artifact.get('features', []))):
+                    raise ValueError('invalid built test worker identity')
+                matches.append(Path(artifact['executable']))
+            if process.wait() != 0:
+                raise RuntimeError('test worker build failed')
+        if len(matches) != 1:
+            raise ValueError('expected exactly one built test worker executable')
+        executable = matches[0]
+        if (not executable.is_absolute() or executable.is_symlink()
+                or not executable.resolve().is_relative_to((ROOT / 'target').resolve())
+                or not executable.is_file() or not os.access(executable, os.X_OK)):
+            raise ValueError('missing or unsafe built test worker executable')
+        # Capture and recheck the actual artifact, rather than guessing a target filename.
+        sha = digest(executable)
+        checked_file(ROOT / 'target', str(executable.resolve().relative_to((ROOT / 'target').resolve())), sha)
+        lines.append('export ' + _WASM_WORKER_ENV + '=' + shlex.quote(str(executable.resolve())))
+    env_file.write_text('\n'.join(lines) + '\n')
+
+
+def validate_runtime_worker(manifest):
+    require_worker_declaration()
+    binaries = manifest['binaries']
+    triple = manifest.get('target_triple', '')
+    required = (linux_worker_target(triple)
+                and any(runtime_worker_harness(binary) for binary in binaries.values()))
+    worker = binaries.get(_WASM_WORKER_LOGICAL)
+    if worker is None:
+        if required:
+            raise ValueError('missing Runtime test worker executable')
+        return
+    if ((worker.get('package'), worker.get('target_kind'), worker.get('target'))
+            != (_WORKER_SPEC['package'], ['bin'], _WORKER_SPEC['bin'])
+            or worker.get('test') is not False
+            or not isinstance(worker.get('features'), list) or not set(_WORKER_SPEC['features']).issubset(worker['features'])
+            or worker.get('requested_features') != _WORKER_SPEC['features']):
+        raise ValueError('invalid Runtime test worker executable')
+
+
 def validate_ordinary_selection(manifest):
+    validate_runtime_worker(manifest)
     plan = fast_plan(manifest.get('execution_plan'))
     validate_production_binary(manifest)
     validate_default_production_binary(manifest)
@@ -2700,6 +2847,7 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
     # Keep each snapshot variant in its own Cargo invocation so dev-dependencies
     # (such as oasis7_viewer_runtime -> oasis7/test_tier_required) cannot unify
     # test_tier_required into the default-only oasis7 snapshot harness.
+    worker_scheduled = False
     for variant, args, features in variants:
         if variant == 'viewer-snapshot-tests' and features:
             support_declared_features(args[args.index('-p') + 1], features, [])
@@ -2818,6 +2966,12 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
         if len(members) > 1:
             timings[-1]['target_variants'] = list(members)
         print('native_build=' + json.dumps(timings[-1]), flush=True)
+        # A dependency's library does not build its executable. Use actual
+        # compiled features, including Cargo unification, rather than the plan.
+        if (native_worker_host() and not worker_scheduled and _WASM_WORKER_LOGICAL not in binaries
+                and any(runtime_worker_harness(binary) for binary in binaries.values())):
+            variants.append(worker_build_variant())
+            worker_scheduled = True
     manifest = dict(schema_version=2, scope=scope, tested_sha=output(['git', 'rev-parse', 'HEAD']),
         source_sha=os.environ.get('SOURCE_SHA', output(['git', 'rev-parse', 'HEAD'])),
         producer_run_id=os.environ.get('GITHUB_RUN_ID', 'local'),
@@ -3062,6 +3216,13 @@ def formal_component_targets(scope):
                     variant=variant, test=test, ordinary=False, requested_features=features,
                     cwd=str(Path(package['manifest_path']).parent.relative_to(ROOT)),
                     enabled_features=sorted(enabled), available_features=set(available))
+    if native_worker_host() and any(runtime_worker_harness(binary) for binary in expected.values()):
+        package = packages[_WORKER_SPEC['package']]
+        logical, _, features = worker_build_variant()
+        expected[logical] = dict(package=package['name'], target=_WORKER_SPEC['bin'], target_kind=['bin'],
+            variant=logical, test=False, ordinary=False, requested_features=features,
+            cwd=str(Path(package['manifest_path']).parent.relative_to(ROOT)),
+            enabled_features=features, available_features=set(package['features']))
     if not expected:
         raise ValueError('Formal component has no selected Cargo targets')
     return expected
@@ -3274,6 +3435,8 @@ def merge_components(sources, bundle, output_scope, plan=None):
         if set(actual) != set(expected) or manifest.get('included_binaries') != sorted(expected):
             raise ValueError('incomplete or expanded Formal component target inventory')
         variants = [name for name, _, _ in build_variants(scope)]
+        if _WASM_WORKER_LOGICAL in expected and _WASM_WORKER_LOGICAL not in variants:
+            variants.append(_WASM_WORKER_LOGICAL)
         if [entry['variant'] for entry in manifest['build_timings']] != variants:
             raise ValueError('Formal component build contexts differ')
         for entry in manifest['build_timings']:
@@ -3336,10 +3499,13 @@ def merge_components(sources, bundle, output_scope, plan=None):
             entry = binaries[logical]
             if tests != entry['tests'] or ignored_tests != entry['ignored_tests']:
                 raise ValueError('Formal component actual test inventory mismatch')
+    merged_variants = [name for name, _, _ in build_variants(output_scope)]
+    if _WASM_WORKER_LOGICAL in timings and _WASM_WORKER_LOGICAL not in merged_variants:
+        merged_variants.append(_WASM_WORKER_LOGICAL)
     manifest = dict(identity, scope=output_scope, producer_attempt=current_attempt,
         components=components, binaries=binaries, libraries=libraries,
         suites=suites, included_binaries=sorted(binaries), selection=None,
-        build_timings=[timings[name] for name, _, _ in build_variants(output_scope)])
+        build_timings=[timings[name] for name in merged_variants])
     if output_scope == 'formal':
         manifest['formal_execution_version'] = 1
     # Partial and corrupt inputs leave no consumable output. Never share mutable
@@ -3411,6 +3577,10 @@ def dependency_closure(manifest, config, suite=None, shard=None):
         name = pending.pop()
         if name not in binaries:
             raise ValueError('missing executable dependency: ' + name)
+        if runtime_worker_harness(binaries[name]) and linux_worker_target(manifest.get('target_triple')):
+            if _WASM_WORKER_LOGICAL not in required:
+                required.add(_WASM_WORKER_LOGICAL)
+                pending.append(_WASM_WORKER_LOGICAL)
         for dependency in config.get('binary_dependencies', {}).get(name, []):
             if dependency not in required:
                 required.add(dependency)
@@ -4631,7 +4801,6 @@ def validate_artifact_manifest(manifest, suite=None, shard=None, plan=None, ordi
         ordinary_partition_targets(plan, ordinary_partition)
     if manifest.get('execution_plan') != fast_plan(plan):
         raise ValueError('artifact execution plan mismatch')
-    validate_ordinary_selection(manifest)
     if manifest.get('scope') in ('formal', 'storage') and (
             type(manifest.get('schema_version')) is not int or manifest['schema_version'] != 2):
         raise ValueError('expected schema 2 ' + manifest['scope'] + ' artifact')
@@ -4646,6 +4815,8 @@ def validate_artifact_manifest(manifest, suite=None, shard=None, plan=None, ordi
     for key, value in expected.items():
         if manifest.get(key) != value:
             raise ValueError(f'artifact identity mismatch: {key}')
+    # Reject foreign authority before inspecting any executable or worker role.
+    validate_ordinary_selection(manifest)
     included = set(manifest.get('included_binaries', manifest['binaries']))
     if suite or shard:
         selection = {'shard': shard} if shard else {'suite': suite}
@@ -4660,6 +4831,7 @@ def validate_artifact_manifest(manifest, suite=None, shard=None, plan=None, ordi
 
 def load(bundle, suite=None, shard=None, plan=None, ordinary_partition=None,
          ordinary_artifact_partition=None, *, diagnostic_delivery=False):
+    require_worker_declaration()
     raw = (bundle / 'manifest.json').read_bytes()
     manifest = json.loads(raw)
     included = validate_artifact_manifest(manifest, suite, shard, plan, ordinary_partition)
@@ -4698,6 +4870,7 @@ def load(bundle, suite=None, shard=None, plan=None, ordinary_partition=None,
         if not path.resolve().is_relative_to(bundle.resolve()) or digest(path) != sha:
             raise ValueError('invalid dynamic library')
     env = dict(os.environ)
+    env.pop(_WASM_WORKER_ENV, None)
     for variable in provider_artifact.VARIABLES:
         env.pop(variable, None)
     if 'deferred_host_docker_wasm_fixtures' in manifest:
@@ -4716,6 +4889,7 @@ def load(bundle, suite=None, shard=None, plan=None, ordinary_partition=None,
         'OASIS7_FORMAL_ENDPOINT_TEST_BIN': 'endpoint',
         'OASIS7_NODE_LIFECYCLE_TEST_BIN': 'runtime-tests',
         'OASIS7_FORMAL_NODE_TEST_BIN': 'runtime',
+        _WASM_WORKER_ENV: _WASM_WORKER_LOGICAL,
     }.items():
         if logical in selected:
             env[variable] = str(bundle / selected[logical]['path'])
@@ -5499,9 +5673,12 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
 def main():
     global ROOT, CONFIG, FORMAL_AUTHORITY
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=['ordinary-image-preflight', 'prepare-provider', 'build', 'build-ordinary-wasm-fixtures',
+    parser.add_argument('action', choices=['prepare-test-worker', 'ordinary-image-preflight', 'prepare-provider', 'build', 'build-ordinary-wasm-fixtures',
                         'merge-formal', 'run', 'pack', 'unpack-ordinary', 'shards', 'required-args',
                         'cache-build', 'cache-budget', 'cache-stage', 'cache-restore'])
+    parser.add_argument('--worker-env-file', type=Path)
+    parser.add_argument('--worker-features', default='')
+    parser.add_argument('--worker-default-features', action='store_true')
     parser.add_argument('--repo-root', type=Path, default=ROOT)
     parser.add_argument('--bundle', type=Path)
     parser.add_argument('--scope', choices=['all', 'formal', 'ordinary', 'storage', *FORMAL_COMPONENTS], default='all')
@@ -5538,6 +5715,11 @@ def main():
     ROOT = args.repo_root.resolve()
     CONFIG = ROOT / 'scripts/ci-formal-process-suites.json'
     FORMAL_AUTHORITY = args.formal_config.resolve() if args.formal_config else None
+    if args.action == 'prepare-test-worker':
+        if args.worker_env_file is None:
+            parser.error('prepare-test-worker requires --worker-env-file')
+        prepare_test_worker(args.worker_env_file, args.worker_features, args.worker_default_features)
+        return
     plan = json.loads(args.plan.read_text()) if args.plan else None
     if args.plan is not None:
         # S5's public consumer boundary: an explicit trusted plan is never a

@@ -133,6 +133,38 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         request: &ModuleCallRequest,
         sink: &mut dyn ModuleRawOutputSinkV1,
     ) -> Result<(), WorkerExecutionErrorV1> {
+        self.call_to_typed_with_cancel_v1(request, sink, &mut || false)
+    }
+    /// Execute once with the caller's continuing cancellation context. The
+    /// callback is borrowed only for each poll, never retained by the worker.
+    pub fn call_to_typed_with_cancel_v1(
+        &mut self,
+        request: &ModuleCallRequest,
+        sink: &mut dyn ModuleRawOutputSinkV1,
+        cancelled: &mut impl FnMut() -> bool,
+    ) -> Result<(), WorkerExecutionErrorV1> {
+        self.call_to_typed_with_work_v1(request, sink, cancelled, &mut |_, _| true)
+    }
+    /// `work` returns true only when this actual visit/byte operation is
+    /// admitted. A false result stops execution as Host failure; the caller
+    /// retains its original typed context cause outside this bool bridge.
+    pub fn call_to_typed_with_work_v1(
+        &mut self,
+        request: &ModuleCallRequest,
+        sink: &mut dyn ModuleRawOutputSinkV1,
+        cancelled: &mut impl FnMut() -> bool,
+        work: &mut impl FnMut(u64, u64) -> bool,
+    ) -> Result<(), WorkerExecutionErrorV1> {
+        let diagnostic_bytes =
+            4096 + request.module_id.len().min(256) + request.trace_id.len().min(256);
+        if !work(4, diagnostic_bytes as u64) {
+            return Err(host_failure(ModuleCallFailure {
+                module_id: String::new(),
+                trace_id: String::new(),
+                code: ModuleCallErrorCode::Interrupted,
+                detail: String::new(),
+            }));
+        }
         if !matches!(
             self.executable,
             WorkerExecutableV1::SealedFd(_) | WorkerExecutableV1::NativeBoundSealedFd { .. }
@@ -145,14 +177,23 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
                 ),
             }));
         }
-        self.component_typed(request, sink)
+        self.component_typed_with_work(request, sink, cancelled, work)
     }
     fn component_typed(
         &mut self,
         request: &ModuleCallRequest,
         sink: &mut dyn ModuleRawOutputSinkV1,
     ) -> Result<(), WorkerExecutionErrorV1> {
-        match self.execute_component(request, sink) {
+        self.component_typed_with_work(request, sink, &mut || false, &mut |_, _| true)
+    }
+    fn component_typed_with_work(
+        &mut self,
+        request: &ModuleCallRequest,
+        sink: &mut dyn ModuleRawOutputSinkV1,
+        cancelled: &mut impl FnMut() -> bool,
+        work: &mut impl FnMut(u64, u64) -> bool,
+    ) -> Result<(), WorkerExecutionErrorV1> {
+        match self.execute_component(request, sink, cancelled, work) {
             Ok(None) => Ok(()),
             Ok(Some(vm)) => Err(WorkerExecutionErrorV1::Vm(vm)),
             Err(failure) => Err(WorkerExecutionErrorV1::Host(WorkerHostFailureV1 {
@@ -185,7 +226,16 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
         &mut self,
         r: &ModuleCallRequest,
         sink: &mut dyn ModuleRawOutputSinkV1,
+        cancelled: &mut impl FnMut() -> bool,
+        work: &mut impl FnMut(u64, u64) -> bool,
     ) -> Result<Option<ModuleCallFailure>, ModuleCallFailure> {
+        if !work(1, 0) {
+            return Err(failure(
+                r,
+                ModuleCallErrorCode::Interrupted,
+                "worker admission work",
+            ));
+        }
         let fee = self
             .limits
             .address_space_bytes
@@ -206,7 +256,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
                 "worker pool admission",
             )
         })?;
-        if self.cancelled.load(Ordering::Acquire) {
+        if self.cancelled.load(Ordering::Acquire) || cancelled() {
             return Err(failure(
                 r,
                 ModuleCallErrorCode::Interrupted,
@@ -234,7 +284,7 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
             any(target_arch = "x86_64", target_arch = "aarch64")
         ))]
         {
-            run(self, r, sink)
+            run(self, r, sink, cancelled, work)
         }
         #[cfg(not(all(
             target_os = "linux",
@@ -258,6 +308,8 @@ fn run<A>(
     host: &BoundedWorkerSandboxV1<'_, A>,
     r: &ModuleCallRequest,
     sink: &mut dyn ModuleRawOutputSinkV1,
+    cancelled: &mut impl FnMut() -> bool,
+    work: &mut impl FnMut(u64, u64) -> bool,
 ) -> Result<Option<ModuleCallFailure>, ModuleCallFailure> {
     if let WorkerExecutableV1::NativeBoundSealedFd { descriptor, .. } = &host.executable {
         if descriptor.is_empty() || descriptor.len() > 1 << 20 {
@@ -267,7 +319,7 @@ fn run<A>(
                 "native-bound descriptor limit",
             ));
         }
-        return run_shared(
+        return run_shared_with_work(
             host,
             r,
             &native_bound::NativeBoundRequestV1 {
@@ -280,10 +332,11 @@ fn run<A>(
                 request_max: host.limits.max_request_bytes,
                 output_max: host.limits.max_output_bytes,
             },
-            &mut || false,
+            cancelled,
+            work,
         );
     }
-    run_shared(
+    run_shared_with_work(
         host,
         r,
         r,
@@ -293,7 +346,8 @@ fn run<A>(
             request_max: host.limits.max_request_bytes,
             output_max: host.limits.max_output_bytes,
         },
-        &mut || false,
+        cancelled,
+        work,
     )
 }
 #[cfg(all(
@@ -316,6 +370,23 @@ fn run_shared<A, T: serde::Serialize, C: FnMut() -> bool>(
     sink: &mut dyn ModuleRawOutputSinkV1,
     protocol: WorkerProtocolV1<'_>,
     cancelled: &mut C,
+) -> Result<Option<ModuleCallFailure>, ModuleCallFailure> {
+    run_shared_with_work(host, r, payload, sink, protocol, cancelled, &mut |_, _| {
+        true
+    })
+}
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+fn run_shared_with_work<A, T: serde::Serialize, C: FnMut() -> bool>(
+    host: &BoundedWorkerSandboxV1<'_, A>,
+    r: &ModuleCallRequest,
+    payload: &T,
+    sink: &mut dyn ModuleRawOutputSinkV1,
+    protocol: WorkerProtocolV1<'_>,
+    cancelled: &mut C,
+    work: &mut impl FnMut(u64, u64) -> bool,
 ) -> Result<Option<ModuleCallFailure>, ModuleCallFailure> {
     let WorkerProtocolV1 {
         mode,
@@ -378,18 +449,22 @@ fn run_shared<A, T: serde::Serialize, C: FnMut() -> bool>(
             "worker result file",
         )
     })?;
-    struct Bounded<'a, C> {
+    struct Bounded<'a, C, F> {
         file: File,
         left: u64,
         cancelled: &'a AtomicBool,
         extra: &'a mut C,
+        work: &'a mut F,
     }
-    impl<C: FnMut() -> bool> Write for Bounded<'_, C> {
+    impl<C: FnMut() -> bool, F: FnMut(u64, u64) -> bool> Write for Bounded<'_, C, F> {
         fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
             if self.cancelled.load(Ordering::Acquire) || (self.extra)() {
                 return Err(std::io::Error::other("cancelled"));
             }
             let b = &b[..b.len().min(64 << 10)];
+            if !(self.work)(1, b.len() as u64) {
+                return Err(std::io::Error::other("worker request work"));
+            }
             self.left = self
                 .left
                 .checked_sub(b.len() as u64)
@@ -406,6 +481,7 @@ fn run_shared<A, T: serde::Serialize, C: FnMut() -> bool>(
         left: request_max,
         cancelled: host.cancelled,
         extra: cancelled,
+        work: &mut *work,
     };
     serde_cbor::to_writer(&mut writer, payload).map_err(|_| {
         failure(
@@ -518,6 +594,13 @@ fn run_shared<A, T: serde::Serialize, C: FnMut() -> bool>(
     })?);
     let start = Instant::now();
     let status = loop {
+        if !work(1, 0) {
+            return Err(failure(
+                r,
+                ModuleCallErrorCode::Interrupted,
+                "worker poll work",
+            ));
+        }
         if host.cancelled.load(Ordering::Acquire) || cancelled() {
             return Err(failure(
                 r,
@@ -571,6 +654,13 @@ fn run_shared<A, T: serde::Serialize, C: FnMut() -> bool>(
         ));
     }
     let mut header = [0; 9];
+    if !work(1, header.len() as u64) {
+        return Err(failure(
+            r,
+            ModuleCallErrorCode::Interrupted,
+            "worker header work",
+        ));
+    }
     result.read_exact(&mut header).map_err(|_| {
         failure(
             r,
@@ -613,6 +703,13 @@ fn run_shared<A, T: serde::Serialize, C: FnMut() -> bool>(
                 "worker unknown failure",
             )
         })?;
+        if !work(2, length * 2) {
+            return Err(failure(
+                r,
+                ModuleCallErrorCode::Interrupted,
+                "worker failure buffer work",
+            ));
+        }
         let mut detail = vec![0; length as usize];
         result.read_exact(&mut detail).map_err(|_| {
             failure(
@@ -621,6 +718,13 @@ fn run_shared<A, T: serde::Serialize, C: FnMut() -> bool>(
                 "worker failure frame read",
             )
         })?;
+        if !work(2, length * 2) {
+            return Err(failure(
+                r,
+                ModuleCallErrorCode::Interrupted,
+                "worker failure text work",
+            ));
+        }
         let detail = std::str::from_utf8(&detail)
             .map_err(|_| failure(r, ModuleCallErrorCode::InvalidOutput, "worker failure UTF8"))?
             .to_owned();
@@ -638,6 +742,13 @@ fn run_shared<A, T: serde::Serialize, C: FnMut() -> bool>(
             detail,
         }));
     }
+    if !work(1, length) {
+        return Err(failure(
+            r,
+            ModuleCallErrorCode::Interrupted,
+            "worker output buffer work",
+        ));
+    }
     let mut bytes = vec![
         0;
         usize::try_from(length).map_err(|_| failure(
@@ -652,6 +763,13 @@ fn run_shared<A, T: serde::Serialize, C: FnMut() -> bool>(
                 r,
                 ModuleCallErrorCode::Interrupted,
                 "worker result cancellation",
+            ));
+        }
+        if !work(1, part.len() as u64) {
+            return Err(failure(
+                r,
+                ModuleCallErrorCode::Interrupted,
+                "worker result read work",
             ));
         }
         result

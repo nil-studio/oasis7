@@ -94,7 +94,7 @@ impl World {
         budget_operation(control, || {
             staged.reserve_capability_budget(&mut budget.value, *reservation_units)
         })?;
-        let output = self.execute_indexed_trusted_module_sandbox(
+        let output_holder = self.execute_indexed_trusted_module_sandbox(
             &mut staged,
             control,
             IndexedCommandInput {
@@ -105,10 +105,11 @@ impl World {
             },
             sandbox,
         )?;
+        let output = output_holder.output();
         let actual = budget_operation(control, || {
             crate::world::capability_authorization_state::capability_actual_units(
                 response.envelope.payload.len(),
-                &output,
+                output,
             )
         })?;
         let budget_after = budget_operation(control, || {

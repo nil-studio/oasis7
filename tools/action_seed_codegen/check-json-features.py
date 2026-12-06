@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the real Action reader under five actual dependency/compiler contracts.
+"""Run the real Action reader under actual dependency/compiler contracts.
 
 This is a profile postcondition, never a nested Cargo unit test.
 All cases run under this worktree's target and exercise the public SnapshotView API.
@@ -19,7 +19,8 @@ from ci_process_runner import run
 TEST = 'tests::actual_unified_json_features_gate_the_public_action_reader_before_source_or_allocation'
 CASES = (('normal', None, False), ('raw_value', 'raw', False),
          ('preserve_order', 'preserve', True), ('arbitrary_precision', 'arbitrary', True),
-         ('unknown_rustc', None, True))
+         ('unknown_rustc', None, True),
+         ('raw_float_roundtrip', 'raw,float_roundtrip', False))
 
 
 def resolve_worker_count(case_count=len(CASES), env=None, cpu_count=None):

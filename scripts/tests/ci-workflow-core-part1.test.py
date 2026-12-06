@@ -14,6 +14,20 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def worker_prepare_fixture():
+    return 'repo_root=' + shlex.quote(str(ROOT)) + '\ndriver_dir="$repo_root/scripts"\n' + r"""
+run() {
+  [[ "$#" == 10 && "$1" == python3 && "$2" == "$driver_dir/ci-test-artifacts.py"
+     && "$3" == prepare-test-worker && "$4" == --repo-root && "$5" == "$repo_root"
+     && "$6" == --worker-env-file && "$8" == --worker-features
+     && "${10}" == --worker-default-features ]] || return 70
+  printf 'WORKER|%s\n' "$9" >> "$CI_LOG"
+  [[ "${FAIL_PHASE:-}" != worker ]] || return 46
+  printf 'export OASIS7_WASM_WORKER_TEST_BIN=fixture-worker\n' > "$7"
+}
+"""
+
+
 class WorkflowCorePart1(unittest.TestCase):
     def test_group_commands_execute_once_and_propagate_failure(self):
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
@@ -138,11 +152,12 @@ run_cargo() {
     printf 'CHECK|%s\\n' "$*" >> "$CI_LOG"
     [[ "${FAIL_PHASE:-}" != check ]] || return 49
   else
+    [[ "${OASIS7_WASM_WORKER_TEST_BIN:-}" == fixture-worker ]] || return 71
     printf 'TEST|%s|VIEWER=%s\\n' "$*" "${PRE2_VIEWER_BINARY:-}" >> "$CI_LOG"
     [[ "${FAIL_PHASE:-}" != test ]] || return 48
   fi
 }
-""" + "\n".join(functions) + "\nrun_oasis7_required_tier_tests\nrun_oasis7_full_tier_tests\n"
+""" + worker_prepare_fixture() + "\n".join(functions) + "\nrun_oasis7_required_tier_tests\nrun_oasis7_full_tier_tests\n"
             environment = dict(os.environ, CI_LOG=str(log), VIEWER_BIN=str(viewer))
             environment.pop('PRE2_VIEWER_BINARY', None)
             # Exercise the Cargo fallback even when the outer CI uses a bundle.
@@ -162,19 +177,24 @@ run_cargo() {
                                    and f'VIEWER={viewer}' in call), None)
                 self.assertIsNotNone(build_index, feature)
                 self.assertIsNotNone(test_index, feature)
+                worker_index = calls.index('WORKER|' + feature)
+                self.assertLess(worker_index, build_index, feature)
                 self.assertLess(build_index, test_index, feature)
 
             full_only_script = script.replace('run_oasis7_required_tier_tests\nrun_oasis7_full_tier_tests\n',
                                               'run_oasis7_full_tier_tests\n')
             self.assertNotEqual(full_only_script, script)
-            for phase, expected in (('build', 47), ('test', 48)):
+            for phase, expected in (('worker', 46), ('build', 47), ('test', 48)):
                 failure_log = Path(temporary) / f'{phase}.log'
                 failure_environment = dict(environment, CI_LOG=str(failure_log), FAIL_PHASE=phase)
                 failed = subprocess.run(['bash', '-c', full_only_script], text=True, capture_output=True,
                                         env=failure_environment)
                 self.assertEqual(failed.returncode, expected, failed.stderr)
                 failure_calls = failure_log.read_text().splitlines()
-                if phase == 'build':
+                if phase == 'worker':
+                    self.assertEqual(len(failure_calls), 1)
+                    self.assertTrue(failure_calls[0].startswith('WORKER|'))
+                elif phase == 'build':
                     self.assertTrue(any(call.startswith('BUILD|') and '--features test_tier_full,wasmtime,viewer_live_integration' in call
                                         for call in failure_calls))
                     self.assertFalse(any(call.startswith('TEST|') for call in failure_calls))
@@ -202,15 +222,17 @@ run_cargo() {
     [[ "${FAIL_BUILD:-}" != 1 ]] || return 47
     printf '{"reason":"compiler-artifact","target":{"name":"oasis7_viewer_live"},"executable":"%s"}\n' "$VIEWER_BIN"
   else
+    [[ "${OASIS7_WASM_WORKER_TEST_BIN:-}" == fixture-worker ]] || return 71
     [[ -n "${PRE2_VIEWER_BINARY:-}" && "$PRE2_VIEWER_BINARY" == "$VIEWER_BIN" ]] || return 48
     [[ "$*" == *"--lib --bins --features wasmtime" ]] || return 49
   fi
 }
 """
-            script += "\n".join(functions) + "\nrun_full_support_tier_tests\n"
-            for fail_build, expected in (('0', 0), ('1', 47)):
+            script += worker_prepare_fixture() + "\n".join(functions) + "\nrun_full_support_tier_tests\n"
+            for fail_build, phase, expected in (('0', '', 0), ('1', '', 47), ('0', 'worker', 46)):
                 result = subprocess.run(['bash', '-c', script], text=True, capture_output=True,
-                    env=dict(os.environ, PRE2_VIEWER_BINARY='', VIEWER_BIN=str(viewer), FAIL_BUILD=fail_build))
+                    env=dict(os.environ, PRE2_VIEWER_BINARY='', VIEWER_BIN=str(viewer), FAIL_BUILD=fail_build,
+                             FAIL_PHASE=phase, CI_LOG=str(Path(temporary) / 'worker.log')))
                 self.assertEqual(result.returncode, expected, result.stderr)
 
     def test_primary_rejects_non_loopback_test_login_listener(self):
@@ -387,14 +409,15 @@ run_cargo() {
     [[ "${FAIL_PHASE:-}" != build ]] || return 47
     printf '{"reason":"compiler-artifact","target":{"name":"oasis7_viewer_live"},"executable":"%s"}\\n' "$VIEWER_BIN"
   else
+    [[ "${OASIS7_WASM_WORKER_TEST_BIN:-}" == fixture-worker ]] || return 71
     printf 'TEST|%s|VIEWER=%s\\n' "$*" "${PRE2_VIEWER_BINARY:-}" >> "$CI_LOG"
     [[ "${FAIL_PHASE:-}" != test ]] || return 48
   fi
 }
-""" + "\n".join(functions) + "\n" + full + "\n"
+""" + worker_prepare_fixture() + "\n".join(functions) + "\n" + full + "\n"
             environment = dict(os.environ, VIEWER_BIN=str(viewer))
             environment.pop('PRE2_VIEWER_BINARY', None)
-            for phase, expected in (('', 0), ('guard', 49), ('build', 47), ('test', 48)):
+            for phase, expected in (('', 0), ('guard', 49), ('worker', 46), ('build', 47), ('test', 48)):
                 log = Path(temporary) / (phase + 'calls.log')
                 result = subprocess.run(['bash', '-c', script], text=True, capture_output=True,
                                         env=dict(environment, CI_LOG=str(log), FAIL_PHASE=phase))
@@ -402,6 +425,10 @@ run_cargo() {
                 calls = log.read_text().splitlines()
                 self.assertEqual(calls.pop(0), 'GUARD')
                 if phase == 'guard':
+                    self.assertEqual(calls, [])
+                    continue
+                self.assertEqual(calls.pop(0), 'WORKER|test_tier_required,wasmtime')
+                if phase == 'worker':
                     self.assertEqual(calls, [])
                     continue
                 self.assertTrue(calls[0].startswith('BUILD|'), calls)

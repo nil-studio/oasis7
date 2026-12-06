@@ -660,8 +660,8 @@ def support_complete(commands, profiles, root=None):
         if root is not None and command == [str(root / 'tools/action_seed_codegen/check-json-features.py')]:
             if ('action_seed_codegen' not in profiles or feature_driver is not None
                     or item.get('status') != 'passed'
-                    or type(item.get('tests_expected')) is not int or item['tests_expected'] != 5
-                    or type(item.get('tests_executed')) is not int or item['tests_executed'] != 5
+                    or type(item.get('tests_expected')) is not int or item['tests_expected'] != 6
+                    or type(item.get('tests_executed')) is not int or item['tests_executed'] != 6
                     or type(item.get('business_tests_executed')) is not int
                     or item['business_tests_executed'] != 0
                     or not all(kind in actual for kind in (

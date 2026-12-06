@@ -2288,6 +2288,14 @@
     "oasis7_provider_tools": {"ordinary_package": true},
     "oasis7_runtime": {
       "ordinary_package": true,
+      "test_worker_executable": {
+        "feature": "wasmtime",
+        "package": "oasis7_wasm_executor",
+        "bin": "oasis7-wasm-worker",
+        "features": ["wasmtime"],
+        "logical": "required-executable-oasis7_wasm_executor-bin-oasis7-wasm-worker",
+        "env": "OASIS7_WASM_WORKER_TEST_BIN"
+      },
       "inline_dedicated_partition": true,
       "full_tier_requires_host_docker": true,
       "host_docker_wasm_fixtures": [

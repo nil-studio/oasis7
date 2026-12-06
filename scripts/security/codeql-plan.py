@@ -202,6 +202,8 @@ def _patched_vendor_units(root, path, trees, embedded, cache=None):
 MANAGED_ROOT_OR_CONFIG_INPUTS = {
     # Checked against the live Rust AST by action_seed_codegen --check.
     'tools/action_seed_codegen/source_declarations.tsv': ('rust-repo',),
+    'tools/action_seed_codegen/module_output_wire_declarations.tsv': ('rust-repo',),
+    'tools/action_seed_codegen/module_output_wire_contracts.txt': ('rust-repo',),
     'config/chain-pos-defaults.env': ('rust-repo', 'actions-repo'),
     'config.example.toml': ('python-repo',),
     'skills-lock.json': ('python-repo',),
@@ -209,6 +211,10 @@ MANAGED_ROOT_OR_CONFIG_INPUTS = {
     'crates/oasis7_game_client/src/operation_lifecycle_vectors.json': ('rust-repo',),
     'crates/oasis7_formal_protocol/tests/fixtures/runtime_history/gen.bin': ('rust-repo',),
     'crates/oasis7_formal_protocol/tests/fixtures/runtime_history/some-zero.bin': ('rust-repo',),
+    # Frozen historical guest and its provenance are exact validation inputs.
+    'crates/oasis7_runtime/tests/fixtures/action_legacy_guest_v1/m1.rule.transfer.wasm': ('rust-repo',),
+    'crates/oasis7_runtime/tests/fixtures/action_legacy_guest_v1/provenance.json': ('rust-repo', 'python-repo'),
+    'crates/oasis7_runtime/tests/fixtures/action_legacy_guest_v1/wasm-fixtures-manifest.json': ('rust-repo', 'python-repo'),
     'crates/oasis7_viewer_runtime/tests/fixtures/signed_read_bootstrap.json': ('rust-repo', 'javascript-repo'),
     'crates/oasis7_world_projection/fixtures/SOURCE': ('rust-repo',),
     'crates/oasis7_world_projection/fixtures/public.json': ('rust-repo',),
