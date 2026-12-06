@@ -190,6 +190,7 @@
       {"package": "oasis7_chain_runtime", "target_kind": "test", "target_name": "local_server_process", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 1693},
       {"package": "oasis7_chain_runtime", "target_kind": "test", "target_name": "viewer_live_integration", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 82},
       {"package": "oasis7_chain_runtime", "target_kind": "test", "target_name": "viewer_offline_integration", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 73},
+      {"package": "oasis7_legacy_viewer_host", "target_kind": "lib", "target_name": "oasis7_legacy_viewer_host", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 100},
       {"package": "oasis7_client_cli", "target_kind": "bin", "target_name": "oasis7_pure_api_client", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 6867},
       {"package": "oasis7_client_cli", "target_kind": "test", "target_name": "orthogonal_native_sender", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 771},
       {"package": "oasis7_consensus", "target_kind": "lib", "target_name": "oasis7_consensus", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 6412},
@@ -911,7 +912,7 @@
   "oasis7_required_packages": [
     "oasis7_simulator", "oasis7_runtime", "oasis7_runtime_host", "oasis7_world_state",
     "oasis7_world_projection", "oasis7_world_service", "scenario_test_runner",
-    "oasis7_chain_runtime", "oasis7_executable_image", "oasis7_client_cli", "oasis7_protocol_tools",
+    "oasis7_chain_runtime", "oasis7_legacy_viewer_host", "oasis7_executable_image", "oasis7_client_cli", "oasis7_protocol_tools",
     "oasis7_launcher_backend", "oasis7_ops_tools",
     "oasis7_provider_local_bridge", "oasis7_provider_tools", "oasis7_viewer_runtime",
     "oasis7_viewer_codec", "oasis7_observability", "oasis7_hosted_access",
@@ -2275,6 +2276,7 @@
     "oasis7_game_client": {"ordinary_package": true, "no_default_features_production_check": true, "support_profile": {"profile_id": "oasis7_game_client", "partition": "other", "requires_host_runner": true, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_hosted_access": {"ordinary_package": true},
     "oasis7_launcher_backend": {"ordinary_package": true, "no_default_features_production_check": true},
+    "oasis7_legacy_viewer_host": {"ordinary_package": true},
     "oasis7_local_signer": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_local_signer", "partition": "other", "requires_host_runner": true, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_model_provider": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_model_provider", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_net": {"ordinary_package": false, "group_library_proof": {"group": "net"}},
@@ -2456,6 +2458,9 @@
     "oasis7_chain_runtime": [
       "oasis7_required",
       "formal_process"
+    ],
+    "oasis7_legacy_viewer_host": [
+      "oasis7_required"
     ],
     "oasis7_client_cli": [
       "oasis7_required"
