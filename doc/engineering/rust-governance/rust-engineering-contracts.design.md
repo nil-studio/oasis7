@@ -30,6 +30,7 @@ engineering 维护者拥有共性配置与检查工具；crate owner 确认 feat
 | Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；[AC-RUST-002](rust-engineering-contracts.prd.md#ac-rust-002) | 检查不完整与违规区分，诊断可复现；产品适用性：N/A；reason=检查覆盖与结果合同；scope=选定规则和必需组合 | [检查合同](rust-engineering-contracts.design.md#inspection-contract) | engineering；既有 CI scope/required 选择 | 文档采纳不启用新门禁 |
 | Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；[AC-RUST-004](rust-engineering-contracts.prd.md#ac-rust-004) | 模块内部的 typed 错误事实到实际决策不受诊断措辞支配；产品适用性：N/A；reason=保护已有实现；scope=Node 网络错误分类及其兼容入口 | [模块内部与错误保真](rust-engineering-contracts.design.md#module-error-boundary) | Node/Net owner 与 engineering；已有 typed failure 回归 | 不重做已完成迁移，不拥有 Node capability 或玩家展示重构，不证明线上恢复 |
 | Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；[AC-RUST-004](rust-engineering-contracts.prd.md#ac-rust-004) | 精确作用域、语法能力、诊断级别与实际执行一致；产品适用性：N/A；reason=开发期检查治理；scope=登记源级规则及接线 | [源级检查接线](rust-engineering-contracts.design.md#source-rule-enforcement) | engineering 与既有 CI scope/required owner | 文档不启用新门禁，不宣称全程序类型/数据流分析 |
+| Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；[AC-RUST-005](rust-engineering-contracts.prd.md#ac-rust-005) | 按真实领域、无环依赖与真实消费者调整编译单元边界，并实测净收益；产品适用性：N/A；reason=工程编译拓扑治理；scope=已登记候选与试点 | [编译拓扑与领域 crate 边界](rust-engineering-contracts.design.md#compile-topology-governance) | 各 crate owner；#8242 遥测；#8397 CI 选测 | 不重做 CI planner/feature 治理，不切分原子合同，不承诺分钟级 SLA |
 | [Runtime 状态与投影边界](../../world-runtime/design.md#状态与服务投影的编译边界) | 下层状态/投影不回拉上层执行，保留 Game Client 验证核心复用；产品适用性：N/A；reason=继承专业编译边界；scope=State/Projection/Runtime 结构 | [方向矩阵](rust-engineering-contracts.design.md#boundary-matrix) | Runtime、State、Projection owner | 不改变 patch、准入、恢复资格或 codec 所有权 |
 | [宿主与轻量入口](../../world-runtime/design.md#1-设计定位) | 轻量生产与真实宿主/测试职责分别表达；产品适用性：N/A；reason=继承宿主编译边界；scope=Launcher、协议工具与组合入口 | [方向矩阵](rust-engineering-contracts.design.md#boundary-matrix) | Launcher、Protocol Tools 与宿主 owner | 不清除实际执行本地世界的合法依赖 |
 | Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；[共享客户端要求](../../product/agents-world-simulation/provider-agent-experience-continuity.prd.md#req-agent-parity-003) | Game Client/Harness 不反向拥有主应用或世界实现 | [方向矩阵](rust-engineering-contracts.design.md#boundary-matrix) | Game Client/Harness/Service owner；DES-AGC-001 | 结构检查不证明完整内外执行方行为等价 |
@@ -224,6 +225,91 @@ flowchart TB
 1. **根 `Cargo.toml` 净室与第三方补丁归口**：`workspace.members` 必须保持条目唯一；根目录原有的 `vendor-*` 第三方 patch 目录已全部退役，仅保留的受管补丁与纯 manifest 兼容夹具统一归口于 `vendor/`（`vendor/if-watch-3.2.2`、`vendor/libp2p-quic-0.15.0`；原 `vendor-libp2p-rendezvous-0.18.1`、`libp2p-swarm` 连接准入源码补丁及 `vendor/libp2p-swarm-0.49.0` 过渡垫片已内收或随 `#7374` 退役），不违背 `third_party/` 只读规则，并由 `scripts/tests/libp2p-security-source.test.py` 校验 provenance 与根目录零 `vendor-*` 残留；轻量 bridge crate（如 `oasis7_provider_local_bridge`）仅在可证明不向无关消费者传播重依赖的前提下评估按 Cargo `features` 收敛。
 2. **语义化限界上下文拆分守卫**：配合 `scripts/check-rust-file-size.sh` 与 [1200 行专题](rust-1200-line-root-cause-governance-2026-03-29.prd.md)，禁止通过新建 `*_part2.rs`、`split_part` 或跨文件 `include!` 做机械行数切割；内核大文件按业务限界上下文拆分。
 3. **`crates/oasis7` 兼容伞包退役门禁（已完成，#7440）**：`crates/oasis7` 已从根 `Cargo.toml` `workspace.members`、`Cargo.lock` 与 `scripts/ci-required-scope.json` 正式退役移除，且 `L3` / `L4` 原消费者对 `oasis7` 的禁止边已在 `scripts/cargo-dev-architecture.json` 锁定；禁止向 `crates/oasis7` 新增业务实现、可执行目标或回归引用（历史迁移归位见 [world-runtime 退役矩阵](../../world-runtime/design-architecture-and-migration.md#crates-oasis7-retirement-matrix)）。
+
+<a id="compile-topology-governance"></a>
+### 4.3.2 编译拓扑与领域 crate 边界（Target，Refs #8416）
+
+Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；承接 [REQ-RUST-005](rust-engineering-contracts.prd.md#req-rust-005)。
+
+**审计基线与证据边界。** 审计基于 `main@f145ce36cc7c8534fbccff596ca7cb08004d2323`，证据来源如下：
+
+- `cargo metadata` 包图：52 个 workspace 成员，normal/build 与 dev 边分开统计；
+- main Rust run `47614673527` 的 `ordinary-cache-unit-profile`：1931 个 unit，其中本地 211 个；
+- 各候选包的模块树、`crate::` 交叉引用，以及 GitHub 上近 50–90 天的改动频率。
+
+该 profile 中 `duration_ms` 全部为空，因此目前**没有逐 unit 的 rustc/codegen/link 耗时**。LOC 与产物字节只用于判断规模和可移动范围，不作为耗时代理；耗时证据由 #8242 的 Unit Profiler 或同配置的 `--timings` 样本提供。原始审计数据见 [#8416 审计记录](https://github.com/nil-studio/oasis7/issues/8416#issuecomment-7453857370)。
+
+**切分准入。** 候选须同时满足以下条件：
+
+1. 沿已有职责或调用边界切分，迁出部分与留下部分之间没有引用环。
+2. 至少一个真实消费者因此不再编译被迁出或被留下的代码，或在高频改动时不再重编迁出部分。
+3. 不切断统一事务、状态 owner、预算、授权，以及 WAL/replay/recovery/checkpoint 等原子合同。
+4. 不复制类型或 codec，不引入第二执行环，不为拆分新增 trait facade。
+
+为降低迁移风险，允许保留短期 `pub use` 兼容路径。但在包图中，只要消费者仍依赖旧 facade，重编扇出就不会减少，因此兼容路径必须在同一计划内退役。纯移动应以 Git rename 形式提交：[切片检查](../workflow/pr-slicing-and-circuit-breaker.md)按 `--numstat -M` 计算有效 churn，路径改写只计实际修改的行；文件数量较多的原子移动须在 PR 中说明理由。
+
+**候选决策（基线同上）：**
+
+| 候选 | 依据 | 决策 |
+| --- | --- | --- |
+| `oasis7_chain_runtime` 的 Legacy Viewer Host → `oasis7_legacy_viewer_host` | 迁出范围为 `src/viewer/**`、`server.rs`、`native_viewer_codec.rs` 与 `legacy_viewer_host.rs` 中的 shim，约 62.6k 生产行、63.4k 测试行，60 天内仅 3 次批量机械改动。这部分代码只经 shim 使用下层 crate，不引用任何 host 模块；生产 host 不引用 viewer，只有测试会用到。当前 `any(test, feature = "legacy-viewer-host")` 门控，加上 `test_tier_required` 会开启 `legacy-viewer-host`，导致 host 每次改动（60 天约 300/312 次）都要在 lib test 单元中重编 viewer | **首个试点** |
+| `oasis7_proto::distributed_bft` → `oasis7_bft_protocol` | 约 2.5k 行，模块内没有 `crate::` 导入。proto 的 28 个传递消费者中，有 11 个轻量 crate 不使用 bft，迁出后不再随 bft 改动重编；需迁移 8 个 crate 中的 bft 调用 | **第二个试点**：分环迁移，facade 最后退役 |
+| `oasis7_world_state` 拆为 model+codec（约 65k）与 incremental core/families（约 109k） | 不存在 model → incremental 的边。world_projection、world_service 与 ops_tools 只用 model | 后续批次。前置：#8285 在途的 world_state 切片收口；与 owner 协调根 glob 重导出和 runtime shim；须保持[状态与服务投影边界](../../world-runtime/design.md#状态与服务投影的编译边界)中 Snapshot/Journal codec 的唯一 owner |
+| `oasis7_distfs` 的 `protected_bft{,_v2,_v3}` → 独立 crate | 约 20.3k 行，没有包内依赖，postgres 与 cryptoki 随之迁出；controlled_authority 的改动不再重编 node 与 chain_runtime 的 BFT 部分 | 后续批次，前置：首个试点证明收益 |
+| `oasis7_runtime` 中只使用 world_state 重导出的测试套件、`stage_s1` | 这属于测试拓扑调整或叶子模块整理 | 可选；与 #8187 慢测治理协调 |
+| `oasis7_runtime` 的 `World` 核心 | 188 个 world 文件含 `impl World`；domains、service_admission、world_rules 与 world 双向引用；[单一 commit owner](../../world-runtime/design-architecture-and-migration.md#runtime-action-schema-and-execution) 合同 | **不实施**：任何抽取都不能让 5 个 normal 消费者摆脱 runtime |
+| `oasis7_chain_runtime` 宿主核心 | execution_bridge、controlled、formal_live、node_lifecycle 等约 92k 生产行处于同一引用环，承载持久化与恢复原子合同 | **不实施**；如有后续，先完成包内整理（取消 `include!("host.rs")` 平铺命名空间） |
+| `oasis7_wasm_abi`、`oasis7_domain_types`、`oasis7_cas`、`oasis7_formal_protocol` 拆 `*_types` | wasm_abi 拆出 codec 后仅 2/38 个消费者受益；domain_types 已是薄类型包；cas、formal_protocol 的消费者都使用实现，且 formal_protocol 的 ca 与 incremental 互相依赖 | **不实施** |
+
+**首个试点边界：`oasis7_legacy_viewer_host`。**
+
+- **模块结构。** 新 crate 按原模块树承接上述文件，`crate::viewer`、`crate::runtime` 等 shim 路径保持不变。
+- **依赖方向。**
+  - 新 crate 只依赖 viewer 实际使用的下层 crate：runtime_host、simulator、world_service、world_projection、world_state、game_client、agent_harness、hosted_access、node、distfs、formal_protocol、client_api、agent_api、proto、wasm_abi 等，以实施时的实际引用为准。
+  - `oasis7_node` 的 libp2p 与 test-hooks 能力只在原来已开启的组合中转发。
+  - normal、build、dev 各类依赖均不得依赖 `oasis7_chain_runtime`；该禁止边登记到方向矩阵与 `scripts/cargo-dev-architecture.json`。
+- **层级。** 五层拓扑归 L3。新名称不匹配 `crate_to_ring` 中的 `oasis7_viewer*` 规则，须显式登记为 PR 切片环 L2（与 chain_runtime 相同）。
+- **chain_runtime 侧。**
+  - `legacy-viewer-host` 改为通过 `dep:` 可选依赖新 crate，并承接原 5 个可选依赖。
+  - build.rs 会把 `CARGO_FEATURE_*` 记入 native build metadata，实施时须核对迁移前后记录的 feature 集合及恢复侧的比较逻辑保持不变。
+  - 需要 viewer 的测试改为 dev 依赖新 crate。
+- **测试层级 feature。** viewer 中约 337 处 `cfg(any(test, feature = "test_tier_*"))` 门控的钩子会被 host 测试调用。迁出后，chain_runtime 的测试构建中 `cfg(test)` 对新 crate 不再成立，因此须做以下调整：
+  - 新 crate 声明自己的 `test_tier_required` / `test_tier_full`，按 chain_runtime 现有方式转发到 runtime_host、simulator 与 world_service。
+  - chain_runtime 的 `test_tier_*`、`viewer_live_integration`，以及 client_cli 当前转发给 chain_runtime 的 `viewer_live_integration` / `test_tier_full`，同步转发到新 crate。
+  - 这一改动属于新增 feature token 事实，须与 #8398/#8242 负责人协调，在同一片登记到 feature 台账，不改变既有 tier 的语义。
+- **测试覆盖交接。** 约 63k 行 viewer 测试会离开 `-p oasis7_chain_runtime --lib`，须做以下交接：
+  - 迁移前后按 tier 对比测试清单（名称与数量），确认没有测试丢失；
+  - 把 `ci-required-scope.json` 中以 chain_runtime 为 owner 的 viewer 条目（含 viewer snapshot 选择器）和 `scripts/governed-rollback-v2-drill.sh` 等直接运行 viewer 测试的入口，改为指向新 crate 或保持等价选择。
+- **消费者与退役。**
+  1. `oasis7_client_cli` 只使用 `viewer::*`，其 dev 依赖从 chain_runtime 改为新 crate，测试图不再包含整个 host。
+  2. 三个 `oasis7_viewer_*` bin 仍留在 chain_runtime 包中，保持 `-p oasis7_chain_runtime --bin` 的约 30 个脚本与工作流入口，以及 `CARGO_BIN_EXE_oasis7_viewer_live` 不变；bin 是否迁移另行评估，不在本试点范围内。
+  3. 第 2 片退役 chain_runtime 中重导出 `viewer`、`native_viewer_codec` 的兼容路径。需要改写的有 41 个 host 测试文件、`tests/viewer_{live,offline}_integration.rs`、`tests/local_server_process.rs` 与 3 个 bin 的导入，规模在子 Issue 中估算；同时更新 [world-runtime 设计](../../world-runtime/design.md)中 Legacy Viewer Host 归属和 node/libp2p 转发的现状描述。
+- **已接受的重复。** `host/formal_read_fixtures.rs` 与 viewer 下的同名测试夹具字节相同，迁移后分属两个 crate。这是接受的测试夹具重复，不为消除它新增跨 crate 依赖。
+- **不变项。** Viewer HTTP/WebSocket 行为、`ExclusiveDirectoryProcessLock`、存档 codec 字节和授权证明全部不变。
+
+**第二个试点边界：`oasis7_bft_protocol`。**
+
+- **范围。** 新 crate 原样承接 `distributed_bft`（含 v2/v3 子模块）与签名实现，归 L0。审计确认该模块不导入其他 proto 模块。代码生成登记（`tools/action_seed_codegen`）中没有 bft 路径，无需修改。
+- **依赖方向。** `bft → proto` 永远禁止。`proto → bft` 只在过渡期为保留 `pub use` 而存在，facade 退役后删除，最终 proto 不依赖新 crate。
+- **cbor 兼容测试。** `cbor_compatibility_tests.rs` 是覆盖整数、浮点、`WorldBlock` 与 `BftVoteV1` 的共享 serde_cbor 兼容测试，fixture 标记为不得重新生成。它留在 proto，通过 dev 依赖新 crate 继续执行，不迁移、不重新生成 fixture。
+- **消费者迁移。** 8 个消费者横跨 L0–L3，须按切片环分批（例如 L0：consensus、distfs、node、formal_protocol；L1–L3：runtime、world_service、chain_runtime、game_client），最后单独删除 proto 中的 bft 路径与依赖。
+- **收益判断。** 预期收益：proto 的 28 个传递消费者中有 11 个不再随 bft 改动重编（含 dev 边时为 10/29）。但 bft 近 90 天约 4–7 次提交，而 proto 整体约 32 次，收益中等，排期以首个试点的实测结果为准。
+- `WorldError`、`BlobRef` 等其他 proto 类型仍只由 proto 声明。
+
+**新成员登记（T4 防腐，随试点交付）。** 每个新成员须同步登记到以下位置，并对禁止的反向边、环依赖和 facade 回流各提供一个反例：
+
+- 根 `workspace.members`；
+- 方向矩阵与 `scripts/cargo-dev-architecture.json`；
+- `scripts/check-pr-boundaries.sh` 的 `crate_to_ring` 与[切片规范](../workflow/pr-slicing-and-circuit-breaker.md)§3 的环清单；
+- `scripts/ci-required-scope.json` 及 bin/产物归属测试。
+
+共享控制文件按 #8363 单飞协调，由当前切片作者单一写入。不新增调用图分析器或逐文件白名单；包级 LOC 与 fanout 也不作为阻断门禁。
+
+**测量与回滚合同。**
+
+- 测量条件：在同一 runner 类型、工具链、`Cargo.lock`、flags 与缓存策略下，测量迁移前后两类场景：①只改 host 内部实现；②只改迁出部分。对比项为重编 unit 数、chain_runtime 相关 lib test/bin unit 的耗时与产物字节、`oasis7-test-build` 作业墙钟及 runner 分钟。
+- 样本要求：采用 #8242 已有的“1–2 对受控同源样本 + 自然前后窗口”方法，冷缓存与暖缓存分开报告。样本不足时标注未知，不外推分钟级收益。
+- 回滚：纯移动切片可整体回退；facade 退役前，旧导入路径一直可用。收益不成立或维护成本为负时，停止后续批次，在 #8416 记录证据，不为维持拆分削弱原有测试与正式检查。
 
 <a id="protocol-authority"></a>
 ### 4.4 协议权威与首个实施切片
@@ -464,6 +550,7 @@ Workspace 归一、边界检查与 Bootstrap 产物可独立或并行推进；�
 | Trace refs: O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84；[AC-RUST-002](rust-engineering-contracts.prd.md#ac-rust-002) | [检查合同](rust-engineering-contracts.design.md#inspection-contract) | 不完整检查不能通过；CI 覆盖工具自身和输入 | [检查覆盖与接线验证](rust-engineering-contracts.manual.md#architecture-scope)；RG-A03/A04（实施后执行）：注入缺 lock/root、解析失败和覆盖缺口，验证非零状态及 scope/required 接线 | 负例、selector/gate 测试与实际检查记录 | 接线 fixture 不代替真实依赖图 |
 | Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；[AC-RUST-004](rust-engineering-contracts.prd.md#ac-rust-004) | [模块内部与错误保真](rust-engineering-contracts.design.md#module-error-boundary) | typed facts 到实际 fallback 保真，诊断变化不影响策略，合法 legacy 例外保留 | [源级与错误验证](rust-engineering-contracts.manual.md#source-error-regressions)；RG-S02：复用诊断变体、协议/来源冲突、坏快照及实际消费者回归，按缺口补断言 | 实施 PR 的 Node 真实回归与候选结果 | 不重做类型化，不证明线上恢复或玩家展示 |
 | Trace refs: O7-REQ-ec0b7657-ce01-4a15-9040-bdb350cf1164；[AC-RUST-004](rust-engineering-contracts.prd.md#ac-rust-004) | [源级检查接线](rust-engineering-contracts.design.md#source-rule-enforcement) | 支持语法、准确例外、诊断级别及实际执行匹配 | [源级与错误验证](rust-engineering-contracts.manual.md#source-error-regressions)；RG-S01（检查实施后执行）：真实函数违规、注释字符串正例、未解析/缺失范围及 warning/error 接线 | 实施 PR 的源码诊断、scope/required 结果 | 当前无源级门禁；词法扫描不证明全程序或全部宏/别名 |
+| Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；[AC-RUST-005](rust-engineering-contracts.prd.md#ac-rust-005) | [编译拓扑与领域 crate 边界](rust-engineering-contracts.design.md#compile-topology-governance) | 新成员无环且已登记，真实消费者切换，facade 退役，收益同配置可复核 | [编译拓扑验证](rust-engineering-contracts.manual.md#compile-topology-regressions)；RG-T01（试点实施后执行）：边界反例、登记与 scope 选择、消费者导入对账、同配置前后 Unit Profiler/`--timings` 样本 | 试点 PR 的依赖图、检查器反例、候选 CI 与 #8416 测量记录 | 不证明运行时权限、恢复或世界结果；样本不足时不外推分钟级收益 |
 | [Runtime 状态与投影边界](../../world-runtime/design.md#状态与服务投影的编译边界) | [方向矩阵](rust-engineering-contracts.design.md#boundary-matrix) | 下层状态、投影与 Runtime 保持原依赖方向 | [架构 owner 复核](rust-engineering-contracts.manual.md#architecture-regressions)；RG-A02：对候选 rule 逐行核对专业合同、实际 manifest、测试归属和支持组合，审阅误报/漏报反例 | 实施 PR 的 Runtime owner 审阅与规则 diff | 不证明 patch 权限、snapshot 恢复资格或重编收益 |
 | [宿主与轻量入口](../../world-runtime/design.md#1-设计定位) | [方向矩阵](rust-engineering-contracts.design.md#boundary-matrix) | 宿主职责与生产/测试例外的范围准确 | [轻量与宿主例外复核](rust-engineering-contracts.manual.md#architecture-regressions)；RG-A02：核对 Launcher、Protocol Tools、Client CLI、Provider tools 的生产/测试图，保留原 Launcher 版本限定 | 实施 PR 的接口/宿主 owner 审阅及依赖报告 | 不声称所有 CLI 都无世界依赖或所有 target 已覆盖 |
 | Trace refs: O7-REQ-ad3ea59c-596c-4c50-8da8-fe47608c6f01；[共享客户端要求](../../product/agents-world-simulation/provider-agent-experience-continuity.prd.md#req-agent-parity-003) | [方向矩阵](rust-engineering-contracts.design.md#boundary-matrix) | Game Client/Harness 隔离，真实世界测试留在适当 owner | [客户端隔离验证](rust-engineering-contracts.manual.md#architecture-regressions)；RG-A02：按真实 manifest/target/features 构建 SDK/Harness，核对无世界/Viewer 回流和 backend dev 绕路 | 实际构建/边界报告与代码审阅 | 不证明完整内外执行方等价、玩法闭环或全部平台 |
