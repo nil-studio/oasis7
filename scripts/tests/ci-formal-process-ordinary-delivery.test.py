@@ -819,6 +819,67 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
         self.assertCountEqual(all_rt, runtime_cases)
         self.assertEqual(len(all_rt), len(set(all_rt)))
 
+    def test_world_state_lib_cost_aware_sharding_separates_heavy_cases_without_omission_or_duplication(self):
+        cfg = json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8'))
+        ws_cap = cfg['package_capabilities']['oasis7_world_state']
+        self.assertEqual(
+            ws_cap.get('splittable_lib_harness'),
+            {'logical_alias': 'required-test-oasis7_world_state-lib-oasis7_world_state',
+             'universal_v2_anchor': False},
+        )
+        heavy_a = 'control_page_cbor::queue::effects_order::prefix::authorization::tests::large_tests::default_8192_links_with_small_delta_match_old_bytes_without_hash_read_registration'
+        heavy_b = 'control_page_cbor::queue::effects_order::tests::isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_parent'
+        effects_cases = [f'control_page_cbor::queue::effects_order::tests::case_{i}' for i in range(6)]
+        light_cases = [f'state::tests::light_{i}' for i in range(40)]
+        ws_cases = [heavy_a, heavy_b] + effects_cases + light_cases
+        plan = {
+            'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
+            'ordinary_artifact_partition_version': 2, 'ordinary_artifact_delivery_version': 2,
+            'ordinary_controls_in_rust_baseline_version': 1, 'ordinary_universal_sharding_version': 1,
+            'ordinary_clippy_group': 'rust_baseline', 'ordinary_wasm_group': 'rust_baseline',
+            'ordinary_partitions': ['native-0', 'native-1', 'native-2', 'native-3'],
+            'groups': ['baseline', 'rust_baseline', 'oasis7_required'],
+            'oasis7_required_packages': ['oasis7_chain_runtime', 'oasis7_world_state'],
+            'oasis7_required_wasm_packages': [], 'test_policy_changed': False,
+            'fast_plan_exceptions': [], 'formal_suites': [],
+            'ordinary_harness_costs': cfg['ordinary_harness_costs'],
+        }
+        manifest = {
+            'scope': 'ordinary',
+            'execution_plan': plan,
+            'binaries': {
+                'runtime-tests': {
+                    'package': 'oasis7_chain_runtime', 'target': 'oasis7_chain_runtime',
+                    'target_kind': ['lib'], 'variant': 'required', 'ordinary': True,
+                    'tests': [f'chain_{i}' for i in range(8)] + sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases()),
+                    'ignored_tests': [],
+                    'test': True, 'default_features': True, 'features': ['test_tier_required'],
+                },
+                'required-test-oasis7_world_state-lib-oasis7_world_state': {
+                    'package': 'oasis7_world_state', 'target': 'oasis7_world_state',
+                    'target_kind': ['lib'], 'variant': 'required', 'ordinary': True,
+                    'tests': ws_cases, 'ignored_tests': [],
+                },
+            },
+        }
+        all_ws = []
+        heavy_owners = {}
+        for owner in ('native-0', 'native-1', 'native-2', 'native-3'):
+            entries = artifacts.targeted_ordinary_artifact_entries(manifest, owner, plan=plan)
+            ws_entries = [e for e in entries if e['binary'] == 'required-test-oasis7_world_state-lib-oasis7_world_state']
+            self.assertEqual(len(ws_entries), 2)
+            for e in ws_entries:
+                selected = set(ws_cases) - set(e.get('skip', ())) - set(e.get('skip_exact', ()))
+                all_ws.extend(selected)
+                if heavy_a in selected:
+                    heavy_owners[heavy_a] = owner
+                if heavy_b in selected:
+                    heavy_owners[heavy_b] = owner
+        self.assertCountEqual(all_ws, ws_cases)
+        self.assertEqual(len(all_ws), len(set(all_ws)))
+        self.assertEqual(set(heavy_owners), {heavy_a, heavy_b})
+        self.assertNotEqual(heavy_owners[heavy_a], heavy_owners[heavy_b])
+
 
 if __name__ == '__main__':
     unittest.main()

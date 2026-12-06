@@ -595,7 +595,9 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
             (ch_fast["mode"], ch_fast["supports_universal_v2"], ch_fast["candidate_container_eligible"],
              ch_fast["logical_harness_aliases"], ch_fast["required_host_docker_wasm_fixtures"], ch_fast["artifact_partitions"]),
             ("artifact-v2", True, False,
-             {"oasis7_chain_runtime": "runtime-tests", "oasis7_runtime": "required-test-oasis7_runtime-lib-oasis7_runtime"},
+             {"oasis7_chain_runtime": "runtime-tests",
+              "oasis7_runtime": "required-test-oasis7_runtime-lib-oasis7_runtime",
+              "oasis7_world_state": "required-test-oasis7_world_state-lib-oasis7_world_state"},
              ["provider_preview_wasm"], ["native-0", "native-1"]),
         )
         ch_policy = planner.materialize_execution_contracts(cfg, {
