@@ -32,6 +32,8 @@ impl Serialize for Root {
 }
 
 const ROOT_BYTES: usize = size_of::<Root>() + size_of::<Child>();
+const COMPARE_BYTES: usize = 512;
+const PEAK_BYTES: usize = ROOT_BYTES + COMPARE_BYTES;
 const INPUT: &[u8] = b"\x63abc";
 type Build = fn(&mut DecodeFrame<'_, '_>, CborSpan) -> DecodeResult<Root>;
 
@@ -93,7 +95,7 @@ fn root(
 
 #[test]
 fn root_owns_exact_same_pool_and_continuous_work() {
-    let memory = MemoryBudget::new(ROOT_BYTES + INPUT.len(), 0).unwrap();
+    let memory = MemoryBudget::new(PEAK_BYTES + INPUT.len(), 0).unwrap();
     let raw = memory.reserve(INPUT.len(), MemoryClass::Ordinary).unwrap();
     let mut allowance = work(1024, 1024);
     let result = root(&memory, &mut allowance, &mut || false, ROOT_BYTES, build).unwrap();
@@ -112,7 +114,7 @@ fn root_owns_exact_same_pool_and_continuous_work() {
 
 #[test]
 fn root_memory_work_and_visits_difference_one() {
-    let memory = MemoryBudget::new(ROOT_BYTES, 0).unwrap();
+    let memory = MemoryBudget::new(PEAK_BYTES, 0).unwrap();
     let mut allowance = work(1024, 1024);
     drop(root(&memory, &mut allowance, &mut || false, ROOT_BYTES, build).unwrap());
     let bytes = 1024 - allowance.bytes_remaining;
@@ -129,6 +131,12 @@ fn root_memory_work_and_visits_difference_one() {
         root(&memory, &mut work(1024, 1024), &mut || false, ROOT_BYTES - 1, build),
         Err(DecodeError::Memory)
     ));
+    let compare_short = MemoryBudget::new(PEAK_BYTES - 1, 0).unwrap();
+    assert!(matches!(
+        root(&compare_short, &mut work(1024, 1024), &mut || false, ROOT_BYTES, build),
+        Err(DecodeError::CompareResource)
+    ));
+    assert_eq!(compare_short.used(), 0);
     let short = MemoryBudget::new(ROOT_BYTES - 1, 0).unwrap();
     assert!(matches!(
         root(&short, &mut work(1024, 1024), &mut || false, ROOT_BYTES, build),
@@ -140,7 +148,7 @@ fn root_memory_work_and_visits_difference_one() {
 
 #[test]
 fn construction_verification_error_and_unwind_drop_before_refund() {
-    let memory = MemoryBudget::new(ROOT_BYTES, 0).unwrap();
+    let memory = MemoryBudget::new(PEAK_BYTES, 0).unwrap();
     for (construct, expected) in [
         (reject_build as Build, DecodeError::Invalid),
         (reject_verify as Build, DecodeError::Verify),
@@ -169,7 +177,7 @@ fn construction_verification_error_and_unwind_drop_before_refund() {
 
 #[test]
 fn every_cancellation_poll_leaves_no_charge() {
-    let memory = MemoryBudget::new(ROOT_BYTES, 0).unwrap();
+    let memory = MemoryBudget::new(PEAK_BYTES, 0).unwrap();
     let mut polls = 0;
     drop(root(&memory, &mut work(1024, 1024), &mut || {
         polls += 1;
@@ -244,4 +252,54 @@ fn no_capture_fn_does_not_prove_no_global_escape() {
         let escaped = slot.borrow_mut().take().unwrap();
         assert_eq!(*escaped, *b"abc");
     });
+}
+
+fn read_string(
+    frame: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+    depth: usize,
+) -> DecodeResult<String> {
+    frame.string(span, depth)
+}
+
+fn read_number(
+    frame: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+    depth: usize,
+) -> DecodeResult<u64> {
+    frame.integer(span, depth)
+}
+
+fn strings(frame: &mut DecodeFrame<'_, '_>, span: CborSpan) -> DecodeResult<Vec<String>> {
+    frame.sequence(span, 0, read_string)
+}
+
+fn numbers(frame: &mut DecodeFrame<'_, '_>, span: CborSpan) -> DecodeResult<[u64; 2]> {
+    frame.fixed_array(span, 0, read_number)
+}
+
+fn map(frame: &mut DecodeFrame<'_, '_>, span: CborSpan) -> DecodeResult<std::collections::BTreeMap<String, u64>> {
+    frame.ordered_map(span, 0, read_string, read_number)
+}
+
+#[test]
+fn typed_container_roots_keep_exact_owned_ceiling_and_strict_original() {
+    let pool = MemoryBudget::new(1 << 20, 0).unwrap();
+    let max = size_of::<Vec<String>>() + 2 * size_of::<String>() + 3;
+    let wire = b"\x82\x61a\x62bc";
+    let value = decode_budgeted_cbor_root(wire, &pool, &mut work(1 << 20, 1 << 20),
+        &mut || false, max, strings).unwrap();
+    assert_eq!(value.value().as_slice(), &["a", "bc"]);
+    assert_eq!(value.reserved_bytes(), max);
+    drop(value);
+    assert!(matches!(decode_budgeted_cbor_root(wire, &pool, &mut work(1 << 20, 1 << 20),
+        &mut || false, max - 1, strings), Err(DecodeError::Memory)));
+    let value = decode_budgeted_cbor_root(&[0x82, 1, 2], &pool, &mut work(1 << 20, 1 << 20),
+        &mut || false, size_of::<[u64; 2]>(), numbers).unwrap();
+    assert_eq!(value.value(), &[1, 2]);
+    drop(value);
+    // Duplicate map keys cannot silently overwrite a paid value.
+    assert!(matches!(decode_budgeted_cbor_root(b"\xa2\x61a\x01\x61a\x02", &pool,
+        &mut work(1 << 20, 1 << 20), &mut || false, 1 << 16, map), Err(DecodeError::Invalid)));
+    assert_eq!(pool.used(), 0);
 }

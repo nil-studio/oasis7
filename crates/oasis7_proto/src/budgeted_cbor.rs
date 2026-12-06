@@ -18,6 +18,7 @@ pub enum DecodeError {
     Work,
     Cancelled,
     Verify,
+    CompareResource,
 }
 pub type DecodeResult<T> = Result<T, DecodeError>;
 
@@ -183,6 +184,132 @@ impl<'b> DecodeFrame<'b, '_> {
             }
             let item = self.span(at, end)?;
             out.push(read(self, item, depth + 1)?);
+            at = end;
+        }
+        if at != span.end {
+            return Err(invalid());
+        }
+        Ok(out)
+    }
+
+    pub fn floating(&mut self, span: CborSpan, depth: usize) -> DecodeResult<f64> {
+        let (major, n) = self.scalar(span, depth)?;
+        let initial = *self.bytes(span)?.first().ok_or_else(invalid)?;
+        match (major, initial & 31) {
+            (0, _) => Ok(n as f64),
+            (1, _) => Ok((-1i128 - i128::from(n)) as f64),
+            (7, 25) => Ok(half(n as u16)),
+            (7, 26) => Ok(f64::from(f32::from_bits(n as u32))),
+            (7, 27) => Ok(f64::from_bits(n)),
+            _ => Err(invalid()),
+        }
+    }
+
+    pub fn boxed<T>(
+        &mut self,
+        span: CborSpan,
+        depth: usize,
+        read: fn(&mut Self, CborSpan, usize) -> DecodeResult<T>,
+    ) -> DecodeResult<Box<T>> {
+        self.pay(size_of::<T>())?;
+        read(self, span, depth).map(Box::new)
+    }
+
+    pub fn fixed_array<T, const N: usize>(
+        &mut self,
+        span: CborSpan,
+        depth: usize,
+        read: fn(&mut Self, CborSpan, usize) -> DecodeResult<T>,
+    ) -> DecodeResult<[T; N]> {
+        let (major, n, mut at) = self.head(span.start, depth)?;
+        if major != 4 || n != N as u64 {
+            return Err(invalid());
+        }
+        let mut out: [Option<T>; N] = std::array::from_fn(|_| None);
+        for item in &mut out {
+            let end = self.skip(at, depth + 1)?;
+            if end > span.end {
+                return Err(invalid());
+            }
+            let child = self.span(at, end)?;
+            *item = Some(read(self, child, depth + 1)?);
+            at = end;
+        }
+        if at != span.end {
+            return Err(invalid());
+        }
+        Ok(out.map(|v| v.expect("all array slots decoded")))
+    }
+
+    /// A qualified caller must establish the pinned BTree allocation layout
+    /// and bounded Ord semantics before entering this decoder.
+    pub fn ordered_map<K: Ord, V>(
+        &mut self,
+        span: CborSpan,
+        depth: usize,
+        key: fn(&mut Self, CborSpan, usize) -> DecodeResult<K>,
+        value: fn(&mut Self, CborSpan, usize) -> DecodeResult<V>,
+    ) -> DecodeResult<std::collections::BTreeMap<K, V>> {
+        let (major, n, mut at) = self.head(span.start, depth)?;
+        if major != 5 {
+            return Err(invalid());
+        }
+        let n = usize::try_from(n).map_err(|_| invalid())?;
+        self.pay(crate::memory_budget::requested_btree_bytes::<K, V>(n).ok_or_else(allocation)?)?;
+        let mut out = std::collections::BTreeMap::new();
+        for _ in 0..n {
+            let end = self.skip(at, depth + 1)?;
+            if end > span.end {
+                return Err(invalid());
+            }
+            let key_bytes = end - at;
+            let child = self.span(at, end)?;
+            let k = key(self, child, depth + 1)?;
+            at = end;
+            let end = self.skip(at, depth + 1)?;
+            if end > span.end {
+                return Err(invalid());
+            }
+            let child = self.span(at, end)?;
+            let v = value(self, child, depth + 1)?;
+            at = end;
+            self.tree_comparisons::<K>(n, key_bytes)?;
+            if out.insert(k, v).is_some() {
+                return Err(invalid());
+            }
+        }
+        if at != span.end {
+            return Err(invalid());
+        }
+        Ok(out)
+    }
+
+    /// Same qualification requirement as ordered_map.
+    pub fn ordered_set<T: Ord>(
+        &mut self,
+        span: CborSpan,
+        depth: usize,
+        read: fn(&mut Self, CborSpan, usize) -> DecodeResult<T>,
+    ) -> DecodeResult<std::collections::BTreeSet<T>> {
+        let (major, n, mut at) = self.head(span.start, depth)?;
+        if major != 4 {
+            return Err(invalid());
+        }
+        let n = usize::try_from(n).map_err(|_| invalid())?;
+        self.pay(crate::memory_budget::requested_btree_bytes::<T, ()>(n).ok_or_else(allocation)?)?;
+        let mut out = std::collections::BTreeSet::new();
+        for _ in 0..n {
+            let end = self.skip(at, depth + 1)?;
+            if end > span.end {
+                return Err(invalid());
+            }
+            let key_bytes = end - at;
+            let child = self.span(at, end)?;
+            let value = read(self, child, depth + 1)?;
+            self.tree_comparisons::<T>(n, key_bytes)?;
+            if !out.insert(value) {
+                return Err(invalid());
+            }
             at = end;
         }
         if at != span.end {
@@ -385,12 +512,24 @@ impl<'b> DecodeFrame<'b, '_> {
     }
 }
 
+fn half(v: u16) -> f64 {
+    let sign = if v & 0x8000 == 0 { 1.0 } else { -1.0 };
+    let e = (v >> 10) & 31;
+    let m = v & 1023;
+    match e {
+        0 => sign * f64::from(m) * 2f64.powi(-24),
+        31 if m == 0 => sign * f64::INFINITY,
+        31 => f64::NAN,
+        _ => sign * (1.0 + f64::from(m) / 1024.0) * 2f64.powi(i32::from(e) - 15),
+    }
+}
+
 struct Allocator<'a>(&'a MemoryBudget);
 impl CanonicalCborAllocator for Allocator<'_> {
     type Charge = MemoryReservation;
     fn reserve(&self, bytes: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
         self.0.reserve(bytes, MemoryClass::Ordinary)
-            .map_err(|_| CanonicalCborStreamError::ResourceLimited("paid compare"))
+            .map_err(|_| CanonicalCborStreamError::ResourceLimited("paid compare memory"))
     }
 }
 
@@ -500,6 +639,7 @@ pub fn decode_budgeted_cbor_root<R: Serialize>(
     let equal = match result {
         Ok(result) => result.map_err(|error| match error {
             CanonicalCborStreamError::Cancelled => DecodeError::Cancelled,
+            CanonicalCborStreamError::ResourceLimited("paid compare memory") => DecodeError::CompareResource,
             CanonicalCborStreamError::ResourceLimited(_) => DecodeError::Work,
             _ => DecodeError::Verify,
         })?,
