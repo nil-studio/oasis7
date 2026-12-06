@@ -155,8 +155,17 @@ impl PreparedCorePolicyEvent {
                 proposal_id,
                 profile,
             } => {
+                super::profile_governance_validation::validate_operator(
+                    state.agents.get(operator_agent_id),
+                    operator_agent_id,
+                    *proposal_id,
+                    "material",
+                )?;
+                super::profile_governance_validation::validate_material_profile(
+                    *proposal_id,
+                    profile,
+                )?;
                 let mut cell = required_agent(state, operator_agent_id)?;
-                validate_material_profile(*proposal_id, profile)?;
                 cell.last_active = now;
                 prepared.material_profile = Some((profile.kind.clone(), profile.clone()));
                 prepared.agent = Some((operator_agent_id.clone(), cell));
@@ -284,37 +293,6 @@ fn normalized_values(values: &[String]) -> Vec<String> {
     normalized.sort();
     normalized.dedup();
     normalized
-}
-
-fn validate_material_profile(
-    proposal_id: ProposalId,
-    profile: &MaterialProfileV1,
-) -> Result<(), WorldError> {
-    if proposal_id == 0 {
-        return Err(invalid("material profile governed proposal_id must be > 0"));
-    }
-    if profile.kind.trim().is_empty() {
-        return Err(invalid("material profile kind cannot be empty"));
-    }
-    if profile.tier == 0 {
-        return Err(invalid(format!(
-            "material profile tier must be >= 1: {}",
-            profile.kind
-        )));
-    }
-    if profile.category.trim().is_empty() {
-        return Err(invalid(format!(
-            "material profile category cannot be empty: {}",
-            profile.kind
-        )));
-    }
-    if profile.stack_limit <= 0 {
-        return Err(invalid(format!(
-            "material profile stack_limit must be > 0: {}",
-            profile.kind
-        )));
-    }
-    Ok(())
 }
 
 fn refreshed_industry_progress(

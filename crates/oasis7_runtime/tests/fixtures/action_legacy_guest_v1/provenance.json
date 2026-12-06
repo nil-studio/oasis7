@@ -1,0 +1,41 @@
+{
+  "repository": "nil-studio/oasis7",
+  "run_id": 47365657191,
+  "artifact_id": 15857236234,
+  "source_head": "54ac407fbc27791bbf1ebce3bcb2615faaf86e68",
+  "tested_tree": "94c2157c5722f9c89103066b168e054dff654e73",
+  "archive_sha256": "d15a6176e19559ad063522ad1cc521916d9bde41c226f509911a15a3f05f6462",
+  "extraction_run_id": 47612822480,
+  "extraction_job_id": 145966122191,
+  "extraction_source": "4b90febeda1aa26ad8f831fd05d5ea283e0188a4",
+  "files": [
+    {
+      "file": "wasm-fixtures-manifest.json",
+      "source_path": "wasm-fixtures-manifest.json",
+      "byte_len": 4063,
+      "sha256": "5f546dd22431e7d41cc6b18be02b569a454ef72b2cbd1d811bd51a47b8ec79c6",
+      "git_blob": "b6650644ff1b27f9538636025331c414c12b4b3c"
+    },
+    {
+      "file": "m1.rule.transfer.wasm",
+      "source_path": "builtin-test-resources/m1.rule.transfer.wasm",
+      "byte_len": 349764,
+      "sha256": "2d3a20151d9b8f7766ecc89a8353d0de10bb65c877e10bb898fbbec616cda316",
+      "git_blob": "ccc1887c8fc3793a56fb99f53d11c8410dc9500c"
+    },
+    {
+      "file": "m1.rule.transfer.metadata.json",
+      "source_path": "builtin-test-resources/m1.rule.transfer.metadata.json",
+      "byte_len": 8489,
+      "sha256": "5169e261937f244501d01cfcf3465cb2f81103c1d02e04874d9e7662cc0a7b6f",
+      "git_blob": "471afa97cde47a4a2d9f99a3c0457f79b8d143e2"
+    },
+    {
+      "file": "m1.rule.transfer.build-receipt.json",
+      "source_path": "builtin-test-resources/m1.rule.transfer.build-receipt.json",
+      "byte_len": 8435,
+      "sha256": "ab3e1eb20eeae06c26da1ef664613a240bafab97256ebcf18b209a65d294b397",
+      "git_blob": "799c09ffb9a83da01c3970a041ba926bbdf75ca6"
+    }
+  ]
+}
