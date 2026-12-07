@@ -1,9 +1,4 @@
 pub mod distributed;
-// transitional: #8430 (retired in PR 4/4)
-pub use oasis7_bft_protocol as distributed_bft;
-pub mod distributed_bft_v2 {
-    pub use crate::distributed_bft::v2::*;
-}
 pub mod distributed_checkpoint_lineage;
 pub mod distributed_consensus;
 pub mod distributed_dht;

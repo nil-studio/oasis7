@@ -2559,6 +2559,57 @@
         "build",
         "dev"
       ]
+    },
+    {
+      "key": "proto-bft-protocol-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#compile-topology-governance",
+      "roots": [
+        {
+          "name": "oasis7_proto",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_bft_protocol"
+        },
+        {
+          "name": "oasis7"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        }
+      ],
+      "allows": [
+        "oasis7_proto normal/build closure never depends on oasis7_bft_protocol after #8430 facade retirement; dev-dependency is retained solely for the shared serde_cbor oracle in cbor_compatibility_tests.rs"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight"
+      ]
     }
   ],
   "source_rules": [
