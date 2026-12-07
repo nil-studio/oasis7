@@ -1,13 +1,17 @@
 //! Native shared Action seed; transition owner #8335, consumer #8336/#8337.
 //! Only repository-reviewed Proto roots may use this composition seam.
-use oasis7_proto::budgeted_cbor::{CborSpan as Span, DecodeError, DecodeFrame, DecodeResult as Result};
+use oasis7_proto::budgeted_cbor::{
+    CborSpan as Span, DecodeError, DecodeFrame, DecodeResult as Result,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 mod sealed {
     pub trait Sealed: Sized {
         fn fixture() -> Self;
         #[cfg(test)]
-        fn each(mut f: impl FnMut(Self)) { f(Self::fixture()); }
+        fn each(mut f: impl FnMut(Self)) {
+            f(Self::fixture());
+        }
     }
 }
 use sealed::Sealed as Fixture;
@@ -16,56 +20,95 @@ use sealed::Sealed as Fixture;
 /// point for arbitrary Deserialize implementations or execution authority.
 pub trait ActionSeedDecode: sealed::Sealed {
     fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self>;
-    fn read_ignoring_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize, ignore: Option<&str>) -> Result<Self> {
-        if ignore.is_some() { return Err(DecodeError::Invalid); }
+    fn read_ignoring_in_frame(
+        d: &mut DecodeFrame<'_, '_>,
+        s: Span,
+        depth: usize,
+        ignore: Option<&str>,
+    ) -> Result<Self> {
+        if ignore.is_some() {
+            return Err(DecodeError::Invalid);
+        }
         Self::read_in_frame(d, s, depth)
     }
     #[doc(hidden)]
-    fn minimal_seed_fixture() -> Self { Self::fixture() }
+    fn minimal_seed_fixture() -> Self {
+        Self::fixture()
+    }
 }
-fn invalid() -> DecodeError { DecodeError::Invalid }
-fn allocation() -> DecodeError { DecodeError::Memory }
+fn invalid() -> DecodeError {
+    DecodeError::Invalid
+}
+fn allocation() -> DecodeError {
+    DecodeError::Memory
+}
 trait Fields {
     fn required<T: ActionSeedDecode>(&mut self, span: Option<Span>, depth: usize) -> Result<T>;
-    fn optional<T: ActionSeedDecode + Default>(&mut self, span: Option<Span>, depth: usize) -> Result<T>;
-    fn signatures(&mut self, span: Option<Span>, depth: usize) -> Result<BTreeMap<String,String>>;
+    fn optional<T: ActionSeedDecode + Default>(
+        &mut self,
+        span: Option<Span>,
+        depth: usize,
+    ) -> Result<T>;
+    fn signatures(&mut self, span: Option<Span>, depth: usize) -> Result<BTreeMap<String, String>>;
 }
 impl Fields for DecodeFrame<'_, '_> {
     fn required<T: ActionSeedDecode>(&mut self, span: Option<Span>, depth: usize) -> Result<T> {
         T::read_in_frame(self, span.ok_or_else(invalid)?, depth)
     }
-    fn optional<T: ActionSeedDecode + Default>(&mut self, span: Option<Span>, depth: usize) -> Result<T> {
-        match span { Some(s) => T::read_in_frame(self,s,depth), None => { self.work(0,depth)?; Ok(T::default()) } }
+    fn optional<T: ActionSeedDecode + Default>(
+        &mut self,
+        span: Option<Span>,
+        depth: usize,
+    ) -> Result<T> {
+        match span {
+            Some(s) => T::read_in_frame(self, s, depth),
+            None => {
+                self.work(0, depth)?;
+                Ok(T::default())
+            }
+        }
     }
-    fn signatures(&mut self, span: Option<Span>, depth: usize) -> Result<BTreeMap<String,String>> {
-        use oasis7_agent_api::world_action::{GOVERNANCE_SIGNATURE_LIMIT, governance_signature_slot_allowed};
+    fn signatures(&mut self, span: Option<Span>, depth: usize) -> Result<BTreeMap<String, String>> {
+        use oasis7_agent_api::world_action::{
+            GOVERNANCE_SIGNATURE_LIMIT, governance_signature_slot_allowed,
+        };
         let s = span.ok_or_else(invalid)?;
-        let (major,n,mut at) = self.head(s.start(),depth)?;
-        let n = usize::try_from(n).map_err(|_|invalid())?;
-        if major != 5 || n > GOVERNANCE_SIGNATURE_LIMIT { return Err(invalid()); }
-        self.pay(tree_charge::<String,String>(n)?)?;
+        let (major, n, mut at) = self.head(s.start(), depth)?;
+        let n = usize::try_from(n).map_err(|_| invalid())?;
+        if major != 5 || n > GOVERNANCE_SIGNATURE_LIMIT {
+            return Err(invalid());
+        }
+        self.pay(tree_charge::<String, String>(n)?)?;
         let mut result = BTreeMap::new();
         for _ in 0..n {
-            let end = self.skip(at,depth+1)?;
-            if end > s.end() { return Err(invalid()); }
-            let key_bytes = end-at;
-            let key = self.string(self.span(at,end)?,depth+1)?;
-            at=end;
-            let end = self.skip(at,depth+1)?;
-            if end > s.end() { return Err(invalid()); }
-            self.tree_comparisons::<String>(n,key_bytes)?;
-            if !governance_signature_slot_allowed(result.len(),result.contains_key(&key)) { return Err(invalid()); }
-            let value = self.string(self.span(at,end)?,depth+1)?;
-            self.tree_comparisons::<String>(n,key_bytes)?;
-            result.insert(key,value);
-            at=end;
+            let end = self.skip(at, depth + 1)?;
+            if end > s.end() {
+                return Err(invalid());
+            }
+            let key_bytes = end - at;
+            let key = self.string(self.span(at, end)?, depth + 1)?;
+            at = end;
+            let end = self.skip(at, depth + 1)?;
+            if end > s.end() {
+                return Err(invalid());
+            }
+            self.tree_comparisons::<String>(n, key_bytes)?;
+            if !governance_signature_slot_allowed(result.len(), result.contains_key(&key)) {
+                return Err(invalid());
+            }
+            let value = self.string(self.span(at, end)?, depth + 1)?;
+            self.tree_comparisons::<String>(n, key_bytes)?;
+            result.insert(key, value);
+            at = end;
         }
-        if at != s.end() { return Err(invalid()); }
+        if at != s.end() {
+            return Err(invalid());
+        }
         Ok(result)
     }
 }
-fn tree_charge<K,V>(n:usize)->Result<usize>{
-    oasis7_proto::memory_budget::requested_btree_bytes::<K,V>(n).ok_or_else(allocation)
+fn tree_charge<K, V>(n: usize) -> Result<usize> {
+    oasis7_proto::memory_budget::requested_btree_bytes::<K, V>(n).ok_or_else(allocation)
 }
 
 macro_rules! field_value {
@@ -151,24 +194,64 @@ macro_rules! integers {
         fn read_in_frame(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.integer(s,depth)}
     })*};
 }
-integers!(u8,u16,u32,u64,usize,i8,i16,i32,i64);
-impl ActionSeedDecode for bool {fn read_in_frame(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.boolean(s,depth)}}
-impl ActionSeedDecode for String {fn read_in_frame(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.string(s,depth)}}
-impl<T:ActionSeedDecode> ActionSeedDecode for Option<T>{fn read_in_frame(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{if d.null(s,depth)?{Ok(None)}else{T::read_in_frame(d,s,depth).map(Some)}}}
-impl<T:ActionSeedDecode> ActionSeedDecode for Box<T>{fn read_in_frame(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.boxed(s,depth,T::read_in_frame)}}
-impl<T:ActionSeedDecode> ActionSeedDecode for Vec<T>{fn read_in_frame(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.sequence(s,depth,T::read_in_frame)}}
-impl<T:ActionSeedDecode,const N:usize> ActionSeedDecode for [T;N]{fn read_in_frame(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.fixed_array(s,depth,T::read_in_frame)}}
-impl<K:ActionSeedDecode+Ord,V:ActionSeedDecode> ActionSeedDecode for BTreeMap<K,V>{fn read_in_frame(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.ordered_map(s,depth,K::read_in_frame,V::read_in_frame)}}
-impl<T:ActionSeedDecode+Ord> ActionSeedDecode for BTreeSet<T>{fn read_in_frame(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.ordered_set(s,depth,T::read_in_frame)}}
-impl ActionSeedDecode for f64{fn read_in_frame(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.floating(s,depth)}}
-impl ActionSeedDecode for f32{fn read_in_frame(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.floating(s,depth).map(|v|v as f32)}}
+integers!(u8, u16, u32, u64, usize, i8, i16, i32, i64);
+impl ActionSeedDecode for bool {
+    fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
+        d.boolean(s, depth)
+    }
+}
+impl ActionSeedDecode for String {
+    fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
+        d.string(s, depth)
+    }
+}
+impl<T: ActionSeedDecode> ActionSeedDecode for Option<T> {
+    fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
+        if d.null(s, depth)? {
+            Ok(None)
+        } else {
+            T::read_in_frame(d, s, depth).map(Some)
+        }
+    }
+}
+impl<T: ActionSeedDecode> ActionSeedDecode for Box<T> {
+    fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
+        d.boxed(s, depth, T::read_in_frame)
+    }
+}
+impl<T: ActionSeedDecode> ActionSeedDecode for Vec<T> {
+    fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
+        d.sequence(s, depth, T::read_in_frame)
+    }
+}
+impl<T: ActionSeedDecode, const N: usize> ActionSeedDecode for [T; N] {
+    fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
+        d.fixed_array(s, depth, T::read_in_frame)
+    }
+}
+impl<K: ActionSeedDecode + Ord, V: ActionSeedDecode> ActionSeedDecode for BTreeMap<K, V> {
+    fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
+        d.ordered_map(s, depth, K::read_in_frame, V::read_in_frame)
+    }
+}
+impl<T: ActionSeedDecode + Ord> ActionSeedDecode for BTreeSet<T> {
+    fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
+        d.ordered_set(s, depth, T::read_in_frame)
+    }
+}
+impl ActionSeedDecode for f64 {
+    fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
+        d.floating(s, depth)
+    }
+}
+impl ActionSeedDecode for f32 {
+    fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
+        d.floating(s, depth).map(|v| v as f32)
+    }
+}
 
 impl ActionSeedDecode for serde_json::Value {
-    fn read_in_frame(
-        d: &mut DecodeFrame<'_, '_>,
-        s: Span,
-        depth: usize,
-    ) -> Result<Self> {
+    fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
         use serde_json::Value;
         let (m, n, _) = d.head(s.start(), depth)?;
         match m {
@@ -206,34 +289,36 @@ impl ActionSeedDecode for serde_json::Value {
 }
 
 impl ActionSeedDecode for oasis7_agent_api::world_action::MaterialLedgerId {
-    fn read_in_frame(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{
-        use oasis7_domain_types::ledger::{BorrowedMaterialLedgerId as Borrowed, classify_material_ledger};
-        let value=d.text(s,depth)?;
-        d.comparisons(4,value.len().min(8))?;
-        d.work(value.len(),depth)?;
-        let classified=classify_material_ledger(value).map_err(|_|invalid())?;
-        let (suffix, constructor):(&str,fn(String)->Self)=match classified{
-            Borrowed::World=>return Ok(Self::World),
-            Borrowed::Agent(s)=>(s,Self::Agent),
-            Borrowed::Site(s)=>(s,Self::Site),
-            Borrowed::Factory(s)=>(s,Self::Factory),
+    fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
+        use oasis7_domain_types::ledger::{
+            BorrowedMaterialLedgerId as Borrowed, classify_material_ledger,
         };
-        d.work(suffix.len(),depth)?;
+        let value = d.text(s, depth)?;
+        d.comparisons(4, value.len().min(8))?;
+        d.work(value.len(), depth)?;
+        let classified = classify_material_ledger(value).map_err(|_| invalid())?;
+        let (suffix, constructor): (&str, fn(String) -> Self) = match classified {
+            Borrowed::World => return Ok(Self::World),
+            Borrowed::Agent(s) => (s, Self::Agent),
+            Borrowed::Site(s) => (s, Self::Site),
+            Borrowed::Factory(s) => (s, Self::Factory),
+        };
+        d.work(suffix.len(), depth)?;
         d.pay(suffix.len())?;
-        let mut owned=String::new();
-        owned.try_reserve_exact(suffix.len()).map_err(|_|allocation())?;
-        if owned.capacity()!=suffix.len(){return Err(allocation());}
+        let mut owned = String::new();
+        owned
+            .try_reserve_exact(suffix.len())
+            .map_err(|_| allocation())?;
+        if owned.capacity() != suffix.len() {
+            return Err(allocation());
+        }
         owned.push_str(suffix);
         Ok(constructor(owned))
     }
 }
 
 impl ActionSeedDecode for oasis7_agent_api::game::DecimalU64 {
-    fn read_in_frame(
-        d: &mut DecodeFrame<'_, '_>,
-        s: Span,
-        depth: usize,
-    ) -> Result<Self> {
+    fn read_in_frame(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> Result<Self> {
         let text = d.text(s, depth)?;
         d.comparisons(2, text.len())?;
         let text = d.text(s, depth)?;
@@ -299,7 +384,6 @@ impl sealed::Sealed for oasis7_agent_api::world_action::MaterialLedgerId {
         Self::World
     }
 }
-
 
 mod generated;
 
