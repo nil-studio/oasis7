@@ -71,7 +71,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
         .get_mut("mod.rs")
         .ok_or("owned graph index missing")?
         .push_str("pub(super) mod registration;\n");
-    let index = files.remove("mod.rs").ok_or("owned graph index missing")?;
+    let index = format_source(&files.remove("mod.rs").ok_or("owned graph index missing")?)?;
     let directory = root.join("crates/oasis7_world_state/src/typed_owned_graph/generated");
     for (name, source) in files {
         let path = directory.join(name);
@@ -507,7 +507,14 @@ fn render_parts_blocks(model: &Model) -> Result<Vec<String>, String> {
 fn format_source(source: &str) -> Result<String, String> {
     use std::io::Write;
     let mut process = std::process::Command::new("rustfmt")
-        .args(["--edition", "2024", "--emit", "stdout"])
+        .args([
+            "--edition",
+            "2024",
+            "--config",
+            "skip_children=true",
+            "--emit",
+            "stdout",
+        ])
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

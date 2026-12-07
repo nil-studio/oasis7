@@ -10,9 +10,9 @@ mod bindings;
 mod emitter;
 mod fixtures;
 mod model_fields;
-mod rule_json;
 mod owned_graph;
 mod registration;
+mod rule_json;
 mod wire_profile;
 
 use emitter::produce;
@@ -541,7 +541,9 @@ impl Model {
                         if let Type::Path(t) = &*i.self_ty {
                             let n = t.path.segments.last().unwrap().ident.to_string();
                             let clone_trait = i.trait_.as_ref().is_some_and(|(_, path, _)| {
-                                path.segments.last().is_some_and(|segment| segment.ident == "Clone")
+                                path.segments
+                                    .last()
+                                    .is_some_and(|segment| segment.ident == "Clone")
                             });
                             let clone_method = i.trait_.is_none() && i.items.iter().any(|item| {
                                 matches!(item, syn::ImplItem::Fn(method)
@@ -912,7 +914,10 @@ fn run() -> Result<(), String> {
         .map(PathBuf::from)
         .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
     if args.iter().any(|a| a == "--inspect-registration-contracts") {
-        if args.iter().any(|a| a.starts_with("--") && a != "--inspect-registration-contracts") {
+        if args
+            .iter()
+            .any(|a| a.starts_with("--") && a != "--inspect-registration-contracts")
+        {
             return Err("registration inspection cannot combine generator modes".into());
         }
         return registration::inspect(&root);
