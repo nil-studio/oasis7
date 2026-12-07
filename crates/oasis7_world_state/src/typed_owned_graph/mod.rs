@@ -21,6 +21,8 @@ pub use module_input::{OwnedTickModuleCallInput, OwnedTickModuleContext};
 mod primitives;
 mod registration;
 pub use registration::OwnedRegisteredAgent;
+mod body_state;
+pub use body_state::OwnedTickBodyState;
 
 fn overflow() -> ControlPageError {
     ControlPageError::Invalid("typed owned graph size")
