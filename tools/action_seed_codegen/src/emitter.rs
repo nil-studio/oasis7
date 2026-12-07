@@ -524,7 +524,6 @@ mod shard_tests {
             .parent()
             .unwrap();
         let (model, original) = closed_model(root).unwrap();
-        validate_semantic_contracts(root, &model, false).unwrap();
 
         let action = model.closure_from(&["ActionEnvelope"]).unwrap();
         let all = model.closure().unwrap();
@@ -576,6 +575,7 @@ mod shard_tests {
         )
         .unwrap();
         assert!(index.ends_with(&format_generated(&emitted).unwrap()), "{emitted}");
+        validate_semantic_contracts(root, &model, false).unwrap();
 
         // Run the same AST emitter for the two disjoint ownership subsets.
         // No second generator, regenerated files, or altered wire semantics.
