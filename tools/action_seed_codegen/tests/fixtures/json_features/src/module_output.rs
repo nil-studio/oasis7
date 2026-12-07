@@ -120,11 +120,23 @@ fn paired_raw_contract(template: &ModuleOutput) {
         serde_cbor::to_vec(&value).unwrap()
     };
     let raw = wire(&json, false);
+    let mut siblings = template.clone();
+    siblings.effects[0].params = serde_json::json!([
+        { TOKEN: "1" },
+        { TOKEN: "2" },
+    ]);
+    let siblings_wire = serde_cbor::to_vec(&siblings).unwrap();
     for candidate in [
         &raw,
         &wire(&json, true),
         &wire("{\"partial\":[1,", false),
         &wire("{} true", false),
+        &wire(" null", false),
+        &wire("null\n", false),
+        &wire("{\"$serde_json::private::RawValue\":\"1\"}", false),
+        &wire("[{\"\\u0024serde_json::private::RawValue\":\"1\"}]", false),
+        &wire("{\"a\":1,\"$serde_json::private::RawValue\":\"2\"}", false),
+        &siblings_wire,
     ] {
         let original = serde_cbor::from_slice::<ModuleOutput>(candidate);
         let memory = MemoryBudget::new(32 << 20, 0).unwrap();
