@@ -466,6 +466,44 @@ class CargoBoundaries(unittest.TestCase):
         self.assertTrue(any(r['status'] == 'coverage_gap' for r in diagnostic['results']))
         self.assertEqual(checker.inspect(self.root, config, plan={})['timings']['build_profiles'], 3)
 
+    def test_exact_profile_check_dedup_preserves_graphs_and_failed_builds(self):
+        self.write('.gitignore', '/target/\n')
+        self.rule['profiles'] = [
+            dict(id=name, target='host', default_features=defaults, features=[], mode=mode)
+            for name, defaults, mode in (
+                ('production', False, 'production'), ('production_alias', False, 'production'),
+                ('tests', False, 'test'), ('tests_alias', False, 'test'),
+                ('default', True, 'production'))]
+        self.rule['required_profiles'] = [p['id'] for p in self.rule['profiles']]
+        self.command('cargo', 'generate-lockfile', '--offline')
+        self.command('git', 'add', '.')
+        self.command('git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture',
+                     'commit', '-qm', 'clean profile inputs')
+        report = self.inspect()
+        rows = {r['profile']['id']: r for r in report['results'] if r.get('view') == 'build'}
+        self.assertEqual(report['timings']['graph_profiles'], 5)
+        self.assertEqual(report['timings']['build_profiles'], 3)
+        self.assertEqual(report['timings']['deduplicated_build_profiles'], 2)
+        for alias, original in (('production_alias', 'production'), ('tests_alias', 'tests')):
+            self.assertEqual(rows[original]['status'], 'pass')
+            self.assertEqual(rows[alias]['status'], 'covered_by_same_run')
+            self.assertEqual(rows[alias]['covered_by']['profile'], original)
+            self.assertEqual(rows[alias]['deferred_command'], rows[original]['command'])
+        self.assertEqual(rows['default']['status'], 'pass')
+        # Every profile still receives its own graph and policy check.
+        self.assertEqual({r['profile']['id'] for r in report['results'] if r.get('view') == 'closure'},
+                         set(self.rule['required_profiles']))
+        self.write('root/src/lib.rs', '#[cfg(test)] compile_error!("broken test target");\n')
+        self.command('git', 'add', 'root/src/lib.rs')
+        self.command('git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture',
+                     'commit', '-qm', 'broken test input')
+        failed = self.inspect()
+        self.assertEqual({r['profile']['id'] for r in failed['results'] if r['status'] == 'inspection_error'},
+                         {'tests', 'tests_alias'})
+        self.assertEqual(failed['timings']['build_profiles'], 4)
+        self.assertEqual(failed['timings']['deduplicated_build_profiles'], 1)
+
+
     def test_trusted_selection_preserves_target_conditions_and_host_build_tools(self):
         self.package('root', "[target.'cfg(windows)'.dependencies]\nmiddle={path=\"../middle\"}\n")
         self.rule['forbidden'] = [dict(name='absent')]
