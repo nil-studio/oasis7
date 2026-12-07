@@ -458,6 +458,62 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
         self.write('crates/oasis7_viewer/src/lib.rs', 'pub fn view() {}\n')
         self.base = self.commit()
 
+    def test_registry_retirement_shadow_requires_exact_manifest_delta(self):
+        registry = 'scripts/cargo-dev-architecture.json'
+        path = 'crates/oasis7_runtime_host/Cargo.toml'
+        target = 'crates/oasis7_runtime/Cargo.toml'
+        owner = 'oasis7_runtime_host'
+        old_manifest = Path(path).read_text() + (
+            '[dev-dependencies]\noasis7_runtime={path="../oasis7_runtime",'
+            'default-features=false,features=["alpha","beta"]}\n')
+        self.write(path, old_manifest)
+        self.write(target, Path(target).read_text() + '[features]\nalpha=[]\nbeta=[]\n')
+
+        def entry(feature):
+            return dict(fact=['internal-dependency-feature', owner, path, 'oasis7_runtime',
+                              target, 'dev', '<unconditional>', 'oasis7_runtime', feature],
+                        state='active', reason='existing request', owner_role='fixture',
+                        issue=1, exit_condition='retire after proof')
+
+        def write_registry(entries, rules=None):
+            self.write(registry, json.dumps(dict(revision=1, rules=rules or [], source_rules=[],
+                                                feature_policy=dict(revision=1, entries=entries))))
+
+        write_registry([entry('alpha'), entry('beta')])
+        base = self.commit()
+        retired = old_manifest.replace(',features=["alpha","beta"]', '')
+        write_registry([])
+        self.write(path, retired)
+        head = self.commit()
+        reason = 'feature registry manifest retirement proof shadow: owners=1; routing unchanged'
+        for profile in ('pr-fast', 'main-fast'):
+            plan = selector.select(self.config, base, head, profile=profile, policy_ref=base)
+            self.assertEqual(plan['scope'], 'targeted', plan['reasons'])
+            self.assertEqual(plan['architecture']['mode'], 'full')
+            self.assertEqual(plan['windows_qualification']['mode'], 'full')
+            self.assertIn(reason, plan['reasons'])
+
+        for name, manifest, entries, rules in (
+                ('missing-retirement', old_manifest, [], None),
+                ('unregistered-removal', retired, [entry('beta')], None),
+                ('default-change', retired.replace('default-features=false', 'default-features=true'), [], None),
+                ('rule-change', retired, [], [{'key': 'changed'}]),
+                ('replaced-feature', old_manifest.replace('["alpha","beta"]', '["gamma"]'), [], None)):
+            with self.subTest(name=name):
+                self.git('checkout', '-q', base)
+                self.write(path, manifest)
+                write_registry(entries, rules)
+                candidate = self.commit()
+                plan = selector.select(self.config, base, candidate, profile='pr-fast', policy_ref=base)
+                self.assertNotIn(reason, plan['reasons'])
+                self.assertEqual(plan['architecture']['mode'], 'full')
+        self.git('checkout', '-q', head)
+        self.write('crates/oasis7_context/src/lib.rs', 'pub fn mixed() {}\n')
+        mixed = selector.select(self.config, base, self.commit(), profile='pr-fast', policy_ref=base)
+        self.assertNotIn(reason, mixed['reasons'])
+        self.assertEqual(mixed['architecture']['mode'], 'full')
+
+
     def test_workspace_member_manifest_and_internal_lock_edges_scope_and_include_lock_consumers(self):
         self.write(
             'crates/oasis7_runtime_host/Cargo.toml',
