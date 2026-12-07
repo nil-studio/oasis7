@@ -1127,7 +1127,16 @@ run_rustsec_advisory_check() {
   else
     run ./scripts/ensure-cargo-deny.sh
   fi
-  run cargo deny --locked --all-features check advisories bans
+  run cargo deny --locked --all-features check bans
+  if [[ "${OASIS7_RUSTSEC_ADVISORY_NON_BLOCKING:-0}" == 1 && "${tier:-required}" == required ]]; then
+    local advisory_rc=0
+    run cargo deny --locked --all-features check advisories || advisory_rc=$?
+    if (( advisory_rc != 0 )); then
+      echo "::warning title=RustSec advisory check failed (non-blocking in PR CI)::cargo deny --locked --all-features check advisories exited with ${advisory_rc}; PR CI does not block on RustSec advisories, full CI remains blocking" >&2
+    fi
+  else
+    run cargo deny --locked --all-features check advisories
+  fi
 }
 
 run_oasis7_llm_baseline_fixture_smoke() {
