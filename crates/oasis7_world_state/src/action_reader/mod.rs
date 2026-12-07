@@ -316,6 +316,27 @@ impl Decode for serde_json::Value {
     }
 }
 
+impl Decode for oasis7_agent_api::game::DecimalU64 {
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
+        let text = d.text(s, depth)?;
+        d.comparisons(2, text.len())?;
+        let text = d.text(s, depth)?;
+        if text.is_empty()
+            || (text.len() > 1 && text.starts_with('0'))
+            || !text.bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err(invalid());
+        }
+        Ok(Self(text.parse::<u64>().map_err(|_| invalid())?))
+    }
+}
+#[cfg(test)]
+impl Fixture for oasis7_agent_api::game::DecimalU64 {
+    fn fixture() -> Self {
+        Self(0)
+    }
+}
+
 // Local trait adapters are generated from the retained roots' verified AST.
 macro_rules! delegate_shared_decode {
     ($ty:path) => {

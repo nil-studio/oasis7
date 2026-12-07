@@ -10,7 +10,6 @@ mod support_003;
 #[path = "generated_wasm.rs"]
 mod wasm;
 
-delegate_shared_seed!(oasis7_agent_api::game::DecimalU64, fixture);
 delegate_shared_seed!(oasis7_agent_api::world_action::Action, fixture);
 delegate_shared_seed!(oasis7_agent_api::world_action::BodyKernelView, fixture);
 delegate_shared_seed!(
