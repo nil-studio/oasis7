@@ -5764,6 +5764,7 @@ dependencies = [
  "oasis7_net",
  "oasis7_node",
  "oasis7_observability",
+ "oasis7_protected_bft",
  "oasis7_proto",
  "oasis7_runtime",
  "oasis7_runtime_host",

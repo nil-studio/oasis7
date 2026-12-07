@@ -484,7 +484,7 @@ fn wire3_committed_archive_replays_original_world_without_live_ledger() {
 }
 
 fn committed_archive() {
-    use oasis7_distfs::protected_bft_v3::{
+    use oasis7_protected_bft::protected_bft_v3::{
         BftSuccessorWindowSourceV1, LocalBftSuccessorArchiveStoreV1,
     };
     use oasis7_formal_protocol::bft::verify_formal_bft_handoff_v2;
@@ -590,7 +590,7 @@ fn committed_archive() {
     use super::super::super::formal_dependencies::{
         BUSINESS_INDEX_MAX_NODE_BYTES, MAX_RETAINED_INDEX_TOTAL_BYTES,
     };
-    use oasis7_distfs::protected_bft_v3::{
+    use oasis7_protected_bft::protected_bft_v3::{
         BftSuccessorWindowArchiveEntryV1, BftSuccessorWindowArchiveRefV1,
     };
     let mut excessive = reopened
@@ -725,7 +725,7 @@ fn wire3_first_reserve_cli_reprices_exact_local_and_received_candidates_from_ori
 }
 
 fn first_reserve_price_case() {
-    use oasis7_distfs::protected_bft_v3::LocalBftSuccessorArchiveStoreV1;
+    use oasis7_protected_bft::protected_bft_v3::LocalBftSuccessorArchiveStoreV1;
 
     let h = qualified_handoff_v3();
     let root = Scratch::new();

@@ -6,7 +6,7 @@
 //! before publication. This module does not install a world, sign, serve HTTP,
 //! allocate a transfer budget, or change the live Node/Chain paths.
 use oasis7_client_api::world_service::{FormalBftHeaderReadHeadV4, FormalBftHeaderReadRequestV4};
-use oasis7_distfs::protected_bft_v3::{BftSuccessorWindowCutV1, BftSuccessorWindowSourceV1};
+use oasis7_protected_bft::protected_bft_v3::{BftSuccessorWindowCutV1, BftSuccessorWindowSourceV1};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BftRead4SuccessorCutCandidateV1 {
@@ -73,7 +73,7 @@ mod tests {
     use oasis7_client_api::world_service::{
         FormalBftHeaderReadTargetV4, FormalReadAnchorRefV1, WorldIdentity,
     };
-    use oasis7_distfs::protected_bft_v3::BftSuccessorWindowArchiveRefV1;
+    use oasis7_protected_bft::protected_bft_v3::BftSuccessorWindowArchiveRefV1;
 
     fn digest(n: u8) -> String {
         format!("{n:02x}").repeat(32)

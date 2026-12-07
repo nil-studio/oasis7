@@ -1,6 +1,6 @@
 //! Explicit activation of the original Node private H namespace.
 use super::*;
-use oasis7_distfs::protected_bft_v3::{
+use oasis7_protected_bft::protected_bft_v3::{
     BftPrivateRetentionAttestorV1, BftPrivateRetentionCreationMarkerV1,
     BftSuccessorWindowArchiveRefV1, BftSuccessorWindowSourceV1, LocalBftSuccessorArchiveStoreV1,
 };
@@ -165,7 +165,7 @@ pub(super) fn run(config_path: &Path, source_path: &Path, mode: Mode<'_>) -> Res
     }
 
     if matches!(mode, Mode::ReadyFirst) {
-        use oasis7_distfs::protected_bft_v3::{
+        use oasis7_protected_bft::protected_bft_v3::{
             BftFirstReservedOriginalV1, BftSignerProviderV3,
         };
         let (attestor, trust) = protection.ok_or("first Ready requires source authority")?;
@@ -179,7 +179,7 @@ pub(super) fn run(config_path: &Path, source_path: &Path, mode: Mode<'_>) -> Res
             .ready_local
             .ok_or("first Ready requires a pinned completed Local identity")?;
         ready_local.validate().map_err(|error| error.to_string())?;
-        oasis7_distfs::protected_bft_v3::validate_successor_source_for_binding_v3(
+        oasis7_protected_bft::protected_bft_v3::validate_successor_source_for_binding_v3(
             &pin.source,
             &binding,
         )
@@ -435,7 +435,7 @@ fn verify_archive(config: &Config, source_config: SourceConfig) -> Result<(), St
         .validate_for(&binding)
         .map_err(|error| error.to_string())?;
     for pin in &pins {
-        oasis7_distfs::protected_bft_v3::validate_successor_source_for_binding_v3(
+        oasis7_protected_bft::protected_bft_v3::validate_successor_source_for_binding_v3(
             &pin.source,
             &binding,
         )
@@ -444,7 +444,7 @@ fn verify_archive(config: &Config, source_config: SourceConfig) -> Result<(), St
     if attestor.provider_public_key != trust.provider_public_key {
         return Err("archive verifier independent source pins differ".into());
     }
-    use oasis7_distfs::protected_bft_v3::BftFirstReserveSourceV1;
+    use oasis7_protected_bft::protected_bft_v3::BftFirstReserveSourceV1;
     let mut reports = Vec::with_capacity(pins.len());
     // Keep only one authenticated input hold live at a time. Each replay
     // independently opens the archived H; no live ledger/cache fills a gap.

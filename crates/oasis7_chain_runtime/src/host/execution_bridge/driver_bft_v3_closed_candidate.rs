@@ -2,7 +2,7 @@
 use super::super::node_execution::{capture_h_index, node_material_identity};
 use super::*;
 use oasis7_consensus::tendermint_v3::BftHeaderValueV3;
-use oasis7_distfs::protected_bft_v3::{
+use oasis7_protected_bft::protected_bft_v3::{
     BftFirstReservationPriceV1, BftPrivateRetentionAdmissionInputRefV1,
     BftPrivateRetentionAdmissionInputV1, BftPrivateRetentionCreationMarkerV1,
     BftPrivateRetentionInputObjectKindV1 as Kind,
@@ -407,8 +407,8 @@ impl FormalBftHeaderLedgerExecutionV3 {
     pub(crate) fn archive_first_original_local(
         &self,
         archive: &LocalBftSuccessorArchiveStoreV1,
-        binding: &oasis7_distfs::protected_bft_v3::BftSignerBindingV3,
-        attestor: &oasis7_distfs::protected_bft_v3::BftPrivateRetentionAttestorV1,
+        binding: &oasis7_protected_bft::protected_bft_v3::BftSignerBindingV3,
+        attestor: &oasis7_protected_bft::protected_bft_v3::BftPrivateRetentionAttestorV1,
         marker: &BftPrivateRetentionCreationMarkerV1,
         actions: Vec<u8>,
     ) -> Result<
@@ -428,8 +428,8 @@ impl FormalBftHeaderLedgerExecutionV3 {
     pub(crate) fn archive_first_original_received(
         &self,
         archive: &LocalBftSuccessorArchiveStoreV1,
-        binding: &oasis7_distfs::protected_bft_v3::BftSignerBindingV3,
-        attestor: &oasis7_distfs::protected_bft_v3::BftPrivateRetentionAttestorV1,
+        binding: &oasis7_protected_bft::protected_bft_v3::BftSignerBindingV3,
+        attestor: &oasis7_protected_bft::protected_bft_v3::BftPrivateRetentionAttestorV1,
         marker: &BftPrivateRetentionCreationMarkerV1,
         package: &oasis7_node::NodeBftPrivateCandidatePackageV3,
     ) -> Result<
@@ -475,8 +475,8 @@ impl FormalBftHeaderLedgerExecutionV3 {
     fn archive_first_original_input(
         &self,
         archive: &LocalBftSuccessorArchiveStoreV1,
-        binding: &oasis7_distfs::protected_bft_v3::BftSignerBindingV3,
-        attestor: &oasis7_distfs::protected_bft_v3::BftPrivateRetentionAttestorV1,
+        binding: &oasis7_protected_bft::protected_bft_v3::BftSignerBindingV3,
+        attestor: &oasis7_protected_bft::protected_bft_v3::BftPrivateRetentionAttestorV1,
         marker: &BftPrivateRetentionCreationMarkerV1,
         actions: Vec<u8>,
         received: Option<&oasis7_node::NodeBftPrivateCandidatePackageV3>,
@@ -489,7 +489,7 @@ impl FormalBftHeaderLedgerExecutionV3 {
         ),
         String,
     > {
-        use oasis7_distfs::protected_bft_v3::{
+        use oasis7_protected_bft::protected_bft_v3::{
             BftPrivateRetentionInputObjectV1, BftPrivateRetentionKeyV1,
         };
         let (private_origin, retained_h) =
@@ -657,7 +657,7 @@ impl FormalBftHeaderLedgerExecutionV3 {
         actions_cbor: Vec<u8>,
         mutation: Option<&str>,
     ) -> (serde_json::Value, String, String) {
-        use oasis7_distfs::protected_bft_v3::{
+        use oasis7_protected_bft::protected_bft_v3::{
             BftPrivateRetentionAdmissionInputV1, BftPrivateRetentionInputObjectV1,
             BftPrivateRetentionKeyV1, BftPrivateRetentionSourceV1,
         };
@@ -858,7 +858,7 @@ impl FormalBftHeaderLedgerExecutionV3 {
         let marker = BftPrivateRetentionCreationMarkerV1 {
             schema_version: 1,
             creation_identity,
-            source: oasis7_distfs::protected_bft_v3::BftPrivateRetentionSourceV1 {
+            source: oasis7_protected_bft::protected_bft_v3::BftPrivateRetentionSourceV1 {
                 binding_digest: source.binding_digest.clone(),
                 handoff_digest: source.handoff_record_id.clone(),
                 material_source_digest: source.material_identity.clone(),
