@@ -755,9 +755,20 @@ class TemporaryFormalProtectedBftFixtureProbe(unittest.TestCase):
                         stderr_tail=result.stderr[-5000:])), flush=True)
                     self.assertEqual(result.returncode, 0,
                                      '\n'.join(errors[-8:]) + result.stderr[-5000:])
-                    self.assertRegex('\n'.join(output), r'2 passed; 0 failed; 0 ignored')
-                    self.assertIn('native_typed_rotation_proofs_are_archived_before_release_and_cold_retry_never_resigns ... ok', '\n'.join(output))
-                    self.assertIn('rotation_archive_rejects_declared_65_entries_before_allocating_records ... ok', '\n'.join(output))
+                    self.assertRegex('\n'.join(output), r'6 passed; 0 failed; 0 ignored')
+                    prefix = 'protected_bft_v3::rotation::tests::'
+                    expected = {
+                        prefix + 'native_typed_rotation_proofs_are_archived_before_release_and_cold_retry_never_resigns',
+                        prefix + 'rotation_archive_rejects_declared_65_entries_before_allocating_records',
+                        prefix + 'fresh_coverage_tests::native_fresh_retention_activates_atomically_and_cold_retry_returns_original',
+                        prefix + 'fresh_coverage_tests::native_fresh_retention_lost_commit_acknowledgement_recovers_only_after_fence',
+                        prefix + 'fresh_coverage_tests::native_fresh_retention_mismatched_atomic_readback_never_releases_receipt',
+                        prefix + 'fresh_coverage_tests::first_reservation_tests::native_first_reserve_prices_exact_original_inventory_and_cold_retries',
+                    }
+                    passed = [line[len('test '):-len(' ... ok')] for line in output
+                              if line.startswith('test ') and line.endswith(' ... ok')]
+                    self.assertEqual(len(passed), len(expected), output)
+                    self.assertEqual(set(passed), expected, output)
                     formal_libs = [u for u in units if u['owner'] == 'oasis7_formal_protocol'
                                    and not u['test']]
                     self.assertTrue(formal_libs, units)
