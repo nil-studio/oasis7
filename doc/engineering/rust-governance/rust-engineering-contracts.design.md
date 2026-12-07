@@ -251,6 +251,10 @@ Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；承接 [REQ-RUST-005](
 
 为降低迁移风险，允许保留短期 `pub use` 兼容路径。但在包图中，只要消费者仍依赖旧 facade，重编扇出就不会减少，因此兼容路径必须在同一计划内退役。纯移动应以 Git rename 形式提交：[切片检查](../workflow/pr-slicing-and-circuit-breaker.md)按 `--numstat -M` 计算有效 churn，路径改写只计实际修改的行；文件数量较多的原子移动须在 PR 中说明理由。
 
+<a id="formal-fixture-production-isolation"></a>
+
+**Formal 测试夹具所有权（#8456）。** `oasis7_formal_fixture_source` 与 `oasis7_formal_fixture_support` 是预准入的 test-only owner，不得被普通生产 normal/build 依赖闭包触达。Formal、Consensus、DistFS、Protected BFT、Chain、Runtime、World Service、Node 禁止直接 normal/build 声明；World State 仅允许后续受 Feature registry 精确登记的 native optional `test-support` 边，默认及 no-default 的 host/WASM 生产解析图均不得触达上述 owner。此规则先于新 member 与消费者迁移落地，不改变已有测试签名、权限、fixture 唯一事实源或原架构规则，不允许把测试 feature 设为默认。后续按真实生产非默认 feature profile 及消费者补齐精确证据；完整测试和实际编译成本另行验收。
+
 **候选决策（基线同上）：**
 
 | 候选 | 依据 | 决策 |

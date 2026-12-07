@@ -2707,6 +2707,156 @@
         "build",
         "dev"
       ]
+    },
+    {
+      "key": "formal-fixture-native-consumer-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#formal-fixture-production-isolation",
+      "roots": [
+        {
+          "name": "oasis7_formal_protocol",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_consensus",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_distfs",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_protected_bft",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_chain_runtime",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_runtime",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_world_service",
+          "source": null,
+          "version": "0.1.0"
+        },
+        {
+          "name": "oasis7_node",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_formal_fixture_source"
+        },
+        {
+          "name": "oasis7_formal_fixture_support"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        }
+      ],
+      "allows": [
+        "Fixture ownership is test-only; World State's separately registered native optional test-support activation is not a production profile."
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight"
+      ]
+    },
+    {
+      "key": "formal-fixture-world-state-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#formal-fixture-production-isolation",
+      "roots": [
+        {
+          "name": "oasis7_world_state",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_formal_fixture_source"
+        },
+        {
+          "name": "oasis7_formal_fixture_support"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "lightweight",
+          "target": "host",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "wasm-default",
+          "target": "wasm32-unknown-unknown",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "wasm-lightweight",
+          "target": "wasm32-unknown-unknown",
+          "default_features": false,
+          "features": [],
+          "mode": "production"
+        }
+      ],
+      "allows": [
+        "Fixture ownership is test-only; World State's separately registered native optional test-support activation is not a production profile."
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "lightweight",
+        "wasm-default",
+        "wasm-lightweight"
+      ]
     }
   ],
   "source_rules": [

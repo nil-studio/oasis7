@@ -1690,6 +1690,69 @@ class CommittedWorkspaceFeaturePolicy(unittest.TestCase):
                 self.assertTrue(violations, f'expected violation for [{section}] oasis7_distfs')
 
 
+class FormalFixtureProductionIsolationTests(unittest.TestCase):
+    def test_native_optional_fixture_is_test_only_and_production_paths_fail_closed(self):
+        real = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))
+        keys = ('formal-fixture-native-consumer-isolation', 'formal-fixture-world-state-isolation')
+        rules = [copy.deepcopy(next(r for r in real['rules'] if r['key'] == key)) for key in keys]
+        self.assertEqual({r['name'] for r in rules[0]['roots']}, {
+            'oasis7_formal_protocol', 'oasis7_consensus', 'oasis7_distfs',
+            'oasis7_protected_bft', 'oasis7_chain_runtime', 'oasis7_runtime',
+            'oasis7_world_service', 'oasis7_node',
+        })
+        self.assertEqual(rules[0]['declaration_kinds'], ['normal', 'build'])
+        self.assertEqual(rules[1]['declaration_kinds'], [])
+        self.assertEqual({(p['target'], p['default_features']) for p in rules[1]['profiles']},
+                         {('host', True), ('host', False), ('wasm32-unknown-unknown', True),
+                          ('wasm32-unknown-unknown', False)})
+        for rule in rules:
+            self.assertEqual({f['name'] for f in rule['forbidden']},
+                             {'oasis7_formal_fixture_source', 'oasis7_formal_fixture_support'})
+            self.assertTrue(all(p['mode'] == 'production' for p in rule['profiles']))
+        rules[0]['roots'] = [r for r in rules[0]['roots'] if r['name'] == 'oasis7_formal_protocol']
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            members = ('oasis7_formal_protocol', 'oasis7_world_state',
+                       'oasis7_formal_fixture_source', 'oasis7_formal_fixture_support')
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nresolver = "2"\nmembers = ' + json.dumps(list(members)) + '\n')
+            for name in members:
+                (root / name / 'src').mkdir(parents=True)
+                (root / name / 'src/lib.rs').write_text('')
+                (root / name / 'Cargo.toml').write_text(
+                    '[package]\nname = "' + name + '"\nversion = "0.1.0"\nedition = "2024"\n')
+            upstream = root / rules[0]['upstream'].split('#')[0]
+            upstream.parent.mkdir(parents=True)
+            upstream.write_text('<a id="formal-fixture-production-isolation"></a>\n')
+            formal = root / 'oasis7_formal_protocol/Cargo.toml'
+            world = root / 'oasis7_world_state/Cargo.toml'
+            formal_base, world_base = formal.read_text(), world.read_text()
+            edge = 'oasis7_formal_fixture_source = { path = "../oasis7_formal_fixture_source" }\n'
+            optional = ('[target.\'cfg(not(target_arch = "wasm32"))\'.dependencies]\n'
+                        'oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support", optional = true }\n')
+            features = '[features]\ntest-support = ["dep:oasis7_formal_fixture_support"]\n'
+            formal.write_text(formal_base + '[dev-dependencies]\n' + edge)
+            world.write_text(world_base + optional + features)
+            checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+            checker.run(root, ['git', 'init', '-q'])
+            checker.run(root, ['git', 'add', '.'])
+            checker.run(root, ['git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture', 'commit', '-qm', 'init'])
+            config = {'revision': 1, 'rules': rules}
+            def violations():
+                checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+                report = checker.inspect(root, config, builds=False)
+                self.assertFalse([r for r in report['results'] if r['status'] == 'inspection_error'], report)
+                return [r for r in report['results'] if r['status'] == 'violation']
+            self.assertEqual(violations(), [])
+            formal.write_text(formal_base + '[dependencies]\n' + edge)
+            self.assertTrue(any(r['view'] == 'declaration' for r in violations()))
+            formal.write_text(formal_base + '[dev-dependencies]\n' + edge)
+            world.write_text(world_base + optional + features + 'default = ["test-support"]\n')
+            self.assertTrue(any(r['view'] == 'closure' for r in violations()))
+            world.write_text(world_base + optional.replace(', optional = true', '') + '[features]\n')
+            self.assertTrue(any(r['view'] == 'closure' for r in violations()))
+
+
 class SourceRuleTests(unittest.TestCase):
     def setUp(self):
         self.repo_root = HERE.parent
