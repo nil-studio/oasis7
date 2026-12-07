@@ -44,6 +44,13 @@ impl ModuleBusinessFailureView for PaidModuleBusinessError {
     }
 }
 impl PaidModuleBusinessError {
+    /// Move the funded original error into a fatal caller boundary without cloning.
+    /// The caller must still poison its actual transaction/context at that boundary.
+    pub(in crate::world) fn into_fatal(self) -> PagedActionError {
+        let Self { value, _fee } = self;
+        crate::world::effect_event_stage::StageError::PaidWorld { error: value, _fee }.into()
+    }
+
     /// Admit both original Debug source scans before the VM diagnostic writer.
     pub(in crate::world) fn admit_debug<C: FnMut() -> bool>(
         &self,

@@ -604,3 +604,70 @@ fn historical_hot_append_domain_still_rejects_module_call_failed() {
     ));
     assert_eq!(stage.events.len(), before);
 }
+
+#[test]
+fn rule_audit_consumer_preserves_hot_cause_and_rejects_wrong_action_before_append() {
+    for wrong_cause in [false, true] {
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let pages = pages(&memory);
+        let world = World::new();
+        let owner = owner(world, &pages);
+        let mut quota = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+        let mut tx = ExecutionTransaction::begin(
+            parent(owner.roots().clone()),
+            [8; 32],
+            &pages,
+            &memory,
+            limits(),
+        )
+        .unwrap();
+        let mut sink = pages.clone();
+        let backend =
+            IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 1 << 20)
+                .unwrap();
+        let mut stage = TrustedCommandStage::new_indexed(owner_world(&owner), &backend).unwrap();
+        let record = crate::RuleDecisionRecord {
+            action_id: 7,
+            module_id: "instance/规则".into(),
+            stage: crate::ModuleSubscriptionStage::PreAction,
+            verdict: crate::RuleVerdict::Allow,
+            override_action: None,
+            cost: crate::ResourceDelta::default(),
+            notes: vec!["literal oracle".into()],
+        };
+        let cause = Some(crate::CausedBy::Action(if wrong_cause { 8 } else { 7 }));
+        let (id, _, _) = World::preview_next_event_id(stage.next_event_id, stage.next_event_id_era);
+        let source = WorldEvent {
+            id,
+            time: stage.now,
+            caused_by: cause,
+            body: WorldEventBody::RuleDecisionRecorded(record.clone()),
+        };
+        let paid = backend
+            .with_io(|_, _, _, ctx| ctx.clone_tick_event_graph(&source, 1 << 20))
+            .unwrap();
+        let before = stage.events.len();
+        let next = stage.next_event_id;
+        let result = stage.append_indexed_rule_event(&backend, 7, paid);
+        if wrong_cause {
+            assert!(result.is_err());
+            assert_eq!(stage.events.len(), before);
+            assert_eq!(stage.next_event_id, next);
+            assert!(backend.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+        } else {
+            assert_eq!(result.unwrap(), id);
+            let mut hot = World::new();
+            hot.next_event_id = next;
+            hot.state.time = stage.now;
+            hot.record_rule_decision(record, Some(crate::CausedBy::Action(7)))
+                .unwrap();
+            assert_eq!(
+                stage.events.last().unwrap(),
+                hot.journal.events.last().unwrap()
+            );
+            assert!(!backend.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+        }
+    }
+}

@@ -54,6 +54,23 @@ fn is_module_event(body: &WorldEventBody) -> bool {
     )
 }
 
+enum EventDomain {
+    Module,
+    Rule(u64),
+}
+impl EventDomain {
+    fn accepts(&self, event: &crate::WorldEvent) -> bool {
+        match self {
+            Self::Module => event.caused_by.is_none() && is_module_event(&event.body),
+            Self::Rule(action_id) => {
+                event.caused_by == Some(crate::CausedBy::Action(*action_id))
+                    && matches!(&event.body, WorldEventBody::RuleDecisionRecorded(record)
+                        if record.action_id == *action_id)
+            }
+        }
+    }
+}
+
 impl TrustedCommandStage<'_> {
     /// Consume one fully owned module DATA event into this exact indexed Stage.
     ///
@@ -82,12 +99,43 @@ impl TrustedCommandStage<'_> {
         })
     }
 
+    /// Consume the original action-caused Rule audit after the entire route.
+    /// This appends history only; a Rule record has no gameplay field reducer.
+    pub(in crate::world) fn append_indexed_rule_event<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_indexed_event_in_domain(io, event, EventDomain::Rule(action_id), |_, _| Ok(()))
+    }
+
     /// One ownership/metadata/counter kernel. Only Stage children can provide
     /// a prepared field installation; this is not an external skip-effects flag.
     pub(super) fn append_indexed_module_event_using<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         event: OwnedTickEvent,
+        apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_indexed_event_in_domain(io, event, EventDomain::Module, apply)
+    }
+
+    fn append_indexed_event_in_domain<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+        domain: EventDomain,
         apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -142,11 +190,7 @@ impl TrustedCommandStage<'_> {
         let value = event.value();
         let (expected_id, next_event_id, next_event_id_era) =
             World::preview_next_event_id(self.next_event_id, self.next_event_id_era);
-        if value.id != expected_id
-            || value.time != self.now
-            || value.caused_by.is_some()
-            || !is_module_event(&value.body)
-        {
+        if value.id != expected_id || value.time != self.now || !domain.accepts(value) {
             latch(io, "ordinary module event metadata or domain mismatch");
             return Err(fatal(
                 io,

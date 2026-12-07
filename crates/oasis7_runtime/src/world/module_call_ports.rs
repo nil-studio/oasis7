@@ -227,6 +227,27 @@ pub(in crate::world) fn execute_module_call_for_target<T: ModuleCallTarget + ?Si
     input: T::Input,
     sandbox: &mut T::Backend<'_>,
 ) -> Result<T::Output, ModuleCallFaultOf<T>> {
+    execute_module_call_for_target_with_trace(
+        target, module_id, state_key, manifest, trace_id, input, sandbox,
+    )
+    .map(|(_trace, output)| output)
+}
+
+/// Preserve the actual trace and output owners for a route's later batch read.
+/// Failure publication and suffix processing remain the original single kernel;
+/// no output/trace copy or raw-call observation is introduced here. Successful
+/// pure-policy hooks only emit policy.allow (or nothing), so their internal raw
+/// outputs cannot contribute rule.decision to a successful Rule route. Revisit
+/// capture semantics if that closed hook contract is ever expanded.
+pub(in crate::world) fn execute_module_call_for_target_with_trace<T: ModuleCallTarget + ?Sized>(
+    target: &mut T,
+    module_id: &str,
+    state_key: &str,
+    manifest: &ModuleManifest,
+    trace_id: ModuleTraceOwner,
+    input: T::Input,
+    sandbox: &mut T::Backend<'_>,
+) -> Result<(ModuleTraceOwner, T::Output), ModuleCallFaultOf<T>> {
     let input_bytes = input.bytes().len() as u64;
     let output =
         match target.call_module_raw_for_call(module_id, trace_id.text(), input, manifest, sandbox)
@@ -252,5 +273,5 @@ pub(in crate::world) fn execute_module_call_for_target<T: ModuleCallTarget + ?Si
         output.module_output(),
         sandbox,
     )?;
-    Ok(output)
+    Ok((trace_id, output))
 }

@@ -1,5 +1,6 @@
 //! Actual indexed Target integration. Missing artifacts exercise the real Raw
 //! adapter but never launch a worker; the suffix bank starts from paid wire DATA.
+use super::super::module_call_ports::execute_module_call_for_target_with_trace;
 use super::*;
 use crate::world::capability_authorization_command_stage::{
     ModuleTraceOwner, ModuleVmFailureView, execute_module_call_for_target,
@@ -143,7 +144,7 @@ fn actual_paid_target_missing_raw_matches_hot_and_publishes_failure_exactly_once
             1 << 20,
         )
         .unwrap();
-        match execute_module_call_for_target(
+        match execute_module_call_for_target_with_trace(
             &mut target,
             "instance",
             "state-key",
@@ -468,4 +469,204 @@ fn actual_paid_target_shared_suffix_matches_hot_success_and_business_prefixes() 
         drop(pages);
         assert_eq!(memory.used(), 0, "case={case:?}");
     }
+}
+
+#[test]
+fn actual_paid_target_two_suffix_outputs_and_traces_are_read_only_after_batch() {
+    // This is the real paid interpreter suffix, not a successful Raw process
+    // invocation. The execute-with-trace VM failure bank above covers that
+    // function's actual Target error path; Linux worker success remains separate.
+    let mut original = World::new();
+    original.set_policy(PolicySet::allow_all());
+    let mut hot = original.clone();
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let owner = owner(original, &pages);
+    let base = owner_world(&owner);
+    let mut io = quota();
+    let mut work = work();
+    work.visits_remaining = 1_000_000;
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work, 1_000_000, || false).unwrap();
+    let mut tx = ExecutionTransaction::begin(
+        parent(owner.roots().clone()),
+        [8; 32],
+        &pages,
+        &memory,
+        limits(),
+    )
+    .unwrap();
+    let mut sink = pages.clone();
+    let backend =
+        IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 1 << 20).unwrap();
+    let mut stage = TrustedCommandStage::new_indexed(base, &backend).unwrap();
+    type Row = (ModuleTraceOwner, PaidModuleOutput);
+    // Values precede release of the complete capture buffer's reservation.
+    let capture_fee = backend
+        .with_control(|_, _, _, ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(3, 0)?;
+            Ok(ctx.memory_budget().reserve(
+                size_of::<Vec<Row>>() + 2 * size_of::<Row>(),
+                MemoryClass::Ordinary,
+            )?)
+        })
+        .unwrap();
+    let mut captures = Vec::<Row>::with_capacity(2);
+    assert_eq!(captures.capacity(), 2);
+    let read_stock = |_: &str| -> Result<Option<&ResourceStock>, PagedActionError> {
+        panic!("unowned modules must skip runtime charge without reading stock");
+    };
+    let mut manifest = manifest();
+    manifest.kind = ModuleKind::Pure;
+    manifest.required_caps.clear();
+    manifest.limits.max_emits = 1;
+    manifest.limits.max_output_bytes = 1 << 20;
+    assert!(manifest.abi_contract.policy_hooks.is_empty());
+    let cancelled = AtomicBool::new(false);
+    for (module_id, label, trace_text) in [
+        ("first", "first", "action-42-first"),
+        ("second", "second", "action-42-second"),
+    ] {
+        let decision = crate::RuleDecision {
+            action_id: 42,
+            verdict: crate::RuleVerdict::Allow,
+            override_action: None,
+            cost: crate::ResourceDelta::default(),
+            notes: vec![label.into()],
+        };
+        let fixture = ModuleOutput {
+            new_state: None,
+            effects: vec![],
+            emits: vec![ModuleEmit {
+                kind: "rule.decision".into(),
+                payload: serde_json::to_value(&decision).unwrap(),
+            }],
+            tick_lifecycle: None,
+            output_bytes: 0,
+        };
+        let raw = backend
+            .with_control(|_, _, _, ctx| ctx.serde_cbor_bytes(&fixture, 1 << 20))
+            .unwrap();
+        let output = backend
+            .with_control(|_, _, _, ctx| ctx.try_decode_module_output_wire(raw.as_slice(), 1 << 20))
+            .unwrap()
+            .unwrap();
+        let mut expected = fixture;
+        expected.output_bytes = raw.len() as u64;
+        let trace = backend
+            .with_control(|_, _, _, ctx| {
+                ctx.qualify_owned_control_allocations()?;
+                ctx.charge_work(1, trace_text.len() as u64)?;
+                let fee = ctx.memory_budget().reserve(
+                    size_of::<String>() + trace_text.len(),
+                    MemoryClass::Ordinary,
+                )?;
+                Ok(ModuleTraceOwner::Paid(fee.retain(trace_text.to_owned())))
+            })
+            .unwrap();
+        {
+            let mut target = PaidModuleCallTarget::new(
+                &mut stage,
+                &backend,
+                PaidModuleSources {
+                    registry: &base.module_registry,
+                    world_manifest: &base.manifest,
+                    artifacts: &base.module_artifact_bytes,
+                    artifact_owners: &base.state.module_artifact_owners,
+                    capabilities: base.capabilities(),
+                    policies: base.policies(),
+                    treasury: &base.state.resources,
+                    read_stock: &read_stock,
+                },
+                1 << 20,
+            )
+            .unwrap();
+            match process_module_output_for_target(
+                &mut target,
+                module_id,
+                module_id,
+                trace.text(),
+                &manifest,
+                0,
+                output.output(),
+                &mut worker(&cancelled),
+            ) {
+                Ok(()) => {}
+                Err(ModuleCallFailureForTarget::Fatal(error)) => {
+                    panic!("paid suffix failed: {error:?}")
+                }
+                Err(ModuleCallFailureForTarget::Vm(_)) => {
+                    panic!("paid suffix unexpectedly rejected")
+                }
+            }
+        }
+        match process_module_output_for_target(
+            &mut hot,
+            module_id,
+            module_id,
+            trace_text,
+            &manifest,
+            0,
+            &expected,
+            &mut MustNotCall,
+        ) {
+            Ok(()) => {}
+            _ => panic!("original Hot suffix unexpectedly rejected"),
+        }
+        assert!(captures.len() < captures.capacity());
+        captures.push((trace, output));
+        drop(raw);
+    }
+    assert_eq!(stage.events, hot.journal.events);
+    assert_eq!(stage.events.len(), 2);
+    assert!(
+        stage
+            .events
+            .iter()
+            .all(|event| matches!(event.body, WorldEventBody::ModuleEmitted(_)))
+    );
+    // No Rule decision is extracted/audited between the two invocations.
+    assert!(
+        !stage
+            .events
+            .iter()
+            .any(|event| matches!(event.body, WorldEventBody::RuleDecisionRecorded(_)))
+    );
+    let retained = capture_fee.bytes()
+        + captures
+            .iter()
+            .map(|(trace, output)| {
+                let ModuleTraceOwner::Paid(text) = trace else {
+                    panic!("paid trace expected");
+                };
+                size_of::<String>() + text.capacity() + output.reserved_owned_bytes()
+            })
+            .sum::<usize>();
+    drop(stage);
+    drop(backend);
+    drop(tx);
+    drop(ctx);
+    drop(owner);
+    drop(sink);
+    drop(pages);
+    assert_eq!(memory.used(), retained);
+    for ((trace, output), (expected_trace, note)) in captures
+        .iter()
+        .zip([("action-42-first", "first"), ("action-42-second", "second")])
+    {
+        assert_eq!(trace.text(), expected_trace);
+        assert_eq!(output.output().emits[0].kind, "rule.decision");
+        assert_eq!(
+            output.output().emits[0].payload["action_id"].as_u64(),
+            Some(42)
+        );
+        assert_eq!(
+            output.output().emits[0].payload["notes"][0].as_str(),
+            Some(note)
+        );
+    }
+    drop(captures);
+    assert_eq!(memory.used(), capture_fee.bytes());
+    drop(capture_fee);
+    assert_eq!(memory.used(), 0);
 }

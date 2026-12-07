@@ -58,6 +58,8 @@ mod module_event;
 mod module_intent;
 #[path = "capability_authorization_module_target.rs"]
 pub(in crate::world) mod module_target;
+#[path = "capability_authorization_rule_output.rs"]
+pub(in crate::world) mod rule_output;
 pub use indexed_sandbox::PaidCommandWorkerFailure;
 pub(super) use indexed_sandbox::{IndexedCommandInput, IndexedCommandSandbox, RawCommandWorker};
 pub(in crate::world) use indexed_sandbox::{
@@ -150,6 +152,35 @@ pub(super) struct TrustedCommandStage<'a> {
 }
 
 impl<'a> TrustedCommandStage<'a> {
+    /// Check this concrete consumer/control pair before any caller allocation.
+    pub(in crate::world) fn check_indexed_control<R, W, C>(
+        &self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    ) -> Result<(), crate::world::paged_actions::PagedActionError>
+    where
+        R: oasis7_formal_protocol::incremental_state::MerkleNodeReader
+            + oasis7_formal_protocol::incremental_value::ValueNodeReader,
+        W: oasis7_formal_protocol::incremental_value::ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let same = matches!(self.control, CommandControl::Indexed(actual)
+            if std::ptr::addr_eq(actual, io as &dyn CommandEffectBackend));
+        io.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.contribute(|ctx| {
+                    ctx.qualify_owned_control_allocations()?;
+                    if !same {
+                        return Err(crate::world::paged_actions::PagedActionError::Invalid(
+                            "Stage control mismatch",
+                        ));
+                    }
+                    ctx.charge_work(1, 0)?;
+                    Ok(())
+                })
+            })
+        })
+    }
+
     pub(in crate::world) fn at_ordinary_tick(
         mut self,
         clock: super::step_staged_clock::TickClockDelta,

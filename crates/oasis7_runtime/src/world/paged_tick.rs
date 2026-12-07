@@ -25,6 +25,8 @@ pub(in crate::world) mod module_failure;
 mod module_states;
 #[path = "paged_tick_policy_input.rs"]
 pub(in crate::world) mod policy_input;
+#[path = "paged_tick_rule_input.rs"]
+pub(in crate::world) mod rule_input;
 #[cfg(test)]
 #[path = "paged_tick_target_tests.rs"]
 mod target_tests;
