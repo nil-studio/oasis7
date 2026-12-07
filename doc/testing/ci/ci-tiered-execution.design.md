@@ -717,7 +717,7 @@ full 可以按依赖图合并重复构建、并行独立测试，但不删除 Cl
 
 [配置检查器](../../../scripts/check-rustsec-ignore-baseline.sh) 使用标准 TOML 解析器读取完整配置，要求 ignore 是空数组或唯一批准的 ID/reason 对象，不接受重复、其他 ID、空理由或未知字段，并核对每个禁止包都有无条件 `bans.deny` 条目。版本限制、wrapper 豁免、缺失条目和错误类型均拒绝。解析失败沿既有治理入口传播；合法 TOML 中超出批准集合的 ignore 仍拒绝。注释中的 advisory 不算启用项，字符串和表名的合法写法不影响语义判断。
 
-随后由既有 Rust 基线入口执行 `cargo deny --locked --all-features check advisories bans`，按解析后的真实 package 名称检查依赖图，涵盖别名和传递路径。锁文件必须与 manifest 一致；配置检查器同时扫描仓库内受版本管理或新加入的全部 Cargo.lock，按 package.name 拒绝三个旧包，涵盖独立 WASM 模块及新旧网络兼容 fixture；锁文件扫描不能代替真实构建和平台运行。原三个已退休包的直接依赖基线保持删除，不重新引入其期限与允许名单。当前单 ID 例外不恢复这些旧例外；其他新例外、扩大本例外或重新引入禁止包需要显式策略变更和独立安全评审。网络组在 Linux 上运行本地 if-watch 补丁的全部 feature 测试，直接验证接口枚举；macOS 交叉编译不能代替这一运行验证。
+随后由既有 Rust 基线入口拆分为两步执行：第一步 `cargo deny --locked --all-features check bans` 按解析后的真实 package 名称检查依赖图中的禁止包（涵盖别名和传递路径），与 `check-rustsec-ignore-baseline.sh` 一起在 PR CI 与 Full CI 均保持阻断；第二步 `cargo deny --locked --all-features check advisories` 检查 RustSec 公告与 yanked 状态，在 PR CI（`rust.yml` 的 `rust-baseline` 设置 `OASIS7_RUSTSEC_ADVISORY_NON_BLOCKING=1` 且 `tier=required`）下失败时输出 GitHub Actions warning 而不阻断 PR，在 Full CI（`rust-full.yml` 显式设置 `OASIS7_RUSTSEC_ADVISORY_NON_BLOCKING=0`，且 `full`/`full-standard` tier 无条件阻断）下保持阻断。锁文件必须与 manifest 一致；配置检查器同时扫描仓库内受版本管理或新加入的全部 Cargo.lock，按 package.name 拒绝三个旧包，涵盖独立 WASM 模块及新旧网络兼容 fixture；锁文件扫描不能代替真实构建和平台运行。原三个已退休包的直接依赖基线保持删除，不重新引入其期限与允许名单。当前单 ID 例外不恢复这些旧例外；其他新例外、扩大本例外或重新引入禁止包需要显式策略变更和独立安全评审。网络组在 Linux 上运行本地 if-watch 补丁的全部 feature 测试，直接验证接口枚举；macOS 交叉编译不能代替这一运行验证。
 
 ## 11. 验证
 

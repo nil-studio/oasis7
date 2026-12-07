@@ -1065,6 +1065,7 @@ jobs:
           OASIS7_PRODUCT_DOC_BASE: ${{ needs.select.outputs.range_base }}
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
           OASIS7_SKIP_RUSTFMT: ${{ github.event_name == 'pull_request' && needs.fast-preflight.result == 'success' && fromJSON(needs.select.outputs.plan).scope != 'full' && '1' || '0' }}
+          OASIS7_RUSTSEC_ADVISORY_NON_BLOCKING: "0"
         run: bash ./scripts/ci-tests.sh required --group "rust_baseline" --rust-baseline-phase checks --plan "$RUNNER_TEMP/selection.json" --repo-root "$GITHUB_WORKSPACE"
 
   rust-architecture:
