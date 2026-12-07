@@ -294,7 +294,12 @@ fn literal_key(field: FixedEconomyFieldV1, name: Option<&str>) -> (WorldFieldKey
 }
 #[test]
 fn fixed_economy_all_original_primitives_have_root_only_cold_literal_oracles() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
+        &[PageCompression::Raw, PageCompression::Zstd]
+    } else {
+        &[PageCompression::Raw]
+    };
+    for &compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let canonical = {
@@ -308,9 +313,12 @@ fn fixed_economy_all_original_primitives_have_root_only_cold_literal_oracles() {
             IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Recovery)
                 .unwrap();
         let roots = RootSetV1::from_canonical_bytes(&canonical).unwrap();
-        let state = store
+        let mut state = store
             .state_session(physical(), MemoryClass::Recovery)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state = state.with_read_memo(128, 512 << 10).unwrap();
+        }
         let values = store.value_session(physical());
         let mut io = logical();
         let mut keys = SemanticKeyBudget {

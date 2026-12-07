@@ -16,7 +16,7 @@ fn prepared_world() -> (World, WasmExecutor) {
     world
         .install_m1_power_bootstrap_modules("bootstrap")
         .unwrap();
-    let mut sandbox = WasmExecutor::new(crate::tests::test_wasm_executor_config()).unwrap();
+    let mut sandbox = crate::tests::power_bootstrap::shared_test_wasm_executor();
     world.submit_action(Action::RegisterAgent {
         agent_id: "a".into(),
         pos: position(0),

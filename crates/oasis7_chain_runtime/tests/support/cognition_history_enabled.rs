@@ -21,11 +21,16 @@ pub(super) fn genesis(
     memory: &MemoryBudget,
     all: bool,
 ) -> EnabledGenesis {
-    let source_memory = MemoryBudget::new(80 << 20, 0).unwrap();
+    let large_bytes = if cfg!(feature = "test_tier_full") {
+        64 << 20
+    } else {
+        26 << 20
+    };
+    let source_memory = MemoryBudget::new(large_bytes + (16 << 20), 0).unwrap();
     let _source = source_memory
         .reserve(
             if all {
-                (64 << 20) + (1 << 20)
+                large_bytes + (1 << 20)
             } else {
                 32 << 10
             },
@@ -44,7 +49,7 @@ pub(super) fn genesis(
         "feedback_outbox":{},"idempotency_index":{},"staged_actions":{},"scheduler_state":{},"continuations":[],"recovery":null
     });
     if all {
-        source["feedback_outbox"]["large"] = serde_json::Value::String("s".repeat(64 << 20));
+        source["feedback_outbox"]["large"] = serde_json::Value::String("s".repeat(large_bytes));
         source["continuation_contexts"] = serde_json::json!({});
         source["continuation_evaluations"] = serde_json::json!({});
         source["reorg_invalidation_epoch"] = serde_json::json!(0);

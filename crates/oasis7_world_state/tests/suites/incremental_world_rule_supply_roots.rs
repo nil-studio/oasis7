@@ -116,9 +116,12 @@ fn fresh_supply_records_same_transaction_and_root_only_cold_successors() {
             },
         };
         let live = parent.fence().unwrap();
-        let state = store
+        let mut state = store
             .state_session(physical(), MemoryClass::Ordinary)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state = state.with_read_memo(256, 1 << 20).unwrap();
+        }
         let values = store.value_session(physical());
         let mut io = logical();
         let mut keys = SemanticKeyBudget {
@@ -432,9 +435,12 @@ fn fresh_supply_records_same_transaction_and_root_only_cold_successors() {
         let cold =
             IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
                 .unwrap();
-        let state = cold
+        let mut state = cold
             .state_session(physical(), MemoryClass::Ordinary)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state = state.with_read_memo(256, 1 << 20).unwrap();
+        }
         let values = cold.value_session(physical());
         let cold_roots = RootSetV1::from_canonical_bytes(&canonical).unwrap();
         let root = cold_roots

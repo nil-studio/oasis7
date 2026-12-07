@@ -179,9 +179,12 @@ fn raw_and_incremental_supply_closure_reject_missing_columns_unknowns_and_partia
         },
     };
     let live = parent.fence().unwrap();
-    let initial = store
+    let mut initial = store
         .state_session(physical(), MemoryClass::Ordinary)
         .unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        initial = initial.with_read_memo(256, 1 << 20).unwrap();
+    }
     let values = store.value_session(physical());
     let mut fixed_io = logical();
     let mut fixed_keys = SemanticKeyBudget {
@@ -225,6 +228,20 @@ fn raw_and_incremental_supply_closure_reject_missing_columns_unknowns_and_partia
     } else {
         &[0, 4, 6, 8, 10, 12, 13, 14, 15]
     };
+    let memo_state = (!cfg!(feature = "test_tier_full")).then(|| {
+        store
+            .state_session(
+                PageIoBudget {
+                    reads_remaining: 50_000_000,
+                    read_bytes_remaining: 16 << 30,
+                    ..physical()
+                },
+                MemoryClass::Ordinary,
+            )
+            .unwrap()
+            .with_read_memo(512, 2 << 20)
+            .unwrap()
+    });
     for &case in cases {
         let owner = if case < 9 || case == 14 {
             SupplyRootKeyV1::Authorization(KEY)
@@ -236,12 +253,16 @@ fn raw_and_incremental_supply_closure_reject_missing_columns_unknowns_and_partia
         } else {
             batch.root()
         };
-        let mut prepare = store
-            .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
-        if !cfg!(feature = "test_tier_full") {
-            prepare = prepare.with_read_memo(256, 1 << 20).unwrap();
-        }
+        let fresh_prepare;
+        let prepare = match &memo_state {
+            Some(s) => s,
+            None => {
+                fresh_prepare = store
+                    .state_session(physical(), MemoryClass::Ordinary)
+                    .unwrap();
+                &fresh_prepare
+            }
+        };
         let _admission = memory.reserve(4 << 20, MemoryClass::Ordinary).unwrap();
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let (mut batch_io, mut never) = (physical(), || false);
@@ -327,7 +348,7 @@ fn raw_and_incremental_supply_closure_reject_missing_columns_unknowns_and_partia
         let mut changes = Vec::new();
         for path in paths {
             let key = key(path);
-            let before = child.get(key.as_bytes(), &prepare).unwrap();
+            let before = child.get(key.as_bytes(), prepare).unwrap();
             if let Some(row) = &row {
                 assert_eq!(row.field_key, key);
             }
@@ -342,7 +363,7 @@ fn raw_and_incremental_supply_closure_reject_missing_columns_unknowns_and_partia
             None
         } else {
             let delta = _admission
-                .retain(StateDeltaV1::build(child.clone(), changes, &prepare, 4 << 20).unwrap());
+                .retain(StateDeltaV1::build(child.clone(), changes, prepare, 4 << 20).unwrap());
             write.sink.put_state_pages(&delta, &memory).unwrap();
             Some(write_supply_root_reference_v1(owner, &delta.after, &mut write).unwrap())
         };
@@ -371,7 +392,7 @@ fn raw_and_incremental_supply_closure_reject_missing_columns_unknowns_and_partia
         let mut tx = ExecutionTransaction::begin(
             parent.clone(),
             [6; 32],
-            &prepare,
+            prepare,
             &memory,
             TransactionLimits {
                 max_reads: 160,
@@ -415,19 +436,23 @@ fn raw_and_incremental_supply_closure_reject_missing_columns_unknowns_and_partia
             .unwrap();
         // Independent complete raw validation and normal transition acceptance each
         // retain one continuous finite scope, without resetting within an API call.
-        let mut raw_state = store
-            .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
-        if !cfg!(feature = "test_tier_full") {
-            raw_state = raw_state.with_read_memo(256, 1 << 20).unwrap();
-        }
+        let fresh_raw;
+        let raw_state = match &memo_state {
+            Some(s) => s,
+            None => {
+                fresh_raw = store
+                    .state_session(physical(), MemoryClass::Ordinary)
+                    .unwrap();
+                &fresh_raw
+            }
+        };
         let mut raw_io = logical();
         let mut raw_keys = SemanticKeyBudget {
             bytes_remaining: 1 << 20,
         };
         let mut raw = fixed!(
             root,
-            &raw_state,
+            raw_state,
             &values,
             &memory,
             &mut raw_io,
@@ -453,16 +478,20 @@ fn raw_and_incremental_supply_closure_reject_missing_columns_unknowns_and_partia
                 "raw case {case}: {result:?}"
             );
         }
-        let mut verify_state = store
-            .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
-        if !cfg!(feature = "test_tier_full") {
-            verify_state = verify_state.with_read_memo(256, 1 << 20).unwrap();
-        }
+        let fresh_verify;
+        let verify_state = match &memo_state {
+            Some(s) => s,
+            None => {
+                fresh_verify = store
+                    .state_session(physical(), MemoryClass::Ordinary)
+                    .unwrap();
+                &fresh_verify
+            }
+        };
         let verifier = TransitionVerifier {
             parent: &parent,
             operation: [6; 32],
-            source: &verify_state,
+            source: verify_state,
             memory: &memory,
             class: MemoryClass::Ordinary,
             max_pending_node_bytes: 4 << 20,
@@ -474,7 +503,7 @@ fn raw_and_incremental_supply_closure_reject_missing_columns_unknowns_and_partia
         };
         let mut accepted = fixed!(
             root,
-            &verify_state,
+            verify_state,
             &values,
             &memory,
             &mut accepted_io,
@@ -554,9 +583,12 @@ fn recovery_family_qualification_cannot_be_used_by_an_ordinary_context() {
         .unwrap();
     let values = store.value_session(physical());
 
-    let recovery_state = store
+    let mut recovery_state = store
         .state_session(physical(), MemoryClass::Recovery)
         .unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        recovery_state = recovery_state.with_read_memo(256, 512 << 10).unwrap();
+    }
     let mut recovery_io = logical();
     let mut recovery_keys = SemanticKeyBudget {
         bytes_remaining: 1 << 20,
@@ -586,9 +618,12 @@ fn recovery_family_qualification_cannot_be_used_by_an_ordinary_context() {
     )
     .unwrap();
 
-    let ordinary_state = store
+    let mut ordinary_state = store
         .state_session(physical(), MemoryClass::Ordinary)
         .unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        ordinary_state = ordinary_state.with_read_memo(256, 512 << 10).unwrap();
+    }
     let mut ordinary_io = logical();
     let mut ordinary_keys = SemanticKeyBudget {
         bytes_remaining: 1 << 20,

@@ -29,9 +29,12 @@ fn family_bound_lifecycle_and_original_columns_share_one_transaction() {
             .iter_mut()
             .find(|r| r.namespace == StateNamespaceV1::Business)
             .unwrap() = top;
-        let state = store
+        let mut state = store
             .state_session(physical_scope(), MemoryClass::Ordinary)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state = state.with_read_memo(256, 1 << 20).unwrap();
+        }
         let values = store.value_session(physical_scope());
         let mut read_io = logical();
         let mut read_keys = SemanticKeyBudget {
@@ -97,9 +100,12 @@ fn family_bound_lifecycle_and_original_columns_share_one_transaction() {
             },
         };
         let live = parent.fence().unwrap();
-        let state = store
+        let mut state = store
             .state_session(physical_scope(), MemoryClass::Ordinary)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state = state.with_read_memo(256, 1 << 20).unwrap();
+        }
         // Negative same-Core/class admission: an otherwise live transaction
         // must not consume an Ordinary parent qualification from Recovery.
         // Use a separate transaction: a rejected contribution aborts its tx.

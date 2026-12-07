@@ -251,8 +251,7 @@ fn body_action_updates_view_and_costs_resources() {
         payload: serde_json::to_value(view.clone()).unwrap(),
     });
 
-    let mut sandbox =
-        WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor");
+    let mut sandbox: WasmExecutor = super::power_bootstrap::shared_test_wasm_executor();
     world.step_with_modules(&mut sandbox).unwrap();
 
     let agent = world.state().agents.get("agent-1").unwrap();
@@ -289,8 +288,7 @@ fn body_action_rejects_when_insufficient_resources() {
         payload: serde_json::to_value(view).unwrap(),
     });
 
-    let mut sandbox =
-        WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor");
+    let mut sandbox: WasmExecutor = super::power_bootstrap::shared_test_wasm_executor();
     world.step_with_modules(&mut sandbox).unwrap();
 
     let last = world.journal().events.last().unwrap();

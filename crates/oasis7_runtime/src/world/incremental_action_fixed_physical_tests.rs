@@ -192,12 +192,21 @@ impl Case {
 
 #[test]
 fn real_rooted_pending_fixed_children_bind_all_seven_actions_and_enforce_work() {
-    for (fee, cells, swap_original) in [
-        (MainTokenFeeKind::GasBaseFee, 124, false),
-        (MainTokenFeeKind::SlashPenalty, 124, true),
-        (MainTokenFeeKind::ModuleFee, 124, false),
-        (MainTokenFeeKind::GasBaseFee, 123, false),
-    ] {
+    let cases: &[(MainTokenFeeKind, u64, bool)] = if cfg!(feature = "test_tier_full") {
+        &[
+            (MainTokenFeeKind::GasBaseFee, 124, false),
+            (MainTokenFeeKind::SlashPenalty, 124, true),
+            (MainTokenFeeKind::ModuleFee, 124, false),
+            (MainTokenFeeKind::GasBaseFee, 123, false),
+        ]
+    } else {
+        &[
+            (MainTokenFeeKind::GasBaseFee, 124, false),
+            (MainTokenFeeKind::SlashPenalty, 124, true),
+            (MainTokenFeeKind::GasBaseFee, 123, false),
+        ]
+    };
+    for &(fee, cells, swap_original) in cases {
         check_rooted_pending_actions(
             true,
             Some(Case {

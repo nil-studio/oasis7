@@ -156,9 +156,12 @@ fn literal_ordered_and_map_keys_preserve_every_original_reward_column_and_member
         let store =
             IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Recovery)
                 .unwrap();
-        let state = store
+        let mut state = store
             .state_session(physical(), MemoryClass::Recovery)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state = state.with_read_memo(128, 512 << 10).unwrap();
+        }
         let values = store.value_session(physical());
         let mut io = logical();
         let mut scanning = scan();

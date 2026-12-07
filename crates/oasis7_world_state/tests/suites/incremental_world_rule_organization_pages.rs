@@ -521,9 +521,12 @@ fn recovery_organization_qualifications_require_ordinary_readmission() {
         .find(|root| root.namespace == Ns::Authorization)
         .unwrap();
     let values = store.value_session(physical());
-    let recovery_state = store
+    let mut recovery_state = store
         .state_session(physical(), MemoryClass::Recovery)
         .unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        recovery_state = recovery_state.with_read_memo(256, 1 << 20).unwrap();
+    }
     let mut recovery_io = logical();
     let mut recovery_keys = SemanticKeyBudget {
         bytes_remaining: 1 << 20,
@@ -561,9 +564,12 @@ fn recovery_organization_qualifications_require_ordinary_readmission() {
     .unwrap()
     .unwrap();
 
-    let ordinary_state = store
+    let mut ordinary_state = store
         .state_session(physical(), MemoryClass::Ordinary)
         .unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        ordinary_state = ordinary_state.with_read_memo(256, 1 << 20).unwrap();
+    }
     let mut ordinary_io = logical();
     let mut ordinary_keys = SemanticKeyBudget {
         bytes_remaining: 1 << 20,
