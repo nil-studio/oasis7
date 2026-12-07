@@ -1,7 +1,7 @@
 //! Portable original qualified-H identity, not a verified successor capability.
 //! Fields and origin framing preserve successor WIP 1d9e9d574 exactly.
 use super::formal_handoff::{canonical_bytes, domain_digest};
-use oasis7_proto::distributed_bft::v2::BftScopeV2;
+use oasis7_bft_protocol::v2::BftScopeV2;
 use serde::{Deserialize, Serialize};
 
 fn invalid(message: &str) -> String {

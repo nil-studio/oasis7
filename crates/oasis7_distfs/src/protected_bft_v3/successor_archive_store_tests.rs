@@ -495,7 +495,7 @@ fn manifest_cold_read_requires_canonical_metadata_and_original_domain_root() {
     let store = scratch.store();
     let original = store.persist_object(b"original", 32).unwrap();
     let source = BftSuccessorWindowSourceV1 {
-        scope: oasis7_proto::distributed_bft::v2::BftScopeV2 {
+        scope: oasis7_bft_protocol::v2::BftScopeV2 {
             world_id: "world".into(),
             chain_id: "chain".into(),
             genesis_hash: "01".repeat(32),

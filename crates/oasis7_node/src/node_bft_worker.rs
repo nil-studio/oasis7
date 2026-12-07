@@ -4,12 +4,12 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
+use oasis7_bft_protocol::{
+    BftCommitCertificateV1, BftHistoryRequestV1, BftMessageV1, BftProposalV1,
+};
 use oasis7_consensus::tendermint_v1::{
     BftConsensusActionV1, BftConsensusMachineV1, BftHeightProposerScheduleV1, BftStepV1,
     BftValidatorSetV1, VerifiedBftCommitCertificateV1, verify_commit_certificate_token_v1,
-};
-use oasis7_proto::distributed_bft::{
-    BftCommitCertificateV1, BftHistoryRequestV1, BftMessageV1, BftProposalV1,
 };
 
 use super::NodeBftConfigV1;

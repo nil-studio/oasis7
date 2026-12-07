@@ -1,4 +1,4 @@
-use oasis7_proto::distributed_bft::v2::{
+use oasis7_bft_protocol::v2::{
     BftBlockV2, BftCommitCertificateV2, BftScopeV2, BftValidatorTransitionRefV2,
     BftValidatorTransitionV2,
 };
@@ -214,7 +214,7 @@ impl BftHeightProposerScheduleV2 {
     pub fn digest(&self) -> Result<String, String> {
         let bytes = serde_cbor::to_vec(self)
             .map_err(|error| format!("encode BFT V2 schedule digest: {error}"))?;
-        if bytes.len() > oasis7_proto::distributed_bft::v2::BFT_MAX_SIGNED_MATERIAL_BYTES_V2 {
+        if bytes.len() > oasis7_bft_protocol::v2::BFT_MAX_SIGNED_MATERIAL_BYTES_V2 {
             return Err("BFT V2 schedule exceeds its encoded bound".into());
         }
         let mut framed = b"oasis7.bft.height_schedule.v2.digest|".to_vec();
@@ -454,7 +454,7 @@ mod certificate_tests;
 mod tests {
     use super::*;
     use ed25519_dalek::SigningKey;
-    use oasis7_proto::distributed_bft::v2::{BftValidatorTransitionV2, BftValidatorV2};
+    use oasis7_bft_protocol::v2::{BftValidatorTransitionV2, BftValidatorV2};
 
     fn hash(byte: &str) -> String {
         byte.repeat(64)
@@ -533,7 +533,7 @@ mod tests {
         transition: Option<BftValidatorTransitionV2>,
     ) -> BftBlockV2 {
         BftBlockV2 {
-            protocol_version: oasis7_proto::distributed_bft::v2::BFT_PROTOCOL_VERSION_V2,
+            protocol_version: oasis7_bft_protocol::v2::BFT_PROTOCOL_VERSION_V2,
             scope: schedule.scope().clone(),
             height: schedule.height(),
             parent_commit_ref: schedule.parent_commit_ref().into(),

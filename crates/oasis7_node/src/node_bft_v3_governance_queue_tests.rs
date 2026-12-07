@@ -4,7 +4,7 @@ use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 fn context() -> crate::NodeBftExecutionContextV3 {
     crate::NodeBftExecutionContextV3 {
-        scope: oasis7_proto::distributed_bft::v2::BftScopeV2 {
+        scope: oasis7_bft_protocol::v2::BftScopeV2 {
             world_id: "world".into(),
             chain_id: "chain".into(),
             genesis_hash: "a".repeat(64),

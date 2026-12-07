@@ -4,13 +4,13 @@ pub use crate::execution_hook::{
     NodeBftBuildContextV2, NodeBftExecutionCommitResultV2, NodeBftExecutionConfigV2,
     NodeBftExecutionContextV2, NodeBftExecutionHeadV2,
 };
+pub use oasis7_bft_protocol::v2::{
+    BftBlockV2, BftCommitCertificateV2, BftMessageV2, BftProposalV2, BftScopeV2,
+    BftValidatorTransitionRefV2, BftValidatorTransitionV2, BftValidatorV2, BftVoteV2,
+};
 pub use oasis7_consensus::tendermint_v2::{
     BftHeightProposerScheduleV2, BftSchedulePolicyV2, BftValidatorSetV2,
     VerifiedBftCommitCertificateV2, verify_commit_certificate_token_v2,
-};
-pub use oasis7_proto::distributed_bft::v2::{
-    BftBlockV2, BftCommitCertificateV2, BftMessageV2, BftProposalV2, BftScopeV2,
-    BftValidatorTransitionRefV2, BftValidatorTransitionV2, BftValidatorV2, BftVoteV2,
 };
 
 pub use crate::execution_hook::{
@@ -28,17 +28,17 @@ pub use crate::execution_hook::{
 };
 pub use crate::node_bft_runtime::{NodeBftConfigV1, NodeBftStatusV1};
 pub use crate::node_bft_v2_runtime::NodeBftStatusV2;
+pub use oasis7_bft_protocol::{
+    BFT_MAX_ACTIONS_CBOR_BYTES_V1, BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1,
+    BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1, BFT_MAX_IDENTITY_TEXT_BYTES_V1, BFT_PROTOCOL_VERSION_V1,
+    BftBlockV1, BftCommitCertificateV1, BftMessageV1, BftProposalHeaderV1, BftProposalV1,
+    BftScopeV1, BftValidRoundEvidenceV1, BftVotePhaseV1, BftVoteV1, BftVoteValueV1,
+};
 pub use oasis7_consensus::tendermint_v1::{
     BFT_MAX_ROUNDS_PER_HEIGHT_V1, BFT_MAX_VALIDATORS_V1, BftConsensusActionV1,
     BftConsensusMachineV1, BftHeightProposerScheduleV1, BftProposalIntentV1, BftProposerPriorityV1,
     BftStepV1, BftTimeoutsV1, BftValidatorSetV1, BftValidatorV1, BftVoteIntentV1,
     VerifiedBftCommitCertificateV1, verify_commit_certificate_token_v1,
-};
-pub use oasis7_proto::distributed_bft::{
-    BFT_MAX_ACTIONS_CBOR_BYTES_V1, BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1,
-    BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1, BFT_MAX_IDENTITY_TEXT_BYTES_V1, BFT_PROTOCOL_VERSION_V1,
-    BftBlockV1, BftCommitCertificateV1, BftMessageV1, BftProposalHeaderV1, BftProposalV1,
-    BftScopeV1, BftValidRoundEvidenceV1, BftVotePhaseV1, BftVoteV1, BftVoteValueV1,
 };
 
 pub use crate::execution_hook::{

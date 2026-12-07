@@ -1,4 +1,11 @@
 use ed25519_dalek::SigningKey;
+use oasis7_bft_protocol::{
+    v2::{BftScopeV2, BftValidatorV2},
+    v3::{
+        BFT_PROTOCOL_VERSION_V3, BftBlockHeaderV3, BftHeaderCommitCertificateV3,
+        BftProposalHeaderV3, BftVotePhaseV3, BftVoteV3, BftVoteValueV3,
+    },
+};
 use oasis7_formal_protocol::{
     bft::{
         BFT_FORMAL_EXECUTION_DOMAIN_V1, BftHeaderHeightScheduleV3, BftProfileTargetV2,
@@ -8,13 +15,6 @@ use oasis7_formal_protocol::{
     controlled_authority::formal::{
         self as formal, FormalCompletionBranchV1, InitialActivationTrustV1, ProfileHandoffV1,
         VerifiedFormalReadAnchorV1, test_fixtures as fixtures,
-    },
-};
-use oasis7_proto::distributed_bft::{
-    v2::{BftScopeV2, BftValidatorV2},
-    v3::{
-        BFT_PROTOCOL_VERSION_V3, BftBlockHeaderV3, BftHeaderCommitCertificateV3,
-        BftProposalHeaderV3, BftVotePhaseV3, BftVoteV3, BftVoteValueV3,
     },
 };
 
@@ -134,8 +134,7 @@ fn build_certified_bft_header(
     let header = BftBlockHeaderV3 {
         protocol_version: BFT_PROTOCOL_VERSION_V3,
         execution_commitment_hash: commitment.digest().unwrap(),
-        actions_cbor_digest: oasis7_proto::distributed_bft::v3::actions_cbor_digest_v3(&[0x80])
-            .unwrap(),
+        actions_cbor_digest: oasis7_bft_protocol::v3::actions_cbor_digest_v3(&[0x80]).unwrap(),
     };
     let block_id = header.block_id().unwrap();
     let proposal = BftProposalHeaderV3::sign(

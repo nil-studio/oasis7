@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::io::{self, Write};
 
-use oasis7_proto::distributed_bft::v2::{
+use oasis7_bft_protocol::v2::{
     BftCommitCertificateV2, BftProposalHeaderV2, BftProposalV2, BftScopeV2, BftVoteV2,
 };
 use serde::{Deserialize, Serialize};

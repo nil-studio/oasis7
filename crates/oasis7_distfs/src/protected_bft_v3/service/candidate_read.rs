@@ -1,6 +1,6 @@
 //! Explicit opt-in typed key possession. Consensus state bytes never change.
 use super::*;
-use oasis7_proto::distributed_bft::v3::{BftCandidateReadBodyV3, BftCandidateReadProofV3};
+use oasis7_bft_protocol::v3::{BftCandidateReadBodyV3, BftCandidateReadProofV3};
 
 #[derive(Clone, Copy, Debug)]
 pub struct BftCandidateReadPolicyV3 {

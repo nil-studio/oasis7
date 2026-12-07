@@ -1,5 +1,5 @@
 use ed25519_dalek::SigningKey;
-use oasis7_proto::distributed_bft::v2::{
+use oasis7_bft_protocol::v2::{
     BFT_PROTOCOL_VERSION_V2, BftBlockV2, BftCommitCertificateV2, BftProposalHeaderV2,
     BftProposalV2, BftScopeV2, BftValidRoundEvidenceV2, BftValidatorTransitionRefV2,
     BftValidatorTransitionV2, BftValidatorV2, BftVotePhaseV2, BftVoteV2, BftVoteValueV2,

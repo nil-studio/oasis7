@@ -5,7 +5,7 @@ use oasis7_consensus::tendermint_v3::{BftHeaderHeightScheduleV3, BftHeaderValueV
 /// compare with its own durable state before building or previewing a block.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NodeBftExecutionContextV3 {
-    pub scope: oasis7_proto::distributed_bft::v2::BftScopeV2,
+    pub scope: oasis7_bft_protocol::v2::BftScopeV2,
     pub activation_digest: String,
     pub height: u64,
     pub parent_commit_ref: String,
@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn private_build_debug_omits_exact_input() {
         let context = NodeBftExecutionContextV3 {
-            scope: oasis7_proto::distributed_bft::v2::BftScopeV2 {
+            scope: oasis7_bft_protocol::v2::BftScopeV2 {
                 world_id: "world".into(),
                 chain_id: "chain".into(),
                 genesis_hash: "11".repeat(32),

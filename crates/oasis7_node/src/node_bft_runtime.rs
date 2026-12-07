@@ -1,6 +1,6 @@
 use ed25519_dalek::SigningKey;
+use oasis7_bft_protocol::BftScopeV1;
 use oasis7_consensus::tendermint_v1::{BftTimeoutsV1, BftValidatorSetV1, BftValidatorV1};
-use oasis7_proto::distributed_bft::BftScopeV1;
 
 use crate::{NodeError, NodeRuntime};
 
@@ -93,13 +93,13 @@ impl NodeRuntime {
         &self,
         after_height: u64,
         max_entries: usize,
-    ) -> Result<Vec<oasis7_proto::distributed_bft::BftCommitCertificateV1>, NodeError> {
+    ) -> Result<Vec<oasis7_bft_protocol::BftCommitCertificateV1>, NodeError> {
         let bft = self
             .bft_config
             .as_ref()
             .ok_or_else(|| startup::error("BFT mode was not selected"))?;
         if max_entries == 0
-            || max_entries > oasis7_proto::distributed_bft::BFT_MAX_COMMIT_HISTORY_PAGE_ENTRIES_V1
+            || max_entries > oasis7_bft_protocol::BFT_MAX_COMMIT_HISTORY_PAGE_ENTRIES_V1
         {
             return Err(startup::error("BFT evidence page exceeds the entry bound"));
         }

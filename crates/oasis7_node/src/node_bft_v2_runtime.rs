@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
+use oasis7_bft_protocol::v2::{BftCommitCertificateV2, BftProposalHeaderV2};
 use oasis7_consensus::tendermint_v2::BftHeightProposerScheduleV2;
 use oasis7_distfs::protected_bft_v2::{BftSignerBindingV2, RemoteBftSignerProviderV2};
-use oasis7_proto::distributed_bft::v2::{BftCommitCertificateV2, BftProposalHeaderV2};
 use serde::Serialize;
 
 use crate::runtime_util::lock_state;
@@ -138,7 +138,7 @@ impl NodeRuntime {
             .as_ref()
             .ok_or_else(|| consensus_error("BFT V2 mode was not selected"))?;
         if max_entries == 0
-            || max_entries > oasis7_proto::distributed_bft::BFT_MAX_COMMIT_HISTORY_PAGE_ENTRIES_V1
+            || max_entries > oasis7_bft_protocol::BFT_MAX_COMMIT_HISTORY_PAGE_ENTRIES_V1
         {
             return Err(consensus_error("BFT V2 evidence page exceeds its bound"));
         }
@@ -221,7 +221,7 @@ pub(super) fn genesis_schedule(
 }
 
 fn validate_page(
-    scope: &oasis7_proto::distributed_bft::v2::BftScopeV2,
+    scope: &oasis7_bft_protocol::v2::BftScopeV2,
     after_height: u64,
     max_entries: usize,
     page: &[BftCommitCertificateV2],

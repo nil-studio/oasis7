@@ -112,10 +112,10 @@ pub(crate) enum BftSignerReplyKindV1 {
     HeightTimerStarted,
     Advanced,
     ProposalSigned {
-        proposal: Box<oasis7_proto::distributed_bft::BftProposalV1>,
+        proposal: Box<oasis7_bft_protocol::BftProposalV1>,
     },
     VoteSigned {
-        vote: Box<oasis7_proto::distributed_bft::BftVoteV1>,
+        vote: Box<oasis7_bft_protocol::BftVoteV1>,
     },
     Rejected {
         message: String,

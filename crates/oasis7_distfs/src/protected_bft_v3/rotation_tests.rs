@@ -5,6 +5,7 @@ use super::*;
 use crate::protected_bft_v3::*;
 use ed25519_dalek::{Signer, SigningKey};
 use oasis7_agent_api::world_action::GovernanceAuthorizationV1;
+use oasis7_bft_protocol::v2::{BftScopeV2, BftValidatorV2};
 use oasis7_formal_protocol::{
     bft::{BftProfileTargetV2, BftSchedulePolicyV2, verify_formal_bft_handoff_v2},
     controlled_authority::formal::{
@@ -12,7 +13,6 @@ use oasis7_formal_protocol::{
         VerifiedFormalReadAnchorV1, test_fixtures as fixtures, verify_formal_qualified,
     },
 };
-use oasis7_proto::distributed_bft::v2::{BftScopeV2, BftValidatorV2};
 use std::{
     collections::BTreeMap,
     net::{SocketAddr, TcpListener},

@@ -5,15 +5,15 @@ use std::thread;
 use std::time::Duration;
 
 use ed25519_dalek::{Signer, SigningKey};
+use oasis7_bft_protocol::v2::{
+    BFT_PROTOCOL_VERSION_V2, BftBlockV2, BftCommitCertificateV2, BftProposalHeaderV2,
+    BftProposalV2, BftScopeV2, BftValidatorTransitionRefV2, BftValidatorTransitionV2,
+    BftValidatorV2, BftVotePhaseV2, BftVoteV2, BftVoteValueV2,
+};
 use oasis7_consensus::tendermint_v1::BftTimeoutsV1;
 use oasis7_consensus::tendermint_v2::{
     BftHeightProposerScheduleV2, BftSchedulePolicyV2, BftSigningJournalV2,
     verify_commit_certificate_token_v2,
-};
-use oasis7_proto::distributed_bft::v2::{
-    BFT_PROTOCOL_VERSION_V2, BftBlockV2, BftCommitCertificateV2, BftProposalHeaderV2,
-    BftProposalV2, BftScopeV2, BftValidatorTransitionRefV2, BftValidatorTransitionV2,
-    BftValidatorV2, BftVotePhaseV2, BftVoteV2, BftVoteValueV2,
 };
 
 use super::backend::{BftSignerAcquireOutcomeV2, BftSignerBackendSnapshotV2, BftSignerBackendV2};

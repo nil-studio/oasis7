@@ -2,10 +2,10 @@ use super::*;
 use crate::node_bft_v2_test_provider::ProtectedBftV2TestProvider;
 use crate::{NodeConsensusAction, NodeExecutionCommitContext, NodeExecutionCommitResult, NodeRole};
 use ed25519_dalek::SigningKey;
+use oasis7_bft_protocol::v2::{BftScopeV2, BftValidatorV2};
 use oasis7_consensus::tendermint_v1::BftTimeoutsV1;
 use oasis7_consensus::tendermint_v2::BftSchedulePolicyV2;
 use oasis7_distfs::protected_bft_v2::{BftSignerBindingV2, BftSignerKeyIdentityV2};
-use oasis7_proto::distributed_bft::v2::{BftScopeV2, BftValidatorV2};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 

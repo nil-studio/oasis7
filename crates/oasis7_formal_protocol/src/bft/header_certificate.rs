@@ -1,7 +1,7 @@
 //! Public wire-3 certificates. Quorum verification does not execute private inputs.
 use std::collections::BTreeSet;
 
-use oasis7_proto::distributed_bft::{
+use oasis7_bft_protocol::{
     v2::{BftScopeV2, BftValidatorTransitionRefV2},
     v3::{BftBlockHeaderV3, BftHeaderCommitCertificateV3, BftProposalHeaderV3, BftVoteV3},
 };

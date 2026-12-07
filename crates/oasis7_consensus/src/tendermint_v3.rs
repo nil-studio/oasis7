@@ -35,7 +35,7 @@ fn verify_commit_certificate_v3(
 
 fn validate_proposal_header_v3(
     set: &BftValidatorSetV2,
-    header: &oasis7_proto::distributed_bft::v3::BftProposalHeaderV3,
+    header: &oasis7_bft_protocol::v3::BftProposalHeaderV3,
 ) -> Result<u64, String> {
     if header.scope != *set.scope() || header.active_validator_set_hash != set.set_hash() {
         return Err("BFT V3 proposal differs from its active set".into());
@@ -52,7 +52,7 @@ fn validate_proposal_header_v3(
 
 fn validate_vote_v3(
     set: &BftValidatorSetV2,
-    vote: &oasis7_proto::distributed_bft::v3::BftVoteV3,
+    vote: &oasis7_bft_protocol::v3::BftVoteV3,
 ) -> Result<u64, String> {
     if vote.scope != *set.scope() || vote.active_validator_set_hash != set.set_hash() {
         return Err("BFT V3 vote differs from its active set".into());

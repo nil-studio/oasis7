@@ -7,12 +7,12 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use ed25519_dalek::{Signer, SigningKey};
+use oasis7_bft_protocol::{BftBlockV1, BftScopeV1, BftVotePhaseV1, BftVoteValueV1};
 use oasis7_consensus::tendermint_v1::{
     BftConsensusActionV1, BftConsensusMachineV1, BftHeightProposerScheduleV1,
     BftSigningJournalEventV1, BftSigningJournalV1, BftTimeoutsV1, BftValidatorV1,
     verify_commit_certificate_token_v1,
 };
-use oasis7_proto::distributed_bft::{BftBlockV1, BftScopeV1, BftVotePhaseV1, BftVoteValueV1};
 
 use super::backend::{BftSignerBackendSnapshotV1, BftSignerBackendV1};
 use super::binding::{BftSignerBindingV1, BftSignerError, BftSignerTrustV1};

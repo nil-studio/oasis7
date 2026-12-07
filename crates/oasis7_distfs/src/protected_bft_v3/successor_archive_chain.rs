@@ -107,7 +107,7 @@ mod tests {
     use super::super::BftSuccessorWindowArchiveEntryV1;
     use super::super::successor_archive_store::tests::Scratch;
     use super::*;
-    use oasis7_proto::distributed_bft::v2::BftScopeV2;
+    use oasis7_bft_protocol::v2::BftScopeV2;
 
     fn source() -> BftSuccessorWindowSourceV1 {
         BftSuccessorWindowSourceV1 {

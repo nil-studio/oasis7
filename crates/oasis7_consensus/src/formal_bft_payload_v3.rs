@@ -50,7 +50,7 @@ impl ValidatedBftPrivatePayloadV3 {
 /// Decode private proposal input before execution, without granting authority.
 /// Byte/count bounds precede materialization; every payload and ordering is checked.
 pub fn decode_private_actions_v3(bytes: &[u8]) -> Result<Vec<NodeConsensusAction>, String> {
-    oasis7_proto::distributed_bft::v3::actions_cbor_digest_v3(bytes)?;
+    oasis7_bft_protocol::v3::actions_cbor_digest_v3(bytes)?;
     let actions: BoundedActions = serde_cbor::from_slice(bytes)
         .map_err(|_| "invalid bounded BFT private actions".to_string())?;
     let actions = actions.0;

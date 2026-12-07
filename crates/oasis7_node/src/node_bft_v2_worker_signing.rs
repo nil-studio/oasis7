@@ -1,7 +1,7 @@
 use super::events::message_digest;
 use super::*;
+use oasis7_bft_protocol::v2::BftProposalV2;
 use oasis7_consensus::tendermint_v2::{BftProposalIntentV2, BftVoteIntentV2};
-use oasis7_proto::distributed_bft::v2::BftProposalV2;
 
 impl Worker {
     pub(super) fn finish_effects(
@@ -123,9 +123,7 @@ impl Worker {
         self.sign_proposal(intent, gossip)
     }
 
-    fn build_candidate(
-        &mut self,
-    ) -> Result<oasis7_proto::distributed_bft::v2::BftBlockV2, NodeError> {
+    fn build_candidate(&mut self) -> Result<oasis7_bft_protocol::v2::BftBlockV2, NodeError> {
         let hook_handle = Arc::clone(&self.setup.hook);
         let mut execution_hook = lock_hook(&hook_handle)?;
         let (actions, _) = {

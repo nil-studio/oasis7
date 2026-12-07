@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ed25519_dalek::SigningKey;
-use oasis7_proto::distributed_bft::{
+use oasis7_bft_protocol::{
     v2::BFT_MAX_VALIDATORS_V2 as BFT_MAX_VALIDATORS_V3,
     v3::{
         BftHeaderCommitCertificateV3, BftProposalHeaderV3, BftValidRoundEvidenceV3, BftVotePhaseV3,

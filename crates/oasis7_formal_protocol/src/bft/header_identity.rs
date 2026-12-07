@@ -1,5 +1,5 @@
 //! Self-consistency binding only; deliberately distinct from verified certificates.
-use oasis7_proto::distributed_bft::v3::BftBlockHeaderV3;
+use oasis7_bft_protocol::v3::BftBlockHeaderV3;
 
 use super::FormalBftExecutionCommitmentV1;
 

@@ -1,10 +1,10 @@
+use oasis7_bft_protocol::BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1;
+use oasis7_bft_protocol::v2::{BftCommitCertificateV2, BftValidatorTransitionV2};
 use oasis7_consensus::tendermint_v2::{
     BFT_MAX_SIGNING_JOURNAL_BYTES_V2, BftHeightProposerScheduleV2, BftSigningJournalV2,
     BftValidatorSetV2, replay_bft_signing_journal_v2, verify_bft_signing_journal_transition_v2,
     verify_commit_certificate_token_v2, verify_reserved_bft_commit_transition_v2,
 };
-use oasis7_proto::distributed_bft::BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1;
-use oasis7_proto::distributed_bft::v2::{BftCommitCertificateV2, BftValidatorTransitionV2};
 use serde::{Deserialize, Serialize};
 
 use super::binding::{BftSignerBindingV2, BftSignerErrorV2, invalid};

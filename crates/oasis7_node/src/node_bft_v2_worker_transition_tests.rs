@@ -8,6 +8,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
+use oasis7_bft_protocol::v2::{
+    BFT_PROTOCOL_VERSION_V2, BftBlockV2, BftCommitCertificateV2, BftScopeV2,
+    BftValidatorTransitionV2, BftValidatorV2, BftVotePhaseV2, BftVoteValueV2,
+};
 use oasis7_consensus::tendermint_v1::BftTimeoutsV1;
 use oasis7_consensus::tendermint_v2::{
     BftHeightProposerScheduleV2, BftSchedulePolicyV2, BftValidatorSetV2,
@@ -15,10 +19,6 @@ use oasis7_consensus::tendermint_v2::{
 };
 use oasis7_distfs::protected_bft_v2::{
     BftSignerBindingV2, BftSignerKeyIdentityV2, BftSignerStateV2,
-};
-use oasis7_proto::distributed_bft::v2::{
-    BFT_PROTOCOL_VERSION_V2, BftBlockV2, BftCommitCertificateV2, BftScopeV2,
-    BftValidatorTransitionV2, BftValidatorV2, BftVotePhaseV2, BftVoteValueV2,
 };
 
 use crate::node_bft_v2_test_provider::ProtectedBftV2TestProvider;

@@ -1,7 +1,7 @@
 //! DTO vectors prove framing/binding only, not qualified authority or World execution.
 use super::*;
 use ed25519_dalek::SigningKey;
-use oasis7_proto::distributed_bft::v3::{
+use oasis7_bft_protocol::v3::{
     BftBlockHeaderV3, BftHeaderCommitCertificateV3, BftProposalHeaderV3, BftVotePhaseV3,
     BftVoteValueV3,
 };
@@ -60,8 +60,7 @@ fn material() -> (BftPublicProposalV3, BftVoteV3, FormalBftCertifiedHeaderV3) {
     let header = BftBlockHeaderV3 {
         protocol_version: 3,
         execution_commitment_hash: c.digest().unwrap(),
-        actions_cbor_digest: oasis7_proto::distributed_bft::v3::actions_cbor_digest_v3(private)
-            .unwrap(),
+        actions_cbor_digest: oasis7_bft_protocol::v3::actions_cbor_digest_v3(private).unwrap(),
     };
     let proposal = BftProposalHeaderV3::sign(
         context.scope.clone(),
@@ -259,7 +258,7 @@ fn public_framing_does_not_replace_schedule_signature_authentication() {
 
 #[test]
 fn maximum_vote_and_transition_counts_round_trip_without_scanner_false_refusal() {
-    use oasis7_proto::distributed_bft::{
+    use oasis7_bft_protocol::{
         v2::{BftValidatorTransitionV2, BftValidatorV2},
         v3::{BFT_MAX_VALIDATORS_V3, BftValidRoundEvidenceV3},
     };
