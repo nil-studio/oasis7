@@ -160,7 +160,7 @@ where
                                         expansion_level: prepared.expansion_level,
                                         consumed_item_id: prepared.item_id,
                                         new_slot_id: slot.as_ref(),
-                                        slot_type: BodySlotType::Universal,
+                                        slot_type: &BodySlotType::Universal,
                                     },
                                     maximum,
                                 )
