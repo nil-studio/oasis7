@@ -12,7 +12,18 @@ fn model() -> Model {
 }
 #[test]
 fn committed_decoder_and_manifest_are_regenerated_from_the_current_original_types() {
-    produce(&root(), true, false).unwrap();
+    // Diagnostic only: retain the strict failure and report both observed
+    // binding inventories for independent review before any pin change.
+    if let Err(error) = produce(&root(), true, false) {
+        eprintln!("frame migration regeneration rejected: {error}");
+        if let Err(error) = produce(&root(), false, true) {
+            eprintln!("frame migration Action inspection rejected: {error}");
+        }
+        if let Err(error) = super::wire_profile::inspect(&root()) {
+            eprintln!("frame migration wire inspection rejected: {error}");
+        }
+        panic!("explicit semantic review and regeneration required");
+    }
 }
 #[test]
 fn all_current_types_close_and_an_original_new_variant_is_not_a_handwritten_whitelist() {
