@@ -361,6 +361,19 @@ class CompleteArtifactPartitions(unittest.TestCase):
         self.assertEqual(len(combined), len(manifest['suites']['runtime-protocol']))
         self.assertEqual(len({(entry.get('binary'), entry.get('name'), entry.get('script')) for entry in combined}), len(combined))
 
+    def test_ordinary_execution_propagates_ci_profile_from_plan(self):
+        selected = self.selection() | dict(execution_profile='pr-fast')
+        manifest = self.manifest(selected)
+        with tempfile.TemporaryDirectory() as temporary:
+            for inherited, expected in ((None, 'pr-fast'), ('periodic-full', 'periodic-full')):
+                env_seed = {} if inherited is None else {'OASIS7_CI_PROFILE': inherited}
+                with patch.object(artifacts, 'load', return_value=(manifest, dict(env_seed))), \
+                     patch('ci_process_runner.run', return_value=dict(passed=True, cleanup_result='clean')) as runner:
+                    artifacts.execute(Path(temporary), 'ordinary', Path(temporary) / 'results', plan=selected)
+                self.assertGreater(runner.call_count, 0)
+                for call in runner.call_args_list:
+                    self.assertEqual(call.args[2].get('OASIS7_CI_PROFILE'), expected)
+
 
 class TargetedArtifactPartitions(unittest.TestCase):
     def setUp(self):

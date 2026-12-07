@@ -2238,6 +2238,13 @@ run_group() {
             --bundle "$OASIS7_CI_TEST_BUNDLE" --suite ordinary --plan "$required_plan" --ordinary-partition "$ordinary_partition"
           ;;
         *)
+          if [[ -z "${OASIS7_CI_PROFILE:-}" && -n "${required_plan:-}" ]]; then
+            local plan_profile
+            plan_profile=$("$ci_python" -c 'import json, sys; p = json.load(open(sys.argv[1])); print(p["execution_profile"] if isinstance(p, dict) and isinstance(p.get("execution_profile"), str) else "")' "$required_plan") || return
+            if [[ -n "$plan_profile" ]]; then
+              export OASIS7_CI_PROFILE="$plan_profile"
+            fi
+          fi
           run_oasis7_required_clippy_for_group oasis7_required
           run_oasis7_required_tier_tests
           if [[ -z "${OASIS7_CI_TEST_BUNDLE:-}" && -z "${required_plan:-}" ]]; then

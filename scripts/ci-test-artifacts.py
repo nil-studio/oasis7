@@ -5803,6 +5803,15 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                 command += ['--test-threads=1']
             cwd = ROOT / binary['cwd']
         test_env = dict(env, CARGO_MANIFEST_DIR=str(cwd))
+        effective_plan = plan if isinstance(plan, dict) else manifest.get('execution_plan')
+        if (
+            suite == 'ordinary'
+            and not shard
+            and isinstance(effective_plan, dict)
+            and isinstance(effective_plan.get('execution_profile'), str)
+            and effective_plan['execution_profile']
+        ):
+            test_env.setdefault('OASIS7_CI_PROFILE', effective_plan['execution_profile'])
         binary_meta = manifest['binaries'][entry['binary']] if 'binary' in entry else None
         harness_timeout = (
             ordinary_harness_timeout_seconds(
