@@ -552,6 +552,306 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
         ):
             self.assertIn(required_heavy, covered)
 
+    def test_repo_ordinary_harness_costs_enforce_tier_hygiene_and_live_selectors(self):
+        rsg_spec = importlib.util.spec_from_file_location('rust_source_graph', HERE / 'ci_engine' / 'rust_source_graph.py')
+        rsg = importlib.util.module_from_spec(rsg_spec)
+        rsg_spec.loader.exec_module(rsg)
+        _unquote_rust_string, eval_cfg_expr, tokenize_rust_source = (
+            rsg._unquote_rust_string, rsg.eval_cfg_expr, rsg.tokenize_rust_source,
+        )
+
+        def resolve_crate_features(feat_table, roots):
+            active = set(roots)
+            stack = list(roots)
+            while stack:
+                feat = stack.pop()
+                for dep_feat in feat_table.get(feat, ()):
+                    if isinstance(dep_feat, str) and '/' not in dep_feat and not dep_feat.startswith('dep:'):
+                        if dep_feat not in active:
+                            active.add(dep_feat)
+                            stack.append(dep_feat)
+            return frozenset(active - {'default'})
+
+        tok_cache = {}
+        def get_tokens(path):
+            if path not in tok_cache:
+                tok_cache[path] = tokenize_rust_source(path.read_text(encoding='utf-8'))
+            return tok_cache[path]
+
+        def scan_rust_tree(root_file):
+            mods = []
+            fns = []
+            visited = set()
+
+            def collect_inner_cfgs(tokens, closing, start_idx, end_idx):
+                inner = []
+                idx = start_idx
+                while idx < end_idx:
+                    val = tokens[idx][1]
+                    if val == '#' and idx + 2 < end_idx and tokens[idx + 1][1] == '!':
+                        open_b = idx + 2
+                        if open_b in closing and tokens[open_b][1] == '[':
+                            close_b = closing[open_b]
+                            attr = tokens[open_b + 1 : close_b]
+                            if attr and attr[0][1].removeprefix('r#') == 'cfg' and len(attr) >= 3 and attr[1][1] == '(' and attr[-1][1] == ')':
+                                inner.append(attr[2:-1])
+                            idx = close_b + 1
+                            continue
+                    if val in ('{', '(', '[') and idx in closing:
+                        idx = closing[idx] + 1
+                        continue
+                    idx += 1
+                return inner
+
+            def walk_tokens(tokens, closing, start_idx, end_idx, prefix, inherited_cfgs, cur_dir, file_dir):
+                block_cfgs = list(inherited_cfgs) + collect_inner_cfgs(tokens, closing, start_idx, end_idx)
+                if prefix:
+                    mods.append((prefix, block_cfgs))
+                pending_cfgs = []
+                pending_path = None
+                idx = start_idx
+                while idx < end_idx:
+                    kind, val, _ = tokens[idx]
+                    if val == '#' and idx + 1 < end_idx:
+                        is_inner = tokens[idx + 1][1] == '!'
+                        open_b = idx + (2 if is_inner else 1)
+                        if open_b in closing and tokens[open_b][1] == '[':
+                            close_b = closing[open_b]
+                            attr = tokens[open_b + 1 : close_b]
+                            if not is_inner and attr:
+                                head = attr[0][1].removeprefix('r#')
+                                if head == 'cfg' and len(attr) >= 3 and attr[1][1] == '(' and attr[-1][1] == ')':
+                                    pending_cfgs.append(attr[2:-1])
+                                elif head == 'path' and len(attr) == 3 and attr[1][1] == '=' and attr[2][0] == 'string':
+                                    pending_path = _unquote_rust_string(attr[2][1])
+                            idx = close_b + 1
+                            continue
+                    if kind == 'identifier' and val == 'pub':
+                        idx += 1
+                        if idx < end_idx and tokens[idx][1] == '(' and idx in closing:
+                            idx = closing[idx] + 1
+                        continue
+                    if kind == 'identifier' and val in ('async', 'unsafe', 'const', 'default'):
+                        idx += 1
+                        continue
+                    if kind == 'identifier' and val == 'extern':
+                        idx += 1
+                        if idx < end_idx and tokens[idx][0] == 'string':
+                            idx += 1
+                        continue
+                    if kind == 'identifier' and val == 'mod' and idx + 1 < end_idx and tokens[idx + 1][0] == 'identifier':
+                        mname = tokens[idx + 1][1].removeprefix('r#')
+                        nxt = tokens[idx + 2][1] if idx + 2 < end_idx else ''
+                        item_cfgs = block_cfgs + pending_cfgs
+                        child_prefix = prefix + (mname,)
+                        if nxt == '{' and (idx + 2) in closing:
+                            close_brace = closing[idx + 2]
+                            sub_dir = (cur_dir / pending_path) if pending_path else (cur_dir / mname)
+                            walk_tokens(tokens, closing, idx + 3, close_brace, child_prefix, item_cfgs, sub_dir, file_dir)
+                            pending_cfgs, pending_path = [], None
+                            idx = close_brace + 1
+                            continue
+                        if nxt == ';':
+                            if pending_path:
+                                cands = [cur_dir / pending_path, file_dir / pending_path]
+                            else:
+                                cands = [cur_dir / f'{mname}.rs', cur_dir / mname / 'mod.rs']
+                            for cand in cands:
+                                if cand.is_file():
+                                    resolved = cand.resolve()
+                                    sub_dir = (
+                                        resolved.parent
+                                        if (pending_path or resolved.name == 'mod.rs')
+                                        else (resolved.parent / mname)
+                                    )
+                                    walk_file(resolved, child_prefix, item_cfgs, sub_dir)
+                                    break
+                            pending_cfgs, pending_path = [], None
+                            idx += 3
+                            continue
+                    if kind == 'identifier' and val == 'include' and idx + 2 < end_idx and tokens[idx + 1][1] == '!' and (idx + 2) in closing:
+                        close_inc = closing[idx + 2]
+                        inner = tokens[idx + 3 : close_inc]
+                        if len(inner) == 1 and inner[0][0] == 'string':
+                            inc_rel = _unquote_rust_string(inner[0][1])
+                            if inc_rel:
+                                inc_cand = (file_dir / inc_rel).resolve()
+                                if inc_cand.is_file():
+                                    walk_file(inc_cand, prefix, block_cfgs + pending_cfgs, cur_dir)
+                        pending_cfgs, pending_path = [], None
+                        idx = close_inc + 1
+                        continue
+                    if kind == 'identifier' and val == 'fn' and idx + 1 < end_idx and tokens[idx + 1][0] == 'identifier':
+                        fname = tokens[idx + 1][1].removeprefix('r#')
+                        fns.append((prefix + (fname,), fname, block_cfgs + pending_cfgs))
+                        j = idx + 2
+                        while j < end_idx and tokens[j][1] not in ('{', ';'):
+                            j = (closing[j] + 1) if (j in closing and tokens[j][1] in '([') else (j + 1)
+                        idx = (closing[j] + 1) if (j < end_idx and tokens[j][1] == '{' and j in closing) else (j + 1)
+                        pending_cfgs, pending_path = [], None
+                        continue
+                    if val in ('{', '(', '[') and idx in closing:
+                        pending_cfgs, pending_path = [], None
+                        idx = closing[idx] + 1
+                        continue
+                    if val == ';':
+                        pending_cfgs, pending_path = [], None
+                    idx += 1
+
+            def walk_file(file_path, prefix, inherited_cfgs, cur_dir):
+                visit_key = (file_path, prefix)
+                if visit_key in visited or not file_path.is_file():
+                    return
+                visited.add(visit_key)
+                tokens, closing = get_tokens(file_path)
+                walk_tokens(tokens, closing, 0, len(tokens), prefix, inherited_cfgs, cur_dir, file_path.parent)
+
+            resolved_root = root_file.resolve()
+            walk_file(resolved_root, (), (), resolved_root.parent)
+            return mods, fns
+
+        native_archs = frozenset({'x86_64'})
+        def evaluate_selector(mods, fns, req_feats, full_feats, mode, sel):
+            def disabled_in_required(cfg_list):
+                return any(
+                    eval_cfg_expr(expr, target_archs=native_archs, features=req_feats, test=True) is False
+                    and eval_cfg_expr(expr, target_archs=native_archs, features=full_feats, test=True) is not False
+                    for expr in cfg_list
+                )
+
+            parts = tuple(s for s in (sel.split('::') if mode == 'exact' else sel.rstrip(':').split('::')) if s)
+            if not parts:
+                return False, False
+            if mode == 'exact':
+                matches = [cfgs for path, _, cfgs in fns if path == parts or path[-len(parts):] == parts]
+            else:
+                n = len(parts)
+                matches = [cfgs for path, cfgs in mods if path == parts or path[-n:] == parts]
+                matches += [
+                    cfgs for path, _, cfgs in fns
+                    if any(path[k : k + n] == parts for k in range(max(0, len(path) - n + 1)))
+                ]
+            return bool(matches), (bool(matches) and all(disabled_in_required(cfgs) for cfgs in matches))
+
+        # Self-test scanner on tricky Rust idioms (dual-tier any, cfg_attr, multiline cfg, #![cfg], pub(crate) mod, mod tests).
+        with tempfile.TemporaryDirectory() as tmp:
+            troot = Path(tmp)
+            (troot / 'lib.rs').write_text(
+                '#[cfg(any(test, feature = "test_tier_required", feature = "test_tier_full"))]\n'
+                'pub(crate) mod dual_mod {\n'
+                '    #[cfg_attr(not(feature = "test_tier_full"), allow(dead_code))]\n'
+                '    #[test]\n'
+                '    pub async fn dual_case() {}\n'
+                '}\n'
+                '#[cfg(\n    all(\n        test,\n        feature = "test_tier_full",\n    )\n)]\n'
+                '// comment between cfg and mod\n'
+                'mod tests {\n'
+                '    #[test]\n'
+                '    pub(super) fn multiline_full_case() {}\n'
+                '}\n'
+                'pub(crate) mod inner_full;\n',
+                encoding='utf-8',
+            )
+            (troot / 'inner_full.rs').write_text(
+                '#![cfg(feature = "test_tier_full")]\n'
+                '#[test]\n'
+                'fn inner_gated_case() {}\n',
+                encoding='utf-8',
+            )
+            s_mods, s_fns = scan_rust_tree(troot / 'lib.rs')
+            s_req = frozenset({'test_tier_required'})
+            s_full = frozenset({'test_tier_required', 'test_tier_full'})
+            self.assertEqual(evaluate_selector(s_mods, s_fns, s_req, s_full, 'exact', 'dual_mod::dual_case'), (True, False))
+            self.assertEqual(evaluate_selector(s_mods, s_fns, s_req, s_full, 'filter', 'dual_mod::'), (True, False))
+            self.assertEqual(evaluate_selector(s_mods, s_fns, s_req, s_full, 'exact', 'tests::multiline_full_case'), (True, True))
+            self.assertEqual(evaluate_selector(s_mods, s_fns, s_req, s_full, 'filter', 'tests::'), (True, True))
+            self.assertEqual(evaluate_selector(s_mods, s_fns, s_req, s_full, 'exact', 'inner_full::inner_gated_case'), (True, True))
+            self.assertEqual(evaluate_selector(s_mods, s_fns, s_req, s_full, 'filter', 'inner_full::'), (True, True))
+
+        repo_root = HERE.parent
+        config = json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8'))
+        harnesses = config['ordinary_harness_costs']['harnesses']
+        scale_count = len(config.get('ordinary_scale_contract', {}).get('targets', ()))
+        allowed_variants = (
+            {'required', 'required-full', 'viewer-snapshot-tests'}
+            | {f'required-risk-{idx}' for idx in range(scale_count)}
+        )
+        root_manifest = tomllib.loads((repo_root / 'Cargo.toml').read_text(encoding='utf-8'))
+        member_manifests = {}
+        member_dirs = {}
+        full_only_tests = set()
+        for member in root_manifest.get('workspace', {}).get('members', []):
+            member_dir = repo_root / member
+            manifest = tomllib.loads((member_dir / 'Cargo.toml').read_text(encoding='utf-8'))
+            pkg_name = manifest.get('package', {}).get('name')
+            if not pkg_name:
+                continue
+            member_dirs[pkg_name] = member_dir
+            member_manifests[pkg_name] = manifest
+            for test_sec in manifest.get('test', []):
+                if (isinstance(test_sec, dict) and test_sec.get('name')
+                        and 'test_tier_full' in (test_sec.get('required-features') or ())):
+                    full_only_tests.add((pkg_name, 'test', test_sec['name']))
+
+        target_scan_cache = {}
+        def get_target_scan(pkg, kind, tname):
+            key = (pkg, kind, tname)
+            if key not in target_scan_cache:
+                mdir = member_dirs[pkg]
+                manifest = member_manifests[pkg]
+                feat_table = manifest.get('features', {})
+                req_feats = resolve_crate_features(feat_table, ('default', 'test_tier_required'))
+                full_feats = resolve_crate_features(feat_table, ('default', 'test_tier_required', 'test_tier_full'))
+                root_file = None
+                if kind == 'lib':
+                    lib_rel = (manifest.get('lib') or {}).get('path', 'src/lib.rs')
+                    cand = mdir / lib_rel
+                    root_file = cand if cand.is_file() else None
+                elif kind == 'test':
+                    explicit = next(
+                        (t.get('path') for t in manifest.get('test', ()) if isinstance(t, dict) and t.get('name') == tname and t.get('path')),
+                        None,
+                    )
+                    for cand in ([mdir / explicit] if explicit else [mdir / 'tests' / f'{tname}.rs', mdir / 'tests' / tname / 'main.rs']):
+                        if cand.is_file():
+                            root_file = cand
+                            break
+                mods, fns = scan_rust_tree(root_file) if root_file is not None else ([], [])
+                target_scan_cache[key] = (mods, fns, req_feats, full_feats)
+            return target_scan_cache[key]
+
+        lib_required_batches = {
+            (r['package'], r['target_name']): r['elapsed_ms']
+            for r in harnesses
+            if r['target_kind'] == 'lib' and r['variant'] == 'required' and r['mode'] == 'batch'
+        }
+        violations = []
+        for row in harnesses:
+            pkg, kind, name, variant, mode, sel, ms = (
+                row['package'], row['target_kind'], row['target_name'],
+                row['variant'], row['mode'], row['selector'], row['elapsed_ms'],
+            )
+            if variant not in allowed_variants:
+                violations.append(f'unknown cost variant {variant!r} on {pkg}:{kind}:{name}')
+            if variant == 'required' and (pkg, kind, name) in full_only_tests:
+                violations.append(f'{pkg}:{name} requires test_tier_full in Cargo.toml; use variant="required-full"')
+            if mode in ('exact', 'filter'):
+                mods, fns, req_feats, full_feats = get_target_scan(pkg, kind, name)
+                exists, full_only = evaluate_selector(mods, fns, req_feats, full_feats, mode, sel)
+                if not exists:
+                    violations.append(f'dead {mode} selector {sel!r} in {pkg}:{kind}:{name}')
+                elif variant == 'required' and full_only:
+                    violations.append(f'test_tier_full-gated {mode} selector {sel!r} in {pkg} registered under variant="required"')
+                if variant == 'required' and kind == 'lib':
+                    parent_ms = lib_required_batches.get((pkg, name))
+                    if parent_ms is None:
+                        violations.append(f'{pkg}:{name} has required {mode} hint without parent required batch row')
+                    elif ms > parent_ms:
+                        violations.append(f'{pkg}:{name} required {mode} {sel!r} ({ms}ms) exceeds parent batch ({parent_ms}ms)')
+                    if ms > 300_000:
+                        violations.append(f'{pkg}:{name} required {mode} {sel!r} ({ms}ms) exceeds 300s pr-fast ceiling')
+        self.assertEqual(violations, [], '\n'.join(violations))
+
     def test_old_baseline_cannot_be_enrolled_by_candidate_configuration(self):
         self.write(self.source, 'pub fn target_cut() -> u64 { 2 }\n')
         head = self.commit()
