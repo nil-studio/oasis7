@@ -364,10 +364,6 @@ impl ClosedRecord {
         }
         Ok(())
     }
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn byte_len(&self) -> usize {
-        self.objects.iter().map(|o| o.bytes.len()).sum()
-    }
 }
 
 #[path = "package_bounded.rs"]
