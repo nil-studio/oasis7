@@ -421,7 +421,7 @@ def validate_release_publisher(text):
     assert re.findall(r'^        uses: (.+)$', steps, re.M) == [
         'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',
         'actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2',
-        'softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3']
+        'softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3']
     assert 'pattern: release-asset-*\n          path: output/release/assets\n          merge-multiple: true' in steps
     assert 'name: release-viewer-web-delivery\n          path: output/release/assets' in steps
     assert 'test "$kind" = commit' in steps and 'test "$object" = "$PLANNED_SHA"' in steps
