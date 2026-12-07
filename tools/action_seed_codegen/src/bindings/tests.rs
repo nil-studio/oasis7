@@ -5,7 +5,7 @@ struct Repository(PathBuf);
 impl Repository {
     fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
-        let root = std::env::temp_dir().join(format!(
+        let root = crate::test_temp_root().join(format!(
             "action-symbol-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
@@ -595,4 +595,230 @@ fn lookup_cycle_shortcut_is_not_cached_as_an_independent_miss() {
             .borrow()
             .contains(&(key, "MISSING".into(), false, true))
     );
+}
+
+#[test]
+fn lookup_caches_intermediate_scc_hits_and_misses_without_polluting_ancestor_cycles() {
+    let repo = Repository::new();
+    repo.write(
+        "crates/oasis7_agent_api/src/lib.rs",
+        "pub mod model; pub mod a; pub mod b; pub use a::*; pub use b::*;",
+    );
+    repo.write(
+        "crates/oasis7_agent_api/src/a.rs",
+        "pub use super::*; pub struct FromA { pub x: u8 }",
+    );
+    repo.write(
+        "crates/oasis7_agent_api/src/b.rs",
+        "use super::*; pub struct FromB { pub y: u8 }",
+    );
+    let cached_graph = repo.graph();
+    let key_a = module_key("oasis7_agent_api", &["a".into()]);
+    let key_b = module_key("oasis7_agent_api", &["b".into()]);
+    let root_key = module_key("oasis7_agent_api", &[]);
+
+    assert!(
+        cached_graph
+            .lookup(&key_b, "FromB", false, &mut BTreeSet::new())
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        cached_graph
+            .lookup(&root_key, "FromB", true, &mut BTreeSet::new())
+            .unwrap()
+            .is_some()
+    );
+    assert!(cached_graph.lookup_hit_cache.borrow().contains_key(&(
+        root_key.clone(),
+        "FromB".into(),
+        true,
+        false
+    )));
+    // `a` cut short active ancestor `root` before `root` reached `b`; it must not
+    // cache a spurious miss, and querying `a` directly must still find `FromB`.
+    assert!(!cached_graph.lookup_miss_cache.borrow().contains(&(
+        key_a.clone(),
+        "FromB".into(),
+        true,
+        false
+    )));
+    assert!(
+        cached_graph
+            .lookup(&key_a, "FromB", true, &mut BTreeSet::new())
+            .unwrap()
+            .is_some()
+    );
+
+    // Querying inside a cyclic glob SCC before querying its root must produce
+    // the exact same recorded binding contracts and digest as a fresh root query.
+    let warmed_from_a = repo.graph();
+    {
+        let _silent = warmed_from_a.recording(false);
+        assert!(
+            warmed_from_a
+                .lookup(&key_a, "FromB", true, &mut BTreeSet::new())
+                .unwrap()
+                .is_some()
+        );
+    }
+    let fresh_root = repo.graph();
+    let target_warmed = warmed_from_a
+        .lookup(&root_key, "FromB", true, &mut BTreeSet::new())
+        .unwrap();
+    let target_fresh = fresh_root
+        .lookup(&root_key, "FromB", true, &mut BTreeSet::new())
+        .unwrap();
+    assert_eq!(target_warmed, target_fresh);
+    assert_eq!(warmed_from_a.contracts(), fresh_root.contracts());
+    assert_eq!(warmed_from_a.digest(), fresh_root.digest());
+
+    assert!(
+        cached_graph
+            .lookup(&key_b, "NonExistent", false, &mut BTreeSet::new())
+            .unwrap()
+            .is_none()
+    );
+    assert!(cached_graph.lookup_miss_cache.borrow().contains(&(
+        root_key,
+        "NonExistent".into(),
+        false,
+        false
+    )));
+
+    // Replaying a cached hit into a fresh graph records identical binding contracts.
+    let fresh_b = repo.graph();
+    let target_uncached = fresh_b
+        .lookup(&key_b, "FromB", false, &mut BTreeSet::new())
+        .unwrap();
+    let target_from_a = cached_graph
+        .lookup(&key_b, "FromB", false, &mut BTreeSet::new())
+        .unwrap();
+    assert_eq!(target_from_a, target_uncached);
+}
+
+#[test]
+fn lookup_hit_cache_respects_active_seen_ancestors_in_named_reexport_glob_cycle() {
+    let repo = Repository::new();
+    repo.write(
+        "crates/oasis7_agent_api/src/lib.rs",
+        "pub mod model; pub mod x; pub mod z; pub use x::*; pub use z::*;",
+    );
+    repo.write("crates/oasis7_agent_api/src/x.rs", "pub use crate::Foo;");
+    repo.write("crates/oasis7_agent_api/src/z.rs", "pub struct Foo;");
+
+    let fresh = repo.graph();
+    let root_key = module_key("oasis7_agent_api", &[]);
+    let key_x = module_key("oasis7_agent_api", &["x".into()]);
+    let uncached_err = fresh
+        .lookup(&root_key, "Foo", false, &mut BTreeSet::new())
+        .unwrap_err();
+    assert!(
+        uncached_err.contains("unclosed path member Foo"),
+        "unexpected uncached error: {uncached_err}"
+    );
+
+    let warmed = repo.graph();
+    assert!(
+        warmed
+            .lookup(&key_x, "Foo", true, &mut BTreeSet::new())
+            .unwrap()
+            .is_some()
+    );
+    let warmed_err = warmed
+        .lookup(&root_key, "Foo", false, &mut BTreeSet::new())
+        .unwrap_err();
+    assert_eq!(warmed_err, uncached_err);
+}
+
+#[test]
+fn audit_closed_effects_rejects_macro_emitted_transitive_method_on_second_pass() {
+    let repo = Repository::new();
+    repo.write(
+        "crates/oasis7_agent_api/src/lib.rs",
+        "pub mod a; pub mod model; pub mod z;",
+    );
+    repo.write(
+        "crates/oasis7_agent_api/src/a.rs",
+        "macro_rules! emit_helper {
+            () => {
+                impl crate::model::Observation {
+                    pub(crate) fn helper(&self) -> bool {
+                        true
+                    }
+                }
+            };
+        }
+        emit_helper!();",
+    );
+    repo.write(
+        "crates/oasis7_agent_api/src/z.rs",
+        "impl crate::model::Observation {
+            pub fn entry(&self) -> bool {
+                self.helper()
+            }
+        }",
+    );
+    let graph = repo.graph();
+    let observation = graph
+        .definition(
+            Path::new("crates/oasis7_agent_api/src/model.rs"),
+            "Observation",
+        )
+        .unwrap();
+    let caller_item = syn::parse_str::<Item>(
+        "fn caller(v: &crate::model::Observation) -> bool {
+            v.entry()
+        }",
+    )
+    .unwrap();
+    graph
+        .pin_semantic_item(Path::new("crates/oasis7_agent_api/src/z.rs"), &caller_item)
+        .unwrap();
+    let closed = BTreeSet::from([observation]);
+    let error = graph.audit_closed_effects(closed).unwrap_err();
+    assert!(
+        error.contains("macro-emitted custom method needs an explicit adapter: helper"),
+        "expected Pass-2 macro audit to reject transitive method `helper`, got: {error}"
+    );
+}
+
+#[test]
+fn verify_derives_replays_lexical_route_contracts_after_audit_cache_warmup() {
+    let repo = Repository::new();
+    repo.write(
+        "crates/oasis7_agent_api/src/model.rs",
+        "use serde::{Deserialize, Serialize};
+         #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+         pub struct Observation { pub text: String }",
+    );
+    let attrs_holder = syn::parse_str::<syn::DeriveInput>(
+        "#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+         pub struct Sample;",
+    )
+    .unwrap();
+    let file = Path::new("crates/oasis7_agent_api/src/model.rs");
+
+    let fresh = repo.graph();
+    fresh.verify_derives(file, &attrs_holder.attrs).unwrap();
+    assert!(
+        fresh
+            .contracts()
+            .keys()
+            .any(|k| k.starts_with("binding.import.oasis7_agent_api::model.Serialize#"))
+    );
+
+    let warmed = repo.graph();
+    warmed.audit_implementations(&BTreeSet::new()).unwrap();
+    assert!(!warmed.verified_derives.borrow().is_empty());
+    assert!(
+        warmed
+            .contracts()
+            .keys()
+            .all(|k| !k.starts_with("binding.import.") && !k.starts_with("binding.derive."))
+    );
+    warmed.verify_derives(file, &attrs_holder.attrs).unwrap();
+
+    assert_eq!(warmed.contracts(), fresh.contracts());
+    assert_eq!(warmed.digest(), fresh.digest());
 }

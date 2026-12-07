@@ -32,6 +32,7 @@ struct Measure<'a, 'ctx, C> {
     temporary: usize,
     failure: Option<StageError>,
     raw: bool,
+    in_raw: bool,
     visits: u64,
     bytes: u64,
 }
@@ -169,6 +170,9 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for Node<'_, '_, '_, C> {
             };
             longest = longest.max(key_len);
             if n == 0 && magic && self.m.raw {
+                if self.m.in_raw {
+                    return Err(A::Error::custom(ABORT));
+                }
                 return a.next_value_seed(Raw {
                     m: self.m,
                     depth: self.depth + 1,
@@ -344,6 +348,10 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for Raw<'_, '_, '_, C> {
         f.write_str("raw JSON text")
     }
     fn visit_str<E: de::Error>(self, s: &str) -> std::result::Result<(), E> {
+        const RAW_WHITESPACE: [char; 4] = [' ', '\n', '\t', '\r'];
+        if s.starts_with(RAW_WHITESPACE) || s.ends_with(RAW_WHITESPACE) {
+            return Err(E::custom(ABORT));
+        }
         let doubled = self.m.checked(mul(s.len(), 2))?;
         self.m.work::<E>(1, doubled, self.depth)?;
         let scratch = self.m.checked(parser_scratch(s.len()))?;
@@ -359,6 +367,7 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for Raw<'_, '_, '_, C> {
                 self.m.failure = Some(error.into());
                 E::custom(ABORT)
             })?;
+        self.m.in_raw = true;
         let mut d = serde_json::Deserializer::from_str(s);
         let result = Node {
             m: self.m,
@@ -366,6 +375,7 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for Raw<'_, '_, '_, C> {
         }
         .deserialize(&mut d)
         .and_then(|()| d.end());
+        self.m.in_raw = false;
         let valid = result.is_ok();
         drop(result);
         drop(d);
@@ -428,6 +438,7 @@ fn attempt<C: FnMut() -> bool>(
         temporary: 0,
         failure: None,
         raw,
+        in_raw: false,
         visits: 0,
         bytes: 0,
     };
@@ -549,7 +560,7 @@ mod tests {
         let raw = raw_feature(&mut ctx).unwrap();
         println!("effective raw_value={raw}");
         let bytes =
-            serde_json::to_vec(&serde_json::json!({RAW_TOKEN:format!("{}null"," ".repeat(65536))}))
+            serde_json::to_vec(&serde_json::json!({RAW_TOKEN:format!("[{}]"," ".repeat(65536))}))
                 .unwrap();
         let expected: Value = serde_json::from_slice(&bytes).unwrap();
         let baseline = memory.used();
@@ -561,11 +572,31 @@ mod tests {
         .unwrap();
         assert_eq!(&*actual, &expected);
         if raw {
-            assert_eq!(&*actual, &Value::Null);
+            assert_eq!(&*actual, &Value::Array(Vec::new()));
             assert_eq!(memory.used(), baseline + size_of::<Value>());
         }
         drop(actual);
         assert_eq!(memory.used(), baseline);
+        for rejected in [
+            " null",
+            "null\n",
+            "{\"$serde_json::private::RawValue\":\"null\"}",
+        ] {
+            let candidate = serde_json::to_vec(&serde_json::json!({RAW_TOKEN: rejected})).unwrap();
+            let stock = serde_json::from_slice::<Value>(&candidate);
+            let actual = read(&candidate, &mut ctx, 1 << 20);
+            if raw {
+                assert!(stock.is_err());
+                assert!(matches!(
+                    actual,
+                    Err(StageError::Invalid("scope payload shape"))
+                ));
+                assert_eq!(memory.used(), baseline);
+            } else {
+                assert_eq!(&*actual.unwrap(), &stock.unwrap());
+            }
+            assert_eq!(memory.used(), baseline);
+        }
         drop(ctx);
         assert_eq!(memory.used(), 0);
     }

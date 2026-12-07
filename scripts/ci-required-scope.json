@@ -17,7 +17,13 @@
       "default_features": true,
       "features": []
     },
-    "case": "protected_bft_v3::postgres_backend::tests::pg_real_sql_and_native_signer_preserve_lease_and_unknown_commit"
+    "case": "protected_bft_v3::postgres_backend::tests::pg_real_sql_and_native_signer_preserve_lease_and_unknown_commit",
+    "handoff": {
+      "package": "oasis7_protected_bft",
+      "target_name": "oasis7_protected_bft",
+      "module": "crates/oasis7_protected_bft/src/protected_bft_v3/postgres_backend.rs",
+      "source": "crates/oasis7_protected_bft/src/protected_bft_v3/postgres_backend/tests.rs"
+    }
   },
   "ordinary_dynamic_partition_version": 1,
   "ordinary_universal_sharding_version": 1,
@@ -93,7 +99,7 @@
   "main_fast_coalesce_concurrency_version": 1,
   "draft_pr_heavy_ci_skip_version": 1,
   "auxiliary_workflow_consolidation_version": 1,
-  "workspace_member_cargo_manifest_scope_version": 2,
+  "workspace_member_cargo_manifest_scope_version": 3,
   "ordinary_controls_in_rust_baseline_version": 1,
   "scoped_production_cfg_version": 1,
   "fleet_health_subcontracts_version": 1,
@@ -2268,6 +2274,28 @@
       ]
     }
   ],
+  "reviewed_member_build_scripts": [
+    {
+      "package": "oasis7_chain_runtime",
+      "script": "crates/oasis7_chain_runtime/build.rs",
+      "sha256": "3b1b763f29d475bc8381cd3217751b4ea8ad1b40532b07dc9b1903fa5573d48a"
+    },
+    {
+      "package": "oasis7_proto",
+      "script": "crates/oasis7_proto/build.rs",
+      "sha256": "ffedf0263010e4d5681e9bb18a2fb7c389ff92403f8bbd6aef829a5b329baaae"
+    },
+    {
+      "package": "oasis7_runtime",
+      "script": "crates/oasis7_runtime/build.rs",
+      "sha256": "1f096402c612f6e4c76a0bd14c12774e1d79864d3e591200d0fefa0510caab8b"
+    },
+    {
+      "package": "oasis7_world_state",
+      "script": "crates/oasis7_world_state/build.rs",
+      "sha256": "7d74333dcbb4c6df0dee5958d90879f3fbc76f80b747706a493860b974f79d9c"
+    }
+  ],
   "package_capabilities_version": 1,
   "package_capabilities": {
     "action_seed_codegen": {"ordinary_package": false, "support_profile": {"profile_id": "action_seed_codegen", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
@@ -2542,7 +2570,6 @@
     ],
     "oasis7_formal_protocol": [
       "distfs",
-      "workspace_support",
       "formal_process"
     ],
     "oasis7_browser_game_client": [
@@ -2565,6 +2592,8 @@
       "crates/oasis7_world_state/src/**",
       "crates/oasis7_world_state/build.rs",
       "crates/oasis7_world_state/Cargo.toml",
+      "crates/oasis7_formal_protocol/src/**",
+      "crates/oasis7_formal_protocol/Cargo.toml",
       "Cargo.toml",
       "Cargo.lock",
       "tools/action_seed_codegen/**"

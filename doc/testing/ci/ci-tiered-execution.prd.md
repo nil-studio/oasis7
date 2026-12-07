@@ -274,7 +274,7 @@ Trace ID: O7-REQ-7a766dd0-5264-4caf-9dfb-60643ca5faf6
 
 任何未来例外或重新引入这些包都必须作为明确的策略变更独立评审，不能靠过期基线或依赖别名绕过。
 
-Rust 基线检查执行 `cargo deny --locked --all-features check advisories bans`，由 cargo-deny 检查真实 Cargo 依赖图中的 advisory 及禁止包；基线检查器另扫描全部仓库 Cargo.lock 的 package.name，防止独立模块和兼容 fixture 残留旧包。配置 fixture 只验证配置策略，不能代替真实依赖图检查；验收须同时覆盖空例外和单批准例外正例、其他/隐藏/重复的 advisory、坏配置、禁止项移除或缩小、依赖别名与传递依赖的实际包身份。
+Rust 基线检查先执行 `check-rustsec-ignore-baseline.sh` 与 `cargo deny --locked --all-features check bans`，由 cargo-deny 检查真实 Cargo 依赖图中的禁止包，并由基线检查器另扫描全部仓库 Cargo.lock 的 package.name，防止独立模块和兼容 fixture 残留旧包；策略与禁止包检查在 PR CI 与 Full CI 均保持阻断。RustSec 公告检查（`cargo deny --locked --all-features check advisories`）在 PR CI（`rust.yml`）中以非阻断告警模式执行（检出问题时输出告警但不阻断 PR 合入），在 Full CI（`rust-full.yml` 及 `./scripts/ci-tests.sh full*`）中保持阻断。配置 fixture 只验证配置策略，不能代替真实依赖图检查；验收须同时覆盖空例外和单批准例外正例、其他/隐藏/重复的 advisory、坏配置、禁止项移除或缩小、依赖别名与传递依赖的实际包身份，以及 PR 非阻断与 Full 阻断的分层合同。
 
 <a id="ci-formal-process"></a>
 ## 真实进程验收与共享产物

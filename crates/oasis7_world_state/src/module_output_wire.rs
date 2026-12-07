@@ -39,6 +39,7 @@ struct State<'a, 'io, C> {
     maximum: usize,
     failure: Option<ControlPageError>,
     raw_value_semantics: Option<bool>,
+    in_raw_json: bool,
 }
 impl<C: FnMut() -> bool> State<'_, '_, C> {
     fn retain_failure<E: de::Error>(&mut self, error: ControlPageError) -> E {
@@ -905,6 +906,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             if fee.bytes() > maximum_owned_bytes { return Err(allocation()); }
             let state = RefCell::new(State {
                 ctx, fee, maximum: maximum_owned_bytes, failure: None, raw_value_semantics: None,
+                in_raw_json: false,
             });
             let decoded = {
                 let input = MeteredRead { inner: SliceReadFixed::new(raw, &mut scratch), input_len: raw.len(), state: &state };
