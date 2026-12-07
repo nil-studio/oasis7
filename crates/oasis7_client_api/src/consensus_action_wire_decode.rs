@@ -347,4 +347,112 @@ mod tests {
             "gameplay submission origin does not match ScheduleRecipe"
         );
     }
+
+    // The old reader is the compatibility oracle, not the new bounded parser.
+    // Hand-authored map framing preserves duplicate keys and nonminimal heads
+    // that a serde Value roundtrip would otherwise normalize away.
+    fn network_map(fields: &[(&str, &[u8])], indefinite: bool) -> Vec<u8> {
+        assert!(fields.len() < 24);
+        let mut bytes = vec![if indefinite {
+            0xbf
+        } else {
+            0xa0 | fields.len() as u8
+        }];
+        for (name, value) in fields {
+            bytes.extend(serde_cbor::to_vec(&name).unwrap());
+            bytes.extend_from_slice(value);
+        }
+        if indefinite {
+            bytes.push(0xff);
+        }
+        bytes
+    }
+
+    #[test]
+    fn original_network_v1_acceptance_matrix_is_not_storage_canonicality() {
+        let envelope = Envelope::from_runtime_action(action());
+        let body = serde_cbor::to_vec(&envelope.body).unwrap();
+        let canonical = oasis7_wasm_abi::encode_canonical_cbor(&envelope).unwrap();
+        let reordered = network_map(&[("version", &[1]), ("body", &body)], false);
+        let nonminimal = network_map(&[("body", &body), ("version", &[0x18, 1])], false);
+        let indefinite = network_map(&[("version", &[1]), ("body", &body)], true);
+        let unknown = network_map(
+            &[("version", &[1]), ("extra", &[0xf6]), ("body", &body)],
+            false,
+        );
+        let duplicate = network_map(
+            &[("version", &[1]), ("body", &body), ("version", &[1])],
+            false,
+        );
+        let mut trailing = canonical.clone();
+        trailing.push(0);
+        let truncated = canonical[..canonical.len() - 1].to_vec();
+        for (name, bytes) in [
+            ("canonical", canonical),
+            ("reordered", reordered),
+            ("nonminimal_integer", nonminimal),
+            ("indefinite_map", indefinite),
+            ("unknown_field", unknown),
+            ("duplicate_version", duplicate),
+            ("trailing_value", trailing),
+            ("truncated", truncated),
+        ] {
+            let typed = serde_cbor::from_slice::<Envelope>(&bytes);
+            let accepted = typed.is_ok();
+            let mut codec = Codec::default();
+            let result = decode_consensus_action_payload_envelope_with(&bytes, &mut codec)
+                .expect("legacy oracle has no resource limit in this test");
+            match result {
+                Ok(DecodedConsensusPayloadV1::Envelope(value)) => {
+                    assert_eq!(value, typed.unwrap(), "{name}");
+                    assert_eq!(value, envelope, "{name}");
+                    assert_eq!(codec.calls, ["value", "envelope"], "{name}");
+                }
+                Ok(DecodedConsensusPayloadV1::LegacyRuntime(_)) => {
+                    panic!("envelope witness became a bare action: {name}");
+                }
+                Err(_) => assert!(!accepted, "{name}"),
+            }
+            if matches!(name, "canonical" | "reordered" | "unknown_field") {
+                assert!(accepted, "{name}");
+            }
+            if matches!(name, "trailing_value" | "truncated") {
+                assert!(!accepted, "{name}");
+            }
+            println!("legacy network witness {name}: accepted={accepted}");
+        }
+    }
+
+    #[test]
+    fn original_network_recognized_metadata_never_retries_as_bare_action() {
+        let body = serde_cbor::to_vec(&Envelope::from_runtime_action(action()).body).unwrap();
+        let wrong_body = [0xf6];
+        let missing_origin_v2 = network_map(&[("version", &[2]), ("body", &body)], false);
+        let null_origin = network_map(
+            &[
+                ("version", &[1]),
+                ("body", &body),
+                ("gameplay_submission_origin", &[0xf6]),
+            ],
+            false,
+        );
+        let recognized_broken = network_map(
+            &[("version", &[2]), ("body", &wrong_body)],
+            false,
+        );
+        for (name, bytes) in [
+            ("v2_missing_origin", missing_origin_v2),
+            ("explicit_null_origin", null_origin),
+            ("v2_invalid_body", recognized_broken),
+        ] {
+            let mut codec = Codec::default();
+            let result = decode_consensus_action_payload_envelope_with(&bytes, &mut codec)
+                .unwrap();
+            assert!(result.is_err(), "{name}");
+            assert!(!codec.calls.contains(&"runtime"), "{name}");
+            if name == "explicit_null_origin" {
+                assert_eq!(codec.calls, ["value"]);
+            }
+        }
+    }
 }
