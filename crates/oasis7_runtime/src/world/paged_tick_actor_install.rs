@@ -12,6 +12,9 @@ use oasis7_agent_api::{
     world_resource::ResourceStock,
 };
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
+use oasis7_world_state::state::core_policy_transition::{
+    PreparedBodyScalarFields, apply_body_scalar_fields,
+};
 use oasis7_world_state::{
     agent_state::{AgentBodyState, AgentState},
     control_page_cbor::ControlPageContext,
@@ -37,8 +40,10 @@ pub(in crate::world) struct PreparedAgentFields {
     registrations: Option<PreparedMap<AgentCell>>,
     mailboxes: Option<PreparedMailboxes>,
     moves: BTreeMap<String, Update<PreparedAgentMove>>,
+    bodies: BTreeMap<String, Update<PreparedBodyScalarFields>>,
     // Update values, keys and their BTree nodes must die before this fee.
     movement_structure: LatestMapFee,
+    body_structure: LatestMapFee,
     _holder: MemoryReservation,
 }
 
@@ -107,9 +112,26 @@ impl PreparedAgentFields {
             .len()
             .checked_add(rows.registered.len())
             .ok_or(PagedActionError::Invalid("tick actor install count"))?;
-        ctx.charge_work(rows.values.len() as u64, 0)?;
+        ctx.charge_work((rows.values.len() as u64 + 1).saturating_mul(2), 0)?;
         for id in rows.values.keys() {
             super::pay_lookup(maximum_agent_count, id, ctx)?;
+        }
+        // Pay both this validation scan and the future install iterator,
+        // including their terminal next. Final installation has no context.
+        ctx.charge_work((rows.bodies.len() as u64 + 1).saturating_mul(2), 0)?;
+        for (id, update) in &rows.bodies {
+            if !update.fee.uses_budget(ctx.memory_budget())
+                || !update._key_fee.uses_budget(ctx.memory_budget())
+            {
+                return Err(PagedActionError::Invalid("tick body install pool"));
+            }
+            if rows.read(id, ctx)?.is_none() {
+                return Err(PagedActionError::Invalid("tick body install target"));
+            }
+            // The actual future canonical map lookup, not the borrowed latest
+            // source lookup performed by read above.
+            super::pay_lookup(maximum_agent_count, id, ctx)?;
+            ctx.charge_work(6, size_of::<PreparedBodyScalarFields>() as u64)?;
         }
         let holder = ctx
             .memory_budget()
@@ -157,11 +179,20 @@ impl PreparedAgentFields {
         } else {
             let count = rows.registered.len();
             let mut updates = Updates::<AgentCell>::new(count, ctx)?;
+            ctx.charge_work(count as u64 + 1, 0)?;
             // The source latest map keeps its own node fee while entries are
             // consumed. Its values are opaque paid cells, never cloned.
-            for (id, registered) in std::mem::take(&mut rows.registered) {
+            for (id, mut registered) in std::mem::take(&mut rows.registered) {
+                // Rejoin the physical map key with its existing fee before
+                // any fallible operation. Update drops key/value before fees
+                // on both ordinary return and unwind.
+                registered.key = id;
                 let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
-                let mut update = Update::new(&id, Admitted::new(unread_agent_slot(), marker), ctx)?;
+                let mut update = Update::new(
+                    &registered.key,
+                    Admitted::new(unread_agent_slot(), marker),
+                    ctx,
+                )?;
                 registered
                     .value
                     .prepare_into_slot(&mut update.value, &mut update.fee)?;
@@ -183,7 +214,9 @@ impl PreparedAgentFields {
             registrations,
             mailboxes,
             moves: std::mem::take(&mut rows.values),
+            bodies: std::mem::take(&mut rows.bodies),
             movement_structure: std::mem::take(&mut rows.structure),
+            body_structure: std::mem::take(&mut rows.body_structure),
             _holder: holder,
         })
     }
@@ -195,26 +228,43 @@ impl PreparedAgentFields {
             registrations,
             mailboxes,
             moves,
+            bodies,
             movement_structure,
+            body_structure,
             _holder,
         } = self;
         if let Some(registrations) = registrations {
             registrations.install(&mut world.state.agents, &mut previous.map);
         }
-        for (id, update) in moves {
+        for (id, mut update) in moves {
+            update.key = id;
             let cell = world
                 .state
                 .agents
-                .get_mut(&id)
+                .get_mut(&update.key)
                 .expect("prepared Agent move target");
             cell.state.pos = update.value.pos;
             cell.last_active = update.value.last_active;
+        }
+        for (id, mut update) in bodies {
+            update.key = id;
+            let cell = world
+                .state
+                .agents
+                .get_mut(&update.key)
+                .expect("prepared Agent body target");
+            apply_body_scalar_fields(
+                &mut cell.state.body_view,
+                &mut cell.last_active,
+                update.value,
+            );
         }
         if let Some(mailboxes) = mailboxes {
             mailboxes.install(world, &mut previous.mailbox);
         }
         // `moves` and every key/value have been consumed before their nodes fee.
         drop(movement_structure);
+        drop(body_structure);
         drop(_holder);
     }
 }
