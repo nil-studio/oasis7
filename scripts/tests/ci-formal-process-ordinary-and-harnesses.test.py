@@ -617,7 +617,6 @@ class TemporaryDependencyRetirementProbe(unittest.TestCase):
         env.pop('RUSTC_WRAPPER', None)
         sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'],
                                       cwd=root, text=True).strip()
-        config = json.loads((HERE / 'ci-required-scope.json').read_text())
         plan = fast_execution_selection(artifacts.load_oasis7_required_packages())
         plan.update(scope='explicit-full', execution_profile='periodic-full')
         variants = artifacts.batch_ordinary_viewer_build(list(
@@ -699,58 +698,60 @@ class TemporaryDependencyRetirementProbe(unittest.TestCase):
 
                 before = {label: graph(label, 'base', first=index == 0)
                           for index, label in enumerate(roots)}
-                custody = work / 'crates/oasis7_custody_core/Cargo.toml'
-                lock = work / 'Cargo.lock'
-                old_manifest = patch_once(custody,
-                    '[dev-dependencies]\noasis7_agent_api = { path = "../oasis7_agent_api", features = ["schema"] }\nschemars = "1.2"\n\n', '')
-                old_lock = lock.read_text()
-                start = old_lock.index('name = "oasis7_custody_core"\n')
-                end = old_lock.index('\n[[package]]', start)
-                block = old_lock[start:end]
-                self.assertEqual(block.count(' "schemars",\n'), 1)
-                lock.write_text(old_lock[:start] + block.replace(' "schemars",\n', '')
-                                + old_lock[end:])
-                try:
-                    for label in ('required', 'custody-only'):
-                        after = graph(label, 'without-custody-schema')
-                        print('retirement_delta=' + json.dumps(dict(label=label,
-                              removed=sorted(before[label] - after),
-                              added=sorted(after - before[label]))), flush=True)
-                        self.assertFalse(any(r[0] == 'oasis7_agent_api' and
-                                             'schema' in r[2].split(',') for r in after))
-                    # Actual test build and execution, not only Cargo tree.
-                    command = ['cargo', 'test', '-p', 'oasis7_custody_core',
-                               '--all-targets', '--locked', '--offline']
-                    run = subprocess.run(command, cwd=work, env=env, text=True,
-                                         capture_output=True, timeout=600)
-                    print('retirement_custody_test=' + json.dumps(dict(
-                          returncode=run.returncode, output=run.stdout.splitlines(),
-                          stderr_tail=run.stderr[-4000:])), flush=True)
-                    self.assertEqual(run.returncode, 0, run.stderr[-4000:])
-                    self.assertRegex(run.stdout, r'[1-9][0-9]* passed; 0 failed')
-                finally:
-                    custody.write_text(old_manifest)
-                    lock.write_text(old_lock)
-                viewer = work / 'crates/oasis7_legacy_viewer_host/Cargo.toml'
-                original = patch_once(viewer,
-                    'oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }\n',
-                    '')
-                try:
-                    for label in ('viewer-only', 'viewer-snapshot-tests', 'required'):
-                        after = graph(label, 'without-viewer-formal-dev-request')
-                        print('retirement_delta=' + json.dumps(dict(label=label,
-                              removed=sorted(before[label] - after),
-                              added=sorted(after - before[label]))), flush=True)
-                    consumers = subprocess.run(['git', 'grep', '-n', '-I', '-E',
-                        'test_fixtures|test_policy_binding|FROZEN_GEN_RUNTIME_HISTORY_V1|\bbyte_len\b',
-                        '--', 'crates/oasis7_legacy_viewer_host'], cwd=work,
-                        text=True, capture_output=True, timeout=60)
-                    self.assertIn(consumers.returncode, (0, 1), consumers.stderr)
-                    print('retirement_viewer_consumers=' + json.dumps(dict(
-                          count=len(consumers.stdout.splitlines()),
-                          rows=consumers.stdout.splitlines())), flush=True)
-                finally:
-                    viewer.write_text(original)
+                with self.subTest(direction='D1-viewer'):
+                    viewer = work / 'crates/oasis7_legacy_viewer_host/Cargo.toml'
+                    original = patch_once(viewer,
+                        'oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }\n',
+                        '')
+                    try:
+                        for label in ('viewer-only', 'viewer-snapshot-tests', 'required'):
+                            after = graph(label, 'without-viewer-formal-dev-request')
+                            print('retirement_delta=' + json.dumps(dict(label=label,
+                                  removed=sorted(before[label] - after),
+                                  added=sorted(after - before[label]))), flush=True)
+                        consumers = subprocess.run(['git', 'grep', '-n', '-I', '-E',
+                            r'test_fixtures|test_policy_binding|FROZEN_GEN_RUNTIME_HISTORY_V1|\bbyte_len\b',
+                            '--', 'crates/oasis7_legacy_viewer_host'], cwd=work,
+                            text=True, capture_output=True, timeout=60)
+                        self.assertIn(consumers.returncode, (0, 1), consumers.stderr)
+                        print('retirement_viewer_consumers=' + json.dumps(dict(
+                              count=len(consumers.stdout.splitlines()),
+                              rows=consumers.stdout.splitlines())), flush=True)
+                    finally:
+                        viewer.write_text(original)
+                with self.subTest(direction='A2-schema'):
+                    custody = work / 'crates/oasis7_custody_core/Cargo.toml'
+                    lock = work / 'Cargo.lock'
+                    old_manifest = patch_once(custody,
+                        '[dev-dependencies]\noasis7_agent_api = { path = "../oasis7_agent_api", features = ["schema"] }\nschemars = "1.2"\n\n', '')
+                    old_lock = lock.read_text()
+                    start = old_lock.index('name = "oasis7_custody_core"\n')
+                    end = old_lock.index('\n[[package]]', start)
+                    block = old_lock[start:end]
+                    self.assertEqual(block.count(' "schemars",\n'), 1)
+                    lock.write_text(old_lock[:start] + block.replace(' "schemars",\n', '')
+                                    + old_lock[end:])
+                    try:
+                        for label in ('required', 'custody-only'):
+                            after = graph(label, 'without-custody-schema')
+                            print('retirement_delta=' + json.dumps(dict(label=label,
+                                  removed=sorted(before[label] - after),
+                                  added=sorted(after - before[label]))), flush=True)
+                            self.assertFalse(any(r[0] == 'oasis7_agent_api' and
+                                                 'schema' in r[2].split(',') for r in after))
+                        # Actual test build and execution, not only Cargo tree.
+                        command = ['cargo', 'test', '-p', 'oasis7_custody_core',
+                                   '--all-targets', '--locked', '--offline']
+                        run = subprocess.run(command, cwd=work, env=env, text=True,
+                                             capture_output=True, timeout=600)
+                        print('retirement_custody_test=' + json.dumps(dict(
+                              returncode=run.returncode, output=run.stdout.splitlines(),
+                              stderr_tail=run.stderr[-4000:])), flush=True)
+                        self.assertEqual(run.returncode, 0, run.stderr[-4000:])
+                        self.assertRegex(run.stdout, r'[1-9][0-9]* passed; 0 failed')
+                    finally:
+                        custody.write_text(old_manifest)
+                        lock.write_text(old_lock)
             finally:
                 subprocess.run(['git', 'worktree', 'remove', '--force', str(work)],
                                cwd=root, check=True, timeout=120)
