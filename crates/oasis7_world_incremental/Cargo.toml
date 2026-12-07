@@ -3,3 +3,34 @@ name = "oasis7_world_incremental"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+autotests = false
+
+[dependencies]
+oasis7_world_state = { path = "../oasis7_world_state" }
+oasis7_agent_api = { path = "../oasis7_agent_api" }
+serde = { version = "=1.0.229", features = ["derive"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+oasis7_proto = { path = "../oasis7_proto" }
+oasis7_wasm_abi = { path = "../oasis7_wasm_abi" }
+oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
+hex = "0.4"
+serde_json = "=1.0.157"
+serde_cbor = { package = "serde_cbor_2", version = "0.13", features = ["unsealed_read_write"] }
+blake3 = "1"
+
+[features]
+test_tier_full = []
+test-support = ["oasis7_formal_protocol/test-support"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }
+oasis7_distfs = { path = "../oasis7_distfs" }
+
+[[test]]
+name = "crisis_current"
+path = "tests/crisis_current.rs"
+
+[[test]]
+name = "incremental_world_suite"
+path = "tests/incremental_world_suite.rs"

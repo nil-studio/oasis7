@@ -77,7 +77,7 @@ pub fn contribute_inventory_change_v1<R: MerkleNodeReader>(
     })
 }
 
-pub(crate) fn apply_inventory_output_v1<
+pub fn apply_inventory_output_v1<
     'w,
     R: MerkleNodeReader,
     I: Iterator<Item = &'w ReservedValue<StateWriteV1>> + Clone,

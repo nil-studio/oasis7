@@ -18,7 +18,7 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::MemoryClass;
 use oasis7_wasm_abi::ModuleTickLifecycleDirective;
-use oasis7_world_state::incremental_scheduler_fields::{
+use oasis7_world_incremental::incremental_scheduler_fields::{
     MODULE_WAKE_BYTES, MODULE_WAKE_INDEX_KEY_V1, ModuleWakeKeyV1, ModuleWakeV1,
 };
 

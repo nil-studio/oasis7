@@ -9,7 +9,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
-use oasis7_world_state::incremental_module_fields::ModuleStateKeyV1;
+use oasis7_world_incremental::incremental_module_fields::ModuleStateKeyV1;
 const FEE: usize = 1024;
 pub struct ModuleStateFamilyQualificationV1 {
     roots: [u8; 32],

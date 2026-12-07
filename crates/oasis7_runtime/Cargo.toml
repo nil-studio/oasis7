@@ -64,6 +64,7 @@ oasis7_agent_api = { path = "../oasis7_agent_api" }
 serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+oasis7_world_incremental = { path = "../oasis7_world_incremental" }
 oasis7_client_api = { path = "../oasis7_client_api" }
 oasis7_local_wal = { path = "../oasis7_local_wal" }
 oasis7_bft_protocol = { path = "../oasis7_bft_protocol" }
@@ -100,6 +101,7 @@ test-support = []
 
 [dev-dependencies]
 oasis7_world_state = { path = "../oasis7_world_state", features = ["test-support"] }
+oasis7_world_incremental = { path = "../oasis7_world_incremental", features = ["test-support"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
 oasis7_distfs = { path = "../oasis7_distfs" }

@@ -36,7 +36,7 @@ impl ChargedColumnsV1 {
     pub fn cells(&self) -> &BTreeMap<ColumnKeyV1, ColumnCellV1> {
         &self.cells
     }
-    pub(crate) fn into_parts(self) -> (BTreeMap<ColumnKeyV1, ColumnCellV1>, MemoryReservation) {
+    pub fn into_parts(self) -> (BTreeMap<ColumnKeyV1, ColumnCellV1>, MemoryReservation) {
         (self.cells, self.charge)
     }
     pub fn reserved_bytes(&self) -> usize {
@@ -92,11 +92,12 @@ pub enum ColumnKeyV1 {
     Pair(Box<Self>, Box<Self>),
 }
 impl ColumnKeyV1 {
-    #[cfg(test)]
-    fn text(v: &str) -> Self {
+    #[doc(hidden)]
+    pub fn text(v: &str) -> Self {
         Self::Text(v.into())
     }
-    fn pair(a: Self, b: Self) -> Self {
+    #[doc(hidden)]
+    pub fn pair(a: Self, b: Self) -> Self {
         Self::Pair(Box::new(a), Box::new(b))
     }
 }
@@ -291,9 +292,6 @@ where
     }
     Ok(map)
 }
-#[cfg(test)]
-#[path = "incremental_record_columns_read_tests.rs"]
-mod tests;
 
 #[path = "incremental_record_columns_row.rs"]
 mod row;

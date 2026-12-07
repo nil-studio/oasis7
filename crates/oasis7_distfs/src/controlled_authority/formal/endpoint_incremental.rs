@@ -543,7 +543,7 @@ impl FileFormalEndpoint {
         let state_before_owner = state.remaining_io().map_err(page_store_formal_error)?;
         let value_before_owner = values.remaining_io().map_err(page_store_formal_error)?;
         let owner_result =
-            oasis7_world_state::incremental_owner_closure::verify_world_state_owner_closure_v1(
+            oasis7_world_incremental::incremental_owner_closure::verify_world_state_owner_closure_v1(
                 core.roots(),
                 &state,
                 &mut value_context,

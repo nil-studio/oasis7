@@ -5,7 +5,7 @@ use oasis7_formal_protocol::{
     incremental_execution::*, incremental_state::*, incremental_value::*,
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_field_member::*, incremental_field_overlay::WorldFieldOverlayContextV1,
     incremental_field_read::WorldFieldReadContextV1, incremental_json_records::*,
 };

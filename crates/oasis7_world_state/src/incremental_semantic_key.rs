@@ -90,10 +90,10 @@ impl<A: sealed::Key, B: sealed::Key> sealed::Key for (A, B) {
 /// composite key can live; parsing first keeps the source set closed and the
 /// writer re-emits the exact canonical token bytes without allocating.
 #[derive(serde::Serialize)]
-pub(crate) struct CanonicalSemanticKeyRefV1<'a>(#[serde(borrow)] &'a [u8]);
+pub struct CanonicalSemanticKeyRefV1<'a>(#[serde(borrow)] &'a [u8]);
 
 impl<'a> CanonicalSemanticKeyRefV1<'a> {
-    pub(crate) fn new(bytes: &'a [u8]) -> Result<Self, &'static str> {
+    pub fn new(bytes: &'a [u8]) -> Result<Self, &'static str> {
         read_semantic_key_v1(bytes)?;
         Ok(Self(bytes))
     }

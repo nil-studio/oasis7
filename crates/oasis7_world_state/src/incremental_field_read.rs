@@ -56,7 +56,7 @@ impl<
     C: FnMut() -> bool,
 > WorldFieldReadContextV1<'v, M, R, E, C>
 {
-    pub(crate) fn check(&mut self) -> Result<(), ValueTreeError> {
+    pub fn check(&mut self) -> Result<(), ValueTreeError> {
         if (self.cancelled)() {
             return Err(ValueTreeError::Cancelled);
         }
@@ -70,10 +70,7 @@ impl<
         }
         Ok(())
     }
-    pub(crate) fn lookup(
-        &mut self,
-        key: &WorldFieldKeyV1,
-    ) -> Result<Option<[u8; 32]>, ValueTreeError> {
+    pub fn lookup(&mut self, key: &WorldFieldKeyV1) -> Result<Option<[u8; 32]>, ValueTreeError> {
         self.check()?;
         let expected =
             WorldFieldKeyV1::from_bytes(key.as_bytes()).map_err(ValueTreeError::Invalid)?;
@@ -84,7 +81,7 @@ impl<
     }
     /// A dedicated codec must check its own key/namespace profile first.
     /// This authenticates a lookup only and grants no owner qualification.
-    pub(crate) fn lookup_raw(
+    pub fn lookup_raw(
         &mut self,
         root: &StateRootV1,
         key: &[u8],
@@ -116,7 +113,7 @@ impl<
         }
         result.map_err(|_| ValueTreeError::Invalid("inventory state lookup"))
     }
-    pub(crate) fn records(&mut self) -> InventoryValueReader<'_, 'v, R, C> {
+    pub fn records(&mut self) -> InventoryValueReader<'_, 'v, R, C> {
         InventoryValueReader {
             values: &mut self.values,
             key_work: self.key_work,
@@ -125,7 +122,7 @@ impl<
             cancelled: &mut self.cancelled,
         }
     }
-    pub(crate) fn key<K: SemanticKeyV1 + ?Sized>(
+    pub fn key<K: SemanticKeyV1 + ?Sized>(
         &mut self,
         field: FieldDescriptor,
         kind: WorldFieldRecordKindV1,
@@ -133,7 +130,7 @@ impl<
     ) -> Result<(WorldFieldKeyV1, u64), ValueTreeError> {
         self.records().key(field, kind, key)
     }
-    pub(crate) fn quantity(
+    pub fn quantity(
         &mut self,
         value: &[u8; 32],
         key: &WorldFieldKeyV1,

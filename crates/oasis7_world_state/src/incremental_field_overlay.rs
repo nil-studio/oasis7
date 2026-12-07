@@ -46,7 +46,7 @@ pub struct WorldFieldOverlayContextV1<'t, 's, 'v, M, R, E, C> {
     pub cancelled: C,
 }
 
-pub(crate) fn lookup<
+pub fn lookup<
     M: MerkleNodeReader,
     R: ValueNodeReader,
     E: FnMut() -> Option<ValueTreeError>,
@@ -77,7 +77,7 @@ pub(crate) fn lookup<
     )
 }
 /// Dedicated codecs validate their own key and namespace before calling.
-pub(crate) fn lookup_raw<
+pub fn lookup_raw<
     M: MerkleNodeReader,
     R: ValueNodeReader,
     E: FnMut() -> Option<ValueTreeError>,
@@ -129,7 +129,7 @@ impl From<crate::incremental_field_member::MemberRecordError> for WorldFieldOver
 }
 
 /// Both required records stay in the same transaction read dependency set.
-pub(crate) fn required_member<
+pub fn required_member<
     M: MerkleNodeReader,
     R: ValueNodeReader,
     E: FnMut() -> Option<ValueTreeError>,

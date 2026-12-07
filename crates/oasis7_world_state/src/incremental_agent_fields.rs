@@ -84,7 +84,7 @@ impl AgentFieldKeyV1 {
     }
     /// Framing only. Recovery must independently bind this digest to the
     /// original body/identity key before claiming Agent ownership.
-    pub(crate) fn from_owner_digest(
+    pub fn from_owner_digest(
         owner: [u8; 32],
         field: AgentFieldV1,
         ordinal: u64,

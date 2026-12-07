@@ -7,7 +7,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueTreeError},
 };
 use oasis7_proto::memory_budget::ReservedValue;
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_field_member::{MemberRecordError, MemberRecordWriteContext},
     incremental_runtime_capability_records::{
         RuntimeCapabilityRecordsRefV1, RuntimeCapabilityRecordsWorkV1,
@@ -44,7 +44,7 @@ use oasis7_formal_protocol::{
     incremental_execution::{ExecutionFence, PreparedGuard},
     incremental_state::MerkleNodeReader,
 };
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
     incremental_runtime_capability_records::*,
 };

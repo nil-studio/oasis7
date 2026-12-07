@@ -55,7 +55,7 @@ pub fn read_member_record_profile_v1<R: ValueNodeReader>(
 /// Authenticate framing, field and original-key binding without visiting the
 /// payload range. The caller must already have qualified an unchanged payload;
 /// this probe conveys no UTF-8/ledger/value semantic qualification by itself.
-pub(crate) fn read_member_record_header_v1<R: ValueNodeReader>(
+pub fn read_member_record_header_v1<R: ValueNodeReader>(
     expected_root: &[u8; 32],
     expected_key: &WorldFieldKeyV1,
     context: &mut ValueReadContext<'_, R>,
@@ -74,7 +74,7 @@ pub(crate) fn read_member_record_header_v1<R: ValueNodeReader>(
 }
 /// Authenticated original key output without reading the payload. Only callers
 /// inheriting an already-qualified old value may skip that value's semantics.
-pub(crate) fn read_member_record_key_v1<R: ValueNodeReader>(
+pub fn read_member_record_key_v1<R: ValueNodeReader>(
     expected_root: &[u8; 32],
     expected_key: &WorldFieldKeyV1,
     context: &mut ValueReadContext<'_, R>,

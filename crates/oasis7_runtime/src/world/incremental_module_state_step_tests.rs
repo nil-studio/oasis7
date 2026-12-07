@@ -3,7 +3,7 @@ use crate::world::incremental_module_state::{ModuleStateContentBudgetV1, read_iw
 use crate::world::incremental_module_state_recovery::ModuleStateRecoveryContextV1;
 use oasis7_formal_protocol::incremental_state::StateScanBudget;
 use oasis7_wasm_abi::ModuleStateUpdate;
-use oasis7_world_state::incremental_event_fields::MAILBOX_KEY_DOMAIN_V1;
+use oasis7_world_incremental::incremental_event_fields::MAILBOX_KEY_DOMAIN_V1;
 use std::io::{self, Write};
 
 struct QualifiedPages<'a>(&'a Pages, &'a MemoryBudget);
@@ -159,7 +159,7 @@ fn step_dispatch_updates_opaque_state_and_original_without_mailbox() {
     let memory = MemoryBudget::new(64 << 20, 1 << 20).unwrap();
     let key = "instance#stable-2\0雪";
     let (_world, parent, pages, mut values) = setup_module_states(&memory, &[(key, &[1, 2, 3])]);
-    let key_bytes = oasis7_world_state::incremental_module_fields::ModuleStateKeyV1::new(key)
+    let key_bytes = oasis7_world_incremental::incremental_module_fields::ModuleStateKeyV1::new(key)
         .unwrap()
         .as_bytes()
         .to_vec();
@@ -566,7 +566,7 @@ fn generic_valid_misplaced_and_malformed_state_writes_fail_owner_receiver() {
         let (_world, parent, pages, values) = setup_module_states(&memory, &[("key", &[1])]);
         let qualified = qualify_module_states(&parent, &pages, &values, &memory);
         let valid_key =
-            oasis7_world_state::incremental_module_fields::ModuleStateKeyV1::new("key").unwrap();
+            oasis7_world_incremental::incremental_module_fields::ModuleStateKeyV1::new("key").unwrap();
         let id = parent
             .roots
             .state_root(Ns::Business)
@@ -748,7 +748,7 @@ fn full_raw_qualification_rejects_misplaced_and_malformed_dedicated_keys() {
         let (_world, mut parent, mut pages, values) =
             setup_module_states(&memory, &[("key", &[1])]);
         let valid =
-            oasis7_world_state::incremental_module_fields::ModuleStateKeyV1::new("key").unwrap();
+            oasis7_world_incremental::incremental_module_fields::ModuleStateKeyV1::new("key").unwrap();
         let id = parent
             .roots
             .state_root(Ns::Business)

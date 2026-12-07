@@ -6,7 +6,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueTreeError},
 };
 use oasis7_proto::memory_budget::ReservedValue;
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_field_member::MemberRecordError,
     incremental_runtime_artifact_resources::{
         BuiltinReleaseEntryRefV1, BuiltinReleaseManifestSourceV1, BuiltinReleaseModuleSetSourceV1,
@@ -67,7 +67,7 @@ impl World {
     /// provisional records. This does not commit or qualify a complete World.
     pub fn prepare_incremental_artifact_resources_genesis_v1<W, C, S>(
         &self,
-        context: &mut oasis7_world_state::incremental_field_member::MemberRecordWriteContext<
+        context: &mut oasis7_world_incremental::incremental_field_member::MemberRecordWriteContext<
             '_,
             W,
             C,

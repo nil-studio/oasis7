@@ -24,7 +24,7 @@ pub use crate::incremental_field_overlay::{
     WorldFieldOverlayErrorV1 as InventoryOverlayReadError,
 };
 
-pub(crate) fn resolve_point<
+pub fn resolve_point<
     M: MerkleNodeReader,
     R: ValueNodeReader,
     E: FnMut() -> Option<ValueTreeError>,

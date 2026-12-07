@@ -12,7 +12,7 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use std::{cell::RefCell, sync::Arc};
 #[derive(Clone, Copy)]
-pub(crate) struct RecordTreeLabelsV1 {
+pub struct RecordTreeLabelsV1 {
     pub read: &'static str,
     pub pending: &'static str,
     pub tree: &'static str,
@@ -25,20 +25,20 @@ pub(crate) struct RecordTreeLabelsV1 {
     pub write_allowance: &'static str,
 }
 #[derive(Clone, Copy)]
-pub(crate) struct RecordTreeWritePolicyV1 {
+pub struct RecordTreeWritePolicyV1 {
     pub max_pending_node_bytes: usize,
     pub labels: RecordTreeLabelsV1,
 }
 // One StateWrite uses the same conservative construction phase as the
 // formal transaction adapter: heap structures/capacity, not logical pending bytes.
 const SINGLE_DELTA_HEAP_BOUND: usize = 512 * 1024 + 128 * 1024;
-pub(crate) struct Page(Arc<ReservedValue<Vec<u8>>>);
+pub struct Page(Arc<ReservedValue<Vec<u8>>>);
 impl AsRef<[u8]> for Page {
     fn as_ref(&self) -> &[u8] {
         self.0.as_slice()
     }
 }
-pub(crate) struct Source<'a, 'io, R, C> {
+pub struct Source<'a, 'io, R, C> {
     pub source: &'a R,
     pub memory: &'a MemoryBudget,
     pub class: MemoryClass,
@@ -122,7 +122,7 @@ impl<R: ValueNodeReader, C: FnMut() -> bool> MerkleNodeReader for Source<'_, '_,
         Ok(Some(Page(bytes)))
     }
 }
-pub(crate) fn emit_nodes<W: StatePageWriter, C: FnMut() -> bool>(
+pub fn emit_nodes<W: StatePageWriter, C: FnMut() -> bool>(
     delta: &ReservedValue<StateDeltaV1>,
     sink: &mut W,
     memory: &MemoryBudget,
@@ -154,12 +154,7 @@ pub(crate) fn emit_nodes<W: StatePageWriter, C: FnMut() -> bool>(
     }
     Ok(())
 }
-pub(crate) fn edit<
-    R: ValueNodeReader,
-    W: StatePageWriter,
-    C: FnMut() -> bool,
-    CW: FnMut() -> bool,
->(
+pub fn edit<R: ValueNodeReader, W: StatePageWriter, C: FnMut() -> bool, CW: FnMut() -> bool>(
     root: StateRootV1,
     key: &WorldFieldKeyV1,
     change: (Option<[u8; 32]>, Option<[u8; 32]>),
@@ -208,7 +203,7 @@ pub(crate) fn edit<
     )?;
     Ok(delta.after.clone())
 }
-pub(crate) fn append<W: StatePageWriter + ValueNodeReader, C: FnMut() -> bool>(
+pub fn append<W: StatePageWriter + ValueNodeReader, C: FnMut() -> bool>(
     root: StateRootV1,
     key: &WorldFieldKeyV1,
     value: [u8; 32],
@@ -256,7 +251,7 @@ pub(crate) fn append<W: StatePageWriter + ValueNodeReader, C: FnMut() -> bool>(
 }
 
 /// Charged authenticated point lookup over a record-local StateRoot.
-pub(crate) fn lookup<R: ValueNodeReader, C: FnMut() -> bool>(
+pub fn lookup<R: ValueNodeReader, C: FnMut() -> bool>(
     root: &StateRootV1,
     key: &WorldFieldKeyV1,
     records: &mut crate::incremental_inventory_value_read::InventoryValueReader<'_, '_, R, C>,
@@ -279,7 +274,7 @@ pub(crate) fn lookup<R: ValueNodeReader, C: FnMut() -> bool>(
 }
 
 /// Charged authenticated point lookup over a record-local StateRoot.
-pub(crate) fn get<R: ValueNodeReader, C: FnMut() -> bool>(
+pub fn get<R: ValueNodeReader, C: FnMut() -> bool>(
     root: &StateRootV1,
     key: &WorldFieldKeyV1,
     values: &mut oasis7_formal_protocol::incremental_value::ValueReadContext<'_, R>,

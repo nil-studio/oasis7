@@ -18,7 +18,7 @@ use crate::{
 #[path = "incremental_inventory_change_binding.rs"]
 mod binding;
 use binding::WriteBinding;
-pub(crate) use binding::write_digest;
+pub use binding::write_digest;
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_formal_protocol::{
     incremental_state::{MerkleNodeReader, STATE_ROOT_BYTES, StateWriteV1},
@@ -74,21 +74,21 @@ impl std::fmt::Display for InventoryChangeError {
 }
 impl std::error::Error for InventoryChangeError {}
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct InventoryDependencyV1 {
+pub struct InventoryDependencyV1 {
     pub key: WorldFieldKeyV1,
     pub root: Option<[u8; 32]>,
     pub writable: bool,
 }
 #[derive(Debug, PartialEq, Eq)]
-pub(crate) struct InventoryOutputV1 {
+pub struct InventoryOutputV1 {
     pub records: u8,
     pub write_digests: [Option<[u8; 32]>; 2],
     pub dependencies: [Option<InventoryDependencyV1>; 3],
 }
 #[derive(Debug, PartialEq, Eq)]
 pub struct PreparedInventoryChangeV1 {
-    pub(crate) before_root: [u8; STATE_ROOT_BYTES],
-    pub(crate) output: InventoryOutputV1,
+    pub before_root: [u8; STATE_ROOT_BYTES],
+    pub output: InventoryOutputV1,
 }
 impl PreparedInventoryChangeV1 {
     pub fn before_root(&self) -> &[u8; STATE_ROOT_BYTES] {
@@ -238,7 +238,7 @@ where
     }))
 }
 
-pub(crate) fn prepare_resolved_inventory_change_v1<
+pub fn prepare_resolved_inventory_change_v1<
     W: ValueNodeWriter,
     CW: FnMut() -> bool,
     S: InventoryWriteSink,

@@ -12,7 +12,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueNodeWriter, ValueReadContext, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_agent_body::{AGENT_BODY_VALUE_BYTES, AgentBodyKeyV1, AgentBodyValueV1},
     incremental_agent_fields::{AgentFieldV1, AgentScalarRefV1},
     incremental_agent_subtree::{

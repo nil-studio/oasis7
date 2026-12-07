@@ -17,7 +17,5 @@ mod tests {
     }
 }
 
-#[path = "pending_action_reference.rs"]
-mod pending_action_reference_suite;
 #[path = "session_delegation.rs"]
 mod session_delegation_suite;

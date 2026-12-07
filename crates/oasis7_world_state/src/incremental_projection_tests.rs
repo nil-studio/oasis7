@@ -98,7 +98,7 @@ fn genesis_projection_borrows_binary_and_nested_entries_without_mutating_sources
         .insert("ore".into(), 17);
     let pointer = state.module_states["large-instance"].as_ptr() as usize;
     let mut sink = Capture::default();
-    state.visit_iws_genesis_fields(&mut sink).unwrap();
+    visit_world_state_genesis_fields(&state, &mut sink).unwrap();
     assert_eq!(sink.bytes["module_states"], (pointer, 1 << 20));
     assert_eq!(
         sink.values["material_ledgers"],
@@ -143,7 +143,7 @@ fn sink_admission_failure_stops_before_binary_entries_and_later_fields() {
         ..Default::default()
     };
     assert!(matches!(
-        state.visit_iws_genesis_fields(&mut sink),
+        visit_world_state_genesis_fields(&state, &mut sink),
         Err(ProjectionError::Sink("admission denied"))
     ));
     assert!(!sink.bytes.contains_key("module_states"));
@@ -194,7 +194,7 @@ fn empty_nested_owners_and_sets_remain_distinct_from_absent_owners() {
         .entry("empty-role".into())
         .or_default();
     let mut sink = Capture::default();
-    state.visit_iws_genesis_fields(&mut sink).unwrap();
+    visit_world_state_genesis_fields(&state, &mut sink).unwrap();
     for (field, key) in [
         ("material_ledgers", "world"),
         ("data_access_permissions", "empty-permission"),
@@ -243,7 +243,7 @@ fn outer_group_admission_failure_precedes_members_and_preserves_source() {
             ..Default::default()
         };
         assert!(matches!(
-            state.visit_iws_genesis_fields(&mut sink),
+            visit_world_state_genesis_fields(&state, &mut sink),
             Err(ProjectionError::Sink("group admission denied"))
         ));
         assert!(!sink.values.contains_key(field));

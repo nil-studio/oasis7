@@ -5,15 +5,13 @@ use oasis7_formal_protocol::incremental_state::StateNamespaceV1 as Namespace;
 macro_rules! fields {
     ($($name:ident => $mode:ident, $shape:ident, $destination:expr;)*) => {
         pub const WORLD_STATE_FIELDS: &[FieldDescriptor] = &[$(FieldDescriptor { owner: FieldOwner::WorldState, name: stringify!($name), destination: $destination, shape: FieldShape::$shape },)*];
-        impl WorldState {
-            pub fn visit_iws_genesis_fields<S: GenesisFieldVisitor>(&self, sink: &mut S) -> Result<(), ProjectionError<S::Error>> {
-                // No `..`: a newly added field must be explicitly classified,
-                // including fields omitted by serde skip_serializing_if.
-                let WorldState { $($name: _,)* } = self;
-                $(let field = FieldDescriptor { owner: FieldOwner::WorldState, name: stringify!($name), destination: $destination, shape: FieldShape::$shape };
-                  crate::visit_iws_field!(sink, field, &self.$name, $mode)?;)*
-                Ok(())
-            }
+        pub fn visit_world_state_genesis_fields<S: GenesisFieldVisitor>(state: &WorldState, sink: &mut S) -> Result<(), ProjectionError<S::Error>> {
+            // No `..`: a newly added field must be explicitly classified,
+            // including fields omitted by serde skip_serializing_if.
+            let WorldState { $($name: _,)* } = state;
+            $(let field = FieldDescriptor { owner: FieldOwner::WorldState, name: stringify!($name), destination: $destination, shape: FieldShape::$shape };
+              crate::visit_iws_field!(sink, field, &state.$name, $mode)?;)*
+            Ok(())
         }
     }
 }

@@ -2,7 +2,7 @@ use super::*;
 use crate::world::incremental_allocators::{RuntimeAllocatorV1 as Alloc, RuntimeSequenceV1 as Seq};
 use crate::world::incremental_step::IwsStepContext;
 use oasis7_agent_api::world_action::GeoPos;
-use oasis7_world_state::incremental_agent_fields::{
+use oasis7_world_incremental::incremental_agent_fields::{
     AgentFieldKeyV1, AgentFieldV1, AgentScalarRefV1,
 };
 
@@ -71,7 +71,7 @@ fn setup(memory: &MemoryBudget) -> (World, ExecutionParent, Pages, Values) {
                 io: &mut quota(),
                 cancelled: || false,
             },
-            oasis7_world_state::incremental_agent_fields::AGENT_I64_VALUE_BYTES as u64,
+            oasis7_world_incremental::incremental_agent_fields::AGENT_I64_VALUE_BYTES as u64,
         )
         .unwrap();
         add_leaf(

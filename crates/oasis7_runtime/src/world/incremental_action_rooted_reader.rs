@@ -8,7 +8,7 @@ use oasis7_formal_protocol::{
     incremental_state::{MerkleNodeReader, StateScanBudget},
     incremental_value::{ValueNodeReader, ValueReadContext, ValueTreeError},
 };
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_field_read::WorldFieldReadContextV1,
     incremental_pending_action_reference::{
         PendingActionPositionV1, PendingActionReferenceV1, PendingActionRecordDataV1,

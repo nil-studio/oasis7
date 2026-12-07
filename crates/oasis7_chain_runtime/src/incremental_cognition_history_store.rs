@@ -9,7 +9,7 @@ use oasis7_formal_protocol::{
     incremental_value::ValueTreeError,
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
-use oasis7_world_state::incremental_cognition_history::{
+use oasis7_world_incremental::incremental_cognition_history::{
     CognitionHistoryOriginalProducerV1, CognitionHistoryOriginalSinkV1, CognitionHistoryViewV1,
 };
 
@@ -58,7 +58,7 @@ pub fn persist_cognition_history_view_result_v1(
 pub fn persist_cognition_history_view_result_v2(
     after: &RootSetV1,
     view: &CognitionHistoryViewV1,
-    derived: &oasis7_world_state::incremental_cognition_history::CognitionHistoryDerivedRefsV2,
+    derived: &oasis7_world_incremental::incremental_cognition_history::CognitionHistoryDerivedRefsV2,
     memory: &MemoryBudget,
     objects: &IncrementalObjectStore<'_>,
     io: &mut ObjectIo<'_>,
@@ -78,12 +78,13 @@ pub fn persist_cognition_history_view_result_v2(
             "Cognition v2 manifest pool/class/roots",
         ));
     }
-    let bytes = oasis7_world_state::incremental_cognition_history::cognition_history_view_v2_bytes(
-        view,
-        derived,
-        memory,
-        &mut cancelled,
-    )?;
+    let bytes =
+        oasis7_world_incremental::incremental_cognition_history::cognition_history_view_v2_bytes(
+            view,
+            derived,
+            memory,
+            &mut cancelled,
+        )?;
     publish_manifest_bytes(bytes.as_slice(), objects, io, &mut cancelled)
 }
 fn publish_manifest_bytes(

@@ -19,34 +19,34 @@ pub enum LedgerQuantityV1 {
     MaterialAbsent,
     Value(i64),
 }
-pub(crate) struct InventoryPointV1 {
+pub struct InventoryPointV1 {
     pub metadata: WorldFieldKeyV1,
     pub metadata_root: [u8; 32],
     pub key: WorldFieldKeyV1,
     pub root: Option<[u8; 32]>,
     pub quantity: Option<i64>,
 }
-pub(crate) struct LedgerPointV1 {
+pub struct LedgerPointV1 {
     pub group: WorldFieldKeyV1,
     pub group_root: Option<[u8; 32]>,
     pub member: InventoryPointV1,
 }
-pub(crate) struct InventoryGroupPointV1 {
+pub struct InventoryGroupPointV1 {
     pub key: WorldFieldKeyV1,
     pub root: Option<[u8; 32]>,
 }
-pub(crate) struct InventoryResolvedPointV1 {
+pub struct InventoryResolvedPointV1 {
     pub member: InventoryPointV1,
     pub group: Option<InventoryGroupPointV1>,
 }
 impl InventoryResolvedPointV1 {
-    pub(crate) fn simple(member: InventoryPointV1) -> Self {
+    pub fn simple(member: InventoryPointV1) -> Self {
         Self {
             member,
             group: None,
         }
     }
-    pub(crate) fn ledger(point: LedgerPointV1) -> Self {
+    pub fn ledger(point: LedgerPointV1) -> Self {
         Self {
             member: point.member,
             group: Some(InventoryGroupPointV1 {
@@ -55,7 +55,7 @@ impl InventoryResolvedPointV1 {
             }),
         }
     }
-    pub(crate) fn quantity(&self) -> LedgerQuantityV1 {
+    pub fn quantity(&self) -> LedgerQuantityV1 {
         match &self.group {
             None => self
                 .member
@@ -93,7 +93,7 @@ impl<
         self.records().presence(&value, &key, 0)?;
         Ok((field, key, value))
     }
-    pub(crate) fn simple_point<K: SemanticKeyV1 + ?Sized>(
+    pub fn simple_point<K: SemanticKeyV1 + ?Sized>(
         &mut self,
         name: &'static str,
         key: &K,
@@ -132,7 +132,7 @@ impl<
             (Some(_), Some(value)) => LedgerQuantityV1::Value(value),
         })
     }
-    pub(crate) fn ledger_point(
+    pub fn ledger_point(
         &mut self,
         ledger: &MaterialLedgerId,
         material: &str,

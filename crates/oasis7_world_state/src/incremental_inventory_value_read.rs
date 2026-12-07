@@ -12,7 +12,7 @@ use oasis7_formal_protocol::incremental_value::{
     ValueNodeReader, ValueReadContext, ValueTreeError,
 };
 
-pub(crate) struct InventoryValueReader<'a, 'v, R, C> {
+pub struct InventoryValueReader<'a, 'v, R, C> {
     pub values: &'a mut ValueReadContext<'v, R>,
     pub key_work: &'a mut SemanticKeyBudget,
     pub semantic_bytes: u64,
@@ -20,7 +20,7 @@ pub(crate) struct InventoryValueReader<'a, 'v, R, C> {
     pub cancelled: &'a mut C,
 }
 impl<R: ValueNodeReader, C: FnMut() -> bool> InventoryValueReader<'_, '_, R, C> {
-    pub(crate) fn key<K: SemanticKeyV1 + ?Sized>(
+    pub fn key<K: SemanticKeyV1 + ?Sized>(
         &mut self,
         field: FieldDescriptor,
         kind: WorldFieldRecordKindV1,
@@ -56,7 +56,7 @@ impl<R: ValueNodeReader, C: FnMut() -> bool> InventoryValueReader<'_, '_, R, C> 
             semantic.encoded_bytes,
         ))
     }
-    pub(crate) fn quantity(
+    pub fn quantity(
         &mut self,
         value: &[u8; 32],
         key: &WorldFieldKeyV1,
@@ -65,7 +65,7 @@ impl<R: ValueNodeReader, C: FnMut() -> bool> InventoryValueReader<'_, '_, R, C> 
         self.fixed(value, key, semantic_bytes, MemberPayloadCodecV1::I64)
             .map(i64::from_be_bytes)
     }
-    pub(crate) fn unsigned(
+    pub fn unsigned(
         &mut self,
         value: &[u8; 32],
         key: &WorldFieldKeyV1,
@@ -74,7 +74,7 @@ impl<R: ValueNodeReader, C: FnMut() -> bool> InventoryValueReader<'_, '_, R, C> 
         self.fixed(value, key, semantic_bytes, MemberPayloadCodecV1::U64)
             .map(u64::from_be_bytes)
     }
-    pub(crate) fn fixed<const N: usize>(
+    pub fn fixed<const N: usize>(
         &mut self,
         value: &[u8; 32],
         key: &WorldFieldKeyV1,
@@ -107,7 +107,7 @@ impl<R: ValueNodeReader, C: FnMut() -> bool> InventoryValueReader<'_, '_, R, C> 
         }
         Ok(bytes)
     }
-    pub(crate) fn presence(
+    pub fn presence(
         &mut self,
         value: &[u8; 32],
         key: &WorldFieldKeyV1,

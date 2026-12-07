@@ -94,14 +94,14 @@ impl IntentFieldV1 {
     }
 }
 #[derive(Clone, Copy)]
-pub(crate) enum IntentScalarRefV1<'a> {
+pub enum IntentScalarRefV1<'a> {
     U32(u32),
     U64(u64),
     Text(&'a str),
     OptionalText(Option<&'a str>),
     OptionalU64(Option<u64>),
 }
-pub(crate) fn visit_intent_values_v1<'a, E>(
+pub fn visit_intent_values_v1<'a, E>(
     intent: &'a AgentIntentV2,
     mut emit: impl FnMut(IntentFieldV1, IntentScalarRefV1<'a>) -> Result<(), E>,
 ) -> Result<(), E> {

@@ -1,6 +1,6 @@
 use super::*;
 use oasis7_wasm_abi::ModuleTickLifecycleDirective as D;
-use oasis7_world_state::incremental_scheduler_fields::{
+use oasis7_world_incremental::incremental_scheduler_fields::{
     MODULE_WAKE_INDEX_KEY_V1, ModuleWakeKeyV1, ModuleWakeV1,
 };
 
@@ -338,7 +338,7 @@ fn scheduler_failures_poison_preceding_work_and_leave_cached_schedules_unchanged
         if failure == 7 {
             let key = ModuleWakeKeyV1::new("m#1").unwrap();
             let id = write_field_bytes(
-                &[0; oasis7_world_state::incremental_scheduler_fields::MODULE_WAKE_BYTES],
+                &[0; oasis7_world_incremental::incremental_scheduler_fields::MODULE_WAKE_BYTES],
                 &mut BodyMutationContext {
                     sink: &mut values,
                     memory: &memory,

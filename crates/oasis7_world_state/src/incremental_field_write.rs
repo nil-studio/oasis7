@@ -8,7 +8,7 @@ use oasis7_formal_protocol::{
     incremental_value::ValueTreeError,
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
-pub(crate) fn emit<
+pub fn emit<
     W,
     C: FnMut() -> bool,
     S: FnMut(ReservedValue<ExecutionWriteV1>) -> Result<(), ValueTreeError>,

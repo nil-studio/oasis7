@@ -174,12 +174,16 @@ class PrivateUnitTestSelection(unittest.TestCase):
 
 class DistfsClippyHandoff(unittest.TestCase):
     def selection(self):
-        selected = native_package_partition_selection()
-        for target in selected['ordinary_fast_targets']:
-            if target['target_kind'] == 'test':
-                target['target_name'] = ('pr_fast_incremental' if target['package'] == 'oasis7_runtime'
-                                         else 'pr_fast_reducers')
-        return selected | {
+        targets = [
+            fast_target(package='oasis7_runtime', target_kind='lib', target_name='oasis7_runtime'),
+            fast_target(package='oasis7_runtime', target_kind='test', target_name='pr_fast_incremental'),
+            fast_target(package='oasis7_world_incremental', target_kind='lib', target_name='oasis7_world_incremental'),
+        ]
+        return inline_execution_selection() | {
+            'ordinary_fast_targets': targets, 'ordinary_partition_version': 1,
+            'ordinary_partitions': ['oasis7_runtime', 'oasis7_world_incremental'],
+            'oasis7_required_packages': ['oasis7_runtime', 'oasis7_world_incremental'],
+            'ordinary_clippy_group': 'rust_baseline', 'oasis7_required_wasm_packages': [],
             'distfs_clippy_contract_version': 1, 'distfs_clippy_group': 'rust_baseline',
             'groups': ['baseline', 'rust_baseline', 'oasis7_required', 'distfs'],
             'formal_suites': [], 'fast_plan_exceptions': [],
@@ -195,7 +199,7 @@ class DistfsClippyHandoff(unittest.TestCase):
         self.assertEqual(artifacts.required_arguments(selected, 'distfs-clippy-group'), ['rust_baseline'])
         legacy = {key: value for key, value in selected.items()
                   if key not in ('distfs_clippy_contract_version', 'distfs_clippy_group')}
-        self.assertEqual(len(artifacts.required_native_commands(legacy)), 4)
+        self.assertEqual(len(artifacts.required_native_commands(legacy)), 3)
         for plan in (None, {}, legacy, fast_target_selection(full=True)):
             self.assertEqual(artifacts.required_arguments(plan, 'distfs-clippy-group'), ['distfs'])
         checker = module('ci-required-result')
@@ -211,7 +215,7 @@ class DistfsClippyHandoff(unittest.TestCase):
         legacy = self.selection()
         current = copy.deepcopy(legacy)
         for target in current['ordinary_fast_targets']:
-            if target['package'] == 'oasis7_world_state':
+            if target['package'] == 'oasis7_world_incremental':
                 target['features'] = []
         for plan in (legacy, current):
             self.assertEqual(artifacts.required_arguments(plan, 'distfs-clippy-group'), ['rust_baseline'])
@@ -219,12 +223,12 @@ class DistfsClippyHandoff(unittest.TestCase):
                              artifacts.load_distfs_clippy_commands())
         expected = artifacts.required_native_commands(legacy)
         actual = artifacts.required_native_commands(current)
-        for old_command, new_command in zip(expected[:4], actual[:4], strict=True):
-            if 'oasis7_world_state' in old_command:
+        for old_command, new_command in zip(expected[:3], actual[:3], strict=True):
+            if 'oasis7_world_incremental' in old_command:
                 self.assertEqual(new_command, old_command[:-2])
             else:
                 self.assertEqual(new_command, old_command)
-        for package, features in (('oasis7_runtime', []), ('oasis7_world_state', ['test_tier_full'])):
+        for package, features in (('oasis7_runtime', []), ('oasis7_world_incremental', ['test_tier_full'])):
             invalid = copy.deepcopy(current)
             next(t for t in invalid['ordinary_fast_targets'] if t['package'] == package)['features'] = features
             with self.assertRaises(ValueError):
@@ -238,7 +242,7 @@ class DistfsClippyHandoff(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'scope.json'
             for keys in (None, [], ['runtime-lib', 'runtime-lib'], ['unknown'],
-                         ['world-state-lib', 'runtime-lib'], [True]):
+                         ['world-incremental-lib', 'runtime-lib'], [True]):
                 with self.subTest(keys=keys):
                     path.write_text(json.dumps(config | {'distfs_clippy_target_keys': keys}))
                     with self.assertRaises(ValueError):

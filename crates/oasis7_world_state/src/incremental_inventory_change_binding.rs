@@ -5,7 +5,7 @@ use crate::{
 use oasis7_formal_protocol::{incremental_state::StateWriteV1, incremental_value::ValueTreeError};
 use oasis7_proto::memory_budget::ReservedValue;
 
-pub(crate) fn write_digest(write: &StateWriteV1) -> Result<[u8; 32], ValueTreeError> {
+pub fn write_digest(write: &StateWriteV1) -> Result<[u8; 32], ValueTreeError> {
     if write.key.len() > WORLD_FIELD_KEY_MAX_BYTES {
         return Err(ValueTreeError::Invalid("inventory write key bound"));
     }
@@ -22,7 +22,7 @@ pub(crate) fn write_digest(write: &StateWriteV1) -> Result<[u8; 32], ValueTreeEr
     Ok(*hash.finalize().as_bytes())
 }
 
-pub(crate) struct WriteBinding<'a, S> {
+pub struct WriteBinding<'a, S> {
     pub sink: &'a mut S,
     pub digests: [Option<[u8; 32]>; 2],
     pub count: usize,

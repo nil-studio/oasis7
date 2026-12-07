@@ -4,7 +4,7 @@ use crate::incremental_field_member::{
 };
 use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueTreeError};
 use std::io::{self, Write};
-pub(crate) struct Utf8Output<'a, W> {
+pub struct Utf8Output<'a, W> {
     output: &'a mut W,
     error: &'static str,
     pending: [u8; 4],
@@ -12,7 +12,7 @@ pub(crate) struct Utf8Output<'a, W> {
     invalid: bool,
 }
 impl<W> Utf8Output<'_, W> {
-    pub(crate) fn new<'a>(output: &'a mut W, error: &'static str) -> Utf8Output<'a, W> {
+    pub fn new<'a>(output: &'a mut W, error: &'static str) -> Utf8Output<'a, W> {
         Utf8Output {
             output,
             error,
@@ -21,10 +21,10 @@ impl<W> Utf8Output<'_, W> {
             invalid: false,
         }
     }
-    pub(crate) fn is_invalid(&self) -> bool {
+    pub fn is_invalid(&self) -> bool {
         self.invalid
     }
-    pub(crate) fn is_complete(&self) -> bool {
+    pub fn is_complete(&self) -> bool {
         !self.invalid && self.pending_len == 0
     }
     fn validate(&mut self, mut bytes: &[u8]) -> Result<(), ()> {
@@ -85,7 +85,7 @@ impl<W: Write> Write for Utf8Output<'_, W> {
     }
 }
 
-pub(crate) fn read_text_value<R: ValueNodeReader>(
+pub fn read_text_value<R: ValueNodeReader>(
     root: &[u8; 32],
     key: &WorldFieldKeyV1,
     context: &mut oasis7_formal_protocol::incremental_value::ValueReadContext<'_, R>,
