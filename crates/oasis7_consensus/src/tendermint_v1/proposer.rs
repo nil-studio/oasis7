@@ -183,7 +183,7 @@ mod tests {
 
     use super::*;
     use crate::tendermint_v1::BftValidatorV1;
-    use oasis7_proto::distributed_bft::BftScopeV1;
+    use oasis7_bft_protocol::BftScopeV1;
 
     fn set(powers: &[u64], keys: &[[u8; 32]]) -> BftValidatorSetV1 {
         BftValidatorSetV1::new(

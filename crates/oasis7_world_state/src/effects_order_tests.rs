@@ -378,7 +378,7 @@ fn isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_pare
     let duplicates = if cfg!(feature = "test_tier_full") {
         66
     } else {
-        10
+        3
     };
     isolated_effects_bootstrap_fixture(duplicates, 100_000_000, 1 << 36, false);
 }

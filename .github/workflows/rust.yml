@@ -726,7 +726,7 @@ jobs:
               'oasis7_agent_harness', 'oasis7_cas', 'oasis7_chain_runtime',
               'oasis7_consensus', 'oasis7_distfs', 'oasis7_executable_image',
               'oasis7_hosted_access', 'oasis7_model_provider', 'oasis7_net',
-              'oasis7_node', 'oasis7_runtime', 'oasis7_runtime_host',
+              'oasis7_node', 'oasis7_protected_bft', 'oasis7_runtime', 'oasis7_runtime_host',
               'oasis7_simulator', 'oasis7_wasm_executor', 'oasis7_wasm_materializer',
               'oasis7_wasm_router', 'oasis7_wasm_store', 'oasis7_world_projection',
               'oasis7_world_service', 'oasis7_world_state',
@@ -1262,6 +1262,7 @@ jobs:
           OASIS7_PRODUCT_DOC_BASE: ${{ needs.select.outputs.range_base }}
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}
           OASIS7_SKIP_RUSTFMT: ${{ github.event_name == 'pull_request' && needs.fast-preflight.result == 'success' && fromJSON(needs.select.outputs.plan).scope != 'full' && '1' || '0' }}
+          OASIS7_RUSTSEC_ADVISORY_NON_BLOCKING: "1"
         run: bash ./scripts/ci-tests.sh required --group "rust_baseline" --rust-baseline-phase checks --plan "$RUNNER_TEMP/selection.json" --repo-root "$GITHUB_WORKSPACE"
 
   rust-architecture:

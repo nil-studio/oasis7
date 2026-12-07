@@ -29,9 +29,12 @@ fn overlay_getter_sees_prefix_and_independently_calibrates_noop_final_poll() {
         },
     };
     let live = parent.fence().unwrap();
-    let state = store
+    let mut state = store
         .state_session(physical_scope(), MemoryClass::Ordinary)
         .unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        state = state.with_read_memo(256, 1 << 20).unwrap();
+    }
     let values = store.value_session(physical_scope());
     let mut io = logical();
     let mut keys = SemanticKeyBudget {
@@ -123,14 +126,20 @@ fn overlay_getter_sees_prefix_and_independently_calibrates_noop_final_poll() {
             let active = Cell::new(false);
             let reads = Cell::new(0usize);
             let writes = Cell::new(0usize);
-            let state = store
-                .state_session(physical_scope(), MemoryClass::Ordinary)
-                .unwrap();
+            let fresh_state;
+            let mode_state = if !cfg!(feature = "test_tier_full") {
+                &state
+            } else {
+                fresh_state = store
+                    .state_session(physical_scope(), MemoryClass::Ordinary)
+                    .unwrap();
+                &fresh_state
+            };
             let values = store.value_session(physical_scope());
             let mut tx = ExecutionTransaction::begin(
                 parent.clone(),
                 [6; 32],
-                &state,
+                mode_state,
                 &memory,
                 TransactionLimits {
                     max_reads: 32,
@@ -155,7 +164,7 @@ fn overlay_getter_sees_prefix_and_independently_calibrates_noop_final_poll() {
                 key_work: &mut read_keys,
                 semantic_bytes: 1024,
                 record_bytes: 4096,
-                take_state_error: || state.take_read_error().map(state_error),
+                take_state_error: || mode_state.take_read_error().map(state_error),
                 cancelled: || {
                     if active.get() {
                         reads.set(reads.get() + 1);

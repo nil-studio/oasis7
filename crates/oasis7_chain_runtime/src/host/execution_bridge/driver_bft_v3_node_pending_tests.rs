@@ -6,7 +6,7 @@ use oasis7_consensus::tendermint_v3::{
     verify_commit_certificate_token_v3,
 };
 use oasis7_node::{NodeBftPeerTransportV3, NodeBftReceivedPublicV3};
-use oasis7_proto::distributed_bft::v3::BftVotePhaseV3;
+use oasis7_bft_protocol::v3::BftVotePhaseV3;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 fn prevote(bytes: &[u8]) -> bool {
     bytes
@@ -47,7 +47,7 @@ pub(super) fn weighted_handoff() -> QualifiedH<BftProfileTargetV2> {
         |_| {},
         |scope, policy| {
             let validators = (0..3)
-                .map(|index| oasis7_proto::distributed_bft::v2::BftValidatorV2 {
+                .map(|index| oasis7_bft_protocol::v2::BftValidatorV2 {
                     validator_id: validator_id(index),
                     public_key_hex: hex::encode(
                         fixtures::key(120 + index).verifying_key().to_bytes(),

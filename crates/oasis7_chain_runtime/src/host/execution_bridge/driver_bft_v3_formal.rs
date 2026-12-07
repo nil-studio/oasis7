@@ -9,7 +9,7 @@ use oasis7_formal_protocol::bft::{
     FormalBftCertifiedHeaderV3, VerifiedBftHandoffTargetV2, VerifiedBftHeaderCertificateV3,
     verify_formal_bft_handoff_v2, verify_formal_bft_header_certificate_v3,
 };
-use oasis7_proto::distributed_bft::v3::{
+use oasis7_bft_protocol::v3::{
     BFT_PROTOCOL_VERSION_V3, BftBlockHeaderV3, actions_cbor_digest_v3,
 };
 

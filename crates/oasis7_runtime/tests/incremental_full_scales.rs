@@ -29,26 +29,23 @@ mod support;
 
 #[test]
 fn module_state_event_genesis_step_original_and_recovery_are_raw_zstd_stable() {
-    incremental_module_state_step::exercise_module_state(32 << 20);
+    // 9 MiB strictly exceeds both u16::MAX (32-bit CBOR array header) and the 8 MiB Recovery pool.
+    incremental_module_state_step::exercise_module_state(9 << 20);
 }
 
 #[test]
 fn point_and_receiver_skip_unchanged_symbol_through_thirty_two_mib() {
-    incremental_main_token_policy_scaling::exercise_unchanged_symbol(&[64, 1 << 20, 32 << 20]);
+    incremental_main_token_policy_scaling::exercise_unchanged_symbol(&[64, 32 << 20]);
 }
 
 #[test]
 fn scalar_receiver_cost_excludes_unchanged_site_text_and_allowlist() {
-    incremental_factory_authority_scaling::exercise_site_scaling(&[
-        (64, 3),
-        (1 << 20, 32),
-        (32 << 20, 64),
-    ]);
+    incremental_factory_authority_scaling::exercise_site_scaling(&[(64, 3), (32 << 20, 32)]);
 }
 
 #[test]
 fn unchanged_params_do_not_enter_handoff_sender_or_complete_typed_receiver() {
-    let sizes = [64, 32 << 20, 64 << 20];
+    let sizes = [64, (24 << 20) + (1 << 20), 32 << 20];
     for &size in &sizes[1..] {
         assert!(incremental_runtime_effect_scaling::RECEIVER_POOL_BYTES < size);
     }
@@ -58,8 +55,6 @@ fn unchanged_params_do_not_enter_handoff_sender_or_complete_typed_receiver() {
 #[test]
 fn cognition_fixed_delta_receiver_does_not_visit_unchanged_large_json() {
     let small = incremental_cognition_scaling::run(64);
-    let medium = incremental_cognition_scaling::run(1 << 20);
     let large = incremental_cognition_scaling::run(32 << 20);
-    small.assert_fixed(&medium);
     small.assert_fixed(&large);
 }

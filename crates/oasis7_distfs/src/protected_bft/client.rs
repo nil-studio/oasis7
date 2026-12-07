@@ -3,8 +3,8 @@ use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 
 use ed25519_dalek::{Signer, SigningKey};
+use oasis7_bft_protocol::{BftProposalV1, BftVoteV1};
 use oasis7_consensus::tendermint_v1::{BftProposalIntentV1, BftVoteIntentV1};
-use oasis7_proto::distributed_bft::{BftProposalV1, BftVoteV1};
 
 use super::binding::{
     BftSignerBindingV1, BftSignerError, BftSignerTrustV1, invalid, verify_signature,

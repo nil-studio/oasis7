@@ -167,7 +167,12 @@ fn root_memory_work_and_visits_difference_one() {
             ROOT_BYTES,
             build
         ),
-        Err(DecodeError::Memory)
+        Err(DecodeError::Pool(MemoryLimitExceeded {
+            requested,
+            used,
+            admission_limit,
+        })) if requested == size_of::<Child>()
+            && used == size_of::<Root>() && admission_limit == ROOT_BYTES - 1
     ));
     assert_eq!(short.used(), 0);
     assert_eq!(memory.used(), 0);
@@ -437,4 +442,38 @@ fn typed_container_roots_keep_exact_owned_ceiling_and_strict_original() {
         Err(DecodeError::Invalid)
     ));
     assert_eq!(pool.used(), 0);
+}
+
+#[test]
+fn root_pool_rejection_retains_real_admission_details_and_visits_are_read_only() {
+    let limit = size_of::<Root>() - 1;
+    let memory = MemoryBudget::new(limit, 0).unwrap();
+    assert!(matches!(
+        root(&memory, &mut work(1024, 1024), &mut || false, ROOT_BYTES, build),
+        Err(DecodeError::Pool(MemoryLimitExceeded {
+            requested,
+            used: 0,
+            admission_limit,
+        })) if requested == size_of::<Root>() && admission_limit == limit
+    ));
+    assert_eq!(memory.used(), 0);
+
+    fn observed(frame: &mut DecodeFrame<'_, '_>, span: CborSpan) -> DecodeResult<Root> {
+        let before = frame.remaining_visits();
+        let value = build(frame, span)?;
+        assert!(frame.remaining_visits() < before);
+        Ok(value)
+    }
+    let memory = MemoryBudget::new(PEAK_BYTES, 0).unwrap();
+    drop(
+        root(
+            &memory,
+            &mut work(1024, 1024),
+            &mut || false,
+            ROOT_BYTES,
+            observed,
+        )
+        .unwrap(),
+    );
+    assert_eq!(memory.used(), 0);
 }

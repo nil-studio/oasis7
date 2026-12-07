@@ -2,10 +2,10 @@ use std::net::{SocketAddr, TcpStream};
 use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
+use oasis7_bft_protocol::v3::BftVoteV3;
 use oasis7_consensus::tendermint_v3::BftPublicProposalV3;
 use oasis7_consensus::tendermint_v3::{BftProposalIntentV3, BftVoteIntentV3};
 use oasis7_formal_protocol::bft::FormalBftCertifiedHeaderV3;
-use oasis7_proto::distributed_bft::v3::BftVoteV3;
 
 use super::binding::{BftSignerBindingV3, BftSignerErrorV3, BftSignerTrustV3, invalid};
 use super::state::{BftSignerCandidateV3, BftSignerCheckpointV3};
@@ -105,8 +105,8 @@ pub trait BftSignerLeaseV3: Send {
     /// Typed key-possession proof only, never read permission or voting install.
     fn sign_candidate_read_request(
         &mut self,
-        _body: &oasis7_proto::distributed_bft::v3::BftCandidateReadBodyV3,
-    ) -> Result<oasis7_proto::distributed_bft::v3::BftCandidateReadProofV3, BftSignerErrorV3> {
+        _body: &oasis7_bft_protocol::v3::BftCandidateReadBodyV3,
+    ) -> Result<oasis7_bft_protocol::v3::BftCandidateReadProofV3, BftSignerErrorV3> {
         Err(invalid(
             "candidate read key proofs are unsupported by this lease",
         ))
@@ -696,8 +696,8 @@ impl BftSignerLeaseV3 for RemoteBftSignerLeaseV3 {
 
     fn sign_candidate_read_request(
         &mut self,
-        body: &oasis7_proto::distributed_bft::v3::BftCandidateReadBodyV3,
-    ) -> Result<oasis7_proto::distributed_bft::v3::BftCandidateReadProofV3, BftSignerErrorV3> {
+        body: &oasis7_bft_protocol::v3::BftCandidateReadBodyV3,
+    ) -> Result<oasis7_bft_protocol::v3::BftCandidateReadProofV3, BftSignerErrorV3> {
         body.validate().map_err(invalid)?;
         let (request, reply) = self.command(BftSignerCommandV3::SignCandidateRead {
             body: Box::new(body.clone()),

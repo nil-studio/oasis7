@@ -7,7 +7,7 @@ use header_parent::FormalBftHeaderHandoffBindingV2;
 use oasis7_consensus::tendermint_v2::{BftHeightProposerScheduleV2, VerifiedBftHandoffTargetV1};
 use oasis7_formal_protocol::bft::BftHeaderHeightScheduleV3;
 use oasis7_formal_protocol::controlled_authority::formal::FormalHeadRefV1;
-use oasis7_proto::distributed_bft::v2::BftScopeV2;
+use oasis7_bft_protocol::v2::BftScopeV2;
 
 #[cfg(test)]
 #[path = "governance_bft_parent_tests.rs"]

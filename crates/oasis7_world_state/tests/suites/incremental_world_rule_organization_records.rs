@@ -412,7 +412,10 @@ fn original_owner_fields_and_dynamic_identities_have_literal_cold_records() {
             });
             let root = StateRootV1::from_canonical_bytes(&root).unwrap();
             let roots = roots(&root);
-            let state = store.state_session(physical(), class).unwrap();
+            let mut state = store.state_session(physical(), class).unwrap();
+            if !cfg!(feature = "test_tier_full") {
+                state = state.with_read_memo(16, 64 << 10).unwrap();
+            }
             let values = store.value_session(physical());
             let mut io = logical();
             let mut budget = SemanticKeyBudget {
@@ -469,6 +472,13 @@ fn original_owner_fields_and_dynamic_identities_have_literal_cold_records() {
                     open_qualified_organization_record_v1(owner, &roots, &family, &mut read)
                         .unwrap()
                         .unwrap();
+                let memo_oracle = (!cfg!(feature = "test_tier_full")).then(|| {
+                    store
+                        .state_session(physical(), class)
+                        .unwrap()
+                        .with_read_memo(16, 64 << 10)
+                        .unwrap()
+                });
                 // These52 byte-level oracles are independently encoded original
                 // fields/content; only the new relative root addressing changes.
                 for (object, part, codec, payload) in golden()
@@ -479,9 +489,16 @@ fn original_owner_fields_and_dynamic_identities_have_literal_cold_records() {
                 {
                     // Independent literal queries have their own unchanged
                     // physical allowance; bootstrap above is one whole scope.
-                    let oracle_state = store.state_session(physical(), class).unwrap();
+                    let fresh_oracle;
+                    let oracle_state = match &memo_oracle {
+                        Some(s) => s,
+                        None => {
+                            fresh_oracle = store.state_session(physical(), class).unwrap();
+                            &fresh_oracle
+                        }
+                    };
                     assert!(
-                        root.get(literal_outer_key(object).as_bytes(), &oracle_state)
+                        root.get(literal_outer_key(object).as_bytes(), oracle_state)
                             .unwrap()
                             .is_some(),
                         "original outer ID must remain distinct from inner id"
@@ -489,7 +506,7 @@ fn original_owner_fields_and_dynamic_identities_have_literal_cold_records() {
                     let target = key(object, part);
                     let value = proof
                         .root()
-                        .get(target.as_bytes(), &oracle_state)
+                        .get(target.as_bytes(), oracle_state)
                         .unwrap()
                         .unwrap();
                     let _scratch = memory.reserve(8192, class).unwrap();
@@ -500,6 +517,7 @@ fn original_owner_fields_and_dynamic_identities_have_literal_cold_records() {
                         .unwrap();
                     assert_eq!(bytes, frame(object, part, codec, &payload));
                 }
+                drop(memo_oracle);
                 typed_fields::exercise(owner, &proof, &store, &memory, class);
                 if !estate {
                     let mut point = WorldFieldReadContextV1 {

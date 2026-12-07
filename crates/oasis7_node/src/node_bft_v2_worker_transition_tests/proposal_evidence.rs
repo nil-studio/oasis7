@@ -1,5 +1,5 @@
 use super::*;
-use oasis7_proto::distributed_bft::v2::{BftMessageV2, BftProposalHeaderV2, BftProposalV2};
+use oasis7_bft_protocol::v2::{BftMessageV2, BftProposalHeaderV2, BftProposalV2};
 
 #[test]
 fn worker_retains_conflicting_signed_proposal_evidence_across_restart() {

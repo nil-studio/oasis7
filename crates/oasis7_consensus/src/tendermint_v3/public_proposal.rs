@@ -1,9 +1,7 @@
 //! Public protocol proposal material; no private actions are serialized here.
+use oasis7_bft_protocol::v3::{BftBlockHeaderV3, BftProposalHeaderV3, BftValidRoundEvidenceV3};
 use oasis7_formal_protocol::bft::{
     BftHeaderHeightScheduleV3, BoundFormalBftHeaderV3, FormalBftExecutionCommitmentV1,
-};
-use oasis7_proto::distributed_bft::v3::{
-    BftBlockHeaderV3, BftProposalHeaderV3, BftValidRoundEvidenceV3,
 };
 use serde::{Deserialize, Serialize};
 

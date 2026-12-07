@@ -9,6 +9,13 @@ pub(super) fn exercise(
     use OrganizationFieldValueV1 as V;
     use OrganizationRelativeRecordV1 as R;
     use OrganizationScalarFieldV1 as F;
+    let memo_state = (!cfg!(feature = "test_tier_full")).then(|| {
+        store
+            .state_session(physical(), class)
+            .unwrap()
+            .with_read_memo(16, 64 << 10)
+            .unwrap()
+    });
     for (record, field, expected, bytes) in [
         (R::Case, F::Id, V::Text { utf8_bytes: 10 }, "case-inner"),
         (
@@ -115,7 +122,14 @@ pub(super) fn exercise(
             usize::MAX
         },
     ) {
-        let state = store.state_session(physical(), class).unwrap();
+        let fresh_state;
+        let state = match &memo_state {
+            Some(s) => s,
+            None => {
+                fresh_state = store.state_session(physical(), class).unwrap();
+                &fresh_state
+            }
+        };
         let values = store.value_session(physical());
         let mut io = logical();
         let mut keys = SemanticKeyBudget {
@@ -123,7 +137,7 @@ pub(super) fn exercise(
         };
         let mut read = WorldFieldReadContextV1 {
             root: proof.root(),
-            state: &state,
+            state,
             values: ValueReadContext {
                 source: &values,
                 memory,

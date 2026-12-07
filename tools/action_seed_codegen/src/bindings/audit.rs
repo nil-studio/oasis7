@@ -3,19 +3,6 @@ use super::*;
 use proc_macro2 as proc_macro_tokens;
 use syn::visit::{self, Visit};
 
-const DERIVES: [&str; 11] = [
-    "Debug",
-    "Clone",
-    "Copy",
-    "PartialEq",
-    "Eq",
-    "PartialOrd",
-    "Ord",
-    "Hash",
-    "Default",
-    "Serialize",
-    "Deserialize",
-];
 const STANDARD_MACROS: [&str; 28] = [
     "thread_local",
     "assert",
@@ -47,7 +34,7 @@ const STANDARD_MACROS: [&str; 28] = [
     "include_str",
 ];
 
-fn names(path: &syn::Path) -> Vec<String> {
+pub(super) fn names(path: &syn::Path) -> Vec<String> {
     let mut out = path
         .segments
         .iter()
@@ -310,99 +297,6 @@ impl Graph {
         );
         Ok(())
     }
-    pub fn verify_derives(&self, file: &Path, attributes: &[syn::Attribute]) -> Result<(), String> {
-        let module = self.file_module(file)?;
-        self.verify_module_derives(&module, attributes)
-    }
-    pub(super) fn verify_module_derives(
-        &self,
-        module: &str,
-        attributes: &[syn::Attribute],
-    ) -> Result<(), String> {
-        for attribute in attributes.iter().filter(|a| a.path().is_ident("cfg_attr")) {
-            if attribute.to_token_stream().to_string()
-                != "# [cfg_attr (feature = \"schema\" , derive (schemars :: JsonSchema))]"
-            {
-                return Err("unreviewed conditional derive binding".into());
-            }
-            let actual = self.resolve(
-                module,
-                &["schemars".into(), "JsonSchema".into()],
-                &mut BTreeSet::new(),
-            )?;
-            if actual != Target::External("schemars".into(), vec!["JsonSchema".into()]) {
-                return Err("schema derive binding redirected".into());
-            }
-            self.record(
-                format!("binding.derive.{module}.schema"),
-                format!("{actual:?}"),
-            );
-        }
-        for attribute in attributes.iter().filter(|a| a.path().is_ident("derive")) {
-            let paths = attribute
-                .parse_args_with(
-                    syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
-                )
-                .map_err(|e| e.to_string())?;
-            for path in paths {
-                let name = path
-                    .segments
-                    .last()
-                    .ok_or("empty derive")?
-                    .ident
-                    .to_string();
-                if !DERIVES.contains(&name.as_str()) {
-                    return Err(format!("unreviewed derive {name}"));
-                }
-                if ["Serialize", "Deserialize"].contains(&name.as_str()) {
-                    let actual = self.resolve(module, &names(&path), &mut BTreeSet::new())?;
-                    if actual != Target::External("serde".into(), vec![name.clone()])
-                        && actual != Target::External("serde_derive".into(), vec![name.clone()])
-                    {
-                        return Err(format!(
-                            "derive binding redirected: {}",
-                            path.to_token_stream()
-                        ));
-                    }
-                    self.record(
-                        format!("binding.derive.{module}.{name}"),
-                        format!("{actual:?}"),
-                    );
-                } else {
-                    // Builtin derives are allowed only without a competing
-                    // imported/local macro binding. Unknown qualified names do
-                    // not become builtin because their final segment matches.
-                    if path.segments.len() != 1 || path.leading_colon.is_some() {
-                        return Err(format!("unreviewed qualified builtin derive {name}"));
-                    }
-                    let binding = {
-                        let _query = self.recording(false);
-                        self.lookup(module, &name, false, &mut BTreeSet::new())?
-                    };
-                    match binding {
-                        Some(Target::Definition(id)) => {
-                            let owner = module_key(&id.package, &id.module);
-                            if self.modules[&owner].definitions[&id.name]
-                                .iter()
-                                .any(|definition| matches!(definition, Definition::Macro(..)))
-                            {
-                                return Err(format!("builtin derive macro shadowed: {name}"));
-                            }
-                        }
-                        Some(Target::External(..)) => {
-                            return Err(format!("opaque builtin derive namespace: {name}"));
-                        }
-                        _ => {}
-                    }
-                    self.record(
-                        format!("binding.derive.{module}.{name}"),
-                        format!("compiler builtin {name}"),
-                    );
-                }
-            }
-        }
-        Ok(())
-    }
 
     pub fn verify_function(&self, file: &Path, name: &str) -> Result<(), String> {
         let module = self.file_module(file)?;
@@ -466,11 +360,18 @@ impl Graph {
         // Every production scope is validated, but only a closed sensitive
         // implementation re-enables persistence of the actual binding route.
         let _recording = self.recording(false);
+        let check_attributes = !self.static_attributes_audited.get();
+        let closed_names = closed
+            .iter()
+            .map(|id| id.name.as_str())
+            .collect::<BTreeSet<_>>();
         for (key, module) in &self.modules {
             let mut audit = Audit {
                 graph: self,
                 module: key.clone(),
                 closed,
+                closed_names: &closed_names,
+                check_attributes,
                 error: None,
                 locals: Vec::new(),
                 inside_function: 0,
@@ -482,6 +383,7 @@ impl Graph {
                 return Err(error);
             }
         }
+        self.static_attributes_audited.set(true);
         Ok(())
     }
 
@@ -635,6 +537,8 @@ struct Audit<'a> {
     graph: &'a Graph,
     module: String,
     closed: &'a BTreeSet<Identity>,
+    closed_names: &'a BTreeSet<&'a str>,
+    check_attributes: bool,
     error: Option<String>,
     locals: Vec<BTreeMap<String, Local>>,
     inside_function: usize,
@@ -642,6 +546,12 @@ struct Audit<'a> {
 
 impl Audit<'_> {
     fn attributes(&self, attrs: &[syn::Attribute]) -> Result<(), String> {
+        let mut has_derive_or_cfg_attr = false;
+        let has_local_derive_shadow_candidates = self.locals.iter().any(|scope| {
+            scope
+                .values()
+                .any(|v| matches!(v, Local::Import(_) | Local::Macro(_)))
+        });
         for attribute in attrs {
             let path = attribute.path();
             if ![
@@ -670,28 +580,36 @@ impl Audit<'_> {
                     path.to_token_stream()
                 ));
             }
-            if path.is_ident("derive") {
-                let paths = attribute
-                    .parse_args_with(
-                        syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
-                    )
-                    .map_err(|e| e.to_string())?;
-                for path in paths {
-                    let name = path
-                        .segments
-                        .first()
-                        .ok_or("empty derive")?
-                        .ident
-                        .to_string();
-                    if self.locals.iter().rev().any(|scope| {
-                        matches!(scope.get(&name), Some(Local::Import(_) | Local::Macro(_)))
-                    }) {
-                        return Err(
-                            "local procedural derive binding needs an explicit adapter".into()
-                        );
+            if path.is_ident("cfg_attr") {
+                has_derive_or_cfg_attr = true;
+            } else if path.is_ident("derive") {
+                has_derive_or_cfg_attr = true;
+                if has_local_derive_shadow_candidates {
+                    let paths = attribute
+                        .parse_args_with(
+                            syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
+                        )
+                        .map_err(|e| e.to_string())?;
+                    for path in paths {
+                        let name = path
+                            .segments
+                            .first()
+                            .ok_or("empty derive")?
+                            .ident
+                            .to_string();
+                        if self.locals.iter().rev().any(|scope| {
+                            matches!(scope.get(&name), Some(Local::Import(_) | Local::Macro(_)))
+                        }) {
+                            return Err(
+                                "local procedural derive binding needs an explicit adapter".into(),
+                            );
+                        }
                     }
                 }
             }
+        }
+        if !has_derive_or_cfg_attr {
+            return Ok(());
         }
         self.graph.verify_module_derives(&self.module, attrs)
     }
@@ -892,7 +810,7 @@ impl Audit<'_> {
                 Type::Path(path) => path.path.segments.last().map(|part| part.ident.to_string()),
                 _ => None,
             };
-            if !name.is_some_and(|name| self.closed.iter().any(|id| id.name == name)) {
+            if !name.is_some_and(|name| self.closed_names.contains(name.as_str())) {
                 return Ok(());
             }
         }
@@ -1017,6 +935,9 @@ impl Audit<'_> {
 
 impl<'ast> Visit<'ast> for Audit<'_> {
     fn visit_attribute(&mut self, attribute: &'ast syn::Attribute) {
+        if !self.check_attributes {
+            return;
+        }
         if let Err(error) = self.attributes(std::slice::from_ref(attribute)) {
             self.fail(error)
         }
@@ -1025,29 +946,42 @@ impl<'ast> Visit<'ast> for Audit<'_> {
         if self.error.is_some() || inactive(item) {
             return;
         }
-        let attrs = match item {
-            Item::Struct(i) => &i.attrs,
-            Item::Enum(i) => &i.attrs,
-            Item::Type(i) => &i.attrs,
-            Item::Trait(i) => &i.attrs,
-            Item::Fn(i) => &i.attrs,
-            Item::Impl(i) => &i.attrs,
-            Item::Use(i) => &i.attrs,
-            Item::Mod(i) => &i.attrs,
-            Item::Macro(i) => &i.attrs,
-            Item::Const(i) => &i.attrs,
-            Item::Static(i) => &i.attrs,
-            Item::Union(i) => &i.attrs,
-            Item::ForeignMod(i) => &i.attrs,
-            Item::TraitAlias(i) => &i.attrs,
+        match item {
+            Item::Struct(_)
+            | Item::Enum(_)
+            | Item::Type(_)
+            | Item::Trait(_)
+            | Item::Fn(_)
+            | Item::Impl(_)
+            | Item::Const(_)
+            | Item::Static(_)
+            | Item::Union(_)
+            | Item::ForeignMod(_) => {}
+            Item::Use(_) | Item::TraitAlias(_) => {
+                if !self.check_attributes {
+                    return;
+                }
+            }
+            Item::Mod(i) => {
+                if self.check_attributes
+                    && let Err(error) = self.attributes(&i.attrs)
+                {
+                    self.fail(error);
+                    return;
+                }
+            }
+            Item::Macro(i) => {
+                if self.check_attributes
+                    && let Err(error) = self.attributes(&i.attrs)
+                {
+                    self.fail(error);
+                    return;
+                }
+            }
             _ => {
                 self.fail("unsupported production item expansion".into());
                 return;
             }
-        };
-        if let Err(error) = self.attributes(attrs) {
-            self.fail(error);
-            return;
         }
         visit::visit_item(self, item);
     }
@@ -1071,10 +1005,6 @@ impl<'ast> Visit<'ast> for Audit<'_> {
     }
     fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
         if test_only(&item.attrs) {
-            return;
-        }
-        if let Err(error) = self.attributes(&item.attrs) {
-            self.fail(error);
             return;
         }
         self.inside_function += 1;

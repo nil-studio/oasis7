@@ -480,6 +480,13 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
                                                 feature_policy=dict(revision=1, entries=entries))))
 
         write_registry([entry('alpha'), entry('beta')])
+        # A separate implicit build-script owner must remain covered even
+        # though it is not a reverse consumer of the retired request.
+        self.write('crates/oasis7_context/build.rs', 'fn main() {}\n')
+        old_policy = self.commit()
+        capability = 'architecture_registry_retirement_version'
+        enabled = dict(self.config, **{capability: 1})
+        self.write('scripts/ci-required-scope.json', json.dumps(enabled))
         base = self.commit()
         retired = old_manifest.replace(',features=["alpha","beta"]', '')
         write_registry([])
@@ -492,6 +499,22 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
             self.assertEqual(plan['architecture']['mode'], 'full')
             self.assertEqual(plan['windows_qualification']['mode'], 'full')
             self.assertIn(reason, plan['reasons'])
+            active = selector.select(enabled, base, head, profile=profile, policy_ref=base)
+            self.assertEqual(active['architecture']['mode'], 'targeted', active['reasons'])
+            self.assertEqual(active['architecture']['registry_retirement_version'], 1)
+            self.assertIn(owner, active['architecture']['packages'])
+            self.assertIn('oasis7_chain_runtime', active['architecture']['packages'])
+            self.assertIn('oasis7_context', active['architecture']['packages'])
+            self.assertNotIn('oasis7_viewer', active['architecture']['packages'])
+            self.assertEqual(active['windows_qualification'], plan['windows_qualification'])
+            self.assertEqual({k: v for k, v in active.items() if k not in ('architecture', 'reasons')},
+                             {k: v for k, v in plan.items() if k not in ('architecture', 'reasons')})
+            for cfg, policy in ((dict(enabled, **{capability: 2}), base),
+                                (dict(enabled, **{capability: True}), base),
+                                (enabled, old_policy)):
+                fallback = selector.select(cfg, base, head, profile=profile, policy_ref=policy)
+                self.assertEqual(fallback['architecture']['mode'], 'full')
+                self.assertNotIn('registry_retirement_version', fallback['architecture'])
 
         for name, manifest, entries, rules in (
                 ('missing-retirement', old_manifest, [], None),
@@ -504,12 +527,12 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
                 self.write(path, manifest)
                 write_registry(entries, rules)
                 candidate = self.commit()
-                plan = selector.select(self.config, base, candidate, profile='pr-fast', policy_ref=base)
+                plan = selector.select(enabled, base, candidate, profile='pr-fast', policy_ref=base)
                 self.assertNotIn(reason, plan['reasons'])
                 self.assertEqual(plan['architecture']['mode'], 'full')
         self.git('checkout', '-q', head)
         self.write('crates/oasis7_context/src/lib.rs', 'pub fn mixed() {}\n')
-        mixed = selector.select(self.config, base, self.commit(), profile='pr-fast', policy_ref=base)
+        mixed = selector.select(enabled, base, self.commit(), profile='pr-fast', policy_ref=base)
         self.assertNotIn(reason, mixed['reasons'])
         self.assertEqual(mixed['architecture']['mode'], 'full')
 
@@ -728,7 +751,7 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
 
     def test_v5_capability_version_validation(self):
         for key, bad_values in (
-            ('workspace_member_cargo_manifest_scope_version', (0, 3, True, '1')),
+            ('workspace_member_cargo_manifest_scope_version', (0, 4, True, '1')),
             ('ordinary_controls_in_rust_baseline_version', (0, 2, True, '1')),
             ('contract_job_consolidation_version', (0, 7, True, '5')),
             ('workspace_support_direct_gate_version', (0, 4, True, '2')),
@@ -743,6 +766,25 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
                     cfg[key] = bad
                     selector.validate_config(cfg)
 
+        for bad_reviewed in (
+            'not-a-list',
+            [{}],
+            [{'package': 'oasis7_chain_runtime', 'script': 'crates/oasis7_chain_runtime/build.rs'}],
+            [{'package': '', 'script': 'crates/oasis7_chain_runtime/build.rs', 'sha256': 'a' * 64}],
+            [{'package': 'oasis7_chain_runtime', 'script': '../build.rs', 'sha256': 'a' * 64}],
+            [{'package': 'oasis7_chain_runtime', 'script': '/abs/build.rs', 'sha256': 'a' * 64}],
+            [{'package': 'oasis7_chain_runtime', 'script': 'crates/oasis7_chain_runtime/build.txt', 'sha256': 'a' * 64}],
+            [{'package': 'oasis7_chain_runtime', 'script': 'crates/oasis7_chain_runtime/build.rs', 'sha256': 'A' * 64}],
+            [
+                {'package': 'oasis7_chain_runtime', 'script': 'crates/oasis7_chain_runtime/build.rs', 'sha256': 'a' * 64},
+                {'package': 'oasis7_chain_runtime', 'script': 'crates/oasis7_chain_runtime/build.rs', 'sha256': 'b' * 64},
+            ],
+        ):
+            with self.subTest(bad_reviewed=bad_reviewed), self.assertRaises(ValueError):
+                cfg = copy.deepcopy(self.config)
+                cfg['reviewed_member_build_scripts'] = bad_reviewed
+                selector.validate_config(cfg)
+
     def test_v6_capability_version_validation(self):
         cfg = copy.deepcopy(self.config)
         cfg['contract_job_consolidation_version'] = 6
@@ -753,6 +795,132 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
                 bad_cfg = copy.deepcopy(self.config)
                 bad_cfg['contract_job_consolidation_version'] = bad
                 selector.validate_config(bad_cfg)
+
+    def test_workspace_member_v3_scopes_reviewed_unchanged_build_rs_and_fails_closed(self):
+        import hashlib
+
+        build_sha = hashlib.sha256(b'fn main() {}\n').hexdigest()
+        v3_cfg = copy.deepcopy(self.config)
+        v3_cfg['workspace_member_cargo_manifest_scope_version'] = 3
+        v3_cfg['reviewed_member_build_scripts'] = [
+            {
+                'package': 'oasis7_chain_runtime',
+                'script': 'crates/oasis7_chain_runtime/build.rs',
+                'sha256': build_sha,
+            }
+        ]
+        selector.validate_config(v3_cfg)
+
+        self.write(
+            'crates/oasis7_chain_runtime/Cargo.toml',
+            '[package]\nname="oasis7_chain_runtime"\nversion="0.1.0"\nedition="2021"\n'
+            '[dependencies]\noasis7_runtime_host={path="../oasis7_runtime_host"}\n'
+            'oasis7_context={path="../oasis7_context"}\n',
+        )
+        self.write(
+            'Cargo.lock',
+            self.BASE_LOCK.replace(
+                '[[package]]\nname = "oasis7_chain_runtime"\nversion = "0.1.0"\ndependencies = ["oasis7_runtime_host"]\n',
+                '[[package]]\nname = "oasis7_chain_runtime"\nversion = "0.1.0"\n'
+                'dependencies = ["oasis7_context", "oasis7_runtime_host"]\n',
+            ),
+        )
+        head = self.commit()
+        plan = selector.select(v3_cfg, self.base, head, profile='pr-fast')
+        self.assertEqual(plan['scope'], 'targeted', plan['reasons'])
+        self.assertIn('oasis7_chain_runtime', plan['affected_packages'])
+        self.assertIn('rust_baseline', plan['groups'])
+        self.assertIn('cargo_tooling_contracts', plan['groups'])
+        self.assertNotIn('ordinary_fast_targets', plan)
+
+        # v1 and v2 policies conservatively fall back to full even when reviewed_member_build_scripts is present
+        for old_ver in (1, 2):
+            with self.subTest(old_version=old_ver):
+                old_cfg = v3_cfg | {'workspace_member_cargo_manifest_scope_version': old_ver}
+                self.assertEqual(selector.select(old_cfg, self.base, head, profile='pr-fast')['scope'], 'full')
+
+        # Stale SHA-256 anchor fails closed to full
+        stale_cfg = copy.deepcopy(v3_cfg)
+        stale_cfg['reviewed_member_build_scripts'][0]['sha256'] = '0' * 64
+        self.assertEqual(selector.select(stale_cfg, self.base, head, profile='pr-fast')['scope'], 'full')
+
+        # Co-editing build.rs in the same PR (even if head matches an anchor) fails closed to full
+        self.git('checkout', '-q', self.base)
+        self.write('crates/oasis7_chain_runtime/build.rs', 'fn main() { println!("cargo:rerun-if-changed=build.rs"); }\n')
+        self.write(
+            'crates/oasis7_chain_runtime/Cargo.toml',
+            '[package]\nname="oasis7_chain_runtime"\nversion="0.1.0"\nedition="2021"\n'
+            '[dependencies]\noasis7_runtime_host={path="../oasis7_runtime_host"}\n'
+            'oasis7_context={path="../oasis7_context"}\n',
+        )
+        co_edit_head = self.commit()
+        co_edit_sha = hashlib.sha256(Path('crates/oasis7_chain_runtime/build.rs').read_bytes()).hexdigest()
+        for candidate_sha in (build_sha, co_edit_sha):
+            cfg_try = copy.deepcopy(v3_cfg)
+            cfg_try['reviewed_member_build_scripts'][0]['sha256'] = candidate_sha
+            self.assertEqual(selector.select(cfg_try, self.base, co_edit_head, profile='pr-fast')['scope'], 'full')
+
+        # Custom package.build escaping or mismatching reviewed script path fails closed to full
+        for bad_build_decl in ('"custom_build.rs"', '"../oasis7_runtime/src/lib.rs"', '["build.rs"]'):
+            with self.subTest(bad_build_decl=bad_build_decl):
+                self.git('checkout', '-q', self.base)
+                self.write('crates/oasis7_chain_runtime/custom_build.rs', 'fn main() {}\n')
+                self.write(
+                    'crates/oasis7_chain_runtime/Cargo.toml',
+                    f'[package]\nname="oasis7_chain_runtime"\nversion="0.1.0"\nedition="2021"\nbuild={bad_build_decl}\n'
+                    '[dependencies]\noasis7_runtime_host={path="../oasis7_runtime_host"}\n',
+                )
+                bad_head = self.commit()
+                self.assertEqual(selector.select(v3_cfg, self.base, bad_head, profile='pr-fast')['scope'], 'full')
+
+    def test_real_policy_has_no_unmapped_workspace_support_packages_and_routes_formal_protocol(self):
+        sup_profiles = set(selector._support_profiles(self.config))
+        unmapped = sorted(
+            pkg for pkg, groups in self.config['package_groups'].items()
+            if 'workspace_support' in groups and pkg not in sup_profiles
+        )
+        self.assertEqual(unmapped, [])
+
+        self.write(
+            'Cargo.toml',
+            self.ROOT_TOML.replace(
+                '"crates/oasis7_viewer"]',
+                '"crates/oasis7_viewer", "crates/oasis7_formal_protocol"]',
+            ),
+        )
+        fp_lock = (
+            self.BASE_LOCK
+            + '\n[[package]]\nname = "oasis7_formal_protocol"\nversion = "0.1.0"\n'
+        )
+        self.write('Cargo.lock', fp_lock)
+        self.write(
+            'crates/oasis7_formal_protocol/Cargo.toml',
+            '[package]\nname="oasis7_formal_protocol"\nversion="0.1.0"\nedition="2021"\n',
+        )
+        self.write('crates/oasis7_formal_protocol/src/lib.rs', 'pub fn protocol() {}\n')
+        fp_base = self.commit()
+
+        self.write('crates/oasis7_formal_protocol/src/lib.rs', 'pub fn protocol() -> u8 { 1 }\n')
+        src_plan = selector.select(self.config, fp_base, self.commit(), profile='pr-fast')
+        self.assertEqual(src_plan['scope'], 'targeted', src_plan['reasons'])
+        self.assertEqual(src_plan['workspace_support_profiles'], ['action_seed_codegen'])
+
+        self.git('checkout', '-q', fp_base)
+        self.write(
+            'crates/oasis7_formal_protocol/Cargo.toml',
+            '[package]\nname="oasis7_formal_protocol"\nversion="0.1.0"\nedition="2021"\n'
+            '[dependencies]\nserde={workspace=true}\n',
+        )
+        self.write(
+            'Cargo.lock',
+            fp_lock.replace(
+                '[[package]]\nname = "oasis7_formal_protocol"\nversion = "0.1.0"\n',
+                '[[package]]\nname = "oasis7_formal_protocol"\nversion = "0.1.0"\ndependencies = ["serde"]\n',
+            ),
+        )
+        manifest_plan = selector.select(self.config, fp_base, self.commit(), profile='pr-fast')
+        self.assertEqual(manifest_plan['scope'], 'targeted', manifest_plan['reasons'])
+        self.assertEqual(manifest_plan['workspace_support_profiles'], ['action_seed_codegen'])
 
     def test_workspace_member_v2_scopes_linux_and_wasm_target_deps_and_preserves_v1_fallback(self):
         for cfg_pred in ('cfg(not(target_arch = "wasm32"))',

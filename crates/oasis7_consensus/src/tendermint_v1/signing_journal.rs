@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::io::{self, Write};
 
-use oasis7_proto::distributed_bft::{
+use oasis7_bft_protocol::{
     BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1, BftCommitCertificateV1, BftProposalV1, BftScopeV1,
     BftVoteV1,
 };

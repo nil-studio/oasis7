@@ -2,12 +2,12 @@
 
 use crate::NodeError;
 use crate::gossip_udp::GossipMessage;
-use oasis7_consensus::tendermint_v2::{BFT_MAX_ROUNDS_PER_HEIGHT_V2, BftValidatorSetV2};
-use oasis7_proto::distributed_bft::v2::{
+use oasis7_bft_protocol::v2::{
     BFT_PROTOCOL_VERSION_V2, BftBlockV2, BftCommitCertificateV2, BftProposalHeaderV2,
     BftProposalV2, BftValidRoundEvidenceV2, BftValidatorTransitionV2, BftVotePhaseV2, BftVoteV2,
     BftVoteValueV2,
 };
+use oasis7_consensus::tendermint_v2::{BFT_MAX_ROUNDS_PER_HEIGHT_V2, BftValidatorSetV2};
 
 const UDP_MAX_PAYLOAD_BYTES: usize = 65_507;
 
@@ -31,20 +31,20 @@ pub(super) fn validate_capacity(
         .map(|(_, validator)| validator)
         .ok_or_else(|| error("empty BFT V2 validator set"))?;
     let max_round = BFT_MAX_ROUNDS_PER_HEIGHT_V2;
-    let base_header = |validator: &oasis7_proto::distributed_bft::v2::BftValidatorV2,
-                       round,
-                       valid_round| BftProposalHeaderV2 {
-        protocol_version: BFT_PROTOCOL_VERSION_V2,
-        scope: block.scope.clone(),
-        height: block.height,
-        round,
-        active_validator_set_hash: set.set_hash().to_string(),
-        schedule_policy_hash: block.schedule_policy_hash.clone(),
-        proposer_id: validator.validator_id.clone(),
-        block_id: block_id.clone(),
-        valid_round,
-        public_key_hex: validator.public_key_hex.clone(),
-        signature_hex: "ff".repeat(64),
+    let base_header = |validator: &oasis7_bft_protocol::v2::BftValidatorV2, round, valid_round| {
+        BftProposalHeaderV2 {
+            protocol_version: BFT_PROTOCOL_VERSION_V2,
+            scope: block.scope.clone(),
+            height: block.height,
+            round,
+            active_validator_set_hash: set.set_hash().to_string(),
+            schedule_policy_hash: block.schedule_policy_hash.clone(),
+            proposer_id: validator.validator_id.clone(),
+            block_id: block_id.clone(),
+            valid_round,
+            public_key_hex: validator.public_key_hex.clone(),
+            signature_hex: "ff".repeat(64),
+        }
     };
     let evidence = BftValidRoundEvidenceV2 {
         proposal: base_header(proposer, max_round - 1, None),
@@ -86,7 +86,7 @@ pub(super) fn validate_capacity(
             .collect(),
     };
     let bytes = serde_json::to_vec(&GossipMessage::BftV2 {
-        message: oasis7_proto::distributed_bft::v2::BftMessageV2::Commit(certificate),
+        message: oasis7_bft_protocol::v2::BftMessageV2::Commit(certificate),
     })
     .map_err(|encode_error| error(format!("encode BFT V2 UDP envelope: {encode_error}")))?
     .len();
@@ -174,7 +174,7 @@ pub(super) fn validate_configuration(set: &BftValidatorSetV2) -> Result<(), Node
 fn vote(
     block: &BftBlockV2,
     set: &BftValidatorSetV2,
-    validator: &oasis7_proto::distributed_bft::v2::BftValidatorV2,
+    validator: &oasis7_bft_protocol::v2::BftValidatorV2,
     round: u64,
     phase: BftVotePhaseV2,
     block_id: &str,
@@ -205,11 +205,11 @@ fn error(reason: impl Into<String>) -> NodeError {
 #[cfg(test)]
 mod tests {
     use ed25519_dalek::SigningKey;
-    use oasis7_consensus::tendermint_v2::BftValidatorSetV2;
-    use oasis7_proto::distributed_bft::v2::{
+    use oasis7_bft_protocol::v2::{
         BFT_MAX_VALIDATORS_V2, BFT_PROTOCOL_VERSION_V2, BftBlockV2, BftScopeV2,
         BftValidatorTransitionV2, BftValidatorV2,
     };
+    use oasis7_consensus::tendermint_v2::BftValidatorSetV2;
 
     use super::{validate_candidate_capacity, validate_capacity, validate_configuration};
 

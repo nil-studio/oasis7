@@ -36,3 +36,8 @@ pub use oasis7_formal_protocol::controlled_authority::replicated_protocol::*;
 
 use super::LocalRequestIdentity;
 use serde::{Deserialize, Serialize};
+
+#[cfg(test)]
+fn record_object_bytes(record: &ClosedRecord) -> usize {
+    record.objects.iter().map(|o| o.bytes.len()).sum()
+}

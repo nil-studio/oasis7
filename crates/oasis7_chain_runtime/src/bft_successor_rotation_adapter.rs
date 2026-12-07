@@ -76,7 +76,7 @@ impl CandidateSuccessorWindowBridgeV1 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oasis7_proto::distributed_bft::v2::BftScopeV2;
+    use oasis7_bft_protocol::v2::BftScopeV2;
 
     fn digest(value: u8) -> String {
         format!("{value:02x}").repeat(32)

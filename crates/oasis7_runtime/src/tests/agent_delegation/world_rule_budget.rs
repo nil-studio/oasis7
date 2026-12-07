@@ -246,8 +246,7 @@ fn real_builtin_modules_accept_manufacturing_world_rule_and_keep_next_tick_quote
         .unwrap();
     let action = manufacturing_action(&world);
     let action_id = world.submit_action(action);
-    let mut sandbox =
-        oasis7_wasm_executor::WasmExecutor::new(crate::tests::test_wasm_executor_config()).unwrap();
+    let mut sandbox = crate::tests::power_bootstrap::shared_test_wasm_executor();
     world.step_with_modules(&mut sandbox).unwrap();
     assert!(world.journal().events.iter().any(|event| matches!(
         &event.body, WorldEventBody::Domain(DomainEvent::WorldRuleCommitted { action_id: id, .. }) if *id == action_id
@@ -457,8 +456,7 @@ fn real_builtin_modules_accept_restricted_essential_recipe() {
     );
     let mut world = World::from_snapshot(snapshot, world.journal().clone()).unwrap();
     let action_id = world.submit_action(action);
-    let mut sandbox =
-        oasis7_wasm_executor::WasmExecutor::new(crate::tests::test_wasm_executor_config()).unwrap();
+    let mut sandbox = crate::tests::power_bootstrap::shared_test_wasm_executor();
     world.step_with_modules(&mut sandbox).unwrap();
     assert!(world.journal().events.iter().any(|event| event.caused_by
         == Some(CausedBy::Action(action_id))

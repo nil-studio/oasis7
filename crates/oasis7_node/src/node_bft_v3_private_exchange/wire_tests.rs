@@ -3,16 +3,16 @@
 use super::super::{package, staging::PrivateStage};
 use super::*;
 use ed25519_dalek::{Signer, SigningKey};
+use oasis7_bft_protocol::{
+    v2::{BftScopeV2, BftValidatorTransitionV2, BftValidatorV2},
+    v3::BftBlockHeaderV3,
+};
 use oasis7_client_api::{
     world_service::WorldIdentity,
     world_service_full_sync::{FormalNodeReadGrantBodyV1, FormalNodeReadRoleV1},
 };
 use oasis7_consensus::tendermint_v2::BftValidatorSetV2;
 use oasis7_consensus::tendermint_v3::FormalBftExecutionCommitmentV1;
-use oasis7_proto::distributed_bft::{
-    v2::{BftScopeV2, BftValidatorTransitionV2, BftValidatorV2},
-    v3::BftBlockHeaderV3,
-};
 use std::{io::Write, time::Duration};
 
 fn hash(n: u8) -> String {
@@ -221,7 +221,7 @@ pub(in super::super) fn candidate_fixture(
     value.execution_commitment.action_root = crate::compute_consensus_action_root(actions).unwrap();
     value.header.execution_commitment_hash = value.execution_commitment.digest().unwrap();
     value.header.actions_cbor_digest =
-        oasis7_proto::distributed_bft::v3::actions_cbor_digest_v3(&actions_cbor).unwrap();
+        oasis7_bft_protocol::v3::actions_cbor_digest_v3(&actions_cbor).unwrap();
     NodeBftPrivateCandidatePackageV3 {
         candidate: crate::NodeBftPrivateCandidateV3 {
             public_value: value,

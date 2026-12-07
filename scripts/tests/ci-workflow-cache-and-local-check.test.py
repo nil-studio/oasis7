@@ -298,6 +298,69 @@ class LocalCheckDriverContract(unittest.TestCase):
                 if passed:
                     self.assertIn('after-ci=false', result.stdout)
 
+    def test_rustsec_advisories_non_blocking_in_pr_ci_and_blocking_in_full_ci(self):
+        rust_wf = (ROOT / '.github/workflows/rust.yml').read_text()
+        full_wf = (ROOT / '.github/workflows/rust-full.yml').read_text()
+        rust_baseline = rust_wf.split('\n  rust-baseline:\n', 1)[1].split('\n  rust-architecture:\n', 1)[0]
+        full_baseline = full_wf.split('\n  rust-baseline:\n', 1)[1].split('\n  rust-architecture:\n', 1)[0]
+        self.assertIn('OASIS7_RUSTSEC_ADVISORY_NON_BLOCKING: "1"', rust_baseline)
+        self.assertIn('OASIS7_RUSTSEC_ADVISORY_NON_BLOCKING: "0"', full_baseline)
+
+        cases = [
+            # (tier, non_blocking_env, fail_check, expect_rc, expect_warning)
+            ('required', '1', 'advisories', 0, True),
+            ('required', '1', 'bans', 1, False),
+            ('required', '0', 'advisories', 1, False),
+            ('required', None, 'advisories', 1, False),
+            ('full', '1', 'advisories', 1, False),
+            ('full-standard', '1', 'advisories', 1, False),
+        ]
+        for tier, non_blocking, fail_check, expect_rc, expect_warning in cases:
+            with self.subTest(tier=tier, non_blocking=non_blocking, fail_check=fail_check):
+                with tempfile.TemporaryDirectory() as directory:
+                    directory = Path(directory)
+                    scripts, binaries = directory / 'scripts', directory / 'bin'
+                    scripts.mkdir()
+                    binaries.mkdir()
+                    for name in ('bash', 'env', 'awk', 'python3'):
+                        (binaries / name).symlink_to(shutil.which(name))
+                    for name in (
+                        'tests/check-rustsec-ignore-baseline.test.sh',
+                        'check-rustsec-ignore-baseline.sh',
+                        'ensure-cargo-deny.sh',
+                    ):
+                        path = scripts / name
+                        path.parent.mkdir(parents=True, exist_ok=True)
+                        path.write_text('#!/bin/sh\nexit 0\n')
+                        path.chmod(0o755)
+                    cargo = binaries / 'cargo'
+                    cargo.write_text(
+                        '#!/bin/sh\n'
+                        'printf "%s\\n" "$*" >> "$CARGO_CALLS"\n'
+                        'for arg in "$@"; do\n'
+                        '  if [ "$arg" = "$FAIL_CHECK" ]; then exit 1; fi\n'
+                        'done\n'
+                    )
+                    cargo.chmod(0o755)
+                    extra_env = dict(
+                        PATH=str(binaries),
+                        CARGO_CALLS=str(directory / 'cargo-calls'),
+                        FAIL_CHECK=fail_check,
+                    )
+                    if non_blocking is not None:
+                        extra_env['OASIS7_RUSTSEC_ADVISORY_NON_BLOCKING'] = non_blocking
+                    result = self.shell(
+                        f'tier={tier}\nrun_rustsec_advisory_check\n',
+                        cwd=directory,
+                        **extra_env,
+                    )
+                    self.assertEqual(result.returncode, expect_rc, result.stdout + result.stderr)
+                    calls = (directory / 'cargo-calls').read_text().splitlines()
+                    self.assertIn('deny --locked --all-features check bans', calls)
+                    if fail_check != 'bans':
+                        self.assertIn('deny --locked --all-features check advisories', calls)
+                    self.assertEqual('::warning ' in result.stderr, expect_warning, result.stderr)
+
     def test_local_standalone_lockfile_inspection_locks_root_metadata_too(self):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)

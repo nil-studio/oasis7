@@ -113,9 +113,23 @@ pub(super) fn assert_fields(
     rich: bool,
 ) {
     let _outputs = memory.reserve(16 << 10, class).unwrap();
+    let memo_state = (!cfg!(feature = "test_tier_full")).then(|| {
+        store
+            .state_session(physical(), class)
+            .unwrap()
+            .with_read_memo(128, 256 << 10)
+            .unwrap()
+    });
     for (field, expected, bytes) in fields(matches!(owner, SupplyRootKeyV1::Authorization(_)), rich)
     {
-        let state = store.state_session(physical(), class).unwrap();
+        let fresh_state;
+        let state = match &memo_state {
+            Some(s) => s,
+            None => {
+                fresh_state = store.state_session(physical(), class).unwrap();
+                &fresh_state
+            }
+        };
         let values = store.value_session(physical());
         let mut io = logical();
         let mut keys = SemanticKeyBudget {
@@ -123,7 +137,7 @@ pub(super) fn assert_fields(
         };
         let mut context = WorldFieldReadContextV1 {
             root: proof.root(),
-            state: &state,
+            state,
             values: ValueReadContext {
                 source: &values,
                 memory,

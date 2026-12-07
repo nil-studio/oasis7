@@ -6,7 +6,7 @@ use super::{BftSuccessorWindowArchiveRefV1, LocalBftSuccessorArchiveStoreV1};
 use serde::{Deserialize, Serialize};
 
 pub const BFT_PRIVATE_RETENTION_INPUT_MAX_BYTES_V1: usize =
-    oasis7_proto::distributed_bft::v3::BFT_CANDIDATE_READ_MAX_PACKAGE_BYTES_V3 as usize;
+    oasis7_bft_protocol::v3::BFT_CANDIDATE_READ_MAX_PACKAGE_BYTES_V3 as usize;
 const MAX_OBJECT: usize = 4 * 1024 * 1024;
 pub const BFT_PRIVATE_RETENTION_INPUT_MAX_DEPENDENCY_OBJECT_BYTES_V1: usize = 4 * 1024 * 1024 + 128;
 const MAX_DEPENDENCIES: usize = 4096;

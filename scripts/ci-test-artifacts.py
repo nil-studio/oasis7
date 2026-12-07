@@ -421,6 +421,20 @@ ORDINARY_ARTIFACT_PARTITIONS = ('controls', 'runtime', 'component-libs', 'integr
 TARGETED_ORDINARY_ARTIFACT_PARTITIONS = ('controls', 'native-0', 'native-1', 'native-2', 'native-3')
 COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS = ('controls', 'native-0', 'native-1')
 COMPACT_ORDINARY_NON_RUNTIME_BUDGET_MS = 60000
+ORDINARY_FULL_TIER_COST_VARIANT = 'required-full'
+
+
+def _is_full_tier_ordinary_binary(binary, effective_plan=None):
+    features = binary.get('features') if isinstance(binary, dict) else None
+    if isinstance(features, (list, tuple, set, frozenset)):
+        return 'test_tier_full' in features
+    return bool(isinstance(effective_plan, dict) and effective_plan.get('test_policy_changed'))
+
+
+def _ordinary_cost_variants(variant, *, full_tier=False):
+    if variant == 'required' and full_tier:
+        return (ORDINARY_FULL_TIER_COST_VARIANT, 'required')
+    return (variant,)
 
 
 def targeted_ordinary_artifact_partitions(plan):
@@ -432,14 +446,19 @@ def targeted_ordinary_artifact_partitions(plan):
             and isinstance(plan.get('oasis7_required_packages'), list)):
         selected = set(plan['oasis7_required_packages'])
         if not ({'oasis7'} | _COMPACT_EXCLUDED_PACKAGES).intersection(selected):
+            harnesses = plan['ordinary_harness_costs']['harnesses']
+            batch_targets = {
+                (row['package'], row['target_kind'], row['target_name'], row.get('variant'))
+                for row in harnesses
+                if row.get('variant') != ORDINARY_FULL_TIER_COST_VARIANT and row.get('mode') == 'batch'
+            }
             non_runtime_ms = sum(
-                row['elapsed_ms'] for row in plan['ordinary_harness_costs']['harnesses']
+                row['elapsed_ms'] for row in harnesses
                 if row['package'] in selected
-                and not (row['package'] in _UNIVERSAL_V2_ANCHORS
-                         and row['target_kind'] == 'lib'
-                         and row['target_name'] == row['package']
-                         and row['variant'] == 'required'
-                         and row['mode'] == 'batch')
+                and row.get('variant') != ORDINARY_FULL_TIER_COST_VARIANT
+                and not (row['package'] in _UNIVERSAL_V2_ANCHORS and row['target_kind'] == 'lib')
+                and not (row.get('mode') != 'batch'
+                         and (row['package'], row['target_kind'], row['target_name'], row.get('variant')) in batch_targets)
             )
             if non_runtime_ms <= COMPACT_ORDINARY_NON_RUNTIME_BUDGET_MS:
                 return COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS
@@ -620,9 +639,13 @@ def load_distfs_clippy_commands(scope_config=None):
            or not isinstance(caps.get(pkg), dict)
            or type(caps[pkg].get('ordinary_package')) is not bool for pkg in members):
         raise ValueError('invalid DistFS Clippy command owners')
-    libraries = sorted(pkg for pkg in members if caps[pkg]['ordinary_package'])
-    endpoints = [pkg for pkg in members if not caps[pkg]['ordinary_package']]
-    if len(libraries) != 2 or len(endpoints) != 1:
+    endpoint_pkg = ((config.get('artifact_build_contracts') or {}).get('endpoint_binary') or {}).get('package')
+    if endpoint_pkg is None:
+        endpoints = [pkg for pkg in members if not caps[pkg]['ordinary_package']]
+    else:
+        endpoints = [pkg for pkg in members if pkg == endpoint_pkg and not caps[pkg]['ordinary_package']]
+    libraries = sorted(pkg for pkg in members if pkg not in endpoints)
+    if len(libraries) < 2 or len(endpoints) != 1:
         raise ValueError('incomplete DistFS Clippy command owners')
     expected_libraries = [arg for pkg in libraries for arg in ('-p', pkg)] + ['--lib']
     endpoint = commands[1]
@@ -730,7 +753,7 @@ def _ordinary_packages_support_universal_v2(plan):
     if _UNIVERSAL_V2_ANCHORS.intersection(selected):
         return True
     harnesses = plan.get('ordinary_harness_costs', {}).get('harnesses', ())
-    return sum(1 for row in harnesses if row['package'] in selected) >= 4
+    return sum(1 for row in harnesses if row['package'] in selected and row.get('variant') != ORDINARY_FULL_TIER_COST_VARIANT) >= 4
 
 
 def _ordinary_runtime_full_requires_host_docker(plan):
@@ -5354,116 +5377,33 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
     loads = {owner: 0 for owner in owners}
     counts = {owner: 0 for owner in owners}
 
-    for split_entry in split_entries:
-        binary = manifest['binaries'][split_entry['binary']]
-        if len(binary['tests']) != len(set(binary['tests'])):
-            raise ValueError('duplicate runtime case inventory')
-        skipped = set(split_entry.get('skip', ())) | set(split_entry.get('skip_exact', ()))
-        entry_cases = set(binary['tests']) - set(binary['ignored_tests']) - skipped
-        if len(entry_cases) < len(owners):
-            raise ValueError('targeted ordinary runtime partitions must each execute behavior tests')
-        # Hash ordering avoids clustering names from one module deterministically.
-        ordered = sorted(entry_cases, key=lambda name: (hashlib.sha256(name.encode()).digest(), name))
-        target_prefix = (binary['package'], '-'.join(binary['target_kind']), binary['target'], binary['variant'])
-        exact_case_costs = {
-            selector: ms for (pkg, kind, tgt, var, mode, selector), ms in costs.items()
-            if (pkg, kind, tgt, var) == target_prefix and mode == 'exact'
-        }
-        filter_case_costs = sorted(
-            ((selector, ms) for (pkg, kind, tgt, var, mode, selector), ms in costs.items()
-             if (pkg, kind, tgt, var) == target_prefix and mode == 'filter'),
-            key=lambda item: (-len(item[0]), item[0]),
-        )
-
-        def case_cost(case_name):
-            if case_name in exact_case_costs:
-                return exact_case_costs[case_name]
-            for prefix, ms in filter_case_costs:
-                if case_name.startswith(prefix):
-                    return ms
-            return 0
-
-        case_weights = {name: case_cost(name) for name in ordered}
-        has_case_costs = any(case_weights.values())
-        if has_case_costs:
-            # Place heaviest known cases first by LPT across owners, then fill
-            # unmeasured cases round-robin to keep counts and loads balanced.
-            owner_lists = {owner: [] for owner in owners}
-            owner_loads = {owner: 0 for owner in owners}
-            heavy = sorted((name for name in ordered if case_weights[name] > 0),
-                           key=lambda name: (-case_weights[name], hashlib.sha256(name.encode()).digest(), name))
-            light = [name for name in ordered if case_weights[name] == 0]
-            for name in heavy:
-                target_owner = min(owners, key=lambda o: (owner_loads[o], len(owner_lists[o]), owners.index(o)))
-                owner_lists[target_owner].append(name)
-                owner_loads[target_owner] += case_weights[name]
-            for name in light:
-                target_owner = min(owners, key=lambda o: (len(owner_lists[o]), owner_loads[o], owners.index(o)))
-                owner_lists[target_owner].append(name)
-            entry_selected = {owner: set(owner_lists[owner]) for owner in owners}
-        else:
-            owner_lists = {owner: ordered[index::len(owners)] for index, owner in enumerate(owners)}
-            owner_loads = {owner: 0 for owner in owners}
-            entry_selected = {owner: set(owner_lists[owner]) for owner in owners}
-        if (set.union(*entry_selected.values()) != entry_cases
-                or sum(map(len, entry_selected.values())) != len(entry_cases)
-                or any(not names for names in entry_selected.values())):
-            raise ValueError('incomplete or overlapping runtime case partitions')
-        sub_batch = universal_sharding and len(entry_cases) >= 2 * len(owners)
-        for index, owner in enumerate(owners):
-            names = entry_selected[owner]
-            if sub_batch:
-                owner_ordered = owner_lists[owner]
-                if has_case_costs:
-                    sub_lists = ([], [])
-                    sub_loads = [0, 0]
-                    sub_heavy = sorted((name for name in owner_ordered if case_weights[name] > 0),
-                                       key=lambda name: (-case_weights[name], hashlib.sha256(name.encode()).digest(), name))
-                    sub_light = [name for name in owner_ordered if case_weights[name] == 0]
-                    for name in sub_heavy:
-                        sub_idx = min((0, 1), key=lambda i: (sub_loads[i], len(sub_lists[i]), i))
-                        sub_lists[sub_idx].append(name)
-                        sub_loads[sub_idx] += case_weights[name]
-                    for name in sub_light:
-                        sub_idx = min((0, 1), key=lambda i: (len(sub_lists[i]), sub_loads[i], i))
-                        sub_lists[sub_idx].append(name)
-                    halves = (set(sub_lists[0]), set(sub_lists[1]))
-                else:
-                    halves = (set(owner_ordered[0::2]), set(owner_ordered[1::2]))
-                buckets[owner].extend(
-                    dict(split_entry, skip_exact=sorted(set(split_entry.get('skip_exact', ())) | (entry_cases - half)),
-                         count=len(half), batch_label=f"{split_entry['binary']}[{sub_index}/2]")
-                    for sub_index, half in enumerate(halves)
-                )
-            else:
-                buckets[owner].append(
-                    dict(split_entry, skip_exact=sorted(set(split_entry.get('skip_exact', ())) | (entry_cases - names)),
-                         count=len(names))
-                )
-            if has_case_costs and profile is not None:
-                loads[owner] += owner_loads[owner]
-            elif split_entry is parent and profile is None:
-                loads[owner] += len(names)
-            counts[owner] += len(names)
-        if split_entry is parent:
-            cases = entry_cases
-            selected = entry_selected
-
-    sliced_counts = {owner: len(buckets[owner]) for owner in owners}
     split_ids = {id(e) for e in split_entries}
     remaining = [entry for entry in entries if id(entry) not in split_ids]
     identities = [(entry['binary'], entry.get('filter'), entry.get('name')) for entry in remaining]
     if len(identities) != len(set(identities)):
         raise ValueError('duplicate ordinary execution item')
-    def cost_identity(entry):
+
+    def cost_identity(entry, *, variant=None):
         target = manifest['binaries'][entry['binary']]
-        return (target['package'], '-'.join(target['target_kind']), target['target'], target['variant'],
+        return (target['package'], '-'.join(target['target_kind']), target['target'],
+                target['variant'] if variant is None else variant,
                 'batch' if entry.get('batch') else 'filter' if 'filter' in entry else 'exact',
                 '' if entry.get('batch') else entry.get('filter', entry.get('name', '')))
 
+    def matched_cost(entry):
+        target = manifest['binaries'][entry['binary']]
+        full_tier = _is_full_tier_ordinary_binary(target, effective_plan)
+        for cand_var in _ordinary_cost_variants(target['variant'], full_tier=full_tier):
+            ident = cost_identity(entry, variant=cand_var)
+            if ident in costs:
+                return costs[ident]
+        return None
+
     def weight(entry):
-        return (costs.get(cost_identity(entry), profile['fallback_ms']) if profile is not None
-                else behavior_count(entry))
+        if profile is None:
+            return behavior_count(entry)
+        found = matched_cost(entry)
+        return found if found is not None else profile['fallback_ms']
 
     # Only ownership and ordering change. Unknown items still execute completely
     # with a positive estimate; case counts and elapsed milliseconds never mix.
@@ -5505,20 +5445,174 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         -weight(item), item['binary'], item.get('filter', ''), item.get('name', '')))
     pinned_entries = [entry for entry in ordered_remaining if is_host_docker_entry(entry)]
     lpt_entries = [entry for entry in ordered_remaining if not is_host_docker_entry(entry)]
+    # Pre-credit pinned host-Docker entries before splittable --lib placement so
+    # cumulative LPT never stacks the heaviest --lib cases on top of pinned work.
+    pinned_counts = []
     for entry in pinned_entries:
         count = behavior_count(entry)
         if count < 1:
             raise ValueError('empty ordinary execution item')
-        buckets[pinned_owner].append(entry)
+        pinned_counts.append((entry, count))
         loads[pinned_owner] += weight(entry)
+
+    for split_entry in split_entries:
+        binary = manifest['binaries'][split_entry['binary']]
+        if len(binary['tests']) != len(set(binary['tests'])):
+            raise ValueError('duplicate runtime case inventory')
+        skipped = set(split_entry.get('skip', ())) | set(split_entry.get('skip_exact', ()))
+        entry_cases = set(binary['tests']) - set(binary['ignored_tests']) - skipped
+        if len(entry_cases) < len(owners):
+            raise ValueError('targeted ordinary runtime partitions must each execute behavior tests')
+        # Hash ordering avoids clustering names from one module deterministically.
+        ordered = sorted(entry_cases, key=lambda name: (hashlib.sha256(name.encode()).digest(), name))
+        full_tier = _is_full_tier_ordinary_binary(binary, effective_plan)
+        cand_variants = _ordinary_cost_variants(binary['variant'], full_tier=full_tier)
+        base_prefix = (binary['package'], '-'.join(binary['target_kind']), binary['target'])
+        batch_ms = 0
+        for cand_var in cand_variants:
+            ident = (*base_prefix, cand_var, 'batch', '')
+            if ident in costs:
+                batch_ms = costs[ident]
+                break
+        exact_case_costs = {}
+        filter_map = {}
+        for cand_var in reversed(cand_variants):
+            target_prefix = (*base_prefix, cand_var)
+            for (pkg, kind, tgt, var, mode, selector), ms in costs.items():
+                if (pkg, kind, tgt, var) != target_prefix:
+                    continue
+                if mode == 'exact':
+                    exact_case_costs[selector] = ms
+                elif mode == 'filter':
+                    filter_map[selector] = ms
+        filter_case_costs = sorted(filter_map.items(), key=lambda item: (-len(item[0]), item[0]))
+        matched_filters = {}
+        filter_counts = {}
+        for case_name in ordered:
+            if case_name in exact_case_costs:
+                continue
+            for prefix, ms in filter_case_costs:
+                if case_name.startswith(prefix):
+                    matched_filters[case_name] = (prefix, ms)
+                    filter_counts[prefix] = filter_counts.get(prefix, 0) + 1
+                    break
+
+        def case_cost(case_name):
+            if case_name in exact_case_costs:
+                return exact_case_costs[case_name]
+            matched = matched_filters.get(case_name)
+            if matched is not None:
+                prefix, ms = matched
+                return max(1, ms // filter_counts[prefix])
+            return 0
+
+        case_weights = {name: case_cost(name) for name in ordered}
+        has_case_costs = any(case_weights.values())
+        if has_case_costs:
+            # Place heaviest known cases first using cumulative shard loads across
+            # pinned items and prior --lib targets so heavy cases never stack on native-0.
+            owner_lists = {owner: [] for owner in owners}
+            owner_loads = {owner: 0 for owner in owners}
+            heavy = sorted((name for name in ordered if case_weights[name] > 0),
+                           key=lambda name: (-case_weights[name], hashlib.sha256(name.encode()).digest(), name))
+            light = [name for name in ordered if case_weights[name] == 0]
+            for name in heavy:
+                target_owner = min(owners, key=lambda o: (loads[o] + owner_loads[o], len(owner_lists[o]), owners.index(o)))
+                owner_lists[target_owner].append(name)
+                owner_loads[target_owner] += case_weights[name]
+            for name in light:
+                target_owner = min(owners, key=lambda o: (len(owner_lists[o]), loads[o] + owner_loads[o], owners.index(o)))
+                owner_lists[target_owner].append(name)
+            while any(not owner_lists[o] for o in owners):
+                empty_owner = next(o for o in owners if not owner_lists[o])
+                donor = max(
+                    (o for o in owners if len(owner_lists[o]) > 1),
+                    key=lambda o: (len(owner_lists[o]), -(loads[o] + owner_loads[o]), -owners.index(o)),
+                )
+                moved = owner_lists[donor].pop()
+                owner_lists[empty_owner].append(moved)
+                owner_loads[donor] -= case_weights[moved]
+                owner_loads[empty_owner] += case_weights[moved]
+            entry_selected = {owner: set(owner_lists[owner]) for owner in owners}
+        else:
+            owner_lists = {owner: ordered[index::len(owners)] for index, owner in enumerate(owners)}
+            owner_loads = {owner: 0 for owner in owners}
+            entry_selected = {owner: set(owner_lists[owner]) for owner in owners}
+        if (set.union(*entry_selected.values()) != entry_cases
+                or sum(map(len, entry_selected.values())) != len(entry_cases)
+                or any(not names for names in entry_selected.values())):
+            raise ValueError('incomplete or overlapping runtime case partitions')
+        measured_total = sum(case_weights.values())
+        residual_total = max(0, batch_ms - measured_total) if profile is not None else 0
+        light_set = {name for name in ordered if case_weights[name] == 0}
+        owner_residuals = {owner: 0 for owner in owners}
+        if residual_total > 0:
+            denom = len(light_set) if light_set else len(entry_cases)
+            cum_count = 0
+            prev_share = 0
+            for owner in owners:
+                cnt = len(entry_selected[owner] & light_set) if light_set else len(entry_selected[owner])
+                cum_count += cnt
+                next_share = round(residual_total * cum_count / denom)
+                owner_residuals[owner] = next_share - prev_share
+                prev_share = next_share
+        sub_batch = universal_sharding and len(entry_cases) >= 2 * len(owners)
+        for index, owner in enumerate(owners):
+            names = entry_selected[owner]
+            shard_res = owner_residuals[owner]
+            if sub_batch and len(names) >= 2:
+                owner_ordered = owner_lists[owner]
+                if has_case_costs:
+                    sub_lists = ([], [])
+                    sub_loads = [0, 0]
+                    sub_heavy = sorted((name for name in owner_ordered if case_weights[name] > 0),
+                                       key=lambda name: (-case_weights[name], hashlib.sha256(name.encode()).digest(), name))
+                    sub_light = [name for name in owner_ordered if case_weights[name] == 0]
+                    for name in sub_heavy:
+                        sub_idx = min((0, 1), key=lambda i: (sub_loads[i], len(sub_lists[i]), i))
+                        sub_lists[sub_idx].append(name)
+                        sub_loads[sub_idx] += case_weights[name]
+                    for name in sub_light:
+                        sub_idx = min((0, 1), key=lambda i: (len(sub_lists[i]), sub_loads[i], i))
+                        sub_lists[sub_idx].append(name)
+                    halves = (set(sub_lists[0]), set(sub_lists[1]))
+                else:
+                    sub_loads = [0, 0]
+                    halves = (set(owner_ordered[0::2]), set(owner_ordered[1::2]))
+                res0 = shard_res // 2
+                sub_est = (sub_loads[0] + res0, sub_loads[1] + (shard_res - res0))
+                buckets[owner].extend(
+                    dict(split_entry, skip_exact=sorted(set(split_entry.get('skip_exact', ())) | (entry_cases - half)),
+                         count=len(half), batch_label=f"{split_entry['binary']}[{sub_index}/2]",
+                         estimated_ms=sub_est[sub_index])
+                    for sub_index, half in enumerate(halves)
+                )
+            else:
+                buckets[owner].append(
+                    dict(split_entry, skip_exact=sorted(set(split_entry.get('skip_exact', ())) | (entry_cases - names)),
+                         count=len(names), estimated_ms=owner_loads[owner] + shard_res)
+                )
+            if profile is not None:
+                loads[owner] += owner_loads[owner] + shard_res
+            elif split_entry is parent:
+                loads[owner] += len(names)
+            counts[owner] += len(names)
+        if split_entry is parent:
+            cases = entry_cases
+            selected = entry_selected
+
+    sliced_counts = {owner: len(buckets[owner]) for owner in owners}
+    for entry, count in pinned_counts:
+        buckets[pinned_owner].append(dict(entry, estimated_ms=weight(entry)) if profile is not None else entry)
         counts[pinned_owner] += count
     for entry in lpt_entries:
         count = behavior_count(entry)
         if count < 1:
             raise ValueError('empty ordinary execution item')
         owner = min(owners, key=lambda name: (loads[name], name))
-        buckets[owner].append(entry)
-        loads[owner] += weight(entry)
+        item_weight = weight(entry)
+        buckets[owner].append(dict(entry, estimated_ms=item_weight) if profile is not None else entry)
+        loads[owner] += item_weight
         counts[owner] += count
     if sum(len(buckets[owner]) - sliced_counts[owner] for owner in owners) != len(remaining):
         raise ValueError('incomplete ordinary harness partition inventory')
@@ -5531,8 +5625,8 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
     complete_slice = buckets[partition][sliced_counts[partition]:]
     estimate = {} if profile is None else dict(
         harness_estimated_ms=loads[partition], cost_evidence=profile['evidence'],
-        cost_matched=sum(cost_identity(entry) in costs for entry in complete_slice),
-        cost_fallback=sum(cost_identity(entry) not in costs for entry in complete_slice))
+        cost_matched=sum(matched_cost(entry) is not None for entry in complete_slice),
+        cost_fallback=sum(matched_cost(entry) is None for entry in complete_slice))
     print('ordinary_partition_inventory=' + json.dumps(dict(
         partition=partition, runtime_binary=parent['binary'] if parent is not None else None,
         runtime_count=len(selected[partition]), runtime_total=len(cases),
@@ -5541,6 +5635,32 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
         complete_harnesses=[entry['binary'] for entry in complete_slice],
         expected_count=counts[partition], **estimate)), flush=True)
     return buckets[partition]
+
+
+def audit_ordinary_partition_balance(manifest, plan=None):
+    """Replay targeted v2 partition placement and return monotonic balance metrics."""
+    effective_plan = manifest.get('execution_plan') if plan is None else plan
+    owners = tuple(native_ordinary_partitions(effective_plan))
+    loads = {}
+    complete_counts = {}
+    for owner in owners:
+        buf = io.StringIO()
+        from contextlib import redirect_stdout
+        with redirect_stdout(buf):
+            targeted_ordinary_artifact_entries(manifest, owner, plan=effective_plan)
+        inv_lines = [line for line in buf.getvalue().splitlines() if line.startswith('ordinary_partition_inventory=')]
+        inv = json.loads(inv_lines[-1].split('=', 1)[1])
+        loads[owner] = inv.get('harness_estimated_ms', 0)
+        complete_counts[owner] = len(inv.get('complete_harnesses', ()))
+    min_load = min(loads.values()) if loads else 0
+    max_load = max(loads.values()) if loads else 0
+    return {
+        'owners': list(owners),
+        'loads_ms': loads,
+        'complete_harness_counts': complete_counts,
+        'skew_ratio': (max_load / max(1, min_load)) if loads else 1.0,
+        'starved_owners': [o for o, c in complete_counts.items() if sum(complete_counts.values()) >= 4 * len(owners) and c == 0],
+    }
 
 
 def _ordinary_bundle_cost_lookup(plan, manifest):
@@ -5671,37 +5791,55 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
         plan.get('ordinary_artifact_partition_version') == 2
         or ordinary_partition in ('component-libs', 'integrations-0', 'integrations-1')
     )
+    job_estimates = {}
     if parallel_bundle_ordinary:
         costs = _ordinary_bundle_cost_lookup(plan, manifest)
         def _job_sort_key(item):
             entry = item['_entry']
             binary = manifest['binaries'][entry['binary']]
             kinds = binary.get('target_kind') or ()
-            identity = (binary.get('package'), '-'.join(kinds), binary.get('target'), binary.get('variant'),
-                        'batch' if entry.get('batch') else 'filter' if 'filter' in entry else 'exact',
-                        '' if entry.get('batch') else entry.get('filter', entry.get('name', '')))
-            return (-costs.get(identity, 0), -(item['count'] or 0), item['name'])
+            full_tier = _is_full_tier_ordinary_binary(binary, plan)
+            est = 0
+            for cand_var in _ordinary_cost_variants(binary.get('variant'), full_tier=full_tier):
+                identity = (binary.get('package'), '-'.join(kinds), binary.get('target'), cand_var,
+                            'batch' if entry.get('batch') else 'filter' if 'filter' in entry else 'exact',
+                            '' if entry.get('batch') else entry.get('filter', entry.get('name', '')))
+                if identity in costs:
+                    est = costs[identity]
+                    break
+            return (-est, -(item['count'] or 0), item['name'])
         jobs.sort(key=_job_sort_key)
     elif parallel_artifact_partition and plan.get('ordinary_artifact_partition_version') in (1, 2):
         if plan.get('ordinary_universal_sharding_version') == 1:
             costs = _ordinary_bundle_cost_lookup(plan, manifest)
             def _v2_job_sort_key(item):
                 entry = item['_entry']
-                binary = manifest['binaries'][entry['binary']]
-                kinds = binary.get('target_kind') or ()
-                identity = (binary.get('package'), '-'.join(kinds), binary.get('target'), binary.get('variant'),
-                            'batch' if entry.get('batch') else 'filter' if 'filter' in entry else 'exact',
-                            '' if entry.get('batch') else entry.get('filter', entry.get('name', '')))
-                runtime_slice_ms = (
-                    (item['count'] or 0) * 800
-                    if entry.get('batch') and (
-                        binary.get('package'), binary.get('target'), kinds, binary.get('variant')) == (
-                            _PRIMARY_RUNTIME_PACKAGE, _PRIMARY_RUNTIME_PACKAGE, ['lib'], 'required')
-                    else 0
-                )
+                if type(entry.get('estimated_ms')) is int and entry['estimated_ms'] > 0:
+                    est_ms = entry['estimated_ms']
+                else:
+                    binary = manifest['binaries'][entry['binary']]
+                    kinds = binary.get('target_kind') or ()
+                    full_tier = _is_full_tier_ordinary_binary(binary, plan)
+                    est_ms = 0
+                    for cand_var in _ordinary_cost_variants(binary.get('variant'), full_tier=full_tier):
+                        identity = (binary.get('package'), '-'.join(kinds), binary.get('target'), cand_var,
+                                    'batch' if entry.get('batch') else 'filter' if 'filter' in entry else 'exact',
+                                    '' if entry.get('batch') else entry.get('filter', entry.get('name', '')))
+                        if identity in costs:
+                            est_ms = costs[identity]
+                            break
+                    runtime_slice_ms = (
+                        (item['count'] or 0) * 800
+                        if entry.get('batch') and (
+                            binary.get('package'), binary.get('target'), kinds, binary.get('variant')) == (
+                                _PRIMARY_RUNTIME_PACKAGE, _PRIMARY_RUNTIME_PACKAGE, ['lib'], 'required')
+                        else 0
+                    )
+                    est_ms = max(est_ms, runtime_slice_ms)
+                job_estimates[item['name']] = est_ms
                 return (
                     bool(item.get('exclusive')),
-                    -max(costs.get(identity, 0), runtime_slice_ms),
+                    -est_ms,
                     -(item['count'] or 0),
                     item['name'],
                 )
@@ -5714,9 +5852,49 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
     for item in jobs:
         item.pop('_entry', None)
     if formal or inline or parallel_artifact_partition or parallel_bundle_ordinary:
+        import math as _math
+        import time as _time
+        results_offset = results.stat().st_size if results.is_file() else 0
+        t0 = _time.monotonic()
         execute_inline_jobs(jobs, results, formal=formal, shard=shard,
                             ordinary_partition=manifest.get('ordinary_partition'),
                             artifact_partition=(parallel_artifact_partition or parallel_bundle_ordinary))
+        wall_ms = round((_time.monotonic() - t0) * 1000)
+        if parallel_artifact_partition and plan and plan.get('ordinary_artifact_partition_version') == 2 and job_estimates and results.is_file():
+            try:
+                actual_slot_ms = 0
+                drifted = []
+                with results.open('rb') as stream:
+                    stream.seek(results_offset)
+                    new_lines = stream.read().decode('utf-8', errors='replace').splitlines()
+                for raw_line in new_lines:
+                    if not raw_line.strip():
+                        continue
+                    rec = json.loads(raw_line)
+                    if not isinstance(rec, dict):
+                        continue
+                    raw_elapsed = rec.get('elapsed_seconds')
+                    if not isinstance(raw_elapsed, (int, float)) or isinstance(raw_elapsed, bool) or not _math.isfinite(raw_elapsed) or raw_elapsed < 0:
+                        continue
+                    act_ms = round(float(raw_elapsed) * 1000)
+                    actual_slot_ms += act_ms
+                    tname = rec.get('test_name')
+                    est_ms = job_estimates.get(tname, 0) if isinstance(tname, str) else 0
+                    if est_ms > 0 and abs(act_ms - est_ms) >= 30000 and (act_ms >= 2 * est_ms or act_ms * 3 <= est_ms):
+                        drifted.append(dict(test_name=tname, estimated_ms=est_ms, actual_ms=act_ms,
+                                            ratio=round(act_ms / est_ms, 2)))
+                drifted.sort(key=lambda d: -abs(d['actual_ms'] - d['estimated_ms']))
+                est_slot_ms = sum(job_estimates.values())
+                print('ordinary_partition_telemetry=' + json.dumps(dict(
+                    partition=ordinary_partition or manifest.get('ordinary_partition'),
+                    wall_clock_ms=wall_ms,
+                    estimated_slot_ms=est_slot_ms,
+                    actual_slot_ms=actual_slot_ms,
+                    slot_ratio=round(actual_slot_ms / max(1, est_slot_ms), 2),
+                    drifted_harnesses=drifted[:8],
+                )), flush=True)
+            except (OSError, ValueError, TypeError):
+                pass
         return
     failed = False
     for job in jobs:

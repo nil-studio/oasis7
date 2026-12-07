@@ -1,5 +1,5 @@
 //! Explicit wire-3 admission from an independently qualified controlled H.
-use oasis7_proto::distributed_bft::{
+use oasis7_bft_protocol::{
     v2::{BftScopeV2, BftValidatorV2},
     v3::{BFT_MAX_SIGNED_MATERIAL_BYTES_V3, BFT_MAX_VALIDATORS_V3, BFT_PROTOCOL_VERSION_V3},
 };

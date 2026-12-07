@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use ed25519_dalek::SigningKey;
-use oasis7_proto::distributed_bft::{BftBlockV1, BftScopeV1, BftVotePhaseV1, BftVoteValueV1};
+use oasis7_bft_protocol::{BftBlockV1, BftScopeV1, BftVotePhaseV1, BftVoteValueV1};
 use serde::Serialize;
 
 use super::*;
@@ -102,7 +102,7 @@ fn journal_schema_four_encoding_matches_the_previous_node_shape() {
         events: Vec<PreviousEvent>,
         pending_proposal_intent: Option<BftProposalIntentV1>,
         pending_vote_intent: Option<BftVoteIntentV1>,
-        pending_commit: Option<oasis7_proto::distributed_bft::BftCommitCertificateV1>,
+        pending_commit: Option<oasis7_bft_protocol::BftCommitCertificateV1>,
     }
 
     #[derive(Serialize)]
@@ -114,7 +114,7 @@ fn journal_schema_four_encoding_matches_the_previous_node_shape() {
     )]
     enum PreviousEvent {
         Vote {
-            vote: Box<oasis7_proto::distributed_bft::BftVoteV1>,
+            vote: Box<oasis7_bft_protocol::BftVoteV1>,
             local: bool,
             now_ms: i64,
         },
@@ -131,7 +131,7 @@ fn journal_schema_four_encoding_matches_the_previous_node_shape() {
         .push(BftSigningJournalEventV1::Timeout { now_ms: 202 });
     journal.events.push(BftSigningJournalEventV1::Vote {
         vote: Box::new(
-            oasis7_proto::distributed_bft::BftVoteV1::sign(
+            oasis7_bft_protocol::BftVoteV1::sign(
                 schedule.scope().clone(),
                 1,
                 0,

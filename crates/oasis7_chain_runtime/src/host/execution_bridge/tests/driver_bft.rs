@@ -201,7 +201,7 @@ fn bft_action_admission_is_closed_and_available_before_configuration() {
             "static BFT admission accepted {kind}"
         );
     }
-    let oversized = vec![0; oasis7_proto::distributed_bft::BFT_MAX_ACTIONS_CBOR_BYTES_V1 + 1];
+    let oversized = vec![0; oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 + 1];
     assert!(
         driver
             .validate_bft_action_payload(oversized.as_slice())

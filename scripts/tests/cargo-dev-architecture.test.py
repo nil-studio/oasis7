@@ -466,6 +466,110 @@ class CargoBoundaries(unittest.TestCase):
         self.assertTrue(any(r['status'] == 'coverage_gap' for r in diagnostic['results']))
         self.assertEqual(checker.inspect(self.root, config, plan={})['timings']['build_profiles'], 3)
 
+    def test_registry_retirement_contract_requires_both_committed_versions(self):
+        self.write('.gitignore', '/target/\n')
+        self.command('cargo', 'generate-lockfile', '--offline')
+        field = 'architecture_registry_retirement_version'
+        path = 'scripts/ci-required-scope.json'
+
+        def commit(message):
+            self.command('git', 'add', '.')
+            self.command('git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture',
+                         'commit', '-qm', message)
+            return self.command('git', 'rev-parse', 'HEAD').strip()
+
+        self.write(path, '{}')
+        legacy = commit('legacy')
+        self.write(path, json.dumps({field: 1}))
+        policy = commit('policy support')
+        self.write('other/src/lib.rs', 'pub fn fixture() {}\n')
+        tested = commit('tested support')
+        plan = {
+            'scope': 'targeted', 'execution_profile': 'pr-fast',
+            'groups': ['baseline', 'rust_baseline', 'cargo_tooling_contracts'],
+            'policy_sha': policy, 'source_sha': tested, 'tested_sha': tested,
+            'windows_qualification': {'version': 1, 'mode': 'full', 'packages': []},
+            'architecture': {'version': 1, 'mode': 'targeted', 'packages': ['other'],
+                             'source': tested, 'tested': tested, 'registry_retirement_version': 1},
+        }
+        config = dict(revision=1, rules=[self.rule])
+
+        def inspect(candidate, expected):
+            report = checker.inspect(self.root, config, plan=candidate)
+            self.assertEqual(report['evidence']['selection']['mode'], expected, report)
+            self.assertFalse(self.violations(report))
+            self.assertEqual(report['timings']['graph_profiles'], 1)
+            self.assertEqual(report['timings']['build_profiles'], int(expected == 'full'))
+            return report
+
+        inspect(plan, 'targeted')
+        for change in (
+                {'registry_retirement_version': 2}, {'registry_retirement_version': True},
+                {'packages': []}, {'packages': ['unknown']}, {'packages': ['other', 'other']},
+                {'source': legacy}, {'tested': policy}, {'build_policy_version': 1}):
+            with self.subTest(architecture=change):
+                invalid = copy.deepcopy(plan)
+                invalid['architecture'].update(change)
+                inspect(invalid, 'full')
+        for change in (
+                {'policy_sha': legacy}, {'tested_sha': policy}, {'source_sha': legacy},
+                {'scope': 'full'}, {'groups': ['rust_baseline']},
+                {'windows_qualification': {'version': 1, 'mode': 'targeted', 'packages': ['other']}}):
+            with self.subTest(plan=change):
+                inspect({**plan, **change}, 'full')
+        invalid = copy.deepcopy(plan)
+        invalid.pop('windows_qualification')
+        inspect(invalid, 'full')
+        # Legacy plans without the new marker retain the old targeted semantics.
+        old_plan = copy.deepcopy(plan)
+        old_plan['architecture'].pop('registry_retirement_version')
+        old_plan['policy_sha'] = legacy
+        inspect(old_plan, 'targeted')
+        # A supported policy cannot authorize a tested tree that lacks support.
+        self.write(path, json.dumps({field: 2}))
+        unsupported = commit('unsupported tested version')
+        invalid = {**plan, 'source_sha': unsupported, 'tested_sha': unsupported,
+                   'architecture': {**plan['architecture'], 'source': unsupported, 'tested': unsupported}}
+        inspect(invalid, 'full')
+
+    def test_exact_profile_check_dedup_preserves_graphs_and_failed_builds(self):
+        self.write('.gitignore', '/target/\n')
+        self.rule['profiles'] = [
+            dict(id=name, target='host', default_features=defaults, features=[], mode=mode)
+            for name, defaults, mode in (
+                ('production', False, 'production'), ('production_alias', False, 'production'),
+                ('tests', False, 'test'), ('tests_alias', False, 'test'),
+                ('default', True, 'production'))]
+        self.rule['required_profiles'] = [p['id'] for p in self.rule['profiles']]
+        self.command('cargo', 'generate-lockfile', '--offline')
+        self.command('git', 'add', '.')
+        self.command('git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture',
+                     'commit', '-qm', 'clean profile inputs')
+        report = self.inspect()
+        rows = {r['profile']['id']: r for r in report['results'] if r.get('view') == 'build'}
+        self.assertEqual(report['timings']['graph_profiles'], 5)
+        self.assertEqual(report['timings']['build_profiles'], 3)
+        self.assertEqual(report['timings']['deduplicated_build_profiles'], 2)
+        for alias, original in (('production_alias', 'production'), ('tests_alias', 'tests')):
+            self.assertEqual(rows[original]['status'], 'pass')
+            self.assertEqual(rows[alias]['status'], 'covered_by_same_run')
+            self.assertEqual(rows[alias]['covered_by']['profile'], original)
+            self.assertEqual(rows[alias]['deferred_command'], rows[original]['command'])
+        self.assertEqual(rows['default']['status'], 'pass')
+        # Every profile still receives its own graph and policy check.
+        self.assertEqual({r['profile']['id'] for r in report['results'] if r.get('view') == 'closure'},
+                         set(self.rule['required_profiles']))
+        self.write('root/src/lib.rs', '#[cfg(test)] compile_error!("broken test target");\n')
+        self.command('git', 'add', 'root/src/lib.rs')
+        self.command('git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture',
+                     'commit', '-qm', 'broken test input')
+        failed = self.inspect()
+        self.assertEqual({r['profile']['id'] for r in failed['results'] if r['status'] == 'inspection_error'},
+                         {'tests', 'tests_alias'})
+        self.assertEqual(failed['timings']['build_profiles'], 4)
+        self.assertEqual(failed['timings']['deduplicated_build_profiles'], 1)
+
+
     def test_trusted_selection_preserves_target_conditions_and_host_build_tools(self):
         self.package('root', "[target.'cfg(windows)'.dependencies]\nmiddle={path=\"../middle\"}\n")
         self.rule['forbidden'] = [dict(name='absent')]
@@ -1488,6 +1592,56 @@ class CommittedWorkspaceFeaturePolicy(unittest.TestCase):
                 report = checker.inspect(root, config, builds=False)
                 violations = [r for r in report['results'] if r['status'] == 'violation']
                 self.assertTrue(violations, f'expected violation for [{section}] oasis7_proto')
+
+    def test_proto_forbids_bft_protocol_normal_or_build_edge(self):
+        rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))['rules']
+        rule = next(r for r in rules if r['key'] == 'proto-bft-protocol-isolation')
+        self.assertEqual([r['name'] for r in rule['roots']], ['oasis7_proto'])
+        self.assertIn('oasis7_bft_protocol', {f['name'] for f in rule['forbidden']})
+        self.assertEqual(set(rule['kinds']), {'normal', 'build'})
+        self.assertEqual(set(rule['declaration_kinds']), {'normal', 'build'})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nmembers = ["crates/oasis7_bft_protocol", "crates/oasis7_proto"]\nresolver = "2"\n',
+                encoding='utf-8',
+            )
+            (root / 'crates/oasis7_bft_protocol/src').mkdir(parents=True)
+            (root / 'crates/oasis7_bft_protocol/Cargo.toml').write_text(
+                '[package]\nname = "oasis7_bft_protocol"\nversion = "0.1.0"\nedition = "2024"\n',
+                encoding='utf-8',
+            )
+            (root / 'crates/oasis7_bft_protocol/src/lib.rs').write_text('', encoding='utf-8')
+            (root / 'crates/oasis7_proto/src').mkdir(parents=True)
+            (root / 'crates/oasis7_proto/src/lib.rs').write_text('', encoding='utf-8')
+            base_manifest = (
+                '[package]\nname = "oasis7_proto"\nversion = "0.1.0"\nedition = "2024"\n'
+            )
+            config = {'revision': 1, 'rules': [rule]}
+            upstream = root / 'doc/engineering/rust-governance/rust-engineering-contracts.design.md'
+            upstream.parent.mkdir(parents=True)
+            upstream.write_text('<a id="compile-topology-governance"></a>\n', encoding='utf-8')
+            # Positive: dev-dependency only (for cbor_compatibility_tests) passes production isolation.
+            (root / 'crates/oasis7_proto/Cargo.toml').write_text(
+                base_manifest + '[dev-dependencies]\noasis7_bft_protocol = { path = "../oasis7_bft_protocol" }\n',
+                encoding='utf-8',
+            )
+            checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+            checker.run(root, ['git', 'init', '-q'])
+            checker.run(root, ['git', 'add', '.'])
+            checker.run(root, ['git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture', 'commit', '-qm', 'init'])
+            report = checker.inspect(root, config, builds=False)
+            self.assertEqual([r for r in report['results'] if r['status'] in ('violation', 'inspection_error')], [], report)
+            # Negative: re-adding oasis7_bft_protocol in [dependencies] or [build-dependencies] triggers violation.
+            for section in ('dependencies', 'build-dependencies'):
+                (root / 'crates/oasis7_proto/Cargo.toml').write_text(
+                    base_manifest + f'[{section}]\noasis7_bft_protocol = {{ path = "../oasis7_bft_protocol" }}\n',
+                    encoding='utf-8',
+                )
+                checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+                report = checker.inspect(root, config, builds=False)
+                violations = [r for r in report['results'] if r['status'] == 'violation']
+                self.assertTrue(violations, f'expected violation for [{section}] oasis7_bft_protocol')
 
 
 class SourceRuleTests(unittest.TestCase):

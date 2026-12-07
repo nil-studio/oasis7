@@ -13,7 +13,7 @@ use oasis7_node::{
     NodeBftBuildContextV2, NodeBftExecutionConfigV2, NodeConfig, NodeConsensusAction,
     NodeExecutionHook, NodeReplicationConfig, NodeRole, NodeRuntime,
 };
-use oasis7_proto::distributed_bft::v2::{
+use oasis7_bft_protocol::v2::{
     BftProposalHeaderV2, BftVotePhaseV2, BftVoteV2, BftVoteValueV2,
 };
 use oasis7_runtime::Action as RuntimeAction;

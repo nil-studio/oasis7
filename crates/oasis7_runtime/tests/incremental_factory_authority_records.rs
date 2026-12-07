@@ -135,7 +135,10 @@ fn factory_authority_original_fields_cold_root_only_in_raw_and_zstd() {
                 class,
             )
             .unwrap();
-            let state = store.state_session(physical_scope(), class).unwrap();
+            let mut state = store.state_session(physical_scope(), class).unwrap();
+            if !cfg!(feature = "test_tier_full") {
+                state = state.with_read_memo(128, 512 << 10).unwrap();
+            }
             let values = store.value_session(physical_scope());
             let mut io = logical();
             let mut key_work = SemanticKeyBudget {

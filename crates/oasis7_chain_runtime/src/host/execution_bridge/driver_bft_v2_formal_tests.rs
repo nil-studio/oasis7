@@ -27,7 +27,7 @@ use oasis7_distfs::controlled_authority::replicated_protocol::{ClosedRecord, End
 use oasis7_game_client::{FormalBftReadClientConfigV2, FormalBftReadClientV2};
 use oasis7_node::{BftBlockV2, BftCommitCertificateV2};
 use oasis7_node::{NodeExecutionCommitContext, NodeLocalExecutionContinuation};
-use oasis7_proto::distributed_bft::v2::{
+use oasis7_bft_protocol::v2::{
     BftProposalHeaderV2, BftProposalV2, BftScopeV2, BftValidatorV2, BftVotePhaseV2, BftVoteV2,
     BftVoteValueV2,
 };

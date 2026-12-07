@@ -3,6 +3,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+use oasis7_bft_protocol::v2::{
+    BFT_MAX_VALIDATORS_V2, BftCommitCertificateV2, BftHistoryRequestV2, BftMessageV2, BftVoteV2,
+};
 use oasis7_consensus::tendermint_v2::{
     BFT_MAX_ROUNDS_PER_HEIGHT_V2, BftConsensusActionV2, BftConsensusMachineV2,
     BftHeightProposerScheduleV2, BftSigningJournalEventV2, BftStepV2, BftValidatorSetV2,
@@ -10,9 +13,6 @@ use oasis7_consensus::tendermint_v2::{
     verify_bft_signing_journal_transition_v2, verify_commit_certificate_token_v2,
 };
 use oasis7_distfs::protected_bft_v2::{BftSignerCheckpointV2, BftSignerLeaseV2};
-use oasis7_proto::distributed_bft::v2::{
-    BFT_MAX_VALIDATORS_V2, BftCommitCertificateV2, BftHistoryRequestV2, BftMessageV2, BftVoteV2,
-};
 
 use super::SelectedNodeBftConfigV2;
 use super::startup::{self, Hook, error, lock_hook};

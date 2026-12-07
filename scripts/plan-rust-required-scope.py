@@ -146,8 +146,8 @@ CONTRACT_JOB_CONSOLIDATION_VERSIONS = (1, 2, 3, 4, 5, 6)
 ORDINARY_SCOPE_CONFIG_SLICE_VERSION = 2
 ORDINARY_SCOPE_CONFIG_SLICE_VERSIONS = (1, 2)
 STANDALONE_CARGO_MANIFEST_SCOPE_VERSION = 1
-WORKSPACE_MEMBER_CARGO_MANIFEST_SCOPE_VERSION = 2
-WORKSPACE_MEMBER_CARGO_MANIFEST_SCOPE_VERSIONS = (1, 2)
+WORKSPACE_MEMBER_CARGO_MANIFEST_SCOPE_VERSION = 3
+WORKSPACE_MEMBER_CARGO_MANIFEST_SCOPE_VERSIONS = (1, 2, 3)
 SCOPED_MEMBER_TARGET_CFGS = frozenset((
     'cfg(not(target_arch = "wasm32"))',
     'cfg(target_arch = "wasm32")',
@@ -604,6 +604,74 @@ def feature_registry_manifest_retirement(paths, comparisons, policy_ref, member_
         return frozenset(owners) if owners else None
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, UnicodeError):
         return None
+
+
+def route_feature_registry_retirement(config, plan, owners, affected, graphs, comparisons, source_inputs):
+    """Versioned, conservative architecture-only routing for exact dev request retirement.
+
+    All graph/declaration checks still run. Every old or new reverse consumer
+    retains its build profiles, even when an activation vanished from the
+    tested graph. This does not assert feature equivalence for any such root.
+    """
+    field = 'architecture_registry_retirement_version'
+    architecture = plan.get('architecture', {})
+    if (type(config.get(field)) is not int or config[field] != 1
+            or not owners or not graphs or not comparisons
+            or plan.get('scope') != 'targeted' or architecture.get('mode') != 'full'
+            or plan.get('windows_qualification') != {'version': 1, 'mode': 'full', 'packages': []}
+            or not {'rust_baseline', 'cargo_tooling_contracts'}.issubset(plan.get('groups', ()))
+            or 'build_policy' in architecture or 'build_policy_version' in architecture):
+        return
+    try:
+        # The policy and tested tree must both advertise the deployed contract.
+        # A candidate declaration cannot authorize its own first use.
+        for ref in (plan['policy_sha'], plan['tested_sha']):
+            source = _strict_json_object(_git_regular_blob_bytes(ref, 'scripts/ci-required-scope.json'))
+            if type(source.get(field)) is not int or source[field] != 1:
+                return
+        for before, after in comparisons:
+            root = _git_regular_blob_bytes(before, 'Cargo.toml')
+            lock = _git_regular_blob_bytes(before, 'Cargo.lock')
+            if (root is None or lock is None
+                    or root != _git_regular_blob_bytes(after, 'Cargo.toml')
+                    or lock != _git_regular_blob_bytes(after, 'Cargo.lock')
+                    or tomllib.loads(root.decode('utf-8')).get('workspace', {}).get('resolver') not in ('2', '3')):
+                return
+        seeds = set(owners) | set(affected) | set(architecture['packages'])
+        # _select moves Rust blobs into source_inputs before routing. Use the
+        # union so an implicit build entry in either tree remains conservative.
+        if not source_inputs or any(resolve_commit(ref) not in source_inputs
+                                    for pair in comparisons for ref in pair):
+            return
+        source_paths = set().union(*(info['sources'] for info in source_inputs.values()))
+        reverse = {}
+        for manifests, graph_reverse, embedded in graphs:
+            if embedded.get('__unresolved_embed__') or not seeds.issubset(manifests):
+                return
+            # Arbitrary build/proc-macro host readers are not proved isolated
+            # by a Cargo feature declaration; keep those roots and consumers.
+            possible_build_paths = source_paths | embedded.get('__symlink_sources__', set())
+            for package, (directory, manifest) in manifests.items():
+                build = manifest['package'].get('build')
+                lib = manifest.get('lib', {})
+                if ((build is not False and (build is not None or
+                        posixpath.join(directory, 'build.rs') in possible_build_paths))
+                        or lib.get('proc-macro') is True or lib.get('proc_macro') is True
+                        or 'proc-macro' in lib.get('crate-type', ())
+                        or 'proc-macro' in lib.get('crate_type', ())):
+                    seeds.add(package)
+            for package, consumers in graph_reverse.items():
+                reverse.setdefault(package, set()).update(consumers)
+        if not seeds.issubset(reverse):
+            return
+        inputs = reverse_consumers(seeds, reverse)
+        # No provable reduction: retain the original full matrix.
+        if not inputs or inputs == set(reverse):
+            return
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, UnicodeError):
+        return
+    architecture.update(mode='targeted', packages=sorted(inputs), registry_retirement_version=1)
+    plan['reasons'].append('exact registry retirement; architecture builds retain old/new reverse and host consumers')
 
 
 def _tracked_tree_paths(ref, *, repo=None):
@@ -1164,6 +1232,16 @@ def workspace_member_cargo_manifest_selection(config, graphs, graph_refs, compar
             or type(version) is not int or version not in WORKSPACE_MEMBER_CARGO_MANIFEST_SCOPE_VERSIONS):
         return {}
     allow_scoped_target_deps = version >= 2
+    allow_reviewed_build_scripts = version >= 3
+    reviewed_build_scripts = (
+        {entry['package']: (entry['script'], entry['sha256'])
+         for entry in config.get('reviewed_member_build_scripts', ())
+         if isinstance(entry, dict)
+         and isinstance(entry.get('package'), str)
+         and isinstance(entry.get('script'), str)
+         and isinstance(entry.get('sha256'), str)}
+        if allow_reviewed_build_scripts else {}
+    )
     cargo_paths = [path for path in paths
                    if posixpath.basename(path) in ('Cargo.toml', 'Cargo.lock') and path not in standalone]
     if not cargo_paths:
@@ -1216,9 +1294,27 @@ def workspace_member_cargo_manifest_selection(config, graphs, graph_refs, compar
                     return {}
                 build_cfg = pkg_table.get('build')
                 if build_cfg is not False:
-                    if (build_cfg is not None
-                            or _git_regular_blob_bytes(ref, posixpath.join(directory, 'build.rs'), repo=repo) is not None):
+                    if build_cfg is None:
+                        rel_build = posixpath.join(directory, 'build.rs')
+                        build_blob = _git_regular_blob_bytes(ref, rel_build, repo=repo)
+                        has_build = build_blob is not None
+                    elif (isinstance(build_cfg, str) and build_cfg
+                          and not posixpath.isabs(build_cfg) and '\\' not in build_cfg):
+                        rel_build = posixpath.normpath(posixpath.join(directory, build_cfg))
+                        if not (directory and rel_build.startswith(directory + '/')):
+                            return {}
+                        build_blob = _git_regular_blob_bytes(ref, rel_build, repo=repo)
+                        if build_blob is None:
+                            return {}
+                        has_build = True
+                    else:
                         return {}
+                    if has_build:
+                        reviewed = reviewed_build_scripts.get(pkg_name)
+                        if (reviewed is None or rel_build != reviewed[0]
+                                or rel_build in paths
+                                or hashlib.sha256(build_blob).hexdigest() != reviewed[1]):
+                            return {}
                 lib_cfg = parsed.get('lib', {})
                 if (isinstance(lib_cfg, dict) and (
                         lib_cfg.get('proc-macro') is True or lib_cfg.get('proc_macro') is True
@@ -1933,7 +2029,7 @@ def postgres_test_contract(config):
     if contract is None:
         return None
     keys = {'version', 'group', 'runner', 'server_version_num', 'module', 'source', 'target', 'case'}
-    if not isinstance(contract, dict) or set(contract) != keys:
+    if not isinstance(contract, dict) or set(contract) not in (keys, keys | {'handoff'}):
         raise ValueError('invalid PostgreSQL test contract')
     target = contract['target']
     if (type(contract['version']) is not int or contract['version'] != 1
@@ -1958,6 +2054,24 @@ def postgres_test_contract(config):
                 or posixpath.normpath(path) != path or '..' in path.split('/')
                 or any(char in path for char in '\\*?[]\x00')):
             raise ValueError('invalid PostgreSQL source proof path')
+    handoff = contract.get('handoff')
+    if handoff is not None:
+        if (not isinstance(handoff, dict) or set(handoff) != {'package', 'target_name', 'module', 'source'}
+                or any(not isinstance(handoff[key], str)
+                       or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9-]*', handoff[key])
+                       for key in ('package', 'target_name'))
+                or handoff['package'] == target['package']):
+            raise ValueError('invalid PostgreSQL handoff contract')
+        for key in ('module', 'source'):
+            path = handoff[key]
+            if (not isinstance(path, str) or not path.endswith('.rs') or path.startswith('/')
+                    or posixpath.normpath(path) != path or '..' in path.split('/')
+                    or any(char in path for char in '\\*?[]\x00')):
+                raise ValueError('invalid PostgreSQL handoff source proof path')
+        if (handoff['source'] != handoff['module'][:-3] + '/tests.rs'
+                or handoff['module'] == contract['module']
+                or handoff['source'] == contract['source']):
+            raise ValueError('invalid PostgreSQL handoff source proof path')
     return contract
 
 
@@ -1969,14 +2083,32 @@ def postgres_execution_proof(config, plan):
                    *(plan[key] for key in ('source_sha', 'tested_sha', 'policy_sha'))})
     paths = [contract[key] for key in ('module', 'source')]
     present = {ref: bool(git('ls-tree', '--name-only', ref, '--', *paths)) for ref in refs}
+    handoff = contract.get('handoff')
+    handoff_paths = [handoff['module'], handoff['source']] if handoff is not None else []
+    handoff_present = ({ref: bool(git('ls-tree', '--name-only', ref, '--', *handoff_paths)) for ref in refs}
+                       if handoff is not None else {ref: False for ref in refs})
     source, tested, policy = (plan[key] for key in ('source_sha', 'tested_sha', 'policy_sha'))
     # A fixed historical full run cannot contain tests introduced afterwards.
     # A new deletion or an unrelated branch cannot use this compatibility path.
     historical = (plan.get('execution_profile') in ('periodic-full', 'candidate-full')
-                  and source == tested and source != policy and not present[source]
+                  and source == tested and source != policy
+                  and not present[source] and not handoff_present[source]
                   and git('merge-base', source, policy).decode().strip() == source)
-    plan['postgres_test_contract'] = dict(contract, required=any(present.values()) and not historical,
-                                         proof_refs=refs)
+    base_contract = {key: value for key, value in contract.items() if key != 'handoff'}
+    if handoff is not None and handoff_present[tested] and not present[tested]:
+        effective = dict(
+            base_contract,
+            module=handoff['module'],
+            source=handoff['source'],
+            target=dict(contract['target'], package=handoff['package'], target_name=handoff['target_name']),
+        )
+    else:
+        effective = base_contract
+    plan['postgres_test_contract'] = dict(
+        effective,
+        required=(any(present.values()) or any(handoff_present.values())) and not historical,
+        proof_refs=refs,
+    )
 
 
 def distfs_clippy_target_features_valid(target, featureless_identities):
@@ -2041,9 +2173,13 @@ def validate_distfs_clippy_commands(config):
     if any(not isinstance(caps.get(pkg), dict)
            or type(caps[pkg].get('ordinary_package')) is not bool for pkg in members):
         raise ValueError('invalid DistFS Clippy command owners')
-    libraries = sorted(pkg for pkg in members if caps[pkg]['ordinary_package'])
-    endpoints = [pkg for pkg in members if not caps[pkg]['ordinary_package']]
-    if len(libraries) != 2 or len(endpoints) != 1:
+    endpoint_pkg = ((config.get('artifact_build_contracts') or {}).get('endpoint_binary') or {}).get('package')
+    if endpoint_pkg is None:
+        endpoints = [pkg for pkg in members if not caps[pkg]['ordinary_package']]
+    else:
+        endpoints = [pkg for pkg in members if pkg == endpoint_pkg and not caps[pkg]['ordinary_package']]
+    libraries = sorted(pkg for pkg in members if pkg not in endpoints)
+    if len(libraries) < 2 or len(endpoints) != 1:
         raise ValueError('incomplete DistFS Clippy command owners')
     expected = [arg for pkg in libraries for arg in ('-p', pkg)] + ['--lib']
     endpoint = commands[1]
@@ -2243,6 +2379,22 @@ def validate_config(config):
                 or len(outputs) != len(set(outputs))):
             raise ValueError('invalid generated input identity')
         packages.add(package)
+    reviewed_build = config.get('reviewed_member_build_scripts', [])
+    if not isinstance(reviewed_build, list):
+        raise ValueError('invalid reviewed member build script inventory')
+    reviewed_build_packages = set()
+    for entry in reviewed_build:
+        if (not isinstance(entry, dict)
+                or set(entry) != {'package', 'script', 'sha256'}):
+            raise ValueError('invalid reviewed member build script registration')
+        package, script, digest = entry['package'], entry['script'], entry['sha256']
+        if (not isinstance(package, str) or not package or package in reviewed_build_packages
+                or not isinstance(script, str) or not script or not script.endswith('.rs')
+                or posixpath.isabs(script) or posixpath.normpath(script) != script
+                or '\\' in script or '..' in script.split('/')
+                or not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest)):
+            raise ValueError('invalid reviewed member build script identity')
+        reviewed_build_packages.add(package)
     if 'formal_full_profiles_only_version' in config:
         if (type(config['formal_full_profiles_only_version']) is not int
                 or config['formal_full_profiles_only_version'] != 1
@@ -4705,17 +4857,31 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
 
     def registered_ignored_owner(path, owner):
         entry = registered_ignored
-        if (entry is None or path != entry['source'] or owner[0] != 'fn' or owner[2] != 0
-                or source_owners(path) != {entry['target']['package']}
-                or not selected_inherited_context(path, entry['target'])):
+        if entry is None or owner[0] != 'fn' or owner[2] != 0:
             return False
-        info, features = parsed(path, True), selected_target_features(entry['target'])
+        candidates = [(entry['source'], entry['target'])]
+        handoff = entry.get('handoff')
+        if handoff is not None:
+            candidates.append((
+                handoff['source'],
+                dict(entry['target'], package=handoff['package'], target_name=handoff['target_name']),
+            ))
+        matched_target = None
+        for expected_source, target in candidates:
+            if (path == expected_source
+                    and source_owners(path) == {target['package']}
+                    and selected_inherited_context(path, target)):
+                matched_target = target
+                break
+        if matched_target is None:
+            return False
+        info, features = parsed(path, True), selected_target_features(matched_target)
         if owner not in info[2] or any(
                 not enabled_gate(attribute, True, features)
                 for attribute, enclosing in info[6] if applies_to(enclosing, owner)
                 and attribute[0] in ('cfg', 'cfg_attr')):
             return False
-        names = qualified_source_names(path, entry['target'])
+        names = qualified_source_names(path, matched_target)
         return len(names) == 1 and '::'.join((*names, owner[1])) == entry['case']
 
     def selected_inherited_context(path, target):
@@ -7572,6 +7738,7 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
     shadow_reason = feature_policy_shadow_reason(paths, policy_comparisons, policy_ref or base)
     if shadow_reason is not None:
         reasons.append(shadow_reason)
+    retirement_owners = None
     if profile in ('pr-fast', 'main-fast') and not full and not additions and snapshot is None:
         retirement_owners = feature_registry_manifest_retirement(
             paths, policy_comparisons, policy_ref or base, member_manifests, graphs)
@@ -7623,6 +7790,8 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                          scope_config_policy_changed=bool(scope_config_slice and scope_config_slice[1]),
                          member_manifest_paths=sorted(member_manifests))
         plan['windows_qualification'] = windows_qualification_contract(plan)
+        route_feature_registry_retirement(config, plan, retirement_owners, affected, graphs,
+                                          policy_comparisons, source_inputs)
     return plan
 
 

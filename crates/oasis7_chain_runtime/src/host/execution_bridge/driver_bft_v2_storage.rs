@@ -8,10 +8,10 @@ use std::path::{Path, PathBuf};
 
 use oasis7_consensus::tendermint_v2::BftHeightProposerScheduleV2;
 use oasis7_node::NodeBftExecutionConfigV2;
-use oasis7_proto::distributed_bft::v2::{
+use oasis7_bft_protocol::v2::{
     BFT_MAX_SIGNED_MATERIAL_BYTES_V2, BftBlockV2, BftCommitCertificateV2,
 };
-use oasis7_proto::distributed_bft::{
+use oasis7_bft_protocol::{
     BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1, BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1,
     BFT_MAX_COMMIT_HISTORY_PAGE_ENTRIES_V1,
 };
@@ -33,9 +33,9 @@ const BFT_V2_INSTALL_RECEIPT_DOMAIN: &str = "oasis7.bft.execution.install-receip
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct BftV2PinnedConfig {
-    scope: oasis7_proto::distributed_bft::v2::BftScopeV2,
+    scope: oasis7_bft_protocol::v2::BftScopeV2,
     authority_epoch: u64,
-    initial_validators: Vec<oasis7_proto::distributed_bft::v2::BftValidatorV2>,
+    initial_validators: Vec<oasis7_bft_protocol::v2::BftValidatorV2>,
     schedule_policy: oasis7_consensus::tendermint_v2::BftSchedulePolicyV2,
     genesis_state_root: String,
     genesis_manifest_hash: String,

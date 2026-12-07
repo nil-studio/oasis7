@@ -55,7 +55,6 @@ test_tier_full = [
 
 [dev-dependencies]
 oasis7_viewer_codec = { path = "../oasis7_viewer_codec", default-features = false }
-oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }
 oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = false, features = ["test-hooks"] }
 url = "2"
 toml = "0.9.12"

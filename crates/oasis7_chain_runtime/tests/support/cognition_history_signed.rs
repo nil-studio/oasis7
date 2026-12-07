@@ -88,7 +88,12 @@ fn signed_modes(modes: impl IntoIterator<Item = u8>) {
             .reserve(128 << 10, MemoryClass::Ordinary)
             .unwrap();
         let accepted = {
-            let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
+            let (pool_total, pool_rec) = if mode == 5 && !cfg!(feature = "test_tier_full") {
+                (24 << 20, 2 << 20)
+            } else {
+                (32 << 20, 4 << 20)
+            };
+            let memory = MemoryBudget::new(pool_total, pool_rec).unwrap();
             let _fixture = memory.reserve(512 << 10, MemoryClass::Ordinary).unwrap();
             let store =
                 IncrementalPageStore::create(&path, memory.clone(), PageCompression::Raw).unwrap();
@@ -334,7 +339,13 @@ fn signed_modes(modes: impl IntoIterator<Item = u8>) {
             // 4MiB Ordinary cold/bridge negative remains mode 0. The complete
             // producer uses the pre-existing finite 32MiB envelope: catalog
             // workspace 2MiB + physical decoder 2MiB + transaction/metadata.
-            let total_bytes = if mode >= 4 { 32 << 20 } else { 8 << 20 };
+            let total_bytes = if mode == 5 && !cfg!(feature = "test_tier_full") {
+                24 << 20
+            } else if mode >= 4 {
+                32 << 20
+            } else {
+                8 << 20
+            };
             let ordinary_limit = total_bytes - (4 << 20);
             let memory = MemoryBudget::new(total_bytes, 4 << 20).unwrap();
             let store = IncrementalPageStore::open(

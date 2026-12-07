@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use oasis7_proto::distributed_bft::{
+use oasis7_bft_protocol::{
     BFT_MAX_IDENTITY_TEXT_BYTES_V1, BFT_PROTOCOL_VERSION_V1, BftProposalHeaderV1, BftScopeV1,
     BftVoteV1,
 };
 use serde::Serialize;
 
-pub use oasis7_proto::distributed_bft::BFT_MAX_VALIDATORS_V1;
+pub use oasis7_bft_protocol::BFT_MAX_VALIDATORS_V1;
 
 /// Persistent height seeds advance once per block, independently of QC round.
 /// Bound into the signed validator-set hash to reject legacy schedule semantics.

@@ -189,7 +189,7 @@ class DistfsClippyHandoff(unittest.TestCase):
 
     def test_original_lint_inventory_has_one_owner_and_keeps_both_required_groups(self):
         selected = self.selection()
-        expected = [['-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '--lib'],
+        expected = [['-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '-p', 'oasis7_protected_bft', '--lib'],
                     ['-p', 'oasis7_distfs', '--lib', '--bin', 'oasis7_durability_endpoint']]
         self.assertEqual(artifacts.required_native_commands(selected)[-2:], expected)
         self.assertEqual(artifacts.required_arguments(selected, 'distfs-clippy-group'), ['rust_baseline'])
@@ -253,7 +253,7 @@ class DistfsClippyHandoff(unittest.TestCase):
 
     def test_lint_argv_is_single_source_and_invalid_policy_cannot_erase_work(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
-        expected = [['-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '--lib'],
+        expected = [['-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '-p', 'oasis7_protected_bft', '--lib'],
                     ['-p', 'oasis7_distfs', '--lib', '--bin', 'oasis7_durability_endpoint']]
         self.assertEqual(artifacts.load_distfs_clippy_commands(), expected)
         self.assertEqual(artifacts.required_native_commands(self.selection())[-2:], expected)
@@ -288,6 +288,18 @@ class DistfsClippyHandoff(unittest.TestCase):
             path.write_text(json.dumps(edited))
             with self.assertRaises(ValueError):
                 artifacts.load_distfs_clippy_commands(path)
+            expanded = copy.deepcopy(config)
+            expanded['package_groups']['oasis7_distfs_extra'] = ['distfs', 'formal_process']
+            expanded['package_capabilities']['oasis7_distfs_extra'] = {'ordinary_package': False}
+            path.write_text(json.dumps(expanded))
+            with self.assertRaises(ValueError):
+                artifacts.load_distfs_clippy_commands(path)
+            expanded['distfs_clippy_commands'][0] = [
+                '-p', 'oasis7_cas', '-p', 'oasis7_distfs_extra',
+                '-p', 'oasis7_formal_protocol', '-p', 'oasis7_protected_bft', '--lib',
+            ]
+            path.write_text(json.dumps(expanded))
+            self.assertEqual(artifacts.load_distfs_clippy_commands(path), expanded['distfs_clippy_commands'])
 
     def test_partial_untrusted_or_incomplete_handoff_cannot_skip_lint(self):
         selected = self.selection()
@@ -361,7 +373,7 @@ fi
             selected['architecture'].update(source=sha, tested=sha)
             selection, log = root / 'selection.json', root / 'cargo.jsonl'
             original_lints = [
-                ['clippy', '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '--lib'],
+                ['clippy', '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '-p', 'oasis7_protected_bft', '--lib'],
                 ['clippy', '-p', 'oasis7_distfs', '--lib', '--bin', 'oasis7_durability_endpoint']]
             original_lints = [args + ['--', '-D', 'warnings', '-D', 'clippy::correctness',
                                       '-D', 'clippy::suspicious'] for args in original_lints]
@@ -377,8 +389,8 @@ fi
             allowed_tests = tuple(
                 [cas_cmd, *distfs_cmds]
                 for cas_cmd in (
-                    ['test', '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '--lib', '--', '--test-threads=1'],
-                    ['test', '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '--lib'],
+                    ['test', '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '-p', 'oasis7_protected_bft', '--lib', '--', '--test-threads=1'],
+                    ['test', '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '-p', 'oasis7_protected_bft', '--lib'],
                 )
                 for distfs_cmds in distfs_lib_test_variants
             )
@@ -525,7 +537,7 @@ fi
             selection, env_selection, log = root / 'selection.json', root / 'env-selection.json', root / 'cargo.jsonl'
             lint_flags = ['--', '-D', 'warnings', '-D', 'clippy::correctness', '-D', 'clippy::suspicious']
             original_lints = [
-                ['clippy', '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '--lib'] + lint_flags,
+                ['clippy', '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '-p', 'oasis7_protected_bft', '--lib'] + lint_flags,
                 ['clippy', '-p', 'oasis7_distfs', '--lib', '--bin', 'oasis7_durability_endpoint'] + lint_flags]
             distfs_lib_test_variants = (
                 [['test', '-p', 'oasis7_distfs', '--lib', '--bin', 'oasis7_durability_endpoint', '--', '--test-threads=1']],
@@ -539,8 +551,8 @@ fi
             allowed_base_tests = tuple(
                 [cas_cmd, *distfs_cmds]
                 for cas_cmd in (
-                    ['test', '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '--lib', '--', '--test-threads=1'],
-                    ['test', '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '--lib'],
+                    ['test', '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '-p', 'oasis7_protected_bft', '--lib', '--', '--test-threads=1'],
+                    ['test', '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '-p', 'oasis7_protected_bft', '--lib'],
                 )
                 for distfs_cmds in distfs_lib_test_variants
             )

@@ -2,6 +2,11 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
+use oasis7_bft_protocol::v2::{BftCommitCertificateV2, BftValidatorTransitionRefV2};
+use oasis7_bft_protocol::{
+    BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1, BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1,
+    BFT_MAX_COMMIT_HISTORY_PAGE_ENTRIES_V1,
+};
 use oasis7_consensus::tendermint_v2::{
     BftConsensusActionV2, BftConsensusMachineV2, BftHeightProposerScheduleV2, BftSigningJournalV2,
     BftValidatorSetV2, VerifiedBftCommitCertificateV2, replay_bft_signing_journal_v2,
@@ -10,11 +15,6 @@ use oasis7_consensus::tendermint_v2::{
 use oasis7_distfs::protected_bft_v2::{
     BftLocalInstallEvidenceV2, BftSignerLeaseV2, BftSignerProviderV2,
     BftTransitionInstallPreparationV2,
-};
-use oasis7_proto::distributed_bft::v2::{BftCommitCertificateV2, BftValidatorTransitionRefV2};
-use oasis7_proto::distributed_bft::{
-    BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1, BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1,
-    BFT_MAX_COMMIT_HISTORY_PAGE_ENTRIES_V1,
 };
 
 use super::{SelectedNodeBftConfigV2, execution_config, genesis_schedule, worker};
@@ -301,9 +301,12 @@ fn validate_runtime_configuration(
         .binding
         .validate()
         .map_err(|err| error(format!("invalid protected BFT V2 binding: {err}")))?;
-    if runtime.config.gossip.as_ref().is_some_and(|gossip| {
-        gossip.peers.len() > oasis7_proto::distributed_bft::v2::BFT_MAX_VALIDATORS_V2
-    }) {
+    if runtime
+        .config
+        .gossip
+        .as_ref()
+        .is_some_and(|gossip| gossip.peers.len() > oasis7_bft_protocol::v2::BFT_MAX_VALIDATORS_V2)
+    {
         return Err(error("BFT V2 gossip peer capacity exceeded"));
     }
     if set.validators().len() > 1 && runtime.config.gossip.is_none() {
@@ -416,7 +419,7 @@ pub(super) fn validate_candidate_with_hook(
     config: &crate::NodeConfig,
     hook: &Hook,
     schedule: &BftHeightProposerScheduleV2,
-    block: &oasis7_proto::distributed_bft::v2::BftBlockV2,
+    block: &oasis7_bft_protocol::v2::BftBlockV2,
 ) -> Result<(), NodeError> {
     block.validate().map_err(error)?;
     crate::node_bft_v2_transport::validate_candidate_capacity(block, schedule.active_set())?;

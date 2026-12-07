@@ -1,4 +1,4 @@
-use oasis7_proto::distributed_bft::BftCommitCertificateV1;
+use oasis7_bft_protocol::BftCommitCertificateV1;
 
 use super::binding::BftSignerError;
 use super::validation::BftSignerStateV1;

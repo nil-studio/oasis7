@@ -15,8 +15,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::replication::GossipReplicationMessage;
 use crate::{NodeError, NodeGossipConfig};
-use oasis7_proto::distributed_bft::BftMessageV1;
-use oasis7_proto::distributed_bft::v2::BftMessageV2;
+use oasis7_bft_protocol::BftMessageV1;
+use oasis7_bft_protocol::v2::BftMessageV2;
 
 const MAX_GOSSIP_DATAGRAM_PAYLOAD_BYTES: usize = 65_507;
 const MAX_GOSSIP_RECV_BUFFER_BYTES: usize = 65_535;
@@ -567,18 +567,16 @@ mod tests {
     #[test]
     fn bft_envelope_roundtrips_without_colliding_with_legacy_kind_tag() {
         let message = GossipMessage::Bft {
-            message: BftMessageV1::HistoryRequest(
-                oasis7_proto::distributed_bft::BftHistoryRequestV1 {
-                    scope: oasis7_proto::distributed_bft::BftScopeV1 {
-                        world_id: "w".into(),
-                        chain_id: "c".into(),
-                        genesis_hash: "11".repeat(32),
-                    },
-                    validator_set_hash: "22".repeat(32),
-                    after_height: 0,
-                    after_block_id: "11".repeat(32),
+            message: BftMessageV1::HistoryRequest(oasis7_bft_protocol::BftHistoryRequestV1 {
+                scope: oasis7_bft_protocol::BftScopeV1 {
+                    world_id: "w".into(),
+                    chain_id: "c".into(),
+                    genesis_hash: "11".repeat(32),
                 },
-            ),
+                validator_set_hash: "22".repeat(32),
+                after_height: 0,
+                after_block_id: "11".repeat(32),
+            }),
         };
         let bytes = serde_json::to_vec(&message).expect("encode BFT envelope");
         let decoded: GossipMessage = serde_json::from_slice(&bytes).expect("decode same envelope");

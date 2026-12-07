@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::io::{self, Write};
 
-use oasis7_proto::distributed_bft::{
+use oasis7_bft_protocol::{
     v2::BftScopeV2,
     v3::{BftProposalHeaderV3, BftVoteV3},
 };

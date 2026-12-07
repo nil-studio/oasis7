@@ -335,3 +335,49 @@ fn effect_parts_cover_new_skipped_origin_storage_and_reject_unknown_clone_or_tup
             .contains("unsupported tuple")
     );
 }
+
+#[test]
+fn extracted_clone_impls_and_inherent_methods_reach_owned_graph_rejection() {
+    let rel = Path::new("crates/oasis7_agent_api/src/world_action/clone_audit_fixture.rs");
+    for source in [
+        "impl Clone for Action { fn clone(&self) -> Self { loop {} } }",
+        "impl core::clone::Clone for Action { fn clone(&self) -> Self { loop {} } }",
+        "impl Action { fn clone(&self) -> Self { loop {} } }",
+        "impl Action { fn clone_from(&mut self, _source: &Self) {} }",
+    ] {
+        let extracted = crate::extract_model_file(rel, source).unwrap();
+        assert!(extracted.manual_clone.contains("Action"), "missed {source}");
+        let mut model = load_model();
+        model.absorb_model_file(rel, extracted).unwrap();
+        let (_, decl) = &model.types["Action"];
+        assert!(
+            audit(&model, "Action", decl)
+                .unwrap_err()
+                .contains("Clone/clone_from")
+        );
+    }
+}
+
+#[test]
+fn extracted_clone_audit_cache_tracks_source_content_and_preserves_other_sets() {
+    let rel = Path::new("crates/oasis7_agent_api/src/world_action/clone_audit_cache_fixture.rs");
+    let plain = "impl Action { fn unrelated(&self) {} }";
+    let changed = "impl Action { fn clone_from(&mut self, _source: &Self) {} }";
+    for source in [plain, changed, changed, plain] {
+        let actual = crate::extract_model_file(rel, source).unwrap();
+        let uncached = crate::extract_model_file_uncached(rel, source).unwrap();
+        assert_eq!(actual.manual_clone, uncached.manual_clone);
+        assert_eq!(actual.manual_clone.contains("Action"), source == changed);
+    }
+    let source = "impl Default for Action { fn default()->Self { loop {} } }
+        impl Drop for Action { fn drop(&mut self) {} }
+        impl PartialOrd for Action { fn partial_cmp(&self, _other:&Self)->Option<core::cmp::Ordering> { None } }
+        impl Action { fn clone_from(&mut self, _source:&Self) {} }";
+    let extracted = crate::extract_model_file(rel, source).unwrap();
+    let mut model = load_model();
+    model.absorb_model_file(rel, extracted).unwrap();
+    assert!(model.manual_defaults.contains("Action"));
+    assert!(model.manual_order.contains("Action"));
+    assert!(model.manual_drop.contains("Action"));
+    assert!(model.manual_clone.contains("Action"));
+}

@@ -4,7 +4,6 @@ use super::super::*;
 use super::modules::activate_module_manifest;
 use super::signed_test_artifact_identity;
 use oasis7_wasm_abi::{ModuleEmit, ModuleLimits, ModuleManifest, ModuleOutput};
-use oasis7_wasm_executor::WasmExecutor;
 use serde_json::json;
 use std::fs;
 use std::path::PathBuf;
@@ -207,8 +206,7 @@ fn real_wasm_visual_upsert_remove_survives_on_disk_recovery() {
     let wasm_bytes = visual_wasm_artifact();
     assert_eq!(&wasm_bytes[..4], b"\0asm", "fixture must be real wasm");
     let (mut world, wasm_hash) = world_with_visual_module(&wasm_bytes);
-    let mut executor = WasmExecutor::new(super::test_wasm_executor_config())
-        .expect("initialize real wasm executor");
+    let mut executor = super::power_bootstrap::shared_test_wasm_executor();
 
     let upsert = world
         .execute_module_call(
@@ -311,8 +309,7 @@ fn real_wasm_visual_upsert_remove_survives_on_disk_recovery() {
         wasm_bytes.as_slice()
     );
 
-    let mut restored_executor = WasmExecutor::new(super::test_wasm_executor_config())
-        .expect("initialize recovery wasm executor");
+    let mut restored_executor = super::power_bootstrap::shared_test_wasm_executor();
     restored
         .execute_module_call(
             MODULE_ID,

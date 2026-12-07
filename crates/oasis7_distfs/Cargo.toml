@@ -13,6 +13,7 @@ oasis7_agent_api = { path = "../oasis7_agent_api" }
 oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
 oasis7_cas = { path = "../oasis7_cas" }
 oasis7_consensus = { path = "../oasis7_consensus" }
+oasis7_bft_protocol = { version = "0.1.0", path = "../oasis7_bft_protocol" }
 oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
 # World State integration tests use DistFS as a dev-dependency. Avoid
 # re-enabling the otherwise disabled world_state default feature through the

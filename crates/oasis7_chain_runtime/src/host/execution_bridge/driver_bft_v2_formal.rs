@@ -22,7 +22,7 @@ use oasis7_distfs::controlled_authority::{
     replicated_protocol::{ArtifactRole, ClosedRecord},
 };
 use oasis7_node::{BftBlockV2, BftCommitCertificateV2, BftScopeV2};
-use oasis7_proto::distributed_bft::v2::{BFT_MAX_ACTIONS_CBOR_BYTES_V2, BFT_PROTOCOL_VERSION_V2};
+use oasis7_bft_protocol::v2::{BFT_MAX_ACTIONS_CBOR_BYTES_V2, BFT_PROTOCOL_VERSION_V2};
 use oasis7_runtime::{LocalCasStore, World as RuntimeWorld, blake3_hex};
 use serde::Serialize;
 use std::path::Path;

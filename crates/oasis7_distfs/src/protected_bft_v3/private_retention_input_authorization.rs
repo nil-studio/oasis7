@@ -14,7 +14,7 @@ pub enum BftPrivateRetentionAdmissionReadPurposeV1 {
 pub struct BftPrivateRetentionAdmissionReadGrantBodyV1 {
     pub schema_version: u32,
     pub purpose: BftPrivateRetentionAdmissionReadPurposeV1,
-    pub scope: oasis7_proto::distributed_bft::v2::BftScopeV2,
+    pub scope: oasis7_bft_protocol::v2::BftScopeV2,
     pub reference: BftPrivateRetentionAdmissionInputRefV1,
     pub subject_public_key: String,
     pub requester_peer_id: String,
