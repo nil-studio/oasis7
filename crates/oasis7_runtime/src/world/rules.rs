@@ -203,25 +203,34 @@ impl World {
     }
 }
 
-fn format_rule_merge_error(err: &RuleDecisionMergeError) -> String {
+pub(super) fn format_rule_merge_error(err: &RuleDecisionMergeError) -> String {
+    with_rule_merge_error_format(err, std::fmt::format)
+}
+
+/// One diagnostic template set for Hot formatting and paid pre-admission.
+/// Arguments borrow the actual error; they do not retain or allocate a String.
+pub(super) fn with_rule_merge_error_format<T>(
+    err: &RuleDecisionMergeError,
+    consume: impl FnOnce(std::fmt::Arguments<'_>) -> T,
+) -> T {
     match err {
-        RuleDecisionMergeError::ActionIdMismatch { expected, got } => {
-            format!("rule decision action_id mismatch expected {expected} got {got}")
-        }
-        RuleDecisionMergeError::MissingOverride { action_id } => {
-            format!("rule decision missing override for action {action_id}")
-        }
-        RuleDecisionMergeError::ConflictingOverride { action_id } => {
-            format!("rule decision conflicting override for action {action_id}")
-        }
+        RuleDecisionMergeError::ActionIdMismatch { expected, got } => consume(format_args!(
+            "rule decision action_id mismatch expected {expected} got {got}"
+        )),
+        RuleDecisionMergeError::MissingOverride { action_id } => consume(format_args!(
+            "rule decision missing override for action {action_id}"
+        )),
+        RuleDecisionMergeError::ConflictingOverride { action_id } => consume(format_args!(
+            "rule decision conflicting override for action {action_id}"
+        )),
         RuleDecisionMergeError::CostOverflow {
             action_id,
             kind,
             current,
             delta,
-        } => format!(
+        } => consume(format_args!(
             "rule decision cost overflow for action {action_id}: kind={kind:?} current={current} delta={delta}"
-        ),
+        )),
     }
 }
 

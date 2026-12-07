@@ -765,16 +765,6 @@ impl World {
         }))
     }
 
-    fn module_call_failed(&mut self, failure: ModuleCallFailure) -> Result<(), WorldError> {
-        self.append_event(WorldEventBody::ModuleCallFailed(failure.clone()), None)?;
-        Err(WorldError::ModuleCallFailed {
-            module_id: failure.module_id,
-            trace_id: failure.trace_id,
-            code: failure.code,
-            detail: failure.detail,
-        })
-    }
-
     #[cfg(any(test, feature = "test_tier_required", feature = "test-support"))]
     pub(super) fn apply_module_changes(
         &mut self,

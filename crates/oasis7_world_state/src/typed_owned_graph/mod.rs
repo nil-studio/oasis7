@@ -285,6 +285,47 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             )
         })
     }
+    /// General -> Pricing keeps the original envelope metadata; only the
+    /// action changes. This is DATA, not the final execution override, whose
+    /// separate constructor deliberately clears authorization and recipe origin.
+    pub fn clone_pricing_action_envelope(
+        &mut self,
+        envelope: &crate::events::ActionEnvelope,
+        action: &Action,
+        maximum: usize,
+    ) -> Result<OwnedTickEnvelope> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let bytes = {
+                let mut work = Work {
+                    ctx,
+                    fresh_empty_trees: false,
+                };
+                work.visit(0)?;
+                work.visit(1)?; // The original action id is copied unchanged.
+                let authorization =
+                    children::<false, _, _>(&envelope.governance_authorization, &mut work, 1)?;
+                let origin =
+                    children::<false, _, _>(&envelope.committed_recipe_origin, &mut work, 1)?;
+                let action = children::<false, _, _>(action, &mut work, 1)?;
+                add(
+                    size_of::<crate::events::ActionEnvelope>(),
+                    add(add(authorization, origin)?, action)?,
+                )?
+            };
+            let fee = reserve(ctx, bytes, maximum)?;
+            Ok(OwnedTickEnvelope {
+                value: Some(crate::events::ActionEnvelope {
+                    governance_authorization: envelope.governance_authorization.clone(),
+                    committed_recipe_origin: envelope.committed_recipe_origin.clone(),
+                    id: envelope.id,
+                    action: action.clone(),
+                }),
+                _fee: fee,
+            })
+        })
+    }
+
     pub fn clone_override_action_envelope(
         &mut self,
         source: &Action,

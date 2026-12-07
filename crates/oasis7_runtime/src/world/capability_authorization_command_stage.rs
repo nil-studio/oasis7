@@ -79,7 +79,7 @@ pub(super) use module_call_ports::{
     ModuleBusinessFailureView, ModuleCallFailureForTarget, ModuleCallFaultOf, ModuleCallOutput,
     ModuleCallTarget, ModuleManifestView, ModulePreparationFailure, ModulePreparationFaultOf,
     ModuleTraceOwner, ModuleVmFailureView, PreparedPolicyCall, execute_module_call_for_target,
-    legacy_module_call_error,
+    execute_module_call_for_target_with_trace, legacy_module_call_error,
 };
 
 pub(super) struct PreparedCapabilityAuthorizationProjection {

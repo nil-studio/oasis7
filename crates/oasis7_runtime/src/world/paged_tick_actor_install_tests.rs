@@ -231,7 +231,7 @@ fn placeholder_is_heapless_and_never_becomes_a_registered_cell() {
     placeholder_is_heapless(&cell);
     drop(cell);
 
-    let mut world = World::new();
+    let world = World::new();
     let before = serde_cbor::to_vec(&world.state).unwrap();
     let memory = MemoryBudget::new(16 << 20, 0).unwrap();
     let mut io = quota();

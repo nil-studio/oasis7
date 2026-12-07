@@ -508,3 +508,72 @@ fn module_suffix_literal_parts_match_the_original_fields_and_pre_admit_bytes() {
         .is_err()
     );
 }
+
+#[test]
+fn pricing_envelope_keeps_metadata_before_final_override_and_admits_before_clone() {
+    let source: crate::events::ActionEnvelope = serde_json::from_value(serde_json::json!({
+        "id": 73,
+        "action": serde_json::to_value(source()).unwrap(),
+        "governance_authorization": {
+            "schema_version": 1, "world_id": "world-β", "chain_id": "chain",
+            "genesis_digest": "a".repeat(64), "parent_position": 19,
+            "parent_record_id": "parent", "parent_state_root": "b".repeat(64),
+            "policy_digest": "c".repeat(64), "controller_account_id": "controller",
+            "nonce": 23, "valid_from_position": 17, "valid_through_position": 29,
+            "signatures": {"signer": "signed-界"}
+        },
+        "committed_recipe_origin": {
+            "submission": {
+                "verified_player_id": "player", "public_key": "d".repeat(64),
+                "auth_nonce": 31, "hosted_registration_nonce": "registration",
+                "requester_agent_id": "agent", "factory_id": "factory", "recipe_id": "recipe"
+            },
+            "consensus_action_id": 37, "consensus_submitter_player_id": "player",
+            "action_payload_hash": "e".repeat(64), "committed_height": 41,
+            "action_root": "f".repeat(64)
+        }
+    }))
+    .unwrap();
+    let action = Action::QueryObservation {
+        agent_id: "pricing-界".into(),
+    };
+    let mut expected = source.clone();
+    expected.action = action.clone();
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+    let pricing = ctx
+        .clone_pricing_action_envelope(&source, &action, 1 << 19)
+        .unwrap();
+    let n = pricing._fee.bytes();
+    assert!(n > size_of::<crate::events::ActionEnvelope>());
+    assert_eq!(pricing.envelope(), &expected);
+    let final_override = ctx
+        .clone_override_action_envelope(&action, source.id, 1 << 19)
+        .unwrap();
+    assert!(final_override.envelope().governance_authorization.is_none());
+    assert!(final_override.envelope().committed_recipe_origin.is_none());
+    assert_eq!(final_override.envelope().id, source.id);
+    drop(final_override);
+    drop(pricing);
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+    for available in [0, n - 1, n] {
+        let memory = MemoryBudget::new(1024 + available, 0).unwrap();
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+        let result = ctx.clone_pricing_action_envelope(&source, &action, 1 << 19);
+        if available < n {
+            assert!(result.is_err());
+            assert!(ctx.is_poisoned());
+            assert_eq!(memory.used(), 1024);
+        } else {
+            let pricing = result.unwrap();
+            drop(ctx);
+            assert_eq!(pricing.envelope(), &expected);
+            assert_eq!(memory.used(), n);
+            drop(pricing);
+            assert_eq!(memory.used(), 0);
+        }
+    }
+}
