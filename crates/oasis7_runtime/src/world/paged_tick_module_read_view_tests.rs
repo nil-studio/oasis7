@@ -432,3 +432,250 @@ fn latest_sources_feed_actual_paid_selector_with_hot_clone_apply_oracle() {
         && row.manifest.version == "v2"
         && row.manifest.wasm_hash == "new-artifact-hash"));
 }
+
+#[test]
+fn pending_artifact_feeds_actual_raw_request_and_cache_hit_ignores_foreign_view() {
+    use crate::world::capability_authorization_command_stage::{
+        IndexedCommandControl, OrdinaryRawModuleInput, TrustedCommandStage,
+    };
+    use crate::world::paged_actions::tests::{bootstrap, limits, owner_world, pages, parent};
+    use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let mut world = World::new();
+    world
+        .module_artifact_bytes
+        .insert("hash".into(), Arc::from(&[1u8, 2][..]));
+    let owner = bootstrap(world, &p);
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let owner = owner
+        .bootstrap_effects(&mut p.clone(), &mut ctx)
+        .map_err(|(_, error)| error)
+        .unwrap();
+    let mut rows = ModuleRows::new(owner_world(&owner), &mut ctx).unwrap();
+    let expected = vec![7u8; 8193];
+    rows.contribute_artifact("hash", Some(&expected), 8 << 20, &mut ctx)
+        .unwrap();
+    let source_pointer = rows.artifacts["hash"].value.as_ref().unwrap().as_ptr();
+    let mut tx = ExecutionTransaction::begin(
+        parent(owner.roots().clone()),
+        [8; 32],
+        &p,
+        &memory,
+        limits(),
+    )
+    .unwrap();
+    let mut sink = p.clone();
+    let control =
+        IndexedCommandControl::new(&mut tx, &p, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
+    let mut stage = TrustedCommandStage::new_indexed(owner_world(&owner), &control).unwrap();
+    let manifest = record("v1").manifest;
+    stage
+        .with_prepared_ordinary_raw_request_for_test(
+            &control,
+            OrdinaryRawModuleInput {
+                module_id: "actual-instance",
+                trace_id: "actual-trace",
+                bytes: &[5, 6],
+                manifest: &manifest,
+            },
+            rows.view(),
+            |request| {
+                let request = request.expect("actual latest artifact must produce a request");
+                assert_eq!(request.module_id, "actual-instance");
+                assert_eq!(request.wasm_hash, "hash");
+                assert_eq!(request.input, [5, 6]);
+                assert_eq!(request.wasm_bytes.as_ref(), expected.as_slice());
+                assert_ne!(
+                    request.wasm_bytes.as_ptr(),
+                    source_pointer,
+                    "Pending must own a new qualified Arc allocation"
+                );
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        rows.artifacts["hash"].value.as_ref().unwrap().as_ptr(),
+        source_pointer
+    );
+    assert_eq!(rows.artifacts["hash"].value.as_ref().unwrap(), &expected);
+    // This real Latest view has a different pool. A cache hit must not even
+    // attempt artifact lookup (which would be a typed pool failure).
+    let foreign = MemoryBudget::new(4 << 20, 0).unwrap();
+    let foreign_world = World::new();
+    let mut fq = quota();
+    let mut foreign_ctx =
+        ControlPageContext::new(&foreign, &mut fq, work(), 1_000_000, || false).unwrap();
+    let mut foreign_rows = ModuleRows::new(&foreign_world, &mut foreign_ctx).unwrap();
+    foreign_rows
+        .contribute_artifact("hash", Some(&[99]), 1 << 20, &mut foreign_ctx)
+        .unwrap();
+    stage
+        .with_prepared_ordinary_raw_request_for_test(
+            &control,
+            OrdinaryRawModuleInput {
+                module_id: "actual-instance",
+                trace_id: "hit",
+                bytes: &[],
+                manifest: &manifest,
+            },
+            foreign_rows.view(),
+            |request| {
+                assert_eq!(request.unwrap().wasm_bytes.as_ref(), expected.as_slice());
+            },
+        )
+        .unwrap();
+    assert!(!control.has_failure());
+    assert!(!control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+    drop(foreign_rows);
+    drop(foreign_ctx);
+    assert_eq!(foreign.used(), 0);
+    drop(rows); // source Vec and its actual fee may now retire; cache Arc is independent.
+    stage
+        .with_prepared_ordinary_raw_request_for_test(
+            &control,
+            OrdinaryRawModuleInput {
+                module_id: "actual-instance",
+                trace_id: "after-source-drop",
+                bytes: &[],
+                manifest: &manifest,
+            },
+            ModuleReadView::base(owner_world(&owner)),
+            |request| {
+                assert_eq!(request.unwrap().wasm_bytes.as_ref(), expected.as_slice());
+            },
+        )
+        .unwrap();
+    drop(stage);
+    drop(control);
+    drop(ctx);
+    drop(tx);
+    drop(owner);
+    drop(sink);
+    drop(p);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn pending_artifact_raw_funding_and_copy_work_fail_as_typed_fatal_not_missing() {
+    use crate::world::capability_authorization_command_stage::{
+        IndexedCommandControl, ModuleCallFailureForTarget, OrdinaryRawModuleInput,
+        RawCommandWorker, TrustedCommandStage,
+    };
+    use crate::world::paged_actions::tests::{bootstrap, limits, owner_world, pages, parent};
+    use oasis7_formal_protocol::{
+        incremental_execution::ExecutionTransaction, incremental_value::ValueTreeError,
+    };
+    use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+    use oasis7_world_state::control_page_cbor::ControlPageError;
+    use std::{path::Path, sync::atomic::AtomicBool};
+    const LIMIT: usize = 64 << 20;
+    for mode in 0..2 {
+        let memory = MemoryBudget::new(LIMIT, 0).unwrap();
+        let p = pages(&memory);
+        let owner = bootstrap(World::new(), &p);
+        let mut q = quota();
+        let mut staging =
+            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+        let owner = owner
+            .bootstrap_effects(&mut p.clone(), &mut staging)
+            .map_err(|(_, error)| error)
+            .unwrap();
+        let mut rows = ModuleRows::new(owner_world(&owner), &mut staging).unwrap();
+        rows.contribute_artifact("hash", Some(&vec![7u8; 64 << 10]), 8 << 20, &mut staging)
+            .unwrap();
+        drop(staging);
+        // Source construction is complete. The test control's 32KiB byte
+        // allowance exceeds all small-key/cache metadata but cannot copy this
+        // actual 64KiB Pending payload into an Arc.
+        let mut allowance = work();
+        if mode == 1 {
+            allowance.bytes_remaining = 32 << 10;
+        }
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut q, allowance, 1_000_000, || false).unwrap();
+        let mut tx = ExecutionTransaction::begin(
+            parent(owner.roots().clone()),
+            [8; 32],
+            &p,
+            &memory,
+            limits(),
+        )
+        .unwrap();
+        let mut sink = p.clone();
+        let control =
+            IndexedCommandControl::new(&mut tx, &p, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
+        let mut stage = TrustedCommandStage::new_indexed(owner_world(&owner), &control).unwrap();
+        let filler = if mode == 0 {
+            Some(
+                memory
+                    .reserve(LIMIT - memory.used() - 1, MemoryClass::Ordinary)
+                    .unwrap(),
+            )
+        } else {
+            None
+        };
+        let cancelled = AtomicBool::new(false);
+        let worker = RawCommandWorker {
+            executable: WorkerExecutableV1::FixturePath(Path::new(
+                "not-called-before-artifact-admission",
+            )),
+            limits: WorkerLimitsV1 {
+                address_space_bytes: 1 << 20,
+                max_request_bytes: 1 << 20,
+                max_output_bytes: 1 << 20,
+                wall_time_ms: 1000,
+            },
+            cancelled: &cancelled,
+            maximum_owned: 8 << 20,
+        };
+        let manifest = record("v1").manifest;
+        let result = stage.call_indexed_ordinary_module_raw(
+            &control,
+            OrdinaryRawModuleInput {
+                module_id: "actual-instance",
+                trace_id: "failure",
+                bytes: &[],
+                manifest: &manifest,
+            },
+            rows.view(),
+            &worker,
+        );
+        if mode == 0 {
+            assert!(matches!(
+                result,
+                Err(ModuleCallFailureForTarget::Fatal(PagedActionError::Page(
+                    ControlPageError::Value(ValueTreeError::Memory(_))
+                )))
+            ));
+        } else {
+            assert!(matches!(
+                result,
+                Err(ModuleCallFailureForTarget::Fatal(PagedActionError::Page(
+                    ControlPageError::Value(ValueTreeError::ResourceLimited(
+                        "control consumer bytes"
+                    ))
+                )))
+            ));
+        }
+        assert_eq!(
+            rows.artifacts["hash"].value.as_ref().unwrap().len(),
+            64 << 10
+        );
+        control.with_io(|tx, _, _, ctx| {
+            assert!(ctx.is_poisoned());
+            assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());
+        });
+        drop(stage);
+        drop(control);
+        drop(ctx);
+        drop(tx);
+        drop(rows);
+        drop(owner);
+        drop(sink);
+        drop(p);
+        drop(filler);
+        assert_eq!(memory.used(), 0);
+    }
+}

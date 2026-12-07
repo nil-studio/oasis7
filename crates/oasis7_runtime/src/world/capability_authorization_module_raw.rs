@@ -48,6 +48,35 @@ where
 }
 
 impl TrustedCommandStage<'_> {
+    /// Test-only observation of the real ordinary request preparation. The
+    /// request and its cache/input funding remain alive throughout inspect;
+    /// the higher-ranked callback cannot return a borrow of the request.
+    #[cfg(test)]
+    pub(in crate::world) fn with_prepared_ordinary_raw_request_for_test<R, W, C, T>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        input: OrdinaryRawModuleInput<'_>,
+        modules: ModuleReadView<'_>,
+        inspect: impl for<'request> FnOnce(Option<&'request oasis7_wasm_abi::ModuleCallRequest>) -> T,
+    ) -> Result<T, crate::WorldError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let prepared = self.prepare_indexed_module_request(
+            io,
+            IndexedModuleRequestInput {
+                manifest: input.manifest,
+                module_id: input.module_id,
+                trace_id: input.trace_id,
+                bytes: input.bytes,
+            },
+            modules,
+            CacheRecency::Refresh,
+        )?;
+        Ok(inspect(prepared.request()))
+    }
     /// Only non-Factory consumers may publish this Stage cache mutation now.
     /// Factory must apply the same kernel to its isolated complete call plan.
     /// The explicit closed module view is never replaced by a base fallback.

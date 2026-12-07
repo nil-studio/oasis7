@@ -136,9 +136,7 @@ impl<'a> MaterialRows<'a> {
                     | DomainEvent::BodyInterfaceExpandRejected { .. }
                     | DomainEvent::BodyInterfaceExpanded { .. }
             ) {
-                return Err(PagedActionError::Invalid(
-                    "tick body material domain",
-                ));
+                return Err(PagedActionError::Invalid("tick body material domain"));
             }
             self.prepare_normalization(maximum, ctx)
         })

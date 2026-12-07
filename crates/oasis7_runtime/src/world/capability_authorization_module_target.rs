@@ -165,10 +165,9 @@ where
         &self,
         module_id: &str,
     ) -> Result<Self::Manifest, ModulePreparationFaultOf<Self>> {
-        let outcome =
-            self.control.with_io(|tx, _, _, ctx| {
-                tx.contribute(|_| {
-                    ctx.contribute(
+        let outcome = self.control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.contribute(
                         |ctx| -> Result<
                             Result<Self::Manifest, Self::BusinessFailure>,
                             PagedActionError,
@@ -226,8 +225,8 @@ where
                             )?))
                         },
                     )
-                })
-            });
+            })
+        });
         match outcome {
             Ok(Ok(manifest)) => Ok(manifest),
             Ok(Err(error)) => Err(ModulePreparationFailure::Business(error)),
