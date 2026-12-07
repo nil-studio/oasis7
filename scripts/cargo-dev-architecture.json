@@ -457,6 +457,9 @@
           "name": "oasis7_wasm_executor"
         },
         {
+          "name": "oasis7_protected_bft"
+        },
+        {
           "name": "wasmtime"
         }
       ],
@@ -2700,6 +2703,69 @@
       "required_profiles": [
         "default",
         "protected_bft_luna_key",
+        "default_test"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ]
+    },
+    {
+      "key": "distfs-protected-bft-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#compile-topology-governance",
+      "roots": [
+        {
+          "name": "oasis7_distfs",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_protected_bft"
+        },
+        {
+          "name": "oasis7_consensus"
+        },
+        {
+          "name": "postgres"
+        },
+        {
+          "name": "cryptoki"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "default_test",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "DistFS stays isolated from oasis7_protected_bft, oasis7_consensus, postgres, and cryptoki after transitional facade retirement (#8416/#8519)"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
         "default_test"
       ],
       "test_kinds": [
