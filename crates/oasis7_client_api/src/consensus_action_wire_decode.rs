@@ -436,18 +436,14 @@ mod tests {
             ],
             false,
         );
-        let recognized_broken = network_map(
-            &[("version", &[2]), ("body", &wrong_body)],
-            false,
-        );
+        let recognized_broken = network_map(&[("version", &[2]), ("body", &wrong_body)], false);
         for (name, bytes) in [
             ("v2_missing_origin", missing_origin_v2),
             ("explicit_null_origin", null_origin),
             ("v2_invalid_body", recognized_broken),
         ] {
             let mut codec = Codec::default();
-            let result = decode_consensus_action_payload_envelope_with(&bytes, &mut codec)
-                .unwrap();
+            let result = decode_consensus_action_payload_envelope_with(&bytes, &mut codec).unwrap();
             assert!(result.is_err(), "{name}");
             assert!(!codec.calls.contains(&"runtime"), "{name}");
             if name == "explicit_null_origin" {
