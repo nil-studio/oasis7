@@ -9,7 +9,7 @@ use oasis7_node::{
     NodeBftExecutionConfigV2, NodeBftExecutionContextV1, NodeBftExecutionContextV2,
     NodeBftExecutionHeadV1, NodeBftExecutionHeadV2, VerifiedBftCommitCertificateV1,
 };
-use oasis7_proto::distributed_bft::v2::{BftBlockV2, BftCommitCertificateV2};
+use oasis7_bft_protocol::v2::{BftBlockV2, BftCommitCertificateV2};
 use std::fs;
 use std::path::Path;
 

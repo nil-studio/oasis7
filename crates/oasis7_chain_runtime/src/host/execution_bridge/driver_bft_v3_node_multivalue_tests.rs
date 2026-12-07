@@ -447,7 +447,7 @@ fn wire3_candidate_read_keyproof_native_opt_in_is_typed_and_does_not_install_vot
         .unwrap();
 }
 fn read_keyproof_case() {
-    use oasis7_proto::distributed_bft::v3::{
+    use oasis7_bft_protocol::v3::{
         BftCandidateReadBodyV3, BftCandidateReadOperationV3, BftVotePhaseV3, BftVoteValueV3,
     };
     let h = qualified_handoff_v3_with_count_and_setup(1, |_| {});
