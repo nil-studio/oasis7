@@ -549,3 +549,32 @@ fn mailbox_cancel_foreign_pool_and_unwind_preserve_canonical_source() {
         assert_eq!(foreign.used(), 0);
     }
 }
+
+#[test]
+fn replacing_large_base_mailbox_prepays_old_graph_before_ready() {
+    let mut world = World::new();
+    let pos = GeoPos::new(0, 0, 0);
+    let mut cell = AgentCell::new(AgentState::new("base", pos), 0);
+    for _ in 0..2048 {
+        cell.mailbox.push_back(registered_event("base", pos));
+    }
+    world.state.agents.insert("base".into(), cell);
+    let before = serde_cbor::to_vec(&world.state).unwrap();
+    let memory = MemoryBudget::new(32 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut staging =
+        ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let mut rows = AgentRows::new(&world);
+    stage_registration(&mut rows, "base", pos, &mut staging);
+    drop(staging);
+    let mut bounded = work();
+    bounded.visits_remaining = 512;
+    let mut ctx = ControlPageContext::new(&memory, &mut io, bounded, 1_000_000, || false).unwrap();
+    assert!(
+        PreparedAgentFields::prepare(rows, &AgentFieldAllocations::default(), &mut ctx).is_err()
+    );
+    assert!(ctx.is_poisoned());
+    assert_eq!(serde_cbor::to_vec(&world.state).unwrap(), before);
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+}

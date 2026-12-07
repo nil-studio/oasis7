@@ -42,6 +42,7 @@ fn snapshot_authorization_view(
 }
 #[derive(Debug)]
 pub enum PagedActionError {
+    RuleWorker(super::paid_rule_worker::PaidRuleWorkerFailure),
     Page(ControlPageError),
     Execution(ExecutionError),
     World(crate::WorldError),
@@ -547,3 +548,19 @@ mod raw_command_worker_tests;
 #[cfg(test)]
 #[path = "paged_mixed_frame_tests.rs"]
 mod mixed_frame_tests;
+
+#[cfg(test)]
+#[path = "paid_rule_worker_tests.rs"]
+mod rule_worker_tests;
+
+#[cfg(test)]
+#[path = "paid_rule_preparation_tests.rs"]
+mod rule_preparation_tests;
+
+#[cfg(test)]
+#[path = "paid_rule_action_tests.rs"]
+mod rule_action_tests;
+
+#[cfg(test)]
+#[path = "paged_action_envelope_json_tests.rs"]
+mod action_envelope_json_tests;

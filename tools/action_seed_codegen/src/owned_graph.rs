@@ -150,7 +150,13 @@ fn render(model: &Model) -> Result<BTreeMap<String, String>, String> {
     let mut files = BTreeMap::new();
     let mut chunks = Vec::new();
     let mut chunk = String::new();
-    for name in model.closure_from(&["WorldEvent", "Action", "RuleDecision", "ModuleCallInput"])? {
+    for name in model.closure_from(&[
+        "WorldEvent",
+        "Action",
+        "RuleDecision",
+        "ModuleCallInput",
+        "AgentCell",
+    ])? {
         let (path, decl) = &model.types[&name];
         audit(model, &name, decl)?;
         let ty = model.name(&name)?;

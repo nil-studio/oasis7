@@ -2,6 +2,9 @@
 use super::*;
 use serde::de::Error as _;
 
+#[path = "module_output_wire_raw_validation.rs"]
+mod raw_validation;
+
 impl Wire for serde_json::Value {
     fn read<'de, D: de::Deserializer<'de>, C: FnMut() -> bool>(
         seed: Seed<'_, '_, '_, C, Self>,
@@ -659,7 +662,12 @@ fn parse_raw_json<C: FnMut() -> bool, E: de::Error>(
     text: &str,
 ) -> std::result::Result<serde_json::Value, E> {
     const RAW_WHITESPACE: [char; 4] = [' ', '\n', '\t', '\r'];
-    if text.starts_with(RAW_WHITESPACE) || text.ends_with(RAW_WHITESPACE) {
+    if state.borrow().rule_json_diagnostics {
+        // The original RawValue seed validates this before it parses a Value.
+        // Keep that error and precedence in Rule mode; the typed wire path
+        // still uses its closed shape error for the same text.
+        raw_validation::validate_raw_value::<C, E>(state, text, depth)?;
+    } else if text.starts_with(RAW_WHITESPACE) || text.ends_with(RAW_WHITESPACE) {
         return Err(shape());
     }
     // Pinned serde_json IoRead owns one reusable Vec<u8> scratch. It appends

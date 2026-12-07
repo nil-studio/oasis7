@@ -765,10 +765,21 @@ Electricity,
 Data,
 });
 
+// Source: crates/oasis7_domain_types/src/world_resource.rs :: ResourceStock
+owned_struct!(oasis7_agent_api::world_resource::ResourceStock,{
+amounts:std::collections::BTreeMap<oasis7_agent_api::world_action::ResourceKind, i64>,
+});
+
 // Source: crates/oasis7_world_state/src/main_token.rs :: RestrictedStarterClaimRefundSink
 owned_enum!(crate::main_token::RestrictedStarterClaimRefundSink,{
 BeneficiaryRestrictedBalance,
 SourceTreasuryBucket,
+});
+
+// Source: crates/oasis7_domain_types/src/world_entity.rs :: RobotBodySpec
+owned_struct!(oasis7_agent_api::world_entity::RobotBodySpec,{
+kind:String,
+height_cm:i64,
 });
 
 // Source: crates/oasis7_world_state/src/snapshot.rs :: RollbackEvent
@@ -829,18 +840,4 @@ owned_enum!(crate::rules::RuleVerdict,{
 Allow,
 Deny,
 Modify,
-});
-
-// Source: crates/oasis7_client_api/src/safe_alternative.rs :: SafeAlternativeCommandV1
-owned_struct!(oasis7_client_api::safe_alternative::SafeAlternativeCommandV1,{
-api_rev:u32,
-client_operation_id:String,
-world_id:String,
-genesis_digest:String,
-branch_id:String,
-reorg_epoch:u64,
-agent_id:String,
-owner_binding:String,
-owner_generation:u64,
-operation:oasis7_client_api::safe_alternative::SafeAlternativeOperationV1,
 });

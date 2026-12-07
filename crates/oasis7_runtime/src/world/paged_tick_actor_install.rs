@@ -119,6 +119,10 @@ impl PreparedAgentFields {
         // map and its sparse DATA rows are both still readable.
         ctx.charge_work(rows.registered.len() as u64 + 1, 0)?;
         for id in rows.registered.keys() {
+            super::pay_lookup(rows.base.state.agents.len(), id, ctx)?;
+            if let Some(old) = rows.base.state.agents.get(id) {
+                ctx.visit_tick_agent_cell_drop_source(old, 0)?;
+            }
             let read = rows.read(id, ctx)?.expect("registered source");
             let valid = if let Some(crate::DomainEvent::AgentRegistered { agent_id, .. }) =
                 read.mailbox().get(0, ctx)?

@@ -87,6 +87,19 @@ impl EventDomain {
 }
 
 impl TrustedCommandStage<'_> {
+    /// Borrow current allocator metadata for a DATA event. This does not
+    /// advance the prefix or authorize publication.
+    pub(in crate::world) fn current_event_metadata<'a>(
+        &self,
+        cause: Option<&'a crate::CausedBy>,
+    ) -> oasis7_world_state::control_page_cbor::TickEventMeta<'a> {
+        oasis7_world_state::control_page_cbor::TickEventMeta {
+            id: self.next_event_id(),
+            time: self.now,
+            caused_by: cause,
+        }
+    }
+
     /// Consume one fully owned module DATA event into this exact indexed Stage.
     ///
     /// The backend identity check binds the consumer to the Stage's actual

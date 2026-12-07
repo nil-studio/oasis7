@@ -143,6 +143,14 @@ impl<'a> AgentRows<'a> {
             // The latest map separately admits its nodes and physical key.
             let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
             let update = Update::new(id, Admitted::new(cell, marker), ctx)?;
+            pay_lookup(self.registered.len(), id, ctx)?;
+            if let Some(old) = self.registered.get(id) {
+                ctx.visit_tick_agent_cell_drop_source(old.value.cell(), 0)?;
+            }
+            pay_lookup(self.mailboxes.len(), id, ctx)?;
+            if let Some(old) = self.mailboxes.get(id) {
+                old.value.pay_drop(ctx)?;
+            }
             latest(
                 &mut self.registered,
                 &mut self.registered_structure,

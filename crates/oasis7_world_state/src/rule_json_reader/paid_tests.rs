@@ -139,19 +139,36 @@ fn paid_rule_value_raw_private_direct_and_content_original_oracles() {
     use crate::control_page_cbor::{RuleJsonValueFailure, read_rule_json_value};
     use oasis7_proto::memory_budget::MemoryClass;
     use serde::Deserialize;
-    for input in [
+    let deeply_nested = format!("{}0{}", "[".repeat(128), "]".repeat(128));
+    let over_nested = format!("{}0{}", "[".repeat(129), "]".repeat(129));
+    let inputs = vec![
         json!({"$serde_json::private::RawValue":"{\"k\":[1,2,3]}"}),
         json!({"$serde_json::private::RawValue":"["}),
         json!({"$serde_json::private::RawValue":false}),
         json!({"$serde_json::private::RawValue":"1 trailing"}),
         json!({"$serde_json::private::RawValue":"\"nested text\""}),
+        json!({"$serde_json::private::RawValue":" [1]"}),
+        json!({"$serde_json::private::RawValue":"[1] "}),
+        // RawValue checks whitespace before parsing the malformed JSON body.
+        json!({"$serde_json::private::RawValue":" [,"}),
+        // Syntax before a later RawValue token keeps the syntax error first.
+        json!({"$serde_json::private::RawValue":"[? , {\"$serde_json::private::RawValue\":\"0\"}]"}),
+        // A nested RawValue is reported before trailing garbage is examined.
+        json!({"$serde_json::private::RawValue":"[{\"$serde_json::private::RawValue\":\"0\"}] garbage"}),
+        json!({"$serde_json::private::RawValue":deeply_nested}),
+        json!({"$serde_json::private::RawValue":over_nested}),
         json!({"nested":{},"other":[]}),
-    ] {
+    ];
+    for input in inputs {
         for buffered in [false, true] {
             let memory = MemoryBudget::new(32 << 20, 0).unwrap();
             let mut quota = io();
+            let mut allowance = work();
+            // Let the pinned serde_json recursion limit, rather than the
+            // independent control depth limit, decide the deep raw case.
+            allowance.max_depth = 512;
             let mut ctx =
-                ControlPageContext::new(&memory, &mut quota, work(), 100_000, || false).unwrap();
+                ControlPageContext::new(&memory, &mut quota, allowance, 100_000, || false).unwrap();
             // Physical Value::clone is a real, separately admitted source
             // producer. It intentionally does not deserialize/consume a magic
             // first key before the leaf under test can observe it.

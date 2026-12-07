@@ -26,6 +26,18 @@ pub fn prepare_agent_move(
     })
 }
 
+/// Validate the original registration contract without constructing a cell.
+/// This shared predicate conveys neither action eligibility nor publication.
+pub fn registration_contract_rejection(version: u8, agent_id: &str) -> Option<&'static str> {
+    if version > 1 {
+        Some("unsupported_registration_contract")
+    } else if version == 1 && agent_id.starts_with("industrial:") {
+        Some("industrial_identity_requires_delivery")
+    } else {
+        None
+    }
+}
+
 #[derive(Debug)]
 pub struct PreparedCorePolicyEvent {
     event: DomainEvent,
@@ -76,11 +88,10 @@ impl PreparedCorePolicyEvent {
                 pos,
                 registration_contract_version,
             } => {
-                if *registration_contract_version > 1 {
-                    return Err(invalid("unsupported_registration_contract"));
-                }
-                if *registration_contract_version == 1 && agent_id.starts_with("industrial:") {
-                    return Err(invalid("industrial_identity_requires_delivery"));
+                if let Some(reason) =
+                    registration_contract_rejection(*registration_contract_version, agent_id)
+                {
+                    return Err(invalid(reason));
                 }
                 let mut cell = AgentCell::new(AgentState::new(agent_id, *pos), now);
                 cell.activity = Some(AgentActivityV1::idle(now));
@@ -420,3 +431,7 @@ impl<K: Ord + Serialize, V: Serialize> Serialize for SparseMap<'_, K, V> {
 #[cfg(test)]
 #[path = "core_policy_move_tests.rs"]
 mod move_tests;
+
+#[cfg(test)]
+#[path = "core_policy_registration_tests.rs"]
+mod registration_tests;

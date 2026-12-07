@@ -226,3 +226,12 @@ mod materials;
 
 #[path = "paged_tick_core_era.rs"]
 mod core_era;
+
+#[path = "paged_tick_core_preflight.rs"]
+mod core_preflight;
+
+#[path = "paged_tick_core_publication.rs"]
+mod core_publication;
+
+#[path = "paged_tick_rule_phase.rs"]
+mod rule_phase;

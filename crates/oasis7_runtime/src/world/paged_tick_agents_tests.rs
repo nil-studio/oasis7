@@ -209,3 +209,54 @@ fn shared_recipient_route_matches_native_fifo_for_distinct_equal_and_missing_act
     drop(rows);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn reregistration_prepays_pending_domain_graph_destruction_before_removing_delta() {
+    let base = World::new();
+    let pos = GeoPos::new(0, 0, 0);
+    let memory = MemoryBudget::new(32 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut staging =
+        ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let mut rows = AgentRows::new(&base);
+    rows.contribute_registration("new", pos, 1, 1 << 20, &mut staging)
+        .unwrap();
+    let event = crate::DomainEvent::AgentRegistered {
+        agent_id: "new".into(),
+        pos,
+        registration_contract_version: 0,
+    };
+    for _ in 0..256 {
+        rows.append_mailbox_data("new", &event, 1 << 20, &mut staging)
+            .unwrap();
+    }
+    drop(staging);
+    let before = memory.used();
+    let mut bounded = work();
+    bounded.visits_remaining = 512;
+    let mut ctx = ControlPageContext::new(&memory, &mut io, bounded, 1_000_000, || false).unwrap();
+    let result = rows.contribute_registration("new", GeoPos::new(1, 2, 3), 2, 1 << 20, &mut ctx);
+    assert!(matches!(
+        result,
+        Err(PagedActionError::Page(ControlPageError::Value(
+            oasis7_formal_protocol::incremental_value::ValueTreeError::ResourceLimited(
+                "control consumer visits"
+            )
+        )))
+    ));
+    assert!(ctx.is_poisoned());
+    assert_eq!(
+        rows.mailboxes["new"].value.len(),
+        256,
+        "failed admission removed pending source"
+    );
+    assert_eq!(
+        rows.registered["new"].value.cell().state.pos,
+        pos,
+        "failed admission replaced source cell"
+    );
+    drop(ctx);
+    assert_eq!(memory.used(), before);
+    drop(rows);
+    assert_eq!(memory.used(), 0);
+}

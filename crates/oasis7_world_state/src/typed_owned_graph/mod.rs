@@ -10,6 +10,7 @@ use std::{
     mem::size_of,
 };
 mod domain_event;
+mod drop_source;
 mod effect_intent;
 pub use effect_intent::OwnedTickEffectIntent;
 mod module_manifest;

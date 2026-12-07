@@ -148,3 +148,21 @@ impl Graph for serde_json::Value {
         }
     }
 }
+
+// Rust 1.96 VecDeque::clone allocates with_capacity(self.len()) before
+// extending cloned elements; clone_from has a different reuse contract and
+// is not used by this mode. Retained graphs keep the real backing capacity.
+impl<T: Graph> Graph for std::collections::VecDeque<T> {
+    fn children<const R: bool, C: FnMut() -> bool>(
+        &self,
+        w: &mut Work<'_, '_, C>,
+        d: usize,
+    ) -> Result<usize> {
+        w.scan(add(self.len(), 1)?, 0, d)?;
+        let mut n = mul(if R { self.capacity() } else { self.len() }, size_of::<T>())?;
+        for value in self {
+            n = add(n, children::<R, _, _>(value, w, d + 1)?)?;
+        }
+        Ok(n)
+    }
+}

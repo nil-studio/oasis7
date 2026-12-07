@@ -67,6 +67,17 @@ impl MailboxDelta {
             _holder: holder,
         })
     }
+    pub(super) fn pay_drop<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        self.check(ctx)?;
+        ctx.charge_work(amount(add(self.values.len(), 1)?)?, 0)?;
+        for value in &self.values {
+            ctx.visit_tick_domain_event_drop_source(value, 0)?;
+        }
+        Ok(())
+    }
     pub(super) fn len(&self) -> usize {
         self.values.len()
     }

@@ -6,6 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use syn::{Fields, GenericArgument, Item, PathArguments, Type};
+mod action_json_profile;
 mod bindings;
 mod emitter;
 mod fixtures;
@@ -472,7 +473,7 @@ impl Model {
             "Vec" | "Option" | "Box" | "String" | "bool" | "u8" | "u16" | "u32" | "u64"
             | "usize" | "i8" | "i16" | "i32" | "i64" | "f32" | "f64" => n.into(),
             "T" => "T".into(),
-            "BTreeMap" | "BTreeSet" => format!("std::collections::{n}"),
+            "BTreeMap" | "BTreeSet" | "VecDeque" => format!("std::collections::{n}"),
             "Value" => "serde_json::Value".into(),
             "PatchPath" | "JsonValue" | "ProposalId" | "WorldTime" | "WorldEventId"
             | "ActionId" | "LocationId" => self
@@ -520,6 +521,12 @@ impl Model {
                     || p == "crates/oasis7_agent_api/src/game.rs"
                 {
                     format!("oasis7_agent_api::game::{n}")
+                } else if p == "crates/oasis7_domain_types/src/world_entity.rs" {
+                    format!("oasis7_agent_api::world_entity::{n}")
+                } else if p == "crates/oasis7_domain_types/src/world_resource.rs"
+                    && n == "ResourceStock"
+                {
+                    format!("oasis7_agent_api::world_resource::{n}")
                 } else if p.starts_with("crates/oasis7_agent_api/")
                     || p.starts_with("crates/oasis7_domain_types/")
                 {
@@ -736,6 +743,7 @@ fn produce_all(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
     produce(root, check, inspect)?;
     if !inspect {
         prepare_profile::produce(root, check)?;
+        action_json_profile::produce(root, check)?;
         rule_json::produce(root, check)?;
         owned_graph::produce(root, check)?;
     }

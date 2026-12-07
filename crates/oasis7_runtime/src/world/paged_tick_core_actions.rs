@@ -27,6 +27,11 @@ pub(super) struct OwnedCoreActorBody {
     value: OwnedTickDomainEvent,
 }
 impl OwnedCoreActorBody {
+    #[cfg(test)]
+    pub(super) fn from_paid_domain_for_test(value: OwnedTickDomainEvent) -> Self {
+        Self { value }
+    }
+
     pub(super) fn event(&self) -> &DomainEvent {
         self.value.value()
     }
@@ -313,6 +318,35 @@ where
                 ctx.contribute(|ctx| {
                     ctx.qualify_owned_control_allocations()?;
                     ctx.charge_work(1, size_of::<Action>() as u64)?;
+                    if matches!(&envelope.action, Action::RegisterAgent { .. }) {
+                        ctx.charge_work(1, 11)?;
+                    }
+                    if let Some(note) =
+                        crate::world::event_processing::industrial_registration_rejection(
+                            &envelope.action,
+                        )
+                    {
+                        let fee =
+                            reserve_reason(add(size_of::<String>(), note.len())?, maximum, ctx)?;
+                        let mut notes = Vec::with_capacity(1);
+                        if notes.capacity() != 1 {
+                            return Err(PagedActionError::Invalid(
+                                "core registration notes capacity",
+                            ));
+                        }
+                        let text = note.to_owned();
+                        if text.capacity() != note.len() {
+                            return Err(PagedActionError::Invalid(
+                                "core registration note capacity",
+                            ));
+                        }
+                        notes.push(text);
+                        let reason = OwnedCoreActorReason {
+                            value: RejectReason::RuleDenied { notes },
+                            fee,
+                        };
+                        return action_rejected_body(envelope.id, &reason, maximum, ctx).map(Some);
+                    }
                     match &envelope.action {
                         Action::RegisterAgent { agent_id, pos } => {
                             let exists = self.agents.read(agent_id, ctx)?.is_some();

@@ -1,3 +1,14 @@
+pub(in crate::world) fn industrial_registration_rejection(
+    action: &crate::Action,
+) -> Option<&'static str> {
+    match action {
+        crate::Action::RegisterAgent { agent_id, .. } if agent_id.starts_with("industrial:") => {
+            Some("industrial_identity_requires_delivery")
+        }
+        _ => None,
+    }
+}
+
 use super::super::capability_authorization::CapabilityInvocationContext;
 use super::super::{
     Action, ActionEnvelope, ActionId, CausedBy, CrisisStatus, DomainEvent, EconomicContractStatus,
@@ -290,12 +301,11 @@ impl World {
                 },
             }));
         }
-        if matches!(&envelope.action, Action::RegisterAgent {agent_id,..} if agent_id.starts_with("industrial:"))
-        {
+        if let Some(reason) = industrial_registration_rejection(&envelope.action) {
             return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
-                    notes: vec!["industrial_identity_requires_delivery".into()],
+                    notes: vec![reason.into()],
                 },
             }));
         }

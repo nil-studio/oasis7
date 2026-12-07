@@ -76,8 +76,14 @@ fn expected_reason_bytes(reason: &RejectReason) -> usize {
 }
 #[test]
 fn actual_latest_actor_body_data_matches_original_hot_without_publishing_or_cloning_cell() {
-    for case in 0..5 {
+    for case in 0..7 {
         let mut world = existing();
+        if case == 6 {
+            world.state.agents.insert(
+                "industrial:actor".into(),
+                AgentCell::new(AgentState::new("industrial:actor", GeoPos::new(0, 0, 0)), 0),
+            );
+        }
         let target = GeoPos::new(9, 8, 7);
         if case == 4 {
             world.state.gameplay_policy.forbidden_location_ids = vec!["9:8:7".into()];
@@ -89,6 +95,10 @@ fn actual_latest_actor_body_data_matches_original_hot_without_publishing_or_clon
             },
             1 => Action::RegisterAgent {
                 agent_id: "new".into(),
+                pos: target,
+            },
+            5 | 6 => Action::RegisterAgent {
+                agent_id: "industrial:actor".into(),
                 pos: target,
             },
             2 => Action::MoveAgent {

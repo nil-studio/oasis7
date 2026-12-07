@@ -381,3 +381,30 @@ fn extracted_clone_audit_cache_tracks_source_content_and_preserves_other_sets() 
     assert!(model.manual_drop.contains("Action"));
     assert!(model.manual_clone.contains("Action"));
 }
+
+#[test]
+fn native_cell_graph_covers_all_storage_and_keeps_clone_rejection() {
+    let mut model = load_model();
+    let rendered = render(&model).unwrap();
+    let all = rendered.values().cloned().collect::<String>();
+    assert!(all.contains("owned_struct!(crate::agent_cell::AgentCell"));
+    assert!(all.contains("std::collections::VecDeque<crate::events::DomainEvent>"));
+    assert_eq!(
+        model.name("RobotBodySpec").unwrap(),
+        "oasis7_agent_api::world_entity::RobotBodySpec"
+    );
+    assert_eq!(
+        model.name("ResourceStock").unwrap(),
+        "oasis7_agent_api::world_resource::ResourceStock"
+    );
+    assert_eq!(
+        model.name("ResourceKind").unwrap(),
+        "oasis7_agent_api::world_action::ResourceKind"
+    );
+    model.manual_clone.insert("AgentCell".into());
+    assert!(
+        render(&model)
+            .unwrap_err()
+            .contains("Clone/clone_from AgentCell")
+    );
+}

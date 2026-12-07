@@ -547,6 +547,44 @@ original_action:oasis7_agent_api::world_action::Action,
 override_action:oasis7_agent_api::world_action::Action,
 });
 
+// Source: crates/oasis7_world_state/src/agent_cell.rs :: AgentActivityStatus
+owned_enum!(crate::agent_cell::AgentActivityStatus,{
+Idle,
+Executing,
+Blocked,
+Waiting,
+Unavailable,
+});
+
+// Source: crates/oasis7_world_state/src/agent_cell.rs :: AgentActivityV1
+owned_struct!(crate::agent_cell::AgentActivityV1,{
+status:crate::agent_cell::AgentActivityStatus,
+updated_at:u64,
+operation_kind:Option<String>,
+operation_id:Option<u64>,
+target_id:Option<String>,
+reason_code:Option<String>,
+reason_summary:Option<String>,
+});
+
+// Source: crates/oasis7_world_state/src/agent_state.rs :: AgentBodyState
+owned_struct!(crate::agent_state::AgentBodyState,{
+frame_kind:String,
+slot_capacity:u16,
+slots:Vec<crate::agent_state::BodyModuleSlot>,
+expansion_level:u16,
+cargo_entries:Vec<crate::agent_state::CargoEntityEntry>,
+});
+
+// Source: crates/oasis7_world_state/src/agent_cell.rs :: AgentCell
+owned_struct!(crate::agent_cell::AgentCell,{
+state:crate::agent_state::AgentState,
+mailbox:std::collections::VecDeque<crate::events::DomainEvent>,
+last_active:u64,
+activity:Option<crate::agent_cell::AgentActivityV1>,
+intent:Option<crate::agent_cell::AgentIntentV2>,
+});
+
 // Source: crates/oasis7_world_state/src/agent_cell.rs :: AgentIntentV2
 owned_struct!(crate::agent_cell::AgentIntentV2,{
 schema_version:u32,
@@ -595,12 +633,30 @@ revoked:bool,
 nonce:u64,
 });
 
+// Source: crates/oasis7_world_state/src/agent_state.rs :: AgentState
+owned_struct!(crate::agent_state::AgentState,{
+agent_id:String,
+pos:oasis7_agent_api::world_action::GeoPos,
+body:oasis7_agent_api::world_entity::RobotBodySpec,
+resources:oasis7_agent_api::world_resource::ResourceStock,
+body_view:oasis7_agent_api::world_action::BodyKernelView,
+body_state:crate::agent_state::AgentBodyState,
+});
+
 // Source: crates/oasis7_agent_api/src/world_action/support.rs :: BodyKernelView
 owned_struct!(oasis7_agent_api::world_action::BodyKernelView,{
 mass_kg:u64,
 radius_cm:u64,
 thrust_limit:u64,
 cross_section_cm2:u64,
+});
+
+// Source: crates/oasis7_world_state/src/agent_state.rs :: BodyModuleSlot
+owned_struct!(crate::agent_state::BodyModuleSlot,{
+slot_id:String,
+slot_type:crate::agent_state::BodySlotType,
+installed_module:Option<String>,
+locked:bool,
 });
 
 // Source: crates/oasis7_world_state/src/agent_state.rs :: BodySlotType
@@ -734,116 +790,4 @@ committed_effect_receipt_id:Option<String>,
 committed_effect_receipt_ids:std::collections::BTreeSet<String>,
 canonical_request_hash:String,
 canonical_result_hash:String,
-});
-
-// Source: crates/oasis7_world_state/src/world_event.rs :: CapabilityAuthorizationEvent
-owned_enum!(crate::world_event::CapabilityAuthorizationEvent,{
-SessionDelegationRegistered{
-certificate_bytes:Vec<u8>,
-host_tick:u64,
-},
-SessionDelegationRevoked{
-revocation_bytes:Vec<u8>,
-host_tick:u64,
-},
-ParticipantPolicyInstalled{
-policy:crate::service_admission::participant::ParticipantEntryPolicyV1,
-proof:Option<crate::service_admission::participant_policy::ParticipantPolicyProofV1>,
-},
-DevLocalParticipantPolicyInstalled{
-authorization:crate::service_admission::SignedReadRequest<crate::service_admission::participant_policy::DevLocalParticipantPolicyAuthorizationV1>,
-},
-ParticipantRegistered{
-owner:crate::service_admission::SignedReadRequest<oasis7_agent_api::game::GameParticipantRegisterV1>,
-admission:crate::service_admission::SignedReadRequest<oasis7_agent_api::game::GameParticipantAdmissionV1>,
-receipt:oasis7_agent_api::game::GameParticipantReceiptV1,
-},
-AuthorityInstalled{
-record:crate::capability_authorization::CapabilityAuthorityRecord,
-},
-AuthorityInstalledWithFinality{
-record:crate::capability_authorization::CapabilityAuthorityRecord,
-certificate:oasis7_agent_api::world_action::GovernanceFinalityCertificate,
-},
-AuthorityInstalledWithProof{
-record:crate::capability_authorization::CapabilityAuthorityRecord,
-proof:crate::capability_authorization::CapabilityAuthorityFinalityProof,
-},
-AgentIdentityInstalled{
-agent_id:String,
-identity:crate::capability_authorization::CapabilityAgentIdentity,
-},
-AgentSignerDelegationInstalled{
-signed:crate::service_admission::SignedReadRequest<crate::service_admission::AgentSignerDelegationChangeV1>,
-},
-SafeAlternativeCommandRecorded{
-signed:crate::service_admission::SignedReadRequest<oasis7_client_api::safe_alternative::SafeAlternativeCommandV1>,
-},
-SafeAlternativeOutcomeRecorded{
-key:String,
-action_id:u64,
-event_id:u64,
-},
-TaskTerminalRecordedV2{
-record:Box<crate::task_terminal_v2::TaskTerminalRecordV2>,
-},
-WorldServiceIntentRecorded{
-key:String,
-record:serde_json::Value,
-},
-SystemIdentityInstalled{
-system_id:String,
-epoch:u64,
-},
-InvocationContextInstalled{
-key:String,
-context:oasis7_agent_api::CapabilityInvocationContext,
-},
-BudgetAccountInstalled{
-key:String,
-account:crate::capability_authorization::CapabilityBudgetAccount,
-},
-GrantRegistered{
-grant:oasis7_wasm_abi::CapabilityGrantV2,
-},
-CommandCommitted{
-budget_key:String,
-budget_before_remaining_units:i64,
-budget_before_spent_units:i64,
-state_hash_before:String,
-receipt_hash:String,
-budget_account:crate::capability_authorization::CapabilityBudgetAccount,
-grant:oasis7_wasm_abi::CapabilityGrantV2,
-nonce_key:String,
-nonce_record:crate::capability_authorization::CapabilityAuthorizationNonceRecord,
-receipt:crate::capability_authorization::CapabilityAuthorizationAuditReceipt,
-effect_receipt_links:std::collections::BTreeMap<String, crate::capability_authorization::CapabilityEffectReceiptLink>,
-},
-EffectReceiptCommitted{
-intent_id:String,
-authorization_receipt_id:String,
-effect_receipt_id:String,
-},
-});
-
-// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorizationNonceRecord
-owned_struct!(crate::capability_authorization::CapabilityAuthorizationNonceRecord,{
-request_hash:String,
-outcome_hash:String,
-committed_receipt_id:Option<String>,
-state:String,
-});
-
-// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityBudgetAccount
-owned_struct!(crate::capability_authorization::CapabilityBudgetAccount,{
-subject:oasis7_wasm_abi::CapabilitySubject,
-grant_id:String,
-remaining_units:i64,
-reserved_units:i64,
-spent_units:i64,
-});
-
-// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityEffectReceiptLink
-owned_struct!(crate::capability_authorization::CapabilityEffectReceiptLink,{
-authorization_receipt_id:String,
 });

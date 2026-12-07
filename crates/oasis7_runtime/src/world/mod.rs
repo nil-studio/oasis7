@@ -183,11 +183,11 @@ mod resources;
 mod restricted_claim_grants;
 mod rollback;
 pub use rollback::{rollback_affected_census_digest, rollback_journal_commitment};
+mod movement_plan;
 mod rules;
 mod scheduling;
 mod snapshot;
 mod step;
-mod movement_plan;
 pub(crate) mod step_staged_clock;
 pub(crate) mod step_staged_driver;
 pub(crate) mod step_staged_shared;
@@ -1087,5 +1087,16 @@ mod incremental_scheduler_controls;
 mod incremental_module_instance_tests;
 
 mod paged_actions;
-pub use paged_actions::{PagedMixedRequest, PagedMixedLimits, PagedMixedOutcome, PreparedPagedMixed, ReadyPagedMixed};
-pub use paged_actions::{PagedReplayLimits, PreparedPagedReplay, ReadyPagedReplay, PagedActionWorld, PagedCommandLimits, PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall, PagedActionSnapshot, PagedActionRequest, PagedActionOutcome, PreparedPagedActions, ReadyPagedActionInstall, PagedActionError, PagedEffectFailure, PagedEffectRequest, PagedEffectOutcome, PreparedPagedEffects, ReadyPagedEffectInstall};
+pub use paged_actions::{
+    PagedActionError, PagedActionOutcome, PagedActionRequest, PagedActionSnapshot,
+    PagedActionWorld, PagedCommandLimits, PagedCommandRequest, PagedEffectFailure,
+    PagedEffectOutcome, PagedEffectRequest, PagedRawCommandRequest, PagedReplayLimits,
+    PreparedPagedActions, PreparedPagedCommand, PreparedPagedEffects, PreparedPagedReplay,
+    ReadyPagedActionInstall, ReadyPagedCommandInstall, ReadyPagedEffectInstall, ReadyPagedReplay,
+};
+pub use paged_actions::{
+    PagedMixedLimits, PagedMixedOutcome, PagedMixedRequest, PreparedPagedMixed, ReadyPagedMixed,
+};
+
+mod paid_rule_preparation;
+pub(crate) mod paid_rule_worker;
