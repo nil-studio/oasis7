@@ -1,14 +1,14 @@
 //! Real Frame publication compared with the original Hot event reducer.
 use super::*;
+use crate::World;
+use crate::agent_cell::AgentCell;
 use crate::agent_state::AgentState;
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
 use crate::world::paged_actions::tests::{bootstrap, limits, pages, parent, quota, work};
-use crate::{GeoPos, World};
-use oasis7_agent_api::world_action::BodyKernelView;
+use oasis7_agent_api::world_action::{BodyKernelView, GeoPos};
 use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_world_state::control_page_cbor::{ControlPageContext, DomainEventParts};
-use oasis7_world_state::state::AgentCell;
 use std::collections::BTreeMap;
 
 #[test]

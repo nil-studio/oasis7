@@ -98,7 +98,7 @@ fn paid_batch_preserves_sorted_hot_outputs_and_pending_recipe_load() {
     let mut sink = pages.clone();
     let control =
         IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
-    let mut frame = TickFrame::begin(&owner, &control).unwrap_or_else(|_| panic!("begin"));
+    let frame = TickFrame::begin(&owner, &control).unwrap_or_else(|_| panic!("begin"));
     let mut hot = owner.state().world.clone();
     hot.state.time = frame.clock.time();
     let expected: Vec<_> = hot
