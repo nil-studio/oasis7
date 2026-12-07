@@ -177,6 +177,11 @@ impl OwnedTickEvent {
     pub fn value(&self) -> &WorldEvent {
         self.value.as_ref().expect("owned tick event")
     }
+    /// Check transfer compatibility before a consumer changes its candidate.
+    /// This observes the actual reservation and grants no event authority.
+    pub fn uses_budget(&self, budget: &oasis7_proto::memory_budget::MemoryBudget) -> bool {
+        self.fee.uses_budget(budget)
+    }
     pub fn append_into(
         mut self,
         events: &mut Vec<WorldEvent>,

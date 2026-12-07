@@ -1,0 +1,183 @@
+//! Consume a paid module DATA event into the indexed command Stage.
+//!
+//! This is an event transfer seam, not module-call authority or a complete
+//! tick/Factory commit. The enclosing caller still owns the call's acceptance
+//! boundary.
+use super::{
+    CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage, World,
+    WorldEventBody,
+};
+use crate::world::effect_event_stage::StageError;
+use crate::world::paged_actions::PagedActionError;
+use oasis7_formal_protocol::incremental_state::MerkleNodeReader;
+use oasis7_formal_protocol::incremental_value::ValueNodeReader;
+use oasis7_formal_protocol::incremental_value::ValueNodeWriter;
+use oasis7_world_state::control_page_cbor::{ControlPageError, OwnedTickEvent};
+
+fn latch<R, W, C>(io: &IndexedCommandControl<'_, '_, '_, R, W, C>, reason: &'static str)
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    let result = io.with_control::<()>(|_, _, _, _| Err(ControlPageError::Invalid(reason)));
+    let _ = io.record(result);
+}
+
+fn fatal<R, W, C>(
+    io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    fallback: PagedActionError,
+) -> PagedActionError
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    if let Some((error, fee)) = io.take_owned_failure() {
+        return StageError::PaidWorld { error, _fee: fee }.into();
+    }
+    if let Some(error) = io.take_failure() {
+        return error.into();
+    }
+    fallback
+}
+
+fn is_module_event(body: &WorldEventBody) -> bool {
+    matches!(
+        body,
+        WorldEventBody::PolicyDecisionRecorded(_)
+            | WorldEventBody::ModuleStateUpdated(_)
+            | WorldEventBody::ModuleRuntimeCharged(_)
+            | WorldEventBody::ModuleEmitted(_)
+            | WorldEventBody::EffectQueued(_)
+            | WorldEventBody::ModuleCallFailed(_)
+    )
+}
+
+impl TrustedCommandStage<'_> {
+    /// Consume one fully owned module DATA event into this exact indexed Stage.
+    ///
+    /// The backend identity check binds the consumer to the Stage's actual
+    /// command control; `OwnedTickEvent` itself proves only that its fee uses
+    /// the same memory pool. Its metadata must match this Stage's current event
+    /// allocator and tick time, and the ordinary module suffix uses no cause.
+    pub(in crate::world) fn append_indexed_module_event<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        // Re-enter the actual tx/context once at the boundary so an already
+        // poisoned or cancelled control cannot accept a prebuilt DATA event.
+        let gate = io.with_control(|_, _, _, ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(1, 0)
+        });
+        if io.record(gate).is_err() {
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("ordinary module event control unavailable"),
+            ));
+        }
+
+        let same_control = match self.control {
+            CommandControl::Indexed(actual) => {
+                std::ptr::addr_eq(actual, io as &dyn CommandEffectBackend)
+            }
+            CommandControl::Hot(_) => false,
+        };
+        if !same_control {
+            latch(io, "ordinary module event Stage control mismatch");
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("ordinary module event Stage control mismatch"),
+            ));
+        }
+
+        // Check both retained reservations against the actual context used by
+        // this backend before the Stage or its event value can be mutated.
+        let same_pool = io.with_io(|_, _, _, ctx| {
+            event.uses_budget(ctx.memory_budget())
+                && self
+                    .indexed_allocations
+                    .as_ref()
+                    .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
+        });
+        if !same_pool {
+            latch(io, "ordinary module event memory pool mismatch");
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("ordinary module event memory pool mismatch"),
+            ));
+        }
+
+        let value = event.value();
+        let (expected_id, next_event_id, next_event_id_era) =
+            World::preview_next_event_id(self.next_event_id, self.next_event_id_era);
+        if value.id != expected_id
+            || value.time != self.now
+            || value.caused_by.is_some()
+            || !is_module_event(&value.body)
+        {
+            latch(io, "ordinary module event metadata or domain mismatch");
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("ordinary module event metadata or domain mismatch"),
+            ));
+        }
+
+        if self.ensure_indexed_event_capacity(1).is_err() {
+            if !io.has_failure() {
+                latch(io, "ordinary module event capacity admission failed");
+            }
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("ordinary module event capacity admission failed"),
+            ));
+        }
+
+        // Reuse the historical reducer while the owned event remains alive.
+        // The ordinary module domain adds only the pure ModuleCallFailed
+        // record to the old command-compatible reducer.
+        if self.apply_event_effects(&value.body, true).is_err() {
+            if !io.has_failure() {
+                latch(io, "ordinary module event reducer failed");
+            }
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("ordinary module event reducer failed"),
+            ));
+        }
+
+        let append_result = match self.indexed_allocations.as_mut() {
+            Some(aggregate) => event.append_into(&mut self.events, aggregate),
+            None => {
+                latch(io, "ordinary module event aggregate fee missing");
+                return Err(fatal(
+                    io,
+                    PagedActionError::Invalid("ordinary module event aggregate fee missing"),
+                ));
+            }
+        };
+        if let Err(error) = append_result {
+            let result = io.with_control::<()>(|_, _, _, _| Err(error));
+            let _ = io.record(result);
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("ordinary module event append failed"),
+            ));
+        }
+
+        self.next_event_id = next_event_id;
+        self.next_event_id_era = next_event_id_era;
+        Ok(expected_id)
+    }
+}
+
+#[cfg(test)]
+#[path = "capability_authorization_module_event_tests.rs"]
+mod tests;

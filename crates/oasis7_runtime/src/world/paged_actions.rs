@@ -1,15 +1,19 @@
 //! Opt-in pending-actions owner. This does not implement a World tick or ACK.
 use super::World;
-#[path="paged_replay.rs"]
+#[path = "paged_replay.rs"]
 mod replay;
-pub use replay::{PagedReplayLimits,PreparedPagedReplay,ReadyPagedReplay};
+pub use replay::{PagedReplayLimits, PreparedPagedReplay, ReadyPagedReplay};
 #[path = "paged_command.rs"]
 pub(in crate::world) mod commands;
-pub use commands::{PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall};
-pub use commands::authorization::mixed::{PagedMixedRequest, PagedMixedLimits, PagedMixedOutcome, PreparedPagedMixed, ReadyPagedMixed};
+use crate::{Action, ActionEnvelope, ActionId, CommittedRecipeOrigin};
 #[cfg(test)]
 pub(in crate::world) use commands::authorization::mixed::PagedMixedLegacyRequest;
-use crate::{Action, ActionEnvelope, ActionId, CommittedRecipeOrigin};
+pub use commands::authorization::mixed::{
+    PagedMixedLimits, PagedMixedOutcome, PagedMixedRequest, PreparedPagedMixed, ReadyPagedMixed,
+};
+pub use commands::{
+    PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall,
+};
 use oasis7_formal_protocol::{
     incremental_execution::{
         ExecutionError, ExecutionTransaction, PreparedGuard, RootSetV1, SealedExecutionBindingV1,
@@ -23,8 +27,9 @@ use oasis7_world_state::{
     commitment_envelope::WorldCommitmentEnvelope, control_page_cbor::*, snapshot_view::SnapshotView,
 };
 use std::sync::Arc;
-fn snapshot_authorization_view(snapshot: &oasis7_world_state::snapshot::Snapshot)
-    -> oasis7_world_state::commitment_envelope::AuthorizationRootCommitmentView<'_> {
+fn snapshot_authorization_view(
+    snapshot: &oasis7_world_state::snapshot::Snapshot,
+) -> oasis7_world_state::commitment_envelope::AuthorizationRootCommitmentView<'_> {
     oasis7_world_state::commitment_envelope::AuthorizationRootCommitmentView {
         grants: &snapshot.capability_grants_v2,
         revocation: &snapshot.capability_revocation_state,
@@ -149,9 +154,10 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self, (Box<World>, PagedActionError)> {
         let result = (|| {
-            let owner = ctx
-                .memory_budget()
-                .reserve(std::mem::size_of::<Self>() + std::mem::size_of::<PagedOwnerState<R>>(), MemoryClass::Ordinary)?;
+            let owner = ctx.memory_budget().reserve(
+                std::mem::size_of::<Self>() + std::mem::size_of::<PagedOwnerState<R>>(),
+                MemoryClass::Ordinary,
+            )?;
             let root_charge = ctx
                 .memory_budget()
                 .reserve(8192 + roots.world_id.len(), MemoryClass::Ordinary)?;
@@ -199,26 +205,35 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Self, (Self, PagedActionError)> {
         // This check intentionally precedes context work, allocation and IO.
-        if super::effect_event_stage::EffectEventStage::validate_profile(&self.state().world).is_err() {
+        if super::effect_event_stage::EffectEventStage::validate_profile(&self.state().world)
+            .is_err()
+        {
             return Err((
                 self,
                 PagedActionError::Unsupported("legacy Formal/BFT Effects profile"),
             ));
         }
         let result = (|| {
-            if self.state().effects.is_some() || !self.state().memory.same_pool(ctx.memory_budget()) {
+            if self.state().effects.is_some() || !self.state().memory.same_pool(ctx.memory_budget())
+            {
                 return Err(PagedActionError::Invalid("Effects migration state/pool"));
             }
             let metadata = EffectOwnerMetadata {
                 next_id: self.state().world.next_intent_id,
                 era: self.state().world.next_intent_id_era,
-                pending_evicted: self.state().world
+                pending_evicted: self
+                    .state()
+                    .world
                     .runtime_backpressure_stats
                     .pending_effects_evicted,
-                inflight_evicted: self.state().world
+                inflight_evicted: self
+                    .state()
+                    .world
                     .runtime_backpressure_stats
                     .inflight_effects_evicted,
-                dispatch_blocked: self.state().world
+                dispatch_blocked: self
+                    .state()
+                    .world
                     .runtime_backpressure_stats
                     .inflight_effect_dispatch_blocked,
                 next_event_id: self.state().world.next_event_id,
@@ -226,9 +241,10 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                 event_batch_count: 0,
                 event_batch_hash: [0; 32],
             };
-            let root_charge = ctx
-                .memory_budget()
-                .reserve(8192 + self.state().roots.world_id.len(), MemoryClass::Ordinary)?;
+            let root_charge = ctx.memory_budget().reserve(
+                8192 + self.state().roots.world_id.len(),
+                MemoryClass::Ordinary,
+            )?;
             let roots = bootstrap_indexed_effects(
                 &self.state().roots,
                 EffectBootstrapView {
@@ -263,20 +279,32 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         &self.state().roots
     }
     fn reject_unvalidated_control_prefix<C: FnMut() -> bool>(
-        &self, tx: &ExecutionTransaction<'_, R>, ctx: &mut ControlPageContext<'_, C>,
+        &self,
+        tx: &ExecutionTransaction<'_, R>,
+        ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<(), PagedActionError> {
-        if !tx.uses_budget(ctx.memory_budget()) || !self.state().memory.same_pool(ctx.memory_budget()) {
+        if !tx.uses_budget(ctx.memory_budget())
+            || !self.state().memory.same_pool(ctx.memory_budget())
+        {
             return Err(PagedActionError::Invalid("control owner prefix pool"));
         }
-        effects::reject_owned_prewrite(tx,
+        effects::reject_owned_prewrite(
+            tx,
             oasis7_formal_protocol::incremental_state::StateNamespaceV1::Scheduler,
-            ctx, |key| key.starts_with(b"oasis7.actions.")
-                || key.starts_with(b"oasis7.control-queue.v1\0\x01")
-                || key.starts_with(b"oasis7.control-queue.v2\0\x01"))?;
+            ctx,
+            |key| {
+                key.starts_with(b"oasis7.actions.")
+                    || key.starts_with(b"oasis7.control-queue.v1\0\x01")
+                    || key.starts_with(b"oasis7.control-queue.v2\0\x01")
+            },
+        )?;
         if self.state().effects.is_some() {
-            effects::reject_owned_prewrite(tx,
+            effects::reject_owned_prewrite(
+                tx,
                 oasis7_formal_protocol::incremental_state::StateNamespaceV1::Effects,
-                ctx, |_| true)?;
+                ctx,
+                |_| true,
+            )?;
         }
         Ok(())
     }
@@ -289,41 +317,55 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         requests: impl IntoIterator<Item = PagedActionRequest>,
         max_record_output: usize,
     ) -> Result<PreparedPagedActions<'a, R>, PagedActionError> {
-        let (metadata, outcomes, charge) = tx.contribute(|tx| ctx.contribute(|ctx| {
-            ctx.qualify_owned_control_allocations()?;
-            self.reject_unvalidated_control_prefix(tx, ctx)?;
-            if tx.parent_fence().parent_roots != ctx.root_digest(&self.state().roots)?
-                || !tx.uses_budget(ctx.memory_budget())
-                || !self.state().memory.same_pool(ctx.memory_budget())
-            {
-                return Err(PagedActionError::Invalid("paged action parent/pool"));
-            }
-            let charge = ctx.memory_budget().reserve(
-                // The batch charge outlives every outcome and pays the Box allocation
-                // before any value is moved into it; the inner reservation pays children.
-                64 * (std::mem::size_of::<PagedActionOutcome>()
-                    + std::mem::size_of::<ReservedValue<ActionEnvelope>>())
-                    + 4096,
-                MemoryClass::Ordinary,
-            )?;
-            let mut metadata = read_action_owner_metadata(tx, &*self.state().source, ctx)?;
-            if metadata != self.metadata() {
-                return Err(PagedActionError::Invalid("action allocator cache/root"));
-            }
-            let mut outcomes = Vec::with_capacity(64);
-            for request in requests {
-                if outcomes.len() == 64 {
-                    return Err(PagedActionError::Invalid("action batch hard cap"));
+        let (metadata, outcomes, charge) = tx.contribute(|tx| {
+            ctx.contribute(|ctx| {
+                ctx.qualify_owned_control_allocations()?;
+                self.reject_unvalidated_control_prefix(tx, ctx)?;
+                if tx.parent_fence().parent_roots != ctx.root_digest(&self.state().roots)?
+                    || !tx.uses_budget(ctx.memory_budget())
+                    || !self.state().memory.same_pool(ctx.memory_budget())
+                {
+                    return Err(PagedActionError::Invalid("paged action parent/pool"));
                 }
-                outcomes.push(action_contribution::ActionContributionIo {
-                    tx, source: &*self.state().source, sink, ctx, metadata: &mut metadata,
-                    maximum_pending: self.state().world.runtime_memory_limits.max_pending_actions.max(1) as u64,
-                    maximum_original: max_record_output,
-                }.apply(request)?);
-            }
-            write_action_owner_metadata(tx, &*self.state().source, sink, ctx, metadata)?;
-            Ok::<_, PagedActionError>((metadata, outcomes, charge))
-        }))?;
+                let charge = ctx.memory_budget().reserve(
+                    // The batch charge outlives every outcome and pays the Box allocation
+                    // before any value is moved into it; the inner reservation pays children.
+                    64 * (std::mem::size_of::<PagedActionOutcome>()
+                        + std::mem::size_of::<ReservedValue<ActionEnvelope>>())
+                        + 4096,
+                    MemoryClass::Ordinary,
+                )?;
+                let mut metadata = read_action_owner_metadata(tx, &*self.state().source, ctx)?;
+                if metadata != self.metadata() {
+                    return Err(PagedActionError::Invalid("action allocator cache/root"));
+                }
+                let mut outcomes = Vec::with_capacity(64);
+                for request in requests {
+                    if outcomes.len() == 64 {
+                        return Err(PagedActionError::Invalid("action batch hard cap"));
+                    }
+                    outcomes.push(
+                        action_contribution::ActionContributionIo {
+                            tx,
+                            source: &*self.state().source,
+                            sink,
+                            ctx,
+                            metadata: &mut metadata,
+                            maximum_pending: self
+                                .state()
+                                .world
+                                .runtime_memory_limits
+                                .max_pending_actions
+                                .max(1) as u64,
+                            maximum_original: max_record_output,
+                        }
+                        .apply(request)?,
+                    );
+                }
+                write_action_owner_metadata(tx, &*self.state().source, sink, ctx, metadata)?;
+                Ok::<_, PagedActionError>((metadata, outcomes, charge))
+            })
+        })?;
         Ok(PreparedPagedActions {
             owner: self,
             guard: tx.guard(),
@@ -336,7 +378,9 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         ActionOwnerMetadata {
             next_id: self.state().world.next_action_id,
             era: self.state().world.next_action_id_era,
-            evicted: self.state().world
+            evicted: self
+                .state()
+                .world
                 .runtime_backpressure_stats
                 .pending_actions_evicted,
         }
@@ -349,19 +393,31 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
         max_action_output: usize,
     ) -> Result<PagedActionSnapshot, PagedActionError> {
         ctx.contribute(|ctx| {
-            let view = SnapshotView::new_bounded(Arc::clone(&self.state().roots), Arc::clone(&self.state().source), ctx)?;
+            let view = SnapshotView::new_bounded(
+                Arc::clone(&self.state().roots),
+                Arc::clone(&self.state().source),
+                ctx,
+            )?;
             let actions = view.indexed_action_snapshot(ctx, max_action_output)?;
             let effects = if self.state().effects.is_some() {
-                let remaining = max_action_output.checked_sub(actions.reserved_control_bytes())
+                let remaining = max_action_output
+                    .checked_sub(actions.reserved_control_bytes())
                     .ok_or(PagedActionError::Invalid("combined control snapshot limit"))?;
                 Some(view.indexed_effect_snapshot(ctx, remaining)?)
-            } else { None };
+            } else {
+                None
+            };
             let snapshot = actions.into_snapshot(self.state().world.snapshot());
-            Ok(match effects { Some(effects) => snapshot.with_effects(effects)?, None => snapshot })
+            Ok(match effects {
+                Some(effects) => snapshot.with_effects(effects)?,
+                None => snapshot,
+            })
         })
     }
     pub fn commitment_envelope_v2<C: FnMut() -> bool>(
-        &self, ctx: &mut ControlPageContext<'_, C>, max_action_output: usize,
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+        max_action_output: usize,
     ) -> Result<WorldCommitmentEnvelope, PagedActionError> {
         ctx.contribute(|ctx| {
             use oasis7_world_state::commitment_envelope::{
@@ -372,31 +428,41 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
             if self.state().effects.is_none() {
                 return Ok(WorldCommitmentEnvelope::v2_from_snapshot(&snapshot)?);
             }
-            let view = SnapshotView::new_bounded(Arc::clone(&self.state().roots), Arc::clone(&self.state().source), ctx)?;
+            let view = SnapshotView::new_bounded(
+                Arc::clone(&self.state().roots),
+                Arc::clone(&self.state().source),
+                ctx,
+            )?;
             let authorization_root = view.effect_authorization_root_data(
-                &snapshot_authorization_view(&snapshot), ctx, max_action_output)?;
+                &snapshot_authorization_view(&snapshot),
+                ctx,
+                max_action_output,
+            )?;
             // Preserve the old cached-root check, without a second cold map
             // capture or allocating another hexadecimal String.
             if !snapshot.capability_authorization_root.is_empty() {
                 ctx.charge_work(1, 64 + snapshot.capability_authorization_root.len() as u64)?;
                 let mut hex = [0u8; 64];
                 for (n, byte) in authorization_root.iter().enumerate() {
-                    hex[2*n] = b"0123456789abcdef"[(byte >> 4) as usize];
-                    hex[2*n+1] = b"0123456789abcdef"[(byte & 15) as usize];
+                    hex[2 * n] = b"0123456789abcdef"[(byte >> 4) as usize];
+                    hex[2 * n + 1] = b"0123456789abcdef"[(byte & 15) as usize];
                 }
                 if snapshot.capability_authorization_root.as_bytes() != hex {
                     return Err(PagedActionError::Invalid("cached cold authorization root"));
                 }
             }
             Ok(WorldCommitmentEnvelope::new_v2(
-                compute_business_state_root_digest32(&snapshot.state, &snapshot.manifest, &snapshot.policies)?,
+                compute_business_state_root_digest32(
+                    &snapshot.state,
+                    &snapshot.manifest,
+                    &snapshot.policies,
+                )?,
                 authorization_root,
                 GovernanceSidecarCommitmentView::from_snapshot(&snapshot).digest32()?,
                 ControlContinuationCommitmentView::from_snapshot(&snapshot).digest32()?,
             ))
         })
     }
-
 }
 impl<'a, R> PreparedPagedActions<'a, R> {
     pub fn outcomes(&self) -> &[PagedActionOutcome] {
@@ -410,7 +476,10 @@ impl<'a, R> PreparedPagedActions<'a, R> {
     ) -> Result<ReadyPagedActionInstall<'a, R>, PagedActionError> {
         binding.validate_source_guard(&self.guard, &self.owner.state().memory)?;
         binding.validate_after_roots(after, &self.owner.state().memory)?;
-        let charge = self.owner.state().memory
+        let charge = self
+            .owner
+            .state()
+            .memory
             .reserve(8192 + after.world_id.len(), MemoryClass::Ordinary)?;
         let roots = Arc::new(charge.retain(after.clone()));
         Ok(ReadyPagedActionInstall {
@@ -435,7 +504,8 @@ impl<R> ReadyPagedActionInstall<'_, R> {
         state.roots = roots;
         state.world.next_action_id = metadata.next_id;
         state.world.next_action_id_era = metadata.era;
-        state.world
+        state
+            .world
             .runtime_backpressure_stats
             .pending_actions_evicted = metadata.evicted;
         _charge.retain(outcomes)
@@ -444,7 +514,7 @@ impl<R> ReadyPagedActionInstall<'_, R> {
 
 #[cfg(test)]
 #[path = "paged_actions_tests.rs"]
-mod tests;
+pub(in crate::world) mod tests;
 
 #[path = "paged_effects.rs"]
 mod effects;
@@ -465,7 +535,12 @@ mod safe_alternative_tests;
 #[path = "paged_command_raw_tests.rs"]
 mod raw_command_tests;
 
-#[cfg(all(test, target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64"), feature = "wasmtime"))]
+#[cfg(all(
+    test,
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
 #[path = "paged_command_raw_worker_tests.rs"]
 mod raw_command_worker_tests;
 

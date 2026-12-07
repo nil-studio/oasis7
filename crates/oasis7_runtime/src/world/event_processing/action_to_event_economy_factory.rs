@@ -48,13 +48,42 @@ impl World {
         Ok(None)
     }
 
-    pub(in crate::world) fn build_factory_to_event(
+    pub(crate) fn build_factory_to_event(
         &self,
         action_id: ActionId,
         builder_agent_id: &String,
         site_id: &String,
         spec: &FactoryModuleSpec,
         validate_materials: bool,
+    ) -> Result<WorldEventBody, WorldError> {
+        self.build_factory_to_event_with_power_source(
+            action_id,
+            builder_agent_id,
+            site_id,
+            spec,
+            validate_materials,
+            |builder| {
+                Ok(self
+                    .state
+                    .agents
+                    .get(builder)
+                    .map(|cell| cell.state.resources.get(ResourceKind::Electricity))
+                    .unwrap_or(0))
+            },
+        )
+    }
+
+    /// Read the call-local candidate's power at the original admission point.
+    /// Other fields still come from this World; this narrow seam alone is not
+    /// a complete paid tick view or a paid event construction boundary.
+    pub(crate) fn build_factory_to_event_with_power_source(
+        &self,
+        action_id: ActionId,
+        builder_agent_id: &String,
+        site_id: &String,
+        spec: &FactoryModuleSpec,
+        validate_materials: bool,
+        power_source: impl FnOnce(&str) -> Result<i64, WorldError>,
     ) -> Result<WorldEventBody, WorldError> {
         if !self.state.agents.contains_key(builder_agent_id) {
             return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
@@ -230,12 +259,7 @@ impl World {
                 },
             }));
         }
-        let available_power = self
-            .state
-            .agents
-            .get(builder_agent_id)
-            .map(|cell| cell.state.resources.get(ResourceKind::Electricity))
-            .unwrap_or(0);
+        let available_power = power_source(builder_agent_id)?;
         if available_power < power_profile.electricity_amount {
             return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                 action_id,

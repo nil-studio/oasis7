@@ -8,7 +8,7 @@ use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleCallFailure};
 use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 use std::fmt;
 
-pub(super) struct PaidModuleDiagnostic {
+pub(in crate::world) struct PaidModuleDiagnostic {
     value: ModuleCallFailure,
     // The complete diagnostic value must drop before its fee.
     _fee: MemoryReservation,
@@ -16,6 +16,21 @@ pub(super) struct PaidModuleDiagnostic {
 impl ModuleVmFailureView for PaidModuleDiagnostic {
     fn failure(&self) -> &ModuleCallFailure {
         &self.value
+    }
+}
+
+/// Retain the genuine provider or consumer diagnostic owner without copying
+/// its strings or separating the value from its reservation.
+pub(in crate::world) enum PaidModuleVm {
+    Raw(crate::world::capability_authorization_command_stage::PaidRawModuleFailure),
+    Diagnostic(PaidModuleDiagnostic),
+}
+impl ModuleVmFailureView for PaidModuleVm {
+    fn failure(&self) -> &ModuleCallFailure {
+        match self {
+            Self::Raw(value) => value.failure(),
+            Self::Diagnostic(value) => value.failure(),
+        }
     }
 }
 
@@ -158,7 +173,7 @@ fn render_text<C: FnMut() -> bool>(
 /// The invocation producer must separately admit traversal of its actual
 /// formatting sources, including Debug escaping before the first writer call.
 /// This writer's work covers output visits and copies, not that source scan.
-pub(super) fn construct_vm_failure<C: FnMut() -> bool>(
+pub(in crate::world) fn construct_vm_failure<C: FnMut() -> bool>(
     module_id: &str,
     trace_id: &str,
     code: ModuleCallErrorCode,

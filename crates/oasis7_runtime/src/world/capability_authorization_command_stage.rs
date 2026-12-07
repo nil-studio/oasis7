@@ -38,11 +38,19 @@ mod indexed_memory;
 pub(super) use indexed_memory::IndexedCommandParts;
 #[path = "capability_authorization_module_state.rs"]
 mod module_state;
+pub(in crate::world) use super::paged_actions::commands::authorization::tick::module_failure::{
+    PaidModuleVm, construct_vm_failure,
+};
 pub(in crate::world) use module_state::FactoryStateCandidate;
 #[path = "paged_command_sandbox.rs"]
 mod indexed_sandbox;
+#[path = "capability_authorization_module_raw.rs"]
+mod module_raw;
+pub(in crate::world) use module_raw::OrdinaryRawModuleInput;
 #[path = "paged_command_visual.rs"]
 mod indexed_visual;
+#[path = "capability_authorization_module_event.rs"]
+mod module_event;
 pub use indexed_sandbox::PaidCommandWorkerFailure;
 pub(super) use indexed_sandbox::{IndexedCommandInput, IndexedCommandSandbox, RawCommandWorker};
 pub(in crate::world) use indexed_sandbox::{
@@ -587,13 +595,12 @@ impl<'a> TrustedCommandStage<'a> {
     pub(super) fn append_event(&mut self, body: WorldEventBody) -> Result<u64, WorldError> {
         self.append_event_with_cause(body, None)
     }
-    pub(super) fn append_event_with_cause(
+    fn apply_event_effects(
         &mut self,
-        body: WorldEventBody,
-        cause: Option<crate::CausedBy>,
-    ) -> Result<u64, WorldError> {
-        self.ensure_indexed_event_capacity(1)?;
-        match &body {
+        body: &WorldEventBody,
+        allow_module_failure: bool,
+    ) -> Result<(), WorldError> {
+        match body {
             WorldEventBody::CapabilityAuthorization(
                 CapabilityAuthorizationEvent::CommandCommitted { .. }
                 | CapabilityAuthorizationEvent::InvocationContextInstalled { .. }
@@ -662,12 +669,22 @@ impl<'a> TrustedCommandStage<'a> {
                     self.module_tick_schedule.remove(instance_id);
                 }
             },
+            WorldEventBody::ModuleCallFailed(_) if allow_module_failure => {}
             _ => {
                 return Err(super::capability_authorization::deny(
                     "trusted command stage received unsupported event body",
                 ));
             }
         }
+        Ok(())
+    }
+    pub(super) fn append_event_with_cause(
+        &mut self,
+        body: WorldEventBody,
+        cause: Option<crate::CausedBy>,
+    ) -> Result<u64, WorldError> {
+        self.ensure_indexed_event_capacity(1)?;
+        self.apply_event_effects(&body, false)?;
         let (event_id, next_event_id, next_event_id_era) =
             World::preview_next_event_id(self.next_event_id, self.next_event_id_era);
         self.events.push(WorldEvent {

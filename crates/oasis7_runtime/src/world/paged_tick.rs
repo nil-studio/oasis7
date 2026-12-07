@@ -20,7 +20,7 @@ mod agents;
 #[path = "paged_tick_manifest_hash.rs"]
 mod manifest_hash;
 #[path = "paged_tick_module_failure.rs"]
-mod module_failure;
+pub(in crate::world) mod module_failure;
 #[path = "paged_tick_module_states.rs"]
 mod module_states;
 #[path = "paged_tick_policy_input.rs"]
