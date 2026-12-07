@@ -826,6 +826,32 @@ class TemporaryFormalDistfsFixtureProbe(unittest.TestCase):
                     self.assertNotIn('test_fixtures', text, relative)
                     file.write_text(text)
                 print('formal_distfs_migrated=' + json.dumps(paths), flush=True)
+                # Reuse exactly the #8528 test-only helper retirement in
+                # this disposable tree; do not wait for its formal integration.
+                stats = distfs / 'src/controlled_authority/replicated_protocol'
+                stats_module = stats / 'mod.rs'
+                marker = '#[cfg(test)]\nfn record_object_bytes(record: &ClosedRecord) -> usize'
+                if marker not in stats_module.read_text():
+                    replace(stats_module, 'use serde::{Deserialize, Serialize};\n',
+                            'use serde::{Deserialize, Serialize};\n\n'
+                            + marker + ' {\n'
+                            '    record.objects.iter().map(|o| o.bytes.len()).sum()\n}\n')
+                    for name, old, new in (
+                        ('endpoint.rs', 'input.body.predecessor_record.byte_len()',
+                         'record_object_bytes(&input.body.predecessor_record)'),
+                        ('endpoint.rs', 'e.proposal.body.record.byte_len()',
+                         'record_object_bytes(&e.proposal.body.record)'),
+                        ('endpoint.rs', 'p.proposal.body.record.byte_len()',
+                         'record_object_bytes(&p.proposal.body.record)'),
+                        ('archive_tests.rs', 'history[4].proposal.body.record.byte_len()',
+                         'record_object_bytes(&history[4].proposal.body.record)'),
+                        ('journal_tests.rs', 'e.proposal.body.record.byte_len()',
+                         'record_object_bytes(&e.proposal.body.record)'),
+                    ):
+                        replace(stats / name, old, new)
+                for name in ('endpoint.rs', 'archive_tests.rs', 'journal_tests.rs'):
+                    self.assertNotRegex((stats / name).read_text(), r'(?:record|predecessor_record)\.byte_len\(\)')
+                print('formal_distfs_stats_helper=localized', flush=True)
                 lock = work / 'Cargo.lock'
                 data = lock.read_text()
                 def add_dep(data, package, dep):
