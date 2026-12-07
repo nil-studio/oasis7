@@ -6262,6 +6262,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_protected_bft"
+version = "0.1.0"
+
+[[package]]
 name = "oasis7_proto"
 version = "0.1.0"
 dependencies = [

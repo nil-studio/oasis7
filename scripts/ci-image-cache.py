@@ -36,7 +36,7 @@ def build_variants(root, profile):
 
     if profile == 'native':
         native('consensus', ['-p', 'oasis7_consensus', '--lib'])
-        native('storage-libs', ['-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '--lib'])
+        native('storage-libs', ['-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '-p', 'oasis7_protected_bft', '--lib'])
         if (root / 'crates/oasis7_distfs/tests/incremental_industry_jobs.rs').is_file():
             cargo('distfs-check', 'check', [
                 '-p', 'oasis7_distfs', '--lib', '--bin', 'oasis7_durability_endpoint',
