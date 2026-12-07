@@ -71,7 +71,7 @@ class RepositoryUpstreams(unittest.TestCase):
         rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))['rules']
         pure_l0 = {
             'oasis7_agent_api', 'oasis7_client_api', 'oasis7_formal_protocol',
-            'oasis7_proto', 'oasis7_wasm_abi', 'oasis7_wasm_sdk',
+            'oasis7_bft_protocol', 'oasis7_proto', 'oasis7_wasm_abi', 'oasis7_wasm_sdk',
             'oasis7_secure_envelope', 'oasis7_signer_protocol',
             'oasis7_domain_types',
         }
