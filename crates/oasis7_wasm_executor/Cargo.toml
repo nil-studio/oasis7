@@ -40,4 +40,4 @@ regex = { version = "1", optional = true }
 
 [dev-dependencies]
 # Match wasmtime 48.0.11's wasm-tools 0.254 generation so wat does not pull a second wasm-encoder/wasmparser tree.
-wat = ">=1.254.2, <1.255.0"
+wat = ">=1.254.2, <1.265.0"
