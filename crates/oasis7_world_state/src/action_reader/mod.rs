@@ -1,7 +1,7 @@
 //! Budget-admitted decoding of existing original DATA, never authority.
 use super::*;
 use oasis7_proto::{
-    budgeted_cbor::{CborSpan as Span, DecodeError, DecodeFrame, DecodeResult as Result, decode_budgeted_cbor_root},
+    budgeted_cbor::{CborSpan as Span, DecodeError, DecodeFrame, DecodeResult as FrameResult, decode_budgeted_cbor_root},
     memory_budget::PaidValue,
 };
 use std::{collections::{BTreeMap, BTreeSet}, mem::{align_of, size_of}};
@@ -13,10 +13,11 @@ fn frame_error(error: DecodeError) -> ControlPageError {
     match error {
         DecodeError::Invalid => ControlPageError::Invalid("Action original encoding"),
         DecodeError::Memory => ControlPageError::Invalid("Action original allocation"),
+        DecodeError::Pool(error) => error.into(),
         DecodeError::Work => ValueTreeError::ResourceLimited("Action decode work").into(),
         DecodeError::Cancelled => ValueTreeError::Cancelled.into(),
         DecodeError::Verify => ControlPageError::Invalid("noncanonical control bytes"),
-        DecodeError::CompareResource => CanonicalCborStreamError::ResourceLimited("Action canonical compare memory").into(),
+        DecodeError::CompareResource => CanonicalCborStreamError::ResourceLimited("control canonical memory").into(),
         DecodeError::UnsupportedLayout => ControlPageError::Invalid("unsupported Action allocation contract"),
     }
 }
@@ -48,13 +49,13 @@ trait Decode: Sized {
         d: &mut DecodeFrame<'_, '_>,
         s: Span,
         depth: usize,
-    ) -> Result<Self>;
+    ) -> FrameResult<Self>;
     fn read_ignoring(
         d: &mut DecodeFrame<'_, '_>,
         s: Span,
         depth: usize,
         ignore: Option<&str>,
-    ) -> Result<Self> {
+    ) -> FrameResult<Self> {
         if ignore.is_some() {
             return Err(invalid());
         }
@@ -63,15 +64,15 @@ trait Decode: Sized {
 }
 
 trait Fields {
-    fn required<T: Decode>(&mut self, s: Option<Span>, depth: usize) -> Result<T>;
-    fn optional<T: Decode + Default>(&mut self, s: Option<Span>, depth: usize) -> Result<T>;
-    fn signatures(&mut self, s: Option<Span>, depth: usize) -> Result<BTreeMap<String, String>>;
+    fn required<T: Decode>(&mut self, s: Option<Span>, depth: usize) -> FrameResult<T>;
+    fn optional<T: Decode + Default>(&mut self, s: Option<Span>, depth: usize) -> FrameResult<T>;
+    fn signatures(&mut self, s: Option<Span>, depth: usize) -> FrameResult<BTreeMap<String, String>>;
 }
 impl Fields for DecodeFrame<'_, '_> {
-    fn required<T: Decode>(&mut self, s: Option<Span>, depth: usize) -> Result<T> {
+    fn required<T: Decode>(&mut self, s: Option<Span>, depth: usize) -> FrameResult<T> {
         T::read(self, s.ok_or_else(invalid)?, depth)
     }
-    fn optional<T: Decode + Default>(&mut self, s: Option<Span>, depth: usize) -> Result<T> {
+    fn optional<T: Decode + Default>(&mut self, s: Option<Span>, depth: usize) -> FrameResult<T> {
         match s {
             Some(s) => T::read(self, s, depth),
             None => {
@@ -80,7 +81,7 @@ impl Fields for DecodeFrame<'_, '_> {
             }
         }
     }
-    fn signatures(&mut self, s: Option<Span>, depth: usize) -> Result<BTreeMap<String, String>> {
+    fn signatures(&mut self, s: Option<Span>, depth: usize) -> FrameResult<BTreeMap<String, String>> {
         let s = s.ok_or_else(invalid)?;
         let (m, n, _) = self.head(s.start(), depth)?;
         if m != 5 || n > oasis7_agent_api::world_action::GOVERNANCE_SIGNATURE_LIMIT as u64 {
@@ -129,7 +130,7 @@ macro_rules! first_fixture {
 macro_rules! decode_generic_struct {
     ($($ty:ident)::+, $param:ident {$($field:ident:($wire:literal,$ft:ty,$mode:ident $(($arg:expr))?),)*})=>{
         impl<$param: Decode> Decode for $($ty)::+<$param> {
-            fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{
+            fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{
                 let [$($field,)*]=d.fields(s,[$($wire,)*],None,depth)?;
                 Ok(Self{$($field:field_value!(d,$field,depth+1,$ft,$mode $(($arg))?)?,)*})
             }
@@ -145,7 +146,7 @@ macro_rules! decode_flattened_struct {
         $flat:ident:($child:ty,$tag:literal,$content:literal)
     })=>{
         impl Decode for $ty {
-            fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{
+            fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{
                 let [$field,_,_]=d.fields(s,[$wire,$tag,$content],None,depth)?;
                 Ok(Self {
                     $field:field_value!(d,$field,depth+1,$ft,$mode $(($arg))?)?,
@@ -163,7 +164,7 @@ macro_rules! decode_flattened_struct {
 macro_rules! decode_struct {
     ($ty:path, $test:ident {$($field:ident:($wire:literal,$ft:ty,$mode:ident $(($arg:expr))?),)*})=>{
         impl Decode for $ty {
-            fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{
+            fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{
                 let [$($field,)*]=d.fields(s,[$($wire,)*],None,depth)?;
                 Ok(Self{$($field:field_value!(d,$field,depth+1,$ft,$mode $(($arg))?)?,)*})
             }
@@ -187,10 +188,10 @@ macro_rules! enum_value {
 macro_rules! decode_enum {
     ($ty:path,$test:ident,$kind:ident,$tag:literal,$content:literal,{$($wire:literal=>$variant:ident $({$($fields:tt)*})? $(($tuple:ty))?,)*})=>{
         impl Decode for $ty {
-            fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{
+            fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{
                 Self::read_ignoring(d,s,depth,None)
             }
-            fn read_ignoring(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize,outer_ignore:Option<&str>)->Result<Self>{
+            fn read_ignoring(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize,outer_ignore:Option<&str>)->FrameResult<Self>{
                 // No owned tag String: matching this bounded stack copy ends
                 // the immutable input borrow before nested mutable decoding.
                 let (name,payload,pdepth)=d.tag(s,stringify!($kind),$tag,$content,depth,outer_ignore)?;
@@ -213,48 +214,48 @@ macro_rules! decode_enum {
 
 macro_rules! integer {
     ($($t:ty),*)=>{$(impl Decode for $t {
-        fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.integer(s,depth)}
+        fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.integer(s,depth)}
     })*};
 }
 integer!(u8, u16, u32, u64, usize, i8, i16, i32, i64);
 impl Decode for bool {
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.boolean(s,depth)}
+    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.boolean(s,depth)}
 }
 impl Decode for String {
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.string(s,depth)}
+    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.string(s,depth)}
 }
 impl<T:Decode> Decode for Option<T>{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{
+    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{
         if d.null(s,depth)?{Ok(None)}else{T::read(d,s,depth).map(Some)}
     }
 }
 impl<T:Decode> Decode for Box<T>{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.boxed(s,depth,T::read)}
+    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.boxed(s,depth,T::read)}
 }
 impl<T:Decode> Decode for Vec<T>{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.sequence(s,depth,T::read)}
+    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.sequence(s,depth,T::read)}
 }
 impl<T:Decode,const N:usize> Decode for [T;N]{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.fixed_array(s,depth,T::read)}
+    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.fixed_array(s,depth,T::read)}
 }
 pub(super) fn tree_charge<K,V>(n:usize)->super::Result<usize>{
     oasis7_proto::memory_budget::requested_btree_bytes::<K,V>(n)
         .ok_or(ControlPageError::Invalid("Action original allocation"))
 }
-fn frame_tree_charge<K,V>(n:usize)->Result<usize>{
+fn frame_tree_charge<K,V>(n:usize)->FrameResult<usize>{
     oasis7_proto::memory_budget::requested_btree_bytes::<K,V>(n).ok_or_else(allocation)
 }
 impl<K:Decode+Ord,V:Decode> Decode for BTreeMap<K,V>{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.ordered_map(s,depth,K::read,V::read)}
+    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.ordered_map(s,depth,K::read,V::read)}
 }
 impl<T:Decode+Ord> Decode for BTreeSet<T>{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.ordered_set(s,depth,T::read)}
+    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.ordered_set(s,depth,T::read)}
 }
 impl Decode for f64{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.floating(s,depth)}
+    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.floating(s,depth)}
 }
 impl Decode for f32{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->Result<Self>{d.floating(s,depth).map(|v|v as f32)}
+    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.floating(s,depth).map(|v|v as f32)}
 }
 
 impl Decode for serde_json::Value {
@@ -262,7 +263,7 @@ impl Decode for serde_json::Value {
         d: &mut DecodeFrame<'_, '_>,
         s: Span,
         depth: usize,
-    ) -> Result<Self> {
+    ) -> FrameResult<Self> {
         use serde_json::Value;
         let (m, n, _) = d.head(s.start(), depth)?;
         match m {
@@ -304,7 +305,7 @@ impl Decode for oasis7_agent_api::world_action::MaterialLedgerId {
         d: &mut DecodeFrame<'_, '_>,
         s: Span,
         depth: usize,
-    ) -> Result<Self> {
+    ) -> FrameResult<Self> {
         let (major, n, start) = d.head(s.start(), depth)?;
         if major != 3
             || start.checked_add(usize::try_from(n).map_err(|_| invalid())?) != Some(s.end())
@@ -353,7 +354,7 @@ impl Decode for oasis7_agent_api::game::DecimalU64 {
         d: &mut DecodeFrame<'_, '_>,
         s: Span,
         depth: usize,
-    ) -> Result<Self> {
+    ) -> FrameResult<Self> {
         let text = d.text(s, depth)?;
         d.comparisons(2, text.len())?;
         let text = d.text(s, depth)?;
