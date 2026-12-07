@@ -17,6 +17,7 @@ oasis7_agent_api = { version = "0.1.0", path = "../oasis7_agent_api" }
 oasis7_net = { version = "0.1.0", path = "../oasis7_net", default-features = false }
 oasis7_consensus = { version = "0.1.0", path = "../oasis7_consensus" }
 oasis7_distfs = { version = "0.1.0", path = "../oasis7_distfs" }
+oasis7_protected_bft = { version = "0.1.0", path = "../oasis7_protected_bft" }
 oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
 oasis7_bft_protocol = { version = "0.1.0", path = "../oasis7_bft_protocol" }
 oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }

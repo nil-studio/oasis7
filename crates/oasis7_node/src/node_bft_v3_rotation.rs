@@ -60,9 +60,9 @@ impl Job {
     }
     fn reject_conflicting_archive(
         &mut self,
-        archive: Option<&oasis7_distfs::protected_bft_v3::BftFinalityRotationProofArchiveV3>,
+        archive: Option<&oasis7_protected_bft::protected_bft_v3::BftFinalityRotationProofArchiveV3>,
         bootstrap_archive: Option<
-            &oasis7_distfs::protected_bft_v3::BftBootstrapFinalityRotationProofArchiveV3,
+            &oasis7_protected_bft::protected_bft_v3::BftBootstrapFinalityRotationProofArchiveV3,
         >,
     ) -> bool {
         let (id, admitted, bootstrap) = match &self.body {

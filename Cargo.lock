@@ -5941,7 +5941,6 @@ name = "oasis7_distfs"
 version = "0.1.0"
 dependencies = [
  "blake3",
- "cryptoki",
  "ed25519-dalek",
  "hex",
  "libc",
@@ -5951,11 +5950,11 @@ dependencies = [
  "oasis7_consensus",
  "oasis7_formal_protocol",
  "oasis7_private_fs",
+ "oasis7_protected_bft",
  "oasis7_proto",
  "oasis7_wasm_build",
  "oasis7_world_state",
  "polling",
- "postgres",
  "serde",
  "serde_cbor_2",
  "serde_json",
@@ -6218,6 +6217,7 @@ dependencies = [
  "oasis7_consensus",
  "oasis7_distfs",
  "oasis7_net",
+ "oasis7_protected_bft",
  "oasis7_proto",
  "serde",
  "serde_cbor_2",
@@ -6264,6 +6264,26 @@ dependencies = [
 [[package]]
 name = "oasis7_protected_bft"
 version = "0.1.0"
+dependencies = [
+ "blake3",
+ "cryptoki",
+ "ed25519-dalek",
+ "hex",
+ "libc",
+ "oasis7_agent_api",
+ "oasis7_bft_protocol",
+ "oasis7_cas",
+ "oasis7_consensus",
+ "oasis7_formal_protocol",
+ "oasis7_proto",
+ "polling",
+ "postgres",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
+ "sha2 0.11.0",
+ "zstd",
+]
 
 [[package]]
 name = "oasis7_proto"

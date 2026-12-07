@@ -11,10 +11,10 @@ use super::admission_input_response_v2::{
     RESPONSE_DOMAIN,
 };
 use libp2p::request_response::Codec as _;
-use oasis7_distfs::protected_bft_v3::BftSignerBackendV3;
 use oasis7_net::{
     AuthenticatedHandlerRegistration, AuthenticatedPeerRequestContext, Libp2pNetwork, WorldError,
 };
+use oasis7_protected_bft::protected_bft_v3::BftSignerBackendV3;
 use oasis7_proto::distributed_net::{NetworkRequest, NetworkResponse};
 use std::{
     collections::BTreeSet,

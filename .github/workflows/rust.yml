@@ -653,12 +653,16 @@ jobs:
           from pathlib import Path
           runner_temp = Path(os.environ['RUNNER_TEMP'])
           plan = json.loads((runner_temp / 'selection.json').read_text())
-          # An absent contract means an old trusted planner. A present but invalid
-          # contract must never borrow a narrower legacy architecture selection.
-          qualification = plan.get('windows_qualification', plan.get('architecture')) if isinstance(plan, dict) else None
+          # Only legacy architecture plans may stand in for an absent Windows
+          # contract. Registry retirement v1 keeps all Windows qualifications;
+          # an unknown or incomplete retirement contract must do so as well.
+          architecture = plan.get('architecture') if isinstance(plan, dict) else None
+          retirement = isinstance(architecture, dict) and 'registry_retirement_version' in architecture
+          qualification = plan.get('windows_qualification', architecture) if isinstance(plan, dict) else None
           explicit = isinstance(plan, dict) and 'windows_qualification' in plan
           packages = qualification.get('packages') if isinstance(qualification, dict) else None
-          known = (isinstance(plan, dict) and plan.get('scope') == 'targeted' and isinstance(qualification, dict)
+          known = (not retirement and isinstance(plan, dict) and plan.get('scope') == 'targeted'
+                   and isinstance(qualification, dict)
                    and (not explicit or set(qualification) == {'version', 'mode', 'packages'})
                    and type(qualification.get('version')) is int and qualification['version'] == 1
                    and qualification.get('mode') == 'targeted' and isinstance(packages, list)
@@ -705,12 +709,16 @@ jobs:
           from pathlib import Path
           runner_temp = Path(os.environ['RUNNER_TEMP'])
           plan = json.loads((runner_temp / 'selection.json').read_text())
-          # An absent contract means an old trusted planner. A present but invalid
-          # contract must never borrow a narrower legacy architecture selection.
-          qualification = plan.get('windows_qualification', plan.get('architecture')) if isinstance(plan, dict) else None
+          # Only legacy architecture plans may stand in for an absent Windows
+          # contract. Registry retirement v1 keeps all Windows qualifications;
+          # an unknown or incomplete retirement contract must do so as well.
+          architecture = plan.get('architecture') if isinstance(plan, dict) else None
+          retirement = isinstance(architecture, dict) and 'registry_retirement_version' in architecture
+          qualification = plan.get('windows_qualification', architecture) if isinstance(plan, dict) else None
           explicit = isinstance(plan, dict) and 'windows_qualification' in plan
           packages = qualification.get('packages') if isinstance(qualification, dict) else None
-          known = (isinstance(plan, dict) and plan.get('scope') == 'targeted' and isinstance(qualification, dict)
+          known = (not retirement and isinstance(plan, dict) and plan.get('scope') == 'targeted'
+                   and isinstance(qualification, dict)
                    and (not explicit or set(qualification) == {'version', 'mode', 'packages'})
                    and type(qualification.get('version')) is int and qualification['version'] == 1
                    and qualification.get('mode') == 'targeted' and isinstance(packages, list)

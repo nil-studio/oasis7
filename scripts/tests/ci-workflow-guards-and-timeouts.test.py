@@ -876,6 +876,18 @@ class WindowsWalContract(unittest.TestCase):
             self.assertTrue(self.select(value, cas=True))
             self.assertTrue(self.select(value, private_fs=True))
         self.assertTrue(self.select(dict(legacy, scope='full', windows_qualification=targeted)))
+        # New architecture-only narrowing cannot authorize any Windows skip,
+        # including when the independent snapshot is absent or malformed.
+        for version in (1, 2, True, None):
+            retirement = dict(legacy, architecture=dict(legacy['architecture'],
+                                                        registry_retirement_version=version))
+            for qualification in (retirement, dict(retirement, windows_qualification=None),
+                                  dict(retirement, windows_qualification=targeted),
+                                  dict(retirement, windows_qualification=dict(targeted, mode='full'))):
+                with self.subTest(retirement=version, qualification=qualification):
+                    for cas, private_fs in ((False, False), (True, False), (False, True)):
+                        self.assertTrue(self.select(qualification, cas=cas, private_fs=private_fs))
+
 
     def test_selection_artifact_stages_single_directory_without_multiline_path(self):
         select_job = workflow_jobs(self.raw)['select']
@@ -1323,6 +1335,15 @@ class WindowsClientQualification(unittest.TestCase):
                         dict(targeted, mode='full')):
             self.assertTrue(self.select(dict(legacy, windows_qualification=invalid)))
         self.assertTrue(self.select(dict(legacy, scope='full', windows_qualification=targeted)))
+        for version in (1, 2, True, None):
+            retirement = dict(legacy, architecture=dict(legacy['architecture'],
+                                                        registry_retirement_version=version))
+            for qualification in (retirement, dict(retirement, windows_qualification=None),
+                                  dict(retirement, windows_qualification=targeted),
+                                  dict(retirement, windows_qualification=dict(targeted, mode='full'))):
+                with self.subTest(retirement=version, qualification=qualification):
+                    self.assertTrue(self.select(qualification))
+
 
     def test_gate_checks_both_real_libraries_before_removing_only_its_job(self):
         from types import SimpleNamespace

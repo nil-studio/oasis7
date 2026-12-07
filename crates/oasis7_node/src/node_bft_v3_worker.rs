@@ -5,7 +5,7 @@ use crate::{
     NodeConsensusAction, NodeError,
 };
 use oasis7_consensus::tendermint_v3::*;
-use oasis7_distfs::protected_bft_v3::{BftSignerCheckpointV3, BftSignerLeaseV3};
+use oasis7_protected_bft::protected_bft_v3::{BftSignerCheckpointV3, BftSignerLeaseV3};
 #[path = "node_bft_v3_worker_peer.rs"]
 pub(super) mod peer;
 use std::collections::VecDeque;

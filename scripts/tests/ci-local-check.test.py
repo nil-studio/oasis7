@@ -789,11 +789,11 @@ class Entry(GitFixture):
         self.assertEqual(path.read_bytes(), before)
 
 
-def action_rule_feature_receipts():
+def action_rule_feature_receipts(cases=('normal', 'raw_value', 'preserve_order', 'arbitrary_precision',
+                                        'unknown_rustc', 'raw_float_roundtrip')):
     return [dict(suite=suite, test_name=name, expected_count=count, passed=True, count_ok=True)
             for suite, count in (('action-reader-allocation-contract', 1), ('rule-reader-json-contract', 9))
-            for name in ('normal', 'raw_value', 'preserve_order', 'arbitrary_precision',
-                         'unknown_rustc', 'raw_float_roundtrip')]
+            for name in cases]
 
 
 class ActionReaderSupportEvidence(unittest.TestCase):
@@ -816,6 +816,73 @@ class ActionReaderSupportEvidence(unittest.TestCase):
                         dict(tests_expected=True), dict(argv=[*driver['argv'], '--skip'])):
             self.assertFalse(entry.support_complete([*cargo, dict(driver, **changes)],
                                                     ['action_seed_codegen'], root))
+
+    def test_required_feature_tier_is_accepted_only_when_input_and_plan_permit(self):
+        root = Path('/reviewed/worktree')
+        cargo = [dict(argv=['env', '-u', 'RUSTC_WRAPPER', 'cargo', kind,
+                           '-p', 'action_seed_codegen', '--all-targets', '--locked'])
+                 for kind in ('test', 'clippy')]
+        req_argv = [str(root / 'tools/action_seed_codegen/check-json-features.py'), '--tier', 'required']
+        req_rows = action_rule_feature_receipts(('normal',))
+        record = command.evidence(req_argv, '\n'.join(map(json.dumps, req_rows)), 0, 'workspace_support')
+        self.assertEqual(record['status'], 'passed')
+        self.assertEqual((record['tests_expected'], record['tests_executed'],
+                          record['business_tests_executed']), (10, 10, 0))
+        req_driver = dict(record, argv=req_argv)
+        self.assertFalse(entry.support_complete([*cargo, req_driver], ['action_seed_codegen'], root))
+        self.assertTrue(entry.support_complete(
+            [*cargo, req_driver], ['action_seed_codegen'], root, allow_required_json_tier=True))
+        self.assertNotEqual(
+            command.evidence(req_argv, '\n'.join(map(json.dumps, action_rule_feature_receipts())), 0, 'workspace_support')['status'],
+            'passed',
+        )
+        self.assertNotEqual(
+            command.evidence([req_argv[0], '--tier', 'bogus'], '\n'.join(map(json.dumps, req_rows)), 0, 'workspace_support')['status'],
+            'passed',
+        )
+
+        benign_result = dict(
+            plan=dict(scope='targeted', test_policy_changed=False, execution_profile='pr-fast'),
+            input=dict(changes=[dict(path='crates/oasis7_formal_protocol/src/lib.rs', status='M')]),
+        )
+        self.assertTrue(entry._allow_local_required_json_tier(benign_result))
+        self.assertTrue(entry._allow_local_required_json_tier(dict(
+            plan=benign_result['plan'],
+            input=dict(changes=[dict(
+                path='crates/oasis7_formal_protocol/src/new.rs',
+                old_path='crates/oasis7_formal_protocol/src/old.rs',
+                status='R100',
+            )]),
+        )))
+        for invalid_result in (
+            dict(plan=benign_result['plan']),
+            dict(plan=benign_result['plan'], input=dict(changes=[])),
+            dict(plan=dict(benign_result['plan'], scope='full'), input=benign_result['input']),
+            dict(plan=dict(benign_result['plan'], test_policy_changed=True), input=benign_result['input']),
+            dict(plan=dict(benign_result['plan'], execution_profile='periodic-full'), input=benign_result['input']),
+            dict(plan=dict(benign_result['plan'], execution_profile='candidate-full'), input=benign_result['input']),
+            dict(plan=benign_result['plan'],
+                 input=dict(changes=[dict(path='crates/oasis7_world_state/src/module_output_wire_json.rs', status='M')])),
+            dict(plan=benign_result['plan'],
+                 input=dict(changes=[dict(path='crates/oasis7_world_state/src/control_page_read.rs', status='M')])),
+            dict(plan=benign_result['plan'],
+                 input=dict(changes=[dict(path='crates/oasis7_world_state/src/indexed_actions.rs', status='M')])),
+            dict(plan=benign_result['plan'],
+                 input=dict(changes=[dict(path='crates/oasis7_world_state/src/rules.rs', status='M')])),
+            dict(plan=benign_result['plan'],
+                 input=dict(changes=[dict(
+                     path='crates/oasis7_world_state/src/benign.rs',
+                     old_path='crates/oasis7_world_state/src/action_reader/mod.rs',
+                     status='R100',
+                 )])),
+            dict(plan=benign_result['plan'],
+                 input=dict(changes=[dict(path='crates/oasis7_world_state/src/benign.rs', status='R100')])),
+            dict(plan=benign_result['plan'],
+                 input=dict(changes=[dict(path='crates/oasis7_world_state/Cargo.toml', status='M')])),
+            dict(plan=benign_result['plan'],
+                 input=dict(changes=[dict(path='tools/action_seed_codegen/src/main.rs', status='M')])),
+        ):
+            self.assertFalse(entry._allow_local_required_json_tier(invalid_result))
 
     def test_feature_inventory_rejects_missing_rule_duplicate_identity_and_wrong_count(self):
         root = Path('/reviewed/worktree')
@@ -974,6 +1041,68 @@ fi
         with self.assertRaises(entry.Failed):
             self.execute(failed)
         self.assertNotEqual(failed['groups'][0]['status'], 'passed')
+
+    def test_action_codegen_tiers_required_for_benign_changes_and_escalates_on_dirty_sensitive_files(self):
+        driver = 'tools/action_seed_codegen/check-json-features.py'
+        self.write(
+            driver,
+            '#!/usr/bin/env python3\nimport json, sys\n'
+            + 'req = ' + repr(action_rule_feature_receipts(('normal',))) + '\n'
+            + 'full = ' + repr(action_rule_feature_receipts()) + '\n'
+            + 'rows = req if sys.argv[1:] == ["--tier", "required"] else full\n'
+            + 'for row in rows:\n'
+            + ' print(json.dumps(row))\n',
+            True,
+        )
+        base = self.commit()
+        self.write('crates/oasis7_formal_protocol/src/lib.rs', '// benign change\n')
+        head = self.commit()
+
+        benign = self.result(('action_seed_codegen',), execution_profile='pr-fast')
+        benign.update(
+            base_sha=base,
+            source_sha=head,
+            input=dict(changes=[dict(path='crates/oasis7_formal_protocol/src/lib.rs', status='M')]),
+        )
+        self.execute(benign)
+        self.assertEqual(benign['status'], 'passed')
+        self.assertEqual(benign['groups'][0]['commands'][2]['argv'][1:], ['--tier', 'required'])
+        self.assertEqual(benign['groups'][0]['commands'][2]['tests_expected'], 10)
+
+        # Even when git diff/ls-files only sees the benign commit (e.g. a referenced
+        # gitignored file or sensitive rename old_path), check-local.py's explicit
+        # OASIS7_LOCAL_ALLOW_REQUIRED_JSON_FEATURES=0 forces ci-tests.sh to run `full`.
+        referenced = self.result(('action_seed_codegen',), execution_profile='pr-fast')
+        referenced.update(
+            base_sha=base,
+            source_sha=head,
+            input=dict(changes=[
+                dict(path='crates/oasis7_formal_protocol/src/lib.rs',
+                     old_path='crates/oasis7_world_state/src/action_reader/mod.rs',
+                     status='R100'),
+            ]),
+        )
+        self.execute(referenced)
+        self.assertEqual(referenced['status'], 'passed')
+        self.assertEqual(referenced['groups'][0]['commands'][2]['argv'][1:], [])
+        self.assertEqual(referenced['groups'][0]['commands'][2]['tests_expected'], 60)
+
+        # If a dirty sensitive path is present in the worktree, ci-tests.sh must
+        # escalate to the full 6-case driver automatically.
+        self.write('crates/oasis7_world_state/src/module_output_wire_json.rs', '// sensitive dirty edit\n')
+        escalated = self.result(('action_seed_codegen',), execution_profile='pr-fast')
+        escalated.update(
+            base_sha=base,
+            source_sha=head,
+            input=dict(changes=[
+                dict(path='crates/oasis7_formal_protocol/src/lib.rs', status='M'),
+                dict(path='crates/oasis7_world_state/src/module_output_wire_json.rs', status='?'),
+            ]),
+        )
+        self.execute(escalated)
+        self.assertEqual(escalated['status'], 'passed')
+        self.assertEqual(escalated['groups'][0]['commands'][2]['argv'][1:], [])
+        self.assertEqual(escalated['groups'][0]['commands'][2]['tests_expected'], 60)
 
     def test_native_profiles_keep_the_complete_canonical_command_chain(self):
         profiles = ('oasis7_agent_harness', 'oasis7_browser_game_client', 'oasis7_client_api',

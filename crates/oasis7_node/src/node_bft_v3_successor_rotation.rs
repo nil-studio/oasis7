@@ -2,7 +2,7 @@
 //! 129-nonempty-commit progression, and cold-resume state verification.
 use std::collections::BTreeSet;
 
-use oasis7_distfs::protected_bft_v3::{
+use oasis7_protected_bft::protected_bft_v3::{
     BftSignerBindingV3, BftSuccessorWindowArchiveKindV1, BftSuccessorWindowArchiveManifestV1,
     BftSuccessorWindowArchiveUsageV1, BftSuccessorWindowCutV1, BftSuccessorWindowSourceV1,
     successor_source_from_binding_v3,
@@ -534,7 +534,7 @@ fn validate_phase(m: &BftSuccessorRotationMachineV1, start_h: u64) -> Result<(),
 #[cfg(test)]
 mod tests {
     use oasis7_bft_protocol::v2::BftScopeV2;
-    use oasis7_distfs::protected_bft_v3::{
+    use oasis7_protected_bft::protected_bft_v3::{
         BftSuccessorWindowArchiveEntryV1, BftSuccessorWindowArchiveRefV1,
     };
 

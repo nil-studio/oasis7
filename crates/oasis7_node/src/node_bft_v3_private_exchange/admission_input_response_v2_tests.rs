@@ -272,13 +272,13 @@ fn real_original_admission_noise_is_bound_and_charged() {
         AdmissionInputBoundContextV2, PROTOCOL_V2, VerifiedAdmissionBatchSubjectV2,
     };
     use super::super::client::{MATERIAL_ADMISSION_BYTES, reserve_candidate};
-    use oasis7_distfs::protected_bft_v3::{
+    use oasis7_net::{Libp2pNetwork, Libp2pNetworkConfig};
+    use oasis7_protected_bft::protected_bft_v3::{
         BftPrivateRetentionAdmissionInputV1, BftPrivateRetentionAdmissionReadGrantV1,
         BftPrivateRetentionInputObjectKindV1, BftPrivateRetentionInputObjectV1,
         BftPrivateRetentionKeyV1, BftPrivateRetentionSourceV1, BftSignerErrorV3,
         BftSigningKeyHandleV3, BftSuccessorWindowArchiveRefV1, LocalBftSuccessorArchiveStoreV1,
     };
-    use oasis7_net::{Libp2pNetwork, Libp2pNetworkConfig};
     use std::sync::{
         Arc,
         atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
@@ -767,7 +767,7 @@ fn check_one_protected_original_response_cas_and_uncertain_commit(
         ProtectedOriginalAdmissionSourceV2, ProtectedOriginalResponseChargeV2,
     };
     use super::super::admission_input_request_v2::VerifiedAdmissionBatchSubjectV2;
-    use oasis7_distfs::protected_bft_v3::{
+    use oasis7_protected_bft::protected_bft_v3::{
         BftFirstReserveSnapshotV1, BftFreshCoverageSnapshotV1, BftOriginalRetentionTxnSnapshotV1,
         BftPrivateRetentionCreationMarkerV1, BftPrivateRetentionHeadV1, BftSignerAcquireOutcomeV3,
         BftSignerBackendSnapshotV3, BftSignerBackendV3, BftSignerErrorV3, BftSignerStateV3,
