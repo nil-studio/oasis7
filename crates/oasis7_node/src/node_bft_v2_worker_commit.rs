@@ -1,5 +1,5 @@
 use super::*;
-use oasis7_proto::distributed_bft::{
+use oasis7_bft_protocol::{
     BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1, BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1,
 };
 

@@ -11,12 +11,12 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use ed25519_dalek::{Signer, SigningKey};
+use oasis7_bft_protocol::v2::BftCommitCertificateV2;
 use oasis7_distfs::protected_bft_v2::{
     BftSignerAcquireOutcomeV2, BftSignerBackendSnapshotV2, BftSignerBackendV2, BftSignerBindingV2,
     BftSignerCheckpointV2, BftSignerErrorV2, BftSignerProviderV2, BftSignerServiceV2,
     BftSignerStateV2, BftSignerTrustV2, BftSigningKeyHandleV2, RemoteBftSignerProviderV2,
 };
-use oasis7_proto::distributed_bft::v2::BftCommitCertificateV2;
 
 const TEST_PROVIDER_TIMEOUT: Duration = Duration::from_secs(3);
 const TEST_CLOCK_INCREMENT_MS: i64 = 10;

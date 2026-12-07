@@ -2,12 +2,12 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
-use oasis7_consensus::tendermint_v1::{
-    BftHeightProposerScheduleV1, VerifiedBftCommitCertificateV1, verify_commit_certificate_token_v1,
-};
-use oasis7_proto::distributed_bft::{
+use oasis7_bft_protocol::{
     BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1, BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1,
     BFT_MAX_COMMIT_HISTORY_PAGE_ENTRIES_V1, BftCommitCertificateV1,
+};
+use oasis7_consensus::tendermint_v1::{
+    BftHeightProposerScheduleV1, VerifiedBftCommitCertificateV1, verify_commit_certificate_token_v1,
 };
 
 use super::{local_signing_key, worker};

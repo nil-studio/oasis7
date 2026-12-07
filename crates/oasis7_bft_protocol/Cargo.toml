@@ -1,0 +1,21 @@
+[package]
+name = "oasis7_bft_protocol"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+serde.workspace = true
+serde_cbor.workspace = true
+blake3 = "1"
+ed25519-dalek = "3"
+hex.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

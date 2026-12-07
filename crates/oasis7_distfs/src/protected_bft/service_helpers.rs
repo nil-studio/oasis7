@@ -2,10 +2,10 @@ use std::io::Read;
 
 #[cfg(test)]
 use ed25519_dalek::SigningKey;
+use oasis7_bft_protocol::{BftProposalV1, BftVoteV1};
 use oasis7_consensus::tendermint_v1::{
     BftProposalIntentV1, BftSigningJournalEventV1, BftVoteIntentV1,
 };
-use oasis7_proto::distributed_bft::{BftProposalV1, BftVoteV1};
 use serde::Serialize;
 
 use super::super::backend::BftSignerBackendSnapshotV1;

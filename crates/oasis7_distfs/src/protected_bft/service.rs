@@ -4,11 +4,11 @@ use std::sync::Mutex;
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use oasis7_bft_protocol::{BftProposalHeaderV1, BftProposalV1, BftVoteV1};
 use oasis7_consensus::tendermint_v1::{
     BftProposalIntentV1, BftVoteIntentV1, complete_reserved_bft_proposal_v1,
     complete_reserved_bft_vote_v1, replay_bft_signing_journal_v1,
 };
-use oasis7_proto::distributed_bft::{BftProposalHeaderV1, BftProposalV1, BftVoteV1};
 
 use super::backend::{BftSignerBackendSnapshotV1, BftSignerBackendV1};
 use super::binding::{
@@ -877,7 +877,7 @@ impl BftSignerServiceV1 {
 
     fn sign_intent_vote(&self, intent: &BftVoteIntentV1) -> Result<BftVoteV1, BftSignerError> {
         let mut vote = BftVoteV1 {
-            protocol_version: oasis7_proto::distributed_bft::BFT_PROTOCOL_VERSION_V1,
+            protocol_version: oasis7_bft_protocol::BFT_PROTOCOL_VERSION_V1,
             scope: self.binding.scope.clone(),
             height: intent.height,
             round: intent.round,

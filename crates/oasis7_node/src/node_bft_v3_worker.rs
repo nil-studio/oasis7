@@ -362,8 +362,7 @@ impl Worker {
         if exact.as_ref() != Some(&intent) {
             return Err(error("wire-3 vote intent changed"));
         }
-        if let oasis7_proto::distributed_bft::v3::BftVoteValueV3::Block { block_id } = &intent.value
-        {
+        if let oasis7_bft_protocol::v3::BftVoteValueV3::Block { block_id } = &intent.value {
             let value = self
                 .journal()?
                 .events

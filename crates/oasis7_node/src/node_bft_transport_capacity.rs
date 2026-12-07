@@ -1,7 +1,7 @@
 //! Admission bound for the engineering UDP transport. The unsigned sizing
 //! envelope never establishes a verified certificate or releases signatures.
 use super::*;
-use oasis7_proto::distributed_bft::{
+use oasis7_bft_protocol::{
     BFT_PROTOCOL_VERSION_V1, BftBlockV1, BftProposalHeaderV1, BftValidRoundEvidenceV1,
     BftVotePhaseV1, BftVoteV1, BftVoteValueV1,
 };
@@ -86,7 +86,7 @@ pub(super) fn validate_configuration(
 ) -> Result<(), NodeError> {
     let block = BftBlockV1 {
         scope: set.scope().clone(),
-        height: oasis7_proto::distributed_bft::BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1 as u64,
+        height: oasis7_bft_protocol::BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1 as u64,
         parent_commit_ref: "ff".repeat(32),
         authority_epoch,
         manifest_hash: "ff".repeat(32),
@@ -104,8 +104,8 @@ pub(super) fn validate_configuration(
 mod tests {
     use super::{validate_capacity, validate_configuration};
     use ed25519_dalek::SigningKey;
+    use oasis7_bft_protocol::{BFT_MAX_VALIDATORS_V1, BftBlockV1, BftScopeV1};
     use oasis7_consensus::tendermint_v1::{BftValidatorSetV1, BftValidatorV1};
-    use oasis7_proto::distributed_bft::{BFT_MAX_VALIDATORS_V1, BftBlockV1, BftScopeV1};
 
     fn scope() -> BftScopeV1 {
         BftScopeV1 {

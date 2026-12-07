@@ -1,4 +1,4 @@
-use oasis7_proto::distributed_bft::{BftCommitCertificateV1, BftVotePhaseV1, BftVoteValueV1};
+use oasis7_bft_protocol::{BftCommitCertificateV1, BftVotePhaseV1, BftVoteValueV1};
 
 use super::*;
 

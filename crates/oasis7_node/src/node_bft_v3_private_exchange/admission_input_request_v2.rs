@@ -4,11 +4,11 @@
 use super::wire::{
     CHUNK, MAX_FRAME, decode_frame, digest, encode, encode_frame, hash, verify_signature,
 };
+use oasis7_bft_protocol::v2::BftScopeV2;
 use oasis7_distfs::protected_bft_v3::{
     BftAdmissionInputTransferPlanV2, BftPrivateRetentionAdmissionInputRefV1 as InputRef,
     BftPrivateRetentionAdmissionReadGrantV1,
 };
-use oasis7_proto::distributed_bft::v2::BftScopeV2;
 use serde::{Deserialize, Serialize};
 
 pub(super) const PROTOCOL_V2: &str = "/oasis7/bft/admission-input/2.0.0";

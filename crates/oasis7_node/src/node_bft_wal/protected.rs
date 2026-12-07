@@ -1,5 +1,9 @@
 use std::path::Path;
 
+use oasis7_bft_protocol::{
+    BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1, BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1,
+    BftCommitCertificateV1, BftProposalV1, BftVoteV1,
+};
 use oasis7_consensus::tendermint_v1::{
     BFT_MAX_SIGNING_JOURNAL_BYTES_V1, BftHeightProposerScheduleV1, BftSigningJournalEventV1,
     BftSigningJournalV1, BftValidatorSetV1, BftVoteIntentV1, complete_reserved_bft_proposal_v1,
@@ -9,10 +13,6 @@ use oasis7_consensus::tendermint_v1::{
 use oasis7_distfs::protected_bft::{
     BftProtectedCheckpointV1, BftSignerBindingV1, BftSignerCandidateV1, BftSignerLeaseV1,
     BftSignerProviderV1, BftSignerStateV1,
-};
-use oasis7_proto::distributed_bft::{
-    BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1, BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1,
-    BftCommitCertificateV1, BftProposalV1, BftVoteV1,
 };
 use serde::{Deserialize, Serialize};
 

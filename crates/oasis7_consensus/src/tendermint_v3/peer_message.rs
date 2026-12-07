@@ -1,7 +1,7 @@
 //! Public peer data only. Decoding grants no schedule or execution authority.
 use super::{BftPublicProposalV3, FormalBftCertifiedHeaderV3};
+use oasis7_bft_protocol::{v2::BftScopeV2, v3::BftVoteV3};
 use oasis7_formal_protocol::bft::VerifiedBftHandoffTargetV2;
-use oasis7_proto::distributed_bft::{v2::BftScopeV2, v3::BftVoteV3};
 use serde::{Deserialize, Serialize};
 
 pub const BFT_PUBLIC_PEER_DOMAIN_V3: &str = "oasis7.bft.public-peer.v3";

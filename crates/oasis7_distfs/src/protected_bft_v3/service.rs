@@ -2,11 +2,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::sync::Mutex;
 
+use oasis7_bft_protocol::v3::{BFT_PROTOCOL_VERSION_V3, BftProposalHeaderV3, BftVoteV3};
 use oasis7_consensus::tendermint_v3::{
     BftProposalIntentV3, BftPublicProposalV3, BftVoteIntentV3, complete_reserved_bft_proposal_v3,
     complete_reserved_bft_vote_v3,
 };
-use oasis7_proto::distributed_bft::v3::{BFT_PROTOCOL_VERSION_V3, BftProposalHeaderV3, BftVoteV3};
 
 use oasis7_formal_protocol::bft::verify_formal_bft_header_certificate_v3;
 

@@ -1,5 +1,5 @@
 use ed25519_dalek::SigningKey;
-use oasis7_proto::distributed_bft::v2::{
+use oasis7_bft_protocol::v2::{
     BftBlockV2, BftProposalHeaderV2, BftProposalV2, BftScopeV2, BftValidatorV2, BftVotePhaseV2,
     BftVoteV2, BftVoteValueV2,
 };
@@ -93,7 +93,7 @@ impl Fixture {
 
     fn block(&self) -> BftBlockV2 {
         BftBlockV2 {
-            protocol_version: oasis7_proto::distributed_bft::v2::BFT_PROTOCOL_VERSION_V2,
+            protocol_version: oasis7_bft_protocol::v2::BFT_PROTOCOL_VERSION_V2,
             scope: self.schedule.scope().clone(),
             height: self.schedule.height(),
             parent_commit_ref: self.schedule.parent_commit_ref().to_string(),

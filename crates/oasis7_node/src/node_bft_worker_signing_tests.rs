@@ -5,11 +5,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ed25519_dalek::SigningKey;
-use oasis7_consensus::tendermint_v1::{BftHeightProposerScheduleV1, BftTimeoutsV1, BftValidatorV1};
-use oasis7_proto::distributed_bft::{
+use oasis7_bft_protocol::{
     BftBlockV1, BftHistoryRequestV1, BftMessageV1, BftProposalHeaderV1, BftProposalV1, BftScopeV1,
     BftValidRoundEvidenceV1, BftVotePhaseV1, BftVoteV1, BftVoteValueV1,
 };
+use oasis7_consensus::tendermint_v1::{BftHeightProposerScheduleV1, BftTimeoutsV1, BftValidatorV1};
 use serde_json::Value;
 
 use super::super::*;
@@ -145,7 +145,7 @@ impl NodeExecutionHook for ProposalHook {
         _config: &crate::NodeBftExecutionConfigV1,
         _after_height: u64,
         _max_entries: usize,
-    ) -> Result<Vec<oasis7_proto::distributed_bft::BftCommitCertificateV1>, String> {
+    ) -> Result<Vec<oasis7_bft_protocol::BftCommitCertificateV1>, String> {
         self.history_page_calls.fetch_add(1, Ordering::AcqRel);
         match &self.history_page_error {
             Some(reason) => Err(reason.clone()),

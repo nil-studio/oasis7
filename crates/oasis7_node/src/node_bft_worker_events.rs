@@ -128,7 +128,7 @@ impl Worker {
 
     pub(super) fn validate_candidate(
         &self,
-        block: &oasis7_proto::distributed_bft::BftBlockV1,
+        block: &oasis7_bft_protocol::BftBlockV1,
     ) -> Result<(), NodeError> {
         let mut hook = lock_hook(&self.setup.hook)?;
         self.validate_candidate_with_hook(block, &mut **hook)
@@ -136,7 +136,7 @@ impl Worker {
 
     pub(super) fn validate_candidate_with_hook(
         &self,
-        block: &oasis7_proto::distributed_bft::BftBlockV1,
+        block: &oasis7_bft_protocol::BftBlockV1,
         execution_hook: &mut dyn crate::NodeExecutionHook,
     ) -> Result<(), NodeError> {
         block.validate().map_err(error)?;

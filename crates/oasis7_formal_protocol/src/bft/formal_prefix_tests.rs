@@ -3,7 +3,7 @@ use crate::bft::{
     BFT_FORMAL_PREFIX_MAX_HEIGHTS_V1, BftHeightProposerScheduleV2, FormalBftCertifiedEntryV1,
     FormalBftCertifiedPrefixV1,
 };
-use oasis7_proto::distributed_bft::v2::{
+use oasis7_bft_protocol::v2::{
     BftCommitCertificateV2, BftProposalHeaderV2, BftProposalV2, BftVotePhaseV2, BftVoteV2,
     BftVoteValueV2,
 };
@@ -219,7 +219,7 @@ fn certified_prefix_cumulative_bytes_are_bounded_before_canonicalization() {
 
 #[test]
 fn certified_prefix_keeps_old_signers_through_h_plus_one_and_activates_at_h_plus_two() {
-    use oasis7_proto::distributed_bft::v2::BftValidatorTransitionV2;
+    use oasis7_bft_protocol::v2::BftValidatorTransitionV2;
     let (cap, target, _) = cap_and_target();
     let replacement = SigningKey::from_bytes(&[32; 32]);
     let new_validators = vec![BftValidatorV2 {

@@ -10,8 +10,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
+use oasis7_bft_protocol::{BftBlockV1, BftCommitCertificateV1, BftScopeV1};
 use oasis7_consensus::tendermint_v1::{BftTimeoutsV1, BftValidatorV1};
-use oasis7_proto::distributed_bft::{BftBlockV1, BftCommitCertificateV1, BftScopeV1};
 use serde::{Deserialize, Serialize};
 
 use crate::{

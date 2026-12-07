@@ -3,7 +3,9 @@
 use crate::cbor_decode_preflight::{
     CborPreflightErrorV1, CborPreflightWorkV1, preflight_definite_cbor_v1,
 };
-use crate::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, PaidValue};
+use crate::memory_budget::{
+    MemoryBudget, MemoryClass, MemoryLimitExceeded, MemoryReservation, PaidValue,
+};
 use oasis7_wasm_abi::{
     CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
     CanonicalCborWorkV1, compare_canonical_cbor_v1,
@@ -15,6 +17,8 @@ use std::mem::size_of;
 pub enum DecodeError {
     Invalid,
     Memory,
+    /// Actual pool admission rejection, not the root's owned-byte ceiling.
+    Pool(MemoryLimitExceeded),
     Work,
     Cancelled,
     Verify,
@@ -102,7 +106,7 @@ impl<'b> DecodeFrame<'b, '_> {
         let mut next = self
             .memory
             .reserve(n, MemoryClass::Ordinary)
-            .map_err(|_| allocation())?;
+            .map_err(DecodeError::Pool)?;
         self.fee.merge(&mut next).map_err(|_| allocation())
     }
 
@@ -122,6 +126,12 @@ impl<'b> DecodeFrame<'b, '_> {
             .checked_sub(1)
             .ok_or(DecodeError::Work)?;
         Ok(())
+    }
+
+    /// Observe the remaining allowance before canonical verification without
+    /// exposing a mutable counter or a way to replenish work (#8499).
+    pub fn remaining_visits(&self) -> u64 {
+        self.work.visits_remaining
     }
 
     pub fn comparisons(&mut self, count: usize, bytes_each: usize) -> DecodeResult<()> {
@@ -651,7 +661,7 @@ pub fn decode_budgeted_cbor_root<R: Serialize>(
     }
     let fee = memory
         .reserve(size_of::<R>(), MemoryClass::Ordinary)
-        .map_err(|_| allocation())?;
+        .map_err(DecodeError::Pool)?;
     let mut frame = DecodeFrame {
         bytes,
         memory,

@@ -6,7 +6,7 @@ use crate::controlled_authority::formal::{
     FORMAL_PROFILE, FormalHeadRefV1, FormalRecordKindV1, FormalWorldIdentityV1,
     VerifiedFormalReadAnchorV1,
 };
-use oasis7_proto::distributed_bft::v2::{
+use oasis7_bft_protocol::v2::{
     BFT_MAX_SIGNED_MATERIAL_BYTES_V2, BFT_MAX_VALIDATORS_V2, BFT_PROTOCOL_VERSION_V2, BftBlockV2,
     BftScopeV2, BftValidatorTransitionRefV2, BftValidatorTransitionV2, BftValidatorV2,
 };

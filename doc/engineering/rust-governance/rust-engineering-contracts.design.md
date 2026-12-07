@@ -162,7 +162,7 @@ flowchart TB
 
     subgraph L0["L0 · Domain Primitives, Wire Contracts & Leaf Utilities"]
         L0_API["oasis7_agent_api / oasis7_client_api / oasis7_formal_protocol"]
-        L0_PURE["零 I/O 协议与原语: oasis7_proto / oasis7_wasm_abi / oasis7_wasm_sdk / secure_envelope / signer_protocol / ..."]
+        L0_PURE["零 I/O 协议与原语: oasis7_proto / oasis7_bft_protocol / oasis7_wasm_abi / oasis7_wasm_sdk / secure_envelope / signer_protocol / ..."]
         L0_LEAF["无内部依赖的带能力叶子库: oasis7_wasm_build / oasis7_private_fs / oasis7_hosted_access / pixel_world_bridge / ..."]
         L0_DOM["oasis7_domain_types (严格零 I/O 纯值子集)"]
     end

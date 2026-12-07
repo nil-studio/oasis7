@@ -1,6 +1,6 @@
 use super::super::super::{BftHeaderValueV3, BftPublicProposalV3};
 use ed25519_dalek::SigningKey;
-use oasis7_proto::distributed_bft::v3::{
+use oasis7_bft_protocol::v3::{
     BFT_PROTOCOL_VERSION_V3, BftProposalHeaderV3, BftValidRoundEvidenceV3,
 };
 use serde::{Deserialize, Serialize};

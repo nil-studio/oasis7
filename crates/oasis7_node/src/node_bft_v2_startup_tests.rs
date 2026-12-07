@@ -1,11 +1,11 @@
 use super::*;
 use ed25519_dalek::SigningKey;
+use oasis7_bft_protocol::v2::{BftScopeV2, BftValidatorV2};
 use oasis7_consensus::tendermint_v1::BftTimeoutsV1;
 use oasis7_consensus::tendermint_v2::BftSchedulePolicyV2;
 use oasis7_distfs::protected_bft_v2::{
     BftSignerBindingV2, BftSignerKeyIdentityV2, BftSignerTrustV2, RemoteBftSignerProviderV2,
 };
-use oasis7_proto::distributed_bft::v2::{BftScopeV2, BftValidatorV2};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -157,7 +157,7 @@ fn remote_v2_candidate_cannot_bypass_main_token_action_authentication() {
     }))
     .unwrap();
     let actions = vec![crate::NodeConsensusAction::from_payload(1, "sender", payload).unwrap()];
-    let block = oasis7_proto::distributed_bft::v2::BftBlockV2 {
+    let block = oasis7_bft_protocol::v2::BftBlockV2 {
         protocol_version: 2,
         scope,
         height: 1,

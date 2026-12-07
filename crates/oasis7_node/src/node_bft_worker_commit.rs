@@ -51,7 +51,7 @@ impl Worker {
             self.broadcast(endpoint, &BftMessageV1::Commit(token.certificate().clone()));
         }
         if self.setup.schedule.height()
-            > oasis7_proto::distributed_bft::BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1 as u64
+            > oasis7_bft_protocol::BFT_MAX_COMMIT_HISTORY_HEIGHTS_V1 as u64
         {
             return Err(error(
                 "BFT engineering commit-history height capacity exhausted; stop signing",

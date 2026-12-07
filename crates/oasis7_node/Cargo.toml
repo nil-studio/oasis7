@@ -18,6 +18,7 @@ oasis7_net = { version = "0.1.0", path = "../oasis7_net", default-features = fal
 oasis7_consensus = { version = "0.1.0", path = "../oasis7_consensus" }
 oasis7_distfs = { version = "0.1.0", path = "../oasis7_distfs" }
 oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
+oasis7_bft_protocol = { version = "0.1.0", path = "../oasis7_bft_protocol" }
 oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
 blake3 = "1"
 ed25519-dalek = "3"

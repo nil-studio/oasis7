@@ -3,13 +3,13 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ed25519_dalek::SigningKey;
+use oasis7_bft_protocol::{
+    BftBlockV1, BftCommitCertificateV1, BftScopeV1, BftVotePhaseV1, BftVoteV1, BftVoteValueV1,
+};
 use oasis7_consensus::tendermint_v1::{
     BftConsensusMachineV1, BftHeightProposerScheduleV1, BftProposerPriorityV1, BftTimeoutsV1,
     BftValidatorSetV1, BftValidatorV1, BftVoteIntentV1, VerifiedBftCommitCertificateV1,
     verify_commit_certificate_token_v1,
-};
-use oasis7_proto::distributed_bft::{
-    BftBlockV1, BftCommitCertificateV1, BftScopeV1, BftVotePhaseV1, BftVoteV1, BftVoteValueV1,
 };
 
 use super::{
