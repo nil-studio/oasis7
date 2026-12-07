@@ -206,12 +206,44 @@ impl AgentBodyState {
     }
 
     pub fn next_slot_id(&self) -> String {
+        match self.next_slot_id_with_hooks(
+            |next| Ok::<_, core::convert::Infallible>(format!("slot-{next}")),
+            |_, _| Ok(()),
+        ) {
+            Ok(candidate) => candidate,
+            Err(never) => match never {},
+        }
+    }
+
+    /// The original candidate loop. The constructor must admit its own output
+    /// before allocation; a returned candidate owns its storage through drop.
+    pub fn next_slot_id_with_hooks<T: AsRef<str>, E>(
+        &self,
+        mut make_candidate: impl FnMut(usize) -> Result<T, E>,
+        mut work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<T, E> {
+        work(1, core::mem::size_of::<usize>() as u64)?;
         let mut next = self.slots.len() + 1;
         loop {
-            let candidate = format!("slot-{next}");
-            if !self.slots.iter().any(|slot| slot.slot_id == candidate) {
-                return candidate;
+            let candidate = make_candidate(next)?;
+            let mut slots = self.slots.iter();
+            let collision = loop {
+                work(1, 0)?;
+                let Some(slot) = slots.next() else {
+                    break false;
+                };
+                work(1, slot.slot_id.len().max(candidate.as_ref().len()) as u64)?;
+                if slot.slot_id == candidate.as_ref() {
+                    break true;
+                }
+            };
+            if !collision {
+                return Ok(candidate);
             }
+            work(1, candidate.as_ref().len() as u64)?;
+            // Retire this candidate before the next constructor can allocate.
+            drop(candidate);
+            work(1, core::mem::size_of::<usize>() as u64)?;
             next += 1;
         }
     }
@@ -246,3 +278,7 @@ impl AgentState {
 #[cfg(test)]
 #[path = "agent_state/interface_consumption_tests.rs"]
 mod interface_consumption_tests;
+
+#[cfg(test)]
+#[path = "agent_state/slot_id_tests.rs"]
+mod slot_id_tests;
