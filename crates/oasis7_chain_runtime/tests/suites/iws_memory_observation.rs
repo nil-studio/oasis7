@@ -228,9 +228,13 @@ mod supervised {
     }
 
     fn child_command(mode: &str) -> Command {
+        let exact_case = match module_path!().split_once("::") {
+            Some((_, rel)) => format!("{rel}::observation_child"),
+            None => "observation_child".to_string(),
+        };
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
-            .args(["--exact", "supervised::observation_child"])
+            .args(["--exact", &exact_case])
             .env("O7_MEMORY_OBSERVATION_MODE", mode);
         command
     }
