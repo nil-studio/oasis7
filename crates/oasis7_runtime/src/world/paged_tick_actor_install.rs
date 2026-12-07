@@ -218,3 +218,6 @@ impl PreparedAgentFields {
 #[cfg(test)]
 #[path = "paged_tick_actor_install_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+pub(in crate::world) use tests::count_native_install_allocations;

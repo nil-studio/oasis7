@@ -34,21 +34,21 @@ fn transfer_visits_sender_then_receiver_and_routes_to_both() {
         vec!["sender".to_owned(), "receiver".to_owned()]
     );
 
-    let mut steps = Vec::new();
+    let steps = std::cell::RefCell::new(Vec::new());
     try_visit_domain_event_mailbox_recipients(
         &event,
         |agent_id| {
-            steps.push(format!("recipient:{agent_id}"));
+            steps.borrow_mut().push(format!("recipient:{agent_id}"));
             Ok::<_, std::convert::Infallible>(())
         },
         |left, right| {
-            steps.push(format!("compare:{left}:{right}"));
+            steps.borrow_mut().push(format!("compare:{left}:{right}"));
             Ok::<_, std::convert::Infallible>(())
         },
     )
     .unwrap();
     assert_eq!(
-        steps,
+        steps.into_inner(),
         vec![
             "recipient:sender".to_owned(),
             "compare:sender:receiver".to_owned(),
@@ -88,21 +88,25 @@ fn equal_dual_recipients_are_visited_and_routed_once() {
     assert_eq!(recipients(&grant), vec!["same".to_owned()]);
     assert_eq!(recipients(&revoke), vec!["same".to_owned()]);
 
-    let mut grant_steps = Vec::new();
+    let grant_steps = std::cell::RefCell::new(Vec::new());
     try_visit_domain_event_mailbox_recipients(
         &grant,
         |agent_id| {
-            grant_steps.push(format!("recipient:{agent_id}"));
+            grant_steps
+                .borrow_mut()
+                .push(format!("recipient:{agent_id}"));
             Ok::<_, std::convert::Infallible>(())
         },
         |left, right| {
-            grant_steps.push(format!("compare:{left}:{right}"));
+            grant_steps
+                .borrow_mut()
+                .push(format!("compare:{left}:{right}"));
             Ok::<_, std::convert::Infallible>(())
         },
     )
     .unwrap();
     assert_eq!(
-        grant_steps,
+        grant_steps.into_inner(),
         vec!["recipient:same".to_owned(), "compare:same:same".to_owned(),]
     );
 

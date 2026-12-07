@@ -16,6 +16,8 @@ use std::collections::BTreeMap;
 mod install;
 #[path = "paged_tick_mailbox.rs"]
 mod mailbox;
+#[cfg(test)]
+pub(super) use install::count_native_install_allocations;
 pub(super) use install::{AgentFieldAllocations, PreparedAgentFields};
 use mailbox::{MailboxDelta, MailboxRead};
 

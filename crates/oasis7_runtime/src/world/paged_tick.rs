@@ -42,6 +42,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
     clock: TickClockDelta,
     agents: agents::AgentRows<'frame>,
+    materials: materials::MaterialRows<'frame>,
     commands: MixedCommands<'frame>,
     _fee: MemoryReservation,
 }
@@ -121,6 +122,10 @@ where
             control,
             clock,
             agents: agents::AgentRows::new(&owner.state().world),
+            materials: materials::MaterialRows::new(
+                &owner.state().world.state.material_ledgers,
+                &owner.state().world.state.materials,
+            ),
             commands,
             _fee: fee,
         })
@@ -215,3 +220,9 @@ mod governance;
 
 #[path = "paged_tick_core_actions.rs"]
 mod core_actions;
+
+#[path = "paged_tick_materials.rs"]
+mod materials;
+
+#[path = "paged_tick_core_era.rs"]
+mod core_era;

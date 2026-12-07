@@ -62,7 +62,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
 #[global_allocator]
 static TEST_ALLOCATOR: CountingAllocator = CountingAllocator;
 
-fn count_native_install_allocations(install: impl FnOnce()) -> usize {
+pub(in crate::world) fn count_native_install_allocations(install: impl FnOnce()) -> usize {
     TRACK_ALLOCATIONS.with(|tracking| tracking.set(false));
     ALLOCATION_COUNT.with(|count| count.set(0));
     TRACK_ALLOCATIONS.with(|tracking| tracking.set(true));

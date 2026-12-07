@@ -9,25 +9,36 @@ use crate::world::event_processing::{RegistrationPlan, registration_plan};
 use crate::world::movement_plan::{MovementPlan, with_forbidden_movement_note};
 use crate::world::paged_actions::PagedActionError;
 use crate::{Action, ActionEnvelope, DomainEvent, RejectReason};
+use oasis7_formal_protocol::incremental_execution::ExecutionError;
 use oasis7_formal_protocol::incremental_state::MerkleNodeReader;
-use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueNodeWriter};
-use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
-use oasis7_world_state::control_page_cbor::ControlPageContext;
+use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueNodeWriter, ValueTreeError};
+use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
+use oasis7_world_state::control_page_cbor::{
+    ControlPageContext, ControlPageError, DomainEventParts, OwnedTickDomainEvent, OwnedTickEvent,
+    TickEventMeta,
+};
 use std::{fmt, mem::size_of};
 
-/// The event graph is destroyed before its funding. Its scalar metadata is
-/// deliberately absent: actual event id/era is allocated later at publication,
-/// after any preceding Rule fee settlement events.
+/// The opaque event graph stays paired with its funding until the actual
+/// publication metadata is available. Its scalar metadata is deliberately
+/// absent here: the sole allocator supplies id/era after preceding Rule fee
+/// settlement events.
 pub(super) struct OwnedCoreActorBody {
-    value: DomainEvent,
-    fee: MemoryReservation,
+    value: OwnedTickDomainEvent,
 }
 impl OwnedCoreActorBody {
     pub(super) fn event(&self) -> &DomainEvent {
-        &self.value
+        self.value.value()
     }
-    pub(super) fn uses_budget(&self, memory: &MemoryBudget) -> bool {
-        self.fee.uses_budget(memory)
+
+    pub(super) fn into_tick_event<C: FnMut() -> bool>(
+        self,
+        meta: TickEventMeta<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<OwnedTickEvent, PagedActionError> {
+        ctx.wrap_tick_domain_event(meta, self.value, maximum)
+            .map_err(core_event_owner_error)
     }
 }
 fn overflow() -> PagedActionError {
@@ -39,19 +50,98 @@ fn add(a: usize, b: usize) -> Result<usize, PagedActionError> {
 fn amount(a: usize) -> Result<u64, PagedActionError> {
     u64::try_from(a).map_err(|_| overflow())
 }
-fn reserve<C: FnMut() -> bool>(
+fn core_event_owner_error(error: ControlPageError) -> PagedActionError {
+    match error {
+        ControlPageError::Value(ValueTreeError::Memory(error)) => {
+            PagedActionError::Execution(ExecutionError::Memory(error))
+        }
+        error => PagedActionError::Page(error),
+    }
+}
+struct OwnedCoreActorReason {
+    value: RejectReason,
+    fee: MemoryReservation,
+}
+
+fn reserve_reason<C: FnMut() -> bool>(
     dynamic: usize,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<MemoryReservation, PagedActionError> {
     ctx.qualify_owned_control_allocations()?;
-    let bytes = add(size_of::<DomainEvent>(), dynamic)?;
+    let bytes = add(size_of::<RejectReason>(), dynamic)?;
     if bytes > maximum {
-        return Err(PagedActionError::Invalid("core actor body maximum bytes"));
+        return Err(PagedActionError::Invalid("core actor reason maximum bytes"));
     }
     ctx.charge_work(1, amount(bytes)?)?;
     Ok(ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?)
 }
+
+fn domain_body<C: FnMut() -> bool>(
+    parts: DomainEventParts<'_>,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<OwnedCoreActorBody, PagedActionError> {
+    Ok(OwnedCoreActorBody {
+        value: ctx
+            .construct_tick_domain_event_body(parts, maximum)
+            .map_err(core_event_owner_error)?,
+    })
+}
+
+fn agent_already_exists_reason<C: FnMut() -> bool>(
+    id: &str,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<OwnedCoreActorReason, PagedActionError> {
+    let fee = reserve_reason(id.len(), maximum, ctx)?;
+    let agent_id = String::from(id);
+    if agent_id.capacity() != id.len() {
+        return Err(PagedActionError::Invalid("core actor reason capacity"));
+    }
+    Ok(OwnedCoreActorReason {
+        value: RejectReason::AgentAlreadyExists { agent_id },
+        fee,
+    })
+}
+
+fn agent_not_found_reason<C: FnMut() -> bool>(
+    id: &str,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<OwnedCoreActorReason, PagedActionError> {
+    let fee = reserve_reason(id.len(), maximum, ctx)?;
+    let agent_id = String::from(id);
+    if agent_id.capacity() != id.len() {
+        return Err(PagedActionError::Invalid("core actor reason capacity"));
+    }
+    Ok(OwnedCoreActorReason {
+        value: RejectReason::AgentNotFound { agent_id },
+        fee,
+    })
+}
+
+fn action_rejected_body<C: FnMut() -> bool>(
+    action_id: u64,
+    reason: &OwnedCoreActorReason,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<OwnedCoreActorBody, PagedActionError> {
+    if !reason.fee.uses_budget(ctx.memory_budget()) {
+        return Err(PagedActionError::Invalid(
+            "core actor reason reservation pool",
+        ));
+    }
+    domain_body(
+        DomainEventParts::ActionRejected {
+            action_id,
+            reason: &reason.value,
+        },
+        maximum,
+        ctx,
+    )
+}
+
 fn registration_body<C: FnMut() -> bool>(
     action_id: u64,
     id: &str,
@@ -60,21 +150,18 @@ fn registration_body<C: FnMut() -> bool>(
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<OwnedCoreActorBody, PagedActionError> {
-    let fee = reserve(id.len(), maximum, ctx)?;
     let value = match plan {
-        RegistrationPlan::AlreadyExists => DomainEvent::ActionRejected {
-            action_id,
-            reason: RejectReason::AgentAlreadyExists {
-                agent_id: String::from(id),
-            },
-        },
-        RegistrationPlan::Register => DomainEvent::AgentRegistered {
+        RegistrationPlan::AlreadyExists => {
+            let reason = agent_already_exists_reason(id, maximum, ctx)?;
+            return action_rejected_body(action_id, &reason, maximum, ctx);
+        }
+        RegistrationPlan::Register => DomainEventParts::AgentRegistered {
             registration_contract_version: 1,
-            agent_id: String::from(id),
-            pos,
+            agent_id: id,
+            pos: &pos,
         },
     };
-    Ok(OwnedCoreActorBody { value, fee })
+    domain_body(value, maximum, ctx)
 }
 fn movement_body<C: FnMut() -> bool>(
     action_id: u64,
@@ -86,25 +173,22 @@ fn movement_body<C: FnMut() -> bool>(
 ) -> Result<OwnedCoreActorBody, PagedActionError> {
     match plan {
         MovementPlan::MissingAgent => {
-            let fee = reserve(id.len(), maximum, ctx)?;
-            let value = DomainEvent::ActionRejected {
-                action_id,
-                reason: RejectReason::AgentNotFound {
-                    agent_id: String::from(id),
-                },
-            };
-            Ok(OwnedCoreActorBody { value, fee })
+            let reason = agent_not_found_reason(id, maximum, ctx)?;
+            action_rejected_body(action_id, &reason, maximum, ctx)
         }
-        MovementPlan::Move { from, to } => {
-            let fee = reserve(id.len(), maximum, ctx)?;
-            let value = DomainEvent::AgentMoved {
-                agent_id: String::from(id),
-                from,
-                to,
-            };
-            Ok(OwnedCoreActorBody { value, fee })
+        MovementPlan::Move { from, to } => domain_body(
+            DomainEventParts::AgentMoved {
+                agent_id: id,
+                from: &from,
+                to: &to,
+            },
+            maximum,
+            ctx,
+        ),
+        MovementPlan::Forbidden => {
+            let reason = forbidden_reason(to, maximum, ctx)?;
+            action_rejected_body(action_id, &reason, maximum, ctx)
         }
-        MovementPlan::Forbidden => forbidden_body(action_id, to, maximum, ctx),
     }
 }
 struct Count<'a, 'memory, C> {
@@ -142,12 +226,11 @@ impl fmt::Write for Fixed<'_> {
         Ok(())
     }
 }
-fn forbidden_body<C: FnMut() -> bool>(
-    action_id: u64,
+fn forbidden_reason<C: FnMut() -> bool>(
     to: oasis7_agent_api::world_action::GeoPos,
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<OwnedCoreActorBody, PagedActionError> {
+) -> Result<OwnedCoreActorReason, PagedActionError> {
     ctx.qualify_owned_control_allocations()?;
     // The sole shared formatter accepts three i64 values; it is not an
     // admission path for arbitrary Display or an independently copied template.
@@ -167,13 +250,13 @@ fn forbidden_body<C: FnMut() -> bool>(
     let length = count.length;
     let writes = count.writes;
     let ctx = count.ctx;
-    // DomainEvent contains the enum and Vec header inline. Only the one String
-    // element backing plus its exact text are additional dynamic storage.
+    // RejectReason contains its enum and Vec header inline. This temporary
+    // source graph additionally owns one String slot and the exact note text.
     ctx.charge_work(
         amount(add(writes, 1)?)?,
         amount(add(length, size_of::<String>())?)?,
     )?;
-    let fee = reserve(add(size_of::<String>(), length)?, maximum, ctx)?;
+    let fee = reserve_reason(add(size_of::<String>(), length)?, maximum, ctx)?;
     let mut text = String::with_capacity(length);
     if text.capacity() != length {
         return Err(PagedActionError::Invalid("core movement note capacity"));
@@ -192,11 +275,10 @@ fn forbidden_body<C: FnMut() -> bool>(
         return Err(PagedActionError::Invalid("core movement notes capacity"));
     }
     notes.push(text);
-    let value = DomainEvent::ActionRejected {
-        action_id,
-        reason: RejectReason::RuleDenied { notes },
-    };
-    Ok(OwnedCoreActorBody { value, fee })
+    Ok(OwnedCoreActorReason {
+        value: RejectReason::RuleDenied { notes },
+        fee,
+    })
 }
 
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>

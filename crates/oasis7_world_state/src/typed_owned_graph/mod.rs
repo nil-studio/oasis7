@@ -9,6 +9,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     mem::size_of,
 };
+mod domain_event;
 mod effect_intent;
 pub use effect_intent::OwnedTickEffectIntent;
 mod module_manifest;
@@ -721,3 +722,6 @@ pub use generated::*;
 
 #[cfg(test)]
 mod tests;
+
+mod materials;
+pub use materials::{OwnedTickMaterialLedgerSkeleton, OwnedTickNormalizedMaterials};
