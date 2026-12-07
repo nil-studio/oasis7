@@ -146,8 +146,8 @@ CONTRACT_JOB_CONSOLIDATION_VERSIONS = (1, 2, 3, 4, 5, 6)
 ORDINARY_SCOPE_CONFIG_SLICE_VERSION = 2
 ORDINARY_SCOPE_CONFIG_SLICE_VERSIONS = (1, 2)
 STANDALONE_CARGO_MANIFEST_SCOPE_VERSION = 1
-WORKSPACE_MEMBER_CARGO_MANIFEST_SCOPE_VERSION = 2
-WORKSPACE_MEMBER_CARGO_MANIFEST_SCOPE_VERSIONS = (1, 2)
+WORKSPACE_MEMBER_CARGO_MANIFEST_SCOPE_VERSION = 3
+WORKSPACE_MEMBER_CARGO_MANIFEST_SCOPE_VERSIONS = (1, 2, 3)
 SCOPED_MEMBER_TARGET_CFGS = frozenset((
     'cfg(not(target_arch = "wasm32"))',
     'cfg(target_arch = "wasm32")',
@@ -1232,6 +1232,16 @@ def workspace_member_cargo_manifest_selection(config, graphs, graph_refs, compar
             or type(version) is not int or version not in WORKSPACE_MEMBER_CARGO_MANIFEST_SCOPE_VERSIONS):
         return {}
     allow_scoped_target_deps = version >= 2
+    allow_reviewed_build_scripts = version >= 3
+    reviewed_build_scripts = (
+        {entry['package']: (entry['script'], entry['sha256'])
+         for entry in config.get('reviewed_member_build_scripts', ())
+         if isinstance(entry, dict)
+         and isinstance(entry.get('package'), str)
+         and isinstance(entry.get('script'), str)
+         and isinstance(entry.get('sha256'), str)}
+        if allow_reviewed_build_scripts else {}
+    )
     cargo_paths = [path for path in paths
                    if posixpath.basename(path) in ('Cargo.toml', 'Cargo.lock') and path not in standalone]
     if not cargo_paths:
@@ -1284,9 +1294,27 @@ def workspace_member_cargo_manifest_selection(config, graphs, graph_refs, compar
                     return {}
                 build_cfg = pkg_table.get('build')
                 if build_cfg is not False:
-                    if (build_cfg is not None
-                            or _git_regular_blob_bytes(ref, posixpath.join(directory, 'build.rs'), repo=repo) is not None):
+                    if build_cfg is None:
+                        rel_build = posixpath.join(directory, 'build.rs')
+                        build_blob = _git_regular_blob_bytes(ref, rel_build, repo=repo)
+                        has_build = build_blob is not None
+                    elif (isinstance(build_cfg, str) and build_cfg
+                          and not posixpath.isabs(build_cfg) and '\\' not in build_cfg):
+                        rel_build = posixpath.normpath(posixpath.join(directory, build_cfg))
+                        if not (directory and rel_build.startswith(directory + '/')):
+                            return {}
+                        build_blob = _git_regular_blob_bytes(ref, rel_build, repo=repo)
+                        if build_blob is None:
+                            return {}
+                        has_build = True
+                    else:
                         return {}
+                    if has_build:
+                        reviewed = reviewed_build_scripts.get(pkg_name)
+                        if (reviewed is None or rel_build != reviewed[0]
+                                or rel_build in paths
+                                or hashlib.sha256(build_blob).hexdigest() != reviewed[1]):
+                            return {}
                 lib_cfg = parsed.get('lib', {})
                 if (isinstance(lib_cfg, dict) and (
                         lib_cfg.get('proc-macro') is True or lib_cfg.get('proc_macro') is True
@@ -2311,6 +2339,22 @@ def validate_config(config):
                 or len(outputs) != len(set(outputs))):
             raise ValueError('invalid generated input identity')
         packages.add(package)
+    reviewed_build = config.get('reviewed_member_build_scripts', [])
+    if not isinstance(reviewed_build, list):
+        raise ValueError('invalid reviewed member build script inventory')
+    reviewed_build_packages = set()
+    for entry in reviewed_build:
+        if (not isinstance(entry, dict)
+                or set(entry) != {'package', 'script', 'sha256'}):
+            raise ValueError('invalid reviewed member build script registration')
+        package, script, digest = entry['package'], entry['script'], entry['sha256']
+        if (not isinstance(package, str) or not package or package in reviewed_build_packages
+                or not isinstance(script, str) or not script or not script.endswith('.rs')
+                or posixpath.isabs(script) or posixpath.normpath(script) != script
+                or '\\' in script or '..' in script.split('/')
+                or not isinstance(digest, str) or not re.fullmatch(r'[0-9a-f]{64}', digest)):
+            raise ValueError('invalid reviewed member build script identity')
+        reviewed_build_packages.add(package)
     if 'formal_full_profiles_only_version' in config:
         if (type(config['formal_full_profiles_only_version']) is not int
                 or config['formal_full_profiles_only_version'] != 1
