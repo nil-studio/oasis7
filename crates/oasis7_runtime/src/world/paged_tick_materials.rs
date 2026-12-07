@@ -115,6 +115,34 @@ impl<'a> MaterialRows<'a> {
             ) {
                 return Ok(None);
             }
+            self.prepare_normalization(maximum, ctx).map(Some)
+        })
+    }
+
+    /// The original Industry durability reducer normalizes both material
+    /// fields even when its outer-key Factory lookup will be a no-op.
+    /// This prepares DATA only, before the enclosing event capacity gate.
+    pub(super) fn prepare_factory_depreciation_body<'row, C: FnMut() -> bool>(
+        &'row mut self,
+        event: &DomainEvent,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedMaterialNormalization<'row, 'a>> {
+        ctx.contribute(move |ctx| {
+            ctx.charge_work(1, 0)?;
+            if !matches!(event, DomainEvent::FactoryDurabilityChanged { .. }) {
+                return Err(PagedActionError::Invalid("tick factory material domain"));
+            }
+            self.prepare_normalization(maximum, ctx)
+        })
+    }
+
+    fn prepare_normalization<'row, C: FnMut() -> bool>(
+        &'row mut self,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedMaterialNormalization<'row, 'a>> {
+        ctx.contribute(move |ctx| {
             ctx.qualify_owned_control_allocations()?;
             ctx.charge_work(1, size_of::<PreparedMaterialNormalization<'_, '_>>() as u64)?;
             let holder = ctx.memory_budget().reserve(
@@ -130,11 +158,11 @@ impl<'a> MaterialRows<'a> {
                 pay_old_balances_drop(old.materials(), ctx)?;
                 pay_old_balances_drop(old.world_materials(), ctx)?;
             }
-            Ok(Some(PreparedMaterialNormalization {
+            Ok(PreparedMaterialNormalization {
                 next,
                 target: self,
                 _holder: holder,
-            }))
+            })
         })
     }
 

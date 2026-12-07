@@ -394,3 +394,43 @@ fn material_normalization_plan_drop_keeps_latest_and_apply_is_allocation_free() 
     drop(rows);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn factory_depreciation_normalizes_materials_even_for_a_missing_outer_key() {
+    for world_ledger in [None, Some(Balances::new()), Some(balance(9))] {
+        let base = source(world_ledger, balance(3));
+        let mut hot = base.clone();
+        let event = DomainEvent::FactoryDurabilityChanged {
+            factory_id: "missing".into(),
+            previous_durability_ppm: 100,
+            durability_ppm: 50,
+            reason: "depreciation_tick".into(),
+        };
+        hot.append_event(WorldEventBody::Domain(event.clone()), None)
+            .unwrap();
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let mut rows = MaterialRows::new(&base.state.material_ledgers, &base.state.materials);
+        let plan = rows
+            .prepare_factory_depreciation_body(&event, 1 << 20, &mut ctx)
+            .unwrap();
+        drop(plan);
+        assert!(rows.latest.is_none());
+        assert_eq!(rows.compatibility(), &base.state.materials);
+        let plan = rows
+            .prepare_factory_depreciation_body(&event, 1 << 20, &mut ctx)
+            .unwrap();
+        plan.apply();
+        assert_eq!(rows.compatibility(), &hot.state.materials);
+        assert_eq!(
+            rows.world(&mut ctx).unwrap().unwrap(),
+            &hot.state.material_ledgers[&MaterialLedgerId::world()]
+        );
+        assert!(base.state.factories.is_empty() && hot.state.factories.is_empty());
+        drop(rows);
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+}

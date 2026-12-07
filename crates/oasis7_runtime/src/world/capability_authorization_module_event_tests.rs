@@ -833,3 +833,79 @@ fn core_actor_precheck_preserves_original_failure_before_capacity_admission() {
     assert!(backend.with_io(|_, _, _, ctx| ctx.is_poisoned()));
     drop(blocker);
 }
+
+#[test]
+fn factory_depreciation_storage_checks_real_metadata_and_domain_before_callbacks() {
+    for case in 0..4 {
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let pages = pages(&memory);
+        let owner = owner(World::new(), &pages);
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let mut tx = ExecutionTransaction::begin(
+            parent(owner.roots().clone()),
+            [8; 32],
+            &pages,
+            &memory,
+            limits(),
+        )
+        .unwrap();
+        let mut sink = pages.clone();
+        let backend =
+            IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 1 << 20)
+                .unwrap();
+        let mut stage = TrustedCommandStage::new_indexed(owner_world(&owner), &backend).unwrap();
+        let body = if case == 2 {
+            WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
+                module_id: "module".into(),
+                trace_id: "state".into(),
+                state: Vec::new(),
+            })
+        } else {
+            WorldEventBody::Domain(crate::DomainEvent::FactoryDurabilityChanged {
+                factory_id: "factory".into(),
+                previous_durability_ppm: 700_000,
+                durability_ppm: 699_000,
+                reason: "depreciation_tick".into(),
+            })
+        };
+        let mut source = module_event(&stage, body);
+        if case == 1 {
+            source.caused_by = Some(crate::CausedBy::Action(7));
+        }
+        if case == 3 {
+            source.time = source.time.saturating_add(1);
+        }
+        let event = backend
+            .with_io(|_, _, _, ctx| ctx.clone_tick_event_graph(&source, 1 << 20))
+            .unwrap();
+        let prechecked = Cell::new(false);
+        let applied = Cell::new(false);
+        let result = stage.append_indexed_factory_depreciation_using(
+            &backend,
+            event,
+            |_, _| {
+                prechecked.set(true);
+                Ok(())
+            },
+            |_, _| {
+                applied.set(true);
+                Ok(())
+            },
+        );
+        if case == 0 {
+            assert_eq!(result.unwrap(), source.id);
+            assert!(prechecked.get() && applied.get());
+            assert_eq!(stage.indexed_events_for_test(), &[source]);
+        } else {
+            assert!(result.is_err());
+            assert!(!prechecked.get() && !applied.get());
+            assert!(stage.indexed_events_for_test().is_empty());
+            backend.with_io(|tx, _, _, ctx| {
+                assert!(ctx.is_poisoned());
+                assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());
+            });
+        }
+    }
+}

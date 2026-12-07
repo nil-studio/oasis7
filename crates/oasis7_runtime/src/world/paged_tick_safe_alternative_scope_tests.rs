@@ -128,7 +128,7 @@ fn ordered_scope_preserves_complete_owner_lifetimes_and_short_circuit_getters() 
         matches!(result,Err(ScopeFailure::Rejected(ref reason)) if reason=="evaluation_unavailable")
     );
     assert_eq!(
-        *trace.borrow(),
+        *trace.as_ref().borrow(),
         [
             "identity",
             "binding",

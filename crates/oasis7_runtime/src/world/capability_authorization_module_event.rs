@@ -60,6 +60,7 @@ enum EventDomain {
     ActionOverride(u64),
     ActionOutcome(u64),
     CoreActor(u64),
+    FactoryDepreciation,
 }
 impl EventDomain {
     fn accepts(&self, event: &crate::WorldEvent) -> bool {
@@ -90,6 +91,13 @@ impl EventDomain {
                         ) => recorded == action_id,
                         _ => false,
                     }
+            }
+            Self::FactoryDepreciation => {
+                event.caused_by.is_none()
+                    && matches!(
+                        &event.body,
+                        WorldEventBody::Domain(crate::DomainEvent::FactoryDurabilityChanged { .. })
+                    )
             }
             Self::CoreActor(action_id) => {
                 event.caused_by == Some(crate::CausedBy::Action(*action_id))
@@ -232,6 +240,31 @@ impl TrustedCommandStage<'_> {
             io,
             event,
             EventDomain::ActionOutcome(action_id),
+            precheck,
+            apply,
+        )
+    }
+
+    /// Store only the cause-free depreciation prologue event. The enclosing
+    /// Frame supplies its real prepared field update and must publish the
+    /// complete batch before routing any event to modules. This DATA storage
+    /// boundary does not select factories or authorize a lifecycle action.
+    pub(in crate::world) fn append_indexed_factory_depreciation_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+        precheck: impl FnOnce(&Self, &crate::WorldEvent) -> Result<(), PagedActionError>,
+        apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_indexed_event_in_domain(
+            io,
+            event,
+            EventDomain::FactoryDepreciation,
             precheck,
             apply,
         )

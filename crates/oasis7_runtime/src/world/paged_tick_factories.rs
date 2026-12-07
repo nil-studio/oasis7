@@ -76,12 +76,11 @@ impl<'a> FactoryRows<'a> {
 
             pay_lookup(self.durability.len(), factory_id, ctx)?;
             let update = self.durability.get(factory_id);
-            if let Some(update) = update {
-                if !update.fee.uses_budget(ctx.memory_budget())
-                    || !update._key_fee.uses_budget(ctx.memory_budget())
-                {
-                    return Err(PagedActionError::Invalid("tick factory update pool"));
-                }
+            if let Some(update) = update
+                && (!update.fee.uses_budget(ctx.memory_budget())
+                    || !update._key_fee.uses_budget(ctx.memory_budget()))
+            {
+                return Err(PagedActionError::Invalid("tick factory update pool"));
             }
             Ok(Some(FactoryRead {
                 factory,
