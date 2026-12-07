@@ -1054,7 +1054,7 @@ jobs:
           with Path(env['GITHUB_OUTPUT']).open('a', encoding='utf-8') as file:
               file.write('context=' + json.dumps(context, separators=(',', ':')) + '\n')
           PY
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
         with:
           tool: cargo-deny@0.19.9
       - name: Execute selected group
@@ -2644,7 +2644,7 @@ jobs:
         if: env.VIEWER_IMAGE_COMPATIBLE != 'true'
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: env.VIEWER_IMAGE_COMPATIBLE != 'true'
         with:
           node-version: '26'
@@ -2978,7 +2978,7 @@ jobs:
       - name: Verify the context Git supports offline inspection
         if: matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image'
         run: /usr/local/bin/git --no-lazy-fetch --no-replace-objects --no-pager --no-optional-locks --version
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: matrix.execution == 'host' || matrix.execution == 'image'
         with:
           node-version: '26'
@@ -3840,7 +3840,7 @@ jobs:
           test "$(npm config get cache)" = /home/runner/.npm
           npm ci --prefix crates/oasis7_viewer
       - name: Install cargo-deny
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
         with:
           tool: cargo-deny@0.19.9
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -4227,7 +4227,7 @@ jobs:
           test "$(npm config get cache)" = /home/runner/.npm
           npm ci --prefix crates/oasis7_viewer
       - name: Install cargo-deny
-        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+        uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960 # v2
         with:
           tool: cargo-deny@0.19.9
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2

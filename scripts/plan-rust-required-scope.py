@@ -532,6 +532,80 @@ def feature_policy_shadow_reason(paths, comparisons, policy_ref):
         return unsupported
 
 
+def feature_registry_manifest_retirement(paths, comparisons, policy_ref, member_manifests, graphs):
+    """Prove the narrow declaration delta, not Cargo resolution or test coverage."""
+    registry = 'scripts/cargo-dev-architecture.json'
+    manifest_paths = set(member_manifests)
+    if (not comparisons or not policy_ref or not manifest_paths or not graphs
+            or set(paths) != manifest_paths | {registry}
+            or any(not path.endswith('/Cargo.toml') for path in manifest_paths)):
+        return None
+    try:
+        trusted = _git_regular_blob_bytes(policy_ref, registry)
+        members = {name: posixpath.join(directory, 'Cargo.toml')
+                   for name, (directory, _) in graphs[0][0].items() if directory}
+        if any({name: posixpath.join(directory, 'Cargo.toml')
+                for name, (directory, _) in graph[0].items() if directory} != members
+               for graph in graphs):
+            return None
+        owners = set()
+        for before, after in comparisons:
+            old_registry = _git_regular_blob_bytes(before, registry)
+            new_registry = _git_regular_blob_bytes(after, registry)
+            changed = {}
+            for path in manifest_paths:
+                old = _git_regular_blob_bytes(before, path)
+                new = _git_regular_blob_bytes(after, path)
+                if old is None or new is None:
+                    return None
+                if old != new:
+                    changed[path] = (tomllib.loads(old.decode('utf-8')),
+                                     tomllib.loads(new.decode('utf-8')))
+            if old_registry == new_registry:
+                if changed:
+                    return None
+                continue
+            delta = _load_sibling_ci_engine().classify_feature_policy_delta(
+                trusted, [(old_registry, new_registry)])
+            if delta is None or delta[1]:
+                return None  # consumption and other fact types need separate proof
+            touched = set()
+            for fact in delta[0]:
+                if fact[0] != 'internal-dependency-feature' or fact[5:7] != ('dev', '<unconditional>'):
+                    return None
+                _, owner, path, target, target_path, _, _, alias, feature = fact
+                if (members.get(owner) != path or members.get(target) != target_path
+                        or path not in changed or owner not in member_manifests[path][1]):
+                    return None
+                old, new = changed[path]
+                dep = old['dev-dependencies'][alias]
+                new_dep = new['dev-dependencies'][alias]
+                if (not isinstance(dep, dict) or not isinstance(new_dep, dict)
+                        or set(dep) - {'path', 'package', 'default-features', 'features'}
+                        or not isinstance(dep.get('path'), str) or posixpath.isabs(dep['path'])
+                        or posixpath.join(posixpath.normpath(posixpath.join(
+                            posixpath.dirname(path), dep['path'])), 'Cargo.toml') != target_path
+                        or dep.get('package', alias) != target):
+                    return None
+                features = dep.get('features')
+                if (not isinstance(features, list) or any(not isinstance(v, str) for v in features)
+                        or len(features) != len(set(features)) or feature not in features):
+                    return None
+                features.remove(feature)
+                if not features and 'features' not in new_dep:
+                    del dep['features']
+                touched.add(path)
+                owners.add(owner)
+            if touched != set(changed):
+                return None
+            for old, new in changed.values():
+                if json.dumps(old, sort_keys=True, allow_nan=False) != json.dumps(new, sort_keys=True, allow_nan=False):
+                    return None
+        return frozenset(owners) if owners else None
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, UnicodeError):
+        return None
+
+
 def _tracked_tree_paths(ref, *, repo=None):
     raw = git('ls-tree', '-r', '--name-only', '-z', ref, repo=repo)
     return tuple(entry.decode('utf-8', 'surrogateescape') for entry in raw.split(b'\0') if entry)
@@ -7498,6 +7572,12 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
     shadow_reason = feature_policy_shadow_reason(paths, policy_comparisons, policy_ref or base)
     if shadow_reason is not None:
         reasons.append(shadow_reason)
+    if profile in ('pr-fast', 'main-fast') and not full and not additions and snapshot is None:
+        retirement_owners = feature_registry_manifest_retirement(
+            paths, policy_comparisons, policy_ref or base, member_manifests, graphs)
+        if retirement_owners:
+            reasons.append(f'feature registry manifest retirement proof shadow: '
+                           f'owners={len(retirement_owners)}; routing unchanged')
     python_controls = python_control_plan(config, paths)
     if python_controls.get('python_control_paths'):
         chosen.add('workflow_governance')
@@ -7537,11 +7617,12 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
     if profile is not None:
         if profile not in ('pr-fast', 'main-fast'):
             raise ValueError('select requires a fast execution profile')
-        return fast_plan(config, plan, base, source_head, test_head, paths, affected,
+        plan = fast_plan(config, plan, base, source_head, test_head, paths, affected,
                          path_affected, path_rules, additions, profile, formal_inventory, policy_ref,
                          policy_comparisons, feature_owners, feature_manifests, test_target_roots, source_inputs,
                          scope_config_policy_changed=bool(scope_config_slice and scope_config_slice[1]),
                          member_manifest_paths=sorted(member_manifests))
+        plan['windows_qualification'] = windows_qualification_contract(plan)
     return plan
 
 
@@ -7581,6 +7662,24 @@ def explain_plan_fallbacks(plan):
         'reasons': list(plan.get('reasons', ())),
     }
     return result
+
+
+
+def windows_qualification_contract(plan):
+    """Snapshot the legacy platform inputs independently of architecture builds.
+
+    This first wire version preserves the old routing exactly. A later policy
+    can narrow architecture builds without weakening Windows qualification.
+    """
+    architecture = plan.get('architecture')
+    packages = architecture.get('packages') if isinstance(architecture, dict) else None
+    known = (plan.get('scope') == 'targeted' and isinstance(architecture, dict)
+             and type(architecture.get('version')) is int and architecture['version'] == 1
+             and architecture.get('mode') == 'targeted' and isinstance(packages, list)
+             and all(isinstance(p, str) and p for p in packages)
+             and len(packages) == len(set(packages)))
+    return {'version': 1, 'mode': 'targeted' if known else 'full',
+            'packages': sorted(packages) if known else []}
 
 
 def main():

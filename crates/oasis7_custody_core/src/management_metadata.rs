@@ -18,7 +18,6 @@ fn revision(v: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ManagementParentsQueryV1 {
     pub api_version: u8,
@@ -39,7 +38,6 @@ impl ManagementParentsQueryV1 {
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ManagementParentV1 {
     pub custody_account_id: String,
@@ -48,7 +46,6 @@ pub struct ManagementParentV1 {
     pub world_id: String,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ManagementParentsPageV1 {
     pub api_version: u8,
@@ -103,7 +100,6 @@ impl ManagementParentsPageV1 {
     }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CustodyManagementCapabilityV1 {
     pub api_version: u8,

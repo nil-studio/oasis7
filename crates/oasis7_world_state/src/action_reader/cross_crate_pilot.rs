@@ -1,7 +1,9 @@
-//! Cross-crate A2 proof, never a production reader or authority.
+//! Cross-crate regression of the actual Proto frame, not a production reader.
+//! C1 #8336 replaces the local sample with the real shared seed consumer.
 use super::*;
 use oasis7_agent_api::world_action::{Action, GeoPos};
-use oasis7_client_api::action_frame_pilot::{DecodeFrame, PilotError, decode_root};
+use oasis7_proto::budgeted_cbor::{CborSpan, DecodeError, DecodeFrame, decode_budgeted_cbor_root};
+use oasis7_proto::memory_budget::PaidValue;
 
 fn work() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
@@ -25,51 +27,104 @@ fn expected() -> ActionEnvelope {
     }
 }
 
-fn build(frame: &mut DecodeFrame<'_, '_>) -> std::result::Result<ActionEnvelope, PilotError> {
-    // WorldState retains ownership of the persisted envelope. Only the
-    // actual Action child is constructed in Client API under the same fee.
-    frame.map(2)?;
-    frame.key("id")?;
-    let id = frame.u64()?;
-    frame.key("action")?;
-    let action = frame.read_move_agent()?;
+type FrameResult<T> = std::result::Result<T, DecodeError>;
+
+fn build(frame: &mut DecodeFrame<'_, '_>, span: CborSpan) -> FrameResult<ActionEnvelope> {
+    // The persisted root remains local. Use actual Proto frame operations,
+    // not the retired Client API sample decoder or a naked child escape.
+    let [id, action] = frame.fields(span, ["id", "action"], None, 0)?;
+    let id = frame.integer(id.ok_or(DecodeError::Invalid)?, 1)?;
+    let (tag, data, depth) = frame.tag(
+        action.ok_or(DecodeError::Invalid)?,
+        "adjacent",
+        "type",
+        "data",
+        1,
+        None,
+    )?;
+    frame.comparisons(1, tag.0.len())?;
+    if tag.0 != "MoveAgent" {
+        return Err(DecodeError::Invalid);
+    }
+    let [agent, to] = frame.fields(
+        data.ok_or(DecodeError::Invalid)?,
+        ["agent_id", "to"],
+        None,
+        depth,
+    )?;
+    let agent_id = frame.string(agent.ok_or(DecodeError::Invalid)?, depth + 1)?;
+    let [x, y, z] = frame.fields(
+        to.ok_or(DecodeError::Invalid)?,
+        ["x_cm", "y_cm", "z_cm"],
+        None,
+        depth + 1,
+    )?;
+    let x = frame.integer(x.ok_or(DecodeError::Invalid)?, depth + 2)?;
+    let y = frame.integer(y.ok_or(DecodeError::Invalid)?, depth + 2)?;
+    let z = frame.integer(z.ok_or(DecodeError::Invalid)?, depth + 2)?;
     Ok(ActionEnvelope {
         governance_authorization: None,
         committed_recipe_origin: None,
         id,
-        action,
+        action: Action::MoveAgent {
+            agent_id,
+            to: GeoPos::new(x, y, z),
+        },
     })
 }
 
 fn wrong_after_build(
     frame: &mut DecodeFrame<'_, '_>,
-) -> std::result::Result<ActionEnvelope, PilotError> {
-    let mut value = build(frame)?;
+    span: CborSpan,
+) -> FrameResult<ActionEnvelope> {
+    let mut value = build(frame, span)?;
     value.id += 1;
     Ok(value)
 }
 
 fn fail_after_build(
     frame: &mut DecodeFrame<'_, '_>,
-) -> std::result::Result<ActionEnvelope, PilotError> {
-    let _value = build(frame)?;
-    Err(PilotError::Invalid)
+    span: CborSpan,
+) -> FrameResult<ActionEnvelope> {
+    let _value = build(frame, span)?;
+    Err(DecodeError::Invalid)
 }
 
 fn panic_after_build(
     frame: &mut DecodeFrame<'_, '_>,
-) -> std::result::Result<ActionEnvelope, PilotError> {
-    let _value = build(frame)?;
+    span: CborSpan,
+) -> FrameResult<ActionEnvelope> {
+    let _value = build(frame, span)?;
     panic!("pilot root unwind");
 }
 
-type Build = fn(&mut DecodeFrame<'_, '_>) -> std::result::Result<ActionEnvelope, PilotError>;
+type Build = fn(&mut DecodeFrame<'_, '_>, CborSpan) -> FrameResult<ActionEnvelope>;
+
+fn decode_root(
+    raw: &ReservedValue<Vec<u8>>,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    build: Build,
+) -> FrameResult<PaidValue<ActionEnvelope>> {
+    if !raw.uses_budget(memory) || raw.reserved_bytes() < raw.capacity() {
+        return Err(DecodeError::Invalid);
+    }
+    decode_budgeted_cbor_root(
+        raw,
+        memory,
+        work,
+        cancelled,
+        std::mem::size_of::<ActionEnvelope>() + "agent-1".len(),
+        build,
+    )
+}
 
 fn read<C: FnMut() -> bool>(
     raw: &ReservedValue<Vec<u8>>,
     ctx: &mut ControlPageContext<'_, C>,
     build: Build,
-) -> Result<ReservedValue<ActionEnvelope>> {
+) -> Result<PaidValue<ActionEnvelope>> {
     ctx.run(|ctx| {
         ctx.operation()?;
         action_reader::qualify_allocations()?;
@@ -82,9 +137,9 @@ fn read<C: FnMut() -> bool>(
             build,
         )
         .map_err(|error| match error {
-            PilotError::Cancelled => ValueTreeError::Cancelled.into(),
-            PilotError::Work => ValueTreeError::ResourceLimited("pilot work").into(),
-            PilotError::CompareResource => ValueTreeError::ResourceLimited("pilot compare").into(),
+            DecodeError::Cancelled => ValueTreeError::Cancelled.into(),
+            DecodeError::Work => ValueTreeError::ResourceLimited("pilot work").into(),
+            DecodeError::CompareResource => ValueTreeError::ResourceLimited("pilot compare").into(),
             _ => ControlPageError::Invalid("cross-crate pilot"),
         })
     })
@@ -115,7 +170,7 @@ fn actual_envelope_and_shared_action_preserve_one_pool_and_bytes() {
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 2, || false).unwrap();
     let before = memory.used();
     let decoded = read(&raw, &mut ctx, build).unwrap();
-    assert_eq!(&*decoded, &expected());
+    assert_eq!(decoded.value(), &expected());
     assert!(decoded.uses_budget(&memory));
     assert_eq!(
         decoded.reserved_bytes(),
@@ -123,7 +178,7 @@ fn actual_envelope_and_shared_action_preserve_one_pool_and_bytes() {
     );
     assert_eq!(memory.used(), before + decoded.reserved_bytes());
     assert_eq!(
-        oasis7_wasm_abi::encode_canonical_cbor(&*decoded).unwrap(),
+        oasis7_wasm_abi::encode_canonical_cbor(decoded.value()).unwrap(),
         bytes
     );
     let remaining = ctx.work.as_ref().unwrap().bytes_remaining;
@@ -190,7 +245,7 @@ fn actual_root_rejects_foreign_raw_and_compare_mismatch() {
             &mut || false,
             wrong_after_build
         ),
-        Err(PilotError::Verify)
+        Err(DecodeError::Verify)
     ));
     assert_eq!(memory.used(), before);
     let mut io = tests::io();
@@ -227,7 +282,7 @@ fn attempt(limit: usize, bytes: &[u8]) -> bool {
         let mut io = tests::io();
         let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1, || false)?;
         let root = read(&raw, &mut ctx, build)?;
-        assert_eq!(&*root, &expected());
+        assert_eq!(root.value(), &expected());
         Ok::<(), ControlPageError>(())
     })();
     assert_eq!(memory.used(), 0);
@@ -332,14 +387,14 @@ fn actual_control_page_io_and_shared_root_use_one_caller_context() {
     let work_after_raw = ctx.work.as_ref().unwrap().bytes_remaining;
     let raw = charge.retain(bytes);
     let result = read(&raw, &mut ctx, build).unwrap();
-    assert_eq!(&*result, &expected());
+    assert_eq!(result.value(), &expected());
     assert_eq!(ctx.io.nodes_remaining, nodes_after_raw);
     assert_eq!(ctx.io.read_bytes_remaining, bytes_after_raw);
     assert!(ctx.work.as_ref().unwrap().bytes_remaining < work_after_raw);
     let old = view
         .read_action_original(&page, 0, expected_bytes.len(), &mut ctx)
         .unwrap();
-    assert_eq!(&*old, &*result);
+    assert_eq!(&*old, result.value());
     assert!(ctx.io.nodes_remaining < nodes_after_raw);
     drop((old, result, raw, page, ctx, view));
     assert_eq!(memory.used(), 0);
@@ -397,4 +452,67 @@ fn actual_root_cancellation_and_work_difference_one_are_fatal() {
     }
     drop(raw);
     assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn actual_paid_root_transfer_rejects_foreign_duplicate_and_full_destinations() {
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let foreign = MemoryBudget::new(1 << 20, 0).unwrap();
+    let raw = charged_raw(&memory, &wire()).unwrap();
+    let mut allowance = work();
+    let mut decode = || decode_root(&raw, &memory, &mut allowance, &mut || false, build).unwrap();
+    let owned = std::mem::size_of::<ActionEnvelope>() + "agent-1".len();
+    let backing = memory
+        .reserve(std::mem::size_of::<ActionEnvelope>(), MemoryClass::Ordinary)
+        .unwrap();
+    let mut rows = Vec::with_capacity(1);
+    let mut fees = memory.reserve(0, MemoryClass::Ordinary).unwrap();
+    let mut wrong = foreign.reserve(0, MemoryClass::Ordinary).unwrap();
+    assert!(
+        decode()
+            .append_into_preallocated_vec(&mut rows, &mut wrong)
+            .is_err()
+    );
+    assert!(rows.is_empty());
+    assert_eq!(wrong.bytes(), 0);
+    decode()
+        .append_into_preallocated_vec(&mut rows, &mut fees)
+        .unwrap();
+    assert_eq!(rows.as_slice(), &[expected()]);
+    assert_eq!(fees.bytes(), owned);
+    assert!(
+        decode()
+            .append_into_preallocated_vec(&mut rows, &mut fees)
+            .is_err()
+    );
+    assert_eq!(fees.bytes(), owned);
+    assert_eq!(rows.len(), 1);
+    drop(rows);
+    drop(fees);
+    drop(backing);
+
+    let backing = memory
+        .reserve(
+            oasis7_proto::memory_budget::requested_btree_bytes::<u64, ActionEnvelope>(1).unwrap(),
+            MemoryClass::Ordinary,
+        )
+        .unwrap();
+    let mut rows = std::collections::BTreeMap::new();
+    let mut fees = memory.reserve(0, MemoryClass::Ordinary).unwrap();
+    decode()
+        .insert_unique_btree(7, &mut rows, &mut fees)
+        .unwrap();
+    assert!(
+        decode()
+            .insert_unique_btree(7, &mut rows, &mut fees)
+            .is_err()
+    );
+    assert_eq!(rows.get(&7), Some(&expected()));
+    assert_eq!(fees.bytes(), owned);
+    drop(rows);
+    drop(fees);
+    drop(backing);
+    drop(raw);
+    assert_eq!(memory.used(), 0);
+    assert_eq!(foreign.used(), 0);
 }

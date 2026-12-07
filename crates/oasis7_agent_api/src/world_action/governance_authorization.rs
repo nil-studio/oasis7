@@ -23,6 +23,15 @@ pub struct GovernanceAuthorizationV1 {
     pub signatures: BTreeMap<String, String>,
 }
 
+/// Structural bound only; not signature verification or execution authority.
+pub const GOVERNANCE_SIGNATURE_LIMIT: usize = 32;
+
+/// Shared owner rule for Serde and the budgeted seed. The caller must charge
+/// its actual map lookup/insert work and allocation. Seed integration: #8335.
+pub fn governance_signature_slot_allowed(existing: usize, duplicate: bool) -> bool {
+    existing < GOVERNANCE_SIGNATURE_LIMIT && !duplicate
+}
+
 fn unique_signatures<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BTreeMap<String, String>, D::Error> {
@@ -38,11 +47,15 @@ fn unique_signatures<'de, D: serde::Deserializer<'de>>(
         ) -> Result<Self::Value, M::Error> {
             let mut signatures = BTreeMap::new();
             while let Some((public, signature)) = map.next_entry::<String, String>()? {
-                if signatures.len() >= 32 || signatures.insert(public, signature).is_some() {
+                if !governance_signature_slot_allowed(
+                    signatures.len(),
+                    signatures.contains_key(&public),
+                ) {
                     return Err(serde::de::Error::custom(
                         "duplicate or excessive governance signer",
                     ));
                 }
+                signatures.insert(public, signature);
             }
             Ok(signatures)
         }
@@ -174,7 +187,7 @@ impl GovernanceAuthorizationV1 {
         {
             return Err("invalid governance authorization nonce or position range".into());
         }
-        if self.signatures.len() > 32 {
+        if self.signatures.len() > GOVERNANCE_SIGNATURE_LIMIT {
             return Err("governance authorization signer bound exceeded".into());
         }
         for (key, signature) in &self.signatures {
@@ -313,6 +326,42 @@ mod tests {
         proof.nonce = 1;
         proof.valid_through_position = 1;
         assert!(proof.validate().is_err());
+    }
+
+    #[test]
+    fn signature_slot_rule_matches_historical_boundary_and_serde() {
+        let (mut proof, _) = fixture();
+        assert_eq!(GOVERNANCE_SIGNATURE_LIMIT, 32);
+        for existing in [0, 31, 32, 33, usize::MAX] {
+            for duplicate in [false, true] {
+                assert_eq!(
+                    governance_signature_slot_allowed(existing, duplicate),
+                    existing < 32 && !duplicate
+                );
+            }
+        }
+        for index in 0..32 {
+            proof
+                .signatures
+                .insert(format!("{index:064x}"), "b".repeat(128));
+        }
+        let exact = serde_json::to_string(&proof).unwrap();
+        assert_eq!(
+            serde_json::from_str::<GovernanceAuthorizationV1>(&exact)
+                .unwrap()
+                .signatures,
+            proof.signatures
+        );
+        proof
+            .signatures
+            .insert(format!("{:064x}", 32), "c".repeat(128));
+        let excessive = serde_json::to_string(&proof).unwrap();
+        assert!(
+            serde_json::from_str::<GovernanceAuthorizationV1>(&excessive)
+                .unwrap_err()
+                .to_string()
+                .contains("excessive")
+        );
     }
 
     #[test]

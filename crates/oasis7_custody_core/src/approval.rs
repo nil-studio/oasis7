@@ -7,7 +7,6 @@ use oasis7_agent_api::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApprovalContextV1 {
@@ -19,7 +18,6 @@ pub struct ApprovalContextV1 {
     pub service_epoch: DecimalU64,
 }
 
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CustodyIntentV1 {
@@ -98,7 +96,6 @@ pub enum CustodyIntentV1 {
 }
 
 /// Full world pins and task fence are signed, not supplied as opaque client claims.
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApprovedWorldV1 {
@@ -116,7 +113,6 @@ impl ApprovedWorldV1 {
             && hex_digest(&self.service_public_key)
     }
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "profile", rename_all = "kebab-case", deny_unknown_fields)]
 pub enum ApprovedClientBindingV1 {
@@ -144,7 +140,6 @@ impl ApprovedClientBindingV1 {
         }
     }
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PurposeBudgetV1 {
@@ -152,7 +147,6 @@ pub struct PurposeBudgetV1 {
     pub transport: DecimalU64,
     pub business: DecimalU64,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ControlBudgetV1 {
@@ -181,7 +175,6 @@ impl TryFrom<String> for DecimalI64 {
         Ok(Self(parsed))
     }
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "tool", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ApprovedActionV1 {
@@ -208,7 +201,6 @@ pub enum ApprovedActionV1 {
         batches: u32,
     },
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ApprovedRoutingV1 {
@@ -280,7 +272,6 @@ impl ApprovedActionV1 {
     }
 }
 
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApprovalOptionsRequestV1 {
@@ -288,7 +279,6 @@ pub struct ApprovalOptionsRequestV1 {
     pub context: ApprovalContextV1,
     pub intent: CustodyIntentV1,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ApprovalPhaseV1 {
@@ -297,7 +287,6 @@ pub enum ApprovalPhaseV1 {
     Expired,
     Exhausted,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApprovalOptionsResponseV1 {
@@ -311,7 +300,6 @@ pub struct ApprovalOptionsResponseV1 {
     pub audience: String,
     pub ceremony_expires_at: DecimalU64,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApprovalCompleteResponseV1 {
@@ -320,7 +308,6 @@ pub struct ApprovalCompleteResponseV1 {
     pub approval: SignedCustodyApprovalV1,
     pub proof_bytes: String,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApprovalCompleteRequestV1 {
@@ -331,7 +318,6 @@ pub struct ApprovalCompleteRequestV1 {
     /// Standard WebAuthn assertion, parsed exclusively by the native verifier.
     pub response: serde_json::Value,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CustodySessionStatusV1 {
@@ -567,7 +553,6 @@ impl ApprovalOptionsRequestV1 {
     }
 }
 
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CustodyApprovalProofV1 {
@@ -596,7 +581,6 @@ impl CustodyApprovalProofV1 {
         encode("oasis7.custody.approval.v1", self)
     }
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignedCustodyApprovalV1 {
@@ -608,14 +592,12 @@ impl SignedCustodyApprovalV1 {
         encode("oasis7.custody.signed-approval.v1", self).map(|v| bytes_digest(&v))
     }
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum VerificationPurposeV1 {
     ConsumeApproval,
     InspectOrigin,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApprovalVerifyRequestV1 {
@@ -626,14 +608,12 @@ pub struct ApprovalVerifyRequestV1 {
     pub purpose: VerificationPurposeV1,
     pub verify_nonce: String,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProofStateV1 {
     Active,
     Expired,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OriginStateV1 {
@@ -641,7 +621,6 @@ pub enum OriginStateV1 {
     Revoked,
     Unavailable,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ApprovalVerificationV1 {
@@ -671,25 +650,11 @@ impl ApprovalVerificationV1 {
         encode("oasis7.custody.approval-verification.v1", self)
     }
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignedApprovalVerificationV1 {
     pub verification: ApprovalVerificationV1,
     pub signature: String,
-}
-
-#[cfg(test)]
-impl schemars::JsonSchema for DecimalI64 {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        "DecimalI64".into()
-    }
-    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
-        let positive = oasis7_agent_api::schema::bounded_decimal_pattern("9223372036854775807");
-        let negative = oasis7_agent_api::schema::bounded_decimal_pattern("9223372036854775808");
-        schemars::json_schema!({"type":"string","maxLength":20,
-            "pattern":format!("^(?:{positive}|-(?!0$){negative})$")})
-    }
 }
 
 #[cfg(test)]

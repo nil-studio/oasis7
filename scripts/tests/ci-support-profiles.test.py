@@ -687,20 +687,23 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
                 self.assertNotEqual(result.returncode, 0)
                 self.assertNotIn('cargo test', result.stdout)
 
-    def test_action_pilot_doctests_are_required_before_client_profile_completion(self):
-        # The actual temporary feature is admitted in the workspace inventory.
-        # A successful ordinary lib test cannot substitute for rustdoc.
-        command = 'cargo test -p oasis7_client_api --locked --features action-frame-pilot --doc'
-        for fail in (False, True):
-            result = self.invoke('["oasis7_client_api"]', fail_expanded=fail)
-            self.assertEqual(result.returncode, 23 if fail else 0, result.stdout + result.stderr)
-            self.assertEqual(result.stdout.count(command), 1)
-            self.assertEqual('support profile completed: oasis7_client_api' in result.stdout, not fail)
+    def test_proto_doctests_replace_retired_client_pilot_inventory(self):
+        command = 'cargo test -p oasis7_proto --locked --doc'
+        result = self.invoke('["oasis7_client_api","oasis7_proto"]')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.count(command), 1)
+        self.assertNotIn('action-frame-pilot', result.stdout)
+        self.assertIn('support profile completed: oasis7_proto', result.stdout)
+        self.assertIn('support profile completed: oasis7_client_api', result.stdout)
+        failed = self.invoke('["oasis7_proto"]', fail=True)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertNotIn('support profile completed: oasis7_proto', failed.stdout)
         unrelated = self.invoke('["oasis7_context"]')
         self.assertEqual(unrelated.returncode, 0, unrelated.stderr)
-        self.assertNotIn('action-frame-pilot', unrelated.stdout)
-        legacy = DRIVER.split('run_oasis7_workspace_support_crate_tests() {', 1)[1].split('\n}', 1)[0]
+        self.assertNotIn(command, unrelated.stdout)
+        legacy = DRIVER.split('run_oasis7_workspace_support_crate_tests() {', 1)[1].split('\\n}', 1)[0]
         self.assertIn('run_' + command, legacy)
+        self.assertNotIn('action-frame-pilot', legacy)
 
     def test_agent_api_runs_protocol_contract_before_cargo(self):
         result = self.invoke('["oasis7_agent_api"]')

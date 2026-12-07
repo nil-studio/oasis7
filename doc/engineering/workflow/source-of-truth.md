@@ -1,294 +1,113 @@
 # 开发流程规范
 
-本文是 oasis7 通用开发、验证、评审、合入和交付的唯一规范。目标是让修改容易完成、结果可核实，并把保护措施放在真正需要的操作边界。
+本文是 oasis7 通用开发、验证、评审、合入与交付的权威入口。日常高频规则维护在本文，低频专题按需查阅同目录分册：
+- [PR 切片、契约锁边界与熔断](pr-slicing-and-circuit-breaker.md)（跨层/中大型改动）
+- [Issue 五类、测试接收与 dot/Coding Agent 交接](issue-and-handoff.md)（建单、Triage、合入后复杂测试与队列交接）
+- [项目拆解与并行开发](parallel-decomposition.md)（跨模块拆解、多 PR 计划、并行派工与接口前置）
 
 ## 1. 适用范围与规则边界
 
-- **单一规范与防膨胀：** 脚本、CI、`AGENTS.md` 和 skills 仅执行或引用本规范，不得另设任务准入、审批、状态、统一报表、字数门禁或完成证明链；规则冲突时修正实现与入口，不用额外材料补偿。本规范各项管理约定默认通过现有自检、评审与已声明门禁执行，不隐式新增强制检查或扩大已有授权。
-- **责任与工具中立：** 每项工作由明确负责人（人或主 Agent）直接负责分析、设计、实现、自测及适用评审；专业角色按需提供关注点，不构成固定交接链。流程只要求实际能力与可验证交付，不绑定特定 Coding Agent；平台特有配置或 subagent 能力仅在可用且获授权时使用。产品指定的外部游戏 Runtime 验收对象、历史证据与现存配置校验不受此原则免除。
-- **交付载体：** Git、PR、实际 CI 与评审记录承载代码交付事实。未拆分的简单修改可直接用 PR；拆出的独立开发任务使用[子 Issue](#code-task-sub-issues)（原生 sub-issue 可选），Project 按需使用，不阻塞本地开发与 PR 验证。
-- **授权边界：** 按用户选定的工作类型交付（分析/方案交付结论；实施授权覆盖同目标同范围内的修改、测试与修复）。提交更新、测试失败或 `main` 前进不要求重复确认；扩大目标/范围、新增外部影响或改变交付对象时才确认新增部分。
-- **规则同步：** 修改必需检查或合入策略时，须同步规范、实现、执行入口及 GitHub 保护设置；当前生效的保护规则始终约束合入，只改文档不解除门禁。
+- **单一规范与防膨胀：** 脚本、CI、`AGENTS.md` 与 skills 仅执行或引用本规范，不得另设准入、审批、统一报表、字数门禁或完成证明链；规则冲突时修正实现与入口。
+- **责任与工具中立：** 每项工作由明确负责人直接负责分析、设计、实现、自测及适用评审；专业角色按需协作，流程不绑定特定 Coding Agent（产品指定外部 Runtime 验收对象与现存配置校验不受免除）。
+- **交付载体：** Git、PR、实际 CI 与评审记录承载代码交付事实；简单修改直接用 PR，独立开发任务按需用[子 Issue](parallel-decomposition.md#code-task-sub-issues)（原生 sub-issue 可选），Project 按需使用。
+- **授权与规则同步：** 实施授权覆盖同目标同范围内的修改、测试与修复（提交更新、测试失败或 `main` 前进不重复确认）；扩大目标/范围、新增外部影响或改变交付对象时才确认。修改必需检查或合入策略须同步规范、实现、入口与 GitHub 保护设置，只改文档不解除门禁。
 
 <a id="language-and-writing"></a>
 ### 1.1 语言与写作要求
 
 Trace ID: O7-REQ-45815c91-fc25-43b0-b91b-e0ec221b6a20
 
-适用于仓库内所有说明、规范、产品、设计、测试、交付文档，以及 Issue/PR 描述、评论、评审与交接记录。以读者能正确理解、实施和验收为准，准确与完整优先于简练：
-
-- **简练：** 信息完整、表意清楚前提下删除套话、重复解释与无关背景。
-- **准确：** 写清条件、对象、动作、结果及必要数量/单位/版本/适用范围，区分事实、推断与计划。
-- **直接：** 用具体名词和动词陈述事实与要求，少用抽象词、口号与未说明缩写。
-- **克制：** 避免无关免责声明、反复否定与防御性强调，在相关位置写清必要边界与风险即可。
-- **完整：** 保留影响理解、实施与验收的依据、限制和验证结果，如实说明未确认项。
-- **自然：** 使用日常工作语言与必要专业术语，避免模板腔与空泛总结。
-
-同一规则只维护一处，其他位置引用并按需保留一致摘要。评审针对本次新增或修改文字（冗余则删、含糊则改、缺项则补），同等清楚的写法均可接受。
+适用于仓库内所有文档及 Issue/PR/评审/交接记录。准确、完整优先于简练：删除套话、重复解释与无关免责声明；写清条件、对象、动作、结果及版本/适用范围，区分事实、推断与计划；同一规则只维护一处，其余位置引用。评审针对本次新增或修改文字（冗余则删、含糊则改、缺项则补）。
 
 ## 2. 日常开发
 
-开始时明确问题、可观察结果、范围与非目标、验收方式及交付终点（未拆分简单修改写在 PR 描述即可；只读分析无需建分支、工作区或远程评论）。
+开始前明确问题、可观察结果、范围/非目标、验收方式与交付终点（只读分析无需建分支、工作区或远程评论）。
 
-**接手与认领：** 接手已有 Issue 前，先检查正文、评论、已有执行会话及同目标 PR，确认同范围无他人处理或有效暂停；再在原 Issue 留下开工 comment（写明工作、范围与负责人/会话关联）并回读确认后开工。存在有效认领、并发留言或状态不明时先协调交接；评论失败先重试或报告，不得假称已认领。同会话续做复用原认领，独立子任务在各自[子 Issue](#code-task-sub-issues)认领，不重复认领父 Issue。测试认领按[测试任务的接收与完成](#test-task-acceptance)执行。
-
-**分支与工作区：** 在独立分支修改，不在 `main` 或主 worktree 编辑；保留他人工作并遵守只读目录边界（如 `third_party/`）。先用 `git worktree list --porcelain` 检查工作区，串行任务优先复用干净、未占用的固定开发 worktree；并行隔离时用 `./scripts/new-task-worktree.sh <module> <task> --base <ref>`（根目录取 `oasis7.task-worktrees-root`），除用户明确指定外不用客户端内置 `create_worktree`/fork/handoff 绕过仓库入口。新分支默认 `task/<module>-<task>`（已有 `codex/*` 保留原身份）。Cargo 默认使用工作区本地 `target/`，跨工作区由 `sccache` 复用；日常用开发 wrapper，正式验收用 canonical 命令。操作与磁盘回收见 [testing-manual.md](../../../testing-manual.md)。
+- **接手与认领：** 接手已有 Issue 前核对正文、评论、已有会话及同目标 PR，确认无重复处理或有效暂停后，在原 Issue 留开工 comment（范围与负责人/会话关联）并回读确认。同会话续做复用原认领；子任务在各自子 Issue 认领。
+- **分支与工作区：** 独立分支修改，禁改 `main` 或主 worktree，保留他人工作，`third_party/` 只读（门禁拦截）。先查 `git worktree list --porcelain` 复用干净路径；新增用 `./scripts/new-task-worktree.sh <module> <task> --base <ref>`（根目录取 `oasis7.task-worktrees-root`，不用 App `create_worktree`/fork/handoff 绕过）。新分支默认 `task/<module>-<task>`；Cargo 用各 worktree 本地 `target/`（`sccache` 跨工作区复用）；日常用开发 wrapper，正式验收用 canonical 命令（见 [testing-manual.md](../../../testing-manual.md)）。
 
 <a id="small-complete-pr"></a>
-**优先小而完整的 PR。** 按可独立验收的完整结果组织 PR，包含所需实现、调用方、测试和文档，在目标分支上独立正确、可构建和验证。符合[切片与熔断规范](pr-slicing-and-circuit-breaker.md)单片硬边界的独立任务，默认单分支连续 commit 并在自测收敛后成批推送。准备性切片可不开放完整功能，但不能依赖未来 PR 才能正确；强耦合部分保留原子性。
-
-仅满足以下至少一项条件时才拆为多 PR：
-
-1. **满足切片硬边界：** 超出单片 Crate/相邻环/行数/活跃路径约束，或属于[切片分册第 2 节](pr-slicing-and-circuit-breaker.md#2-三段式暗发布切片模型dark-launch-slicing)串行交付范围。
-2. **解除真实下游阻塞：** 公共接口或基础能力先行合入可立即解锁已就绪下游。
-3. **控制超大规模与审阅风险：** 明显超过[30 个代码文件建议](#code-task-file-limit)或跨多个独立职责边界。
-4. **分步生效的兼容或安全契约：** 如先发布固定基础镜像 digest 再切消费方、持久化双写与旧格式清理。
-5. **共享热点入口隔离：** 由单一写入者先收口高频冲突的共享协议或导出入口。
-
-无外部下游等待时，同模块同构搬迁、同行为边界修复及同类 CI/脚本配置在单片硬边界内优先合并交付，不拆微 PR。单 PR 的 Crate、架构环、行数及 `Docs`/`third_party/` 硬边界由 `scripts/check-pr-boundaries.sh` 执行，豁免按分册执行。
+**优先小而完整的 PR。** 按可独立验收的完整结果组织 PR，在目标分支独立正确、可构建验证；符合[切片分册](pr-slicing-and-circuit-breaker.md)单片硬边界的独立任务默认单分支连续 commit、自测收敛后成批推送。仅在满足以下任一条件时拆多 PR：① 超出单片 Crate/相邻环/行数/活跃路径硬边界；② 解除真实下游阻塞；③ 明显超[30 文件建议](parallel-decomposition.md#code-task-file-limit)或跨多独立职责；④ 分步生效的兼容/安全契约；⑤ 共享热点入口隔离。无外部下游等待时，同模块同构搬迁、同行为修复及同类 CI/脚本配置优先合并交付。单 PR 硬边界由 `scripts/check-pr-boundaries.sh` 执行。
 
 <a id="minimal-complete-change"></a>
 **最小完整改动**
 
 Trace ID: O7-REQ-5e1d88ca-5a3b-41dd-ac2b-e8d4985fb412
 
-修改前读取相关实现，沿调用与数据流核对消费者、状态、错误处理与约定，按本次验收确定完整范围。优先复用仓库已有能力、标准库与已采用依赖；新增抽象/配置/包装层须服务本次验收或已确认边界，不为假设的未来预留，且不跨层硬合并不同职责或误删必要接口。在满足正确性、边界校验、错误传播、恢复、安全与兼容的前提下选择最易维护的最小实现，不以行数代替质量判断，性能取舍依据实际负载或可核实瓶颈。在已有 PR/设计说明中按需解释复用取舍与限制，无关清理不自动纳入。实施方法见 [executing-project-tasks](../../../.agents/skills/executing-project-tasks/SKILL.md)。
+修改前读相关实现，沿调用与数据流核对消费者、状态、错误处理与约定。优先复用仓库已有能力、标准库与已采用依赖；新增抽象/配置须服务本次验收或已确认边界，不为假设未来预留，且不跨层硬合并不同职责。在满足正确性、安全、错误传播、恢复与兼容的前提下选择最易维护的最小实现，无关清理不自动纳入。方法见 [executing-project-tasks](../../../.agents/skills/executing-project-tasks/SKILL.md)。
 
 <a id="architecture-design-review"></a>
-**架构方案定稿前与实施中的复杂度审查。** 新建核心抽象、公共协议/数据模型、重要持久化或恢复设计、跨层结构演进、多消费者共享接口或批量迁移，须在定稿和批量实施前经独立架构评审（独立评审者不得批准自己设计/实现的部分）；普通局部 Bugfix、既有接口内独立实现和机械文档保持轻量。
-
-定稿前以实际源码、生产者/消费者和必须保留的合同为输入，比较替代方案并推演新增业务、schema 演进、新消费者与恢复场景；明确人工改动触点、事实源、生成与手写边界、跨层依赖、退役成本及安全约束，识别重复映射与无消费方抽象。重要未证假设先用最小真实纵向样板验证（受限诊断样板不代签全量交付）；必要兼容 oracle、独立安全核验与性能特化不得为形式 DRY 被删。评审记录设计版本、源码基线、阻断风险、未证假设及处置；确认的阻断项须解决或由有权决策者明确接受有界风险（不得豁免必要安全/正确性合同）。实施中若出现大量同构适配、重复事实源、反复拆片或纵向样板失败，按[范围变化](#task-scope-change)暂停受影响扩展并仅复审变化范围。方法见 [reviewing-architecture-design](../../../.agents/skills/reviewing-architecture-design/SKILL.md)。
+**架构方案定稿前与实施中的复杂度审查。** 新建核心抽象、公共协议/数据模型、重要持久化或恢复设计、跨层演进、多消费者共享接口或批量迁移，须在定稿和批量实施前经独立架构评审（评审者不得批准自己设计/实现的部分）；普通局部 Bugfix 与机械文档保持轻量。定稿前以源码、生产者/消费者和合同为输入比较替代方案、推演演进与恢复场景，重要未证假设先做最小真实纵向样板（受限样板不代签全量交付；兼容 oracle、安全核验与性能特化不得为形式 DRY 被删）。确认的阻断风险须解决或由有权决策者明确接受有界风险（不得豁免安全/正确性合同）。实施中若出现大量同构适配、重复事实源或样板失败，暂停受影响扩展并仅复审变化范围。方法见 [reviewing-architecture-design](../../../.agents/skills/reviewing-architecture-design/SKILL.md)。
 
 <a id="task-scope-change"></a>
-**范围变化与新发现的处置。** 按新发现与本次结果、依赖及受影响路径的关系判断归属：
+**范围变化与新发现的处置：**
+- 本次变更引入/加剧的问题或当前正确交付必需联动：在原目标和授权内完整处理（必要正确性/安全/恢复义务不得移出）。
+- 新独立交付结果或无关问题：按父目标与授权决定拆出或另行承接，不自动吸收；只读发现不自动建 Issue。
+- 无实际风险的纯简化/风格建议：按非阻断处理，说明理由可不改。
+- CI/工具/环境/权限缺口：明确最小解除动作，必要检查仍须通过。
+- 新增公共接口/扩大权限或规模使原计划失效时，先暂停受影响扩展并更新原 Issue/PR 计划与[剩余承接](parallel-decomposition.md#decomposition-evidence-and-remainder)（不自动扩大当前 Draft 锁定白名单）；触[熔断条件](pr-slicing-and-circuit-breaker.md#4-自动熔断阈值与只读拆骨止损协议salvage-protocol)立即停写转只读拆骨。
 
-| 新发现 | 处理方式 |
-| --- | --- |
-| 本次变更引入/加剧的问题，或当前正确交付必需的同源修复、调用方联动与测试 | 在原目标和授权内完整处理并更新说明；必要正确性/安全/恢复义务不得移出 |
-| 新独立交付结果，或与本次验收及受影响路径无关的问题 | 按父目标、依赖和授权决定拆出或另行承接，不自动吸收到当前 PR；只读发现不自动建 Issue |
-| 不影响验收且无实际风险的简化/风格建议 | 按非阻断建议处理，说明理由可不改，不自动增后续任务 |
-| CI、工具、环境或权限缺口 | 核实受影响的必要验证并明确最小解除动作与归属；必要检查仍须通过 |
+**回归与追踪：** 可稳定自动复现的行为缺陷须有能检出的回归测试（可复用已有测试）。
 
-新增公共接口/依赖、扩大权限或兼容承诺，或规模/耦合使[预计 PR 边界](#planned-pr-scope)不再成立时，先暂停受影响扩展，在原 Issue/PR 更新原因、剩余预计 PR 数量与逐片范围及[剩余验收承接](#decomposition-evidence-and-remainder)。计划更新不自动扩大当前 Draft 已锁定的 `Allowed-Crates`；触发[熔断条件](pr-slicing-and-circuit-breaker.md#4-自动熔断阈值与只读拆骨止损协议salvage-protocol)时立即停写并转只读拆骨，其他独立就绪工作可继续。
-
-**连续推进与回归测试：** 负责会话连续完成复现、实现、自测、PR/CI 跟进与同范围修复；可稳定自动复现的行为缺陷须有能检出该缺陷的回归测试（可复用已有测试），机械修改不强制补重复测试。
-
-**跨层追踪、游戏设计与文档同步：**
-
-Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6；本段承接[全局要求追踪](../doc-governance/cross-layer-requirements-traceability.design.md#global-requirement-trace)的流程边界。
-
-- 跨层要求按[跨层要求与验证映射](../doc-governance/cross-layer-requirements-traceability.design.md)使用同一稳定 Trace ID（要求原文声明一次，设计与 Task/PR 引用），仅对新增或实质修改的相关要求补齐，不全仓迁移。`scripts/requirement-trace.py check` 已接入 `doc-governance-check.sh` 校验语法、唯一性与引用有效性（只读查询见 [requirement-trace.README.md](../../../scripts/requirement-trace.README.md)）；文档机械检查边界见[内容规范](../doc-governance/product-documentation-standard.design.md#advisory-content-checks)与[系统设计关系合同](../doc-governance/system-design-writing-standard.design.md#product-system-design-relations)，机械通过不代签语义完备或验收。产品文档按[状态摘要约定](../doc-governance/product-documentation-standard.design.md#feature-design-implementation-status)保留功能点设计/实现状态。
-- 涉及游戏设计、玩法/内容/交互变化或设计阶段完成声明时，按[设计领域覆盖与阶段证据](../doc-governance/product-documentation-standard.design.md#game-design-coverage)核对适用内容与直接消费者，普通变更不要求全游戏重审。Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748。
-- 修改影响对外行为、接口、部署或使用方法时同步维护文档；涉及当前目标、阶段进展、重要设计决定或部署边界时，收尾按[指挥面板持续更新流程](../command-center/command-center.manual.md)维护[项目状态](../command-center/README.md)与[架构索引](../command-center/architecture/README.md)（不预写未发生的合入/部署/验收，无实质变化不制造提交）。
+Trace refs: O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6；跨层要求按[追踪规范](../doc-governance/cross-layer-requirements-traceability.design.md)对新增/实质修改项关联唯一 Trace ID（`scripts/requirement-trace.py check` 已接入 `doc-governance-check.sh` 校验；只读查询见 [requirement-trace.README.md](../../../scripts/requirement-trace.README.md)；文档机械检查边界见[内容规范](../doc-governance/product-documentation-standard.design.md#advisory-content-checks)与[系统设计关系合同](../doc-governance/system-design-writing-standard.design.md#product-system-design-relations)）。涉及游戏设计/玩法/交互变化时按[设计领域覆盖](../doc-governance/product-documentation-standard.design.md#game-design-coverage)核对直接消费者（Trace refs: O7-REQ-2ed6648d-2987-474a-a58f-d5b77f683748）。影响对外行为/接口/部署时同步维护文档，涉及阶段进展或重要决定按[指挥面板流程](../command-center/command-center.manual.md)维护[项目状态](../command-center/README.md)与[架构索引](../command-center/architecture/README.md)（不预写未发生事实）。
 
 <a id="information-record-placement"></a>
 ### 2.1 长期文档与过程记录的归属
 
-“同步相关文档”指维护长期要求、设计决定、接口/安全/兼容合同、使用方法与真实能力边界，不把逐次执行、评审或 CI 流水写回 PRD/design/manual/runbook/README：
-
-| 信息 | 主记录位置 | 仓库保留内容 |
-| --- | --- | --- |
-| 短期目标、排期、负责人、依赖、阻塞与剩余安排 | 对应 Task Issue（未拆分简单修改由 PR 承接） | 必要导航，不镜像可变任务状态 |
-| 候选/合入 SHA、测试数、CI 重跑、逐轮修复与交接经过 | 同一 Task/PR 时间线 | 合同所需固定版本身份与已验证范围，不追加交付日记 |
-| 稳定产品要求、技术合同、设计决定及操作/恢复/测试方法 | 对应产品或专业 authority | 正文、模板与方法；任务不成为第二份规范 |
-| 单次运行原始事件、world/oracle、截图、fixture、manifest 与 hash | 原始证据材料（本地验收输出按第 5 节清理） | 长期审计/消费所需原件与固定环境/判定；历史 run README 不追加后续收尾 |
-| 当前方向、能力、风险与待决事项派生摘要 | 指挥面板索引（回链主责来源） | 来源、核验时间、覆盖范围与 unknown；替换过期摘要 |
-
-已关闭或 `not_planned` 任务仅作历史来源，不恢复义务；仍有效的暂停、发布限制与能力缺口须在当前 PR/操作入口可见。长期合同须独立可读，不依赖翻查任务时间线。迁出过程记录前先核准接收方并保全独有历史，后续 PASS/合入不改写旧失败或未验证范围。Issue/PR 评论仅在认领/交接、类型或范围转换、新增阻塞及新验证证据等**实质变化**时发布，禁止无变化轮询打卡。`.pm/`、`.codex/`、`session.meta` 及未受控 `*.log` 等运行态临时产物禁止入仓（由 `scripts/check-governance-hygiene.py` 门禁拦截）。
+长期文档（PRD/design/manual/runbook/README）只保留稳定要求、设计决定、接口/安全/兼容合同与使用方法，不写逐 PR 执行/CI 流水；短期目标与进度归 Task/PR，原始运行证据按生命周期保存，派生摘要归指挥面板并回链主责来源。已关闭/`not_planned` 任务仅作历史来源；有效暂停与能力缺口须在当前 PR/入口可见；后续 PASS 不改写旧失败历史。Issue/PR 评论仅在**实质变化**时发布，禁止轮询打卡。`.pm/`、`.codex/`、`session.meta` 及未受控 `*.log` 禁止入仓（由 `scripts/check-governance-hygiene.py` 门禁拦截）。
 
 <a id="root-cause-design-check"></a>
 ### 2.2 根因确认后的设计检查与修复
 
-发现问题或不一致后，先区分四类事实：**应然**（产品/工程专业要求与系统设计）、**实然**（源码/脚本/运行配置）、**验证**（绑定固定版本与环境的测试证据）及**历史**（Issue/PR 过程与归档原件），并在修复前检查适用要求与系统设计，不能仅因定位到某行代码就断定为纯实现 bug：
+发现问题先区分**应然**（要求/设计）、**实然**（源码/配置）、**验证**（绑定版本与环境的证据）及**历史**，修复前检查受影响的要求与系统设计：
+- **要求或设计有缺陷（含同时存在实现 bug）：** 先修订受影响的要求/设计，再补回归测试、修实现并验证（可在同一 PR 连续完成）。
+- **设计正确仅实现偏离：** 直接补/复用回归测试并修实现，不为走流程改正确设计。
 
-| 判断 | 处理顺序 |
-| --- | --- |
-| 适用要求或系统设计有缺陷（含同时存在实现 bug） | 先修订受影响的要求/验收标准，再修订受影响系统设计，最后补回归测试、修实现并验证（只改受影响层级，可在同一 PR 连续完成） |
-| 设计正确且足以指导实现，仅实现偏离约定 | 直接补/复用能检出问题的回归测试，修实现并验证；不为走流程改正确设计 |
-
-复现与诊断可先行，可自动复现的行为须先观察回归失败再修复。实现正确仅文档失实时只修文档；实然违背正确应然时必须修代码，严禁改写正确要求、放宽测试或用脚本改文档迁就错误实现。缺少文档或约定含糊时先查主责文档确认缺口并补齐；超出授权的产品取舍只暂停依赖项。在当前 PR/Task 简述根因、设计判断及验证结果即可。
+可自动复现行为须先观察回归失败再修复。实现正确仅文档失实时只修文档；实然违背应然必须修代码，严禁改写正确要求、放宽测试或用脚本改文档迁就错误实现。
 
 <a id="issue-lifecycle"></a>
 ### 2.3 Issue 五类与转换
 
-Trace ID: O7-REQ-1a003dc5-18f2-4cd3-adbb-d1b95316086e
-
-新建或转换的 Issue 只允许以下五类，每项恰有一个 `type:*` 标签（描述当前主交付物，不是执行状态），分类须与正文一致：
-
-| 类型 / 唯一标签 | 准入与必要内容 | 完成或转换依据 |
-| --- | --- | --- |
-| 缺陷 / `type:defect` | 实际问题待 Triage：预期/实际、影响、版本/环境、复现或观察证据、已知与未知（不把推测当事实） | 查重并经设计/实现判断后转文档/代码/测试/决策；证据不足保留缺陷并写清补证条件 |
-| 文档 / `type:document` | 明确文档缺口、主责文件、范围与核验方式 | 文档交付完成；仍需实现且满足代码准入时转代码，否则按义务结项 |
-| 代码 / `type:code` | 新功能须引用适用要求与完善系统设计（产品层不适用时按[适用关系](../doc-governance/system-design-writing-standard.design.md#22-适用关系与显式-na)显式说明）；明确实现 bug 可引正确约定、偏差与复现证据直接修复 | 开发完成实现及本项测试、所需 PR 合入后按剩余复杂测试转类或结项；设计缺口按第 2.2 节处理 |
-| 测试 / `type:test` | 独立测试需求或开发 PR 合入后的剩余复杂测试：对象、版本/环境、范围、方法、预期、权限与退出条件 | 交付实际覆盖、结果、未测范围与缺陷承接并按退出条件结项（CI 不代签真实体验） |
-| 决策 / `type:decision` | 需 owner 决定的问题：选项、取舍、推荐、影响及等待期间可继续的工作 | 记录有权决定者真实结论及来源，需落设计时转文档（不得猜测或把沉默当批准） |
-
-五份表单位于 `.github/ISSUE_TEMPLATE/`，API/Agent 建单须提供等价字段（代码准入所需设计或 bug 证据不能写“待补”）。复杂代码父项在实施前须拆出[可验证的代码任务](#verifiable-code-task)。
-
-**转换沿用原 Issue ID：** 更新唯一标签与当前目标，保留原历史与未完义务，发一条实质 comment 记录旧类型 → 新类型、依据、已完成与剩余验收及下一责任人；先回读状态、认领与暂停，标签与正文一致前不得领取。允许缺陷 → 其他四类、文档 → 代码、决策 → 文档及符合条件的其他类 → 测试；非代码不保留可消费的 `implementation:ready`，转代码也不自动 ready。全部义务满足才按授权关闭；已关闭项复发新建关联缺陷，不擅自重开。
-
-**开发测试与合入后复杂测试：** 开发者随开发 PR 完成适用单元测试及不依赖外部条件、可在开发环境自行准备的集成测试（可由 PR CI 执行，本地不强制重型 Rust 构建）。仅当约定实现、开发测试、适用评审完成且所需 PR **全部实际合入**，仍余需正式部署、真实外部系统、专门资源或持续观测的复杂测试时，才沿用原 ID 转为 `type:test`，保留已合入 PR/提交、开发测试证据、原验收及剩余测试条件并移除 `implementation:ready`；无剩余复杂测试时按授权直接关闭。
-
-**入口与存量：** 网页表单与 `blank_issues_enabled: false` 不拦截 API 建单；创建者写后回读，Triage 与领取者接手前核对唯一类型、正文与依赖，缺类/多类须先修正再入队列。`code-development` 仅作旧搜索兼容，不代替 `type:code`；存量补类须先只读盘点，不按标题猜类别、不重开已关闭项。
+完整规则（五类 `type:*` 标签准入/转换、开发测试 vs 合入后复杂测试分工）见分册：[Issue 五类与转换](issue-and-handoff.md#issue-lifecycle)。
 
 <a id="test-task-acceptance"></a>
 #### 测试任务的接收与完成
 
-每项测试明确一名当前负责人，操作见[测试 Issue 接收与验收](../../../testing-manual.md#test-issue-acceptance)。
-
-- **接收与认领：** 核实原目标、未完义务、候选版本/环境、已有认领与暂停（代码转入须确认 PR 已合入及开发测试已完成），确认可执行后按第 2 节留下并回读测试认领；被写为下一责任人不等于已接收，`implementation:active` 不代表测试已领，测试不入代码 ready 队列。同范围状态不明时先查证协调，换人前确认旧执行已停并交接剩余覆盖。
-- **验证与反馈：** 只执行尚缺或受影响的验证；候选或环境变化时保留旧结论身份并复测受影响项。代码转入验收发现同源实现缺陷时，转回 `type:code` 续接原开发修复并合入后再转测试复测；独立测试发现的问题优先补回同源开放实现项或另建关联缺陷，测试项保留剩余覆盖。
-- **结论与关闭：** 记录准确版本、环境、覆盖、结果、未测范围与缺陷承接。代码转入须满足全部原目标与义务后关闭；独立测试按原退出条件结项。有效证据已全覆盖且具备权限时，当前负责人可同轮合并记录接收、结论并关闭（必要独立验证不可替代）。
+完整规则见分册：[测试任务的接收与完成](issue-and-handoff.md#test-task-acceptance)。
 
 <a id="coding-agent-issue-handoff"></a>
 ### 2.4 可选的 dot 与 Coding Agent Issue 交接
 
-Trace ID: O7-REQ-59e8a26e-0c16-4a0b-b449-ce94601ebf2d
-
-用户采用此方式时，dot 将已授权的开发目标、范围、来源、验收、依赖与交付终点写入 Issue，交由独立 Coding Agent 会话直接领取或经 [TPM 会话](../../../.agents/roles/tpm.md#手动启动的-tpm-会话)去重派发（dot 不直接启动开发执行，后续修复优先续接原会话）。此入口不给普通开发增加必经协调或 Issue。
-
-仅唯一 `type:code`、正文完整、依赖/授权具备且按[预计 PR 边界](#planned-pr-scope)补齐本轮切片计划的 Issue 可入 ready；复杂父项通过[子 Issue](#code-task-sub-issues)定位就绪子项，父项 ready/active 不代替子项准入与领取。状态标签（不授予权限）：
-
-| 标签 | 协作含义 |
-| --- | --- |
-| `implementation:ready` | 实现条件具备，尚未确认领取 |
-| `implementation:active` | 已被接手；实时进展以会话和 PR 为准 |
-| `implementation:blocked` | 存在明确依赖或障碍，记录原因及解除条件 |
-| `implementation:paused` | 暂停派工与执行；须有权恢复指令方可继续 |
-
 <a id="coding-agent-task-claim"></a>
-**领取与状态维护：** 实际领取者按[日常开发](#2-日常开发)核实认领与暂停、确认开工记录后，加 `implementation:active`、去 `implementation:ready` 并回读确认（保留其他标签）。写入失败或权限不足先回读并在认领记录注明待同步，不因标签未同步重复领取。`blocked`/`paused` 可与 `active` 并存以保留关联；有效暂停阻止后续执行，不得靠巡检自行解除。PR 用 `Refs #<issue>` 关联，按任务合入授权执行；dot 核实整体义务（含部署与真实验收）后关闭 Issue。TPM 约五分钟轮询仅在会话活跃期间生效。
+完整规则（`implementation:*` 标签、领取与状态维护、TPM 交接）见分册：[dot 与 Coding Agent Issue 交接](issue-and-handoff.md#coding-agent-issue-handoff)。
 
 <a id="parallel-task-development"></a>
 ### 2.5 项目拆解与并行开发
 
-Trace ID: O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c
-
-<a id="project-decomposition"></a>
-**先组织可用结果，再细化当前批次。** 按真实消费者可用的完整能力安排模块增量，优先接通一条含真实入口、业务处理、可观察结果及必要拒绝/恢复的完整路径。只把当前及近期拟执行范围细化到可派发任务并核算预计 PR 边界，远期保留目标、前置与解除动作；用已验证可用结果与阻塞判断进展，不用任务或 PR 数换算进度。
-
-| 对象 | 表达内容 | 载体 |
-| --- | --- | --- |
-| 父目标 | 总体目标、范围、关键依赖、整体集成负责人与最终验收（含复杂测试/真实环境） | 父 Issue |
-| 可用模块增量 | 交付后真实消费者新增的完整能力及验收 | 父项正文分组与顺序 |
-| 独立开发任务 | 范围可控、有拆分收益、可独立交付验收且含预计 PR 边界的工作 | 子 Issue（原生 sub-issue 可选） |
-| 内部步骤 | 同一结果所需的实现步骤、机械修复与测试 | 原任务清单 |
-| PR | 目标分支上独立正确、可构建验证的一组改动，对齐当前切片范围 | PR |
-
-<a id="independent-development-sessions"></a>
-**默认使用独立开发会话。** 简单任务由当前会话完成；多个就绪代码任务默认由可单独查看、交互和续接的独立开发会话领取，不以父会话 subagent 树作默认编排（无多会话能力时顺序推进）。每会话负责本项实现、自测、PR/CI 跟进与范围内修复。拆分前核对源码、在途 PR、认领与暂停；按完整结果拆分、消除循环依赖，公共合同未明时先定合同或最小骨架。
-
-<a id="verifiable-code-task"></a>
-**代码任务须能单独验证。** 交付给开发者的任务须明确：可观察结果及对应父验收、范围与非目标（含影响工作量的 profile/入口/版本/预算）、代码文件规模估算、预计 PR 数量与逐片范围、依据设计与前置状态、验证入口与独立预期（覆成功/拒绝/恢复），以及交接终点与父项剩余验收。任务摘要不得改变主责文档的计量、权限、状态或恢复合同。拆分须权衡独立交付价值与协调/重复构建成本；触达同一高扇出 crate、`Cargo.lock` 或共享 CI 路径的同类治理在单切片边界内优先归并。
-
-<a id="planned-pr-scope"></a>
-**预先明确预计 PR 数量与逐片范围。** 建单、拆单或接手时，按[小而完整的 PR](#small-complete-pr)及[切片分册](pr-slicing-and-circuit-breaker.md)盘点目标基线、Crate、架构环、消费者与预计非锁行数，给出当前及近期范围的预计 PR 数 `N` 与有序 `PR k/N`：
-
-1. **单 PR 收口：** 符合单片硬边界且拆分无收益时明确 `预计 1 PR`、`Slice-Type`、`Allowed-Crates`、交付物与 `Non-Goals`。
-2. **串行多 PR：** 逐片说明 `Slice-Type`、`Allowed-Crates`、预计行数/文件数、消费者与验收、前置顺序及 `Active-Path-Impact` / `Non-Goals`；复用已有固定前置，不硬凑三片，禁止伪装 `Chore`。
-3. **复核任务边界：** 含多个可独立交付结果时按解阻、容量与风险判断是否拆[子 Issue](#code-task-sub-issues)，不按固定 PR 数自动拆单。
-4. **接手与计划变化：** 存量任务先按[前置事实与剩余承接](#decomposition-evidence-and-remainder)核对基线并补齐剩余计划；实做中规模或耦合变化时先按[范围变化](#task-scope-change)更新受影响计划（不自动扩大当前 Draft 锁定白名单），保留已交付批次的历史计划与证据。
-
-<a id="planned-pr-checklist"></a>
-**在 Issue 用 checklist 跟进已拆定范围的 PR 实施。** 执行 Issue 正文维护一份 PR 实施 checklist（单 PR 也列一项），注明 `PR k/N` 与交付范围；父项链接子项 checklist 并保留整体剩余验收。
-
-- 未建 PR 时用 `- [ ]` 保留范围、前置与下一步，不提前建占位 Draft。
-- 建 PR 后补链接，实现/评审/CI 期间保持未勾选。
-- 仅在 PR **实际合入且本片验收满足**后勾选 `- [x]` 并留证据入口；局部合入须对齐实际范围并将余下验收保留为未勾选项或后继任务。
-- 未合入关闭或被替代的 PR 不勾选；有效范围指向接续项，取消范围移入历史说明并记原因。
-
-<a id="code-task-file-limit"></a>
-**单个代码任务尽量不超过 30 个代码文件。** 30 个文件是控制开发与评审成本的建议目标（非准入、停工或合入硬门禁），按本任务各交付 PR 相对各自目标基线的变更文件并集统计：
-
-| 计数对象 | 口径 |
-| --- | --- |
-| 生产源码、测试与测试辅助、构建/开发/迁移/运维脚本 | 全部计入 |
-| 接口/协议/schema、影响构建/测试/部署/运行的配置、依赖清单与锁文件 | 按用途计入 |
-| 提交入仓的生成代码 | 计入（批量格式化/自动生成不豁免） |
-| 新增/修改/删除/复制/重命名/移动 | 均计入（同文件去重，重命名合记 1 个，复制另计） |
-| 纯说明文档、未提交构建产物 | 不计入 |
-
-预计或实际超 30 个文件时，优先复核能否按可独立消费的行为或阶段拆小（不得切成互相依赖的半成品）；确因必要原子联动超过时，在原 Issue/PR 简述原因即可继续，不为凑数删测试或硬塞大文件。
-
-<a id="code-task-acceptance-readiness"></a>
-**派工前核对验收条件。** 核对依赖、权限与环境上的验证入口、夹具及观察点，对已有路径做最小基线核验；缺入口/环境时列为先行步骤或最小前置并计入范围。共同前置有效且输入未变时直接复用其命令与结果，不重复重型准备；本项行为与实际组合验证仍须执行。
-
-<a id="delivery-feasibility"></a>
-**先验证关键交付路径。** 含未验证关键约束的跨组件新能力，先选最小完整路径共同核对预算、时效、容量与权限约束（设计见[约束组合与可行性](../doc-governance/system-design-writing-standard.design.md#constraint-feasibility)），先消除关键未知再扩展实现；约束或契约变化时仅复核受影响部分。
-
-<a id="code-task-sub-issues"></a>
-**拆出子任务的关联方式（原生 sub-issue 可选）。** 拆出的独立开发任务需明确各自 `type:code` Issue（或父项内的清晰跟踪单元），可用普通 `#<issue>` 互链、checklist 或按需使用 GitHub 原生 parent/sub-issue 关联（原生 sub-issue 非必须项）。父子关联只表目标归属，前置依赖另记产物、版本与解除条件；子项沿用父项授权与暂停。父项保留总体范围、依赖、集成负责人、模块增量摘要与最终验收；子项独立承载自身范围、预计 PR 序列、认领、PR 与验收，父项不复制子项逐轮流水。
-
-<a id="task-decomposition-delivery"></a>
-**仅拆分时的交付。** 仅做项目/任务拆分时，交付模块增量与全部验收归属、当前及近期子任务（含预计 PR 数与逐片 `Slice-Type` / `Allowed-Crates` / 职责边界）、后续范围、关键前置、已有成果承接及核对状态；区分拆分完成、具备派发条件、实际认领与已验收，拆分完成不代替父目标完成。
-
-**并行执行与整合调度：**
-
-- **就绪与唯一写入：** 仅并行派发前置满足、输出可核对且资源可隔离的任务（mock 不代签真实集成）。每子任务一执行者、父项一整合负责人；共享协议、`Cargo.toml`/`Cargo.lock`、`lib.rs`/`mod.rs`、生成产物与全局索引指定单一写入者。
-- **工作区与环境隔离：** 并行优先独立分支与 worktree；共享工作区仅限文件与运行输出完全不重叠的任务，且 Git 写操作与全局生成由负责人串行执行（影响他人基础的操作须先停写保全）。独立 worktree 仍须协调端口、测试数据与外部环境。
-- **容量与在制品控制：** 所有会话共享授权、硬件、CI 与审阅上限。高扇出热点或 CI 排队积压时，优先收尾关键路径、整合既有成果或归并批次，暂停新开非关键细碎 PR。依据已有记录识别最久未完增量与首次消费反馈，不把建单时间当开发起点。
-- **收回产物与组合验收：** 整合负责人读 diff、按依赖顺序整合、及时做阶段组合验收；各分支绿不等于集成绿，会话停止或自报完成不代签验收。
-- **持续交付与堆叠：** 同一子任务原则上同时仅保一个在途开放 PR（确需独立前置解阻除外），同范围修复更新原 PR。前置未合入但接口稳定且有适用验证时，可基于固定提交堆叠开发并注明依赖 PR/提交/目标分支；前置合入后核对真实合入版本并验收实际目标组合。
-- **恢复与关闭：** 接管前核对会话与分支，确认旧执行停止并保全成果。父项暂停约束全部受影响子项；子 PR 对父项用 `Refs`，仅原目标及真实环境义务全满足后关闭父项。
-
-<a id="interface-prerequisite-delivery"></a>
-**接口前置交付。** 跨模块任务需让消费方先于真实适配器开发时，优先复用已有接口；需交付前置产物时，以共享代码为准并在整合前将接口与至少一个真实消费方接到同一组合做定向编译检查（如 `./scripts/cargo-dev.sh check`），但编译通过不代签行为或真实集成。在现有 Issue/PR 说明以下适用事实：
-
-| 交付内容 | 消费方需核对的事实 |
-| --- | --- |
-| 权威与输入 | 设计锚点、trait/DTO/错误位置、输入提交/依赖 PR、允许依赖方向 |
-| 行为与错误 | 正常输入输出、错误类别与重试/停止语义及既有顺序/拒绝/恢复规则 |
-| fake 与共用断言 | 可控结果/故障、用例隔离与观察点、共用合同断言接入方式 |
-| 最小消费与真实接入 | 可编译运行的真实消费入口、真实适配器接缝及 fake 未覆盖部分 |
-| 交付关系 | 共享产物单一写入者、各方写入范围、依赖版本与最终组合验收负责人 |
-
-可控 fake 不复制业务 DTO、不向纯协议层引入生产依赖；前置 PR 须在当前代码通过自身验证并含实际消费示例。整合时至少核对 fake 通过、真实实现通过及故意破坏合同时同一断言失败（详见[接口共用契约验证](../../../testing-manual.md#shared-interface-conformance)）。设计通过不代表支撑代码可用。
-
-<a id="decomposition-evidence-and-remainder"></a>
-**核对前置事实与剩余验收的承接。** 拆分、接手或调整任务时，在现有 Issue/PR 记录目标分支与提交，沿源码、消费者与验证核对所需能力（未核实项标未知与核实动作）：
-
-| 能力现状 | 证据与安排 |
-| --- | --- |
-| 目标分支已具备 | 定位当前实现、消费者与验证（历史 PR 合入须核对现状） |
-| 固定未合入前置 | 写明依赖 PR/提交、未合入状态与目标分支，合入后核对真实版本 |
-| 只读分支待提取 | 保留来源 PR/提交与可复用范围，提取、适配与验证纳入当前安排 |
-| 仍需实现的缺口 | 定位承接任务/先行步骤、产出、负责人（或待承接）与解除条件 |
-
-回收阶段成果、PR 收窄或原 PR 未合入关闭时，原位更新正文中的已交付范围与剩余验收承接（先保全独有历史，旧计划留历史入口并注明替代关系，不堆叠冲突的“最新计划”）。具体操作和模板见 [parallel-development](../../../.agents/skills/parallel-development/SKILL.md)。
+<a id="project-decomposition"></a><a id="independent-development-sessions"></a><a id="verifiable-code-task"></a><a id="planned-pr-scope"></a><a id="planned-pr-checklist"></a><a id="code-task-file-limit"></a><a id="code-task-acceptance-readiness"></a><a id="delivery-feasibility"></a><a id="code-task-sub-issues"></a><a id="task-decomposition-delivery"></a><a id="interface-prerequisite-delivery"></a><a id="decomposition-evidence-and-remainder"></a>
+完整规则（模块增量、独立开发会话、预计 PR 边界与 checklist、30 文件建议、子 Issue 关联、接口前置交付、并行隔离与剩余验收承接）见分册：[项目拆解与并行开发](parallel-decomposition.md)。
 
 ## 3. 验证与评审
 
-开发者按[测试分工](#issue-lifecycle)随 PR 完成适用单元测试及不依赖外部条件的集成测试。按风险选最小有效验证覆盖成功、拒绝与恢复；预期结果来自需求、合同或独立基线，不得由被测实现生成同源预期或仅凭成功日志判定。具体命令、构建复用与耗时诊断见 [testing-manual.md](../../../testing-manual.md) 与[本地 Rust 反馈与构建复用](../../../testing-manual.md#local-rust-feedback)。验证记录说明对象、版本、结果与未覆盖项，放在 PR/Task 与适用原始证据中，优先引用工具输出而非手工快照。
+开发者随 PR 完成适用单测及无外部依赖集成测试（覆成功/拒绝/恢复，预期来自需求/合同/独立基线，不凭成功日志或同源生成预期判定）；命令与构建复用见 [testing-manual.md](../../../testing-manual.md) 与[本地 Rust 反馈](../../../testing-manual.md#local-rust-feedback)。
 
 <a id="local-rust-validation"></a>
-**普通开发任务的本地 Rust 验证。** 普通代码开发默认不在本地运行重型 Rust 构建（如大依赖 `cargo check/test/build/clippy`、全量 workspace 或 required/full 套件），交由当前 PR CI 验证；开发者负责补齐适用测试、核对 CI 选中并覆盖受影响范围及修复失败。本地优先做源码/diff 自检、格式与轻量检查（已有缓存的低成本定向检查按需运行）。仅在复现定位问题、验证 CI 无法覆盖的环境/行为或用户明确要求时，在最小有效范围内运行本地重型构建；未执行的本地构建如实注明由 CI 承接，CI 未完成不得宣称通过。
+**普通开发任务的本地 Rust 验证：** 普通开发默认不在本地跑重型 Rust 构建（大依赖 `cargo check/test/build/clippy`、全量 workspace 或 required/full 套件），交由当前 PR CI 验证；开发者负责补齐测试、核对 CI 选测覆盖并修复失败。本地优先做源码/diff 自检、格式与轻量检查；仅复现定位、验证 CI 无法覆盖的环境或用户明确要求时在最小范围内本地构建。CI 未完成不得宣称通过。
 
 **CI 分层、选测与安全边界：**
-
-- **分层与基线：** 普通 PR 快速反馈、关键改动按风险定向加测、`main` 每四小时完整回归（指标与口径见 [CI 专业要求](../../testing/ci/ci-tiered-execution.prd.md#ci-fast-pr-periodic-full)）。必要检查按可信 BASE 能力执行；普通 PR 不等下轮完整回归，发布消费已验证固定候选。
-- **精确选测与汇总：** CI 选测须覆盖增删改、重命名两端、依赖、features、生成输入、共享配置与锁文件；无法可靠解析时扩大覆盖；未登记路径按[未登记路径门禁](../../testing/ci/ci-tiered-execution.prd.md#ci-unknown-inputs)直接失败，不用全量回退掩盖缺口。最终 required check 须以 `always` 在所有选中必要任务结束后汇总，仅预期任务全部真实成功才通过（失败/取消/缺失/应跑却跳过均不通过）。
-- **版本绑定与只读权限：** CI 结果须对应实际 source HEAD 及合并树身份，不得把旧结果或纯源分支结果冒充最新 `main` 组合。普通 PR CI 只读且无生产凭据，特权验证走固定版本的受控入口，PR 缓存/产物不得作特权可执行输入。
-- **Linux CI 镜像：** 从[共用底座与镜像目标](../../testing/ci/ci-base-images.design.md)选最小目标，先可信构建验证再在独立消费变更固定 digest，并记录同提交测试与冷拉取对照。
-- **CI 变更评审：** 修改 CI workflow、测试入口或选测规则必须经独立评审，禁止通过删减必要任务、改汇总条件或伪造成功自放行。
-
-**评审触发与方式：** 普通变更由负责人自检并按需安排独立评审；权限、凭据、共识、持久化兼容、不可逆迁移、关键安全边界和开发门禁变更必须经对应能力独立评审（评审者不得批准自己编写的部分）。
+- **分层与精确选测：** 普通 PR 快速反馈、关键改动定向加测、`main` 每四小时完整回归（[CI 专业要求](../../testing/ci/ci-tiered-execution.prd.md#ci-fast-pr-periodic-full)）。选测覆盖增删改、重命名两端、依赖、features、生成输入、共享配置与锁文件；未登记路径按[未登记路径门禁](../../testing/ci/ci-tiered-execution.prd.md#ci-unknown-inputs)直接失败。`required-gate` 以 `always` 汇总所有选中必要任务，全部真实成功才通过。
+- **版本绑定、只读权限与镜像：** CI 结果须对应实际 source HEAD 及合并树身份。普通 PR CI 只读且无生产凭据，特权验证走固定版本受控入口，PR 缓存/产物不得作特权可执行输入。Linux CI 镜像从[共用底座](../../testing/ci/ci-base-images.design.md)选最小目标，先可信构建验证再独立固定 digest。
+- **强制独立评审：** 权限、凭据、共识、持久化兼容、不可逆迁移、关键安全边界、CI workflow/选测规则及开发门禁变更必须经对应能力独立评审（评审者不得批准自己编写的部分）；普通变更自检并按需安排独立评审。
 
 <a id="evidence-based-review"></a>
-评审先读适用要求和 diff，沿调用与状态变换核对消费者，按“正确性/安全/数据保护/实际负载 → 验证/性能/简化”排序。缺陷须给具体位置、触发条件或可达路径、影响及依据（代码可确认的风险无需等事故复现，疑点标待核查条件）。评审记录写所审版本、结论、阻断项及处置即可；真实正确性/安全/数据风险须修复或证伪，其他按[范围变化](#task-scope-change)归属，无风险的纯简化/风格建议按非阻断处理。修改后仅复审实际变化及受影响部分。方法见 [requesting-repo-owned-review](../../../.agents/skills/requesting-repo-owned-review/SKILL.md)。
+**有依据的评审：** 先读要求与 diff，沿调用/状态核对消费者，按“正确性/安全/数据保护/实际负载 → 验证/性能/简化”排序。缺陷给具体位置、触发条件/可达路径、影响及依据；真实正确性/安全/数据风险须修复或证伪，无风险纯简化/风格建议按非阻断处理。修改后仅复审实际变化及受影响部分。方法见 [requesting-repo-owned-review](../../../.agents/skills/requesting-repo-owned-review/SKILL.md)。
 
-**合入前 CI 与 `BEHIND` 规则：** CI 与独立评审可并行。当前 source HEAD 通过全部必需 CI 即满足 CI 合入条件；`main` 前进或 `BEHIND` 本身不使结果失效（关闭“合入前必须跟上 base”）。仅存在合并冲突或 `main` 相关变化带来明确集成风险时才更新分支并验证实际组合（须说明具体冲突/风险）。source HEAD 变化后重跑必要 CI 并复审受影响部分。
-
-**UI 与专项验证：** 修改 UI 须在 PR 附实际运行界面截图，标明版本、状态与视口尺寸，覆盖受影响的桌面/窄屏/关键交互（截图不代签功能，预览须注明范围）。缺测试先补普通 CI，仅当普通 CI 无法提供环境、跨系统状态或部署恢复时才增专项集成验证并注明环境缺口与限制。绿灯后追加阻塞验证须先暂停合入直至当前版本通过，删标签或改描述不取消未满足验证。
+**`BEHIND`、UI 与专项验证：** 当前 source HEAD 通过全部必需 CI 即满足 CI 合入条件，`main` 前进或 `BEHIND` 本身不要求重跑（关闭“合入前必须跟上 base”）；仅存在合并冲突或 `main` 相关变化带来明确集成风险时更新分支验证实际组合。修改 UI 须在 PR 附实际运行截图（标明版本、状态与视口）。缺测试先补普通 CI，仅普通 CI 无法提供环境/跨系统状态时增专项验证。绿灯后追加阻塞验证须暂停合入直至当前版本通过。
 
 <a id="agent-gameplay-selftest"></a>
 ### 3.1 Agent 游戏功能的开发自测
 
-验证 Agent 通过正式游戏 Skill/API 自主游玩及相关玩家协作功能时，命中触发范围须主动按[开发 Agent 自测操作手册](../../testing/manual/agent-runtime-self-playtest.manual.md)组织实玩，普通 CI 或源码审阅不可替代。
-
-- **触发范围：** 涉及 Agent 游戏接入、正式玩家 Skill 使用方式/指令/上手路径（含纯 Markdown）、能力发现与行动、实际 Runtime/worker、目标/问答/审批、预算/停止/恢复、Agent 可玩玩法及关联 Web/桌面观察与高层指导。按行为与受影响消费者判断。
-- **执行闭环：** 先跑适用普通回归，再由主 Agent 固定候选与获准私有测试环境，派真实独立试玩 subagent 读取同一候选正式 Skill 自主接入、游玩并反馈（禁给源码答案或测试侧世界写权限）；主 Agent 核对原世界操作/回执，缺陷按[设计检查与修复](#root-cause-design-check)分流后补回归、修复并用新候选复测。按受影响范围选最小场景与平台，不必全量遍历。
-- **完成判据：** 在 PR/测试记录注明 source/build/Skill、Runtime/profile、选中场景、子会话与操作结果、缺陷处置、复测及未覆盖项。固定脚本、mock、模型自报、健康检查或截图存在均不代签自主试玩，API 不代签图形交互，旧构建结论与失败尝试不可被覆盖。
-- **缺前置与边界：** 缺 Skill/API、Runtime、独立派工/GUI 工具、权限、隔离环境或预算时，完成可执行的预检与普通测试，受影响场景如实标 `blocked`/`inconclusive`（不得改标 `not_applicable`/通过）；必需场景未满足不得宣称完成。纯分析/排版或确认不影响上述行为的重构须说明不适用理由；原本独立的前置切片仅验其真实范围并标明后续实玩缺口（不得失败后改名规避）。遵守既有授权、私有环境与预算，不新增付费 CI check；修改本类选择规则须经独立评审。
+命中触发范围（Agent 游戏接入、正式玩家 Skill 使用方式/指令/上手路径（含纯 Markdown）、能力发现与行动、实际 Runtime/worker、目标/问答/审批、预算/停止/恢复、Agent 可玩玩法及关联 Web/桌面观察与高层指导）时，负责人须主动按[开发 Agent 自测操作手册](../../testing/manual/agent-runtime-self-playtest.manual.md)固定候选与获准私有测试环境，派真实独立试玩 subagent 读取同一候选正式 Skill 自主游玩（禁给源码答案或测试侧写权限），核对原世界操作/回执并按 §2.2 修复复测。普通 CI、固定脚本、mock、模型自报或截图存在均不代签自主试玩；缺前置须完成可执行预检并将受影响场景如实标 `blocked`/`inconclusive`（不得改标 `not_applicable`/通过）。
 
 ## 4. PR 与合入
 
@@ -299,51 +118,34 @@ PR 标题和完整 commit message 使用英文（由 `scripts/check-pr-boundarie
 
 Trace refs: O7-REQ-45815c91-fc25-43b0-b91b-e0ec221b6a20；本节落实[语言与写作要求](#language-and-writing)。
 
-正文须让未参与执行的读者无需翻查聊天、commit 列表或 diff 即可理解本次交付。以[默认 PR 模板](../../../.github/pull_request_template.md)为起点，无论通过网页、CLI、API 或 Agent 创建均须覆盖：
-
-- **问题与目的：** 原问题/缺口、影响、本次目标与 Issue 关联；按[切片分册](pr-slicing-and-circuit-breaker.md)填写 `Slice-Type`、`Allowed-Crates`（纯文档/脚本填 `none`）及 `Active-Path-Impact`（机器校验），有关联计划时另写 `Planned-Slice: k/N`（人工核对，未建单填 `N/A`）。
-- **本次改动与结果：** 按行为/能力/规则说明变化与结果（路径仅作定位）；文档 PR 区分设计、实现与实际验证状态。
-- **代码任务规模（涉及代码时）：** 结合 diff 与计划说明交付规模；超 30 文件或调整计划时说明原因并更新受影响安排。
-- **验证结果：** 验证对象、方法、实际结果与重要未覆盖项（含 `./scripts/check-pr-boundaries.sh` 及[切片验证映射](../../../testing-manual.md#pr-slice-verification-mapping)对应命令），不得仅写“CI 通过”。
-- **重要风险与剩余事项：** 影响审阅、使用或交付的兼容/发布影响与未完成项（无适用项省略）。
-
-简单变更可合并相邻栏目，要求追踪与奖励申请按需保留。正文维护当前候选相对目标分支的整体改动，实质更新及请求评审前与 diff、验证及剩余范围对齐；详细日志、逐轮修复与旧候选失败按[信息归属](#information-record-placement)放评论或折叠附录，有效暂停与关键未验证范围保持正文可见。自检与评审核对读者能否回答“为什么改、改变什么、验证了什么、还缺什么”。
+以[默认 PR 模板](../../../.github/pull_request_template.md)为起点，让未参与执行的读者无需翻查聊天或 diff 即可回答“为什么改、改变什么、验证了什么、还缺什么”：写清问题与目的（含机器校验字段 `Slice-Type`、`Allowed-Crates`、`Active-Path-Impact` 及人工核对 `Planned-Slice`）、行为/能力变化（文档 PR 区分设计/实现/验证状态）、代码规模（超 30 文件或调计划说明原因）、验证对象/方法/结果与未覆盖项（含 `./scripts/check-pr-boundaries.sh` 及[切片验证映射](../../../testing-manual.md#pr-slice-verification-mapping)，不得仅写“CI 通过”），以及关键风险与剩余事项。详细日志与旧候选失败放评论或折叠附录，有效暂停与关键未验证范围保持正文可见。
 
 ### 4.2 评审与合入
 
-普通独立修改可先建草稿或完成后建 PR；需前置锁边界的切片按[前置契约 Draft PR 工作流](pr-slicing-and-circuit-breaker.md#1-前置契约-draft-pr-工作流scope-lock-before-coding)仅为当前片建零改动空提交 Draft 锁定 `Slice-Type` 与 `Allowed-Crates`（跳过重型编译 CI）。已有同范围 PR 持续更新不重复建单，本地收敛后成批推送；触熔断转只读拆骨。
+需前置锁边界的切片按[切片分册 §1](pr-slicing-and-circuit-breaker.md#1-前置契约-draft-pr-工作流scope-lock-before-coding)先建零改动空提交 Draft 锁定 `Slice-Type` 与 `Allowed-Crates`；普通修改可先建草稿或完成后建 PR。同范围 PR 持续更新，本地收敛后成批推送；触熔断转只读拆骨。
 
-用户要求暂停合入、发布或部署时，将限制记录在 PR/操作入口可见位置并确保自动路径遵守（PR 带有 `do-not-merge` / `hold` / `implementation:paused` 标签或正文 `Merge-Hold: active` 时由 `scripts/check-pr-boundaries.sh` 物理阻断且不被 `pr-boundary-override` 绕过），仅用户或已授权主体的后续指令可解除（不阻止无冲突开发测试）。合入前核对当前 PR、source HEAD、全部必需检查、适用评审与阻断项、冲突、权限及用户限制；默认走受保护合入路径，禁止 `--admin`、关保护或伪造成功绕过门禁。合入须绑定预期 source HEAD（`--match-head-commit`），source HEAD 变化后重核受影响的验证与评审；自动合入仅在实际配置支持且条件满足时使用。
+暂停合入限制须在 PR/入口可见（PR 带有 `do-not-merge` / `hold` / `implementation:paused` 标签或正文 `Merge-Hold: active` 时由 `scripts/check-pr-boundaries.sh` 物理阻断且不被 `pr-boundary-override` 绕过），仅用户或已授权主体可解除。合入前核对当前 source HEAD、全部必需检查（`required-gate` 与 `Slice, Scope-Lock & Architecture Ring Gate`）、已解决的评审线程、适用评审、冲突与用户限制；走受保护 Squash 路径并绑定 `--match-head-commit`，禁止 `--admin` 或伪造成功绕过门禁。
 
 <a id="ci-priority-label"></a>
 ### 4.3 高优 CI 快车道标签（`ci-priority`）
 
-`.github/workflows/rust.yml` 为同仓库（`head.repo.full_name == github.repository`，排除外部 fork）PR 提供 `ci-priority` 路由：
-
-- **机制：** 带 `ci-priority` 的同仓库 PR 将 `required-gate` 依赖路径上的 Linux job 调度至组织付费 Larger Runner（`oasis7-priority-linux`，Ubuntu 24.04），非 PR/trusted 与跨平台 job 保持原 runner；未带标签默认走免费 `ubuntu-24.04`。
-- **用法：** 仅用于明确紧急或解除主干/CI 阻塞的高优 PR。`gh pr create --label ci-priority` 的首个 `opened` 事件标签为空且 `gh run rerun` 不刷新旧标签 payload，补打标签后须经新 push、转 Ready 或重开 PR 触发新 run 生效。
-- **授权约束：** `ci-priority` 消耗付费 Larger Runner 预算（公开仓同样计费）。**未经用户或维护者明确授权，任何开发会话、Agent 或贡献者不得擅自添加或使用 `ci-priority`**。
+`.github/workflows/rust.yml` 对同仓库带 `ci-priority` 标签的 PR 将 `required-gate` 路径上的 Linux job 路由至付费 Larger Runner（`oasis7-priority-linux`，Ubuntu 24.04；公开仓同样计费）。补打标签后须经新 push、转 Ready 或重开 PR 触发新 run 生效。**未经用户或维护者明确授权，任何开发会话、Agent 或贡献者不得擅自添加或使用 `ci-priority`**。
 
 ## 5. 交付、状态与清理
 
-按约定交付终点报告：分析/方案/可评审 PR 交付对应成果并注明是否已合入；代码交付在验收满足且确认真实 merge 状态与合入提交后完成。若目标含部署、数据迁移、真实环境验收或多 PR 整体结果，须全量完成后方宣称请求完成；交付说明区分局部代码验证、实际组合验证与目标环境验收（长时观测可在原 Task/PR 单列窗口与退出条件，不得将合入前必需验收后移）。Issue/Project 同步失败不改变已合入事实，协调多交付项的父 Issue 须待全部义务满足后关闭。
+按约定交付终点报告：分析/方案/可评审 PR 注明代码是否已合入；代码交付须确认真实 merge 状态与合入提交；含部署/迁移/真实环境验收或多 PR 整体目标的请求须全量完成后方宣称完成。协调多交付项的父 Issue 须待全部义务满足后关闭。
 
-**工作区与本地产物清理：** 清理与本地 `main` 更新独立于代码交付。任务验收且 PR 实际合入后，必须删除本任务本地验收输出（临时日志、截图、fixture、运行目录、验收回执）及分支备份（备份分支、bundle、补丁归档），不论其位于工作树内外，不得以迁移或压缩代替删除。
-
-- **Cargo target：** 一次性任务工作区确认根 `target/` 全部为本任务专属可重建产物后，可向清理工具显式传入 `--allow-cargo-target`（不授权清理共享缓存，仍查挂载/硬链接/占用）。固定开发 worktree 的本地 `target/` 属可复用缓存，可跨串行任务保留并按需显式回收；不得递归删全局 Cargo/`sccache` 缓存。
-- **保留例外与安全核验：** 仅用户明确要求或发行/审计/证据保留合同指定保留的材料按期限留存并注明依据与到期清理条件；未完验收或他用资源待用途结束后清理。清理前核准仓库、路径、分支、预期提交与占用，保留脏/较新/共享/不明资源，不删 `main`、不强制绕过检查、删除引用须匹配预期 tip 并复核结果。
+任务验收且 PR 实际合入后，删除本任务本地验收输出（临时日志、截图、fixture、运行目录、回执）及分支备份（无论位于工作树内外，不得迁移/压缩代替删除）。一次性工作区确认根 `target/` 全部可重建后可显式传 `--allow-cargo-target` 清理；固定开发 worktree 的本地 `target/` 可跨串行任务复用并按需回收；禁递归删全局 Cargo/`sccache` 缓存。清理前核准仓库、路径、分支、预期提交与占用，不删 `main`、不强删绕过检查。
 
 <a id="submodule-worktree-cleanup"></a>
 ### 5.1 含子模块工作区的有条件清理
 
 Trace ID: O7-REQ-a805d965-b040-44ba-9af1-68ca3c96b2d8
 
-Git 对含子模块 worktree 要求 `--force`。仅在目标已交付、独立未锁定，path/branch/expected HEAD 精确匹配，主工作树与子模块均无未提交/未跟踪/未知 ignored 资料及未推送工作且无占用时，允许通过[资源清理入口](../../../scripts/resource-cleanup-executor.py)显式传入 `--allow-submodules --execute`，先非强制反初始化，再对该精确路径执行一次 `git worktree remove --force`（禁止双重 `--force` 或绕过保护）。
-
-检查须覆盖已初始化与反初始化后留存的子模块 Git 数据及递归子模块：HEAD 匹配父 gitlink、暂存区与 HEAD 一致、本地 refs/reflog 无未推送提交或不可达对象，且无自定义 config/hooks、改动的默认模板、未知元数据、未完成操作、外置/共享 Git 数据、额外 linked worktree 或无法归属残留（过程不自动 fetch）。占用检查覆盖工作目录与子模块 Git 目录（观察域与并发限制沿用[清理接口](../../scripts/prd.md#资源清理接口)）。执行前重查并在成功后读回工作树、注册与分支结果；预览或任一检查失败不得反初始化或强删。
+Git 对含子模块 worktree 要求 `--force`。仅在目标已交付、独立未锁定，path/branch/expected HEAD 精确匹配，主工作树与递归子模块（含反初始化后留存的 Git 数据）均无未提交/未跟踪/未知 ignored/未推送提交/自定义 config 或 hooks/外置或共享 Git 数据/额外 linked worktree 且无进程占用时，允许通过[资源清理入口](../../../scripts/resource-cleanup-executor.py)显式传入 `--allow-submodules --execute`，先非强制反初始化，再对该精确路径执行一次 `git worktree remove --force`（禁止双重 `--force`、不自动 fetch，预览或任一检查失败不得执行；观察域沿用[清理接口](../../scripts/prd.md#资源清理接口)）。
 
 ## 6. 异常处理与操作保护
 
-- **局部隔离：** 异常只阻塞依赖该结果的动作（测试失败阻合入但允许同范围修复；Project 不可用不阻开发；发布权限不足仅阻发布），说明失败、影响与下一步。
-- **写前核实与写后读回：** 远程写入或破坏性操作前核准目标仓库、环境、资源、权限与限制，执行后以服务器事实核实，不以本地日志或成功文本替代。结果不明先查询协调，禁止盲目重做非幂等操作或覆盖用户内容；push、合入与删引用使用预期版本保护。
-- **生产操作与凭据：** 部署、迁移与生产操作须在授权范围内并具备相称恢复办法，具体步骤沿用对应 runbook（如[公开测试网部署与恢复](../../p2p/blockchain/public-testnet-governed-bootstrap.runbook.md)）。凭据与敏感运行数据严禁写入仓库、公共日志或 PR；权限不足、目标冲突或结果无法核实时保留已有工作并停止依赖动作，其他已授权工作可继续。
+- **局部隔离：** 异常只阻塞依赖该结果的动作（测试失败阻合入但允许同范围修复；Project 不可用不阻开发），说明失败、影响与下一步。
+- **写前核实与写后读回：** 远程写入或破坏性操作前核准目标、权限与限制，执行后以服务器事实核实；结果不明先查询协调，禁盲目重做非幂等操作；push、合入与删引用使用预期版本保护。
+- **生产操作与凭据：** 部署、迁移与生产操作须在授权范围内并沿用对应 runbook（如[公开测试网部署与恢复](../../p2p/blockchain/public-testnet-governed-bootstrap.runbook.md)）。凭据与敏感运行数据严禁写入仓库、公共日志或 PR。

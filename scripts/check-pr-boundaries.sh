@@ -277,7 +277,7 @@ load_workspace_tool_members() {
 
 crate_to_ring() {
   case "$1" in
-    oasis7_private_fs|oasis7_local_wal|oasis7_proto|oasis7_node|oasis7_net|oasis7_consensus|oasis7_distfs|\
+    oasis7_private_fs|oasis7_local_wal|oasis7_proto|oasis7_bft_protocol|oasis7_node|oasis7_net|oasis7_consensus|oasis7_distfs|\
     oasis7_domain_types|oasis7_formal_protocol|oasis7_cas|oasis7_context|\
     oasis7_custody_core|oasis7_local_signer|oasis7_secure_envelope|\
     oasis7_signer_protocol|oasis7_observability)
@@ -500,7 +500,9 @@ while IFS= read -r -d '' path; do
     fi
   fi
   crate_name=""
-  if [[ "$path" =~ ^crates/([^/]+)/ ]]; then
+  if [[ "$path" == */Cargo.lock ]]; then
+    crate_name=""
+  elif [[ "$path" =~ ^crates/([^/]+)/ ]]; then
     crate_name="${BASH_REMATCH[1]}"
   elif [[ "$path" =~ ^tools/([^/]+)/ ]]; then
     candidate_tool="${BASH_REMATCH[1]}"

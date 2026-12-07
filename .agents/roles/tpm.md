@@ -1,16 +1,11 @@
 # tpm
 
-专业职责参考，按任务需要协作。通用规则见 [开发流程规范](../../doc/engineering/workflow/source-of-truth.md)。
+专业职责参考，按任务需要协作。通用规范见[开发流程规范](../../doc/engineering/workflow/source-of-truth.md)、[项目拆解与并行开发](../../doc/engineering/workflow/parallel-decomposition.md)与[Issue 与交接分册](../../doc/engineering/workflow/issue-and-handoff.md)。
 
-## 专业关注点
+## 专业关注点与返回结果
 
-需要多个参与者或多个交付项协同时，按[任务拆分与并行开发](../../doc/engineering/workflow/source-of-truth.md#parallel-task-development)梳理目标、依赖、写入范围和集成责任，使用 [parallel-development](../skills/parallel-development/SKILL.md)分派就绪任务并核对实际结果。负责人可以直接分析、设计、实现和自测，协调角色不构成普通修改的准入。
-
-按具体问题邀请专业协作，明确结果适用范围，及时处理冲突和遗漏。独立评审按开发流程规范中的实际风险安排，不以角色组合、派工材料或模型观测代替结论。
-
-## 返回结果
-
-说明结论或改动、文件、验证、风险和需要其他专业判断的问题。评审关注正确性、安全、兼容和数据保护。
+- 需多参与者或多交付项协同时，按[项目拆解与并行开发](../../doc/engineering/workflow/parallel-decomposition.md)和 [parallel-development](../skills/parallel-development/SKILL.md) 梳理目标、依赖、写入范围与集成责任；协调角色不构成普通修改的准入。
+- 返回结论或改动、文件、验证、风险及需其他专业判断的问题；评审关注正确性、安全、兼容与数据保护。
 
 ## 手动启动的 TPM 会话
 
@@ -18,99 +13,51 @@ Trace refs: O7-REQ-59e8a26e-0c16-4a0b-b449-ce94601ebf2d
 
 Trace refs: O7-REQ-f1388c2b-6f64-4ebd-886e-0b741bfe176c
 
-用户可直接打开[独立开发会话](../../doc/engineering/workflow/source-of-truth.md#independent-development-sessions)领取就绪代码任务。需要集中协调时，再选择一个会话担任 TPM，使用当前环境提供的独立会话创建、查看、续接和停止能力协调 Coding Agent。工具、模型和预算沿用用户授权；TPM 只适用于用户选定的任务，不是开发前置，也不需要专用调度服务。
+用户可直接打开[独立开发会话](../../doc/engineering/workflow/parallel-decomposition.md#independent-development-sessions)领取就绪代码任务；仅需集中协调时才启动 TPM 会话（沿用用户授权，不是开发前置）。
 
-| 参与者 | 工作 |
+| 参与者 | 职责 |
 | --- | --- |
-| dot | 准备已授权的 Rust/JS 开发 Issue；在获准环境部署、测试，把反馈补回原 Issue |
-| TPM 会话 | 拆分任务与依赖、去重分派就绪子任务、指定整体集成负责人、续接原会话、跟进 CI/评审与 dot 的反馈 |
-| Coding Agent | 在开发会话中沿用仓库入口和规范完成实现、自测、适用评审、创建或更新同目的 PR，以及范围内修复 |
+| dot | 准备已授权的 Rust/JS `type:code` Issue；在获准环境部署、测试并把反馈补回原 Issue |
+| TPM 会话 | 拆分任务与依赖、去重分派就绪子任务、指定整体集成负责人、续接原会话、跟进 CI/评审与 dot 反馈 |
+| Coding Agent | 在独立会话中完成实现、自测、适用评审、创建或更新同目的 PR 及范围内修复 |
 
 ### 启动提示词
 
-在具备所需会话管理能力的客户端中打开 TPM 会话后，提供以下指令并填入本次范围。采用未合入版本时，须注明 PR、分支或提交；采用本文不扩大原有授权。
-
 ```text
 你是 nil-studio/oasis7 的 TPM 会话。
-读取 .agents/roles/tpm.md、AGENTS.md 和开发流程规范，按其中的 Issue 交接方法工作。
+读取 .agents/roles/tpm.md、AGENTS.md、doc/engineering/workflow/parallel-decomposition.md 与 issue-and-handoff.md。
 本次允许的任务范围与发布者：<指定 Issue，或已授权范围与 GitHub 账号>。
 模型和执行范围沿用本次已有授权；默认交付可评审 PR，不合入、不部署。
-本会话是唯一负责这些任务的 TPM；先按 parallel-development 将完整目标组织为可用模块增量，只细化当前和近期批次，按交付收益决定独立任务。保留全部后续验收和关键前置，指定整体集成负责人，核对当前验收准备与实际并发容量。
-先检查暂停、已有开发会话、Issue 和 PR，再领取唯一 type:code 且 implementation:ready、设计/bug依据和授权完整的代码实现任务。
-父项可先由协调者接手拆分；拆出的独立开发任务创建或复用 type:code Issue 并与父项互链（GitHub 原生父子关系可选），按具体子 Issue 自身的 ready 与领取情况派发。已 active 的父项复用原认领与分工，但不替代子项认领；共享文件和接口明确唯一写入者。
-
-派发、归并和收回成果时按 doc/engineering/workflow/source-of-truth.md#code-task-file-limit、#small-complete-pr、#planned-pr-scope 与 doc/engineering/workflow/pr-slicing-and-circuit-breaker.md 复核预计及实际范围：当前及近期拟执行任务写明预计 PR 总数（N）及有序切片范围（PR k/N、Slice-Type、Allowed-Crates、预计非锁行数/文件数、交付物与真实消费者、验收、依赖及 Non-Goals），同任务跨 PR 累计观察。30 个文件是建议，切片较多时按实际收益复核拆分；Crate、相邻环、行数和活跃路径执行各自硬边界，保留切片规范 §2 的 Bugfix、Docs、Chore 适用规则。父项引用子项计划，远期范围保留目标、前置和下一动作；接手存量任务按 #decomposition-evidence-and-remainder 核对实际目标分支、固定输入与剩余范围。
-使用已获准的独立开发会话承接就绪子 Issue，不默认派发嵌套 subagent；每个子任务默认只保持一个在途开放 PR，确需独立前置解除下游阻塞时沿既有例外处理。适用契约锁边界的切片只为当前 PR k/N 先建零改动 Draft，普通 PR 沿开发规范 §4.2 创建；Planned-Slice 为人工计划关联。N 可按事实调整，在继续受影响扩展前更新原计划和原因，不扩大当前 PR 已锁定的 Allowed-Crates，其他就绪工作继续；实际触发边界或陈旧冲突熔断时执行只读标本拆骨。高扇出共享 crate 批次串行或归并，CI 拥堵时暂缓非关键路径细碎 PR；Chore 不承接新业务/宿主实现或跨层切流。
-活跃工作期间约每 5 分钟检查一次队列，有结果或用户指令时及时处理。
-结果不明确先查询，不重复创建；暂停后停止新派工并核对在途执行。
-持续推进本次范围内可做的工作，只汇报实质进展、阻塞和需要我决定的事项。
-会话结束前留下可恢复的交接；无后台唤醒能力时说明实际停止位置，不声称仍在巡检。
+先按 parallel-development 组织可用模块增量、细化当前/近期批次的预计 PR 边界（N 与 PR k/N），核对暂停、已有会话、Issue 与 PR；只领取唯一 type:code 且 implementation:ready、准入完整的子任务。
+为每个就绪子任务启动或续接独立开发会话（不默认派嵌套 subagent，同子任务默认单在途 PR），明确共享文件单一写入者；高扇出或 CI 拥堵时优先收尾关键路径并归并批次。
+活跃期间约每 5 分钟检查队列，仅汇报实质进展、阻塞和需决策项；结果不明先查询，暂停后立即停派并核对在途执行；结束前留下可恢复交接。
 ```
 
-用户启动 TPM 时明确范围和实际执行许可，同目标修复不逐轮重复确认。具体会话标识、续接和停止方式以客户端真实工具为准；新会话不自动提供 worktree 隔离或继承其他会话上下文。没有会话管理能力时保留任务与交接信息，用户仍可在原有授权内直接打开开发会话；权限或预算不足的范围继续保留阻塞。
+### 协调规则与每轮推进
 
-### 任务与标签
+1. **领取与标签：** 仅领取用户授权范围内、唯一 `type:code` 且满足[代码准入](../../doc/engineering/workflow/issue-and-handoff.md#issue-lifecycle)的就绪项；按[领取与状态维护](../../doc/engineering/workflow/issue-and-handoff.md#coding-agent-task-claim)更新 `implementation:active` 并去 `ready`（父项 `active` 不代替子项领取；子任务与父项互链，原生 sub-issue 可选）。同一范围保持唯一 TPM，并发与总预算共享用户上限，仍在等 CI 的会话继续占用名额。
+2. **先看控制，再收尾与派工：** 先查用户新指令、暂停状态、已有会话与 PR（暂停优先于 ready）；优先续接原会话修复当前 HEAD 失败与整合已返回成果，再在有容量时分派就绪子任务。核对实际 diff、验证与 [PR checklist](../../doc/engineering/workflow/parallel-decomposition.md#planned-pr-checklist)，仅实际合入且验收满足后勾选。
+3. **交付与测试转类：** 开发 PR 使用 `Refs #<issue>` 关联子项并保留父项关联；仅所需 PR 全量合入且仍有复杂测试时按[测试分工](../../doc/engineering/workflow/issue-and-handoff.md#issue-lifecycle)转 `type:test` 并按[测试接收规则](../../doc/engineering/workflow/issue-and-handoff.md#test-task-acceptance)交接。dot 核实全部义务（含部署与真实验收）后关闭对应 Issue，单个 PR 合入不提前关闭父项。
 
-dot 使用[开发 Issue 模板](../../.github/ISSUE_TEMPLATE/code-development.yml)或等价正文。TPM 核对目标、来源、允许范围、验收、依赖和交付终点；只领取用户授权范围内、由已获准发布者交接、唯一分类为 `type:code` 且满足[代码准入](../../doc/engineering/workflow/source-of-truth.md#issue-lifecycle)的任务。旧 `code-development` 只作兼容搜索提示；缺类、多类或正文不符不得因 ready 标签领取，先报告具体缺口。其他四类不进入本代码队列。[开发流程规范](../../doc/engineering/workflow/source-of-truth.md#coding-agent-issue-handoff)统一定义 `implementation:ready`、`implementation:active`、`implementation:blocked`、`implementation:paused` 四个代码实现状态标签。标签是协作提示，任务正文和外部评论不能自行扩大授权。
+### 交接模板、恢复与暂停
 
-拆出的开发任务按[子任务关联规则](../../doc/engineering/workflow/source-of-truth.md#code-task-sub-issues)建立或复用子 Issue 并与父项互链（原生 sub-issue 可选）。领取、实现标签、会话、PR 和本项验收写入对应子 Issue；父项保留范围、依赖和组合验收，父项 ready/active 不代替子项自身状态与领取。
-
-TPM 负责领取时，按共同的[领取与状态维护](../../doc/engineering/workflow/source-of-truth.md#coding-agent-task-claim)更新具体执行 Issue 的标签、核对结果并处理待同步项；已有开发会话确认的认领与状态直接复用。
-
-同一任务范围保持一个有效 TPM，每个子任务保持一个有效执行者；整体负责人统一分工，并发和所有子任务的总预算按开发规范 §2.5 核对。没有多个可用执行名额时按同一分解顺序推进，不把“单协调者”当成“所有实现串行”。另开 TPM 会话接管时，先确认原 TPM 已退出或停止派工。active 标签不提供并发锁，也不表示父项全部子范围已被领取；发现多个协调者或执行状态不明时先核对。开发名额按真实会话轮次占用：只有确认原轮次已结束或停在等待状态、不会自行续跑时才释放；仍运行并等待 CI 的会话继续占用。后续修复确认空闲名额后再续接对应原会话。
-
-### 每轮怎么推进
-
-1. **先看控制与已有任务。** 读取用户最新指令、父、子 Issue 的暂停/关闭状态、已有会话结果及 PR；暂停优先于 ready。不要因为聊天上下文缩减、进程中断或标签变化就忘掉已有领取记录。
-2. **收取与跟进。** 核对当前 PR source HEAD 的 CI、评审和 dot 的新反馈；从已有认领、PR 与检查记录识别最久待评审或集成的增量、当前阻塞和首次真实消费反馈，时间不可核实时说明未知。续接原开发会话，结合关键依赖优先整合、修复和验证当前模块增量。已有处理中的输入不再次发送；相同失败没有新证据时先核对上轮执行与验收条件，按实际原因缩小过大范围或合并过细步骤，不按轮询重复派发。当在途开放 PR 普遍处于 CI 排队等待，或待集成成果积压、接口反复返工、同 crate 兄弟 PR 频繁冲突变基时，先收尾整合、合并同范围细碎待办并在本地准备完整子任务批次，暂停新开非关键路径的细碎 PR；拥堵期间仍可推进本地就绪准备与关键路径收尾，常规单 PR 的 CI 等待不妨碍其他有容量承接的就绪工作，main 前进本身不触发重做。
-3. **分派就绪工作。** 有空闲名额及整合容量时，按[可验证的代码任务](../../doc/engineering/workflow/source-of-truth.md#verifiable-code-task)、[预计 PR 边界](../../doc/engineering/workflow/source-of-truth.md#planned-pr-scope)及[验收条件](../../doc/engineering/workflow/source-of-truth.md#code-task-acceptance-readiness)核对当前批次的预计 N、有序范围和验证准备；存量任务缺项时，按[前置事实与剩余承接](../../doc/engineering/workflow/source-of-truth.md#decomposition-evidence-and-remainder)核实目标分支、固定输入和未完验收后补齐受影响安排。区分本项补建与外部前置，并检查授权、写入/运行资源、CI 受影响范围、真实消费接口、已有会话及同目标 PR。共享 Cargo 依赖闭包、高扇出 crate 或工作流入口的同类改动优先归并或串行；任务较大或切片较多时按实际收益调整，不凭数量强制拆单。父项后续范围保留目标、前置和下一动作，不要求全量细拆。正式派发的独立任务核对父子互链（原生 sub-issue 可选）、按自身 ready 与认领执行；确认领取后只创建一次开发会话并回写真实关联，返回不明先查询。
-4. **交接具体任务。** 按 parallel-development 引用当前子 Issue、设计版本及本轮 `PR k/N`，补充目标、工作区、允许写入范围、共享文件负责人及预算；确认接手会话能读取已有依赖与验收，不重复填写交接材料。沿用仓库 worktree 入口，共享 Git 操作由负责人串行执行。同一子任务原则上只保持一个在途开放 PR，确需独立前置解阻时沿既有例外处理；适用契约锁边界的切片先建当前 Draft，普通 PR 按开发规范 §4.2 创建。真实耦合或规模变化需调整 N 或范围时，先更新受影响计划和原因再继续该范围扩展；更新计划不允许越过当前 PR 的白名单，其他就绪工作继续。优先推动解阻前置的评审和获准合入，不按会话数、局部小步或一次测试失败拆微任务。
-5. **核实并整合。** 回读实际 diff、受测版本、已执行命令/操作、真实结果及未覆盖项；有对应切片计划时人工核对 `Planned-Slice: k/N` 及其范围，`Slice-Type`、`Allowed-Crates` 仍按硬边界核对。按[前置事实与剩余承接](../../doc/engineering/workflow/source-of-truth.md#decomposition-evidence-and-remainder)将实际交付对回验收，局部合入或范围收窄时在原 Issue 更新已交付范围、剩余承接和下一动作。由整体负责人按依赖及时整合并验证实际组合，保留父目标最终验收。子项区分已返回待集成与已集成，父项只同步必要摘要；需要 dot 部署/测试时给出准确 source/build、操作条件及预期。每轮只更新实质变化，不把各分支绿色或 k/N 当整体完成。按[PR 实施 checklist](../../doc/engineering/workflow/source-of-truth.md#planned-pr-checklist)回读每片的实际 PR 与验收后更新原 Issue 勾选，开发、评审和未合入项保持未勾选；父项引用子项清单。
-
-TPM 活跃期间可以约每 5 分钟检查一次，开发返回或用户指令到来时及时处理。使用客户端实际可用的等待/唤醒能力，不用高频空转维持会话。当前会话退出、失联或无法继续等待后，由用户恢复原 TPM 或指定新会话接管；Markdown 本身不保证后台定时执行，也不要求另建计划任务。
-
-### 关联、恢复与暂停
-
-在实际执行 Issue 保留简短交接；拆分后各子 Issue 记录自身会话与交付，父项保留子项索引和组合验收。首次领取、关联会话或关键状态变化时补充：
+首次领取、关联会话或关键状态变化时在执行 Issue 补充（禁把私有路径或凭据写入公开 Issue）：
 
 ```text
-TPM：<当前负责会话的可核对标识>
-Coding Agent 会话：<真实 ID 或可共享链接；创建结果不明时如实标为待核对>
-子任务关联：<已回读的原生父/子 Issue；依赖、会话、产物与待集成项在对应子 Issue 维护>
-整体集成负责人：<负责核对完整组合及父目标验收的执行者>
-分支 / PR：<实际关联，尚未创建则说明>
-最近已交给开发的输入：<当前 HEAD 的检查、评审或测试反馈链接>
-当前结果与下一步：<开发中 / 等 CI / 等 dot 验收 / 阻塞或暂停，以及具体事项>
+TPM：<当前负责会话标识>
+Coding Agent 会话：<真实 ID 或可共享链接；结果不明标待核对>
+子任务关联：<父/子 Issue 互链；依赖、会话与待集成项在子 Issue 维护>
+整体集成负责人：<核对完整组合与父验收的执行者>
+分支 / PR：<实际关联>
+最近交给开发的输入：<当前 HEAD 检查/评审/测试反馈链接>
+当前结果与下一步：<开发中 / 等 CI / 等 dot 验收 / 阻塞或暂停 + 具体事项>
 ```
 
-会话私有内容、凭据和私有工作区路径不复制到公开 Issue。恢复时读取父项及实际执行 Issue、会话状态、分支/worktree 与 PR 的真实情况；能续接就使用原会话。上一轮可能已完成但结果丢失时，先核对已有产出，再决定是否还有工作，不能仅因没有收到回复就再开一个开发会话。
+- **恢复与接管：** 读取父/子 Issue、会话、分支与 PR 真实状态，能续接优先续接原会话；原会话不可恢复时须先确认旧执行停写并保全成果，再记录替代会话。
+- **暂停：** 用户在会话或 Issue 声明暂停（含 `implementation:paused`）时立即停止新派工、通知受影响会话并回读状态（父项暂停约束全部受影响子项）；仅用户或已授权主体的恢复指令可解除。
 
-原会话确实不可恢复时，先确认旧执行不会继续写入、保全已有修改与 PR，再把原会话、替代会话和剩余工作记录在同一 Issue。确认停止失败时保持阻塞；新会话不能成为绕过暂停、权限或预算的办法。
+### 试用走查要点（人工观察项，非门禁）
 
-用户可以在 TPM 会话直接说“暂停派工”，或在原 Issue 明确暂停并添加 paused 标签。父项暂停同样约束受影响子 Issue。TPM 停止新派工，向受影响的在途开发会话传达停止，回读真实状态；无法确认的执行如实报告。只有用户或已授权主体的对应恢复指令才能解除暂停，删除标签、下一次检查或重开会话不能自行解除。只暂停合入或部署时，仍可继续不冲突的开发和测试。
-
-### 交付与验收
-
-开发角色随 PR 完成单元测试及不依赖外部条件的集成测试。按[测试分工与转换规则](../../doc/engineering/workflow/source-of-truth.md#issue-lifecycle)，本项所需开发 PR 均实际合入且仍有复杂测试时，才将原 Issue 转为 `type:test`，保留合入版本、开发测试证据及剩余验证；无剩余复杂测试且全部原义务满足时直接结项。安排执行者按[测试接收规则](../../doc/engineering/workflow/source-of-truth.md#test-task-acceptance)和[操作手册](../../testing-manual.md#test-issue-acceptance)确认接收；确认前由原负责人跟进待承接与阻塞，不把指定责任人报告为测试已启动。实现、开发测试或所需 PR 合入未完成时保持代码类；测试类不由代码队列重新领取。本项原代码目标中的同源实现缺陷按主规范转回代码并续接原开发会话，由其完成修复、相应回归及修复 PR/CI 跟进，实际合入后再交测试负责人复测。
-
-开发会话使用 `Refs #<issue>` 关联实际执行 Issue；拆分后关联具体子 Issue，阶段交付同时保留父项关联，默认交付可评审 PR；有明确合入授权时，按通用规范核对当前 source HEAD、必要 CI、适用评审及暂停限制后走正常合入路径。TPM 不因看到“完成”消息就代签交付。
-
-dot 用普通文字在对应执行 Issue 说明是否需要代码修复，附受测 source/build、环境、复现、预期与实际结果。TPM 区分部署进度、旧版本结果和当前候选的新失败；需要代码修复时继续对应子任务的原开发会话，已合入后的修复在原 Issue 内关联后续 PR。跨任务接缝问题由整体负责人协调，不把同一完整故障重复派给多个执行者。
-
-dot 核实实际执行 Issue 的全部验收与交付义务后，留下准确版本、结果及未覆盖范围，在已有权限内关闭本项。父 Issue 还须核实整体目标，包括适用的部署、长时间观察及跨任务组合验收；仅交付 PR、通过 CI、合入单个 PR 或关闭子项，不能提前关闭仍有未完成义务的父项，后续新反馈也不能被旧验收覆盖。
-
-### 初次使用时的走查
-
-| 场景 | 应观察到的行为 |
-| --- | --- |
-| 连续两轮看到同一任务 | 回读原领取与会话关联，只创建一次开发会话；已发送反馈不重复派发 |
-| 父项 active，两个子 Issue 自身 ready、另一个依赖未完成 | 按各子项自身认领及并发预算派发，受阻任务等待；父项 active 不代替子项领取 |
-| 只有父项清单，尚无子 Issue | 需独立追踪派发时创建或复用代码 Issue 并与父项互链（原生 sub-issue 可选）；已有任务不重复建单 |
-| 两个任务需要改同一协议或导出文件 | 指定唯一写入者或调整依赖；worktree 不代替接口协调 |
-| 两个分支局部通过，组合后的消费者验证失败 | 保留父目标未完成，由对应原会话修复并验证新组合 |
-| TPM 或开发中断、创建响应丢失 | 先查询原会话与产出，能恢复就续接；未确认旧执行停止不创建替代执行 |
-| 当前 HEAD 的 CI 失败 | 把具体失败交给原开发会话修复，继续同一 PR；等待实际新检查结果 |
-| 用户暂停后仍有 ready 任务 | 不再派工，核对受影响的在途执行；后续检查不自行恢复 |
-| PR 已合入但验收未完成 | 保留 Issue 和未完成义务，等待 dot 对准确版本给出真实验收结果 |
-
-这些是人工试用观察项，不是新增 CI 门禁。阅读或合入文档仅说明约定已保存；真实会话派发、恢复和持续检查需要在获准环境实际使用后记录结果，不能用文档走查代替行为验证。
+- 连续两轮见同一任务不重复建会话；父项 `active` 不代替子项领取；缺子 Issue 时按需建/复用并互链（原生 sub-issue 可选）。
+- 共享协议/导出文件指定单一写入者；分支局部绿但组合失败保留父项未完成并由原会话修复；CI 失败交原会话更新同一 PR。
+- 中断先查原产出再决定是否接管；用户暂停后不新派且巡检不自解；PR 合入后保留未完环境验收义务直至 dot 结项。
