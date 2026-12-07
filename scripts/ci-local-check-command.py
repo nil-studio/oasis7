@@ -24,10 +24,93 @@ def viewer_fixture_command(command, group):
         or ('npm' in command and 'run' in command and 'test:frontend-structure' in command))
 
 
+FULL_JSON_FEATURE_CASES = (
+    'normal', 'raw_value', 'preserve_order', 'arbitrary_precision',
+    'unknown_rustc', 'raw_float_roundtrip',
+)
+REQUIRED_JSON_FEATURE_CASES = ('normal',)
+JSON_FEATURES_LOCAL_MANIFESTS = frozenset(
+    f'crates/{package}/Cargo.toml'
+    for package in (
+        'oasis7_agent_api',
+        'oasis7_bft_protocol',
+        'oasis7_cas',
+        'oasis7_client_api',
+        'oasis7_domain_types',
+        'oasis7_formal_protocol',
+        'oasis7_proto',
+        'oasis7_wasm_abi',
+        'oasis7_world_state',
+    )
+)
+
+
+JSON_FEATURES_EXACT_ESCALATION_PATHS = frozenset((
+    'Cargo.toml',
+    'Cargo.lock',
+    'rust-toolchain.toml',
+    '.cargo/config',
+    '.cargo/config.toml',
+    'build.rs',
+    'crates/oasis7_world_state/src/control_page_cbor.rs',
+    'crates/oasis7_world_state/src/control_page_read.rs',
+    'crates/oasis7_world_state/src/indexed_actions.rs',
+    'crates/oasis7_world_state/src/world_event_reader.rs',
+    'crates/oasis7_world_state/src/rules.rs',
+))
+JSON_FEATURES_ESCALATION_PREFIXES = (
+    'tools/action_seed_codegen/',
+    'scripts/',
+    '.github/',
+    'crates/oasis7_world_state/src/action_reader',
+    'crates/oasis7_world_state/src/module_output_wire',
+    'crates/oasis7_world_state/src/rule_json_reader',
+    'crates/oasis7_agent_api/src/world_action/test_data/',
+    'fixtures/action_serde_v2/',
+)
+
+
+def requires_full_json_features_path(path):
+    if not isinstance(path, str) or any(0xDC80 <= ord(ch) <= 0xDCFF for ch in path):
+        return True
+    normalized = path.replace('\\', '/').lstrip('./')
+    if not normalized:
+        return True
+    if normalized in JSON_FEATURES_EXACT_ESCALATION_PATHS or normalized in JSON_FEATURES_LOCAL_MANIFESTS:
+        return True
+    if normalized.endswith(('/Cargo.lock', '/build.rs')):
+        return True
+    return normalized.startswith(JSON_FEATURES_ESCALATION_PREFIXES)
+
+
+def allow_required_json_features_tier(plan, changed_paths, *, allow_none_profile=False):
+    if not isinstance(plan, dict):
+        return False
+    if plan.get('scope') != 'targeted' or plan.get('test_policy_changed') is not False:
+        return False
+    allowed_profiles = ('pr-fast', 'main-fast', None) if allow_none_profile else ('pr-fast', 'main-fast')
+    if plan.get('execution_profile') not in allowed_profiles:
+        return False
+    paths = list(changed_paths) if changed_paths is not None else []
+    if not paths or any(not isinstance(p, str) or requires_full_json_features_path(p) for p in paths):
+        return False
+    return True
+
+
+def json_feature_driver_tier(command):
+    if not command or not command[0].endswith('/tools/action_seed_codegen/check-json-features.py'):
+        return None
+    if len(command) == 1 or command[1:] == ['--tier', 'full']:
+        return 'full'
+    if command[1:] == ['--tier', 'required']:
+        return 'required'
+    return None
+
+
 def action_seed_fixture_command(command, group):
     if group != 'workspace_support':
         return False
-    if len(command) == 1 and command[0].endswith('/tools/action_seed_codegen/check-json-features.py'):
+    if json_feature_driver_tier(command) is not None:
         return True
     return (command[:4] == ['env', '-u', 'RUSTC_WRAPPER', 'cargo']
             and any(command[i:i + 2] == ['-p', 'action_seed_codegen']
@@ -139,28 +222,31 @@ def evidence(command, output, returncode, group):
     if is_test and group != 'baseline' and expected == 0:
         status, reason = 'incomplete', 'selected test command executed zero cases'
     feature_inventory = None
-    if (group == 'workspace_support' and len(command) == 1
+    if (group == 'workspace_support' and command
             and command[0].endswith('/tools/action_seed_codegen/check-json-features.py')):
         # This specific driver proves two independent suites per real feature
         # profile. A total count alone cannot prove either suite was executed.
-        cases = ('normal', 'raw_value', 'preserve_order', 'arbitrary_precision',
-                 'unknown_rustc', 'raw_float_roundtrip')
-        required = {(suite, name): count for suite, count in (
-            ('action-reader-allocation-contract', 1), ('rule-reader-json-contract', 9))
-            for name in cases}
-        feature_inventory = [{key: item.get(key) for key in
-                              ('suite', 'test_name', 'expected_count', 'passed', 'count_ok')}
-                             for item in structured]
-        identities = [(item['suite'], item['test_name']) for item in feature_inventory]
-        if (len(identities) != len(required)
-                or any(not isinstance(suite, str) or not isinstance(name, str)
-                       for suite, name in identities)
-                or set(identities) != set(required)
-                or any(type(item['expected_count']) is not int
-                       or item['expected_count'] != required.get((item['suite'], item['test_name']))
-                       or item['passed'] is not True or item['count_ok'] is not True
-                       for item in feature_inventory)):
-            status, reason = 'incomplete', 'Action/Rule feature receipt inventory is incomplete or invalid'
+        driver_tier = json_feature_driver_tier(command)
+        if driver_tier is None:
+            status, reason = 'incomplete', 'unsupported Action/Rule feature driver arguments'
+        else:
+            cases = REQUIRED_JSON_FEATURE_CASES if driver_tier == 'required' else FULL_JSON_FEATURE_CASES
+            required = {(suite, name): count for suite, count in (
+                ('action-reader-allocation-contract', 1), ('rule-reader-json-contract', 9))
+                for name in cases}
+            feature_inventory = [{key: item.get(key) for key in
+                                  ('suite', 'test_name', 'expected_count', 'passed', 'count_ok')}
+                                 for item in structured]
+            identities = [(item['suite'], item['test_name']) for item in feature_inventory]
+            if (len(identities) != len(required)
+                    or any(not isinstance(suite, str) or not isinstance(name, str)
+                           for suite, name in identities)
+                    or set(identities) != set(required)
+                    or any(type(item['expected_count']) is not int
+                           or item['expected_count'] != required.get((item['suite'], item['test_name']))
+                           or item['passed'] is not True or item['count_ok'] is not True
+                           for item in feature_inventory)):
+                status, reason = 'incomplete', 'Action/Rule feature receipt inventory is incomplete or invalid'
     if returncode:
         status, reason = 'failed', f'command exited {returncode}'
     if (group == 'cargo_tooling_contracts' and returncode == 0

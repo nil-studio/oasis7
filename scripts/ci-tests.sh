@@ -797,12 +797,13 @@ run_selected_workspace_support() {
     run_oasis7_workspace_support_crate_tests
     return
   fi
-  local selected profile expand_targets expanded_features wasm_checks dedup_mode complete_targets base_target_arg
+  local selected profile expand_targets expanded_features wasm_checks dedup_mode json_features_tier complete_targets base_target_arg
   local -a expanded_args
-  selected=$("$ci_python" - "$support_profiles" "$driver_dir" "${support_partition:-all}" "${support_execution:-all}" <<'PY'
-import importlib.util, json, os, sys
+  selected=$("$ci_python" - "$support_profiles" "$driver_dir" "${support_partition:-all}" "${support_execution:-all}" "${repo_root:-$PWD}" <<'PY'
+import importlib.util, json, os, re, subprocess, sys
 from pathlib import Path
 driver_dir = Path(sys.argv[2])
+git_root = Path(sys.argv[5])
 local_check = os.environ.get('OASIS7_LOCAL_CHECK') == '1'
 scope_json = driver_dir / 'ci-required-scope.json'
 if scope_json.is_file():
@@ -952,7 +953,155 @@ if execution != 'all':
 expanded = plan_input and plan.get('fast_plan_version') == 1 and plan.get('test_policy_changed') is True
 contract_features = contract['complete_features_by_profile'] if contract is not None else {}
 contract_wasm = contract.get('wasm_compile_checks', {}) if contract is not None else {}
+
+_JSON_FEATURES_LOCAL_MANIFESTS = frozenset(
+    f'crates/{pkg}/Cargo.toml'
+    for pkg in (
+        'oasis7_agent_api', 'oasis7_bft_protocol', 'oasis7_cas',
+        'oasis7_client_api', 'oasis7_domain_types', 'oasis7_formal_protocol',
+        'oasis7_proto', 'oasis7_wasm_abi', 'oasis7_world_state',
+    )
+)
+_JSON_FEATURES_EXACT_PATHS = frozenset((
+    'Cargo.toml',
+    'Cargo.lock',
+    'rust-toolchain.toml',
+    '.cargo/config',
+    '.cargo/config.toml',
+    'build.rs',
+    'crates/oasis7_world_state/src/control_page_cbor.rs',
+    'crates/oasis7_world_state/src/control_page_read.rs',
+    'crates/oasis7_world_state/src/indexed_actions.rs',
+    'crates/oasis7_world_state/src/world_event_reader.rs',
+    'crates/oasis7_world_state/src/rules.rs',
+))
+_JSON_FEATURES_PREFIXES = (
+    'tools/action_seed_codegen/',
+    'scripts/',
+    '.github/',
+    'crates/oasis7_world_state/src/action_reader',
+    'crates/oasis7_world_state/src/module_output_wire',
+    'crates/oasis7_world_state/src/rule_json_reader',
+    'crates/oasis7_agent_api/src/world_action/test_data/',
+    'fixtures/action_serde_v2/',
+)
+
+def _load_requires_full_json_features_path():
+    runner_env = os.environ.get('OASIS7_LOCAL_CHECK_COMMAND_RUNNER', '')
+    helper = Path(runner_env) if runner_env else (driver_dir / 'ci-local-check-command.py')
+    if helper.is_file():
+        spec = importlib.util.spec_from_file_location('local_cmd_helper', helper)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod.requires_full_json_features_path
+    def _fallback(path):
+        if not isinstance(path, str) or not path or any(0xDC80 <= ord(ch) <= 0xDCFF for ch in path):
+            return True
+        normalized = path.replace('\\', '/').lstrip('./')
+        if not normalized:
+            return True
+        if normalized in _JSON_FEATURES_EXACT_PATHS or normalized in _JSON_FEATURES_LOCAL_MANIFESTS:
+            return True
+        if normalized.endswith(('/Cargo.lock', '/build.rs')):
+            return True
+        return normalized.startswith(_JSON_FEATURES_PREFIXES)
+    return _fallback
+
+_requires_full_json_features_path = _load_requires_full_json_features_path()
+
+def _git_out(args):
+    return subprocess.check_output(
+        ['git', '-C', str(git_root), '-c', 'core.quotePath=false', *args],
+        stderr=subprocess.DEVNULL,
+    )
+
+def _is_ancestor(older, newer):
+    return subprocess.run(
+        ['git', '-C', str(git_root), 'merge-base', '--is-ancestor', older, newer],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ).returncode == 0
+
+def _resolve_json_features_tier():
+    if 'action_seed_codegen' not in profiles:
+        return 'full'
+    if (not plan_input or expanded or plan.get('scope') != 'targeted'
+            or plan.get('test_policy_changed') is not False):
+        return 'full'
+    allowed_exec = ('pr-fast', 'main-fast', None) if local_check else ('pr-fast', 'main-fast')
+    if plan.get('execution_profile') not in allowed_exec:
+        return 'full'
+    sha_re = re.compile(r'^[0-9a-f]{40}$')
+    try:
+        changed = set()
+        if local_check:
+            if os.environ.get('OASIS7_LOCAL_ALLOW_REQUIRED_JSON_FEATURES') == '0':
+                return 'full'
+            base_ref = os.environ.get('OASIS7_PRODUCT_DOC_BASE', '')
+            head_ref = os.environ.get('OASIS7_PRODUCT_DOC_HEAD', '')
+            if not (sha_re.fullmatch(base_ref) and sha_re.fullmatch(head_ref)):
+                return 'full'
+            if not _is_ancestor(base_ref, head_ref):
+                return 'full'
+            git_queries = (
+                ['diff', '--name-only', '--no-renames', '-z', base_ref, head_ref, '--'],
+                ['diff', '--name-only', '--no-renames', '--cached', '-z', head_ref, '--'],
+                ['diff', '--name-only', '--no-renames', '-z', '--'],
+                ['ls-files', '--others', '--exclude-standard', '-z'],
+            )
+        else:
+            base_ref = os.environ.get('OASIS7_SUPPORT_RANGE_BASE', '')
+            head_ref = os.environ.get('OASIS7_SUPPORT_TESTED_SHA', '')
+            raw_source = os.environ.get('OASIS7_SUPPORT_SOURCE_SHA')
+            in_gha = os.environ.get('GITHUB_ACTIONS') == 'true'
+            if not (sha_re.fullmatch(base_ref) and sha_re.fullmatch(head_ref)):
+                return 'full'
+            if raw_source is None or raw_source == '':
+                if in_gha:
+                    return 'full'
+                source_ref = head_ref
+            elif not sha_re.fullmatch(raw_source):
+                return 'full'
+            else:
+                source_ref = raw_source
+            if in_gha:
+                head_actual = _git_out(['rev-parse', 'HEAD']).decode('utf-8', errors='replace').strip()
+                if head_actual != head_ref:
+                    return 'full'
+            if source_ref != head_ref:
+                parents = _git_out(['show', '-s', '--format=%P', head_ref]).decode('utf-8', errors='replace').split()
+                if len(parents) != 2 or parents[1] != source_ref:
+                    return 'full'
+                target_ref = parents[0]
+                if not _is_ancestor(base_ref, target_ref):
+                    return 'full'
+                bases = _git_out(['merge-base', '--all', target_ref, source_ref]).decode('utf-8', errors='replace').split()
+                if len(bases) != 1 or not sha_re.fullmatch(bases[0]):
+                    return 'full'
+                source_base = bases[0]
+                git_queries = (
+                    ['diff', '--name-only', '--no-renames', '-z', source_base, source_ref, '--'],
+                    ['diff', '--name-only', '--no-renames', '-z', target_ref, head_ref, '--'],
+                )
+            else:
+                if not _is_ancestor(base_ref, head_ref):
+                    return 'full'
+                git_queries = (
+                    ['diff', '--name-only', '--no-renames', '-z', base_ref, head_ref, '--'],
+                )
+        for query in git_queries:
+            raw_out = _git_out(query)
+            for entry in raw_out.split(b'\0'):
+                if entry:
+                    changed.add(entry.decode('utf-8', errors='surrogateescape'))
+    except (OSError, subprocess.SubprocessError):
+        return 'full'
+    if not changed or any(_requires_full_json_features_path(p) for p in changed):
+        return 'full'
+    return 'required'
+
+resolved_json_features_tier = _resolve_json_features_tier()
 for profile in sorted(profiles):
+    json_features_tier = resolved_json_features_tier if profile == 'action_seed_codegen' else 'full'
     declared = candidate.get(profile, {})
     extra = contract_features.get(profile, []) + declared.get('extra_features', [])
     wasm = contract_wasm.get(profile, []) + declared.get('wasm_compile_feature_sets', [])
@@ -1001,11 +1150,11 @@ for profile in sorted(profiles):
             if clippy_covered and ord_covered and contract_ok:
                 dedup_mode = 'ordinary'
     encoded = ';'.join(dict.fromkeys(','.join(fs) or '-' for fs in checks))
-    print(profile + '|' + ('true' if expanded or extra else 'false') + '|' + ','.join(features) + '|' + encoded + '|' + dedup_mode)
+    print(profile + '|' + ('true' if expanded or extra else 'false') + '|' + ','.join(features) + '|' + encoded + '|' + dedup_mode + '|' + json_features_tier)
 PY
   ) || return 2
   [[ -n "$selected" ]] || return 0
-  while IFS='|' read -r profile expand_targets expanded_features wasm_checks dedup_mode; do
+  while IFS='|' read -r profile expand_targets expanded_features wasm_checks dedup_mode json_features_tier; do
     [[ "${OASIS7_SUPPORT_CAPACITY:-0}" != 1 ]] || support_capacity_snapshot "profile-before:$profile"
     echo "+ support profile: $profile"
     complete_targets=false
@@ -1017,7 +1166,11 @@ PY
       action_seed_codegen)
         run_cargo test -p "$profile" --all-targets --locked
         run_cargo_clippy -p "$profile" --all-targets --locked
-        run "$(cd "$driver_dir/.." && pwd)/tools/action_seed_codegen/check-json-features.py"
+        if [[ "$json_features_tier" == required ]]; then
+          run "$(cd "$driver_dir/.." && pwd)/tools/action_seed_codegen/check-json-features.py" --tier required
+        else
+          run "$(cd "$driver_dir/.." && pwd)/tools/action_seed_codegen/check-json-features.py"
+        fi
         complete_targets=true
         ;;
       oasis7_agent_api) run_signed_read_protocol_contract_tests; run_cargo_clippy -p "$profile" --all-targets
