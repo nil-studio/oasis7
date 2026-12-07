@@ -2528,6 +2528,9 @@
   },
   "workspace_support_profile_paths": {
     "action_seed_codegen": [
+      "crates/oasis7_client_api/src/**",
+      "crates/oasis7_client_api/Cargo.toml",
+      "crates/oasis7_client_api/build.rs",
       "crates/oasis7_agent_api/src/**",
       "crates/oasis7_agent_api/Cargo.toml",
       "crates/oasis7_wasm_abi/src/**",
