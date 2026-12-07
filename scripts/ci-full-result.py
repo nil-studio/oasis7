@@ -139,10 +139,14 @@ def definition_digest(root, revision):
     if "command_center_offline_version" in config:
         if config.get("group_jobs", {}).get("command_center") != "baseline":
             raise ValueError("invalid trusted command_center_offline_version definition")
-    for capability in ("ordinary_scope_config_slice_version",
-                       "workspace_member_cargo_manifest_scope_version"):
-        if capability in config and (type(config[capability]) is not int or config[capability] not in (1, 2)):
-            raise ValueError(f"invalid trusted {capability} definition")
+    if "ordinary_scope_config_slice_version" in config and (
+            type(config["ordinary_scope_config_slice_version"]) is not int
+            or config["ordinary_scope_config_slice_version"] not in (1, 2)):
+        raise ValueError("invalid trusted ordinary_scope_config_slice_version definition")
+    if "workspace_member_cargo_manifest_scope_version" in config and (
+            type(config["workspace_member_cargo_manifest_scope_version"]) is not int
+            or config["workspace_member_cargo_manifest_scope_version"] not in (1, 2, 3)):
+        raise ValueError("invalid trusted workspace_member_cargo_manifest_scope_version definition")
     if "workspace_support_direct_gate_version" in config:
         if (type(config["workspace_support_direct_gate_version"]) is not int
                 or config["workspace_support_direct_gate_version"] not in (1, 2, 3)
