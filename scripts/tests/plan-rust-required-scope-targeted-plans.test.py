@@ -239,7 +239,8 @@ class DependencyKindBatchProofTests(_ScopeFixtureBase):
                    '[dev-dependencies]\ndev_probe={package="core",path="../core"}\n')
         self.write('crates/consumer/src/lib.rs', 'pub fn value() -> u8 { shared::value() }\n')
         self.write('crates/consumer/tests/dev.rs',
-                   '#[test] fn dev_case() { assert_eq!(dev_probe::value(), consumer::value()); }\n')
+                   '#[test] fn dev_case() { assert_eq!(dev_probe::value(), consumer::value() + '
+                   'std::env::var("EXPECTED_OFFSET").unwrap().parse::<u8>().unwrap()); }\n')
         self.write('crates/other/Cargo.toml', manifest.format(name='other') +
                    '[dependencies]\nconsumer={path="../consumer"}\n')
         self.write('crates/other/src/lib.rs', 'pub fn value() -> u8 { consumer::value() }\n')
@@ -247,24 +248,45 @@ class DependencyKindBatchProofTests(_ScopeFixtureBase):
                    '#[test] fn observed() { assert_eq!(other::value(), '
                    'std::env::var("EXPECTED_SHARED").unwrap().parse::<u8>().unwrap()); }\n')
         base = self.commit()
-        def execute(roots, expected, *, batch):
-            env = dict(os.environ, EXPECTED_SHARED=str(expected), CARGO_TARGET_DIR=str(Path.cwd() / 'target'))
+        def execute(roots, expected, *, batch, offset=0):
+            env = dict(os.environ, EXPECTED_SHARED=str(expected), EXPECTED_OFFSET=str(offset),
+                       CARGO_TARGET_DIR=str(Path.cwd() / 'target'))
             env.pop('RUSTC_WRAPPER', None)
-            result = subprocess.run(['cargo', 'test', '--offline', *roots], env=env,
-                                    text=True, capture_output=True, timeout=60)
+            result = subprocess.run(['cargo', 'test', '--offline', '--message-format=json', *roots],
+                                    env=env, text=True, capture_output=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn('observed ... ok', result.stdout)
             if batch:
                 self.assertIn('dev_case ... ok', result.stdout)
+            # Actual compiled normal library feature sets, not cargo metadata's
+            # workspace-wide feature union. Fresh and cached artifacts both count.
+            units = {}
+            for line in result.stdout.splitlines():
+                if not line.startswith('{'):
+                    continue
+                message = json.loads(line)
+                if (message.get('reason') == 'compiler-artifact'
+                        and message['target']['kind'] == ['lib'] and not message['profile']['test']):
+                    units.setdefault(message['target']['name'], set()).add(tuple(sorted(message['features'])))
+            for name in ('shared', 'consumer', 'other'):
+                self.assertTrue(units.get(name), (name, units))
+            self.assertEqual(units['shared'], {('extra',) if expected else ()})
+            return {name: units[name] for name in ('shared', 'consumer', 'other')}
 
         batch = ['-p', 'consumer', '-p', 'other', '--tests']
-        execute(batch, 0, batch=True)
+        original_units = execute(batch, 0, batch=True)
+        # A dev dependency body change can stay local: the real changed
+        # behavior reaches its test harness, but downstream features/behavior do not change.
+        self.write('crates/core/src/lib.rs', 'pub fn value() -> u8 { shared::value() + 7 }\n')
+        source_only = self.commit()
+        self.assertEqual(execute(batch, 0, batch=True, offset=7), original_units)
         self.write('crates/core/Cargo.toml', core + ',features=["extra"]}\n')
         candidate = self.commit()
-        for tree in (base, candidate):
+        for tree in (base, source_only, candidate):
             self.assertIn(('core', 'consumer', 'dev'), selector.cargo_graph(tree)[2]['__dependency_kind_edges__'])
-        execute(['-p', 'other', '--test', 'observed'], 0, batch=False)
-        execute(batch, 1, batch=True)
+        self.assertEqual(execute(['-p', 'other', '--test', 'observed'], 0, batch=False), original_units)
+        combined_units = execute(batch, 1, batch=True, offset=7)
+        self.assertNotEqual(combined_units, original_units)
 
 
 class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
