@@ -168,6 +168,7 @@ impl Drop for Fixture {
         let _ = fs::remove_dir_all(&self.root);
     }
 }
+#[cfg(all(unix, feature = "wasmtime", feature = "test_tier_full"))]
 fn file_image(root: &Path) -> std::collections::BTreeMap<PathBuf, Vec<u8>> {
     fn visit(
         base: &Path,
@@ -203,7 +204,7 @@ fn wait_until(mut predicate: impl FnMut() -> bool) {
 }
 
 #[test]
-#[cfg(all(unix, feature = "wasmtime"))]
+#[cfg(all(unix, feature = "wasmtime", feature = "test_tier_full"))]
 fn actual_node_unknown_restart_preserves_original_signed_request_and_private_predecessor() {
     let fixture = Fixture::new();
     let authority = GuardedAuthority::load(&fixture.config).unwrap();

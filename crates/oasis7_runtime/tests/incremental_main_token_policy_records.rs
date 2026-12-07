@@ -1,4 +1,5 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
+#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 #[path = "support/incremental_main_token_policy_fixture.rs"]
 mod incremental_main_token_policy_fixture;
 use incremental_main_token_policy_fixture::{ctx, physical, scan, source, state_error};
@@ -383,9 +384,11 @@ fn all_original_policy_fields_cold_recover_without_source() {
     }
 }
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_main_token_policy_operations.rs"]
 mod operations;
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_main_token_policy_faults.rs"]
 mod faults;
 
@@ -396,18 +399,23 @@ mod scaling;
 #[path = "support/incremental_main_token_policy_pages.rs"]
 mod pages;
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_main_token_policy_genesis.rs"]
 mod genesis;
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_main_token_policy_malformed.rs"]
 mod malformed;
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_main_token_policy_oracle.rs"]
 mod oracle;
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_main_token_policy_status_output.rs"]
 mod status_output;
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_main_token_policy_current_grant.rs"]
 mod current_grant;
 

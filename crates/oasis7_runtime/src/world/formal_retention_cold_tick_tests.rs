@@ -176,6 +176,7 @@ fn formal_typed_snapshot_restores_cold_tick_before_validation_without_replay() {
         .unwrap();
     assert_eq!(exact.snapshot(), world.snapshot());
 }
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn formal_typed_snapshot_rejects_missing_locator_and_corrupt_cold_nodes() {
     let (world, nodes) = cold_tick_world(false);
@@ -205,6 +206,7 @@ fn formal_typed_snapshot_rejects_missing_locator_and_corrupt_cold_nodes() {
         .is_err()
     );
 }
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn formal_typed_snapshot_rejects_tamper_and_extra_replay_suffix() {
     let (world, nodes) = cold_tick_world(true);

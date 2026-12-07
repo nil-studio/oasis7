@@ -1,4 +1,5 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
+#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_distfs::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget, PageStoreError,
@@ -316,9 +317,11 @@ fn four_owner_genesis_root_only_cold_and_ordered_points() {
     }
 }
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_diplomacy_transitions.rs"]
 mod transitions;
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_diplomacy_bad_roots.rs"]
 mod bad_roots;
 
@@ -326,15 +329,19 @@ mod bad_roots;
 #[path = "support/incremental_diplomacy_pages.rs"]
 mod pages;
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_diplomacy_transaction_faults.rs"]
 mod transaction_faults;
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_diplomacy_receiver.rs"]
 mod receiver_faults;
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_diplomacy_cold_delta.rs"]
 mod cold_delta;
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_diplomacy_point_scalars.rs"]
 mod point_scalars;
 
@@ -488,6 +495,7 @@ fn recovery_diplomacy_qualifications_require_ordinary_readmission() {
     assert_eq!(output, b"internal-alliance");
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
     use oasis7_formal_protocol::incremental_execution::{

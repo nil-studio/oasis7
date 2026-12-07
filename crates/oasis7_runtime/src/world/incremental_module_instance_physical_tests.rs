@@ -131,9 +131,22 @@ impl<V: ValueNodeReader> ValueNodeReader for Forbid<'_, V> {
 
 #[test]
 fn physical_instance_cold_recovery_and_fixed_delta_skip_unchanged_32m_version() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
+        &[PageCompression::Raw, PageCompression::Zstd]
+    } else {
+        &[PageCompression::Raw]
+    };
+    let lengths: &[usize] = if cfg!(feature = "test_tier_full") {
+        &[64, 1 << 20, 32 << 20]
+    } else {
+        &[
+            64,
+            2 * oasis7_formal_protocol::incremental_value::VALUE_CHUNK_BYTES + 17,
+        ]
+    };
+    for &compression in compressions {
         let mut baseline = None;
-        for length in [64, 1 << 20, 32 << 20] {
+        for &length in lengths {
             let directory = Directory::new();
             let path = directory.0.join("pages");
             let roots = {

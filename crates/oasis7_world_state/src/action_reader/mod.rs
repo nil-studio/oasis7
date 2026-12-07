@@ -76,11 +76,6 @@ trait Decode: Sized {
 trait Fields {
     fn required<T: Decode>(&mut self, s: Option<Span>, depth: usize) -> FrameResult<T>;
     fn optional<T: Decode + Default>(&mut self, s: Option<Span>, depth: usize) -> FrameResult<T>;
-    fn signatures(
-        &mut self,
-        s: Option<Span>,
-        depth: usize,
-    ) -> FrameResult<BTreeMap<String, String>>;
 }
 impl Fields for DecodeFrame<'_, '_> {
     fn required<T: Decode>(&mut self, s: Option<Span>, depth: usize) -> FrameResult<T> {
@@ -95,18 +90,6 @@ impl Fields for DecodeFrame<'_, '_> {
             }
         }
     }
-    fn signatures(
-        &mut self,
-        s: Option<Span>,
-        depth: usize,
-    ) -> FrameResult<BTreeMap<String, String>> {
-        let s = s.ok_or_else(invalid)?;
-        let (m, n, _) = self.head(s.start(), depth)?;
-        if m != 5 || n > oasis7_agent_api::world_action::GOVERNANCE_SIGNATURE_LIMIT as u64 {
-            return Err(invalid());
-        }
-        BTreeMap::read(self, s, depth)
-    }
 }
 
 macro_rules! field_value {
@@ -115,9 +98,6 @@ macro_rules! field_value {
     };
     ($d:ident,$s:expr,$depth:expr,$ty:ty,default) => {
         $d.optional::<$ty>($s, $depth)
-    };
-    ($d:ident,$s:expr,$depth:expr,$ty:ty,unique_signatures) => {
-        $d.signatures($s, $depth)
     };
     ($d:ident,$s:expr,$depth:expr,$ty:ty,scalar($value:expr)) => {
         match $s {
@@ -336,53 +316,6 @@ impl Decode for serde_json::Value {
     }
 }
 
-impl Decode for oasis7_agent_api::world_action::MaterialLedgerId {
-    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
-        let (major, n, start) = d.head(s.start(), depth)?;
-        if major != 3
-            || start.checked_add(usize::try_from(n).map_err(|_| invalid())?) != Some(s.end())
-        {
-            return Err(invalid());
-        }
-        let n = s.end() - start;
-        d.work(n, depth)?;
-        let value =
-            std::str::from_utf8(d.bytes(d.span(start, s.end())?)?).map_err(|_| invalid())?;
-        d.comparisons(1, n.min(5))?;
-        if value == "world" {
-            return Ok(Self::World);
-        }
-        let mut selected = None;
-        for (kind, prefix) in [(0, "agent:"), (1, "site:"), (2, "factory:")] {
-            d.comparisons(1, n.min(prefix.len()))?;
-            if let Some(rest) = value.strip_prefix(prefix) {
-                selected = Some((kind, rest));
-                break;
-            }
-        }
-        let (kind, rest) = selected.ok_or_else(invalid)?;
-        d.work(rest.len(), depth)?;
-        if rest.trim().is_empty() {
-            return Err(invalid());
-        }
-        d.work(rest.len(), depth)?;
-        d.pay(rest.len())?;
-        let mut suffix = String::new();
-        suffix
-            .try_reserve_exact(rest.len())
-            .map_err(|_| allocation())?;
-        if suffix.capacity() != rest.len() {
-            return Err(allocation());
-        }
-        suffix.push_str(rest);
-        Ok(match kind {
-            0 => Self::Agent(suffix),
-            1 => Self::Site(suffix),
-            _ => Self::Factory(suffix),
-        })
-    }
-}
-
 impl Decode for oasis7_agent_api::game::DecimalU64 {
     fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
         let text = d.text(s, depth)?;
@@ -402,6 +335,43 @@ impl Fixture for oasis7_agent_api::game::DecimalU64 {
     fn fixture() -> Self {
         Self(0)
     }
+}
+
+// Local trait adapters are generated from the retained roots' verified AST.
+macro_rules! delegate_shared_decode {
+    ($ty:path) => {
+        impl Decode for $ty {
+            fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
+                <$ty as oasis7_client_api::action_seed::ActionSeedDecode>::read_in_frame(
+                    d, s, depth,
+                )
+            }
+            fn read_ignoring(
+                d: &mut DecodeFrame<'_, '_>,
+                s: Span,
+                depth: usize,
+                ignore: Option<&str>,
+            ) -> FrameResult<Self> {
+                <$ty as oasis7_client_api::action_seed::ActionSeedDecode>::read_ignoring_in_frame(
+                    d, s, depth, ignore,
+                )
+            }
+        }
+    };
+}
+macro_rules! delegate_shared_seed {
+    ($ty:path) => {
+        delegate_shared_decode!($ty);
+    };
+    ($ty:path, fixture) => {
+        delegate_shared_decode!($ty);
+        #[cfg(test)]
+        impl Fixture for $ty {
+            fn fixture() -> Self {
+                <$ty as oasis7_client_api::action_seed::ActionSeedDecode>::minimal_seed_fixture()
+            }
+        }
+    };
 }
 
 mod generated;

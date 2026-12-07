@@ -373,6 +373,13 @@ mod pending_tests {
 
     #[test]
     fn admitted_high_byte_pending_roundtrips_beyond_the_old_encoded_limit() {
+        let fast_ci = matches!(
+            std::env::var("OASIS7_CI_PROFILE")
+                .ok()
+                .as_deref()
+                .map(str::trim),
+            Some("pr-fast" | "main-fast")
+        );
         let identity = LocalRequestIdentity {
             verified_subject: "authenticated-original".into(),
             operation_domain: "world-submit".into(),
@@ -382,14 +389,21 @@ mod pending_tests {
         let identity_charge = bytes("oasis7.formal.pending_identity.v1", &identity)
             .unwrap()
             .len();
+        let payload_len = if fast_ci {
+            64 * 1024
+        } else {
+            PENDING_LIMIT - identity_charge
+        };
         let mut pending = RecoveryPendingHandoffV1::from_requests(vec![RecoveryPendingRequestV1 {
             identity,
-            signed_request: vec![0xff; PENDING_LIMIT - identity_charge],
+            signed_request: vec![0xff; payload_len],
         }])
         .unwrap();
         let root = pending.root().unwrap();
         let encoded = serde_cbor::to_vec(&pending).unwrap();
-        assert!(encoded.len() > 20 * 1024 * 1024);
+        if !fast_ci {
+            assert!(encoded.len() > 20 * 1024 * 1024);
+        }
         assert!(encoded.len() <= RECOVERY_PENDING_HANDOFF_ENCODED_LIMIT_V1);
         let restored: RecoveryPendingHandoffV1 = serde_cbor::from_slice(&encoded).unwrap();
         restored.validate().unwrap();
@@ -397,7 +411,9 @@ mod pending_tests {
         assert_eq!(restored.root().unwrap(), root);
         assert!(serde_cbor::to_vec(&restored).unwrap() == encoded);
         // The larger encoded-storage bound does not admit one more raw byte.
-        pending.requests[0].signed_request.push(0xff);
+        pending.requests[0]
+            .signed_request
+            .resize(PENDING_LIMIT - identity_charge + 1, 0xff);
         assert!(pending.validate().is_err());
     }
 }
