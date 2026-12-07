@@ -4,7 +4,7 @@ use super::private_store::source_activation::{
     read_authenticated_original,
 };
 use super::*;
-use oasis7_distfs::protected_bft_v3::{
+use oasis7_protected_bft::protected_bft_v3::{
     BftPrivateRetentionAdmissionInputV1, BftPrivateRetentionAttestorV1,
     BftPrivateRetentionCreationMarkerV1, BftPrivateRetentionSourceV1, BftSignerProviderV3,
     BftSignerStateV3, BftSuccessorWindowArchiveRefV1, BftSuccessorWindowSourceV1,
@@ -332,7 +332,7 @@ pub(in super::super) fn verify_archived_original_source(
 ) -> Result<
     (
         std::collections::BTreeSet<String>,
-        oasis7_distfs::protected_bft_v3::BftPrivateRetentionActivationV1,
+        oasis7_protected_bft::protected_bft_v3::BftPrivateRetentionActivationV1,
     ),
     String,
 > {

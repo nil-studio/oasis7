@@ -66,7 +66,7 @@ pub(super) fn run<'a>(mut args: impl Iterator<Item = &'a str>) -> Result<(), Str
     }
     let BftCheckpointAnchorRefV1::QualifiedHandoffV2 { source, .. } =
         &prepared.config().initial_anchor;
-    oasis7_distfs::protected_bft_v3::validate_successor_source_for_binding_v3(
+    oasis7_protected_bft::protected_bft_v3::validate_successor_source_for_binding_v3(
         source,
         &report.binding,
     )

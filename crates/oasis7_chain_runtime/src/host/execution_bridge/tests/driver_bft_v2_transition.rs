@@ -5,7 +5,7 @@
 
 use super::*;
 use oasis7_consensus::tendermint_v2::BftHeightProposerScheduleV2;
-use oasis7_distfs::protected_bft_v2::BftSignerProviderV2;
+use oasis7_protected_bft::protected_bft_v2::BftSignerProviderV2;
 use oasis7_runtime::{
     GovernanceFinalitySignerRegistry, GovernanceMainTokenControllerRegistry,
     GovernanceThresholdSignerPolicy, GovernanceValidatorAdmissionStatus,

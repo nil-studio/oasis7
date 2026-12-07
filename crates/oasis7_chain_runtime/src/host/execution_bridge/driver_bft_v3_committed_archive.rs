@@ -4,7 +4,7 @@ use super::super::super::formal_dependencies::{
     BUSINESS_INDEX_MAX_NODE_BYTES, MAX_RETAINED_INDEX_NODES, MAX_RETAINED_INDEX_TOTAL_BYTES,
 };
 use super::*;
-use oasis7_distfs::protected_bft_v3::{
+use oasis7_protected_bft::protected_bft_v3::{
     BftSuccessorWindowArchiveEntryV1, BftSuccessorWindowArchiveKindV1,
     BftSuccessorWindowArchiveManifestV1, BftSuccessorWindowArchiveRefV1,
     BftSuccessorWindowArchiveUsageV1, BftSuccessorWindowSourceV1, LocalBftSuccessorArchiveStoreV1,
@@ -167,7 +167,7 @@ impl FormalBftHeaderLedgerExecutionV3 {
         ];
         let nodes = self.origin.retained_nodes.accessed_nodes()?;
         if nodes.len() + objects.len()
-            > oasis7_distfs::protected_bft_v3::BFT_SUCCESSOR_WINDOW_MAX_REFS_V1
+            > oasis7_protected_bft::protected_bft_v3::BFT_SUCCESSOR_WINDOW_MAX_REFS_V1
         {
             return Err("committed archive dependency count capacity".into());
         }
