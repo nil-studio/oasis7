@@ -452,7 +452,10 @@ fn moved_originals_keep_charge_through_error_and_unwind_before_refund() {
         }
     }
     impl Serialize for Checked {
-        fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        fn serialize<S: serde::Serializer>(
+            &self,
+            serializer: S,
+        ) -> std::result::Result<S::Ok, S::Error> {
             serializer.serialize_str("x")
         }
     }
@@ -472,9 +475,15 @@ fn moved_originals_keep_charge_through_error_and_unwind_before_refund() {
             Ok(Checked { memory, observed })
         })
     }
-    fn paid(memory: &MemoryBudget, observed: &Arc<std::sync::atomic::AtomicUsize>) -> PaidAction<Checked> {
+    fn paid(
+        memory: &MemoryBudget,
+        observed: &Arc<std::sync::atomic::AtomicUsize>,
+    ) -> PaidAction<Checked> {
         WITNESS.with(|slot| *slot.borrow_mut() = Some((memory.clone(), observed.clone())));
-        PaidAction(decode_budgeted_cbor_root(b"\\x61x", memory, &mut work(), &mut || false, 1024, build).unwrap())
+        PaidAction(
+            decode_budgeted_cbor_root(b"\x61x", memory, &mut work(), &mut || false, 1024, build)
+                .unwrap(),
+        )
     }
     struct Aggregate {
         values: Vec<Checked>,
@@ -508,7 +517,11 @@ fn moved_originals_keep_charge_through_error_and_unwind_before_refund() {
         let foreign = MemoryBudget::new(8192, 0).unwrap();
         let mut values = Vec::with_capacity(1);
         let mut fee = foreign.reserve(64, MemoryClass::Ordinary).unwrap();
-        assert!(paid(&memory, &observed).append(&mut values, &mut fee).is_err());
+        assert!(
+            paid(&memory, &observed)
+                .append(&mut values, &mut fee)
+                .is_err()
+        );
         assert!(values.is_empty());
         assert_eq!(observed.load(std::sync::atomic::Ordering::SeqCst), 1024);
         assert_eq!(memory.used(), 0);

@@ -1,13 +1,23 @@
 //! Budget-admitted decoding of existing original DATA, never authority.
 use super::*;
 use oasis7_proto::{
-    budgeted_cbor::{CborSpan as Span, DecodeError, DecodeFrame, DecodeResult as FrameResult, decode_budgeted_cbor_root},
+    budgeted_cbor::{
+        CborSpan as Span, DecodeError, DecodeFrame, DecodeResult as FrameResult,
+        decode_budgeted_cbor_root,
+    },
     memory_budget::PaidValue,
 };
-use std::{collections::{BTreeMap, BTreeSet}, mem::{align_of, size_of}};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    mem::{align_of, size_of},
+};
 
-fn invalid() -> DecodeError { DecodeError::Invalid }
-fn allocation() -> DecodeError { DecodeError::Memory }
+fn invalid() -> DecodeError {
+    DecodeError::Invalid
+}
+fn allocation() -> DecodeError {
+    DecodeError::Memory
+}
 
 fn frame_error(error: DecodeError) -> ControlPageError {
     match error {
@@ -17,8 +27,12 @@ fn frame_error(error: DecodeError) -> ControlPageError {
         DecodeError::Work => ValueTreeError::ResourceLimited("Action decode work").into(),
         DecodeError::Cancelled => ValueTreeError::Cancelled.into(),
         DecodeError::Verify => ControlPageError::Invalid("noncanonical control bytes"),
-        DecodeError::CompareResource => CanonicalCborStreamError::ResourceLimited("control canonical memory").into(),
-        DecodeError::UnsupportedLayout => ControlPageError::Invalid("unsupported Action allocation contract"),
+        DecodeError::CompareResource => {
+            CanonicalCborStreamError::ResourceLimited("control canonical memory").into()
+        }
+        DecodeError::UnsupportedLayout => {
+            ControlPageError::Invalid("unsupported Action allocation contract")
+        }
     }
 }
 
@@ -45,11 +59,7 @@ pub(super) fn qualify_allocations() -> super::Result<()> {
     Ok(())
 }
 trait Decode: Sized {
-    fn read(
-        d: &mut DecodeFrame<'_, '_>,
-        s: Span,
-        depth: usize,
-    ) -> FrameResult<Self>;
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self>;
     fn read_ignoring(
         d: &mut DecodeFrame<'_, '_>,
         s: Span,
@@ -66,7 +76,11 @@ trait Decode: Sized {
 trait Fields {
     fn required<T: Decode>(&mut self, s: Option<Span>, depth: usize) -> FrameResult<T>;
     fn optional<T: Decode + Default>(&mut self, s: Option<Span>, depth: usize) -> FrameResult<T>;
-    fn signatures(&mut self, s: Option<Span>, depth: usize) -> FrameResult<BTreeMap<String, String>>;
+    fn signatures(
+        &mut self,
+        s: Option<Span>,
+        depth: usize,
+    ) -> FrameResult<BTreeMap<String, String>>;
 }
 impl Fields for DecodeFrame<'_, '_> {
     fn required<T: Decode>(&mut self, s: Option<Span>, depth: usize) -> FrameResult<T> {
@@ -81,7 +95,11 @@ impl Fields for DecodeFrame<'_, '_> {
             }
         }
     }
-    fn signatures(&mut self, s: Option<Span>, depth: usize) -> FrameResult<BTreeMap<String, String>> {
+    fn signatures(
+        &mut self,
+        s: Option<Span>,
+        depth: usize,
+    ) -> FrameResult<BTreeMap<String, String>> {
         let s = s.ok_or_else(invalid)?;
         let (m, n, _) = self.head(s.start(), depth)?;
         if m != 5 || n > oasis7_agent_api::world_action::GOVERNANCE_SIGNATURE_LIMIT as u64 {
@@ -219,51 +237,69 @@ macro_rules! integer {
 }
 integer!(u8, u16, u32, u64, usize, i8, i16, i32, i64);
 impl Decode for bool {
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.boolean(s,depth)}
-}
-impl Decode for String {
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.string(s,depth)}
-}
-impl<T:Decode> Decode for Option<T>{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{
-        if d.null(s,depth)?{Ok(None)}else{T::read(d,s,depth).map(Some)}
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
+        d.boolean(s, depth)
     }
 }
-impl<T:Decode> Decode for Box<T>{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.boxed(s,depth,T::read)}
+impl Decode for String {
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
+        d.string(s, depth)
+    }
 }
-impl<T:Decode> Decode for Vec<T>{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.sequence(s,depth,T::read)}
+impl<T: Decode> Decode for Option<T> {
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
+        if d.null(s, depth)? {
+            Ok(None)
+        } else {
+            T::read(d, s, depth).map(Some)
+        }
+    }
 }
-impl<T:Decode,const N:usize> Decode for [T;N]{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.fixed_array(s,depth,T::read)}
+impl<T: Decode> Decode for Box<T> {
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
+        d.boxed(s, depth, T::read)
+    }
 }
-pub(super) fn tree_charge<K,V>(n:usize)->super::Result<usize>{
-    oasis7_proto::memory_budget::requested_btree_bytes::<K,V>(n)
+impl<T: Decode> Decode for Vec<T> {
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
+        d.sequence(s, depth, T::read)
+    }
+}
+impl<T: Decode, const N: usize> Decode for [T; N] {
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
+        d.fixed_array(s, depth, T::read)
+    }
+}
+pub(super) fn tree_charge<K, V>(n: usize) -> super::Result<usize> {
+    oasis7_proto::memory_budget::requested_btree_bytes::<K, V>(n)
         .ok_or(ControlPageError::Invalid("Action original allocation"))
 }
-fn frame_tree_charge<K,V>(n:usize)->FrameResult<usize>{
-    oasis7_proto::memory_budget::requested_btree_bytes::<K,V>(n).ok_or_else(allocation)
+fn frame_tree_charge<K, V>(n: usize) -> FrameResult<usize> {
+    oasis7_proto::memory_budget::requested_btree_bytes::<K, V>(n).ok_or_else(allocation)
 }
-impl<K:Decode+Ord,V:Decode> Decode for BTreeMap<K,V>{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.ordered_map(s,depth,K::read,V::read)}
+impl<K: Decode + Ord, V: Decode> Decode for BTreeMap<K, V> {
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
+        d.ordered_map(s, depth, K::read, V::read)
+    }
 }
-impl<T:Decode+Ord> Decode for BTreeSet<T>{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.ordered_set(s,depth,T::read)}
+impl<T: Decode + Ord> Decode for BTreeSet<T> {
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
+        d.ordered_set(s, depth, T::read)
+    }
 }
-impl Decode for f64{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.floating(s,depth)}
+impl Decode for f64 {
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
+        d.floating(s, depth)
+    }
 }
-impl Decode for f32{
-    fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{d.floating(s,depth).map(|v|v as f32)}
+impl Decode for f32 {
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
+        d.floating(s, depth).map(|v| v as f32)
+    }
 }
 
 impl Decode for serde_json::Value {
-    fn read(
-        d: &mut DecodeFrame<'_, '_>,
-        s: Span,
-        depth: usize,
-    ) -> FrameResult<Self> {
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
         use serde_json::Value;
         let (m, n, _) = d.head(s.start(), depth)?;
         match m {
@@ -301,11 +337,7 @@ impl Decode for serde_json::Value {
 }
 
 impl Decode for oasis7_agent_api::world_action::MaterialLedgerId {
-    fn read(
-        d: &mut DecodeFrame<'_, '_>,
-        s: Span,
-        depth: usize,
-    ) -> FrameResult<Self> {
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
         let (major, n, start) = d.head(s.start(), depth)?;
         if major != 3
             || start.checked_add(usize::try_from(n).map_err(|_| invalid())?) != Some(s.end())
@@ -314,7 +346,8 @@ impl Decode for oasis7_agent_api::world_action::MaterialLedgerId {
         }
         let n = s.end() - start;
         d.work(n, depth)?;
-        let value = std::str::from_utf8(d.bytes(d.span(start, s.end())?)?).map_err(|_| invalid())?;
+        let value =
+            std::str::from_utf8(d.bytes(d.span(start, s.end())?)?).map_err(|_| invalid())?;
         d.comparisons(1, n.min(5))?;
         if value == "world" {
             return Ok(Self::World);
@@ -338,7 +371,9 @@ impl Decode for oasis7_agent_api::world_action::MaterialLedgerId {
         suffix
             .try_reserve_exact(rest.len())
             .map_err(|_| allocation())?;
-        if suffix.capacity() != rest.len() { return Err(allocation()); }
+        if suffix.capacity() != rest.len() {
+            return Err(allocation());
+        }
         suffix.push_str(rest);
         Ok(match kind {
             0 => Self::Agent(suffix),
@@ -348,13 +383,8 @@ impl Decode for oasis7_agent_api::world_action::MaterialLedgerId {
     }
 }
 
-
 impl Decode for oasis7_agent_api::game::DecimalU64 {
-    fn read(
-        d: &mut DecodeFrame<'_, '_>,
-        s: Span,
-        depth: usize,
-    ) -> FrameResult<Self> {
+    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
         let text = d.text(s, depth)?;
         d.comparisons(2, text.len())?;
         let text = d.text(s, depth)?;
@@ -379,13 +409,30 @@ mod generated;
 /// Internal adapter; Proto owns the graph and its reservation.
 pub(super) struct PaidAction<T = ActionEnvelope>(PaidValue<T>);
 impl<T> PaidAction<T> {
-    pub(super) fn value(&self) -> &T { self.0.value() }
-    pub(super) fn retain(self) -> ReservedValue<T> { self.0.retain() }
-    pub(super) fn insert(self,key:String,values:&mut BTreeMap<String,T>,fee:&mut MemoryReservation)->super::Result<()> {
-        self.0.insert_unique_btree(key,values,fee).map_err(ControlPageError::Invalid)
+    pub(super) fn value(&self) -> &T {
+        self.0.value()
     }
-    pub(super) fn append(self,values:&mut Vec<T>,fee:&mut MemoryReservation)->super::Result<()> {
-        self.0.append_into_preallocated_vec(values,fee).map_err(ControlPageError::Invalid)
+    pub(super) fn retain(self) -> ReservedValue<T> {
+        self.0.retain()
+    }
+    pub(super) fn insert(
+        self,
+        key: String,
+        values: &mut BTreeMap<String, T>,
+        fee: &mut MemoryReservation,
+    ) -> super::Result<()> {
+        self.0
+            .insert_unique_btree(key, values, fee)
+            .map_err(ControlPageError::Invalid)
+    }
+    pub(super) fn append(
+        self,
+        values: &mut Vec<T>,
+        fee: &mut MemoryReservation,
+    ) -> super::Result<()> {
+        self.0
+            .append_into_preallocated_vec(values, fee)
+            .map_err(ControlPageError::Invalid)
     }
 }
 pub(super) fn decode<C: FnMut() -> bool>(
@@ -424,16 +471,23 @@ pub(super) fn decode_world_event_owned<C: FnMut() -> bool>(
 }
 
 fn decode_typed_owned<T: Decode + Serialize, C: FnMut() -> bool>(
-    bytes: &[u8], ctx: &mut ControlPageContext<'_, C>, maximum: usize,
+    bytes: &[u8],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
 ) -> super::Result<PaidAction<T>> {
     qualify_allocations()?;
     ctx.check()?;
     let cancelled = &ctx.cancelled;
     decode_budgeted_cbor_root(
-        bytes, ctx.memory, ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?,
-        &mut || (cancelled.borrow_mut())(), maximum,
+        bytes,
+        ctx.memory,
+        ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?,
+        &mut || (cancelled.borrow_mut())(),
+        maximum,
         |frame, span| T::read(frame, span, 0),
-    ).map(PaidAction).map_err(frame_error)
+    )
+    .map(PaidAction)
+    .map_err(frame_error)
 }
 
 #[cfg(test)]
