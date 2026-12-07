@@ -190,11 +190,33 @@ mod supervised {
                     peak.observed_hwm_kib = peak.observed_hwm_kib.max(memory.peak_rss_kib);
                 }
                 Err(error) => {
-                    // A disappearing proc entry can race a normal exit. Never
-                    // silently accept a sampling failure for a running child.
-                    if child.0.try_wait()?.is_none() {
+                    // During Linux kernel `do_exit()`, `exit_mm()` sets `tsk->mm = NULL`
+                    // before `exit_notify()` marks the task `EXIT_ZOMBIE`:
+                    // `smaps_rollup` can return `ESRCH` (errno 3) or empty output, and
+                    // `status` omits `VmHWM` (`missing memory field`) once `mm` is gone.
+                    // Bound a short reap wait only for these `do_exit()` teardown states;
+                    // never silently accept a sampling failure for a running child.
+                    let is_proc_exit_race = error.kind() == io::ErrorKind::NotFound
+                        || error.raw_os_error() == Some(3)
+                        || (error.kind() == io::ErrorKind::InvalidData
+                            && error.to_string() == "missing memory field");
+                    if !is_proc_exit_race {
                         return Err(error);
                     }
+                    let exit_wait_start = Instant::now();
+                    while child.0.try_wait()?.is_none() {
+                        if start.elapsed() >= timeout {
+                            return Err(io::Error::new(
+                                io::ErrorKind::TimedOut,
+                                "measurement child",
+                            ));
+                        }
+                        if exit_wait_start.elapsed() >= Duration::from_secs(2) {
+                            return Err(error);
+                        }
+                        thread::sleep(Duration::from_millis(1));
+                    }
+                    continue;
                 }
             }
             thread::sleep(Duration::from_millis(10));
