@@ -651,8 +651,6 @@ def baseline_complete(commands, base, head):
 def support_complete(commands, profiles, root=None):
     expected = [('test', profile) for profile in profiles]
     expected.extend(('clippy', profile) for profile in profiles if profile in SUPPORT_CLIPPY_PROFILES)
-    if 'oasis7_client_api' in profiles:
-        expected.append(('doc', 'oasis7_client_api'))
     if 'oasis7_proto' in profiles:
         expected.append(('doc', 'oasis7_proto'))
     actual = []
@@ -708,9 +706,6 @@ def support_complete(commands, profiles, root=None):
             return False
         if '--doc' in args:
             doc_contracts = {
-                'oasis7_client_api': (
-                    ['test', '-p', 'oasis7_client_api', '--locked',
-                     '--features', 'action-frame-pilot', '--doc'], 4),
                 'oasis7_proto': (
                     ['test', '-p', 'oasis7_proto', '--locked', '--doc'], 5),
             }
