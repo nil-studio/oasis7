@@ -108,7 +108,8 @@
     "oasis7_distfs",
     "oasis7_formal_protocol",
     "oasis7_net",
-    "oasis7_node"
+    "oasis7_node",
+    "oasis7_protected_bft"
   ],
   "distfs_industry_target": {
     "package": "oasis7_distfs",
@@ -330,7 +331,7 @@
   "distfs_clippy_target_keys": ["runtime-incremental", "runtime-lib", "world-reducers", "world-state-lib"],
   "distfs_clippy_featureless_target_keys": ["world-reducers", "world-state-lib"],
   "distfs_clippy_commands": [
-    ["-p", "oasis7_cas", "-p", "oasis7_formal_protocol", "--lib"],
+    ["-p", "oasis7_cas", "-p", "oasis7_formal_protocol", "-p", "oasis7_protected_bft", "--lib"],
     ["-p", "oasis7_distfs", "--lib", "--bin", "oasis7_durability_endpoint"]
   ],
   "architecture_build_policy_version": 1,
@@ -1019,6 +1020,8 @@
       "match": [
         "crates/oasis7_distfs/src/**",
         "crates/oasis7_distfs/tests/**",
+        "crates/oasis7_protected_bft/src/**",
+        "crates/oasis7_protected_bft/tests/**",
         "crates/oasis7_cas/src/**",
         "crates/oasis7_cas/tests/**",
         "crates/oasis7_formal_protocol/src/**",
@@ -2345,6 +2348,7 @@
     "oasis7_observability": {"ordinary_package": true},
     "oasis7_ops_tools": {"ordinary_package": true},
     "oasis7_private_fs": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_private_fs", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
+    "oasis7_protected_bft": {"ordinary_package": false},
     "oasis7_proto": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_proto", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_protocol_tools": {"ordinary_package": true},
     "oasis7_provider_local_bridge": {"ordinary_package": true},
@@ -2442,6 +2446,10 @@
       "formal_process"
     ],
     "oasis7_distfs": [
+      "distfs",
+      "formal_process"
+    ],
+    "oasis7_protected_bft": [
       "distfs",
       "formal_process"
     ],

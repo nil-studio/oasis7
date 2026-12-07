@@ -546,7 +546,7 @@ run_oasis7_distfs_industry() {
 }
 
 run_oasis7_distfs_tests() {
-  run_cargo test -p oasis7_cas -p oasis7_formal_protocol --lib
+  run_cargo test -p oasis7_cas -p oasis7_formal_protocol -p oasis7_protected_bft --lib
   # Run storage/protocol unit tests in parallel, then keep tight RPC deadline
   # fixtures isolated from concurrent load.
   run_cargo test -p oasis7_distfs --lib --bin oasis7_durability_endpoint -- --skip controlled_authority::formal::transport::
