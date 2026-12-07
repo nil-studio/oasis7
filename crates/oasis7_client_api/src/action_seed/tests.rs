@@ -157,29 +157,54 @@ fn actual_move_agent_root_keeps_raw_owned_compare_peak_and_cancellation() {
     }
 }
 
+fn assert_frozen_action(old: &Action, bytes: &[u8], tag: &str) {
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let paid = decode_budgeted_cbor_root(
+        bytes,
+        &memory,
+        &mut allowance(),
+        &mut || false,
+        64 << 20,
+        action_root,
+    )
+    .unwrap();
+    assert_eq!(paid.value(), old, "{tag}");
+    assert_eq!(encode_canonical_cbor(paid.value()).unwrap(), bytes);
+    drop(paid);
+    assert_eq!(memory.used(), 0);
+}
+
 #[test]
 fn frozen_action_json_oracle_is_independent_of_the_new_seed() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../oasis7_agent_api/src/world_action/test_data/action_serde_legacy_v1/action-all-variants-v1.json");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../oasis7_agent_api/src/world_action/test_data");
+    let path = root.join("action_serde_legacy_v1/action-all-variants-v1.json");
     let rows: Vec<serde_json::Value> =
         serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    assert_eq!(rows.len(), 92);
+    assert_eq!(rows.len(), 90);
+    let mut tags = BTreeSet::new();
     for row in rows {
+        let tag = row["type"].as_str().unwrap();
+        assert!(tags.insert(tag.to_owned()));
         let old: Action = serde_json::from_value(row.clone()).unwrap();
         let bytes = encode_canonical_cbor(&old).unwrap();
-        let memory = MemoryBudget::new(64 << 20, 0).unwrap();
-        let paid = decode_budgeted_cbor_root(
-            &bytes,
-            &memory,
-            &mut allowance(),
-            &mut || false,
-            64 << 20,
-            action_root,
-        )
-        .unwrap();
-        assert_eq!(paid.value(), &old, "{}", row["type"]);
-        assert_eq!(encode_canonical_cbor(paid.value()).unwrap(), bytes);
-        drop(paid);
-        assert_eq!(memory.used(), 0);
+        assert_frozen_action(&old, &bytes, tag);
     }
+    // The frozen v1 corpus predates both rotation variants. Reuse A1's
+    // independent canonical bytes rather than generating new expected data.
+    let rotation = std::fs::read(root.join("action_serde_v2_rotation.json")).unwrap();
+    let oracle: serde_json::Value = serde_json::from_slice(&rotation).unwrap();
+    assert_eq!(oracle["format"], "action-rotation-abi-oracle-v2");
+    let samples = oracle["samples"].as_array().unwrap();
+    assert_eq!(samples.len(), 2);
+    for (offset, sample) in samples.iter().enumerate() {
+        let tag = sample["tag"].as_str().unwrap();
+        assert_eq!(sample["index"].as_u64(), Some(90 + offset as u64));
+        assert!(tags.insert(tag.to_owned()));
+        let old: Action = serde_json::from_str(sample["wire_json"].as_str().unwrap()).unwrap();
+        let bytes = hex::decode(sample["canonical_hex"].as_str().unwrap()).unwrap();
+        assert_eq!(encode_canonical_cbor(&old).unwrap(), bytes);
+        assert_frozen_action(&old, &bytes, tag);
+    }
+    assert_eq!(tags.len(), 92);
 }
