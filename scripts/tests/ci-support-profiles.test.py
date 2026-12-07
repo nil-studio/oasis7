@@ -1188,18 +1188,21 @@ run_selected_workspace_support
             ]
             required_expected = ['tool-test', 'tool-clippy', 'normal', 'normal-rule']
 
-            def invoke_for(plan_overrides, changed_path, extra_env=None):
+            def invoke_for(plan_overrides, changed_path, extra_env=None, *, gha=False):
                 head_sha = commit_change(changed_path)
                 calls.unlink(missing_ok=True)
                 env = dict(
                     os.environ,
                     PATH=str(root) + os.pathsep + os.environ['PATH'],
                     ACTION_CALLS=str(calls),
+                    GITHUB_ACTIONS='true' if gha else '',
                     OASIS7_LOCAL_CHECK='0',
                     OASIS7_ACTION_JSON_FEATURES_WORKERS='3',
                     OASIS7_SUPPORT_RANGE_BASE=base_sha,
+                    OASIS7_SUPPORT_SOURCE_SHA=head_sha if gha else '',
                     OASIS7_SUPPORT_TESTED_SHA=head_sha,
                 )
+                env.pop('OASIS7_LOCAL_CHECK_COMMAND_RUNNER', None)
                 if extra_env:
                     env.update(extra_env)
                 plan_data = dict(base_plan, **plan_overrides)
@@ -1220,6 +1223,7 @@ run_selected_workspace_support
             ):
                 with self.subTest(benign_path=benign_path):
                     self.assertEqual(invoke_for({}, benign_path), required_expected)
+                    self.assertEqual(invoke_for({}, benign_path, gha=True), required_expected)
 
             for sensitive_path in (
                 'Cargo.lock',
@@ -1249,7 +1253,11 @@ run_selected_workspace_support
                 ('policy-changed', {'test_policy_changed': True}, None),
                 ('missing-range-base', {}, {'OASIS7_SUPPORT_RANGE_BASE': ''}),
                 ('missing-gha-source-sha', {}, {'GITHUB_ACTIONS': 'true', 'OASIS7_SUPPORT_SOURCE_SHA': ''}),
-                ('mismatched-gha-head', {}, {'GITHUB_ACTIONS': 'true', 'OASIS7_SUPPORT_TESTED_SHA': base_sha}),
+                ('mismatched-gha-head', {}, {
+                    'GITHUB_ACTIONS': 'true',
+                    'OASIS7_SUPPORT_SOURCE_SHA': base_sha,
+                    'OASIS7_SUPPORT_TESTED_SHA': base_sha,
+                }),
             ):
                 with self.subTest(escalation=label):
                     self.assertEqual(
