@@ -23,34 +23,69 @@ class HistoricalContractReplay(unittest.TestCase):
     def test_current_policy_on_actual_historical_merge_inputs(self):
         import time
         root = HERE.parent
-        policy = '433ec5206c548692f21a4fc151e4ed553d4121b2'
+        policy = '285fd3e4facfb4e423ba900c5641c2bb0d94b826'
         samples = (
             (8399, '93dc22eda4518bd951255f9f189f8449976262db',
-             'c7e4f1b514b7a0f8f6053a0988dfaa1c8f9e5dbe', '7a880dd4a27946b0a13291116547a0e06a2c92e7'),
+             'c7e4f1b514b7a0f8f6053a0988dfaa1c8f9e5dbe', '7a880dd4a27946b0a13291116547a0e06a2c92e7',
+             '7aabb0615dfe238463e00bdbbc0eb295872e85fa',
+             '93dc22eda4518bd951255f9f189f8449976262db', 'cb1956e76a3c8dca019f1dd74077003939496ff2'),
             (8362, '11dbe9dbc4f2038101e22ef8ea0f18eab8a590f4',
-             '1cdd050686860702e597f7609376e7e04d2c7f33', 'a716eec97431a5d2e06901fcc23d6be47684559f'),
+             '1cdd050686860702e597f7609376e7e04d2c7f33', 'a716eec97431a5d2e06901fcc23d6be47684559f',
+             '61bf65c1b36a48f1531a8d3c8c9784602aa3febe',
+             'ef7e46f32496eb29a437fffdf5542c6ee596c319', 'cf6eb0c62d58afb23b11f21bbcb44eff40fb466f'),
             (8388, '5fbfa3783a75eed0fec03d60e02fffacfec56382',
-             'f7453329858fdaf7e65f5f638433bf8c6e653b78', '81651bd9af07072801aa35677e2a430c816211e5'),
+             'f7453329858fdaf7e65f5f638433bf8c6e653b78', '81651bd9af07072801aa35677e2a430c816211e5',
+             '9bc312adfd180364c3985810f797ecc9fc24d2b0',
+             'be1b6cad795f12a99c30f2a25aec934acbcd4486', '919f8b5f3c6972a3adc954aae0dc49b9bb105042'),
         )
-        def git(*args):
+        def git(*args, timeout=45):
             return subprocess.check_output(['git', '-C', str(root), *args],
-                                           stderr=subprocess.PIPE, timeout=45)
+                                           stderr=subprocess.PIPE, timeout=timeout)
         def emit(**row):
             print('o7_8397_contract_replay=' + json.dumps(row, sort_keys=True), flush=True)
+
+        # Exact historical merge refs are not reachable from squash-merged
+        # main. Fetch only the pinned object from the public repo; never
+        # execute historical code, update worktree, publish cache or refs.
+        def ensure(sha):
+            try:
+                git('cat-file', '-e', sha + '^{commit}')
+                return True
+            except subprocess.CalledProcessError:
+                try:
+                    git('fetch', '--no-tags', '--no-recurse-submodules',
+                        '--no-write-fetch-head', 'https://github.com/nil-studio/oasis7.git',
+                        sha, timeout=45)
+                    git('cat-file', '-e', sha + '^{commit}')
+                    return True
+                except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                    emit(event='historical_object_unavailable', sha=sha, error=str(error))
+                    return False
+
+        self.assertTrue(ensure(policy), 'pinned current policy missing')
         config = json.loads(git('show', policy + ':scripts/ci-required-scope.json'))
         previous = Path.cwd()
         os.chdir(root)
         try:
-            for number, base, source, tested in samples:
+            for number, base, source, tested, tree, main_before, main_after in samples:
                 with self.subTest(pr=number):
+                    fetch_started = time.monotonic()
+                    exact = ensure(tested) and ensure(source) and ensure(base)
+                    if exact:
+                        parents = git('show', '-s', '--format=%P', tested).decode().split()
+                        self.assertEqual(parents, [base, source])
+                        self.assertEqual(git('rev-parse', tested + '^{tree}').decode().strip(), tree)
+                        route = 'exact_historical_pr'
+                        chosen_base, chosen_source, chosen_tested = base, source, tested
+                    else:
+                        self.assertTrue(ensure(main_before) and ensure(main_after))
+                        self.assertEqual(git('show', '-s', '--format=%P', main_after).decode().split(),
+                                         [main_before])
+                        route = 'actual_squash_main_delta_not_exact_pr'
+                        chosen_base, chosen_source, chosen_tested = main_before, main_after, main_after
+                    fetch_seconds = round(time.monotonic() - fetch_started, 3)
                     started = time.monotonic()
-                    parents = git('show', '-s', '--format=%P', tested).decode().split()
-                    self.assertEqual(len(parents), 2)
-                    self.assertEqual(parents[1], source)
-                    self.assertEqual(git('merge-base', base, parents[0]).decode().strip(), base)
-                    # Replay current committed policy against immutable actual
-                    # old source/merge objects, never fabricate compatibility.
-                    plan = selector.select(config, base, source, tested,
+                    plan = selector.select(config, chosen_base, chosen_source, chosen_tested,
                                            profile='pr-fast', policy_ref=policy)
                     fields = ('scope', 'architecture', 'groups', 'resources', 'affected_packages',
                               'windows_qualification', 'ordinary_execution',
@@ -58,12 +93,16 @@ class HistoricalContractReplay(unittest.TestCase):
                               'ordinary_fast_targets', 'ordinary_risk_targets',
                               'oasis7_required_packages', 'oasis7_required_wasm_packages',
                               'test_policy_changed', 'reasons')
-                    emit(pr=number, policy=policy, base=base, source=source, tested=tested,
+                    emit(pr=number, route=route, policy=policy,
+                         base=chosen_base, source=chosen_source, tested=chosen_tested,
+                         expected_historical_tree=tree,
+                         actual_tree=git('rev-parse', chosen_tested + '^{tree}').decode().strip(),
+                         fetch_seconds=fetch_seconds,
                          elapsed_seconds=round(time.monotonic() - started, 3),
                          plan={k: plan[k] for k in fields if k in plan},
                          note='counterfactual replay, not an authorization or actual build saving')
-                    self.assertEqual(plan['source_sha'], source)
-                    self.assertEqual(plan['tested_sha'], tested)
+                    self.assertEqual(plan['source_sha'], chosen_source)
+                    self.assertEqual(plan['tested_sha'], chosen_tested)
                     self.assertEqual(plan['policy_sha'], policy)
                     self.assertIn('baseline', plan['groups'])
         finally:
