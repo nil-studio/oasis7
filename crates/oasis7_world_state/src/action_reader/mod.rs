@@ -76,11 +76,6 @@ trait Decode: Sized {
 trait Fields {
     fn required<T: Decode>(&mut self, s: Option<Span>, depth: usize) -> FrameResult<T>;
     fn optional<T: Decode + Default>(&mut self, s: Option<Span>, depth: usize) -> FrameResult<T>;
-    fn signatures(
-        &mut self,
-        s: Option<Span>,
-        depth: usize,
-    ) -> FrameResult<BTreeMap<String, String>>;
 }
 impl Fields for DecodeFrame<'_, '_> {
     fn required<T: Decode>(&mut self, s: Option<Span>, depth: usize) -> FrameResult<T> {
@@ -95,18 +90,7 @@ impl Fields for DecodeFrame<'_, '_> {
             }
         }
     }
-    fn signatures(
-        &mut self,
-        s: Option<Span>,
-        depth: usize,
-    ) -> FrameResult<BTreeMap<String, String>> {
-        let s = s.ok_or_else(invalid)?;
-        let (m, n, _) = self.head(s.start(), depth)?;
-        if m != 5 || n > oasis7_agent_api::world_action::GOVERNANCE_SIGNATURE_LIMIT as u64 {
-            return Err(invalid());
-        }
-        BTreeMap::read(self, s, depth)
-    }
+
 }
 
 macro_rules! field_value {
@@ -115,9 +99,6 @@ macro_rules! field_value {
     };
     ($d:ident,$s:expr,$depth:expr,$ty:ty,default) => {
         $d.optional::<$ty>($s, $depth)
-    };
-    ($d:ident,$s:expr,$depth:expr,$ty:ty,unique_signatures) => {
-        $d.signatures($s, $depth)
     };
     ($d:ident,$s:expr,$depth:expr,$ty:ty,scalar($value:expr)) => {
         match $s {
@@ -156,27 +137,6 @@ macro_rules! decode_generic_struct {
         #[cfg(test)] impl<$param:Fixture> Fixture for $($ty)::+<$param> {
             fn fixture()->Self {Self{$($field:<$ft as Fixture>::fixture(),)*}}
         }
-    };
-}
-macro_rules! decode_flattened_struct {
-    ($ty:path, $test:ident {
-        $field:ident:($wire:literal,$ft:ty,$mode:ident $(($arg:expr))?),
-        $flat:ident:($child:ty,$tag:literal,$content:literal)
-    })=>{
-        impl Decode for $ty {
-            fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{
-                let [$field,_,_]=d.fields(s,[$wire,$tag,$content],None,depth)?;
-                Ok(Self {
-                    $field:field_value!(d,$field,depth+1,$ft,$mode $(($arg))?)?,
-                    $flat:<$child as Decode>::read_ignoring(d,s,depth,Some($wire))?,
-                })
-            }
-        }
-        #[cfg(test)] impl Fixture for $ty {
-            fn fixture()->Self { Self { $field:<$ft as Fixture>::fixture(), $flat:<$child as Fixture>::fixture() } }
-            fn each(mut f:impl FnMut(Self)) { <$child as Fixture>::each(|value| f(Self { $field:<$ft as Fixture>::fixture(), $flat:value })); }
-        }
-        #[cfg(test)] #[test] fn $test(){<$ty as Fixture>::each(crate::control_page_cbor::action_reader::tests::roundtrip);}
     };
 }
 macro_rules! decode_struct {
@@ -336,72 +296,34 @@ impl Decode for serde_json::Value {
     }
 }
 
-impl Decode for oasis7_agent_api::world_action::MaterialLedgerId {
-    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
-        let (major, n, start) = d.head(s.start(), depth)?;
-        if major != 3
-            || start.checked_add(usize::try_from(n).map_err(|_| invalid())?) != Some(s.end())
-        {
-            return Err(invalid());
-        }
-        let n = s.end() - start;
-        d.work(n, depth)?;
-        let value =
-            std::str::from_utf8(d.bytes(d.span(start, s.end())?)?).map_err(|_| invalid())?;
-        d.comparisons(1, n.min(5))?;
-        if value == "world" {
-            return Ok(Self::World);
-        }
-        let mut selected = None;
-        for (kind, prefix) in [(0, "agent:"), (1, "site:"), (2, "factory:")] {
-            d.comparisons(1, n.min(prefix.len()))?;
-            if let Some(rest) = value.strip_prefix(prefix) {
-                selected = Some((kind, rest));
-                break;
+// Local trait adapters are generated from the retained roots' verified AST.
+macro_rules! delegate_shared_seed {
+    ($ty:path) => {
+        impl Decode for $ty {
+            fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
+                <$ty as oasis7_client_api::action_seed::ActionSeedDecode>::read_in_frame(d, s, depth)
+            }
+            fn read_ignoring(
+                d: &mut DecodeFrame<'_, '_>,
+                s: Span,
+                depth: usize,
+                ignore: Option<&str>,
+            ) -> FrameResult<Self> {
+                <$ty as oasis7_client_api::action_seed::ActionSeedDecode>::read_ignoring_in_frame(
+                    d, s, depth, ignore,
+                )
             }
         }
-        let (kind, rest) = selected.ok_or_else(invalid)?;
-        d.work(rest.len(), depth)?;
-        if rest.trim().is_empty() {
-            return Err(invalid());
+    };
+    ($ty:path, fixture) => {
+        delegate_shared_seed!($ty);
+        #[cfg(test)]
+        impl Fixture for $ty {
+            fn fixture() -> Self {
+                <$ty as oasis7_client_api::action_seed::ActionSeedDecode>::minimal_seed_fixture()
+            }
         }
-        d.work(rest.len(), depth)?;
-        d.pay(rest.len())?;
-        let mut suffix = String::new();
-        suffix
-            .try_reserve_exact(rest.len())
-            .map_err(|_| allocation())?;
-        if suffix.capacity() != rest.len() {
-            return Err(allocation());
-        }
-        suffix.push_str(rest);
-        Ok(match kind {
-            0 => Self::Agent(suffix),
-            1 => Self::Site(suffix),
-            _ => Self::Factory(suffix),
-        })
-    }
-}
-
-impl Decode for oasis7_agent_api::game::DecimalU64 {
-    fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
-        let text = d.text(s, depth)?;
-        d.comparisons(2, text.len())?;
-        let text = d.text(s, depth)?;
-        if text.is_empty()
-            || (text.len() > 1 && text.starts_with('0'))
-            || !text.bytes().all(|b| b.is_ascii_digit())
-        {
-            return Err(invalid());
-        }
-        Ok(Self(text.parse::<u64>().map_err(|_| invalid())?))
-    }
-}
-#[cfg(test)]
-impl Fixture for oasis7_agent_api::game::DecimalU64 {
-    fn fixture() -> Self {
-        Self(0)
-    }
+    };
 }
 
 mod generated;

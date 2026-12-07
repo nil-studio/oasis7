@@ -82,6 +82,15 @@ fn collect(
     Ok(())
 }
 
+pub(super) fn emit(model: &Model) -> Result<String, String> {
+    let mut output = String::new();
+    for (path, fixture) in plan(model)? {
+        let mode = if fixture { ", fixture" } else { "" };
+        output.push_str(&format!("delegate_shared_seed!({path}{mode});\n"));
+    }
+    Ok(output)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
