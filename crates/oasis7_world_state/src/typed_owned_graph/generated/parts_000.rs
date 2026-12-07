@@ -860,10 +860,10 @@ impl<'a> EffectIntentParts<'a> {
     pub fn borrow_fields(source: &'a crate::effect::EffectIntent) -> Self {
         Self {
             birth_era: (&source.birth_era),
-            intent_id: (&source.intent_id).as_str(),
-            kind: (&source.kind).as_str(),
+            intent_id: source.intent_id.as_str(),
+            kind: source.kind.as_str(),
             params: (&source.params),
-            cap_ref: (&source.cap_ref).as_str(),
+            cap_ref: source.cap_ref.as_str(),
             origin: EffectOriginParts::borrow_fields(&source.origin),
         }
     }
@@ -940,8 +940,8 @@ impl<'a> EffectReceiptParts<'a> {
             birth_era: (&source.birth_era),
             world: (&source.world),
             intent_payload_digest: (&source.intent_payload_digest),
-            intent_id: (&source.intent_id).as_str(),
-            status: (&source.status).as_str(),
+            intent_id: source.intent_id.as_str(),
+            status: source.status.as_str(),
             payload: (&source.payload),
             cost_cents: (&source.cost_cents),
             signature: (&source.signature),
@@ -1088,7 +1088,7 @@ impl<'a> ManifestUpdateParts<'a> {
     pub fn borrow_fields(source: &'a crate::manifest::ManifestUpdate) -> Self {
         Self {
             manifest: (&source.manifest),
-            manifest_hash: (&source.manifest_hash).as_str(),
+            manifest_hash: source.manifest_hash.as_str(),
         }
     }
 }

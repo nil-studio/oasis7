@@ -376,7 +376,7 @@ where
             input.owned(K::allocation(key))?;
             let key = K::deserialize(de::value::BorrowedStrDeserializer::<Error>::new(key))?;
             let value = <Seed<V> as Read>::read(input.child(value))?;
-            if !limit.is_some_and(|n| out.len() >= n) {
+            if limit.is_none_or(|n| out.len() < n) {
                 input.tree_growth::<K, V>(out.len(), out.len() + 1)?;
             }
             if limit.is_some_and(|n| out.len() >= n)
@@ -429,7 +429,7 @@ where
                     }
                 };
                 access.next_value::<de::IgnoredAny>()?;
-                if !self.limit.is_some_and(|n| out.len() >= n) {
+                if self.limit.is_none_or(|n| out.len() < n) {
                     self.input
                         .tree_growth::<K, V>(out.len(), out.len() + 1)
                         .map_err(|error| {

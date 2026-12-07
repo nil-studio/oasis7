@@ -12,12 +12,12 @@ pub(super) struct Bootstrap {
 }
 impl Drop for Bootstrap {
     fn drop(&mut self) {
-        if let Some((path, original)) = self.restore.take() {
-            if std::fs::read_to_string(&path).ok().as_deref() == Some(INCOMPLETE) {
-                // A complete replacement or another writer's change is never
-                // overwritten. Restore only our exact transient marker.
-                let _ = std::fs::write(path, original);
-            }
+        if let Some((path, original)) = self.restore.take()
+            && std::fs::read_to_string(&path).ok().as_deref() == Some(INCOMPLETE)
+        {
+            // A complete replacement or another writer's change is never
+            // overwritten. Restore only our exact transient marker.
+            let _ = std::fs::write(path, original);
         }
     }
 }
@@ -276,6 +276,12 @@ fn part_kind(
     }
 }
 fn input_expr(field: &str, kind: &str, borrowed: bool, view: &str) -> String {
+    // Method receivers already borrow their field; explicit references remain
+    // necessary for bare graph/Parts arguments below.
+    let receiver = field
+        .strip_prefix("(&")
+        .and_then(|v| v.strip_suffix(')'))
+        .unwrap_or(field);
     match kind {
         "scalar" => {
             if borrowed {
@@ -284,8 +290,8 @@ fn input_expr(field: &str, kind: &str, borrowed: bool, view: &str) -> String {
                 format!("source.{field}")
             }
         }
-        "text" => format!("{field}.as_str()"),
-        "bytes" => format!("{field}.as_slice()"),
+        "text" => format!("{receiver}.as_str()"),
+        "bytes" => format!("{receiver}.as_slice()"),
         "texts" => format!(
             "TickTextList::Strings({})",
             field
@@ -293,8 +299,8 @@ fn input_expr(field: &str, kind: &str, borrowed: bool, view: &str) -> String {
                 .and_then(|v| v.strip_suffix(')'))
                 .unwrap_or(field)
         ),
-        "optional_graph" => format!("{field}.as_ref()"),
-        "optional_text" | "optional_bytes" => format!("{field}.as_deref()"),
+        "optional_graph" => format!("{receiver}.as_ref()"),
+        "optional_text" | "optional_bytes" => format!("{receiver}.as_deref()"),
         "nested_parts" => format!(
             "{}::borrow_fields({})",
             view.split('<').next().unwrap(),

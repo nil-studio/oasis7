@@ -74,10 +74,10 @@ fn argument(ty: &Type) -> Result<Type, String> {
     Ok(t.clone())
 }
 fn path_name(expr: &Expr) -> Option<String> {
-    if let Expr::Path(p) = expr {
-        if p.qself.is_none() {
-            return p.path.segments.last().map(|p| p.ident.to_string());
-        }
+    if let Expr::Path(p) = expr
+        && p.qself.is_none()
+    {
+        return p.path.segments.last().map(|p| p.ident.to_string());
     }
     None
 }
@@ -156,27 +156,27 @@ impl Audit<'_> {
                 continue;
             }
             for item in &imp.items {
-                if let syn::ImplItem::Fn(f) = item {
-                    if f.sig.ident == method {
-                        if found.is_some() {
-                            return Err(format!(
-                                "registration ambiguous constructor {kind}.{method}"
-                            ));
-                        }
-                        if !imp.attrs.is_empty()
-                            || !imp.generics.params.is_empty()
-                            || !f.attrs.is_empty()
-                            || f.sig.asyncness.is_some()
-                            || f.sig.unsafety.is_some()
-                            || !f.sig.generics.params.is_empty()
-                            || f.sig.variadic.is_some()
-                        {
-                            return Err(format!(
-                                "registration unsupported constructor signature {kind}.{method}"
-                            ));
-                        }
-                        found = Some(f.clone());
+                if let syn::ImplItem::Fn(f) = item
+                    && f.sig.ident == method
+                {
+                    if found.is_some() {
+                        return Err(format!(
+                            "registration ambiguous constructor {kind}.{method}"
+                        ));
                     }
+                    if !imp.attrs.is_empty()
+                        || !imp.generics.params.is_empty()
+                        || !f.attrs.is_empty()
+                        || f.sig.asyncness.is_some()
+                        || f.sig.unsafety.is_some()
+                        || !f.sig.generics.params.is_empty()
+                        || f.sig.variadic.is_some()
+                    {
+                        return Err(format!(
+                            "registration unsupported constructor signature {kind}.{method}"
+                        ));
+                    }
+                    found = Some(f.clone());
                 }
             }
         }
@@ -263,17 +263,17 @@ impl Audit<'_> {
         let parsed = syn::parse_file(&source).map_err(|e| e.to_string())?;
         let mut found = None;
         for item in parsed.items {
-            if let Item::Const(value) = item {
-                if value.ident == id {
-                    if found.is_some() || !value.attrs.is_empty() {
-                        return Err(format!("registration ambiguous/attributed constant {id}"));
-                    }
-                    self.contracts.insert(
-                        format!("constant.{}.{id}", file.display()),
-                        value.to_token_stream().to_string(),
-                    );
-                    found = Some(*value.expr);
+            if let Item::Const(value) = item
+                && value.ident == id
+            {
+                if found.is_some() || !value.attrs.is_empty() {
+                    return Err(format!("registration ambiguous/attributed constant {id}"));
                 }
+                self.contracts.insert(
+                    format!("constant.{}.{id}", file.display()),
+                    value.to_token_stream().to_string(),
+                );
+                found = Some(*value.expr);
             }
         }
         found.ok_or_else(|| format!("registration unclosed constant {id}"))
@@ -285,13 +285,13 @@ impl Audit<'_> {
         env: &BTreeMap<String, Binding>,
         depth: usize,
     ) -> Result<Plan, String> {
-        if let Expr::Lit(lit) = expr {
-            if let syn::Lit::Str(text) = &lit.lit {
-                return Ok(Plan {
-                    text_bytes: text.value().len(),
-                    ..Plan::node(depth)
-                });
-            }
+        if let Expr::Lit(lit) = expr
+            && let syn::Lit::Str(text) = &lit.lit
+        {
+            return Ok(Plan {
+                text_bytes: text.value().len(),
+                ..Plan::node(depth)
+            });
         }
         if let Some(id) = path_name(expr) {
             let Expr::Path(path) = expr else {

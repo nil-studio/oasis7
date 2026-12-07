@@ -172,8 +172,8 @@ fn constructor_tokens(source: &str) -> Vec<String> {
             let kind = name(&imp.self_ty).unwrap_or_default();
             let trait_default = imp.trait_.is_some();
             for item in imp.items {
-                if let syn::ImplItem::Fn(f) = item {
-                    if [
+                if let syn::ImplItem::Fn(f) = item
+                    && [
                         ("AgentState", "new"),
                         ("AgentCell", "new"),
                         ("AgentBodyState", "default"),
@@ -185,9 +185,9 @@ fn constructor_tokens(source: &str) -> Vec<String> {
                         kind == *ty
                             && f.sig.ident == *method
                             && (*method != "default" || trait_default)
-                    }) {
-                        out.push(f.to_token_stream().to_string());
-                    }
+                    })
+                {
+                    out.push(f.to_token_stream().to_string());
                 }
             }
         }

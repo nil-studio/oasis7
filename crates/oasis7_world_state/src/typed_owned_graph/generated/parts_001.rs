@@ -45,10 +45,10 @@ impl<'a> ModuleCallFailureParts<'a> {
 impl<'a> ModuleCallFailureParts<'a> {
     pub fn borrow_fields(source: &'a oasis7_wasm_abi::ModuleCallFailure) -> Self {
         Self {
-            module_id: (&source.module_id).as_str(),
-            trace_id: (&source.trace_id).as_str(),
+            module_id: source.module_id.as_str(),
+            trace_id: source.trace_id.as_str(),
             code: (&source.code),
-            detail: (&source.detail).as_str(),
+            detail: source.detail.as_str(),
         }
     }
 }
@@ -93,9 +93,9 @@ impl<'a> ModuleCallInputParts<'a> {
     pub fn borrow_fields(source: &'a oasis7_wasm_abi::ModuleCallInput) -> Self {
         Self {
             ctx: ModuleContextParts::borrow_fields(&source.ctx),
-            event: (&source.event).as_deref(),
-            action: (&source.action).as_deref(),
-            state: (&source.state).as_deref(),
+            event: source.event.as_deref(),
+            action: source.action.as_deref(),
+            state: source.state.as_deref(),
         }
     }
 }
@@ -128,8 +128,8 @@ impl<'a> ModuleCallOriginParts<'a> {
 impl<'a> ModuleCallOriginParts<'a> {
     pub fn borrow_fields(source: &'a oasis7_wasm_abi::ModuleCallOrigin) -> Self {
         Self {
-            kind: (&source.kind).as_str(),
-            id: (&source.id).as_str(),
+            kind: source.kind.as_str(),
+            id: source.id.as_str(),
         }
     }
 }
@@ -216,20 +216,20 @@ impl<'a> ModuleContextParts<'a> {
 impl<'a> ModuleContextParts<'a> {
     pub fn borrow_fields(source: &'a oasis7_wasm_abi::ModuleContext) -> Self {
         Self {
-            v: (&source.v).as_str(),
-            module_id: (&source.module_id).as_str(),
-            trace_id: (&source.trace_id).as_str(),
+            v: source.v.as_str(),
+            module_id: source.module_id.as_str(),
+            trace_id: source.trace_id.as_str(),
             time: source.time,
             origin: ModuleCallOriginParts::borrow_fields(&source.origin),
             caller: ModuleCallCallerParts::borrow_fields(&source.caller),
             limits: (&source.limits),
-            stage: (&source.stage).as_deref(),
-            world_config_hash: (&source.world_config_hash).as_deref(),
-            manifest_hash: (&source.manifest_hash).as_deref(),
+            stage: source.stage.as_deref(),
+            world_config_hash: source.world_config_hash.as_deref(),
+            manifest_hash: source.manifest_hash.as_deref(),
             journal_height: (&source.journal_height),
-            module_version: (&source.module_version).as_deref(),
-            module_kind: (&source.module_kind).as_deref(),
-            module_role: (&source.module_role).as_deref(),
+            module_version: source.module_version.as_deref(),
+            module_kind: source.module_kind.as_deref(),
+            module_role: source.module_role.as_deref(),
         }
     }
 }
@@ -273,9 +273,9 @@ impl<'a> ModuleEmitEventParts<'a> {
 impl<'a> ModuleEmitEventParts<'a> {
     pub fn borrow_fields(source: &'a oasis7_wasm_abi::ModuleEmitEvent) -> Self {
         Self {
-            module_id: (&source.module_id).as_str(),
-            trace_id: (&source.trace_id).as_str(),
-            kind: (&source.kind).as_str(),
+            module_id: source.module_id.as_str(),
+            trace_id: source.trace_id.as_str(),
+            kind: source.kind.as_str(),
             payload: (&source.payload),
         }
     }
@@ -382,9 +382,9 @@ impl<'a> ModuleRuntimeChargeEventParts<'a> {
 impl<'a> ModuleRuntimeChargeEventParts<'a> {
     pub fn borrow_fields(source: &'a crate::world_event::ModuleRuntimeChargeEvent) -> Self {
         Self {
-            module_id: (&source.module_id).as_str(),
-            trace_id: (&source.trace_id).as_str(),
-            payer_agent_id: (&source.payer_agent_id).as_str(),
+            module_id: source.module_id.as_str(),
+            trace_id: source.trace_id.as_str(),
+            payer_agent_id: source.payer_agent_id.as_str(),
             compute_fee_kind: (&source.compute_fee_kind),
             compute_fee_amount: source.compute_fee_amount,
             electricity_fee_kind: (&source.electricity_fee_kind),
@@ -432,9 +432,9 @@ impl<'a> ModuleStateUpdateParts<'a> {
 impl<'a> ModuleStateUpdateParts<'a> {
     pub fn borrow_fields(source: &'a oasis7_wasm_abi::ModuleStateUpdate) -> Self {
         Self {
-            module_id: (&source.module_id).as_str(),
-            trace_id: (&source.trace_id).as_str(),
-            state: (&source.state).as_slice(),
+            module_id: source.module_id.as_str(),
+            trace_id: source.trace_id.as_str(),
+            state: source.state.as_slice(),
         }
     }
 }
@@ -482,10 +482,10 @@ impl<'a> PolicyDecisionRecordParts<'a> {
 impl<'a> PolicyDecisionRecordParts<'a> {
     pub fn borrow_fields(source: &'a crate::policy::PolicyDecisionRecord) -> Self {
         Self {
-            intent_id: (&source.intent_id).as_str(),
+            intent_id: source.intent_id.as_str(),
             decision: (&source.decision),
-            effect_kind: (&source.effect_kind).as_str(),
-            cap_ref: (&source.cap_ref).as_str(),
+            effect_kind: source.effect_kind.as_str(),
+            cap_ref: source.cap_ref.as_str(),
             origin_kind: (&source.origin_kind),
         }
     }
@@ -591,16 +591,16 @@ impl<'a> RollbackEventParts<'a> {
 impl<'a> RollbackEventParts<'a> {
     pub fn borrow_fields(source: &'a crate::snapshot::RollbackEvent) -> Self {
         Self {
-            snapshot_hash: (&source.snapshot_hash).as_str(),
+            snapshot_hash: source.snapshot_hash.as_str(),
             snapshot_journal_len: source.snapshot_journal_len,
             prior_journal_len: source.prior_journal_len,
-            reason: (&source.reason).as_str(),
-            rollback_ticket: (&source.rollback_ticket).as_str(),
-            on_call_approver: (&source.on_call_approver).as_str(),
-            governance_approver: (&source.governance_approver).as_str(),
-            on_call_authority_id: (&source.on_call_authority_id).as_str(),
-            governance_authority_id: (&source.governance_authority_id).as_str(),
-            authorization_nonce: (&source.authorization_nonce).as_str(),
+            reason: source.reason.as_str(),
+            rollback_ticket: source.rollback_ticket.as_str(),
+            on_call_approver: source.on_call_approver.as_str(),
+            governance_approver: source.governance_approver.as_str(),
+            on_call_authority_id: source.on_call_authority_id.as_str(),
+            governance_authority_id: source.governance_authority_id.as_str(),
+            authorization_nonce: source.authorization_nonce.as_str(),
         }
     }
 }
@@ -657,10 +657,10 @@ impl<'a> RuleDecisionRecordParts<'a> {
     pub fn borrow_fields(source: &'a crate::rules::RuleDecisionRecord) -> Self {
         Self {
             action_id: source.action_id,
-            module_id: (&source.module_id).as_str(),
+            module_id: source.module_id.as_str(),
             stage: (&source.stage),
             verdict: (&source.verdict),
-            override_action: (&source.override_action).as_ref(),
+            override_action: source.override_action.as_ref(),
             cost: (&source.cost),
             notes: TickTextList::Strings(&source.notes),
         }
