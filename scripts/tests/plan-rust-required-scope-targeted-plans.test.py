@@ -289,6 +289,60 @@ class DependencyKindBatchProofTests(_ScopeFixtureBase):
         self.assertNotEqual(combined_units, original_units)
 
 
+    def test_dev_only_graph_does_not_prove_cross_package_input_independence(self):
+        # The production library reads a dev dependency's file directly.
+        # A source-only edit leaves manifests/features/API unchanged, yet its
+        # downstream behavior changes even in a separate Cargo invocation.
+        self.write('.gitignore', 'target/\nCargo.lock\n')
+        self.write('Cargo.toml', '[workspace]\nresolver="2"\nmembers=["crates/*"]\n')
+        manifest = '[package]\nname="{name}"\nversion="0.1.0"\nedition="2021"\n'
+        self.write('crates/core/Cargo.toml', manifest.format(name='core'))
+        self.write('crates/core/src/lib.rs',
+                   'pub fn value() -> &\'static str { include_str!("shared.txt") }\n')
+        input_path = 'crates/core/src/shared.txt'
+        self.write(input_path, 'good')
+        self.write('crates/consumer/Cargo.toml', manifest.format(name='consumer') +
+                   '[dev-dependencies]\ncore={path="../core"}\n')
+        self.write('crates/consumer/src/lib.rs',
+                   'pub fn value() -> &\'static str { include_str!("../../core/src/shared.txt") }\n')
+        self.write('crates/consumer/tests/dev.rs',
+                   '#[test] fn dev_case() { assert_eq!(core::value(), consumer::value()); }\n')
+        self.write('crates/other/Cargo.toml', manifest.format(name='other') +
+                   '[dependencies]\nconsumer={path="../consumer"}\n')
+        self.write('crates/other/src/lib.rs', 'pub fn value() -> &\'static str { consumer::value() }\n')
+        self.write('crates/other/tests/observed.rs',
+                   '#[test] fn observed() { assert_eq!(other::value(), "good"); }\n')
+        base = self.commit()
+
+        env = dict(os.environ, CARGO_TARGET_DIR=str(Path.cwd() / 'target'))
+        env.pop('RUSTC_WRAPPER', None)
+        def run(*args):
+            return subprocess.run(['cargo', *args, '--offline'], env=env,
+                                  text=True, capture_output=True, timeout=60)
+
+        def success(*args, named_test=None):
+            result = run(*args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            if named_test:
+                self.assertIn(named_test + ' ... ok', result.stdout)
+
+        success('test', '-p', 'other', '--test', 'observed', named_test='observed')
+        self.write(input_path, 'bad')
+        candidate = self.commit()
+        self.assertEqual(self.git('diff', '--name-only', base, candidate), input_path)
+        for tree in (base, candidate):
+            edges = selector.cargo_graph(tree)[2]['__dependency_kind_edges__']
+            self.assertEqual({kind for dep, consumer, kind in edges
+                              if (dep, consumer) == ('core', 'consumer')}, {'dev'})
+            self.assertIn(('consumer', 'other', 'normal'), edges)
+
+        success('test', '-p', 'consumer', '--test', 'dev', named_test='dev_case')
+        success('check', '-p', 'other', '--tests')
+        result = run('test', '-p', 'other', '--test', 'observed')
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('observed ... FAILED', result.stdout)
+        self.assertIn('assertion', result.stdout + result.stderr)
+
 class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
     source = 'crates/oasis7_chain_runtime/src/host/node_lifecycle/formal_full_sync.rs'
 
