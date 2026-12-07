@@ -79,7 +79,7 @@
       "crates/oasis7_distfs/src/feedback/tests.rs": "203c067a658b0f781bba1fb5172240ee42940cbdec0e5f9854f5ef771d84decf"
     },
     "anchors": {
-      "crates/oasis7_distfs/src/lib.rs": "062674108d9c7607229ea8ac75dc1b286e6b48d5bea47042e05fdc48730ff4e6"
+      "crates/oasis7_distfs/src/lib.rs": "fcf79d8cf97ed80d3e7d27fe43c49d6d14dc0923285c45651d33c5825d925a22"
     }
   },
   "fast_test_inventory_version": 1,
