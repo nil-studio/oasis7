@@ -14,7 +14,6 @@ fn hex(v: &str) -> bool {
 fn canonical<T: Serialize>(domain: &str, value: &T) -> Result<Vec<u8>, InvalidSourceRevocation> {
     oasis7_wasm_abi::encode_canonical_cbor(&(domain, value)).map_err(|_| InvalidSourceRevocation)
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AccountSecurityStateV1 {
@@ -22,14 +21,12 @@ pub struct AccountSecurityStateV1 {
     pub policy_version: DecimalU64,
     pub security_version: DecimalU64,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CredentialSecurityStateV1 {
     pub state: String,
     pub version: DecimalU64,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionSecurityStateV1 {
@@ -42,7 +39,6 @@ pub struct SessionSecurityStateV1 {
     pub expires_at: DecimalU64,
     pub idle_expires_at: DecimalU64,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RevokedSourceV1 {
@@ -121,7 +117,6 @@ impl RevokedSourceV1 {
         }
     }
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceRevocationEventV1 {
@@ -176,7 +171,6 @@ impl SourceRevocationEventV1 {
         canonical("oasis7.custody.source-revocation.v1", self)
     }
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignedSourceRevocationEventV1 {
@@ -195,13 +189,11 @@ impl SignedSourceRevocationEventV1 {
         )?))
     }
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceClosureStateV1 {
     Closed,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceClosureAckV1 {
@@ -250,28 +242,24 @@ impl SourceClosureAckV1 {
         canonical("oasis7.custody.source-closure-ack.v1", self)
     }
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignedSourceClosureAckV1 {
     pub ack: SourceClosureAckV1,
     pub signature: String,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceRevocationsPollRequestV1 {
     pub api_version: u8,
     pub limit: u8,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceRevocationsPollResponseV1 {
     pub api_version: u8,
     pub events: Vec<SignedSourceRevocationEventV1>,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceRevocationAckResultV1 {
@@ -282,13 +270,11 @@ pub struct SourceRevocationAckResultV1 {
 }
 
 /// Signed, permanently fenced summary after the bounded full-event journal fills.
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceCheckpointStateV1 {
     PermanentFence,
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceRevocationCheckpointV1 {
@@ -343,7 +329,6 @@ impl SourceRevocationCheckpointV1 {
         canonical("oasis7.custody.source-revocation-checkpoint.v1", self)
     }
 }
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SignedSourceRevocationCheckpointV1 {
