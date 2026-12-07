@@ -639,6 +639,18 @@ class PostgresExecution(unittest.TestCase):
         fork = selector.full_plan(config, 'candidate-full', unrelated, policy_ref=populated)
         self.assertTrue(fork['postgres_test_contract']['required'])
 
+    def test_distfs_clippy_allows_additional_non_ordinary_library_package(self):
+        original = json.loads((HERE / 'ci-required-scope.json').read_text())
+        expanded = copy.deepcopy(original)
+        expanded['package_groups']['oasis7_protected_bft'] = ['distfs', 'formal_process']
+        expanded['package_capabilities']['oasis7_protected_bft'] = {'ordinary_package': False}
+        with self.assertRaisesRegex(ValueError, 'invalid DistFS Clippy command argv'):
+            selector.validate_distfs_clippy_commands(expanded)
+        expanded['distfs_clippy_commands'][0] = [
+            '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '-p', 'oasis7_protected_bft', '--lib',
+        ]
+        selector.validate_distfs_clippy_commands(expanded)
+
 
 if __name__ == '__main__':
     unittest.main()

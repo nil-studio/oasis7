@@ -17,7 +17,13 @@
       "default_features": true,
       "features": []
     },
-    "case": "protected_bft_v3::postgres_backend::tests::pg_real_sql_and_native_signer_preserve_lease_and_unknown_commit"
+    "case": "protected_bft_v3::postgres_backend::tests::pg_real_sql_and_native_signer_preserve_lease_and_unknown_commit",
+    "handoff": {
+      "package": "oasis7_protected_bft",
+      "target_name": "oasis7_protected_bft",
+      "module": "crates/oasis7_protected_bft/src/protected_bft_v3/postgres_backend.rs",
+      "source": "crates/oasis7_protected_bft/src/protected_bft_v3/postgres_backend/tests.rs"
+    }
   },
   "ordinary_dynamic_partition_version": 1,
   "ordinary_universal_sharding_version": 1,

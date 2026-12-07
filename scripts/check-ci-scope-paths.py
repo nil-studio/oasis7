@@ -69,29 +69,6 @@ def _postgres_prerequisite_paths(repo_root: Path, data: dict) -> set[tuple[str, 
         contract = planner.postgres_test_contract(data)
         if contract is None:
             return set()
-        module, source = (contract[key] for key in ('module', 'source'))
-        if any((repo_root / path).exists() for path in (module, source)):
-            return set()
-        target = contract['target']
-        crate = Path('crates') / target['package']
-        manifest = tomllib.loads((repo_root / crate / 'Cargo.toml').read_text())
-        library = manifest.get('lib', {})
-        lib_path = library.get('path', 'src/lib.rs')
-        if (manifest['package']['name'] != target['package']
-                or library.get('name', target['package'].replace('-', '_')) != target['target_name']
-                or library.get('test', True) is not True or library.get('required-features', [])
-                or not isinstance(lib_path, str) or Path(lib_path).is_absolute()
-                or '..' in Path(lib_path).parts or Path(lib_path).as_posix() != lib_path
-                or not (repo_root / crate / lib_path).is_file()):
-            return set()
-        lib_dir = crate / Path(lib_path).parent
-        relative = Path(module).relative_to(lib_dir)
-        prefix = '::'.join(relative.with_suffix('').parts) + '::tests::'
-        if (source != module[:-3] + '/tests.rs' or module == (crate / lib_path).as_posix()
-                or not (repo_root / module).parent.is_dir()
-                or not contract['case'].startswith(prefix)
-                or '::' in contract['case'][len(prefix):]):
-            return set()
         # Only one pre-registered test owner may satisfy the same immutable
         # PostgreSQL prerequisite while scripts/ tests move into scripts/tests/.
         test_candidates = ('scripts/ci-postgres.test.py',
@@ -117,7 +94,38 @@ def _postgres_prerequisite_paths(repo_root: Path, data: dict) -> set[tuple[str, 
                            or not (repo_root / test).is_file() for test in tests)
                     or (path in resources[:2] and runner_test not in tests)):
                 return set()
-        return {('postgres_test_contract', 'module'), ('postgres_test_contract', 'source')}
+        result: set[tuple[str, ...]] = set()
+        module, source = (contract[key] for key in ('module', 'source'))
+        if not any((repo_root / path).exists() for path in (module, source)):
+            target = contract['target']
+            crate = Path('crates') / target['package']
+            manifest = tomllib.loads((repo_root / crate / 'Cargo.toml').read_text())
+            library = manifest.get('lib', {})
+            lib_path = library.get('path', 'src/lib.rs')
+            if (manifest['package']['name'] == target['package']
+                    and library.get('name', target['package'].replace('-', '_')) == target['target_name']
+                    and library.get('test', True) is True and not library.get('required-features', [])
+                    and isinstance(lib_path, str) and not Path(lib_path).is_absolute()
+                    and '..' not in Path(lib_path).parts and Path(lib_path).as_posix() == lib_path
+                    and (repo_root / crate / lib_path).is_file()):
+                lib_dir = crate / Path(lib_path).parent
+                relative = Path(module).relative_to(lib_dir)
+                prefix = '::'.join(relative.with_suffix('').parts) + '::tests::'
+                if (source == module[:-3] + '/tests.rs' and module != (crate / lib_path).as_posix()
+                        and (repo_root / module).parent.is_dir()
+                        and contract['case'].startswith(prefix)
+                        and '::' not in contract['case'][len(prefix):]):
+                    result.update({('postgres_test_contract', 'module'), ('postgres_test_contract', 'source')})
+        handoff = contract.get('handoff')
+        if handoff is not None and not any((repo_root / handoff[key]).exists() for key in ('module', 'source')):
+            handoff_lib_dir = Path('crates') / handoff['package'] / 'src'
+            handoff_relative = Path(handoff['module']).relative_to(handoff_lib_dir)
+            handoff_prefix = '::'.join(handoff_relative.with_suffix('').parts) + '::tests::'
+            if (contract['case'].startswith(handoff_prefix)
+                    and '::' not in contract['case'][len(handoff_prefix):]):
+                result.update({('postgres_test_contract', 'handoff', 'module'),
+                               ('postgres_test_contract', 'handoff', 'source')})
+        return result
     except (KeyError, TypeError, ValueError, OSError):
         return set()
 
@@ -142,7 +150,12 @@ def find_missing_scope_paths(repo_root: Path, scope_file: Path | None = None) ->
                 walk(item, f"{trail}[{idx}]", (*location, idx))
         elif isinstance(obj, str):
             if is_exact_repo_path(obj):
-                product_source = location in {('postgres_test_contract', 'module'), ('postgres_test_contract', 'source')}
+                product_source = location in {
+                    ('postgres_test_contract', 'module'),
+                    ('postgres_test_contract', 'source'),
+                    ('postgres_test_contract', 'handoff', 'module'),
+                    ('postgres_test_contract', 'handoff', 'source'),
+                }
                 absent = not (repo_root / obj).is_file() if product_source else not (repo_root / obj).exists()
                 if absent and location not in prerequisites:
                     missing.append((trail, obj))
