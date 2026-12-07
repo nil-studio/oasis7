@@ -370,3 +370,46 @@ fn sealed_regex_v2_complete_original_diagnostic_and_v1_compatibility() {
     drop(error);
     assert_eq!(pool.used.load(Ordering::Acquire), 0);
 }
+
+#[test]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+fn sealed_regex_v2_provider_cancel_keeps_its_cause_and_returns_charges() {
+    let file = sealed();
+    let pool = Pool {
+        used: AtomicUsize::new(0),
+        max: 300 << 20,
+    };
+    let allocator = &pool;
+    let stop = AtomicBool::new(false);
+    let mut host = BoundedWorkerSandboxV1 {
+        executable: WorkerExecutableV1::SealedFd(&file),
+        allocator: &allocator,
+        limits: limits(),
+        cancelled: &stop,
+    };
+    let mut provider_phase_seen = false;
+    let result = host.match_regex_batch_v2(
+        &[RegexProbeV1 {
+            pattern: "^a+$",
+            text: Some("aaa"),
+        }],
+        &mut || {
+            // Initial pre-scan checks have no charge. Only cancel once the
+            // real provider's process/result admission is held; this exercises
+            // its error return, rather than the early cancellation fast path.
+            if pool.used.load(Ordering::Acquire) != 0 {
+                provider_phase_seen = true;
+                true
+            } else {
+                false
+            }
+        },
+    );
+    assert!(provider_phase_seen);
+    assert!(matches!(result, Err(RegexWorkerErrorV2::Cancelled)));
+    assert_eq!(pool.used.load(Ordering::Acquire), 0);
+}

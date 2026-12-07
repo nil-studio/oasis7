@@ -443,6 +443,11 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
             if work_failed {
                 return Err(RegexWorkerErrorV2::Work);
             }
+            // The provider reports cancellation as a host failure. Recover the
+            // caller's latched cause before classifying that provider result.
+            if cancelled() {
+                return Err(RegexWorkerErrorV2::Cancelled);
+            }
             match result {
                 Err(error) => return Err(RegexWorkerErrorV2::Host(error)),
                 Ok(Some(_)) => return Err(RegexWorkerErrorV2::Protocol),
