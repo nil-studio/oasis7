@@ -10,7 +10,7 @@
 
 ### 1.1 问题与背景
 
-作为持久工业模拟与智能体协作游戏的基础设施，Oasis7 需要高频、确定性且运维可控的权威提交底座。现行 `protected_bft_v3`（`crates/oasis7_distfs/src/protected_bft_v3/backend.rs` 中的 `BftSignerBackendV3`）在演进过程中将五类异构职责叠加进了同一个受保护原子后端：
+作为持久工业模拟与智能体协作游戏的基础设施，Oasis7 需要高频、确定性且运维可控的权威提交底座。现行 `protected_bft_v3`（`crates/oasis7_protected_bft/src/protected_bft_v3/backend.rs` 中的 `BftSignerBackendV3`）在演进过程中将五类异构职责叠加进了同一个受保护原子后端：
 
 1. 不可导出 Ed25519 私钥签名；
 2. 跨进程租约抢占与 `lease_generation` fencing；

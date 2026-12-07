@@ -430,8 +430,21 @@ print(f'test result: ok. {count} passed; 0 failed; 0 ignored; 0 measured; 1 filt
         self.assertEqual(command.evidence(frontend, '# tests 0\n# pass 0\n', 0, 'viewer_js_required')['status'], 'incomplete')
         self.assertEqual(command.evidence(browser, node, 0, 'viewer_js_required')['status'], 'incomplete')
         self.assertEqual(command.evidence(browser, structured, 0, 'viewer_js_required')['tests_executed'], 26)
-        for invalid in [structured.replace('26', 'true'), structured.replace('true', '"true"')]:
+        for invalid in [structured.replace('26', 'true'), structured.replace('true', '"true"'),
+                        structured.replace('26', '7')]:
             self.assertEqual(command.evidence(browser, invalid, 0, 'viewer_js_required')['status'], 'incomplete')
+        browser_fast = [
+            *browser,
+            '--cases', command.REQUIRED_VIEWER_BFR_CASES_CSV,
+            '--viewports', command.REQUIRED_VIEWER_BFR_VIEWPORTS_CSV,
+        ]
+        structured_fast = '{"expected_count":7,"count_ok":true,"passed":true}\n'
+        self.assertEqual(command.evidence(browser_fast, structured_fast, 0, 'viewer_js_required')['tests_executed'], 7)
+        self.assertEqual(command.evidence(browser_fast, structured, 0, 'viewer_js_required')['status'], 'incomplete')
+        self.assertEqual(
+            command.evidence([*browser, '--cases', 'p01-loading'], '{"expected_count":1,"count_ok":true,"passed":true}\n', 0, 'viewer_js_required')['status'],
+            'incomplete',
+        )
 
     def test_command_summary_preserves_flat_tap_and_rejects_fixture_environment_leaks(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -1330,8 +1343,11 @@ if role=='node' and '--test' in args:
   assert any(arg.endswith('browser-orthogonal-blob.test.mjs') for arg in args) and (root/'target/blob.complete').exists();tap(42);sys.exit(0)
  tap(1);sys.exit(0)
 if role=='node' and args and args[0].endswith('browser-functional-regression.mjs'):
- assert (root/'target/visual.complete').exists();assert args[-1]=='--skip-build'
- print(json.dumps({{'expected_count':26,'count_ok':True,'passed':True}}));sys.exit(0)
+ assert (root/'target/visual.complete').exists();assert args[1]=='--skip-build'
+ if len(args)==2:
+  print(json.dumps({{'expected_count':26,'count_ok':True,'passed':True}}));sys.exit(0)
+ assert args[2:]==['--cases',{command.REQUIRED_VIEWER_BFR_CASES_CSV!r},'--viewports',{command.REQUIRED_VIEWER_BFR_VIEWPORTS_CSV!r}]
+ print(json.dumps({{'expected_count':7,'count_ok':True,'passed':True}}));sys.exit(0)
 if role=='node' and args and args[0].endswith('viewer-auth-browser-security-smoke.mjs'):
  assert (root/'target/visual.complete').exists()
  print(json.dumps({{'expected_count':1,'count_ok':True,'passed':True}}));sys.exit(0)
@@ -1457,6 +1473,124 @@ raise SystemExit('unexpected build/install/command '+repr((role,args)))
         with mock.patch.dict(os.environ, inherited):
             env = entry.execution_environment()
         self.assertFalse(set(inherited) & set(env))
+
+    def test_viewer_fast_tiers_defer_orthogonal_and_narrow_bfr_while_rejecting_unearned_downgrade(self):
+        fixture_base = self.commit()
+        targeted_plan = dict(scope='targeted', execution_profile='pr-fast', test_policy_changed=False)
+        scenarios = (
+            (
+                'non_orthogonal_ui_card',
+                'crates/oasis7_viewer/software_safe_src/war_declaration_quote_card.jsx',
+                {'orthogonal': 'deferred', 'bfr': 'required'},
+                21,
+                10,
+            ),
+            (
+                'responsive_css_escalates_bfr_only',
+                'crates/oasis7_viewer/viewer_base.css',
+                {'orthogonal': 'deferred', 'bfr': 'full'},
+                21,
+                29,
+            ),
+            (
+                'browser_game_client_rust_escalates_orthogonal_only',
+                'crates/oasis7_browser_game_client/src/lib.rs',
+                {'orthogonal': 'full', 'bfr': 'required'},
+                24,
+                10,
+            ),
+            (
+                'orthogonal_js_and_prompt_escalate_both',
+                'crates/oasis7_viewer/package.json',
+                {'orthogonal': 'full', 'bfr': 'full'},
+                24,
+                29,
+            ),
+        )
+        for label, rel_path, expected_tiers, expected_cmd_count, expected_biz_count in scenarios:
+            with self.subTest(scenario=label):
+                self.git('checkout', '-q', fixture_base)
+                self.write(rel_path, f'// {label}\n')
+                head = self.commit()
+                res = dict(
+                    self.result(),
+                    base_sha=fixture_base,
+                    source_sha=head,
+                    plan=dict(targeted_plan),
+                    input=dict(changes=[dict(origin='committed', status='M', path=rel_path)]),
+                )
+                self.assertEqual(entry._resolve_local_viewer_js_tiers(res), expected_tiers)
+                run_dir = Path(self.temp.name) / f'run-{label}'
+                run_dir.mkdir()
+                for marker in ('sender.complete', 'blob.complete', 'build.complete', 'ui.complete', 'visual.complete'):
+                    (self.root / 'target' / marker).unlink(missing_ok=True)
+                with (run_dir / 'fixture-output.log').open('w') as log, contextlib.redirect_stderr(log):
+                    entry.execute(self.root, self.args, res, run_dir, self.env)
+                self.assertEqual(res['status'], 'passed')
+                cmds = res['groups'][0]['commands']
+                self.assertEqual(len(cmds), expected_cmd_count)
+                self.assertEqual(res['groups'][0]['business_tests_executed'], expected_biz_count)
+                bindgen = res['viewer_tools']['wasm_bindgen']
+                self.assertTrue(entry.viewer_complete(cmds, 'viewer_js_required', bindgen, viewer_tiers=expected_tiers))
+                if expected_tiers != {'orthogonal': 'full', 'bfr': 'full'}:
+                    # Unearned downgrade must be rejected when full tiers are required
+                    self.assertFalse(entry.viewer_complete(cmds, 'viewer_js_required', bindgen))
+
+        # Rename from sensitive orthogonal source to benign UI filename must still escalate orthogonal
+        rename_res = dict(
+            self.result(),
+            plan=dict(targeted_plan),
+            input=dict(changes=[dict(
+                origin='committed',
+                status='R100',
+                old_path='crates/oasis7_viewer/software_safe_src/orthogonal_browser_blob.js',
+                path='crates/oasis7_viewer/software_safe_src/war_declaration_quote_card.jsx',
+            )]),
+        )
+        self.assertEqual(entry._resolve_local_viewer_js_tiers(rename_res), {'orthogonal': 'full', 'bfr': 'required'})
+        for full_plan in (
+            dict(targeted_plan, scope='full'),
+            dict(targeted_plan, scope='explicit-full'),
+            dict(targeted_plan, execution_profile='periodic-full'),
+            dict(targeted_plan, execution_profile='candidate-full'),
+            dict(targeted_plan, test_policy_changed=True),
+        ):
+            self.assertEqual(
+                command.resolve_viewer_js_tiers(full_plan, ['crates/oasis7_viewer/software_safe_src/war_declaration_quote_card.jsx']),
+                {'orthogonal': 'full', 'bfr': 'full'},
+            )
+        for dot_path in (
+            '.github/actions/setup-ci-browser/action.yml',
+            './.github/workflows/rust.yml',
+            './/.github/workflows/rust.yml',
+            '.cargo/config',
+            '.cargo/config.toml',
+            './.cargo/config.toml',
+            '/crates/oasis7_viewer/software_safe_src/war_declaration_quote_card.jsx',
+        ):
+            with self.subTest(dot_path=dot_path):
+                self.assertTrue(command.requires_full_viewer_bfr_path(dot_path))
+                self.assertTrue(command.requires_full_json_features_path(dot_path))
+        for bfr_sensitive in (
+            'crates/oasis7_viewer/scripts/viewer-static-files.mjs',
+            'crates/oasis7_viewer/scripts/viewer-compat-aliases.mjs',
+            'crates/oasis7_viewer/software_safe_src/main.jsx',
+            'crates/oasis7_viewer/software_safe_src/main.visual-test.jsx',
+            'crates/oasis7_viewer/software_safe_src/pixel_world_bevy_bridge.js',
+            'crates/oasis7_viewer/software_safe_src/pixel_world_mobile_safe_area.js',
+            'crates/oasis7_viewer/software_safe_src/viewer_control_loss_module.js',
+            'crates/oasis7_viewer/software_safe_src/viewer_ui_cards.jsx',
+            'crates/oasis7_viewer/software_safe_src/viewer_semantic_timeout_module.js',
+            'crates/oasis7_viewer/software_safe_src/viewer_auth_surface_module.js',
+            'crates/oasis7_viewer/software_safe_src/viewer_authoritative_recovery_module.js',
+            'crates/oasis7_viewer/software_safe_src/viewer_session_register_module.js',
+            'crates/oasis7_viewer/software_safe_src/viewer_navigation.jsx',
+            'crates/oasis7_viewer/software_safe_src/viewer_details_panel.jsx',
+            'crates/oasis7_viewer/software_safe_src/viewer_world_stage_hero.jsx',
+        ):
+            with self.subTest(bfr_sensitive=bfr_sensitive):
+                self.assertTrue(command.requires_full_viewer_bfr_path(bfr_sensitive))
+        self.assertTrue(command.requires_full_viewer_orthogonal_path('crates/oasis7_viewer/scripts/viewer-compat-aliases.mjs'))
 
 
 class WorkflowAdvisoryTests(GitFixture):

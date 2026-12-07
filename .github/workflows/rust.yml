@@ -736,8 +736,8 @@ jobs:
               'oasis7_hosted_access', 'oasis7_model_provider', 'oasis7_net',
               'oasis7_node', 'oasis7_protected_bft', 'oasis7_runtime', 'oasis7_runtime_host',
               'oasis7_simulator', 'oasis7_wasm_executor', 'oasis7_wasm_materializer',
-              'oasis7_wasm_router', 'oasis7_wasm_store', 'oasis7_world_projection',
-              'oasis7_world_service', 'oasis7_world_state',
+              'oasis7_wasm_router', 'oasis7_wasm_store', 'oasis7_world_incremental',
+              'oasis7_world_projection', 'oasis7_world_service', 'oasis7_world_state',
           }
           def client_path_relevant(path):
               return (

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Execute the real profile dispatcher with recording Cargo functions."""
+import importlib.util
 import json
 import os
 import re
@@ -1771,8 +1772,224 @@ run_group viewer_js_required
         for options in [dict(failing='build'), dict(cancel=True), dict(timeout=True)]:
             with self.subTest(options=options), tempfile.TemporaryDirectory(prefix='oasis7-viewer-local-') as directory:
                 result, events = self.viewer_fixture(directory, local_entry=True, **options)
-            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertNotEqual(result.returncode, 0, result.stderr)
             self.assertFalse(set(['visual', 'browser', 'smoke']) & {role for role, _ in events})
+
+    def test_viewer_gha_tiering_handles_two_parent_pr_merges_push_and_fail_closed_full_scopes(self):
+        spec = importlib.util.spec_from_file_location('viewer_cmd_contract', ROOT / 'scripts/ci-local-check-command.py')
+        local_cmd = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(local_cmd)
+        expected_fast_suffix = f"|{local_cmd.REQUIRED_VIEWER_BFR_CASES_CSV}|{local_cmd.REQUIRED_VIEWER_BFR_VIEWPORTS_CSV}"
+
+        with tempfile.TemporaryDirectory(prefix='oasis7-viewer-gha-tier-') as directory:
+            root = Path(directory)
+            repo = root / 'repo'
+            repo.mkdir()
+            git_env = dict(
+                os.environ,
+                GIT_AUTHOR_NAME='CI',
+                GIT_AUTHOR_EMAIL='ci@example.invalid',
+                GIT_COMMITTER_NAME='CI',
+                GIT_COMMITTER_EMAIL='ci@example.invalid',
+            )
+            subprocess.run(['git', 'init', '-q'], cwd=repo, env=git_env, check=True)
+            for rel in (
+                'Cargo.lock',
+                'crates/oasis7_browser_game_client/src/lib.rs',
+                'crates/oasis7_viewer/viewer.html',
+                'crates/oasis7_viewer/viewer_base.css',
+                'crates/oasis7_viewer/software_safe_src/orthogonal_browser_outbox.js',
+                'crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx',
+            ):
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text('// base\n')
+            subprocess.run(['git', 'add', '-A'], cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'base'], cwd=repo, env=git_env, check=True)
+            base_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+
+            # Main advances sensitive files (Cargo.lock, Rust client, CSS) after base_sha
+            (repo / 'Cargo.lock').write_text('# main advanced\n')
+            (repo / 'crates/oasis7_browser_game_client/src/lib.rs').write_text('// main rust\n')
+            (repo / 'crates/oasis7_viewer/viewer_base.css').write_text('/* main css */\n')
+            subprocess.run(['git', 'add', '-A'], cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'main-advance'], cwd=repo, env=git_env, check=True)
+            target_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+
+            def make_pr_merge(rel_path, *, merge_tamper=None):
+                subprocess.run(['git', 'checkout', '-q', base_sha], cwd=repo, env=git_env, check=True)
+                p = repo / rel_path
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(f'// pr change {rel_path}\n')
+                subprocess.run(['git', 'add', rel_path], cwd=repo, env=git_env, check=True)
+                subprocess.run(['git', 'commit', '-qm', 'pr-head'], cwd=repo, env=git_env, check=True)
+                src_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+                subprocess.run(['git', 'checkout', '-q', target_sha], cwd=repo, env=git_env, check=True)
+                if merge_tamper is None:
+                    subprocess.run(['git', 'merge', '--no-ff', '-qm', 'pr-merge', src_sha],
+                                   cwd=repo, env=git_env, check=True)
+                else:
+                    subprocess.run(['git', 'merge', '--no-ff', '--no-commit', '-q', src_sha],
+                                   cwd=repo, env=git_env, check=True)
+                    tp = repo / merge_tamper
+                    tp.parent.mkdir(parents=True, exist_ok=True)
+                    tp.write_text('// merge conflict tamper\n')
+                    subprocess.run(['git', 'add', merge_tamper], cwd=repo, env=git_env, check=True)
+                    subprocess.run(['git', 'commit', '-qm', 'pr-merge-tampered'],
+                                   cwd=repo, env=git_env, check=True)
+                merge_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+                return src_sha, merge_sha
+
+            event_file = root / 'event.json'
+            probe_script = '''set -euo pipefail
+source "$1/ci-tests.sh"
+driver_dir="$1"; repo_root="$2"; tier="${3:-required}"
+resolve_oasis7_viewer_js_tiers
+'''
+
+            def resolve_tier(*, event_name, event_payload, range_base, tested_sha,
+                             ci_scope='targeted', tier_arg='required', extra_env=None):
+                event_file.write_text(json.dumps(event_payload))
+                env = {
+                    k: v for k, v in os.environ.items()
+                    if not k.startswith(('GITHUB_', 'OASIS7_')) and k != 'CI_SCOPE'
+                }
+                env.update(
+                    GITHUB_ACTIONS='true',
+                    GITHUB_EVENT_NAME=event_name,
+                    GITHUB_EVENT_PATH=str(event_file),
+                    CI_SCOPE=ci_scope,
+                    OASIS7_PRODUCT_DOC_BASE=range_base,
+                    OASIS7_PRODUCT_DOC_HEAD=tested_sha,
+                    OASIS7_VIEWER_TIER_PYTHON=sys.executable,
+                )
+                if extra_env:
+                    env.update(extra_env)
+                completed = subprocess.run(
+                    ['bash', '-c', probe_script, 'viewer-tier-probe',
+                     str(ROOT / 'scripts'), str(repo), tier_arg],
+                    cwd=repo, env=env, text=True, capture_output=True, timeout=30,
+                )
+                self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+                return completed.stdout.strip()
+
+            # 1) 2-parent PR merge touching only non-orthogonal, non-BFR-core UI file
+            src1, merge1 = make_pr_merge('crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx')
+            pr_event1 = {'pull_request': {'base': {'sha': base_sha}, 'head': {'sha': src1}}}
+            self.assertEqual(
+                resolve_tier(event_name='pull_request', event_payload=pr_event1,
+                             range_base=base_sha, tested_sha=merge1),
+                'deferred|required' + expected_fast_suffix,
+            )
+
+            # 2) Full scopes / periodic-full / force-full / wrong HEAD all fail closed to full|full||
+            for bad_label, kwargs in (
+                ('scope_full', dict(ci_scope='full')),
+                ('scope_explicit_full', dict(ci_scope='explicit-full')),
+                ('tier_full', dict(tier_arg='full')),
+                ('force_full_superset', dict(extra_env={'OASIS7_FORCE_FULL_VIEWER_TIER': '1'})),
+                ('wrong_tested_head', dict(tested_sha=base_sha)),
+                ('wrong_source_parent', dict(event_payload={'pull_request': {'base': {'sha': base_sha}, 'head': {'sha': target_sha}}})),
+                ('non_ancestor_pr_base', dict(event_payload={'pull_request': {'base': {'sha': src1}, 'head': {'sha': src1}}})),
+                ('invalid_policy_changed_env', dict(extra_env={'OASIS7_CI_TEST_POLICY_CHANGED': 'unexpected'})),
+            ):
+                with self.subTest(fail_closed=bad_label):
+                    call_kwargs = dict(
+                        event_name='pull_request',
+                        event_payload=pr_event1,
+                        range_base=base_sha,
+                        tested_sha=merge1,
+                    )
+                    call_kwargs.update(kwargs)
+                    self.assertEqual(resolve_tier(**call_kwargs), 'full|full||')
+            self.assertEqual(
+                resolve_tier(
+                    event_name='pull_request',
+                    event_payload=pr_event1,
+                    range_base=base_sha,
+                    tested_sha=merge1,
+                    extra_env={'OASIS7_CI_TEST_POLICY_CHANGED': 'true'},
+                ),
+                'full|full' + expected_fast_suffix,
+            )
+
+            # 3) Merge commit altering orthogonal JS or viewer.html relative to target_sha escalates fail-closed
+            src_t1, merge_t1 = make_pr_merge(
+                'crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx',
+                merge_tamper='crates/oasis7_viewer/software_safe_src/orthogonal_browser_outbox.js',
+            )
+            self.assertEqual(
+                resolve_tier(
+                    event_name='pull_request',
+                    event_payload={'pull_request': {'base': {'sha': base_sha}, 'head': {'sha': src_t1}}},
+                    range_base=base_sha,
+                    tested_sha=merge_t1,
+                ),
+                'full|required' + expected_fast_suffix,
+            )
+            src_t2, merge_t2 = make_pr_merge(
+                'crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx',
+                merge_tamper='crates/oasis7_viewer/viewer.html',
+            )
+            self.assertEqual(
+                resolve_tier(
+                    event_name='pull_request',
+                    event_payload={'pull_request': {'base': {'sha': base_sha}, 'head': {'sha': src_t2}}},
+                    range_base=base_sha,
+                    tested_sha=merge_t2,
+                ),
+                'deferred|full' + expected_fast_suffix,
+            )
+
+            # 3b) Unattested .rs change in GHA fails closed for test_policy_changed -> full|full;
+            # explicit OASIS7_CI_TEST_POLICY_CHANGED=false allows full|required
+            src_rs, merge_rs = make_pr_merge('crates/oasis7_browser_game_client/src/session.rs')
+            pr_event_rs = {'pull_request': {'base': {'sha': base_sha}, 'head': {'sha': src_rs}}}
+            self.assertEqual(
+                resolve_tier(
+                    event_name='pull_request',
+                    event_payload=pr_event_rs,
+                    range_base=base_sha,
+                    tested_sha=merge_rs,
+                ),
+                'full|full' + expected_fast_suffix,
+            )
+            self.assertEqual(
+                resolve_tier(
+                    event_name='pull_request',
+                    event_payload=pr_event_rs,
+                    range_base=base_sha,
+                    tested_sha=merge_rs,
+                    extra_env={'OASIS7_CI_TEST_POLICY_CHANGED': 'false'},
+                ),
+                'full|required' + expected_fast_suffix,
+            )
+
+            # 4) Linear main-fast push range
+            subprocess.run(['git', 'checkout', '-q', target_sha], cwd=repo, env=git_env, check=True)
+            (repo / 'crates/oasis7_viewer/software_safe_src/world_feed_panel.jsx').write_text('// push ui\n')
+            subprocess.run(['git', 'add', '-A'], cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'push-ui'], cwd=repo, env=git_env, check=True)
+            push_head = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+            self.assertEqual(
+                resolve_tier(
+                    event_name='push',
+                    event_payload={'before': target_sha, 'after': push_head},
+                    range_base=target_sha,
+                    tested_sha=push_head,
+                ),
+                'deferred|required' + expected_fast_suffix,
+            )
+            # Widened range_base back to base_sha includes main's Cargo.lock + Rust + CSS advance -> full|full
+            self.assertEqual(
+                resolve_tier(
+                    event_name='push',
+                    event_payload={'before': target_sha, 'after': push_head},
+                    range_base=base_sha,
+                    tested_sha=push_head,
+                ),
+                'full|full' + expected_fast_suffix,
+            )
 
 
 class MaterializedDualContractAndZeroEngineImportTests(unittest.TestCase):

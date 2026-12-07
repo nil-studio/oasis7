@@ -70,11 +70,24 @@ JSON_FEATURES_ESCALATION_PREFIXES = (
 )
 
 
-def requires_full_json_features_path(path):
+def _normalize_repo_path(path):
     if not isinstance(path, str) or any(0xDC80 <= ord(ch) <= 0xDCFF for ch in path):
-        return True
-    normalized = path.replace('\\', '/').lstrip('./')
-    if not normalized:
+        return None
+    normalized = path.replace('\\', '/')
+    if normalized.startswith('/') or '//' in normalized:
+        return None
+    while normalized.startswith('./'):
+        normalized = normalized[2:]
+    normalized = normalized.rstrip('/')
+    if (not normalized or normalized in ('.', '..')
+            or '/./' in f'/{normalized}/' or '/../' in f'/{normalized}/'):
+        return None
+    return normalized
+
+
+def requires_full_json_features_path(path):
+    normalized = _normalize_repo_path(path)
+    if normalized is None:
         return True
     if normalized in JSON_FEATURES_EXACT_ESCALATION_PATHS or normalized in JSON_FEATURES_LOCAL_MANIFESTS:
         return True
@@ -115,6 +128,167 @@ def action_seed_fixture_command(command, group):
     return (command[:4] == ['env', '-u', 'RUSTC_WRAPPER', 'cargo']
             and any(command[i:i + 2] == ['-p', 'action_seed_codegen']
                     for i in range(4, len(command) - 1)))
+
+
+REQUIRED_VIEWER_BFR_CASES = (
+    'p01-loading',
+    'p02-success',
+    'p03-rejected',
+    'p04-signing-deferred',
+    'p05-duplicate-out-of-order',
+    'p06-reconnect-recovery',
+    'p07-unmount-remount',
+)
+REQUIRED_VIEWER_BFR_CASES_CSV = ','.join(REQUIRED_VIEWER_BFR_CASES)
+REQUIRED_VIEWER_BFR_VIEWPORTS_CSV = 'desktop'
+FULL_VIEWER_BFR_EXPECTED_COUNT = 26
+REQUIRED_VIEWER_BFR_EXPECTED_COUNT = len(REQUIRED_VIEWER_BFR_CASES)
+
+VIEWER_ORTHOGONAL_SAFE_PREFIXES = (
+    'crates/oasis7_viewer/',
+    'scripts/viewer/',
+    'doc/',
+    'site/',
+)
+VIEWER_ORTHOGONAL_ESCALATION_EXACT = frozenset((
+    'crates/oasis7_viewer/package.json',
+    'crates/oasis7_viewer/package-lock.json',
+))
+VIEWER_ORTHOGONAL_ESCALATION_PREFIXES = (
+    'crates/oasis7_viewer/vite',
+    'crates/oasis7_viewer/scripts/finalize-software-safe-build',
+    'crates/oasis7_viewer/scripts/viewer-compat-aliases',
+    'crates/oasis7_viewer/scripts/viewer-local-output',
+    'crates/oasis7_viewer/scripts/browser-orthogonal-',
+    'crates/oasis7_viewer/software_safe_src/orthogonal_browser_',
+    'crates/oasis7_viewer/software_safe_src/browser_game_protocol',
+    'crates/oasis7_viewer/software_safe_src/browser_game_identity',
+)
+
+VIEWER_BFR_ESCALATION_EXACT = frozenset((
+    'Cargo.toml',
+    'Cargo.lock',
+    'rust-toolchain.toml',
+    '.cargo/config',
+    '.cargo/config.toml',
+    'build.rs',
+    'crates/oasis7_viewer/package.json',
+    'crates/oasis7_viewer/package-lock.json',
+    'crates/oasis7_viewer/viewer.html',
+    'crates/oasis7_viewer/software_safe_src/main.jsx',
+    'crates/oasis7_viewer/software_safe_src/main.visual-test.jsx',
+    'crates/oasis7_viewer/software_safe_src/viewer_app.jsx',
+    'crates/oasis7_viewer/software_safe_src/viewer_application.js',
+    'crates/oasis7_viewer/software_safe_src/legacy_core.js',
+    'crates/oasis7_viewer/software_safe_src/pixel_world_bevy_bridge.js',
+    'crates/oasis7_viewer/software_safe_src/pixel_world_mobile_safe_area.js',
+    'crates/oasis7_viewer/software_safe_src/software_safe_constants.js',
+    'crates/oasis7_viewer/software_safe_src/software_safe_state.js',
+    'crates/oasis7_viewer/software_safe_src/target_list_window.jsx',
+    'crates/oasis7_viewer/software_safe_src/viewer_authoritative_recovery_module.js',
+    'crates/oasis7_viewer/software_safe_src/viewer_control_loss_module.js',
+    'crates/oasis7_viewer/software_safe_src/viewer_details_panel.jsx',
+    'crates/oasis7_viewer/software_safe_src/viewer_navigation.jsx',
+    'crates/oasis7_viewer/software_safe_src/viewer_runtime_ack_identity.js',
+    'crates/oasis7_viewer/software_safe_src/viewer_selection_projection_module.js',
+    'crates/oasis7_viewer/software_safe_src/viewer_semantic_timeout_module.js',
+    'crates/oasis7_viewer/software_safe_src/viewer_session_register_module.js',
+    'crates/oasis7_viewer/software_safe_src/viewer_snapshot_ingestion_module.js',
+    'crates/oasis7_viewer/software_safe_src/viewer_targets_panel.jsx',
+    'crates/oasis7_viewer/software_safe_src/viewer_test_startup.js',
+    'crates/oasis7_viewer/software_safe_src/viewer_ui_cards.jsx',
+    'crates/oasis7_viewer/software_safe_src/viewer_ui_primitives.jsx',
+    'crates/oasis7_viewer/software_safe_src/viewer_visual_test_assembly.js',
+    'crates/oasis7_viewer/software_safe_src/viewer_world_stage_hero.jsx',
+    'crates/oasis7_viewer/software_safe_src/viewer_interaction_panel.jsx',
+    'crates/oasis7_viewer/software_safe_src/viewer_interaction_advanced_panels.jsx',
+))
+VIEWER_BFR_ESCALATION_PREFIXES = (
+    '.github/',
+    '.cargo/',
+    'rust-toolchain',
+    'crates/oasis7_viewer/vite',
+    'crates/oasis7_viewer/viewer_',
+    'crates/oasis7_viewer/scripts/browser-functional-regression',
+    'crates/oasis7_viewer/scripts/browser_functional_regression_',
+    'crates/oasis7_viewer/scripts/agent-browser-',
+    'crates/oasis7_viewer/scripts/finalize-software-safe-build',
+    'crates/oasis7_viewer/scripts/viewer-compat-aliases',
+    'crates/oasis7_viewer/scripts/viewer-local-output',
+    'crates/oasis7_viewer/scripts/viewer-static-files',
+    'crates/oasis7_viewer/software_safe_src/viewer_prompt_',
+    'crates/oasis7_viewer/software_safe_src/viewer_feedback_',
+    'crates/oasis7_viewer/software_safe_src/viewer_ws_transport_module',
+    'crates/oasis7_viewer/software_safe_src/viewer_auth_session_module',
+    'crates/oasis7_viewer/software_safe_src/viewer_auth_surface_module',
+    'crates/oasis7_viewer/software_safe_src/viewer_browser_race_',
+    'crates/oasis7_viewer/software_safe_src/viewer_live_control_',
+)
+
+
+def requires_full_viewer_orthogonal_path(path):
+    normalized = _normalize_repo_path(path)
+    if normalized is None:
+        return True
+    if not normalized.startswith(VIEWER_ORTHOGONAL_SAFE_PREFIXES):
+        return True
+    if normalized in VIEWER_ORTHOGONAL_ESCALATION_EXACT:
+        return True
+    return normalized.startswith(VIEWER_ORTHOGONAL_ESCALATION_PREFIXES)
+
+
+def requires_full_viewer_bfr_path(path):
+    normalized = _normalize_repo_path(path)
+    if normalized is None:
+        return True
+    if normalized in VIEWER_BFR_ESCALATION_EXACT:
+        return True
+    if normalized.endswith(('/Cargo.lock', '/build.rs')):
+        return True
+    if normalized.startswith('crates/oasis7_viewer/') and normalized.endswith(('.css', '.html')):
+        return True
+    if normalized.startswith('scripts/') and not normalized.startswith('scripts/viewer/'):
+        return True
+    return normalized.startswith(VIEWER_BFR_ESCALATION_PREFIXES)
+
+
+def resolve_viewer_js_tiers(plan, changed_paths, *, allow_none_profile=False):
+    full = {'orthogonal': 'full', 'bfr': 'full'}
+    if not isinstance(plan, dict):
+        return full
+    if plan.get('scope') != 'targeted' or plan.get('test_policy_changed') is not False:
+        return full
+    allowed_profiles = ('pr-fast', 'main-fast', None) if allow_none_profile else ('pr-fast', 'main-fast')
+    if plan.get('execution_profile') not in allowed_profiles:
+        return full
+    paths = list(changed_paths) if changed_paths is not None else []
+    if not paths or any(not isinstance(p, str) or _normalize_repo_path(p) is None for p in paths):
+        return full
+    return {
+        'orthogonal': 'full' if any(requires_full_viewer_orthogonal_path(p) for p in paths) else 'deferred',
+        'bfr': 'full' if any(requires_full_viewer_bfr_path(p) for p in paths) else 'required',
+    }
+
+
+def viewer_bfr_driver_tier(command):
+    bfr_idx = next(
+        (i for i, arg in enumerate(command)
+         if arg == 'crates/oasis7_viewer/scripts/browser-functional-regression.mjs'
+         or arg.endswith('/browser-functional-regression.mjs')),
+        None,
+    )
+    if bfr_idx is None:
+        return None
+    tail = list(command[bfr_idx + 1:])
+    if tail in ([], ['--skip-build']):
+        return 'full'
+    required_flags = [
+        '--cases', REQUIRED_VIEWER_BFR_CASES_CSV,
+        '--viewports', REQUIRED_VIEWER_BFR_VIEWPORTS_CSV,
+    ]
+    if tail in (required_flags, ['--skip-build', *required_flags]):
+        return 'required'
+    return None
 
 
 def tap_flat_evidence(output):
@@ -247,6 +421,19 @@ def evidence(command, output, returncode, group):
                            or item['passed'] is not True or item['count_ok'] is not True
                            for item in feature_inventory)):
                 status, reason = 'incomplete', 'Action/Rule feature receipt inventory is incomplete or invalid'
+    if (group == 'viewer_js_required' and command
+            and any(arg == 'crates/oasis7_viewer/scripts/browser-functional-regression.mjs'
+                    or arg.endswith('/browser-functional-regression.mjs') for arg in command)):
+        bfr_tier = viewer_bfr_driver_tier(command)
+        if bfr_tier is None:
+            status, reason = 'incomplete', 'unsupported browser-functional-regression arguments'
+        else:
+            bfr_expected = (
+                REQUIRED_VIEWER_BFR_EXPECTED_COUNT if bfr_tier == 'required'
+                else FULL_VIEWER_BFR_EXPECTED_COUNT
+            )
+            if (len(structured) != 1 or expected != bfr_expected or executed != bfr_expected):
+                status, reason = 'incomplete', 'browser-functional-regression case count mismatch for selected tier'
     if returncode:
         status, reason = 'failed', f'command exited {returncode}'
     if (group == 'cargo_tooling_contracts' and returncode == 0

@@ -50,7 +50,8 @@
   "formal_deferred_ordinary_cases": {
     "runtime-tests": [
       "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_actual_world_noise_follower_installs_at_h_plus_two",
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_confirmation_proposal_timeout_recovers_after_original_governance_commit"
+      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_confirmation_proposal_timeout_recovers_after_original_governance_commit",
+      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_multivalue_tests::wire3_node_remote_first_local_selection_is_durable_and_keeps_original_digest"
     ]
   },
   "ordinary_scale_contract": {
@@ -79,7 +80,7 @@
       "crates/oasis7_distfs/src/feedback/tests.rs": "203c067a658b0f781bba1fb5172240ee42940cbdec0e5f9854f5ef771d84decf"
     },
     "anchors": {
-      "crates/oasis7_distfs/src/lib.rs": "062674108d9c7607229ea8ac75dc1b286e6b48d5bea47042e05fdc48730ff4e6"
+      "crates/oasis7_distfs/src/lib.rs": "fcf79d8cf97ed80d3e7d27fe43c49d6d14dc0923285c45651d33c5825d925a22"
     }
   },
   "fast_test_inventory_version": 1,
@@ -164,6 +165,7 @@
       "oasis7_formal_protocol",
       "oasis7_runtime",
       "oasis7_world_state",
+      "oasis7_world_incremental",
       "oasis7_world_projection",
       "oasis7_world_service"
     ]
@@ -259,6 +261,7 @@
       {"package": "oasis7_simulator", "target_kind": "test", "target_name": "oasis7_init_demo", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 7},
       {"package": "oasis7_viewer_codec", "target_kind": "lib", "target_name": "oasis7_viewer_codec", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 2},
       {"package": "oasis7_wasm_materializer", "target_kind": "lib", "target_name": "oasis7_wasm_materializer", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 6},
+      {"package": "oasis7_world_incremental", "target_kind": "lib", "target_name": "oasis7_world_incremental", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 10},
       {"package": "oasis7_world_projection", "target_kind": "lib", "target_name": "oasis7_world_projection", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 85},
       {"package": "oasis7_world_service", "target_kind": "lib", "target_name": "oasis7_world_service", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 15814},
       {"package": "oasis7_world_state", "target_kind": "lib", "target_name": "oasis7_world_state", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 232869},
@@ -944,7 +947,7 @@
     }
   ],
   "oasis7_required_packages": [
-    "oasis7_simulator", "oasis7_runtime", "oasis7_runtime_host", "oasis7_world_state",
+    "oasis7_simulator", "oasis7_runtime", "oasis7_runtime_host", "oasis7_world_state", "oasis7_world_incremental",
     "oasis7_world_projection", "oasis7_world_service", "scenario_test_runner",
     "oasis7_chain_runtime", "oasis7_legacy_viewer_host", "oasis7_executable_image", "oasis7_client_cli", "oasis7_protocol_tools",
     "oasis7_launcher_backend", "oasis7_ops_tools",
@@ -2394,6 +2397,7 @@
     "oasis7_wasm_router": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_wasm_router", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_wasm_sdk": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_wasm_sdk", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_wasm_store": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_wasm_store", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
+    "oasis7_world_incremental": {"ordinary_package": true},
     "oasis7_world_projection": {"ordinary_package": true},
     "oasis7_world_service": {"ordinary_package": true},
     "oasis7_world_state": {
@@ -2423,6 +2427,7 @@
     "oasis7_dev_test_worker": ["workspace_support"],
     "scenario_test_runner": ["oasis7_required"],
     "oasis7_world_state": ["oasis7_required"],
+    "oasis7_world_incremental": ["oasis7_required"],
     "oasis7_world_projection": ["oasis7_required"],
     "oasis7_runtime": ["oasis7_required"],
     "oasis7_runtime_host": ["oasis7_required"],
