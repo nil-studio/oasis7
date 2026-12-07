@@ -12,17 +12,7 @@ fn model() -> Model {
 }
 #[test]
 fn committed_decoder_and_manifest_are_regenerated_from_the_current_original_types() {
-    // Temporary fail-closed inspection of the combined B2 + C1 tree.
-    if let Err(error) = produce(&root(), true, false) {
-        eprintln!("combined frame regeneration rejected: {error}");
-        if let Err(error) = produce(&root(), false, true) {
-            eprintln!("combined Action inspection rejected: {error}");
-        }
-        if let Err(error) = super::wire_profile::inspect(&root()) {
-            eprintln!("combined wire inspection rejected: {error}");
-        }
-        panic!("explicit semantic review and regeneration required");
-    }
+    produce(&root(), true, false).unwrap();
 }
 #[test]
 fn all_current_types_close_and_an_original_new_variant_is_not_a_handwritten_whitelist() {
