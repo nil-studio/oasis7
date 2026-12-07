@@ -14,6 +14,85 @@ selector = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(selector)
 
 
+class HistoricalRetirementRouteProbe(unittest.TestCase):
+    """One-off #8397 real-tree replay; do not merge this diagnostic."""
+    @unittest.skipUnless(os.environ.get('GITHUB_ACTIONS') == 'true', 'hosted diagnostic only')
+    def test_real_tree_retirement_route(self):
+        import time
+        before = '5449e9ef1b22a2ae9a7b10a8148ba26fdb875b9c'
+        after = '65a290b13d4feb50a62fc5755d8c92abca1b76c3'
+        paths = ('crates/oasis7_client_cli/Cargo.toml', 'scripts/cargo-dev-architecture.json')
+        scope_path = 'scripts/ci-required-scope.json'
+        field = 'architecture_registry_retirement_version'
+        started = time.monotonic()
+        def emit(**row):
+            print('o7_8397_route_probe=' + json.dumps(row, sort_keys=True), flush=True)
+
+        root = HERE.parent
+        with tempfile.TemporaryDirectory(prefix='o7-8397-index-') as temp:
+            env = dict(os.environ, GIT_INDEX_FILE=str(Path(temp) / 'index'),
+                       GIT_AUTHOR_NAME='CI diagnostic', GIT_AUTHOR_EMAIL='ci@example.invalid',
+                       GIT_COMMITTER_NAME='CI diagnostic', GIT_COMMITTER_EMAIL='ci@example.invalid')
+            def git(*args, data=None):
+                return subprocess.check_output(['git', '-C', str(root), *args], input=data,
+                                               env=env, stderr=subprocess.PIPE, timeout=45)
+            def synth(parent, replacements):
+                git('read-tree', parent)
+                for path, blob in replacements.items():
+                    oid = git('hash-object', '-w', '--stdin', data=blob).decode().strip()
+                    git('update-index', '--add', '--cacheinfo', '100644', oid, path)
+                tree = git('write-tree').decode().strip()
+                return git('commit-tree', tree, '-p', parent, '-m', 'isolated routing probe').decode().strip()
+
+            try:
+                config = json.loads(git('show', before + ':' + scope_path))
+                enabled = dict(config, **{field: 1})
+                policy = synth(before, {scope_path: json.dumps(enabled).encode()})
+                candidate = synth(policy, {path: git('show', after + ':' + path) for path in paths})
+                mixed = synth(candidate, {'scripts/tests/ci-bin-ownership.test.py':
+                    git('show', after + ':scripts/tests/ci-bin-ownership.test.py')})
+                # Compare real Git objects through the merged planner, with the
+                # synthetic policy kept in a temporary index, never in main.
+                original_cwd = Path.cwd()
+                os.chdir(root)
+                try:
+                    plans = {}
+                    for key, cfg, base, head, authority in (
+                            ('legacy', config, policy, candidate, policy),
+                            ('enabled', enabled, policy, candidate, policy),
+                            ('mixed', enabled, policy, mixed, policy),
+                            ('historical_original', config, before, after, before)):
+                        start = time.monotonic()
+                        result = selector.select(cfg, base, head, profile='pr-fast', policy_ref=authority)
+                        plans[key] = result
+                        emit(event='plan', sample=key, base=base, head=head, policy=authority,
+                             elapsed_seconds=round(time.monotonic() - start, 3),
+                             scope=result.get('scope'), architecture=result.get('architecture'),
+                             windows=result.get('windows_qualification'), groups=result.get('groups'),
+                             affected=result.get('affected_packages'), reasons=result.get('reasons'))
+                    # Read actual profile roots and declaration graphs to
+                    # estimate conservative retained roots, not actual skips.
+                    registry = json.loads(git('show', before + ':scripts/cargo-dev-architecture.json'))
+                    roots = [(rule['key'], item['name'], profile['id'])
+                             for rule in registry['rules'] for item in rule['roots']
+                             for profile in rule['profiles']]
+                    old, new = plans['legacy'], plans['enabled']
+                    self.assertEqual({k: v for k, v in old.items() if k not in ('architecture', 'reasons')},
+                                     {k: v for k, v in new.items() if k not in ('architecture', 'reasons')})
+                    self.assertEqual(plans['mixed']['architecture']['mode'], 'full')
+                    self.assertEqual(plans['historical_original']['architecture']['mode'], 'full')
+                    emit(event='complete', elapsed_seconds=round(time.monotonic() - started, 3),
+                         historical_profiles=len(roots), actual_route=new['architecture']['mode'],
+                         retained_package_count=len(new['architecture']['packages']),
+                         note='synthetic exact-path counterfactual, not production capability or build proof')
+                finally:
+                    os.chdir(original_cwd)
+            except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+                emit(event='incomplete', error=str(error),
+                     elapsed_seconds=round(time.monotonic() - started, 3))
+                raise
+
+
 class _ScopeFixtureBase(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
