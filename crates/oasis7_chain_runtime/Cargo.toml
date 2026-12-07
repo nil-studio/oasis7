@@ -48,6 +48,7 @@ oasis7_consensus = { path = "../oasis7_consensus" }
 oasis7_simulator = { path = "../oasis7_simulator" }
 oasis7_client_api = { version = "0.1.0", path = "../oasis7_client_api" }
 oasis7_agent_api = { version = "0.1.0", path = "../oasis7_agent_api" }
+oasis7_bft_protocol = { version = "0.1.0", path = "../oasis7_bft_protocol" }
 oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
 oasis7_wasm_abi = { version = "0.1.0", path = "../oasis7_wasm_abi" }
 hex = "0.4"

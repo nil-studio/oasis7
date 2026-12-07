@@ -8,7 +8,7 @@ use oasis7_agent_api::world_action::{
 use oasis7_consensus::tendermint_v3::{
     BftPublicProposalV3, replay_bft_signing_journal_with_effects_v3,
 };
-use oasis7_proto::distributed_bft::v3::{
+use oasis7_bft_protocol::v3::{
     BftHeaderCommitCertificateV3, BftProposalHeaderV3, BftVotePhaseV3, BftVoteV3,
 };
 use std::sync::atomic::{AtomicUsize, Ordering};

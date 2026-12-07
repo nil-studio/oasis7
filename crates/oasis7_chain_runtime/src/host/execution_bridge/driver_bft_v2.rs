@@ -16,7 +16,7 @@ use oasis7_node::{
     NodeBftExecutionContextV2, NodeBftExecutionHeadV2, NodeConsensusAction,
     NodeExecutionCommitContext,
 };
-use oasis7_proto::distributed_bft::v2::{
+use oasis7_bft_protocol::v2::{
     BFT_MAX_ACTIONS_CBOR_BYTES_V2, BftValidatorTransitionRefV2,
 };
 use oasis7_runtime_host::simulator_archive::kernel_host::WorldKernel;
@@ -344,7 +344,7 @@ impl NodeRuntimeExecutionDriver {
             None,
         )?;
         let mut block = BftBlockV2 {
-            protocol_version: oasis7_proto::distributed_bft::v2::BFT_PROTOCOL_VERSION_V2,
+            protocol_version: oasis7_bft_protocol::v2::BFT_PROTOCOL_VERSION_V2,
             scope: context.execution.scope.clone(),
             height: context.execution.height,
             parent_commit_ref: context.execution.parent_commit_ref.clone(),
@@ -647,7 +647,7 @@ fn validate_candidate_binding_v2(
     candidate: &BftBlockV2,
 ) -> Result<(), String> {
     candidate.validate()?;
-    if candidate.protocol_version != oasis7_proto::distributed_bft::v2::BFT_PROTOCOL_VERSION_V2
+    if candidate.protocol_version != oasis7_bft_protocol::v2::BFT_PROTOCOL_VERSION_V2
         || candidate.scope != config.scope
         || candidate.scope != expected.scope
         || candidate.scope != *schedule.scope()

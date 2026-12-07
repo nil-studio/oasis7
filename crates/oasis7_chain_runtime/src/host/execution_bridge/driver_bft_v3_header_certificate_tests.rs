@@ -11,7 +11,7 @@ use oasis7_formal_protocol::bft::{
     FormalBftCertifiedHeaderV3, FormalBftExecutionCommitmentV1, VerifiedBftHandoffTargetV2,
     verify_formal_bft_handoff_v2, verify_formal_bft_header_certificate_v3,
 };
-use oasis7_proto::distributed_bft::{
+use oasis7_bft_protocol::{
     v2::{BftProposalHeaderV2, BftVotePhaseV2, BftVoteV2, BftVoteValueV2},
     v3::{
         BftBlockHeaderV3, BftHeaderCommitCertificateV3, BftProposalHeaderV3,

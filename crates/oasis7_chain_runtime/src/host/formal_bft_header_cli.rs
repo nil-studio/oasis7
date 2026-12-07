@@ -30,7 +30,7 @@ use super::formal_bft_read_cli::{
     read_qualified_handoff_material, require_existing_directory,
 };
 use oasis7_formal_protocol::bft::BftProfileTargetV2;
-use oasis7_proto::distributed_bft::{BFT_MAX_ACTIONS_CBOR_BYTES_V1, v3::BftBlockHeaderV3};
+use oasis7_bft_protocol::{BFT_MAX_ACTIONS_CBOR_BYTES_V1, v3::BftBlockHeaderV3};
 use oasis7_runtime::LocalCasStore;
 use serde::{Deserialize, Serialize};
 use std::{

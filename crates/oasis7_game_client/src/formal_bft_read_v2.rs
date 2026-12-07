@@ -1,6 +1,7 @@
 //! Fixed-cut formal BFT light reader. It verifies a QC and projection proof;
 //! it does not claim to re-execute the World or establish current/fresh state.
 use crate::{WorldServiceClientError, WorldServiceTransport};
+use oasis7_bft_protocol::v2::BftCommitCertificateV2;
 use oasis7_client_api::{
     formal_projection::{ProjectionAudienceV1, ProjectionInclusionV1},
     world_service::{
@@ -14,7 +15,6 @@ use oasis7_formal_protocol::bft::{
     VerifiedBftHandoffTargetV1, verify_commit_certificate_token_v2, verify_formal_bft_handoff_v1,
 };
 use oasis7_formal_protocol::controlled_authority::formal::VerifiedFormalReadAnchorV1;
-use oasis7_proto::distributed_bft::v2::BftCommitCertificateV2;
 use serde::{Serialize, de::DeserializeOwned};
 use std::time::Duration;
 
