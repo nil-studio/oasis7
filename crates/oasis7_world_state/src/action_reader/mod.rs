@@ -138,6 +138,27 @@ macro_rules! decode_generic_struct {
         }
     };
 }
+macro_rules! decode_flattened_struct {
+    ($ty:path, $test:ident {
+        $field:ident:($wire:literal,$ft:ty,$mode:ident $(($arg:expr))?),
+        $flat:ident:($child:ty,$tag:literal,$content:literal)
+    })=>{
+        impl Decode for $ty {
+            fn read(d:&mut DecodeFrame<'_, '_>,s:Span,depth:usize)->FrameResult<Self>{
+                let [$field,_,_]=d.fields(s,[$wire,$tag,$content],None,depth)?;
+                Ok(Self {
+                    $field:field_value!(d,$field,depth+1,$ft,$mode $(($arg))?)?,
+                    $flat:<$child as Decode>::read_ignoring(d,s,depth,Some($wire))?,
+                })
+            }
+        }
+        #[cfg(test)] impl Fixture for $ty {
+            fn fixture()->Self { Self { $field:<$ft as Fixture>::fixture(), $flat:<$child as Fixture>::fixture() } }
+            fn each(mut f:impl FnMut(Self)) { <$child as Fixture>::each(|value| f(Self { $field:<$ft as Fixture>::fixture(), $flat:value })); }
+        }
+        #[cfg(test)] #[test] fn $test(){<$ty as Fixture>::each(crate::control_page_cbor::action_reader::tests::roundtrip);}
+    };
+}
 macro_rules! decode_struct {
     ($ty:path, $test:ident {$($field:ident:($wire:literal,$ft:ty,$mode:ident $(($arg:expr))?),)*})=>{
         impl Decode for $ty {
