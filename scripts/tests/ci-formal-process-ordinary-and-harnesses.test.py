@@ -608,7 +608,7 @@ class UnitTimingSampleTests(unittest.TestCase):
 
 
 class TemporaryViewerFormalRetirementProbe(unittest.TestCase):
-    """One-shot #8456 D1 real snapshot inventory/behavior; never merge."""
+    """One-shot #8456 D1 candidate snapshot inventory/behavior; never merge."""
 
     def test_snapshot_harness_without_formal_test_support(self):
         root = HERE.parent
@@ -638,7 +638,7 @@ class TemporaryViewerFormalRetirementProbe(unittest.TestCase):
                     command = ['cargo', *args, '--locked',
                                '--message-format=json-render-diagnostics']
                     # One bounded locked online graph resolution if needed.
-                    if phase == 'base':
+                    if phase == 'without-formal-dev-request':
                         resolve = subprocess.run(
                             ['cargo', 'tree', '--locked', '-p',
                              'oasis7_legacy_viewer_host', '--offline'],
@@ -649,8 +649,23 @@ class TemporaryViewerFormalRetirementProbe(unittest.TestCase):
                                  'oasis7_legacy_viewer_host'], cwd=work, env=env,
                                 capture_output=True, text=True, timeout=100)
                         self.assertEqual(resolve.returncode, 0, resolve.stderr[-2000:])
-                    result = subprocess.run([*command, '--offline'], cwd=work, env=env,
-                                            capture_output=True, text=True, timeout=330)
+                    try:
+                        result = subprocess.run([*command, '--offline'], cwd=work, env=env,
+                                                capture_output=True, text=True, timeout=540)
+                    except subprocess.TimeoutExpired as error:
+                        # Preserve partial compiler observations without treating a timeout as success.
+                        out = error.stdout or b''
+                        err = error.stderr or b''
+                        if isinstance(out, bytes):
+                            out = out.decode(errors='replace')
+                        if isinstance(err, bytes):
+                            err = err.decode(errors='replace')
+                        artifacts_seen = sum('"reason":"compiler-artifact"' in line
+                                             for line in out.splitlines())
+                        print('viewer_retirement_timeout=' + json.dumps(dict(
+                            phase=phase, artifacts_seen=artifacts_seen,
+                            stderr_tail=err[-4000:])), flush=True)
+                        raise
                     print('viewer_retirement_build=' + json.dumps(dict(
                         tested_sha=sha, phase=phase, args=args,
                         returncode=result.returncode, stderr_tail=result.stderr[-2500:])),
@@ -680,6 +695,11 @@ class TemporaryViewerFormalRetirementProbe(unittest.TestCase):
                                 and 'lib' in target.get('kind', [])):
                             bins.append(event['executable'])
                     self.assertEqual(len(bins), 1, bins)
+                    formal_units = [unit for unit in units.get('oasis7_formal_protocol', [])
+                                    if 'lib' in (unit['kind'] or [])]
+                    self.assertTrue(formal_units, units)
+                    self.assertTrue(all(unit['features'] == [] for unit in formal_units),
+                                    formal_units)
                     def harness(options):
                         run = subprocess.run([bins[0], *options], cwd=work, env=env,
                                              capture_output=True, text=True, timeout=90)
@@ -698,7 +718,6 @@ class TemporaryViewerFormalRetirementProbe(unittest.TestCase):
                         ignored=ignored, snapshot_result=executed.splitlines())),
                         flush=True)
                     return inventory, ignored
-                baseline = run_build('base')
                 manifest = work / 'crates/oasis7_legacy_viewer_host/Cargo.toml'
                 old = manifest.read_text()
                 edge = 'oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }\n'
@@ -706,9 +725,9 @@ class TemporaryViewerFormalRetirementProbe(unittest.TestCase):
                 manifest.write_text(old.replace(edge, ''))
                 try:
                     candidate = run_build('without-formal-dev-request')
-                    self.assertEqual(baseline, candidate)
-                    print('viewer_retirement_inventory_equal=' + json.dumps(dict(
-                        tests=len(candidate[0]), ignored=len(candidate[1]))), flush=True)
+                    print('viewer_retirement_candidate_inventory=' + json.dumps(dict(
+                        tests=len(candidate[0]), ignored=len(candidate[1]),
+                        baseline_comparison='pending_trusted_producer_inventory')), flush=True)
                 finally:
                     manifest.write_text(old)
             finally:

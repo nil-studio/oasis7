@@ -500,7 +500,9 @@ while IFS= read -r -d '' path; do
     fi
   fi
   crate_name=""
-  if [[ "$path" =~ ^crates/([^/]+)/ ]]; then
+  if [[ "$path" == */Cargo.lock ]]; then
+    crate_name=""
+  elif [[ "$path" =~ ^crates/([^/]+)/ ]]; then
     crate_name="${BASH_REMATCH[1]}"
   elif [[ "$path" =~ ^tools/([^/]+)/ ]]; then
     candidate_tool="${BASH_REMATCH[1]}"
