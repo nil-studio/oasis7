@@ -71,6 +71,53 @@ def _run_case(name, feature, unsupported, *, manifest, case_target, wrapper,
     return name, record
 
 
+def _link_or_copy(src_file: Path, dst_file: Path):
+    try:
+        os.link(src_file, dst_file)
+    except OSError:
+        shutil.copy2(src_file, dst_file)
+
+
+def _seed_feature_target(source_target: Path, dest_target: Path):
+    # Cargo and rustc overwrite `.fingerprint/**`, `*.d`, and `build/*` status files
+    # in place with `O_TRUNC`; always copy mutable metadata so parallel workers can
+    # never mutate `source_target` inodes, and hardlink only immutable binaries.
+    immutable_exts = {'.rlib', '.rmeta', '.so', '.dylib', '.dll'}
+    mutable_build_names = {'invoked.timestamp', 'output', 'root-output', 'stderr'}
+    for sub in ('debug/deps', 'debug/build', 'debug/.fingerprint'):
+        src_root = source_target / sub
+        if not src_root.is_dir():
+            continue
+        dst_root = dest_target / sub
+        for dirpath, _, filenames in os.walk(src_root):
+            rel = os.path.relpath(dirpath, src_root)
+            rel_parts = () if rel == '.' else Path(rel).parts
+            cur_dst = dst_root if rel == '.' else dst_root / rel
+            cur_dst.mkdir(parents=True, exist_ok=True)
+            for filename in filenames:
+                if filename.endswith('.lock'):
+                    continue
+                if sub == 'debug/deps' and rel == '.' and '.' not in filename:
+                    continue
+                src_file = Path(dirpath) / filename
+                if src_file.is_symlink():
+                    continue
+                dst_file = cur_dst / filename
+                suffix = src_file.suffix
+                if sub == 'debug/.fingerprint' or suffix in {'.d', '.timestamp'}:
+                    shutil.copy2(src_file, dst_file)
+                elif sub == 'debug/deps':
+                    if suffix in immutable_exts:
+                        _link_or_copy(src_file, dst_file)
+                    else:
+                        shutil.copy2(src_file, dst_file)
+                else:
+                    if 'out' in rel_parts or filename in mutable_build_names:
+                        shutil.copy2(src_file, dst_file)
+                    else:
+                        _link_or_copy(src_file, dst_file)
+
+
 def main():
     manifest = ROOT / 'tools/action_seed_codegen/tests/fixtures/json_features/Cargo.toml'
     target = ROOT / 'target'
@@ -113,18 +160,54 @@ def main():
                 parallel_root = Path(parallel_targets)
                 case_result_files = {name: run_dir / f'{name}.jsonl' for name, _, _ in CASES}
                 records_by_name = {}
+                base_name, base_feature, base_unsupported = CASES[0]
+                unknown_case = next(case for case in CASES[1:] if case[0] == 'unknown_rustc')
+                seeded_cases = [case for case in CASES[1:] if case[0] != 'unknown_rustc']
+                unknown_dir = parallel_root / unknown_case[0]
+                unknown_dir.mkdir(parents=True, exist_ok=True)
+                wave0_unknown_jobs = max(1, cpus // 2)
+                wave0_base_jobs = max(1, cpus - wave0_unknown_jobs)
                 with ThreadPoolExecutor(max_workers=workers) as pool:
-                    futures = [
-                        pool.submit(
-                            _run_case, name, feature, unsupported,
-                            manifest=manifest,
-                            case_target=parallel_root / name,
-                            wrapper=wrapper,
-                            case_results=case_result_files[name],
-                            build_jobs=build_jobs,
+                    # `unknown_rustc` compiles under a distinct `RUSTC` fingerprint and does
+                    # not seed from `target`, so overlap it with `normal` from T=0.
+                    unknown_future = pool.submit(
+                        _run_case, *unknown_case,
+                        manifest=manifest,
+                        case_target=unknown_dir,
+                        wrapper=wrapper,
+                        case_results=case_result_files[unknown_case[0]],
+                        build_jobs=wave0_unknown_jobs,
+                    )
+                    base_future = pool.submit(
+                        _run_case, base_name, base_feature, base_unsupported,
+                        manifest=manifest,
+                        case_target=target,
+                        wrapper=wrapper,
+                        case_results=case_result_files[base_name],
+                        build_jobs=wave0_base_jobs,
+                    )
+                    _, base_record = base_future.result()
+                    records_by_name[base_name] = base_record
+                    if not (base_record.get('passed') is True and base_record.get('count_ok') is True):
+                        unknown_future.result()
+                        if case_result_files[base_name].is_file():
+                            results.write_text(case_result_files[base_name].read_text())
+                        return 1
+                    futures = [unknown_future]
+                    for name, feature, unsupported in seeded_cases:
+                        case_dir = parallel_root / name
+                        case_dir.mkdir(parents=True, exist_ok=True)
+                        _seed_feature_target(target, case_dir)
+                        futures.append(
+                            pool.submit(
+                                _run_case, name, feature, unsupported,
+                                manifest=manifest,
+                                case_target=case_dir,
+                                wrapper=wrapper,
+                                case_results=case_result_files[name],
+                                build_jobs=build_jobs,
+                            )
                         )
-                        for name, feature, unsupported in CASES
-                    ]
                     for future in futures:
                         name, record = future.result()
                         records_by_name[name] = record
