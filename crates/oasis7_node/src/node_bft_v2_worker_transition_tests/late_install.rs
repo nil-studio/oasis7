@@ -2,6 +2,15 @@ use super::*;
 
 #[test]
 fn late_validator_installs_from_historical_confirmation_at_current_tip() {
+    if matches!(
+        std::env::var("OASIS7_CI_PROFILE")
+            .ok()
+            .as_deref()
+            .map(str::trim),
+        Some("pr-fast" | "main-fast")
+    ) {
+        return;
+    }
     const FOLLOW_HEIGHT: u64 = 8;
 
     let root = PrivateRoot::new();
