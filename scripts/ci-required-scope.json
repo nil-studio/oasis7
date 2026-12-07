@@ -773,7 +773,7 @@
         "crates/oasis7_runtime/src/world/incremental_agent_move_tests.rs",
         "crates/oasis7_runtime/src/world/incremental_scheduler_tests.rs",
         "crates/oasis7_runtime/src/world/incremental_scheduler_due_tests.rs",
-        "crates/oasis7_world_state/src/incremental_agent_body.rs"
+        "crates/oasis7_world_incremental/src/incremental_agent_body.rs"
       ],
       "targets": [
         "runtime-lib",
@@ -950,7 +950,6 @@
     {
       "match": [
         "crates/oasis7_runtime/src/world/incremental_*.rs",
-        "crates/oasis7_world_state/src/incremental_*.rs",
         "crates/oasis7_world_incremental/src/incremental_*.rs"
       ],
       "exclude": [],
