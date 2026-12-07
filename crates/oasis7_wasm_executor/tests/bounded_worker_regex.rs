@@ -281,10 +281,13 @@ fn sealed_regex_v2_complete_original_diagnostic_and_v1_compatibility() {
             text: Some("b"),
         },
     ];
+    let expected = [true, false];
     let v1 = host.match_regex_batch_v1(&probes, &mut || false).unwrap();
-    let v2 = host.match_regex_batch_v2(&probes, &mut || false).unwrap();
-    assert_eq!(v1.values(), v2.values());
+    assert_eq!(v1.values(), expected);
     drop(v1);
+    assert_eq!(pool.used.load(Ordering::Acquire), 0);
+    let v2 = host.match_regex_batch_v2(&probes, &mut || false).unwrap();
+    assert_eq!(v2.values(), expected);
     drop(v2);
     assert_eq!(pool.used.load(Ordering::Acquire), 0);
     // This valid, shallow comment pattern is admitted by Hot and exceeds V1's 64KiB cap.
