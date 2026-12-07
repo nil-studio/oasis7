@@ -7202,9 +7202,6 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                     distfs_clippy_group='rust_baseline')
         plan['reasons'].append('complete DistFS/CAS/Formal strict Clippy stays required in rust_baseline; '
                                'all original DistFS group test targets remain serial')
-    add_ordinary_scale_contract(config, plan, paths, path_affected, comparisons or [(base, source)], source_inputs or {})
-    plan['reasons'] = list(dict.fromkeys(plan['reasons']))
-    complete_ordinary_partitions(config, plan)
     if config.get('formal_full_profiles_only_version') == 1:
         # Apply the deferral after inline ordinary coverage, Clippy and v1
         # architecture decisions so removing a Formal risk never narrows inline
@@ -7221,6 +7218,9 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                                           if not reason.startswith('necessary Formal risk suites: ')])
         plan['reasons'].append('heavy Formal process tests run only in complete profiles: '
                                'periodic-full and candidate-full')
+    add_ordinary_scale_contract(config, plan, paths, path_affected, comparisons or [(base, source)], source_inputs or {})
+    plan['reasons'] = list(dict.fromkeys(plan['reasons']))
+    complete_ordinary_partitions(config, plan)
     actual_extra_groups = set(plan['groups']) - required_groups
     actual_consumer_groups = {
         group: sorted(package for package in affected - inputs

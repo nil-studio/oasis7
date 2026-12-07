@@ -1217,6 +1217,87 @@ class OrdinaryTargetBuildPolicy(unittest.TestCase):
         self.assertIn('lightweight', failing_profiles)
         self.assertIn('test_tier_full', failing_profiles)
 
+    def test_defers_full_tier_profile_build_only_on_clean_targeted_fast_plans(self):
+        self.write(
+            'middle/Cargo.toml',
+            '[package]\nname="oasis7_runtime"\nversion="0.1.0"\nedition="2024"\n'
+            '[features]\ndefault=["wasmtime"]\nwasmtime=[]\ntest_tier_required=[]\ntest_tier_full=[]\n'
+            '[dependencies]\n',
+        )
+        self.write(
+            'middle/src/lib.rs',
+            '#[cfg(not(feature = "wasmtime"))]\npub fn non_default_cfg() -> u8 { 1 }\n'
+            '#[cfg(feature = "wasmtime")]\npub fn default_cfg() -> u8 { 1 }\n'
+            '#[cfg(all(feature = "test_tier_full", not(feature = "test_tier_required")))]\n'
+            'pub fn full_only_cfg() -> u8 { 1 }\n',
+        )
+        self.write('scripts/ci-required-scope.json',
+                   json.dumps({'oasis7_required_packages': ['oasis7_runtime', 'oasis7_chain_runtime']}))
+        self.command('git', 'add', 'scripts/ci-required-scope.json')
+        self.rule['roots'] = [dict(name='oasis7_runtime', source=None)]
+        self.rule['profiles'] = [
+            dict(id='native', target='host', default_features=True, features=[], mode='production'),
+            dict(id='lightweight', target='host', default_features=False, features=[], mode='production'),
+            dict(id='test_tier_required', target='host', default_features=True, features=['test_tier_required'], mode='test'),
+            dict(id='test_tier_full', target='host', default_features=True, features=['test_tier_full'], mode='test'),
+        ]
+        self.rule['required_profiles'] = ['native', 'lightweight', 'test_tier_required', 'test_tier_full']
+        self.commit()
+        targeted_plan = dict(
+            fast_plan_version=1,
+            execution_profile='pr-fast',
+            scope='targeted',
+            ordinary_artifact_partition_version=2,
+            ordinary_artifact_delivery_version=2,
+            ordinary_controls_in_rust_baseline_version=1,
+            ordinary_clippy_group='rust_baseline',
+            ordinary_wasm_group='rust_baseline',
+            ordinary_partitions=['native-0', 'native-1', 'native-2', 'native-3'],
+            groups=['baseline', 'rust_baseline', 'oasis7_required'],
+            affected_packages=['oasis7_runtime'],
+            oasis7_required_packages=['oasis7_runtime', 'oasis7_chain_runtime'],
+            oasis7_required_wasm_packages=[],
+            source_sha=self.sha,
+            tested_sha=self.sha,
+            policy_sha=self.sha,
+            test_policy_changed=False,
+            fast_plan_exceptions=[],
+            formal_suites=[],
+            architecture=dict(
+                version=1,
+                mode='targeted',
+                packages=['oasis7_runtime'],
+                base=self.sha,
+                source=self.sha,
+                tested=self.sha,
+            ),
+        )
+        report = self.inspect(targeted_plan)
+        self.assertEqual(report['evidence']['selection']['build_policy'], 'profile-matrix')
+        by_build = {row['profile']['id']: row for row in report['results'] if row.get('view') == 'build'}
+        by_graph = {row['profile']['id']: row for row in report['results'] if row.get('view') == 'closure'}
+        self.assertEqual(by_graph['test_tier_full']['status'], 'pass')
+        self.assertEqual(by_build['test_tier_required']['status'], 'covered_by_same_run')
+        self.assertEqual(by_build['test_tier_full']['status'], 'deferred_to_full')
+        self.assertEqual(by_build['test_tier_full']['build_policy'], 'full-tier-profile-deferred')
+        self.assertEqual(by_build['lightweight']['status'], 'pass')
+        self.assertEqual(by_build['native']['status'], 'pass')
+        self.assertEqual(report['timings']['deduplicated_build_profiles'], 1)
+        self.assertEqual(report['timings']['deferred_build_profiles'], 1)
+        self.assertEqual(report['timings']['build_profiles'], 2)
+        self.assertEqual(self.cli(targeted_plan).returncode, 0)
+
+        for override in (
+            dict(fast_plan_exceptions=['workspace member Cargo manifest/lockfile changed; keep full profile checks']),
+            dict(test_policy_changed=True),
+            dict(execution_profile='candidate-full'),
+        ):
+            with self.subTest(override=override):
+                fallback_report = self.inspect(dict(targeted_plan, **override))
+                fallback_build = {row['profile']['id']: row for row in fallback_report['results'] if row.get('view') == 'build'}
+                self.assertEqual(fallback_build['test_tier_full']['status'], 'pass')
+                self.assertEqual(fallback_report['timings']['deferred_build_profiles'], 0)
+
 
 
 class WorkspaceFeatureInventory(unittest.TestCase):

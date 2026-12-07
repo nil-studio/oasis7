@@ -179,6 +179,28 @@ class ScaleRiskGitPlans(_ScopeFixtureBase):
                 self.assertNotIn('ordinary_risk_targets', selected)
                 self.assertTrue(any('provably unrelated' in r for r in selected['reasons']))
 
+    def test_deferred_formal_risk_suites_do_not_block_scale_contract_exemptions(self):
+        self.config['formal_full_profiles_only_version'] = 1
+        self.config['formal_risk_rules'] = [
+            {'match': ['crates/core/src/**', 'crates/core/tests/**'], 'suites': ['world-history'],
+             'reason': 'deferred formal risk suite'}]
+        self.write('crates/core/tests/other.rs', '#[test] fn other_case() { assert!(true); }\n')
+        self.write('scripts/ci-required-scope.json', json.dumps(self.config))
+        self.base = self.commit()
+        for path, contents, expected_reason in (
+                ('crates/core/tests/other.rs', '#[test] fn other_case() { assert_eq!(1, 1); }\n',
+                 'provably unrelated'),
+                (self.source, self.body.replace('1', '2'), 'isolated function-body')):
+            with self.subTest(path=path):
+                self.git('checkout', '-q', self.base)
+                self.write(path, contents)
+                selected = self.select(self.commit())
+                self.assertEqual(selected['scope'], 'targeted')
+                self.assertEqual(selected['fast_plan_exceptions'], [])
+                self.assertEqual(selected['formal_suites'], [])
+                self.assertNotIn('ordinary_risk_targets', selected)
+                self.assertTrue(any(expected_reason in r for r in selected['reasons']))
+
     def test_scale_support_fixture_and_unknown_cfg_retain_scale_contract(self):
         self.write('crates/core/tests/scale.rs',
                    '#[path = "support/scale_fixture.rs"]\nmod fixture;\n'
