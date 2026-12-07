@@ -2204,7 +2204,7 @@ jobs:
       (needs.select.outputs.run_oasis7_required == 'true' ||
        fromJSON(needs.select.outputs.plan).scope == 'full')
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && contains(github.event.pull_request.labels.*.name, 'ci-priority') && 'oasis7-priority-linux' || 'ubuntu-24.04' }}
-    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition) || contains(fromJSON('["all","component-libs","runtime","integrations-1"]'), matrix.partition)) && 50 || (matrix.partition == 'integrations-0' && 45 || 25) }}
+    timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || contains(fromJSON('["all","component-libs"]'), matrix.partition) || (contains(fromJSON('["native-0","native-1","native-2","native-3"]'), matrix.partition) && (fromJSON(needs.select.outputs.plan).test_policy_changed != false || needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' || contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), 'native-1')))) && 50 || (contains(fromJSON('["runtime","integrations-0"]'), matrix.partition) && 30 || (contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition) && 20 || 16)) }}
     permissions:
       contents: read
       packages: read
@@ -2427,7 +2427,7 @@ jobs:
       - name: Execute selected host-Docker group
         if: >-
           contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), matrix.partition)
-        timeout-minutes: 47
+        timeout-minutes: ${{ (fromJSON(needs.select.outputs.plan).ordinary_execution == 'inline' || fromJSON(needs.select.outputs.plan).test_policy_changed != false || needs.select.outputs.ordinary_deferred_wasm_fixtures != '[]' || contains(fromJSON(needs.select.outputs.ordinary_host_docker_partitions), 'native-1')) && 47 || 15 }}
         shell: bash
         env:
           BASH_ENV: ${{ job.container.id && format('{0}/oasis7-ordinary-native-env.bash', runner.temp) || '' }}
