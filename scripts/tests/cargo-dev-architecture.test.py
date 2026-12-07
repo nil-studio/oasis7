@@ -39,6 +39,18 @@ class HistoricalRetirementCostProbe(unittest.TestCase):
                 subprocess.run(['git', 'worktree', 'add', '--detach', '--quiet', str(tree), ref],
                                cwd=repository, check=True, capture_output=True, timeout=60)
                 config = json.loads((tree / 'scripts/cargo-dev-architecture.json').read_text())
+                # The current runner cache need not contain the historical
+                # lockfile's dependencies. Fetch only the pinned inputs, then
+                # keep all metadata/tree resolution offline. No candidate
+                # execution or cache publication; this test is temporary.
+                fetch_start = time.monotonic()
+                fetch_env = dict(os.environ, CARGO_NET_OFFLINE='false')
+                fetch_env.pop('RUSTC_WRAPPER', None)
+                fetched = subprocess.run(['cargo', 'fetch', '--locked'], cwd=tree,
+                                         env=fetch_env, text=True, capture_output=True,
+                                         timeout=240, check=False)
+                self.assertEqual(fetched.returncode, 0, fetched.stderr[-4000:])
+                fetch_seconds = round(time.monotonic() - fetch_start, 3)
                 # Graph-only diagnostic against the actual old checkout. The
                 # marker is deliberately absent because this is not a production
                 # policy or a claim that the historical tree supports v1.
@@ -59,6 +71,7 @@ class HistoricalRetirementCostProbe(unittest.TestCase):
                     'omitted': [{'rule': row['rule'], 'root': row['root'],
                                  'profile': row['profile']['id'], 'target': row['target']}
                                 for row in omitted],
+                    'fetch_seconds': fetch_seconds,
                     'graph_seconds': report['timings']['graph_seconds'],
                     'elapsed_seconds': round(time.monotonic() - started, 3),
                     'note': 'actual Cargo graph intersection, no build or new wall-time savings claim',
