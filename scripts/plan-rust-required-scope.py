@@ -7537,11 +7537,12 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
     if profile is not None:
         if profile not in ('pr-fast', 'main-fast'):
             raise ValueError('select requires a fast execution profile')
-        return fast_plan(config, plan, base, source_head, test_head, paths, affected,
+        plan = fast_plan(config, plan, base, source_head, test_head, paths, affected,
                          path_affected, path_rules, additions, profile, formal_inventory, policy_ref,
                          policy_comparisons, feature_owners, feature_manifests, test_target_roots, source_inputs,
                          scope_config_policy_changed=bool(scope_config_slice and scope_config_slice[1]),
                          member_manifest_paths=sorted(member_manifests))
+        plan['windows_qualification'] = windows_qualification_contract(plan)
     return plan
 
 
@@ -7638,8 +7639,6 @@ def main():
                           args.profile, formal_inventory, args.policy_ref, local_inputs)
     except (UnknownInputsError, TestPolicyError, ValueError, OSError) as error:
         parser.exit(2, f"CI scope planning failed: {error}\n")
-    if args.profile in ('pr-fast', 'main-fast'):
-        plan['windows_qualification'] = windows_qualification_contract(plan)
     encoded = json.dumps(plan, ensure_ascii=True, separators=(',', ':'))
     if args.output:
         Path(args.output).write_text(encoded + '\n')
