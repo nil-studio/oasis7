@@ -14,7 +14,7 @@ const BODY_CHANGE_FACTOR_MAX: u64 = 10;
 
 /// An original body-guard failure, represented without allocating its text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum BodyKernelValidationFailure {
+pub(in crate::world) enum BodyKernelValidationFailure {
     OutOfRange {
         field: &'static str,
         value: u64,
@@ -55,7 +55,7 @@ impl fmt::Display for BodyKernelValidationFailure {
 }
 
 /// Keep Hot's original owned error contract over this allocation-free core.
-pub(super) fn validate_body_kernel_view(
+pub(in crate::world) fn validate_body_kernel_view(
     current: &BodyKernelView,
     candidate: &BodyKernelView,
 ) -> Result<(), String> {
@@ -70,7 +70,7 @@ pub(super) fn validate_body_kernel_view(
 /// Validate the original eight checks in their existing order. The callback
 /// runs before each comparison or arithmetic operation so a paid caller can
 /// admit scalar work before the operation begins.
-pub(super) fn validate_body_kernel_view_with_work<E>(
+pub(in crate::world) fn validate_body_kernel_view_with_work<E>(
     current: &BodyKernelView,
     candidate: &BodyKernelView,
     work: &mut impl FnMut(u64, u64) -> Result<(), E>,
