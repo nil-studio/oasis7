@@ -2914,7 +2914,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c54e03a951783e8b327515db3f2a2fd0e3bed362a96b066f341ce66ed49b4ead"
 dependencies = [
  "data-encoding",
- "syn 2.0.119",
+ "syn 3.0.3",
 ]
 
 [[package]]
@@ -5752,6 +5752,7 @@ dependencies = [
  "libc",
  "oasis7_agent_api",
  "oasis7_agent_harness",
+ "oasis7_bft_protocol",
  "oasis7_client_api",
  "oasis7_consensus",
  "oasis7_distfs",
@@ -5911,7 +5912,6 @@ dependencies = [
  "oasis7_agent_api",
  "oasis7_client_api",
  "oasis7_wasm_abi",
- "schemars",
  "serde",
  "serde_json",
  "sha2 0.11.0",
@@ -6013,6 +6013,7 @@ dependencies = [
  "hex",
  "libc",
  "oasis7_agent_api",
+ "oasis7_bft_protocol",
  "oasis7_client_api",
  "oasis7_client_storage",
  "oasis7_custody_core",
@@ -6331,6 +6332,7 @@ dependencies = [
  "hmac 0.13.0",
  "libc",
  "oasis7_agent_api",
+ "oasis7_bft_protocol",
  "oasis7_cas",
  "oasis7_client_api",
  "oasis7_consensus",
@@ -6540,6 +6542,7 @@ dependencies = [
  "hex",
  "libc",
  "oasis7_agent_api",
+ "oasis7_bft_protocol",
  "oasis7_cas",
  "oasis7_client_api",
  "oasis7_client_storage",
@@ -8392,9 +8395,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",

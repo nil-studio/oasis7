@@ -12,6 +12,7 @@ use crate::{
     formal_result::{FormalBftResultSuccessorInputV1, FormalBusinessResultTreeV1},
     projection::{self, WorldServiceProjection},
 };
+use oasis7_bft_protocol::v2::BftCommitCertificateV2;
 use oasis7_client_api::{
     formal_projection::ProjectionInclusionV1,
     world_service::{
@@ -28,7 +29,6 @@ use oasis7_formal_protocol::bft::{
 use oasis7_formal_protocol::controlled_authority::formal::{
     FormalWorldIdentityV1, VerifiedFormalReadAnchorV1, business_index::BusinessIndexNodeReader,
 };
-use oasis7_proto::distributed_bft::v2::BftCommitCertificateV2;
 use oasis7_runtime::{World, blake3_hex};
 
 /// Inputs supplied by the route adapter from operator pins and the durable
@@ -297,7 +297,7 @@ fn validate_exact_target(
 /// authorize those unrelated inputs. Only the exact empty-vector encoding is
 /// safe until a separate header-only proof version exists.
 pub(crate) fn require_private_input_safe_light_proof(
-    block: &oasis7_proto::distributed_bft::v2::BftBlockV2,
+    block: &oasis7_bft_protocol::v2::BftBlockV2,
 ) -> FormalReadResult<()> {
     if block.actions_cbor != [0x80] {
         return Err(FormalReadError::NotReady(

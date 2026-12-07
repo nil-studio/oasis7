@@ -366,7 +366,7 @@ impl BftExecutionLedger {
             return Err("BFT commit history reached its fixed lifetime capacity".into());
         }
         let certificate_bytes = serde_cbor::to_vec(&certificate).map_err(|e| e.to_string())?;
-        if certificate_bytes.len() > oasis7_proto::distributed_bft::BFT_MAX_SIGNED_MATERIAL_BYTES_V1
+        if certificate_bytes.len() > oasis7_bft_protocol::BFT_MAX_SIGNED_MATERIAL_BYTES_V1
             || self
                 .total_certificate_bytes
                 .saturating_add(certificate_bytes.len())

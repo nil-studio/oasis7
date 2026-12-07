@@ -10,7 +10,7 @@ use oasis7_consensus::tendermint_v2::{
 };
 use oasis7_distfs::controlled_authority::formal::FormalHeadRefV1;
 use oasis7_node::{BftCommitCertificateV2, BftScopeV2};
-use oasis7_proto::distributed_bft::v2::{BFT_MAX_SIGNED_MATERIAL_BYTES_V2, BftBlockV2};
+use oasis7_bft_protocol::v2::{BFT_MAX_SIGNED_MATERIAL_BYTES_V2, BftBlockV2};
 use oasis7_runtime::{LocalCasStore, blake3_hex};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -736,7 +736,7 @@ fn validate_hash(name: &str, value: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use oasis7_consensus::tendermint_v2::BftSchedulePolicyV2;
-    use oasis7_proto::distributed_bft::v2::BftValidatorV2;
+    use oasis7_bft_protocol::v2::BftValidatorV2;
     use oasis7_runtime::BlobStore;
     use std::time::{SystemTime, UNIX_EPOCH};
 

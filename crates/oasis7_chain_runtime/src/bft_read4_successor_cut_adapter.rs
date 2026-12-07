@@ -69,11 +69,11 @@ impl BftRead4SuccessorCutCandidateV1 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oasis7_bft_protocol::v2::BftScopeV2;
     use oasis7_client_api::world_service::{
         FormalBftHeaderReadTargetV4, FormalReadAnchorRefV1, WorldIdentity,
     };
     use oasis7_distfs::protected_bft_v3::BftSuccessorWindowArchiveRefV1;
-    use oasis7_proto::distributed_bft::v2::BftScopeV2;
 
     fn digest(n: u8) -> String {
         format!("{n:02x}").repeat(32)

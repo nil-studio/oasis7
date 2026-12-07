@@ -3,7 +3,7 @@
 use oasis7_formal_protocol::bft::{
     BftHeaderHeightScheduleV3, BftHeightProposerScheduleV2, BftSchedulePolicyV2, BftValidatorSetV2,
 };
-use oasis7_proto::distributed_bft::v2::{BftScopeV2, BftValidatorTransitionRefV2};
+use oasis7_bft_protocol::v2::{BftScopeV2, BftValidatorTransitionRefV2};
 pub(super) trait ExecutionSchedule {
     fn scope(&self) -> &BftScopeV2;
     fn height(&self) -> u64;

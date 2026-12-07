@@ -191,6 +191,9 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for FirstKeySeed<'_, '_, '_, C> {
     fn visit_str<E: de::Error>(self, text: &str) -> std::result::Result<FirstKey, E> {
         self.0.work(1, text.len().min(RAW_TOKEN.len() + 1))?;
         if text == RAW_TOKEN && raw_value_enabled(self.0.state)? {
+            if self.0.state.borrow().in_raw_json {
+                return Err(shape());
+            }
             return Ok(FirstKey::Raw);
         }
         owned_text(self.0.state, self.0.depth + 1, text).map(FirstKey::Text)
@@ -578,6 +581,10 @@ fn parse_raw_json<C: FnMut() -> bool, E: de::Error>(
     depth: usize,
     text: &str,
 ) -> std::result::Result<serde_json::Value, E> {
+    const RAW_WHITESPACE: [char; 4] = [' ', '\n', '\t', '\r'];
+    if text.starts_with(RAW_WHITESPACE) || text.ends_with(RAW_WHITESPACE) {
+        return Err(shape());
+    }
     // Pinned serde_json IoRead owns one reusable Vec<u8> scratch. It appends
     // bytes/at most four UTF8 bytes at a time. Pinned RawVec starts at eight,
     // doubles on growth, and never needs more than next_power_of_two(input).
@@ -600,6 +607,7 @@ fn parse_raw_json<C: FnMut() -> bool, E: de::Error>(
             Err(error) => return Err(state.retain_failure(error.into())),
         }
     };
+    state.borrow_mut().in_raw_json = true;
     // The caller's visit_str borrow stays valid throughout this nested parse:
     // its provider raw buffer/outer SliceReadFixed scratch retains its own fee.
     let result = {
@@ -620,6 +628,7 @@ fn parse_raw_json<C: FnMut() -> bool, E: de::Error>(
             Err(error) => Err(error),
         }
     };
+    state.borrow_mut().in_raw_json = false;
     let result = match result {
         Ok(value) => Ok(value),
         Err(_) => Err(shape()),

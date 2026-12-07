@@ -10,9 +10,9 @@ fn main() {
         .filter(|s| s.lines().any(|l| l == "name = \"serde_json\""))
         .collect();
     let json = entries.len() == 1
-        && entries[0].lines().any(|l| l == "version = \"1.0.154\"")
+        && entries[0].lines().any(|l| l == "version = \"1.0.157\"")
         && entries[0].lines().any(|l| {
-            l == "checksum = \"e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6\""
+            l == "checksum = \"debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc\""
         });
     println!("cargo:rustc-env=O7_ACTION_READER_JSON_QUALIFIED={json}");
     let rustc = std::env::var_os("RUSTC").expect("Cargo supplies RUSTC");

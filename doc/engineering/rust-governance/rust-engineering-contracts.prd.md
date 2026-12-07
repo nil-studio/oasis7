@@ -137,7 +137,7 @@ Trace refs: O7-REQ-de947843-4659-4468-8dab-919e6b3924e9；对应 [REQ-RUST-005](
 | [REQ-RUST-002](#req-rust-002) | 已覆盖：[边界规则](rust-engineering-contracts.design.md#architecture-rules)、方向矩阵、覆盖与诊断 | 已有声明、依赖图与编译检查；规则/profile 集合以[当前配置](../../../scripts/cargo-dev-architecture.json)为准 | 局部执行保留全部图核查，按可信输入选择编译；未登记平台不声称覆盖 |
 | [REQ-RUST-003](#req-rust-003) | 已覆盖：[协议权威与首切片](rust-engineering-contracts.design.md#protocol-authority)、[真实 DTO 增量](rust-engineering-contracts.design.md#real-dto-increment)、生成与兼容生命周期 | 已落地：signed-read bootstrap TS/schema 生成、`ReadBootstrapError` Rust DTO 权威输入切换、只读完整集检查和真实 handler consumer（#5389 / #8448 / #8450） | API revision 1 / read schema revision 5；其他 profile 仍需按小切片独立登记 |
 | [REQ-RUST-004](#req-rust-004) | 已覆盖：[模块内部与错误保真](rust-engineering-contracts.design.md#module-error-boundary)、[源级检查接线](rust-engineering-contracts.design.md#source-rule-enforcement) | 已落地：typed 分类、Node 行为回归与 `cargo-dev-architecture.py` `source_rules` 源级门禁及 CI 消费（#5389 / #8446） | 后续新增错误边界按同机制扩展，不把有意保留的文本边界当全仓清理目标 |
-| [REQ-RUST-005](#req-rust-005) | 已覆盖：[编译拓扑与领域 crate 边界](rust-engineering-contracts.design.md#compile-topology-governance)，包括候选、试点、测量与新成员登记 | 未实施；审计基线 `f145ce36` | 试点与后续批次由 #8416 及其子 Issue 承接；逐 unit 耗时依赖 #8242 遥测 |
+| [REQ-RUST-005](#req-rust-005) | 已覆盖：[编译拓扑与领域 crate 边界](rust-engineering-contracts.design.md#compile-topology-governance)，包括候选、试点、第二批 `oasis7_protected_bft` 边界、测量与新成员登记 | 试点① `oasis7_legacy_viewer_host`（#8429）与试点② `oasis7_bft_protocol`（#8430）已落地；第二批审计基线 `2a480b0f` | 后续批次（`oasis7_protected_bft` 等）由 #8416 及其子 Issue 承接；逐 unit 耗时依赖 #8242 遥测 |
 
 上表以[固定基线与源文件](rust-engineering-contracts.design.md#baseline-gap)为实现依据，只说明本专题覆盖范围。工程设计的“已覆盖”不表示实现、CI 或相关产品 AC 已完成；执行进度与验证结果保留在 PR、实际 CI 和评审记录。
 
