@@ -288,7 +288,7 @@ crate_to_ring() {
     scenario_test_runner|wasm_build_suite|wasm_module_observe)
       echo 1
       ;;
-    oasis7_world_state|oasis7_world_projection|oasis7_world_service|\
+    oasis7_world_state|oasis7_world_incremental|oasis7_world_projection|oasis7_world_service|\
     oasis7_chain_runtime|oasis7_legacy_viewer_host|oasis7_dev_test_worker|\
     oasis7_hosted_access|oasis7_provider_local_bridge)
       echo 2
