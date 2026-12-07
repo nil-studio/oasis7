@@ -606,7 +606,7 @@ def feature_registry_manifest_retirement(paths, comparisons, policy_ref, member_
         return None
 
 
-def route_feature_registry_retirement(config, plan, owners, affected, graphs, comparisons):
+def route_feature_registry_retirement(config, plan, owners, affected, graphs, comparisons, source_inputs):
     """Versioned, conservative architecture-only routing for exact dev request retirement.
 
     All graph/declaration checks still run. Every old or new reverse consumer
@@ -638,17 +638,24 @@ def route_feature_registry_retirement(config, plan, owners, affected, graphs, co
                     or tomllib.loads(root.decode('utf-8')).get('workspace', {}).get('resolver') not in ('2', '3')):
                 return
         seeds = set(owners) | set(affected) | set(architecture['packages'])
+        # _select moves Rust blobs into source_inputs before routing. Use the
+        # union so an implicit build entry in either tree remains conservative.
+        if not source_inputs or any(resolve_commit(ref) not in source_inputs
+                                    for pair in comparisons for ref in pair):
+            return
+        source_paths = set().union(*(info['sources'] for info in source_inputs.values()))
         reverse = {}
         for manifests, graph_reverse, embedded in graphs:
             if embedded.get('__unresolved_embed__') or not seeds.issubset(manifests):
                 return
             # Arbitrary build/proc-macro host readers are not proved isolated
             # by a Cargo feature declaration; keep those roots and consumers.
+            possible_build_paths = source_paths | embedded.get('__symlink_sources__', set())
             for package, (directory, manifest) in manifests.items():
                 build = manifest['package'].get('build')
                 lib = manifest.get('lib', {})
                 if ((build is not False and (build is not None or
-                        posixpath.join(directory, 'build.rs') in embedded['__rust_sources__']))
+                        posixpath.join(directory, 'build.rs') in possible_build_paths))
                         or lib.get('proc-macro') is True or lib.get('proc_macro') is True
                         or 'proc-macro' in lib.get('crate-type', ())
                         or 'proc-macro' in lib.get('crate_type', ())):
@@ -7685,7 +7692,8 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                          scope_config_policy_changed=bool(scope_config_slice and scope_config_slice[1]),
                          member_manifest_paths=sorted(member_manifests))
         plan['windows_qualification'] = windows_qualification_contract(plan)
-        route_feature_registry_retirement(config, plan, retirement_owners, affected, graphs, policy_comparisons)
+        route_feature_registry_retirement(config, plan, retirement_owners, affected, graphs,
+                                          policy_comparisons, source_inputs)
     return plan
 
 
