@@ -71,31 +71,27 @@ fn typed_map_decode_bounds_its_work_and_keeps_the_full_canonical_check() {
     bounded_work.bytes_remaining = 1 << 36;
     let mut ctx =
         ControlPageContext::new(&memory, &mut io, bounded_work, 10_000, || false).unwrap();
+    // The reviewed root callback observes the actual typed phase, before
+    // canonical comparison consumes the same work. The accessor is read-only.
+    fn build(frame: &mut DecodeFrame<'_, '_>, span: Span) -> FrameResult<BTreeMap<String, String>> {
+        let value = BTreeMap::<String, String>::read(frame, span, 0)?;
+        assert!(100_000_000 - frame.remaining_visits() < 1_000_000);
+        Ok(value)
+    }
     let decoded = ctx
         .run(|ctx| {
             qualify_allocations()?;
-            let start = ctx.work.as_ref().unwrap().visits_remaining;
-            ctx.preflight(&bytes)?;
-            let fee =
-                memory.reserve(size_of::<BTreeMap<String, String>>(), MemoryClass::Ordinary)?;
-            let mut decoder = Decoder {
-                bytes: &bytes,
-                ctx,
-                fee,
-                maximum: 4 << 20,
-            };
-            let value = BTreeMap::<String, String>::read(
-                &mut decoder,
-                Span {
-                    start: 0,
-                    end: bytes.len(),
-                },
-                0,
-            )?;
-            assert!(start - decoder.ctx.work.as_ref().unwrap().visits_remaining < 1_000_000);
-            // No work reset: the actual original comparison still runs to completion.
-            compare(decoder.ctx, &value, &bytes)?;
-            Ok(decoder.fee.retain(value))
+            let cancelled = &ctx.cancelled;
+            decode_budgeted_cbor_root(
+                &bytes,
+                ctx.memory,
+                ctx.work.as_mut().ok_or(ControlPageError::Poisoned)?,
+                &mut || (cancelled.borrow_mut())(),
+                4 << 20,
+                build,
+            )
+            .map(PaidValue::retain)
+            .map_err(frame_error)
         })
         .unwrap();
     assert_eq!(&*decoded, &original);

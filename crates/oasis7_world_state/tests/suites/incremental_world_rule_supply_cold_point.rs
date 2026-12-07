@@ -41,11 +41,18 @@ const OLD: &str = "old-member\0é";
 #[path = "../support/incremental_world_rule_supply_fixture.rs"]
 mod supply_fixture;
 use supply_fixture::{authorization, batch};
-const TEXT_BYTES: usize = 32 << 20;
+fn text_bytes() -> usize {
+    if cfg!(feature = "test_tier_full") {
+        32 << 20
+    } else {
+        14 << 20
+    }
+}
 fn bounds() -> MemberRecordLimitsV1 {
+    let text_len = text_bytes();
     MemberRecordLimitsV1 {
-        payload_bytes: TEXT_BYTES as u64,
-        record_bytes: (TEXT_BYTES + 8192) as u64,
+        payload_bytes: text_len as u64,
+        record_bytes: (text_len + 8192) as u64,
         ..limits()
     }
 }
@@ -81,15 +88,37 @@ impl std::io::Write for HashOutput {
 }
 #[test]
 fn cold_supply_scalar_streams_larger_than_pool_and_member_point_writes_skip_it() {
+    let text_len = text_bytes();
+    let (compression, writer_pool, source_reserve, reader_pool, reader_rec, ordinary_cap) =
+        if cfg!(feature = "test_tier_full") {
+            (
+                PageCompression::Zstd,
+                128 << 20,
+                40 << 20,
+                24 << 20,
+                4 << 20,
+                20 << 20,
+            )
+        } else {
+            (
+                PageCompression::Raw,
+                48 << 20,
+                16 << 20,
+                12 << 20,
+                4 << 20,
+                8 << 20,
+            )
+        };
     let directory = Directory::new();
     let path = directory.0.join("large-field");
     let (canonical, expected_hash) = {
-        let memory = MemoryBudget::new(128 << 20, 16 << 20).unwrap();
-        let _source = memory.reserve(40 << 20, MemoryClass::Ordinary).unwrap();
-        let store =
-            IncrementalPageStore::create(&path, memory.clone(), PageCompression::Zstd).unwrap();
+        let memory = MemoryBudget::new(writer_pool, 16 << 20).unwrap();
+        let _source = memory
+            .reserve(source_reserve, MemoryClass::Ordinary)
+            .unwrap();
+        let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
         let mut auth = authorization();
-        auth.id = "x".repeat(TEXT_BYTES);
+        auth.id = "x".repeat(text_len);
         let expected = *blake3::hash(auth.id.as_bytes()).as_bytes();
         let source = WorldState {
             world_rules: Some(WorldRulesStateV1 {
@@ -127,21 +156,16 @@ fn cold_supply_scalar_streams_larger_than_pool_and_member_point_writes_skip_it()
             expected,
         )
     };
-    // Source World and its 32MiB id have been dropped. Fill all Ordinary capacity;
-    // root-only recovery and scalar streaming must fit the dedicated 4MiB reserve.
-    // Zstd ordinary writes have an existing 16MiB encoder workspace.
-    // 24MiB total admits that window and typed work, and remains below 32MiB text.
-    let memory = MemoryBudget::new(24 << 20, 4 << 20).unwrap();
+    // Source World and its large id have been dropped. Fill all Ordinary capacity;
+    // root-only recovery and scalar streaming must fit the dedicated reserve,
+    // while reader_pool remains strictly below text_len.
+    let memory = MemoryBudget::new(reader_pool, reader_rec).unwrap();
     let _outputs = memory.reserve(16 << 10, MemoryClass::Recovery).unwrap();
-    let store = IncrementalPageStore::open(
-        &path,
-        memory.clone(),
-        PageCompression::Zstd,
-        MemoryClass::Recovery,
-    )
-    .unwrap();
+    let store =
+        IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Recovery)
+            .unwrap();
     let ordinary = memory
-        .reserve((20 << 20) - memory.used(), MemoryClass::Ordinary)
+        .reserve(ordinary_cap - memory.used(), MemoryClass::Ordinary)
         .unwrap();
     let roots = RootSetV1::from_canonical_bytes(&canonical).unwrap();
     let root = roots
@@ -178,7 +202,7 @@ fn cold_supply_scalar_streams_larger_than_pool_and_member_point_writes_skip_it()
         &mut scan(),
         &mut scan(),
         &mut 4096,
-        TEXT_BYTES as u64,
+        text_len as u64,
     )
     .unwrap();
     assert_eq!(family.record_counts(), [1, 1]);
@@ -221,21 +245,24 @@ fn cold_supply_scalar_streams_larger_than_pool_and_member_point_writes_skip_it()
                 qualification: &proof
             },
             &mut scalar,
-            TEXT_BYTES as u64,
+            text_len as u64,
             &mut output
         )
         .unwrap(),
         Some(SupplyScalarValueV1::Text {
-            utf8_bytes: TEXT_BYTES as u64
+            utf8_bytes: text_len as u64
         })
     );
-    assert_eq!(output.bytes, TEXT_BYTES as u64);
+    assert_eq!(output.bytes, text_len as u64);
     assert_eq!(output.hasher.finalize().as_bytes(), &expected_hash);
     drop(ordinary);
     let proof = readmit_supply_record_ordinary_v1(&proof, &memory).unwrap();
-    let point_state = store
+    let mut point_state = store
         .state_session(physical(), MemoryClass::Ordinary)
         .unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        point_state = point_state.with_read_memo(128, 256 << 10).unwrap();
+    }
     let mut point_io = logical();
     point_io.read_bytes_remaining = 1 << 20;
     let mut point_keys = SemanticKeyBudget {

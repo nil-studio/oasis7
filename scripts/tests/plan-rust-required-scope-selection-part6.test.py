@@ -642,12 +642,13 @@ class PostgresExecution(unittest.TestCase):
     def test_distfs_clippy_allows_additional_non_ordinary_library_package(self):
         original = json.loads((HERE / 'ci-required-scope.json').read_text())
         expanded = copy.deepcopy(original)
-        expanded['package_groups']['oasis7_protected_bft'] = ['distfs', 'formal_process']
-        expanded['package_capabilities']['oasis7_protected_bft'] = {'ordinary_package': False}
+        expanded['package_groups']['oasis7_distfs_extra'] = ['distfs', 'formal_process']
+        expanded['package_capabilities']['oasis7_distfs_extra'] = {'ordinary_package': False}
         with self.assertRaisesRegex(ValueError, 'invalid DistFS Clippy command argv'):
             selector.validate_distfs_clippy_commands(expanded)
         expanded['distfs_clippy_commands'][0] = [
-            '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '-p', 'oasis7_protected_bft', '--lib',
+            '-p', 'oasis7_cas', '-p', 'oasis7_distfs_extra',
+            '-p', 'oasis7_formal_protocol', '-p', 'oasis7_protected_bft', '--lib',
         ]
         selector.validate_distfs_clippy_commands(expanded)
 

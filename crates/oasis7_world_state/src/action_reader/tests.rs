@@ -73,25 +73,7 @@ fn read_with_work<T: Decode + Serialize>(
 ) -> Result<ReservedValue<T>> {
     let mut io = pages::io();
     let mut ctx = ControlPageContext::new(memory, &mut io, work, 10_000, || false)?;
-    qualify_allocations()?;
-    ctx.preflight(bytes)?;
-    let fee = memory.reserve(size_of::<T>(), MemoryClass::Ordinary)?;
-    let mut d = Decoder {
-        maximum: usize::MAX,
-        bytes,
-        ctx: &mut ctx,
-        fee,
-    };
-    let value = T::read(
-        &mut d,
-        Span {
-            start: 0,
-            end: bytes.len(),
-        },
-        0,
-    )?;
-    compare(d.ctx, &value, bytes)?;
-    Ok(d.fee.retain(value))
+    ctx.run(|ctx| decode_typed_owned::<T, _>(bytes, ctx, usize::MAX).map(PaidAction::retain))
 }
 pub(super) fn roundtrip<T: Serialize + Decode + PartialEq + Debug>(value: T) {
     let bytes = original(&value);
@@ -300,28 +282,11 @@ fn capacity_admission_and_long_prefix_comparisons_fail_before_unpaid_work() {
     let mut allowance = work();
     allowance.bytes_remaining = (bytes.len() * 6) as u64;
     let mut ctx = ControlPageContext::new(&roomy, &mut io, allowance, 100, || false).unwrap();
-    ctx.preflight(&bytes).unwrap();
-    let fee = roomy
-        .reserve(size_of::<BTreeMap<String, u64>>(), MemoryClass::Ordinary)
-        .unwrap();
-    let mut d = Decoder {
-        maximum: usize::MAX,
-        bytes: &bytes,
-        ctx: &mut ctx,
-        fee,
-    };
     assert!(
-        BTreeMap::<String, u64>::read(
-            &mut d,
-            Span {
-                start: 0,
-                end: bytes.len()
-            },
-            0
-        )
-        .is_err()
+        ctx.run(|ctx| decode_typed_owned::<BTreeMap<String, u64>, _>(&bytes, ctx, usize::MAX))
+            .is_err()
     );
-    drop(d);
+    assert!(ctx.is_poisoned());
     drop(ctx);
     assert_eq!(roomy.used(), 0);
 }
@@ -486,6 +451,40 @@ fn moved_originals_keep_charge_through_error_and_unwind_before_refund() {
                 .store(self.memory.used(), std::sync::atomic::Ordering::SeqCst);
         }
     }
+    impl Serialize for Checked {
+        fn serialize<S: serde::Serializer>(
+            &self,
+            serializer: S,
+        ) -> std::result::Result<S::Ok, S::Error> {
+            serializer.serialize_str("x")
+        }
+    }
+    // Test-only injection for a drop witness. Never a production root or an
+    // escape of the decoded value; the actual root owns the returned graph.
+    type Witness = (MemoryBudget, Arc<std::sync::atomic::AtomicUsize>);
+    thread_local! {
+        static WITNESS: std::cell::RefCell<Option<Witness>> = const { std::cell::RefCell::new(None) };
+    }
+    fn build(frame: &mut DecodeFrame<'_, '_>, span: Span) -> FrameResult<Checked> {
+        if frame.text(span, 0)? != "x" {
+            return Err(invalid());
+        }
+        frame.pay(1024 - size_of::<Checked>())?;
+        WITNESS.with(|slot| {
+            let (memory, observed) = slot.borrow_mut().take().expect("drop witness");
+            Ok(Checked { memory, observed })
+        })
+    }
+    fn paid(
+        memory: &MemoryBudget,
+        observed: &Arc<std::sync::atomic::AtomicUsize>,
+    ) -> PaidAction<Checked> {
+        WITNESS.with(|slot| *slot.borrow_mut() = Some((memory.clone(), observed.clone())));
+        PaidAction(
+            decode_budgeted_cbor_root(b"\x61x", memory, &mut work(), &mut || false, 1024, build)
+                .unwrap(),
+        )
+    }
     struct Aggregate {
         values: Vec<Checked>,
         fee: MemoryReservation,
@@ -499,14 +498,7 @@ fn moved_originals_keep_charge_through_error_and_unwind_before_refund() {
                 values: Vec::with_capacity(1),
                 fee,
             };
-            let original = PaidAction {
-                value: Some(Checked {
-                    memory: memory.clone(),
-                    observed: observed.clone(),
-                }),
-                fee: memory.reserve(1024, MemoryClass::Ordinary).unwrap(),
-            };
-            original
+            paid(&memory, &observed)
                 .append(&mut aggregate.values, &mut aggregate.fee)
                 .unwrap();
             assert_eq!(memory.used(), 3072);
@@ -525,14 +517,11 @@ fn moved_originals_keep_charge_through_error_and_unwind_before_refund() {
         let foreign = MemoryBudget::new(8192, 0).unwrap();
         let mut values = Vec::with_capacity(1);
         let mut fee = foreign.reserve(64, MemoryClass::Ordinary).unwrap();
-        let original = PaidAction {
-            value: Some(Checked {
-                memory: memory.clone(),
-                observed: observed.clone(),
-            }),
-            fee: memory.reserve(1024, MemoryClass::Ordinary).unwrap(),
-        };
-        assert!(original.append(&mut values, &mut fee).is_err());
+        assert!(
+            paid(&memory, &observed)
+                .append(&mut values, &mut fee)
+                .is_err()
+        );
         assert!(values.is_empty());
         assert_eq!(observed.load(std::sync::atomic::Ordering::SeqCst), 1024);
         assert_eq!(memory.used(), 0);

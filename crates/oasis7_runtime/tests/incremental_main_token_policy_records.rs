@@ -312,14 +312,26 @@ fn all_original_policy_fields_cold_recover_without_source() {
                 cells.truncate(3);
                 cells.push(tail);
             }
+            let memo_point = (!cfg!(feature = "test_tier_full")).then(|| {
+                store
+                    .state_session(physical(), MemoryClass::Recovery)
+                    .unwrap()
+                    .with_read_memo(256, 512 << 10)
+                    .unwrap()
+            });
             for (cell, expected, text) in cells {
                 let mut output = Vec::new();
-                let mut point_state = store
-                    .state_session(physical(), MemoryClass::Recovery)
-                    .unwrap();
-                if !cfg!(feature = "test_tier_full") {
-                    point_state = point_state.with_read_memo(128, 512 << 10).unwrap();
-                }
+                let fresh_point;
+                let point_state = match &memo_point {
+                    Some(s) => s,
+                    None => {
+                        fresh_point = store
+                            .state_session(physical(), MemoryClass::Recovery)
+                            .unwrap();
+                        &fresh_point
+                    }
+                };
+                let before_state = point_state.remaining_io().unwrap();
                 let point_values = store.value_session(physical());
                 let mut point_io = logical();
                 let mut point_keys = SemanticKeyBudget {
@@ -327,7 +339,7 @@ fn all_original_policy_fields_cold_recover_without_source() {
                 };
                 let mut point_context = ctx!(
                     context.root,
-                    &point_state,
+                    point_state,
                     &point_values,
                     &memory,
                     MemoryClass::Recovery,
@@ -352,8 +364,9 @@ fn all_original_policy_fields_cold_recover_without_source() {
                 );
                 assert_eq!(output, text.as_bytes());
                 let remaining = point_state.remaining_io().unwrap();
-                point_totals[0] += physical().reads_remaining - remaining.reads_remaining;
-                point_totals[1] += physical().read_bytes_remaining - remaining.read_bytes_remaining;
+                point_totals[0] += before_state.reads_remaining - remaining.reads_remaining;
+                point_totals[1] +=
+                    before_state.read_bytes_remaining - remaining.read_bytes_remaining;
                 let remaining = point_values.remaining_io().unwrap();
                 point_totals[2] += physical().reads_remaining - remaining.reads_remaining;
                 point_totals[3] += physical().read_bytes_remaining - remaining.read_bytes_remaining;

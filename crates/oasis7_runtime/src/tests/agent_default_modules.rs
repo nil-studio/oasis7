@@ -7,11 +7,11 @@ use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_wasm_executor::WasmExecutor;
 
 fn default_module_sandbox() -> WasmExecutor {
-    WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor")
+    super::power_bootstrap::shared_test_wasm_executor()
 }
 
 fn scenario_module_sandbox() -> WasmExecutor {
-    WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor")
+    super::power_bootstrap::shared_test_wasm_executor()
 }
 
 fn setup_world_with_default_modules() -> (World, WasmExecutor) {

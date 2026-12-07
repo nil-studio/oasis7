@@ -193,24 +193,6 @@ pub(super) fn subscription_filters_match(
     ruleset_matches(rules, value)
 }
 
-pub(super) fn prepared_subscription_filters_match(
-    filters: Option<&PreparedSubscriptionFilters>,
-    kind: FilterKind,
-    value: &JsonValue,
-) -> bool {
-    let Some(filters) = filters else {
-        return true;
-    };
-    let rules = match kind {
-        FilterKind::Event => filters.event.as_ref(),
-        FilterKind::Action => filters.action.as_ref(),
-    };
-    let Some(rules) = rules else {
-        return true;
-    };
-    prepared_ruleset_matches(rules, value)
-}
-
 pub(super) fn ruleset_matches(ruleset: &RuleSet, value: &JsonValue) -> bool {
     match ruleset {
         RuleSet::List(rules) => rules.iter().all(|rule| match_rule(rule, value)),
@@ -223,28 +205,6 @@ pub(super) fn ruleset_matches(ruleset: &RuleSet, value: &JsonValue) -> bool {
                 return true;
             }
             group.any.iter().any(|rule| match_rule(rule, value))
-        }
-    }
-}
-
-fn prepared_ruleset_matches(ruleset: &PreparedRuleSet, value: &JsonValue) -> bool {
-    match ruleset {
-        PreparedRuleSet::List(rules) => rules.iter().all(|rule| prepared_match_rule(rule, value)),
-        PreparedRuleSet::Group(group) => {
-            let all_ok = group
-                .all
-                .iter()
-                .all(|rule| prepared_match_rule(rule, value));
-            if !all_ok {
-                return false;
-            }
-            if group.any.is_empty() {
-                return true;
-            }
-            group
-                .any
-                .iter()
-                .any(|rule| prepared_match_rule(rule, value))
         }
     }
 }
@@ -280,28 +240,6 @@ fn match_rule(rule: &MatchRule, value: &JsonValue) -> bool {
         return compare_number(current, |value| value <= threshold);
     }
     false
-}
-
-fn prepared_match_rule(rule: &PreparedMatchRule, value: &JsonValue) -> bool {
-    let Some(current) = value.pointer(&rule.path) else {
-        return false;
-    };
-    match &rule.operator {
-        PreparedMatchOperator::Eq(expected) => current == expected,
-        PreparedMatchOperator::Ne(expected) => current != expected,
-        PreparedMatchOperator::Gt(threshold) => compare_number(current, |value| value > *threshold),
-        PreparedMatchOperator::Gte(threshold) => {
-            compare_number(current, |value| value >= *threshold)
-        }
-        PreparedMatchOperator::Lt(threshold) => compare_number(current, |value| value < *threshold),
-        PreparedMatchOperator::Lte(threshold) => {
-            compare_number(current, |value| value <= *threshold)
-        }
-        PreparedMatchOperator::Re(regex) => current
-            .as_str()
-            .map(|text| regex.is_match(text))
-            .unwrap_or(false),
-    }
 }
 
 pub(super) fn compare_number<F>(value: &JsonValue, predicate: F) -> bool

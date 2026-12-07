@@ -168,8 +168,7 @@ fn known_product_stack_limit_native_submit_rejects_before_sinks() {
 #[test]
 fn known_product_stack_limits_match_real_standard_validators() {
     let mut world = recipe_fixture();
-    let mut wasm =
-        oasis7_wasm_executor::WasmExecutor::new(crate::tests::test_wasm_executor_config()).unwrap();
+    let mut wasm = crate::tests::power_bootstrap::shared_test_wasm_executor();
     for (kind, module, limit) in [
         ("iron_ingot", M4_PRODUCT_IRON_INGOT_MODULE_ID, 500),
         ("alloy_plate", M4_PRODUCT_ALLOY_PLATE_MODULE_ID, 400),
@@ -324,8 +323,7 @@ fn known_product_stack_limit_166_batch_receipt_matches_quote_once_with_real_vali
             .map(|event| &event.body)
             .collect::<Vec<_>>()
     );
-    let mut wasm =
-        oasis7_wasm_executor::WasmExecutor::new(crate::tests::test_wasm_executor_config()).unwrap();
+    let mut wasm = crate::tests::power_bootstrap::shared_test_wasm_executor();
     for _ in 0..preview.duration_ticks.saturating_add(2) {
         if world.pending_recipe_jobs_len() == 0 {
             break;

@@ -242,9 +242,12 @@ fn borrowed_supply_genesis_preserves_all_literal_fields_and_cold_root_only_closu
         let store =
             IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
                 .unwrap();
-        let state = store
+        let mut state = store
             .state_session(physical(), MemoryClass::Ordinary)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state = state.with_read_memo(256, 1 << 20).unwrap();
+        }
         let values = store.value_session(physical());
         let roots = RootSetV1::from_canonical_bytes(&canonical).unwrap();
         let auth_root = roots
@@ -297,6 +300,13 @@ fn borrowed_supply_genesis_preserves_all_literal_fields_and_cold_root_only_closu
             );
             let expected = literal_rows(auth);
             assert_eq!(proof.root().leaf_count, expected.len() as u64);
+            let memo_point = (!cfg!(feature = "test_tier_full")).then(|| {
+                store
+                    .state_session(physical(), MemoryClass::Ordinary)
+                    .unwrap()
+                    .with_read_memo(256, 512 << 10)
+                    .unwrap()
+            });
             for (path, codec, expected) in expected {
                 let semantic = semantic(path);
                 let key = WorldFieldKeyV1::new(
@@ -307,12 +317,19 @@ fn borrowed_supply_genesis_preserves_all_literal_fields_and_cold_root_only_closu
                 .unwrap();
                 // Each independent literal query has its own finite physical session;
                 // the family bootstrap above retains one continuous scope budget.
-                let point_state = store
-                    .state_session(physical(), MemoryClass::Ordinary)
-                    .unwrap();
+                let fresh_point;
+                let point_state = match &memo_point {
+                    Some(s) => s,
+                    None => {
+                        fresh_point = store
+                            .state_session(physical(), MemoryClass::Ordinary)
+                            .unwrap();
+                        &fresh_point
+                    }
+                };
                 let root = proof
                     .root()
-                    .get(key.as_bytes(), &point_state)
+                    .get(key.as_bytes(), point_state)
                     .unwrap()
                     .unwrap();
                 let mut actual = Vec::new();
@@ -351,12 +368,19 @@ fn borrowed_supply_genesis_preserves_all_literal_fields_and_cold_root_only_closu
                     Some(*blake3::hash(&raw).as_bytes()),
                 )
                 .unwrap();
-                let point_state = store
-                    .state_session(physical(), MemoryClass::Ordinary)
-                    .unwrap();
+                let fresh_point;
+                let point_state = match &memo_point {
+                    Some(s) => s,
+                    None => {
+                        fresh_point = store
+                            .state_session(physical(), MemoryClass::Ordinary)
+                            .unwrap();
+                        &fresh_point
+                    }
+                };
                 let value = proof
                     .root()
-                    .get(key.as_bytes(), &point_state)
+                    .get(key.as_bytes(), point_state)
                     .unwrap()
                     .unwrap();
                 let mut probe_io = logical();
@@ -376,9 +400,12 @@ fn borrowed_supply_genesis_preserves_all_literal_fields_and_cold_root_only_closu
                 let mut bad_keys = SemanticKeyBudget {
                     bytes_remaining: 1 << 20,
                 };
-                let bad_state = store
+                let mut bad_state = store
                     .state_session(physical(), MemoryClass::Ordinary)
                     .unwrap();
+                if !cfg!(feature = "test_tier_full") {
+                    bad_state = bad_state.with_read_memo(256, 512 << 10).unwrap();
+                }
                 let mut bad = WorldFieldReadContextV1 {
                     root: auth_root,
                     state: &bad_state,
@@ -416,13 +443,17 @@ fn borrowed_supply_genesis_preserves_all_literal_fields_and_cold_root_only_closu
                     Some(*blake3::hash(&semantic).as_bytes()),
                 )
                 .unwrap();
-                let point_state = store
-                    .state_session(physical(), MemoryClass::Ordinary)
-                    .unwrap();
-                assert_eq!(
-                    proof.root().get(key.as_bytes(), &point_state).unwrap(),
-                    None
-                );
+                let fresh_point;
+                let point_state = match &memo_point {
+                    Some(s) => s,
+                    None => {
+                        fresh_point = store
+                            .state_session(physical(), MemoryClass::Ordinary)
+                            .unwrap();
+                        &fresh_point
+                    }
+                };
+                assert_eq!(proof.root().get(key.as_bytes(), point_state).unwrap(), None);
             }
         }
     }

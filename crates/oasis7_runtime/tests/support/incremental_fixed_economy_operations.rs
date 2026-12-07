@@ -2,7 +2,12 @@ use super::*;
 use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;
 #[test]
 fn all_fixed_economy_columns_update_and_query_the_same_transaction() {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
+        &[PageCompression::Raw, PageCompression::Zstd]
+    } else {
+        &[PageCompression::Raw]
+    };
+    for &compression in compressions {
         let directory = Directory::new();
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
         let store =
@@ -18,9 +23,12 @@ fn all_fixed_economy_columns_update_and_query_the_same_transaction() {
             },
         };
         let live = parent.fence().unwrap();
-        let state = store
+        let mut state = store
             .state_session(physical(), MemoryClass::Ordinary)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state = state.with_read_memo(256, 1 << 20).unwrap();
+        }
         let values = store.value_session(physical());
         let mut io = logical();
         let mut keys = SemanticKeyBudget {
@@ -170,9 +178,12 @@ fn all_fixed_economy_columns_update_and_query_the_same_transaction() {
             max_pending_node_bytes: 4 << 20,
         };
         let generic = verifier.verify(&sealed.record).unwrap();
-        let state2 = store
+        let mut state2 = store
             .state_session(physical(), MemoryClass::Ordinary)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state2 = state2.with_read_memo(256, 1 << 20).unwrap();
+        }
         let values2 = store.value_session(physical());
         let mut io = logical();
         let mut keys = SemanticKeyBudget {
@@ -209,9 +220,12 @@ fn all_fixed_economy_columns_update_and_query_the_same_transaction() {
                 )
                 .unwrap();
         }
-        let state3 = store
+        let mut state3 = store
             .state_session(physical(), MemoryClass::Ordinary)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state3 = state3.with_read_memo(256, 1 << 20).unwrap();
+        }
         let values3 = store.value_session(physical());
         let mut io = logical();
         let mut keys = SemanticKeyBudget {

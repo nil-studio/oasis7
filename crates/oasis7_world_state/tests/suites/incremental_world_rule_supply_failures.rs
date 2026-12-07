@@ -141,9 +141,12 @@ fn qualified_member_failures_poison_a_successful_prefix_and_cancel_after_real_pu
         },
     };
     let live = parent.fence().unwrap();
-    let state = store
+    let mut state = store
         .state_session(physical(), MemoryClass::Ordinary)
         .unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        state = state.with_read_memo(256, 1 << 20).unwrap();
+    }
     let values = store.value_session(physical());
     let mut fixed_io = logical();
     let mut fixed_keys = SemanticKeyBudget {

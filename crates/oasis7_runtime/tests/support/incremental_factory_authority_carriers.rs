@@ -25,9 +25,12 @@ fn source_carriers_require_caller_pool_and_full_capacity() {
         },
     };
     let live = parent.fence().unwrap();
-    let state = store
+    let mut state = store
         .state_session(physical_scope(), MemoryClass::Ordinary)
         .unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        state = state.with_read_memo(256, 1 << 20).unwrap();
+    }
     let values = store.value_session(physical_scope());
     let mut io = logical();
     let mut keys = SemanticKeyBudget {
@@ -71,9 +74,12 @@ fn source_carriers_require_caller_pool_and_full_capacity() {
         .unwrap();
     for state_pages in [false, true] {
         for undercharged in [false, true] {
-            let state = store
+            let mut state = store
                 .state_session(physical_scope(), MemoryClass::Ordinary)
                 .unwrap();
+            if !cfg!(feature = "test_tier_full") {
+                state = state.with_read_memo(256, 1 << 20).unwrap();
+            }
             let good = store.value_session(physical_scope());
             let mut backend = store.value_session(physical_scope());
             let mut tx = ExecutionTransaction::begin(

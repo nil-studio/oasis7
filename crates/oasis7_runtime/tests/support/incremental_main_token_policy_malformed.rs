@@ -191,6 +191,20 @@ fn generic_valid_policy_receipts_require_closed_fields_original_keys_and_exact_d
     } else {
         &[0, 5, 7, 8, 9, 11, 12, 14]
     };
+    let memo_state = (!cfg!(feature = "test_tier_full")).then(|| {
+        store
+            .state_session(
+                oasis7_distfs::incremental_page_store::PageIoBudget {
+                    reads_remaining: 50_000_000,
+                    read_bytes_remaining: 16 << 30,
+                    ..physical()
+                },
+                MemoryClass::Ordinary,
+            )
+            .unwrap()
+            .with_read_memo(512, 2 << 20)
+            .unwrap()
+    });
     for &case in cases {
         let (key, slot) = match case {
             5 | 6 => (K::Grant(" raw grant "), 3),
@@ -383,16 +397,20 @@ fn generic_valid_policy_receipts_require_closed_fields_original_keys_and_exact_d
             outer(&store, &memory, key, bad)
         };
         // Each variant is a separate operation with its own finite provider session.
-        let mut state = store
-            .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
-        if !cfg!(feature = "test_tier_full") {
-            state = state.with_read_memo(256, 1 << 20).unwrap();
-        }
+        let fresh_state;
+        let state = match &memo_state {
+            Some(s) => s,
+            None => {
+                fresh_state = store
+                    .state_session(physical(), MemoryClass::Ordinary)
+                    .unwrap();
+                &fresh_state
+            }
+        };
         let mut tx = ExecutionTransaction::begin(
             parent.clone(),
             [6; 32],
-            &state,
+            state,
             &memory,
             TransactionLimits {
                 max_reads: 32,
@@ -419,7 +437,7 @@ fn generic_valid_policy_receipts_require_closed_fields_original_keys_and_exact_d
         let verifier = TransitionVerifier {
             parent: &parent,
             operation: [6; 32],
-            source: &state,
+            source: state,
             memory: &memory,
             class: MemoryClass::Ordinary,
             max_pending_node_bytes: 4 << 20,
@@ -439,12 +457,16 @@ fn generic_valid_policy_receipts_require_closed_fields_original_keys_and_exact_d
                 )
                 .unwrap();
         }
-        let mut raw_state = store
-            .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
-        if !cfg!(feature = "test_tier_full") {
-            raw_state = raw_state.with_read_memo(256, 1 << 20).unwrap();
-        }
+        let fresh_raw;
+        let raw_state = match &memo_state {
+            Some(s) => s,
+            None => {
+                fresh_raw = store
+                    .state_session(physical(), MemoryClass::Ordinary)
+                    .unwrap();
+                &fresh_raw
+            }
+        };
         let raw_values = store.value_session(physical());
         let mut io = logical();
         let mut keys = SemanticKeyBudget {
@@ -452,7 +474,7 @@ fn generic_valid_policy_receipts_require_closed_fields_original_keys_and_exact_d
         };
         let mut ctx = ctx!(
             &sealed.record.after.state[0],
-            &raw_state,
+            raw_state,
             &raw_values,
             &memory,
             MemoryClass::Ordinary,
@@ -467,17 +489,21 @@ fn generic_valid_policy_receipts_require_closed_fields_original_keys_and_exact_d
             &mut 8192,
             165,
         );
-        let mut receiver_state = store
-            .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
-        if !cfg!(feature = "test_tier_full") {
-            receiver_state = receiver_state.with_read_memo(256, 1 << 20).unwrap();
-        }
+        let fresh_receiver;
+        let receiver_state = match &memo_state {
+            Some(s) => s,
+            None => {
+                fresh_receiver = store
+                    .state_session(physical(), MemoryClass::Ordinary)
+                    .unwrap();
+                &fresh_receiver
+            }
+        };
         let receiver_values = store.value_session(physical());
         let verifier = TransitionVerifier {
             parent: &parent,
             operation: [6; 32],
-            source: &receiver_state,
+            source: receiver_state,
             memory: &memory,
             class: MemoryClass::Ordinary,
             max_pending_node_bytes: 4 << 20,
@@ -488,7 +514,7 @@ fn generic_valid_policy_receipts_require_closed_fields_original_keys_and_exact_d
         };
         let mut ctx = ctx!(
             &sealed.record.after.state[0],
-            &receiver_state,
+            receiver_state,
             &receiver_values,
             &memory,
             MemoryClass::Ordinary,

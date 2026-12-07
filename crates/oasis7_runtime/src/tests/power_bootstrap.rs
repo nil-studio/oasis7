@@ -10,8 +10,19 @@ fn has_active(world: &World, module_id: &str) -> bool {
     world.module_registry().active.contains_key(module_id)
 }
 
+pub(crate) fn shared_test_wasm_executor() -> WasmExecutor {
+    use std::sync::OnceLock;
+    static SHARED: OnceLock<WasmExecutor> = OnceLock::new();
+    SHARED
+        .get_or_init(|| {
+            WasmExecutor::new(super::test_wasm_executor_config())
+                .expect("initialize shared test wasm executor")
+        })
+        .clone()
+}
+
 fn power_module_sandbox() -> WasmExecutor {
-    WasmExecutor::new(super::test_wasm_executor_config()).expect("initialize wasm executor")
+    shared_test_wasm_executor()
 }
 
 fn apply_module_changes(world: &mut World, actor: &str, changes: ModuleChangeSet) {
