@@ -4,7 +4,7 @@
 
 ## 输入与触发范围
 
-1. **周度例行抽样（`weekly-engineering-asset-review`）：** 使用主 Agent 提供的计划周一本地日期 `D`（时区 `Asia/Shanghai`）、实例键 `eng-cc/oasis7/weekly-engineering-asset-review/YYYY-MM-DD` 与已采用的规则提交。读取实读时刻最新 `origin/main` 固定提交 OID，优先围绕过去 7 日合入的 `[Slice: Cutover]` / `[Slice: Adapter]` 改动、热点模块活跃文档及已关闭 Issue 关联的过渡标记抽样核查，不重扫全仓历史归档。
+1. **周度例行抽样（`weekly-engineering-asset-review`）：** 使用主 Agent 提供的计划周一本地日期 `D`（时区 `Asia/Shanghai`）、实例键 `eng-cc/oasis7/weekly-engineering-asset-review/YYYY-MM-DD` 与已采用的规则提交。读取实读时刻最新 `origin/main` 固定提交 OID，优先围绕过去 7 日合入的 `[Slice: Cutover]` / `[Slice: Adapter]` 改动、热点模块活跃文档、已关闭 Issue 关联的过渡标记，以及**常驻/高频流程入口与规范（`AGENTS.md`、`doc/engineering/workflow/*`、`.agents/roles/*`、`.agents/skills/*`、`.agents/dot/*`）的跨文件重复复述与 Token 膨胀反例**抽样核查，不重扫全仓历史归档。
 2. **重大迁移按需触发：** 当承载跨层迁移的父/子任务（如三层解耦或核心状态机切流）完成 `Cutover` 合入且用户在授权范围内要求退役核查时，以单次明确范围任务运行同一方法，使用独立幂等键，不占用或覆盖周度例行实例记录。
 
 同一周度实例及原预算内，按 [reviewing-architecture-design](../../skills/reviewing-architecture-design/SKILL.md) 对近期重大设计候选、跨层迁移、重复适配和计划异常抽样架构风险；优先核对尚可调整的设计及实际消费者。只读检查不代替定稿前的独立评审，不新增任务槽或自动停工；不明证据按下述反证/去重规则处理。
