@@ -480,6 +480,9 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
                                                 feature_policy=dict(revision=1, entries=entries))))
 
         write_registry([entry('alpha'), entry('beta')])
+        # A separate implicit build-script owner must remain covered even
+        # though it is not a reverse consumer of the retired request.
+        self.write('crates/oasis7_context/build.rs', 'fn main() {}\n')
         old_policy = self.commit()
         capability = 'architecture_registry_retirement_version'
         enabled = dict(self.config, **{capability: 1})
@@ -501,6 +504,7 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
             self.assertEqual(active['architecture']['registry_retirement_version'], 1)
             self.assertIn(owner, active['architecture']['packages'])
             self.assertIn('oasis7_chain_runtime', active['architecture']['packages'])
+            self.assertIn('oasis7_context', active['architecture']['packages'])
             self.assertNotIn('oasis7_viewer', active['architecture']['packages'])
             self.assertEqual(active['windows_qualification'], plan['windows_qualification'])
             self.assertEqual({k: v for k, v in active.items() if k not in ('architecture', 'reasons')},
