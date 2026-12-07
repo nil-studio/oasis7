@@ -607,6 +607,155 @@ class UnitTimingSampleTests(unittest.TestCase):
             self.assertEqual(rows[2]['samples'], 1)
 
 
+class TemporaryDependencyRetirementProbe(unittest.TestCase):
+    """One-shot #8456 A2/D1 counterfactuals, never merge."""
+
+    def test_custody_schema_and_viewer_feature_requests(self):
+        root = HERE.parent
+        env = dict(os.environ, CARGO_NET_RETRY='0', CARGO_HTTP_TIMEOUT='20',
+                   CARGO_TERM_COLOR='never')
+        env.pop('RUSTC_WRAPPER', None)
+        sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'],
+                                      cwd=root, text=True).strip()
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        plan = fast_execution_selection(artifacts.load_oasis7_required_packages())
+        plan.update(scope='explicit-full', execution_profile='periodic-full')
+        variants = artifacts.batch_ordinary_viewer_build(list(
+            artifacts.isolate_ordinary_builds(artifacts.build_variants('ordinary', plan),
+                                              artifacts.load_ordinary_artifact_isolated_packages())))
+        selected = {name: args for name, args, _ in variants
+                    if name in ('required', 'viewer-snapshot-tests')}
+        self.assertEqual(set(selected), {'required', 'viewer-snapshot-tests'})
+
+        def tree_options(args):
+            options = []
+            i = 1
+            while i < len(args):
+                arg = args[i]
+                if arg in ('-p', '--features'):
+                    options += args[i:i+2]
+                    i += 2
+                elif arg == '--no-default-features':
+                    options.append(arg)
+                    i += 1
+                elif arg in ('--lib', '--tests', '--no-run'):
+                    i += 1
+                elif arg in ('--test', '--bin', '--example', '--bench'):
+                    i += 2
+                else:
+                    self.fail('unexpected test invocation option: ' + arg)
+            return options
+
+        roots = {name: tree_options(args) for name, args in selected.items()}
+        roots['custody-only'] = ['-p', 'oasis7_custody_core']
+        roots['viewer-only'] = ['-p', 'oasis7_legacy_viewer_host',
+                                '--features', 'test_tier_required']
+        self.assertIn('oasis7_custody_core', roots['required'])
+        with tempfile.TemporaryDirectory(prefix='o7-8456-retirement-') as temp:
+            work = Path(temp) / 'checkout'
+            subprocess.run(['git', 'worktree', 'add', '--detach', '--quiet',
+                            str(work), sha], cwd=root, check=True, timeout=120)
+            try:
+                env['CARGO_TARGET_DIR'] = str(Path(temp) / 'target')
+                def cargo(args, timeout=90, allow_first_online=False):
+                    common = ['cargo', *args, '--locked']
+                    result = subprocess.run([*common, '--offline'], cwd=work,
+                                            env=env, text=True, capture_output=True,
+                                            timeout=timeout)
+                    if result.returncode and allow_first_online:
+                        print('retirement_probe_offline_failure=' + result.stderr[-1000:],
+                              flush=True)
+                        result = subprocess.run(common, cwd=work, env=env,
+                                                text=True, capture_output=True,
+                                                timeout=180)
+                    self.assertEqual(result.returncode, 0, result.stderr[-4000:])
+                    return result.stdout
+
+                def graph(label, phase, first=False):
+                    output = cargo(['tree', *roots[label], '--edges', 'normal,build,dev',
+                                    '--prefix', 'none', '--format', '{p}|{f}'],
+                                   allow_first_online=first)
+                    rows = set()
+                    for line in output.splitlines():
+                        if '|' in line:
+                            package, features = line.split('|', 1)
+                            parts = package.split()
+                            if len(parts) >= 2:
+                                rows.add((parts[0], parts[1],
+                                          features.removesuffix(' (*)').strip()))
+                    watched = sorted(row for row in rows if row[0] in {
+                        'oasis7_agent_api', 'oasis7_domain_types', 'schemars',
+                        'schemars_derive', 'oasis7_formal_protocol', 'oasis7_world_state',
+                        'oasis7_runtime', 'oasis7_proto', 'syn', 'serde_json'})
+                    print('retirement_graph=' + json.dumps(dict(tested_sha=sha,
+                          label=label, phase=phase, rows=watched)), flush=True)
+                    return rows
+
+                def patch_once(file, old, new):
+                    contents = file.read_text()
+                    self.assertEqual(contents.count(old), 1, str(file))
+                    file.write_text(contents.replace(old, new))
+                    return contents
+
+                before = {label: graph(label, 'base', first=index == 0)
+                          for index, label in enumerate(roots)}
+                custody = work / 'crates/oasis7_custody_core/Cargo.toml'
+                lock = work / 'Cargo.lock'
+                old_manifest = patch_once(custody,
+                    '[dev-dependencies]\noasis7_agent_api = { path = "../oasis7_agent_api", features = ["schema"] }\nschemars = "1.2"\n\n', '')
+                old_lock = lock.read_text()
+                start = old_lock.index('name = "oasis7_custody_core"\n')
+                end = old_lock.index('\n[[package]]', start)
+                block = old_lock[start:end]
+                self.assertEqual(block.count(' "schemars",\n'), 1)
+                lock.write_text(old_lock[:start] + block.replace(' "schemars",\n', '')
+                                + old_lock[end:])
+                try:
+                    for label in ('required', 'custody-only'):
+                        after = graph(label, 'without-custody-schema')
+                        print('retirement_delta=' + json.dumps(dict(label=label,
+                              removed=sorted(before[label] - after),
+                              added=sorted(after - before[label]))), flush=True)
+                        self.assertFalse(any(r[0] == 'oasis7_agent_api' and
+                                             'schema' in r[2].split(',') for r in after))
+                    # Actual test build and execution, not only Cargo tree.
+                    command = ['cargo', 'test', '-p', 'oasis7_custody_core',
+                               '--all-targets', '--locked', '--offline']
+                    run = subprocess.run(command, cwd=work, env=env, text=True,
+                                         capture_output=True, timeout=600)
+                    print('retirement_custody_test=' + json.dumps(dict(
+                          returncode=run.returncode, output=run.stdout.splitlines(),
+                          stderr_tail=run.stderr[-4000:])), flush=True)
+                    self.assertEqual(run.returncode, 0, run.stderr[-4000:])
+                    self.assertRegex(run.stdout, r'[1-9][0-9]* passed; 0 failed')
+                finally:
+                    custody.write_text(old_manifest)
+                    lock.write_text(old_lock)
+                viewer = work / 'crates/oasis7_legacy_viewer_host/Cargo.toml'
+                original = patch_once(viewer,
+                    'oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }\n',
+                    '')
+                try:
+                    for label in ('viewer-only', 'viewer-snapshot-tests', 'required'):
+                        after = graph(label, 'without-viewer-formal-dev-request')
+                        print('retirement_delta=' + json.dumps(dict(label=label,
+                              removed=sorted(before[label] - after),
+                              added=sorted(after - before[label]))), flush=True)
+                    consumers = subprocess.run(['git', 'grep', '-n', '-I', '-E',
+                        'test_fixtures|test_policy_binding|FROZEN_GEN_RUNTIME_HISTORY_V1|\bbyte_len\b',
+                        '--', 'crates/oasis7_legacy_viewer_host'], cwd=work,
+                        text=True, capture_output=True, timeout=60)
+                    self.assertIn(consumers.returncode, (0, 1), consumers.stderr)
+                    print('retirement_viewer_consumers=' + json.dumps(dict(
+                          count=len(consumers.stdout.splitlines()),
+                          rows=consumers.stdout.splitlines())), flush=True)
+                finally:
+                    viewer.write_text(original)
+            finally:
+                subprocess.run(['git', 'worktree', 'remove', '--force', str(work)],
+                               cwd=root, check=True, timeout=120)
+
+
 class SameConfigFingerprintReportTests(unittest.TestCase):
     def setUp(self):
         spec = importlib.util.spec_from_file_location(
