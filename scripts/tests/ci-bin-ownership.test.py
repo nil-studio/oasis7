@@ -859,7 +859,7 @@ class Ownership(unittest.TestCase):
         self.assertNotIn('legacy-server', codec_features)
         self.assertFalse(any(name.startswith('native_') for name in codec_features))
         backend = {'oasis7_runtime', 'oasis7_runtime_host', 'oasis7_simulator',
-                   'oasis7_chain_runtime', 'oasis7_world_state', 'oasis7_world_service',
+                   'oasis7_chain_runtime', 'oasis7_world_state', 'oasis7_world_incremental', 'oasis7_world_service',
                    'oasis7_world_projection', 'oasis7_node', 'oasis7_distfs', 'oasis7_consensus'}
         for spec in [codec_manifest, *codec_manifest.get('target', {}).values()]:
             for section in ('dependencies', 'build-dependencies', 'dev-dependencies'):

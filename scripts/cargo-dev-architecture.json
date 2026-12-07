@@ -85,6 +85,8 @@
       {"fact":["feature","oasis7_world_service","crates/oasis7_world_service/Cargo.toml","test_tier_full"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["feature","oasis7_world_service","crates/oasis7_world_service/Cargo.toml","test_tier_required"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["feature","oasis7_world_service","crates/oasis7_world_service/Cargo.toml","wasmtime"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
+      {"fact":["feature","oasis7_world_incremental","crates/oasis7_world_incremental/Cargo.toml","test-support"],"state":"pending","reason":"Pre-admit test-support feature on oasis7_world_incremental for incremental_domain_event_proof::test_support extraction (#8559 / #8416).","owner_role":"repository_health_engineer","issue":8559,"exit_condition":"Activate in #8559 PR 2/2 when incremental_* modules move to oasis7_world_incremental."},
+      {"fact":["feature","oasis7_world_incremental","crates/oasis7_world_incremental/Cargo.toml","test_tier_full"],"state":"pending","reason":"Pre-admit test_tier_full feature on oasis7_world_incremental for full-tier incremental integration suites (#8559 / #8416).","owner_role":"repository_health_engineer","issue":8559,"exit_condition":"Activate in #8559 PR 2/2 when incremental integration test suites move to oasis7_world_incremental."},
       {"fact":["feature","oasis7_world_state","crates/oasis7_world_state/Cargo.toml","test-support"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["feature","oasis7_world_state","crates/oasis7_world_state/Cargo.toml","test_tier_full"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["feature","pixel_world_bridge","crates/pixel_world_bridge/Cargo.toml","default"],"state":"active","reason":"Existing workspace declaration at audited inventory; retained as technical debt, not authorization for expansion.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Review semantic necessity and retire on equivalent Cargo graph and protected coverage evidence."},
@@ -169,6 +171,7 @@
       {"fact":["feature-token","oasis7_world_service","crates/oasis7_world_service/Cargo.toml","test_tier_full","oasis7_runtime/test_tier_full"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["feature-token","oasis7_world_service","crates/oasis7_world_service/Cargo.toml","test_tier_required","oasis7_runtime/test_tier_required"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["feature-token","oasis7_world_service","crates/oasis7_world_service/Cargo.toml","wasmtime","oasis7_runtime/wasmtime"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
+      {"fact":["feature-token","oasis7_world_incremental","crates/oasis7_world_incremental/Cargo.toml","test-support","oasis7_formal_protocol/test-support"],"state":"pending","reason":"Pre-admit test-support forwarding to oasis7_formal_protocol/test-support on oasis7_world_incremental (#8559 / #8416).","owner_role":"repository_health_engineer","issue":8559,"exit_condition":"Activate in #8559 PR 2/2 when incremental_* modules move to oasis7_world_incremental."},
       {"fact":["feature-token","oasis7_world_state","crates/oasis7_world_state/Cargo.toml","test-support","oasis7_formal_protocol/test-support"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["feature-token","pixel_world_bridge","crates/pixel_world_bridge/Cargo.toml","default","webgl2_runtime"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
       {"fact":["feature-token","pixel_world_bridge","crates/pixel_world_bridge/Cargo.toml","webgl2_runtime","bevy/webgl2"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
@@ -189,11 +192,13 @@
       {"fact":["internal-dependency-feature","oasis7_launcher_backend","crates/oasis7_launcher_backend/Cargo.toml","oasis7_hosted_access","crates/oasis7_hosted_access/Cargo.toml","dev","<unconditional>","oasis7_hosted_access","test-support"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["internal-dependency-feature","oasis7_model_provider","crates/oasis7_model_provider/Cargo.toml","oasis7_agent_api","crates/oasis7_agent_api/Cargo.toml","dev","cfg(not(target_arch = \"wasm32\"))","oasis7_agent_api","test-support"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["internal-dependency-feature","oasis7_protocol_tools","crates/oasis7_protocol_tools/Cargo.toml","oasis7_runtime","crates/oasis7_runtime/Cargo.toml","dev","<unconditional>","oasis7_runtime","test_tier_required"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
+      {"fact":["internal-dependency-feature","oasis7_runtime","crates/oasis7_runtime/Cargo.toml","oasis7_world_incremental","crates/oasis7_world_incremental/Cargo.toml","dev","<unconditional>","oasis7_world_incremental","test-support"],"state":"pending","reason":"Pre-admit oasis7_runtime dev-dependency on oasis7_world_incremental/test-support for incremental proof fixtures (#8559 / #8416).","owner_role":"repository_health_engineer","issue":8559,"exit_condition":"Activate in #8559 PR 2/2 when oasis7_runtime incremental consumers cut over to oasis7_world_incremental."},
       {"fact":["internal-dependency-feature","oasis7_runtime","crates/oasis7_runtime/Cargo.toml","oasis7_world_state","crates/oasis7_world_state/Cargo.toml","dev","<unconditional>","oasis7_world_state","test-support"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["internal-dependency-feature","oasis7_runtime_host","crates/oasis7_runtime_host/Cargo.toml","oasis7_hosted_access","crates/oasis7_hosted_access/Cargo.toml","dev","<unconditional>","oasis7_hosted_access","test-support"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["internal-dependency-feature","oasis7_runtime_host","crates/oasis7_runtime_host/Cargo.toml","oasis7_runtime","crates/oasis7_runtime/Cargo.toml","dev","cfg(not(target_arch = \"wasm32\"))","oasis7_runtime","test-support"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["internal-dependency-feature","oasis7_world_service","crates/oasis7_world_service/Cargo.toml","oasis7_runtime","crates/oasis7_runtime/Cargo.toml","dev","<unconditional>","oasis7_runtime","test_tier_required"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["internal-dependency-feature","oasis7_world_service","crates/oasis7_world_service/Cargo.toml","oasis7_world_state","crates/oasis7_world_state/Cargo.toml","dev","<unconditional>","oasis7_world_state","test-support"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
+      {"fact":["internal-dependency-feature","oasis7_world_incremental","crates/oasis7_world_incremental/Cargo.toml","oasis7_formal_protocol","crates/oasis7_formal_protocol/Cargo.toml","dev","cfg(not(target_arch = \"wasm32\"))","oasis7_formal_protocol","test-support"],"state":"pending","reason":"Pre-admit non-wasm32 dev-dependency on oasis7_formal_protocol/test-support for moved incremental unit and integration tests (#8559 / #8416).","owner_role":"repository_health_engineer","issue":8559,"exit_condition":"Activate in #8559 PR 2/2 when incremental_* modules and tests move to oasis7_world_incremental."},
       {"fact":["internal-dependency-feature","oasis7_world_state","crates/oasis7_world_state/Cargo.toml","oasis7_formal_protocol","crates/oasis7_formal_protocol/Cargo.toml","dev","cfg(not(target_arch = \"wasm32\"))","oasis7_formal_protocol","test-support"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["internal-dependency-feature","wasm_module_observe","tools/wasm_module_observe/Cargo.toml","oasis7_wasm_executor","crates/oasis7_wasm_executor/Cargo.toml","normal","<unconditional>","oasis7_wasm_executor","wasmtime"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
       {"fact":["internal-no-default","oasis7_agent_harness","crates/oasis7_agent_harness/Cargo.toml","oasis7_game_client","crates/oasis7_game_client/Cargo.toml","normal","cfg(not(target_arch = \"wasm32\"))","oasis7_game_client"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
@@ -259,6 +264,9 @@
         },
         {
           "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_incremental"
         },
         {
           "name": "oasis7_world_projection"
@@ -345,6 +353,9 @@
         },
         {
           "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_incremental"
         },
         {
           "name": "oasis7_world_projection"
@@ -1061,6 +1072,9 @@
           "name": "oasis7_world_state"
         },
         {
+          "name": "oasis7_world_incremental"
+        },
+        {
           "name": "oasis7_world_projection"
         },
         {
@@ -1188,6 +1202,9 @@
         },
         {
           "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_incremental"
         },
         {
           "name": "oasis7_world_projection"
@@ -1397,6 +1414,9 @@
           "name": "oasis7_world_state"
         },
         {
+          "name": "oasis7_world_incremental"
+        },
+        {
           "name": "pixel_world_bridge"
         },
         {
@@ -1599,6 +1619,9 @@
         },
         {
           "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_incremental"
         },
         {
           "name": "pixel_world_bridge"
@@ -1812,6 +1835,9 @@
         },
         {
           "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_incremental"
         },
         {
           "name": "pixel_world_bridge"
@@ -2155,6 +2181,9 @@
           "name": "oasis7_world_state"
         },
         {
+          "name": "oasis7_world_incremental"
+        },
+        {
           "name": "oasis7_world_service"
         },
         {
@@ -2347,6 +2376,9 @@
         },
         {
           "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_incremental"
         },
         {
           "name": "oasis7_world_service"
@@ -2648,6 +2680,9 @@
         },
         {
           "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_world_incremental"
         },
         {
           "name": "oasis7_private_fs"
