@@ -850,7 +850,7 @@ impl FileEndpoint {
     #[cfg(test)]
     pub(super) fn resident_record_bytes(&self) -> usize {
         let frozen_bytes = |input: &SignedFrozenInput| {
-            input.body.predecessor_record.byte_len()
+            record_object_bytes(&input.body.predecessor_record)
                 + input.body.continuation_bytes.len()
                 + input.body.action_bytes.len()
         };
@@ -859,7 +859,7 @@ impl FileEndpoint {
             .decisions
             .iter()
             .map(|e| {
-                e.proposal.body.record.byte_len()
+                record_object_bytes(&e.proposal.body.record)
                     + e.frozen_certificate
                         .as_ref()
                         .map(|c| frozen_bytes(&c.input))
@@ -870,7 +870,7 @@ impl FileEndpoint {
             .state
             .prepared
             .iter()
-            .map(|p| p.proposal.body.record.byte_len())
+            .map(|p| record_object_bytes(&p.proposal.body.record))
             .sum::<usize>();
         let reservation = self
             .state

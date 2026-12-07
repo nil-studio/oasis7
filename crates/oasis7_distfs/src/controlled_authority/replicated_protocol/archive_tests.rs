@@ -160,7 +160,7 @@ fn v1_delta_journal_migrates_to_bounded_hot_state_without_deleting_history() {
     );
     assert_eq!(
         endpoint.resident_record_bytes(),
-        history[4].proposal.body.record.byte_len()
+        record_object_bytes(&history[4].proposal.body.record)
     );
     assert!(
         std::fs::metadata(path.join("endpoint-hot-v2.json"))
