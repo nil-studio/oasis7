@@ -511,7 +511,7 @@ class WorkflowCorePart9(unittest.TestCase):
 
     def test_signed_read_codegen_runs_in_support_and_full(self):
         job = JOBS['workspace-support-other']
-        self.assertIn('actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1', job)
+        self.assertIn('actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce', job)
         self.assertIn("node-version: '26'", job)
         driver = (ROOT / 'scripts/ci-tests.sh').read_text()
         function = driver.split('run_signed_read_protocol_contract_tests() {', 1)[1].split('\n}', 1)[0]
