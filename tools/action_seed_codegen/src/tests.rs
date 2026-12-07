@@ -12,17 +12,7 @@ fn model() -> Model {
 }
 #[test]
 fn committed_decoder_and_manifest_are_regenerated_from_the_current_original_types() {
-    // Temporary read-only diagnosis after restoring the retained decimal leaf.
-    if let Err(error) = produce(&root(), true, false) {
-        eprintln!("C1 final retained regeneration rejected: {error}");
-        if let Err(error) = produce(&root(), false, true) {
-            eprintln!("C1 final Action inspection rejected: {error}");
-        }
-        if let Err(error) = super::wire_profile::inspect(&root()) {
-            eprintln!("C1 final wire inspection rejected: {error}");
-        }
-        panic!("explicit semantic review and regeneration required");
-    }
+    produce(&root(), true, false).unwrap();
 }
 #[test]
 fn all_current_types_close_and_an_original_new_variant_is_not_a_handwritten_whitelist() {
