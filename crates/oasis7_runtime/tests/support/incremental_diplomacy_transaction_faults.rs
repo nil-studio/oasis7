@@ -112,9 +112,12 @@ fn fault_cases(point: bool, option: bool) {
             },
         };
         let live = parent.fence().unwrap();
-        let state = store
+        let mut state = store
             .state_session(physical(), MemoryClass::Ordinary)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state = state.with_read_memo(256, 1 << 20).unwrap();
+        }
         let values = store.value_session(physical());
         let mut io = logical();
         let mut keys = SemanticKeyBudget {
@@ -443,9 +446,12 @@ fn current_crisis_reads_real_physical_overlay_after_scalar_update() {
         },
     };
     let live = parent.fence().unwrap();
-    let state = store
+    let mut state = store
         .state_session(physical(), MemoryClass::Ordinary)
         .unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        state = state.with_read_memo(256, 1 << 20).unwrap();
+    }
     let values = store.value_session(physical());
     let mut io = logical();
     let mut keys = SemanticKeyBudget {

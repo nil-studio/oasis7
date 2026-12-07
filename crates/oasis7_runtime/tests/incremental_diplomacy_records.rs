@@ -184,9 +184,12 @@ fn four_owner_genesis_root_only_cold_and_ordered_points() {
         let store =
             IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
                 .unwrap();
-        let state = store
+        let mut state = store
             .state_session(physical(), MemoryClass::Ordinary)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state = state.with_read_memo(256, 1 << 20).unwrap();
+        }
         let values = store.value_session(physical());
         let recovered = RootSetV1::from_canonical_bytes(&canonical).unwrap();
         let root = recovered
@@ -353,9 +356,12 @@ fn recovery_diplomacy_qualifications_require_ordinary_readmission() {
         .find(|root| root.namespace == Ns::Business)
         .unwrap();
     let values = store.value_session(physical());
-    let recovery_state = store
+    let mut recovery_state = store
         .state_session(physical(), MemoryClass::Recovery)
         .unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        recovery_state = recovery_state.with_read_memo(256, 1 << 20).unwrap();
+    }
     let mut recovery_io = logical();
     let mut recovery_keys = SemanticKeyBudget {
         bytes_remaining: 1 << 20,
@@ -394,9 +400,12 @@ fn recovery_diplomacy_qualifications_require_ordinary_readmission() {
     .unwrap()
     .unwrap();
 
-    let ordinary_state = store
+    let mut ordinary_state = store
         .state_session(physical(), MemoryClass::Ordinary)
         .unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        ordinary_state = ordinary_state.with_read_memo(256, 1 << 20).unwrap();
+    }
     let mut ordinary_io = logical();
     let mut ordinary_keys = SemanticKeyBudget {
         bytes_remaining: 1 << 20,
@@ -534,9 +543,12 @@ fn authenticated_step_consumes_real_current_crisis_on_the_same_transaction() {
         )
         .unwrap();
     drop(world);
-    let state = store
+    let mut state = store
         .state_session(physical(), MemoryClass::Ordinary)
         .unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        state = state.with_read_memo(256, 1 << 20).unwrap();
+    }
     let pos = parent
         .roots
         .state

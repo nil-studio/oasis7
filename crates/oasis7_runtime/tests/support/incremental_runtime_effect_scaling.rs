@@ -149,15 +149,16 @@ pub(super) fn exercise_unchanged_params(sizes: &[usize]) {
             let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
             let store =
                 IncrementalPageStore::create(&path, memory.clone(), PageCompression::Raw).unwrap();
+            const FILL_X_BYTES: [u8; 65536] = [b'x'; 65536];
+            let fill_x = std::str::from_utf8(&FILL_X_BYTES).unwrap();
             let mut text = String::with_capacity(size);
             let mut block = 0u64;
             while text.len() < size {
                 let prefix = format!("{block:016x}");
                 let n = (size - text.len()).min(65536);
-                text.push_str(&prefix[..n.min(prefix.len())]);
-                for _ in prefix.len().min(n)..n {
-                    text.push('x');
-                }
+                let prefix_take = n.min(prefix.len());
+                text.push_str(&prefix[..prefix_take]);
+                text.push_str(&fill_x[..n - prefix_take]);
                 block += 1;
             }
             assert_eq!(text.len(), size);

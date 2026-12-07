@@ -26,9 +26,12 @@ pub(super) fn exercise() {
             },
         };
         let live = parent.fence().unwrap();
-        let initial = store
+        let mut initial = store
             .state_session(physical(), MemoryClass::Ordinary)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            initial = initial.with_read_memo(256, 1 << 20).unwrap();
+        }
         let values = store.value_session(physical());
         let mut fixed_io = logical();
         let mut fixed_keys = SemanticKeyBudget {
@@ -76,9 +79,12 @@ pub(super) fn exercise() {
         .unwrap();
         // A new operation gets its own original physical allowance. The raw
         // qualification above remains one finite indivisible bootstrap scope.
-        let state = store
+        let mut state = store
             .state_session(physical(), MemoryClass::Ordinary)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state = state.with_read_memo(256, 1 << 20).unwrap();
+        }
         let mut tx = ExecutionTransaction::begin(
             parent.clone(),
             [6; 32],
@@ -320,9 +326,12 @@ pub(super) fn exercise() {
             .iter()
             .find(|root| root.namespace == Ns::Authorization)
             .unwrap();
-        let after_state = store
+        let mut after_state = store
             .state_session(physical(), MemoryClass::Ordinary)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            after_state = after_state.with_read_memo(256, 1 << 20).unwrap();
+        }
         let after_values = store.value_session(physical());
         let mut after_io = logical();
         let mut after_keys = SemanticKeyBudget {
@@ -365,9 +374,12 @@ pub(super) fn exercise() {
         let cold =
             IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Ordinary)
                 .unwrap();
-        let cold_state = cold
+        let mut cold_state = cold
             .state_session(physical(), MemoryClass::Ordinary)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            cold_state = cold_state.with_read_memo(256, 1 << 20).unwrap();
+        }
         let cold_values = cold.value_session(physical());
         let mut cold_io = logical();
         let mut cold_keys = SemanticKeyBudget {

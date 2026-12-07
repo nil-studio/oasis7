@@ -82,10 +82,24 @@ fn getter_independently_bounds_noop_and_real_put_failures_abort_prior_success() 
     };
     let live = parent.fence().unwrap();
     let column = MainTokenConfigColumnV1::Decimals;
-    let base = {
-        let state = store
+    let memo_state = (!cfg!(feature = "test_tier_full")).then(|| {
+        store
             .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
+            .unwrap()
+            .with_read_memo(256, 1 << 20)
+            .unwrap()
+    });
+    let base = {
+        let fresh_state;
+        let state = match &memo_state {
+            Some(s) => s,
+            None => {
+                fresh_state = store
+                    .state_session(physical(), MemoryClass::Ordinary)
+                    .unwrap();
+                &fresh_state
+            }
+        };
         let values = store.value_session(physical());
         let mut io = logical();
         let mut keys = SemanticKeyBudget {
@@ -93,7 +107,7 @@ fn getter_independently_bounds_noop_and_real_put_failures_abort_prior_success() 
         };
         let mut ctx = ctx!(
             &roots.state[0],
-            &state,
+            state,
             &values,
             &memory,
             MemoryClass::Ordinary,
@@ -128,14 +142,21 @@ fn getter_independently_bounds_noop_and_real_put_failures_abort_prior_success() 
         let stop = Cell::new(false);
         let puts = Cell::new(0usize);
         let root_puts = Cell::new(0usize);
-        let state = store
-            .state_session(physical(), MemoryClass::Ordinary)
-            .unwrap();
+        let fresh_state;
+        let state = match &memo_state {
+            Some(s) => s,
+            None => {
+                fresh_state = store
+                    .state_session(physical(), MemoryClass::Ordinary)
+                    .unwrap();
+                &fresh_state
+            }
+        };
         let values = store.value_session(physical());
         let mut tx = ExecutionTransaction::begin(
             parent.clone(),
             [6; 32],
-            &state,
+            state,
             &memory,
             TransactionLimits {
                 max_reads: 32,

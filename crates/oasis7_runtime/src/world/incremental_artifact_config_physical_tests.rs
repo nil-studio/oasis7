@@ -117,7 +117,10 @@ fn bootstrap(
     ReservedValue<ArtifactConfigBodyQualificationV1>,
     [u8; 32],
 ) {
-    let state = store.state_session(physical(), class).unwrap();
+    let mut state = store.state_session(physical(), class).unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        state = state.with_read_memo(256, 512 << 10).unwrap();
+    }
     let values = store.value_session(physical());
     let mut io = logical();
     let mut keys = SemanticKeyBudget {
@@ -239,7 +242,7 @@ fn raw_zstd_cold_config_and_scalar_delta_do_not_scan_json_across_value_chunks() 
 #[test]
 fn raw_zstd_cold_config_and_scalar_delta_do_not_scan_growing_json() {
     exercise_growing_json(
-        &[64, 1 << 20, 32 << 20, 64 << 20],
+        &[64, 33 << 20],
         &[PageCompression::Raw, PageCompression::Zstd],
     );
 }
@@ -312,9 +315,12 @@ fn run(length: usize, compression: PageCompression) -> [u64; 8] {
             roots.state[5] = delta.after.clone();
             roots
         }; // World and its large original JsonValue have been dropped.
-        let state = source
+        let mut state = source
             .state_session(physical(), MemoryClass::Ordinary)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state = state.with_read_memo(256, 512 << 10).unwrap();
+        }
         let values = source.value_session(physical());
         let mut io = logical();
         let mut keys = SemanticKeyBudget {

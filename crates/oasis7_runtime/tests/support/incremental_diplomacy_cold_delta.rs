@@ -8,6 +8,11 @@ use oasis7_formal_protocol::{
 };
 use oasis7_runtime::incremental_field_overlay::WorldFieldOverlayContextV1;
 fn exercise_member_delta_unchanged_text(text_len: usize) {
+    let compression = if cfg!(feature = "test_tier_full") {
+        PageCompression::Zstd
+    } else {
+        PageCompression::Raw
+    };
     let directory = Directory::new();
     let path = directory.0.join("large");
     let canonical = {
@@ -15,8 +20,7 @@ fn exercise_member_delta_unchanged_text(text_len: usize) {
         let _source = memory
             .reserve(text_len + (1 << 20), MemoryClass::Ordinary)
             .unwrap();
-        let store =
-            IncrementalPageStore::create(&path, memory.clone(), PageCompression::Zstd).unwrap();
+        let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
         let mut source = source();
         source.wars.clear();
         source.crises.clear();
@@ -39,13 +43,9 @@ fn exercise_member_delta_unchanged_text(text_len: usize) {
     // The original World/store/pool have all been dropped. Recovery4MiB and the
     // subsequent normal24MiB pool are independently smaller than the32MiB Text.
     let memory = MemoryBudget::new(24 << 20, 4 << 20).unwrap();
-    let store = IncrementalPageStore::open(
-        &path,
-        memory.clone(),
-        PageCompression::Zstd,
-        MemoryClass::Recovery,
-    )
-    .unwrap();
+    let store =
+        IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Recovery)
+            .unwrap();
     let roots = RootSetV1::from_canonical_bytes(&canonical).unwrap();
     let before = roots
         .state
@@ -53,9 +53,12 @@ fn exercise_member_delta_unchanged_text(text_len: usize) {
         .find(|r| r.namespace == Ns::Business)
         .unwrap();
     let (family, proof) = {
-        let state = store
+        let mut state = store
             .state_session(physical(), MemoryClass::Recovery)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state = state.with_read_memo(128, 512 << 10).unwrap();
+        }
         let values = store.value_session(physical());
         let mut io = logical();
         let mut keys = SemanticKeyBudget {
@@ -108,9 +111,12 @@ fn exercise_member_delta_unchanged_text(text_len: usize) {
         },
     };
     let live = parent.fence().unwrap();
-    let state = store
+    let mut state = store
         .state_session(physical(), MemoryClass::Ordinary)
         .unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        state = state.with_read_memo(128, 512 << 10).unwrap();
+    }
     let values = store.value_session(physical());
     let mut tx = ExecutionTransaction::begin(
         parent.clone(),
@@ -246,6 +252,11 @@ fn member_delta_skips_unchanged_text_larger_than_the_cold_pool() {
 }
 
 fn exercise_formed_at_point_unchanged_text(text_len: usize) {
+    let compression = if cfg!(feature = "test_tier_full") {
+        PageCompression::Zstd
+    } else {
+        PageCompression::Raw
+    };
     let directory = Directory::new();
     let path = directory.0.join("large");
     let canonical = {
@@ -253,8 +264,7 @@ fn exercise_formed_at_point_unchanged_text(text_len: usize) {
         let _source = memory
             .reserve(text_len + (1 << 20), MemoryClass::Ordinary)
             .unwrap();
-        let store =
-            IncrementalPageStore::create(&path, memory.clone(), PageCompression::Zstd).unwrap();
+        let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
         let mut source = source();
         source.wars.clear();
         source.crises.clear();
@@ -277,13 +287,9 @@ fn exercise_formed_at_point_unchanged_text(text_len: usize) {
     // The original World/store/pool have all been dropped. Recovery4MiB and the
     // subsequent normal24MiB pool are independently smaller than the32MiB Text.
     let memory = MemoryBudget::new(24 << 20, 4 << 20).unwrap();
-    let store = IncrementalPageStore::open(
-        &path,
-        memory.clone(),
-        PageCompression::Zstd,
-        MemoryClass::Recovery,
-    )
-    .unwrap();
+    let store =
+        IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Recovery)
+            .unwrap();
     let roots = RootSetV1::from_canonical_bytes(&canonical).unwrap();
     let before = roots
         .state
@@ -291,9 +297,12 @@ fn exercise_formed_at_point_unchanged_text(text_len: usize) {
         .find(|r| r.namespace == Ns::Business)
         .unwrap();
     let (family, proof) = {
-        let state = store
+        let mut state = store
             .state_session(physical(), MemoryClass::Recovery)
             .unwrap();
+        if !cfg!(feature = "test_tier_full") {
+            state = state.with_read_memo(128, 512 << 10).unwrap();
+        }
         let values = store.value_session(physical());
         let mut io = logical();
         let mut keys = SemanticKeyBudget {
@@ -346,9 +355,12 @@ fn exercise_formed_at_point_unchanged_text(text_len: usize) {
         },
     };
     let live = parent.fence().unwrap();
-    let state = store
+    let mut state = store
         .state_session(physical(), MemoryClass::Ordinary)
         .unwrap();
+    if !cfg!(feature = "test_tier_full") {
+        state = state.with_read_memo(128, 512 << 10).unwrap();
+    }
     let values = store.value_session(physical());
     let mut tx = ExecutionTransaction::begin(
         parent.clone(),

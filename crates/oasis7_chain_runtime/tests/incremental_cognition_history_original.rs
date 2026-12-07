@@ -73,21 +73,32 @@ impl Write for HashOutput {
 
 #[test]
 fn actual_cognition_history_original_finishes_then_reopens_without_dto_or_old_pool() {
-    for (compression, length) in [
-        (PageCompression::Raw, 32 << 20),
-        (PageCompression::Zstd, 4096),
+    let (large_len, input_pool, raw_writer_pool, raw_writer_rec, reader_pool, reader_rec) =
+        if cfg!(feature = "test_tier_full") {
+            (32 << 20, 64 << 20, 32 << 20, 4 << 20, 8 << 20, 4 << 20)
+        } else {
+            (8 << 20, 16 << 20, 8 << 20, 1 << 20, 6 << 20, 3 << 20)
+        };
+    for (compression, length, writer_pool, writer_rec) in [
+        (
+            PageCompression::Raw,
+            large_len,
+            raw_writer_pool,
+            raw_writer_rec,
+        ),
+        (PageCompression::Zstd, 4096, 32 << 20, 4 << 20),
     ] {
         let directory = Directory::new();
         let path = directory.0.join("pages");
         let (id, encoded) = {
             // Original borrowed DTO is caller-owned, charged before allocation.
             // The independent engine pool remains smaller than the large row.
-            let input = MemoryBudget::new(64 << 20, 4 << 20).unwrap();
+            let input = MemoryBudget::new(input_pool, 4 << 20).unwrap();
             let _input = input
                 .reserve(length + (1 << 20), MemoryClass::Ordinary)
                 .unwrap();
             let value = serde_json::json!({"response_digest":"", "response_artifact":{"reason":"r".repeat(length)},"envelope_digest":"原 envelope", "journal_head":"原 head"});
-            let memory = MemoryBudget::new(32 << 20, 4 << 20).unwrap();
+            let memory = MemoryBudget::new(writer_pool, writer_rec).unwrap();
             let store = IncrementalPageStore::create(&path, memory.clone(), compression).unwrap();
             let cancelled = AtomicBool::new(false);
             let mut physical = physical();
@@ -133,7 +144,7 @@ fn actual_cognition_history_original_finishes_then_reopens_without_dto_or_old_po
         };
         // All old pools, DTOs and handles have left scope. Only flat original ID
         // and length survive; cold read verifies the actual stored original.
-        let memory = MemoryBudget::new(8 << 20, 4 << 20).unwrap();
+        let memory = MemoryBudget::new(reader_pool, reader_rec).unwrap();
         let store =
             IncrementalPageStore::open(&path, memory.clone(), compression, MemoryClass::Recovery)
                 .unwrap();
