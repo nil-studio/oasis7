@@ -607,6 +607,354 @@ class UnitTimingSampleTests(unittest.TestCase):
             self.assertEqual(rows[2]['samples'], 1)
 
 
+class TemporaryFormalFixtureSourceProbe(unittest.TestCase):
+    """One-shot #8456 D2: one fixture source, distinct internal/external type owners."""
+
+    def test_consensus_consumes_same_fixture_without_formal_library_feature(self):
+        root = HERE.parent
+        env = dict(os.environ, CARGO_NET_RETRY='0', CARGO_HTTP_TIMEOUT='20',
+                   CARGO_TERM_COLOR='never')
+        env.pop('RUSTC_WRAPPER', None)
+        sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'],
+                                      cwd=root, text=True).strip()
+        with tempfile.TemporaryDirectory(prefix='o7-formal-fixture-source-') as temp:
+            work = Path(temp) / 'checkout'
+            subprocess.run(['git', 'worktree', 'add', '--detach', '--quiet',
+                            str(work), sha], cwd=root, check=True, timeout=90)
+            try:
+                env['CARGO_TARGET_DIR'] = str(Path(temp) / 'target')
+                def replace(path, old, new):
+                    data = path.read_text()
+                    self.assertEqual(data.count(old), 1, str(path))
+                    path.write_text(data.replace(old, new))
+
+                formal = work / 'crates/oasis7_formal_protocol'
+                consensus = work / 'crates/oasis7_consensus'
+                source_name = 'oasis7_formal_fixture_source_probe'
+                support_name = 'oasis7_formal_fixture_support_probe'
+                source = work / 'crates' / source_name
+                support = work / 'crates' / support_name
+                for package in (source, support):
+                    (package / 'src').mkdir(parents=True)
+                fixture = formal / 'src/controlled_authority/formal/test_fixtures.rs'
+                incremental = fixture.with_name('test_fixtures_incremental.rs')
+                original = fixture.read_text()
+                extra = incremental.read_text()
+                anchor = '#[path = "test_fixtures_incremental.rs"]\npub mod incremental;'
+                self.assertEqual(original.count(anchor), 1)
+                # Move both existing fixture bodies into a single item macro.
+                # No persistent duplicate or cross-crate include; expansion resolves
+                # crate paths in the receiving owner (unit-test or external crate).
+                body = original.replace(anchor, 'pub mod incremental {\n' + extra + '\n}')
+                self.assertNotIn('(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location(
+            'cargo_unit_report', HERE / 'governance/cargo-unit-report.py')
+        self.report = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.report)
+
+    def fixture(self):
+        header = dict(event='run', schema_version=1, source_sha='a' * 40,
+                      tested_sha='a' * 40, policy_sha='a' * 40, run='123',
+                      attempt='1', job='producer', partition=None, image='fixture',
+                      toolchain='1.96.0')
+        unit = dict(event='unit', package='crates/core/Cargo.toml', package_label='core@0.1.0',
+                    target='core', kind=['lib'], crate_types=['lib'], profile={'test': False},
+                    features=['support'], local=True, fresh=False, compile_kind='host',
+                    target_triple='host-triple', fingerprint='0123456789abcdef')
+        rows, timings = [header], [dict(header, event='timing_run')]
+        for i, variant, fp, fresh, warmup in (
+                (1, 'required', '0123456789abcdef', False, False),
+                (2, 'snapshot', '1234567890abcdef', False, False),
+                (3, 'supplement', '1234567890abcdef', True, False),
+                (4, 'warmup', 'abcdef0123456789', False, True)):
+            rows += [dict(event='invocation', id=i, variant=variant, warmup=warmup),
+                     dict(unit, invocation=i, fingerprint=fp, fresh=fresh),
+                     dict(event='invocation_end', id=i, exit_code=0)]
+            if not fresh:
+                timings.append(dict(event='timing_sample', invocation=i,
+                    source='cargo-stable-html-unit-data', units=[dict(i=0, name='core',
+                        version='0.1.0', mode='todo', target='', duration_ms=100*i)]))
+            else:
+                timings.append(dict(event='timing_unknown', invocation=i))
+        rows.append(dict(event='summary', complete=True, dropped=0,
+                         build_success=True, events=len(rows)))
+        timings.append(dict(event='timing_summary', samples=3, missing=1, truncated=False))
+        return rows, timings
+
+    def test_same_features_different_fingerprint_costs_exclude_warmup(self):
+        rows, timings = self.fixture()
+        evidence = self.report.analyze(rows, timing_rows=timings)['same_config_fingerprint_evidence']
+        self.assertEqual(evidence['count'], 1)
+        candidate = evidence['candidates'][0]
+        self.assertEqual(candidate['features'], ['support'])
+        self.assertEqual(candidate['fingerprint_count'], 2)
+        self.assertEqual(candidate['rebuilt_fingerprint_count'], 2)
+        self.assertEqual((candidate['observations'], candidate['fresh'], candidate['rebuilt']), (3, 1, 2))
+        self.assertEqual(candidate['measured_duration_ms_sum'], 300)
+        self.assertEqual(candidate['measured_rebuilt'], 2)
+        self.assertEqual(candidate['unknown_rebuilt'], 0)
+        self.assertEqual(candidate['fingerprints'][0]['fingerprint'], '1234567890abcdef')
+        self.assertIsNone(candidate['dependency_closure_equivalent'])
+        self.assertFalse(evidence['duration_sum_is_wall_clock'])
+        self.assertFalse(evidence['complete_resolver_equivalence_proven'])
+        no_timing = self.report.analyze(rows)['same_config_fingerprint_evidence']['candidates'][0]
+        self.assertIsNone(no_timing['measured_duration_ms_sum'])
+        self.assertEqual(no_timing['unknown_rebuilt'], 2)
+        # Ambiguous matching is unknown, not a zero-cost rebuild.
+        timings[2]['units'].append(dict(timings[2]['units'][0], i=1))
+        partial = self.report.analyze(rows, timing_rows=timings)['same_config_fingerprint_evidence']['candidates'][0]
+        self.assertEqual((partial['measured_duration_ms_sum'], partial['unknown_rebuilt']), (100, 1))
+
+    def test_different_layout_features_unknown_and_unsuccessful_are_not_candidates(self):
+        for field, value in (('features', []), ('compile_kind', 'target'),
+                             ('compile_kind', 'unknown'), ('target_triple', None),
+                             ('target_triple', 'different'), ('crate_types', ['rlib']),
+                             ('profile', {'test': True}), ('profile', {'test': False, 'opt_level': '2'}),
+                             ('local', False), ('fingerprint', None),
+                             ('fingerprint', '0123456789abcdef')):
+            rows, _ = self.fixture()
+            for index in (5, 8):
+                rows[index][field] = value
+            with self.subTest(field=field, value=value):
+                self.assertEqual(self.report.analyze(rows)['same_config_fingerprint_evidence']['count'], 0)
+        rows, _ = self.fixture()
+        for index in (4, 7):
+            rows[index]['variant'] = 'required'
+        self.assertEqual(self.report.analyze(rows)['same_config_fingerprint_evidence']['count'], 0)
+        for footer in ({'dropped': 1}, {'build_success': False}):
+            rows, _ = self.fixture()
+            rows[-1].update(footer)
+            self.assertEqual(self.report.analyze(rows)['same_config_fingerprint_evidence']['status'],
+                             'run_not_successful')
+
+
+class FullFastBatchTests(unittest.TestCase):
+    def trio(self):
+        return [fast_target(package='oasis7_runtime', target_name=name, cases=['common'])
+                for name in ('pr_fast_runtime', 'pr_fast_incremental')] + [
+                    fast_target(package='oasis7_runtime', target_kind='lib',
+                                target_name='oasis7_runtime', cases=['fast_only'])]
+
+    def variants(self, targets, prefix='required-full-fast-'):
+        variants = artifacts.target_build_variants(targets, prefix)
+        return variants, {v[0]: spec for v, spec in zip(variants, targets)}
+
+    def test_exact_trio_preserves_ordinals_and_falls_back_without_metadata_proof(self):
+        trio = self.trio()
+        targets = [fast_target(target_name='other'), *trio, fast_target(target_name='last')]
+        serial, specs = self.variants(targets)
+        metadata = [{'name': trio[0]['package'], 'targets': [
+            {'kind': [spec['target_kind']], 'name': spec['target_name']} for spec in trio]}]
+        batched, members = artifacts.batch_full_fast(serial, specs, packages=metadata)
+        self.assertEqual([v[0] for v in batched],
+                         ['required-full-fast-0', 'required-full-fast-1', 'required-full-fast-4'])
+        self.assertEqual(batched[1][1],
+            ['test', '-p', 'oasis7_runtime', '--test', 'pr_fast_runtime', '--test',
+             'pr_fast_incremental', '--lib', '--no-default-features', '--features',
+             'test_tier_required', '--no-run'])
+        self.assertEqual(list(members['required-full-fast-1']), list(specs)[1:4])
+        for unproved in ([], metadata * 2, [{'name': trio[0]['package'], 'targets': []}],
+                         [{'name': trio[0]['package'], 'targets': metadata[0]['targets'] + [
+                             {'kind': ['bin'], 'name': 'side'}]}]):
+            self.assertEqual(artifacts.batch_full_fast(serial, specs, packages=unproved), (serial, {}))
+        for changed in ([trio[0], trio[1] | {'features': []}, trio[2]],
+                        [*trio[:2], trio[2] | {'default_features': True}],
+                        [trio[0], fast_target(target_name='other'), *trio[1:]],
+                        trio[:2], [trio[0], trio[0], trio[2]]):
+            variants, inventory = self.variants(changed)
+            self.assertEqual(artifacts.batch_full_fast(variants, inventory, packages=metadata), (variants, {}))
+        variants, inventory = self.variants(trio, 'required-risk-')
+        self.assertEqual(artifacts.batch_full_fast(variants, inventory, packages=metadata), (variants, {}))
+        with patch.object(artifacts.subprocess, 'run', side_effect=subprocess.TimeoutExpired('cargo', 30)):
+            self.assertEqual(artifacts.batch_full_fast(serial, specs), (serial, {}))
+
+    def test_real_cargo_serial_and_batch_keep_full_harness_inventory(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            member = root / 'runtime'
+            (member / 'src').mkdir(parents=True)
+            (member / 'tests').mkdir()
+            (root / 'Cargo.toml').write_text('[workspace]\nmembers=["runtime"]\nresolver="2"\n')
+            (member / 'Cargo.toml').write_text(
+                '[package]\nname="oasis7_runtime"\nversion="0.1.0"\nedition="2021"\n'
+                '[features]\ndefault=[]\ntest_tier_required=[]\n')
+            (member / 'src/lib.rs').write_text(
+                '#[test] fn common() {}\n'
+                '#[cfg(feature="default")] #[test] fn original_only() {}\n'
+                '#[cfg(not(feature="default"))] #[test] fn fast_only() {}\n'
+                '#[test] #[ignore] fn ignored() {}\n')
+            (member / 'build.rs').write_text('fn main() {}\n')
+            for spec in self.trio()[:2]:
+                (member / 'tests' / (spec['target_name'] + '.rs')).write_text(
+                    '#[test] fn common() {}\n#[test] fn additional() {}\n')
+            config = root / 'scripts/ci-formal-process-suites.json'
+            config.parent.mkdir()
+            config.write_text('{}')
+            subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=root, check=True)
+            for command in (['git', 'init', '-q'], ['git', 'add', '.'],
+                            ['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                             'commit', '-qm', 'fixture']):
+                subprocess.run(command, cwd=root, check=True, capture_output=True)
+            sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+            plan = fast_target_selection(self.trio(), full=True)
+            plan.update(oasis7_required_packages=['oasis7_runtime'], oasis7_required_wasm_packages=[],
+                        architecture=dict(source=sha, tested=sha))
+            with patch.object(artifacts, 'ROOT', root), patch.object(artifacts, 'CONFIG', config), \
+                 patch.object(artifacts, 'required_packages', return_value=['oasis7_runtime']), \
+                 patch.dict(os.environ, SOURCE_SHA=sha):
+                serial, batched = root / 'serial', root / 'batched'
+                with patch.object(artifacts, 'batch_full_fast', side_effect=lambda v, s: (v, {})):
+                    artifacts.build(serial, 'ordinary', plan=plan)
+                artifacts.build(batched, 'ordinary', plan=plan)
+                before, after = [json.loads((bundle / 'manifest.json').read_text())
+                                 for bundle in (serial, batched)]
+                fields = ('package', 'target_kind', 'target', 'variant', 'features',
+                          'requested_features', 'default_features', 'test', 'ordinary',
+                          'tests', 'ignored_tests', 'test_list_sha256')
+                def inventory(manifest):
+                    return {name: {key: item.get(key) for key in fields}
+                            for name, item in manifest['binaries'].items()}
+                self.assertEqual(inventory(before), inventory(after))
+                self.assertEqual(len([v for v in before['build_timings']
+                                      if v['variant'].startswith('required-full-fast-')]), 3)
+                combined = [v for v in after['build_timings']
+                            if v['variant'].startswith('required-full-fast-')]
+                self.assertEqual(len(combined), 1)
+                self.assertEqual(combined[0]['target_variants'],
+                                 ['required-full-fast-0', 'required-full-fast-1', 'required-full-fast-2'])
+                archive_path = root / 'ordinary.tar.gz'
+                consumer = root / 'consumer'
+                artifacts.pack(batched, archive_path, suite='ordinary', plan=plan)
+                with tarfile.open(archive_path) as archive:
+                    archive.extractall(consumer, filter='data')
+                results = root / 'results.jsonl'
+                artifacts.execute(consumer, 'ordinary', results, plan=plan)
+                records = [json.loads(line) for line in results.read_text().splitlines()]
+                self.assertTrue(records)
+                self.assertTrue(all(record['passed'] for record in records))
+
+
+if __name__ == '__main__':
+    unittest.main()
+, body)
+                (source / 'src/lib.rs').write_text(
+                    '#[macro_export]\nmacro_rules! define_fixtures {\n'
+                    '    () => {\n' + body + '\n    };\n}\n')
+                fixture.write_text(source_name + '::define_fixtures!();\n')
+                incremental.unlink()
+                (source / 'Cargo.toml').write_text(
+                    '[package]\nname = "' + source_name + '"\n'
+                    'version = "0.1.0"\nedition = "2024"\npublish = false\n')
+                (support / 'Cargo.toml').write_text(
+                    '[package]\nname = "' + support_name + '"\n'
+                    'version = "0.1.0"\nedition = "2024"\npublish = false\n'
+                    '[dependencies]\n'
+                    'oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }\n'
+                    'oasis7_proto = { path = "../oasis7_proto" }\n'
+                    + source_name + ' = { path = "../' + source_name + '" }\n'
+                    'blake3 = "1"\nhex = "0.4"\ned25519-dalek = "3"\nserde_json = "1"\n')
+                (support / 'src/lib.rs').write_text(
+                    'use oasis7_formal_protocol::{controlled_authority, incremental_execution, '
+                    'incremental_history, incremental_state, native_environment};\n'
+                    'pub mod fixtures {\n    ' + source_name + '::define_fixtures!();\n}\n')
+                replace(work / 'Cargo.toml', '    "crates/oasis7_formal_protocol",\n',
+                        '    "crates/oasis7_formal_protocol",\n'
+                        '    "crates/' + source_name + '",\n'
+                        '    "crates/' + support_name + '",\n')
+                replace(formal / 'Cargo.toml', '[dev-dependencies]\n',
+                        source_name + ' = { path = "../' + source_name + '", optional = true }\n\n'
+                        '[dev-dependencies]\n'
+                        + source_name + ' = { path = "../' + source_name + '" }\n')
+                replace(formal / 'Cargo.toml', 'test-support = []',
+                        'test-support = ["dep:' + source_name + '"]')
+                replace(consensus / 'Cargo.toml',
+                        'oasis7_formal_protocol = { version = "0.1.0", path = "../oasis7_formal_protocol", features = ["test-support"] }',
+                        support_name + ' = { path = "../' + support_name + '" }')
+                for relative in ('src/tendermint_v3/tests.rs',
+                                 'src/authority_commit_verifier_tests.rs'):
+                    test = consensus / relative
+                    replace(test, 'VerifiedFormalReadAnchorV1, test_fixtures as fixtures,',
+                            'VerifiedFormalReadAnchorV1,')
+                    replace(test, 'use oasis7_formal_protocol::{',
+                            'use ' + support_name + '::fixtures;\nuse oasis7_formal_protocol::{')
+                lock = work / 'Cargo.lock'
+                data = lock.read_text()
+                def add_dep(data, package, dep):
+                    start = data.index('name = "' + package + '"\n')
+                    end = data.index('\n[[package]]', start)
+                    block = data[start:end]
+                    self.assertNotIn(' "' + dep + '",', block)
+                    key = ' "oasis7_formal_protocol",\n' if package == 'oasis7_consensus' else ' "oasis7_cas",\n'
+                    self.assertEqual(block.count(key), 1)
+                    return data[:start] + block.replace(key, key + ' "' + dep + '",\n') + data[end:]
+                data = add_dep(data, 'oasis7_consensus', support_name)
+                data = add_dep(data, 'oasis7_formal_protocol', source_name)
+                # Cargo lock entries are kept in lexical package order; no re-resolution.
+                anchor = '[[package]]\nname = "oasis7_formal_protocol"\n'
+                self.assertEqual(data.count(anchor), 1)
+                deps = ['blake3', 'ed25519-dalek', 'hex', source_name,
+                        'oasis7_formal_protocol', 'oasis7_proto', 'serde_json']
+                data = data.replace(anchor,
+                    '[[package]]\nname = "' + source_name + '"\nversion = "0.1.0"\n\n'
+                    '[[package]]\nname = "' + support_name + '"\nversion = "0.1.0"\n'
+                    'dependencies = [\n' + ''.join(' "' + dep + '",\n' for dep in deps)
+                    + ']\n\n' + anchor)
+                # Keep consensus lock dependency list in lexical order.
+                data = data.replace(' "oasis7_formal_protocol",\n "' + support_name + '",\n',
+                                    ' "' + support_name + '",\n "oasis7_formal_protocol",\n')
+                lock.write_text(data)
+                resolve = subprocess.run(
+                    ['cargo', 'tree', '--locked', '-p', 'oasis7_consensus', '--offline'],
+                    cwd=work, env=env, capture_output=True, text=True, timeout=45)
+                if resolve.returncode:
+                    resolve = subprocess.run(
+                        ['cargo', 'tree', '--locked', '-p', 'oasis7_consensus'],
+                        cwd=work, env=env, capture_output=True, text=True, timeout=120)
+                self.assertEqual(resolve.returncode, 0, resolve.stderr[-3000:])
+
+                def build_and_run(package, selector):
+                    command = ['cargo', 'test', '-p', package, '--lib', '--locked',
+                               '--offline', '--message-format=json-render-diagnostics',
+                               '--', selector]
+                    result = subprocess.run(command, cwd=work, env=env,
+                                            capture_output=True, text=True, timeout=330)
+                    units, output = [], []
+                    for line in result.stdout.splitlines():
+                        try:
+                            event = json.loads(line)
+                        except ValueError:
+                            output.append(line)
+                            continue
+                        if event.get('reason') != 'compiler-artifact':
+                            continue
+                        owner = Path(event.get('manifest_path', '')).parent.name
+                        if owner in ('oasis7_formal_protocol', source_name, support_name, package):
+                            units.append(dict(owner=owner, target=event['target']['name'],
+                                              test=event.get('profile', {}).get('test'),
+                                              features=event.get('features'), fresh=event.get('fresh')))
+                    print('formal_fixture_source_probe=' + json.dumps(dict(
+                        sha=sha, package=package, selector=selector, returncode=result.returncode,
+                        units=units, output=output, stderr_tail=result.stderr[-5000:])), flush=True)
+                    self.assertEqual(result.returncode, 0, result.stderr[-5000:])
+                    self.assertRegex('\n'.join(output), r'[1-9][0-9]* passed; 0 failed')
+                    formal_libs = [u for u in units if u['owner'] == 'oasis7_formal_protocol'
+                                   and not u['test']]
+                    if package == 'oasis7_consensus':
+                        self.assertTrue(formal_libs, units)
+                        self.assertTrue(all(u['features'] == [] for u in formal_libs), units)
+
+                # Independent subtests preserve actual failure evidence for both
+                # the external consumer and original crate-local type identity.
+                with self.subTest(owner='consensus'):
+                    build_and_run('oasis7_consensus', '')
+                with self.subTest(owner='formal'):
+                    build_and_run('oasis7_formal_protocol', 'explicit_fixture')
+            finally:
+                subprocess.run(['git', 'worktree', 'remove', '--force', str(work)],
+                               cwd=root, check=True, timeout=90)
+
+
 class SameConfigFingerprintReportTests(unittest.TestCase):
     def setUp(self):
         spec = importlib.util.spec_from_file_location(
