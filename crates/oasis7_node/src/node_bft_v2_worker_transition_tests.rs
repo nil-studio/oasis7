@@ -17,7 +17,7 @@ use oasis7_consensus::tendermint_v2::{
     BftHeightProposerScheduleV2, BftSchedulePolicyV2, BftValidatorSetV2,
     VerifiedBftCommitCertificateV2, verify_commit_certificate_token_v2,
 };
-use oasis7_distfs::protected_bft_v2::{
+use oasis7_protected_bft::protected_bft_v2::{
     BftSignerBindingV2, BftSignerKeyIdentityV2, BftSignerStateV2,
 };
 

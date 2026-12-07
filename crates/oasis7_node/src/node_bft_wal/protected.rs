@@ -10,7 +10,7 @@ use oasis7_consensus::tendermint_v1::{
     complete_reserved_bft_vote_v1, verify_bft_signing_journal_transition_v1,
     verify_commit_certificate_token_v1,
 };
-use oasis7_distfs::protected_bft::{
+use oasis7_protected_bft::protected_bft::{
     BftProtectedCheckpointV1, BftSignerBindingV1, BftSignerCandidateV1, BftSignerLeaseV1,
     BftSignerProviderV1, BftSignerStateV1,
 };

@@ -482,7 +482,7 @@ pub trait NodeExecutionHook: Send {
     }
     fn configure_bft_v3_execution(
         &mut self,
-        _binding: &oasis7_distfs::protected_bft_v3::BftSignerBindingV3,
+        _binding: &oasis7_protected_bft::protected_bft_v3::BftSignerBindingV3,
     ) -> Result<Option<NodeBftExecutionHeadV3>, String> {
         Err("wire-3 execution is unsupported by this hook".into())
     }
@@ -573,7 +573,7 @@ pub trait NodeExecutionHook: Send {
 
     fn load_bft_v3_commit_history_page(
         &mut self,
-        _binding: &oasis7_distfs::protected_bft_v3::BftSignerBindingV3,
+        _binding: &oasis7_protected_bft::protected_bft_v3::BftSignerBindingV3,
         _after_height: u64,
         _max_entries: usize,
     ) -> Result<Vec<oasis7_consensus::tendermint_v3::FormalBftCertifiedHeaderV3>, String> {

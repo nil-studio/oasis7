@@ -50,7 +50,7 @@ fn typed_rotation_queue_bounds_include_inflight_and_stop_cleans_replies() {
 }
 #[test]
 fn conflicting_original_rotation_is_rejected_before_provider_without_stopping_queue() {
-    use oasis7_distfs::protected_bft_v3::{
+    use oasis7_protected_bft::protected_bft_v3::{
         BftFinalityRotationProofArchiveV3, BftFinalityRotationProofRecordV3,
     };
     let queue = Arc::new(RotationQueue::default());
@@ -170,7 +170,7 @@ fn mixed_source_requests_share_capacity_and_inflight_stop_cancellation() {
 }
 #[test]
 fn bootstrap_rotation_id_conflicts_with_admitted_archive_before_signing() {
-    use oasis7_distfs::protected_bft_v3::{
+    use oasis7_protected_bft::protected_bft_v3::{
         BftFinalityRotationProofArchiveV3, BftFinalityRotationProofRecordV3,
     };
     let queue = Arc::new(RotationQueue::default());
@@ -208,7 +208,7 @@ fn bootstrap_rotation_id_conflicts_with_admitted_archive_before_signing() {
 
 #[test]
 fn bootstrap_archive_preserves_original_source_and_rejects_cross_source_id() {
-    use oasis7_distfs::protected_bft_v3::{
+    use oasis7_protected_bft::protected_bft_v3::{
         BftBootstrapFinalityRotationProofArchiveV3, BftBootstrapFinalityRotationProofRecordV3,
     };
     let original = bootstrap_body();

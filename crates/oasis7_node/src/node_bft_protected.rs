@@ -2,7 +2,7 @@
 use std::ops::Deref;
 use std::sync::Arc;
 
-use oasis7_distfs::protected_bft::{BftSignerBindingV1, RemoteBftSignerProviderV1};
+use oasis7_protected_bft::protected_bft::{BftSignerBindingV1, RemoteBftSignerProviderV1};
 
 use super::NodeBftConfigV1;
 use crate::{NodeError, NodeRuntime};

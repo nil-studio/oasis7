@@ -8,12 +8,12 @@ use super::admission_input_request_v2::{
     AdmissionBatchOperationV2, AdmissionBatchRequestV2, AdmissionInputBoundContextV2, PROTOCOL_V2,
 };
 use super::admission_input_response_v2::OriginalAdmissionBatchResponseV2;
-use oasis7_distfs::protected_bft_v3::{
+use oasis7_net::{Libp2pNetwork, TransportMemoryHold};
+use oasis7_protected_bft::protected_bft_v3::{
     BFT_PRIVATE_RETENTION_INPUT_MAX_BYTES_V1, BftAdmissionInputTransferPlanV2,
     BftAdmissionInputV2StreamStage, BftPrivateRetentionAdmissionInputRefV1,
     BftPrivateRetentionAdmissionInputV1, LocalBftSuccessorArchiveStoreV1,
 };
-use oasis7_net::{Libp2pNetwork, TransportMemoryHold};
 use std::{
     collections::VecDeque,
     io::{Read, Seek, Write},

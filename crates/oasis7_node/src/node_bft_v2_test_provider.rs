@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use ed25519_dalek::{Signer, SigningKey};
 use oasis7_bft_protocol::v2::BftCommitCertificateV2;
-use oasis7_distfs::protected_bft_v2::{
+use oasis7_protected_bft::protected_bft_v2::{
     BftSignerAcquireOutcomeV2, BftSignerBackendSnapshotV2, BftSignerBackendV2, BftSignerBindingV2,
     BftSignerCheckpointV2, BftSignerErrorV2, BftSignerProviderV2, BftSignerServiceV2,
     BftSignerStateV2, BftSignerTrustV2, BftSigningKeyHandleV2, RemoteBftSignerProviderV2,

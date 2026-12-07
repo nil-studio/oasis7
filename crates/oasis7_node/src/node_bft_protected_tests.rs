@@ -1,6 +1,6 @@
 use super::*;
 use crate::node_bft_protected_test_provider::*;
-use oasis7_distfs::protected_bft::*;
+use oasis7_protected_bft::protected_bft::*;
 use std::time::Duration;
 
 struct ProviderFixture {

@@ -3,7 +3,7 @@ use ed25519_dalek::SigningKey;
 use oasis7_bft_protocol::v2::{BftScopeV2, BftValidatorV2};
 use oasis7_consensus::tendermint_v1::BftTimeoutsV1;
 use oasis7_consensus::tendermint_v2::BftSchedulePolicyV2;
-use oasis7_distfs::protected_bft_v2::{
+use oasis7_protected_bft::protected_bft_v2::{
     BftSignerBindingV2, BftSignerKeyIdentityV2, BftSignerTrustV2, RemoteBftSignerProviderV2,
 };
 use std::net::TcpListener;

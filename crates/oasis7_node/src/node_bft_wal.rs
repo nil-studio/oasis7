@@ -509,9 +509,9 @@ impl BftWalStore {
     pub(super) fn open_protected_for_recovery(
         directory: &Path,
         genesis_schedule: &BftHeightProposerScheduleV1,
-        binding: &oasis7_distfs::protected_bft::BftSignerBindingV1,
+        binding: &oasis7_protected_bft::protected_bft::BftSignerBindingV1,
         has_committed_history: bool,
-        provider: &dyn oasis7_distfs::protected_bft::BftSignerProviderV1,
+        provider: &dyn oasis7_protected_bft::protected_bft::BftSignerProviderV1,
         driver_history: &[BftCommitCertificateV1],
     ) -> Result<Self, NodeError> {
         protected::open_for_recovery(

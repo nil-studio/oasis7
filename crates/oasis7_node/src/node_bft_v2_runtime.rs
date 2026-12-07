@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use oasis7_bft_protocol::v2::{BftCommitCertificateV2, BftProposalHeaderV2};
 use oasis7_consensus::tendermint_v2::BftHeightProposerScheduleV2;
-use oasis7_distfs::protected_bft_v2::{BftSignerBindingV2, RemoteBftSignerProviderV2};
+use oasis7_protected_bft::protected_bft_v2::{BftSignerBindingV2, RemoteBftSignerProviderV2};
 use serde::Serialize;
 
 use crate::runtime_util::lock_state;
