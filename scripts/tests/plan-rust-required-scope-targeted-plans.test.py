@@ -618,8 +618,8 @@ class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
         self.assertEqual(dead, [], f'dead ordinary_harness_costs entries: {dead}')
         covered = {(row['package'], row['target_kind'], row['target_name'], row['variant']) for row in harnesses}
         for required_heavy in (
-            ('oasis7_runtime', 'test', 'incremental_main_token_policy_records', 'required'),
-            ('oasis7_runtime', 'test', 'incremental_diplomacy_records', 'required'),
+            ('oasis7_runtime', 'test', 'pr_fast_incremental', 'required'),
+            ('oasis7_chain_runtime', 'test', 'host_api', 'required'),
             ('oasis7_world_state', 'test', 'incremental_world_suite', 'required'),
             ('oasis7_node', 'lib', 'oasis7_node', 'required'),
             ('oasis7_world_state', 'test', 'crisis_current', 'required'),
