@@ -590,9 +590,10 @@ class SelectionPart5(unittest.TestCase):
                     self.write(f'crates/{package}/src/lib.rs', '// changed')
                     plan = selector.select(config, base, self.commit())
                     self.assertEqual(plan['scope'], 'targeted')
-                    expected_profiles = {'oasis7_game_client'}
-                    if package == 'oasis7_client_api':
-                        expected_profiles.add('oasis7_client_api')
+                    # The shared Action outlet is an input to the generator's
+                    # binding graph. Both client paths select its profile.
+                    expected_profiles = {'oasis7_game_client', 'oasis7_client_api',
+                                         'action_seed_codegen'}
                     self.assertEqual(set(plan['workspace_support_profiles']), expected_profiles)
                     self.assertEqual(set(plan['groups']), {'baseline', 'rust_baseline',
                                      'workspace_support', 'oasis7_required', 'formal_process'})
