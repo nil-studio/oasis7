@@ -443,7 +443,10 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
     let directory = root.join("crates/oasis7_world_state/src/action_reader");
     let mut outlets = BTreeSet::new();
     for (group, source) in groups {
-        if matches!(group, "action_support" | "action_wasm" | "actions" | "commands") {
+        if matches!(
+            group,
+            "action_support" | "action_wasm" | "actions" | "commands"
+        ) {
             continue;
         }
         for (shard, source) in declaration_shards(group, &source, "// Source: ")? {
@@ -574,7 +577,10 @@ mod shard_tests {
             root.join("crates/oasis7_world_state/src/action_reader/generated.rs"),
         )
         .unwrap();
-        assert!(index.ends_with(&format_generated(&emitted).unwrap()), "{emitted}");
+        assert!(
+            index.ends_with(&format_generated(&emitted).unwrap()),
+            "{emitted}"
+        );
         validate_semantic_contracts(root, &model, false).unwrap();
 
         // Run the same AST emitter for the two disjoint ownership subsets.

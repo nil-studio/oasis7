@@ -90,7 +90,6 @@ impl Fields for DecodeFrame<'_, '_> {
             }
         }
     }
-
 }
 
 macro_rules! field_value {
@@ -297,11 +296,13 @@ impl Decode for serde_json::Value {
 }
 
 // Local trait adapters are generated from the retained roots' verified AST.
-macro_rules! delegate_shared_seed {
+macro_rules! delegate_shared_decode {
     ($ty:path) => {
         impl Decode for $ty {
             fn read(d: &mut DecodeFrame<'_, '_>, s: Span, depth: usize) -> FrameResult<Self> {
-                <$ty as oasis7_client_api::action_seed::ActionSeedDecode>::read_in_frame(d, s, depth)
+                <$ty as oasis7_client_api::action_seed::ActionSeedDecode>::read_in_frame(
+                    d, s, depth,
+                )
             }
             fn read_ignoring(
                 d: &mut DecodeFrame<'_, '_>,
@@ -315,8 +316,13 @@ macro_rules! delegate_shared_seed {
             }
         }
     };
+}
+macro_rules! delegate_shared_seed {
+    ($ty:path) => {
+        delegate_shared_decode!($ty);
+    };
     ($ty:path, fixture) => {
-        delegate_shared_seed!($ty);
+        delegate_shared_decode!($ty);
         #[cfg(test)]
         impl Fixture for $ty {
             fn fixture() -> Self {

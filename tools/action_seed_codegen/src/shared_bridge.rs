@@ -60,7 +60,9 @@ fn collect(
             let child_fixture = fixture
                 && !matches!(
                     key.as_str(),
-                    "Option" | "Vec" | "std :: collections :: BTreeMap"
+                    "Option"
+                        | "Vec"
+                        | "std :: collections :: BTreeMap"
                         | "std :: collections :: BTreeSet"
                 );
             match arguments {
@@ -77,7 +79,12 @@ fn collect(
             }
         }
         Type::Array(array) => collect(&array.elem, fixture, owners, bridges)?,
-        _ => return Err(format!("unsupported resolved bridge type: {}", ty.to_token_stream())),
+        _ => {
+            return Err(format!(
+                "unsupported resolved bridge type: {}",
+                ty.to_token_stream()
+            ));
+        }
     }
     Ok(())
 }
@@ -106,7 +113,13 @@ mod tests {
             format!("Option<Box<{owner}>>"),
             format!("std::collections::BTreeMap<String, {owner}>"),
         ] {
-            collect(&syn::parse_str(&expression).unwrap(), true, &owners, &mut actual).unwrap();
+            collect(
+                &syn::parse_str(&expression).unwrap(),
+                true,
+                &owners,
+                &mut actual,
+            )
+            .unwrap();
             assert_eq!(actual.get(owner), Some(&false));
         }
         collect(

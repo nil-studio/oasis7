@@ -13,23 +13,44 @@ mod wasm;
 delegate_shared_seed!(oasis7_agent_api::game::DecimalU64, fixture);
 delegate_shared_seed!(oasis7_agent_api::world_action::Action, fixture);
 delegate_shared_seed!(oasis7_agent_api::world_action::BodyKernelView, fixture);
-delegate_shared_seed!(oasis7_agent_api::world_action::EconomicContractFulfillmentKind, fixture);
-delegate_shared_seed!(oasis7_agent_api::world_action::EpochSettlementReport, fixture);
+delegate_shared_seed!(
+    oasis7_agent_api::world_action::EconomicContractFulfillmentKind,
+    fixture
+);
+delegate_shared_seed!(
+    oasis7_agent_api::world_action::EpochSettlementReport,
+    fixture
+);
 delegate_shared_seed!(oasis7_agent_api::world_action::GeoPos, fixture);
-delegate_shared_seed!(oasis7_agent_api::world_action::GovernanceAuthorizationV1, fixture);
-delegate_shared_seed!(oasis7_agent_api::world_action::GovernanceFinalityCertificate, fixture);
+delegate_shared_seed!(
+    oasis7_agent_api::world_action::GovernanceAuthorizationV1,
+    fixture
+);
+delegate_shared_seed!(
+    oasis7_agent_api::world_action::GovernanceFinalityCertificate,
+    fixture
+);
 delegate_shared_seed!(oasis7_agent_api::world_action::MainTokenConfig, fixture);
 delegate_shared_seed!(oasis7_agent_api::world_action::MainTokenFeeKind, fixture);
 delegate_shared_seed!(oasis7_agent_api::world_action::MainTokenTreasuryDistribution);
 delegate_shared_seed!(oasis7_agent_api::world_action::MaterialLedgerId, fixture);
-delegate_shared_seed!(oasis7_agent_api::world_action::MaterialTransitPriority, fixture);
+delegate_shared_seed!(
+    oasis7_agent_api::world_action::MaterialTransitPriority,
+    fixture
+);
 delegate_shared_seed!(oasis7_agent_api::world_action::ModuleInstallTarget, fixture);
-delegate_shared_seed!(oasis7_agent_api::world_action::ModuleProfileChanges, fixture);
+delegate_shared_seed!(
+    oasis7_agent_api::world_action::ModuleProfileChanges,
+    fixture
+);
 delegate_shared_seed!(oasis7_agent_api::world_action::NodeRewardMintRecord);
 delegate_shared_seed!(oasis7_agent_api::world_action::Observation, fixture);
 delegate_shared_seed!(oasis7_agent_api::world_action::ResourceKind, fixture);
 delegate_shared_seed!(oasis7_agent_api::world_action::WorldRuleCommandV1, fixture);
-delegate_shared_seed!(oasis7_proto::gameplay_submission_origin::GameplaySubmissionOrigin, fixture);
+delegate_shared_seed!(
+    oasis7_proto::gameplay_submission_origin::GameplaySubmissionOrigin,
+    fixture
+);
 delegate_shared_seed!(oasis7_wasm_abi::FactoryModuleSpec, fixture);
 delegate_shared_seed!(oasis7_wasm_abi::FactoryProfileV1, fixture);
 delegate_shared_seed!(oasis7_wasm_abi::MaterialProfileV1, fixture);
