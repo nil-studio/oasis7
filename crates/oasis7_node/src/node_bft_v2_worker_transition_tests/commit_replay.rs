@@ -65,7 +65,7 @@ fn restart_recovers_commit_effect_from_completed_precommit_journal() {
         machine
             .receive_proposal(proposal.clone(), true, event_time)
             .expect("accept signed proposal"),
-        oasis7_proto::distributed_bft::v2::BftVotePhaseV2::Prevote,
+        oasis7_bft_protocol::v2::BftVotePhaseV2::Prevote,
     );
     reserve_vote(
         &mut *lease,
@@ -82,7 +82,7 @@ fn restart_recovers_commit_effect_from_completed_precommit_journal() {
         machine
             .record_local_vote(prevote, event_time)
             .expect("record signed prevote"),
-        oasis7_proto::distributed_bft::v2::BftVotePhaseV2::Precommit,
+        oasis7_bft_protocol::v2::BftVotePhaseV2::Precommit,
     );
     reserve_vote(
         &mut *lease,
@@ -239,14 +239,14 @@ fn restart_resumes_unreserved_vote_effect_from_durable_proposal_event() {
     )
     .expect("replay durable proposal event");
     assert_eq!(replayed_machine.round(), 0);
-    let expected_prevote = oasis7_proto::distributed_bft::v2::BftVoteValueV2::Block {
+    let expected_prevote = oasis7_bft_protocol::v2::BftVoteValueV2::Block {
         block_id: proposal.header.block_id.clone(),
     };
     match effects.as_slice() {
         [BftConsensusActionV2::SignVote(intent)] => {
             assert_eq!(
                 intent.phase,
-                oasis7_proto::distributed_bft::v2::BftVotePhaseV2::Prevote
+                oasis7_bft_protocol::v2::BftVotePhaseV2::Prevote
             );
             assert_eq!(intent.value, expected_prevote);
         }
@@ -387,7 +387,7 @@ fn advance_journal(
 
 fn take_vote_intent(
     effects: Vec<BftConsensusActionV2>,
-    phase: oasis7_proto::distributed_bft::v2::BftVotePhaseV2,
+    phase: oasis7_bft_protocol::v2::BftVotePhaseV2,
 ) -> BftVoteIntentV2 {
     effects
         .into_iter()

@@ -533,10 +533,10 @@ fn validate_phase(m: &BftSuccessorRotationMachineV1, start_h: u64) -> Result<(),
 
 #[cfg(test)]
 mod tests {
+    use oasis7_bft_protocol::v2::BftScopeV2;
     use oasis7_distfs::protected_bft_v3::{
         BftSuccessorWindowArchiveEntryV1, BftSuccessorWindowArchiveRefV1,
     };
-    use oasis7_proto::distributed_bft::v2::BftScopeV2;
 
     use super::*;
 

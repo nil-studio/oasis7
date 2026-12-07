@@ -1,7 +1,7 @@
+use oasis7_bft_protocol::v2::{BftScopeV2, BftValidatorV2};
 use oasis7_consensus::tendermint_v2::{
     BftHeightProposerScheduleV2, BftSchedulePolicyV2, BftValidatorSetV2,
 };
-use oasis7_proto::distributed_bft::v2::{BftScopeV2, BftValidatorV2};
 
 use crate::NodeConsensusAction;
 

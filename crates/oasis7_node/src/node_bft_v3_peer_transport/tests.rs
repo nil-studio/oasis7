@@ -1,7 +1,7 @@
 //! Software public-plane vectors; not quorum, private authorization or World evidence.
 use super::*;
+use oasis7_bft_protocol::{v2::BftScopeV2, v3::*};
 use oasis7_consensus::tendermint_v3::*;
-use oasis7_proto::distributed_bft::{v2::BftScopeV2, v3::*};
 fn h(n: u8) -> String {
     format!("{n:02x}").repeat(32)
 }

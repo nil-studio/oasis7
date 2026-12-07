@@ -1,8 +1,8 @@
 //! Exact canonical CBOR admission and prefix accounting, without payload copies.
 use super::error;
 use crate::{NodeConsensusAction, NodeError};
+use oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1 as MAX_BYTES;
 use oasis7_consensus::formal_bft_payload_v3::BFT_PRIVATE_ACTIONS_MAX_COUNT_V3;
-use oasis7_proto::distributed_bft::BFT_MAX_ACTIONS_CBOR_BYTES_V1 as MAX_BYTES;
 struct Counter(usize);
 impl std::io::Write for Counter {
     fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {

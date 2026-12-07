@@ -1,5 +1,5 @@
 use ed25519_dalek::SigningKey;
-use oasis7_proto::distributed_bft::{
+use oasis7_bft_protocol::{
     BFT_PROTOCOL_VERSION_V1, BftBlockV1, BftProposalHeaderV1, BftProposalV1,
     BftValidRoundEvidenceV1,
 };
@@ -146,7 +146,7 @@ mod tests {
     use crate::tendermint_v1::{
         BftProposerPriorityV1, BftTimeoutsV1, BftValidatorSetV1, BftValidatorV1,
     };
-    use oasis7_proto::distributed_bft::BftScopeV1;
+    use oasis7_bft_protocol::BftScopeV1;
 
     fn fixture() -> (BftConsensusMachineV1, BftBlockV1, String, SigningKey) {
         let keys = (1..=4)

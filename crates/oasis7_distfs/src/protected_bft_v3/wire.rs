@@ -1,8 +1,8 @@
 use ed25519_dalek::{Signer, SigningKey};
+use oasis7_bft_protocol::v3::BftVoteV3;
 use oasis7_consensus::tendermint_v3::BftProposalIntentV3;
 use oasis7_consensus::tendermint_v3::BftPublicProposalV3;
 use oasis7_formal_protocol::bft::FormalBftCertifiedHeaderV3;
-use oasis7_proto::distributed_bft::v3::BftVoteV3;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use super::binding::{BftSignerBindingV3, BftSignerErrorV3, invalid};
@@ -94,7 +94,7 @@ pub(crate) enum BftSignerCommandV3 {
         role: oasis7_agent_api::world_action::BootstrapFinalityKeyRotationRoleV1,
     },
     SignCandidateRead {
-        body: Box<oasis7_proto::distributed_bft::v3::BftCandidateReadBodyV3>,
+        body: Box<oasis7_bft_protocol::v3::BftCandidateReadBodyV3>,
     },
     ConfirmApplied {
         expected_revision: u64,
@@ -207,7 +207,7 @@ pub(crate) enum BftSignerReplyKindV3 {
         proof: Box<oasis7_agent_api::world_action::BootstrapFinalityKeyRotationProofV1>,
     },
     CandidateReadSigned {
-        proof: Box<oasis7_proto::distributed_bft::v3::BftCandidateReadProofV3>,
+        proof: Box<oasis7_bft_protocol::v3::BftCandidateReadProofV3>,
     },
     MembershipEnabled,
     InstallPreparedPending {

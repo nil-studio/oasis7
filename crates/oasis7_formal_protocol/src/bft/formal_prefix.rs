@@ -2,7 +2,7 @@
 //! current serving authority, signer installation, or checkpoint freshness.
 use super::*;
 use crate::bft::{VerifiedBftCommitCertificateV2, verify_commit_certificate_token_v2};
-use oasis7_proto::distributed_bft::v2::BftCommitCertificateV2;
+use oasis7_bft_protocol::v2::BftCommitCertificateV2;
 
 pub const BFT_FORMAL_PREFIX_MAX_HEIGHTS_V1: usize = 64;
 pub const BFT_FORMAL_PREFIX_MAX_BYTES_V1: usize = 16 * 1024 * 1024;

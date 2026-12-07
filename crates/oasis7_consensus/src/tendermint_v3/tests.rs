@@ -3,6 +3,10 @@
 use super::*;
 use crate::tendermint_v1::BftTimeoutsV1;
 use ed25519_dalek::SigningKey;
+use oasis7_bft_protocol::{
+    v2::{BftScopeV2, BftValidatorV2},
+    v3::{BFT_PROTOCOL_VERSION_V3, BftBlockHeaderV3, BftVotePhaseV3, BftVoteV3, BftVoteValueV3},
+};
 use oasis7_formal_protocol::{
     bft::{
         BFT_FORMAL_EXECUTION_DOMAIN_V1, BftProfileTargetV2, BftSchedulePolicyV2,
@@ -12,10 +16,6 @@ use oasis7_formal_protocol::{
         self as formal, FormalCompletionBranchV1, InitialActivationTrustV1, ProfileHandoffV1,
         VerifiedFormalReadAnchorV1, test_fixtures as fixtures,
     },
-};
-use oasis7_proto::distributed_bft::{
-    v2::{BftScopeV2, BftValidatorV2},
-    v3::{BFT_PROTOCOL_VERSION_V3, BftBlockHeaderV3, BftVotePhaseV3, BftVoteV3, BftVoteValueV3},
 };
 
 const TIMEOUTS: BftTimeoutsV1 = BftTimeoutsV1 {
@@ -143,8 +143,7 @@ fn value(schedule: &BftHeaderHeightScheduleV3) -> BftHeaderValueV3 {
         header: BftBlockHeaderV3 {
             protocol_version: BFT_PROTOCOL_VERSION_V3,
             execution_commitment_hash: commitment.digest().unwrap(),
-            actions_cbor_digest: oasis7_proto::distributed_bft::v3::actions_cbor_digest_v3(&[0x80])
-                .unwrap(),
+            actions_cbor_digest: oasis7_bft_protocol::v3::actions_cbor_digest_v3(&[0x80]).unwrap(),
         },
         execution_commitment: commitment,
     }

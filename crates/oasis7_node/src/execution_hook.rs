@@ -1,10 +1,10 @@
 use serde::{Deserialize, Serialize};
 
+pub use oasis7_bft_protocol::BFT_MAX_COMMIT_HISTORY_PAGE_ENTRIES_V1;
+use oasis7_bft_protocol::{BftBlockV1, BftCommitCertificateV1, BftScopeV1};
 use oasis7_consensus::tendermint_v1::{
     BftValidatorSetV1, BftValidatorV1, VerifiedBftCommitCertificateV1,
 };
-pub use oasis7_proto::distributed_bft::BFT_MAX_COMMIT_HISTORY_PAGE_ENTRIES_V1;
-use oasis7_proto::distributed_bft::{BftBlockV1, BftCommitCertificateV1, BftScopeV1};
 
 use crate::NodeConsensusAction;
 
@@ -438,7 +438,7 @@ pub trait NodeExecutionHook: Send {
     fn build_bft_v2_candidate(
         &mut self,
         _context: NodeBftBuildContextV2,
-    ) -> Result<oasis7_proto::distributed_bft::v2::BftBlockV2, String> {
+    ) -> Result<oasis7_bft_protocol::v2::BftBlockV2, String> {
         Err("dynamic-set BFT construction is unsupported by this hook".into())
     }
 
@@ -446,7 +446,7 @@ pub trait NodeExecutionHook: Send {
     fn preview_bft_v2_candidate(
         &mut self,
         _expected: &NodeBftExecutionContextV2,
-        _candidate: &oasis7_proto::distributed_bft::v2::BftBlockV2,
+        _candidate: &oasis7_bft_protocol::v2::BftBlockV2,
     ) -> Result<(), String> {
         Err("dynamic-set BFT preview is unsupported by this hook".into())
     }
@@ -477,7 +477,7 @@ pub trait NodeExecutionHook: Send {
         _config: &NodeBftExecutionConfigV2,
         _after_height: u64,
         _max_entries: usize,
-    ) -> Result<Vec<oasis7_proto::distributed_bft::v2::BftCommitCertificateV2>, String> {
+    ) -> Result<Vec<oasis7_bft_protocol::v2::BftCommitCertificateV2>, String> {
         Err("dynamic-set BFT history is unsupported by this hook".into())
     }
     fn configure_bft_v3_execution(

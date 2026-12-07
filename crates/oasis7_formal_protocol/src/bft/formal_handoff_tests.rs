@@ -9,7 +9,7 @@ use crate::controlled_authority::formal::{
     VerifiedFormalReadAnchorV1, verify_formal_qualified,
 };
 use ed25519_dalek::SigningKey;
-use oasis7_proto::distributed_bft::v2::{
+use oasis7_bft_protocol::v2::{
     BFT_MAX_SIGNED_MATERIAL_BYTES_V2, BFT_PROTOCOL_VERSION_V2, BftBlockV2, BftScopeV2,
     BftValidatorV2,
 };
@@ -389,24 +389,22 @@ fn commitment_transition_must_bind_parent_semantic_root() {
     let (cap, target, _) = cap_and_target();
     let block = first_block(&cap, &target);
     let mut preimage = commitment(&cap, &block);
-    preimage.transition = Some(
-        oasis7_proto::distributed_bft::v2::BftValidatorTransitionV2 {
-            source_commit_ref: preimage.parent_commit_ref.clone(),
-            source_state_root: hash(114),
-            source_profile: BFT_FORMAL_PROFILE_V1.into(),
-            source_epoch: 0,
-            target_epoch: 1,
-            epoch_length_ticks: 4,
-            mapping_ruleset_hash: hash(115),
-            scheduled_height: 2,
-            activation_height: 4,
-            old_validator_set_hash: block.active_validator_set_hash.clone(),
-            new_validators: target.initial_validators().to_vec(),
-            new_validator_set_hash: target.initial_validator_set_hash().unwrap(),
-            governance_action_digest: hash(116),
-            projected_registry_digest: hash(117),
-        },
-    );
+    preimage.transition = Some(oasis7_bft_protocol::v2::BftValidatorTransitionV2 {
+        source_commit_ref: preimage.parent_commit_ref.clone(),
+        source_state_root: hash(114),
+        source_profile: BFT_FORMAL_PROFILE_V1.into(),
+        source_epoch: 0,
+        target_epoch: 1,
+        epoch_length_ticks: 4,
+        mapping_ruleset_hash: hash(115),
+        scheduled_height: 2,
+        activation_height: 4,
+        old_validator_set_hash: block.active_validator_set_hash.clone(),
+        new_validators: target.initial_validators().to_vec(),
+        new_validator_set_hash: target.initial_validator_set_hash().unwrap(),
+        governance_action_digest: hash(116),
+        projected_registry_digest: hash(117),
+    });
     assert!(preimage.validate().is_err());
 }
 

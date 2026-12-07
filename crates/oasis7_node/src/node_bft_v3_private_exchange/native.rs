@@ -1,10 +1,10 @@
 //! Confidential libp2p candidate data. Authorization remains an explicit host gate.
 use super::*;
-use oasis7_client_api::world_service_full_sync::FormalNodeReadGrantV1;
-use oasis7_net::{AuthenticatedPeerRequestContext, Libp2pNetwork, WorldError};
-use oasis7_proto::distributed_bft::v3::{
+use oasis7_bft_protocol::v3::{
     BftCandidateReadBodyV3, BftCandidateReadOperationV3, BftCandidateReadProofV3,
 };
+use oasis7_client_api::world_service_full_sync::FormalNodeReadGrantV1;
+use oasis7_net::{AuthenticatedPeerRequestContext, Libp2pNetwork, WorldError};
 use serde::{Deserialize, Serialize};
 use std::time::Instant;
 

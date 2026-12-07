@@ -1,6 +1,6 @@
 use super::*;
+use oasis7_bft_protocol::v2::{BftVotePhaseV2, BftVoteValueV2};
 use oasis7_consensus::tendermint_v2::{BftVoteIntentV2, verify_commit_certificate_token_v2};
-use oasis7_proto::distributed_bft::v2::{BftVotePhaseV2, BftVoteValueV2};
 use std::net::TcpStream;
 use std::thread;
 use std::time::{Duration, Instant};

@@ -2,13 +2,13 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
+use oasis7_bft_protocol::{
+    BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1, BftCommitCertificateV1, BftProposalV1, BftScopeV1,
+    BftVoteV1,
+};
 use oasis7_consensus::tendermint_v1::{
     BFT_MAX_ROUNDS_PER_HEIGHT_V1, BftHeightProposerScheduleV1, BftProposalIntentV1,
     BftSigningJournalEventV1, BftSigningJournalV1, BftVoteIntentV1, VerifiedBftCommitCertificateV1,
-};
-use oasis7_proto::distributed_bft::{
-    BFT_MAX_COMMIT_HISTORY_CBOR_BYTES_V1, BftCommitCertificateV1, BftProposalV1, BftScopeV1,
-    BftVoteV1,
 };
 use serde::{Deserialize, Serialize};
 

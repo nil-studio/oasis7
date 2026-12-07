@@ -1,6 +1,6 @@
 //! Public-wire page budgeting vectors; these do not attest quorum or execution.
 use super::*;
-use oasis7_proto::distributed_bft::{
+use oasis7_bft_protocol::{
     v2::BftScopeV2,
     v3::{
         BftBlockHeaderV3, BftHeaderCommitCertificateV3, BftProposalHeaderV3,

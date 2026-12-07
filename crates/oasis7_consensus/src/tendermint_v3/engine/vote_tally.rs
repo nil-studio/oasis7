@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use oasis7_proto::distributed_bft::v3::{BftVoteV3, BftVoteValueV3};
+use oasis7_bft_protocol::v3::{BftVoteV3, BftVoteValueV3};
 
 use super::super::{BFT_MAX_EQUIVOCATIONS_V3, BftValidatorSetV2};
 

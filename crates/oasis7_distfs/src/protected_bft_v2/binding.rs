@@ -1,12 +1,12 @@
 use std::fmt;
 
 use ed25519_dalek::VerifyingKey;
+use oasis7_bft_protocol::v2::{BFT_MAX_VALIDATORS_V2, BftScopeV2, BftValidatorV2};
 use oasis7_consensus::tendermint_v1::BftTimeoutsV1;
 use oasis7_consensus::tendermint_v2::{
     BFT_EPOCH_MAPPING_RULESET_V2, BFT_HEIGHT_SCHEDULE_RULESET_V2, BFT_VALIDATOR_CHANGE_RULESET_V2,
     BftSchedulePolicyV2, BftValidatorSetV2,
 };
-use oasis7_proto::distributed_bft::v2::{BFT_MAX_VALIDATORS_V2, BftScopeV2, BftValidatorV2};
 use serde::{Deserialize, Serialize};
 
 use super::crypto::digest_hex;

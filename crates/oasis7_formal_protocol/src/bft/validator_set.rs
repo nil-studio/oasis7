@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use oasis7_proto::distributed_bft::v2::{BFT_MAX_VALIDATORS_V2, BftScopeV2, BftValidatorV2};
+use oasis7_bft_protocol::v2::{BFT_MAX_VALIDATORS_V2, BftScopeV2, BftValidatorV2};
 use serde::Serialize;
 
 pub const BFT_HEIGHT_SCHEDULE_RULESET_V2: &str = "height-seed-v2";
@@ -123,10 +123,7 @@ impl BftValidatorSetV2 {
         &self.set_hash
     }
 
-    pub fn validate_vote(
-        &self,
-        vote: &oasis7_proto::distributed_bft::v2::BftVoteV2,
-    ) -> Result<u64, String> {
+    pub fn validate_vote(&self, vote: &oasis7_bft_protocol::v2::BftVoteV2) -> Result<u64, String> {
         if vote.active_validator_set_hash != self.set_hash || vote.scope != self.scope {
             return Err("BFT V2 vote scope or active set mismatch".into());
         }
@@ -142,7 +139,7 @@ impl BftValidatorSetV2 {
 
     pub fn validate_proposal_header(
         &self,
-        header: &oasis7_proto::distributed_bft::v2::BftProposalHeaderV2,
+        header: &oasis7_bft_protocol::v2::BftProposalHeaderV2,
     ) -> Result<(), String> {
         if header.scope != self.scope || header.active_validator_set_hash != self.set_hash {
             return Err("BFT V2 proposal scope or active set mismatch".into());
@@ -158,7 +155,7 @@ impl BftValidatorSetV2 {
 
     pub(super) fn verify_transition_set(
         &self,
-        transition: &oasis7_proto::distributed_bft::v2::BftValidatorTransitionV2,
+        transition: &oasis7_bft_protocol::v2::BftValidatorTransitionV2,
     ) -> Result<Self, String> {
         if transition.old_validator_set_hash != self.set_hash {
             return Err("BFT V2 transition old set hash mismatch".into());

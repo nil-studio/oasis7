@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use oasis7_proto::distributed_bft::{BftBlockV1, BftCommitCertificateV1, BftScopeV1};
+use oasis7_bft_protocol::{BftBlockV1, BftCommitCertificateV1, BftScopeV1};
 
 use super::engine::{BFT_MAX_ROUNDS_PER_HEIGHT_V1, verify_commit_certificate_v1};
 use super::proposer::BftProposerPriorityV1;
@@ -25,7 +25,7 @@ impl BftHeightProposerScheduleV1 {
     /// genesis hash and the canonical initial proposer priority.
     pub fn genesis(set: &BftValidatorSetV1, authority_epoch: u64) -> Result<Self, String> {
         Ok(Self {
-            protocol_version: oasis7_proto::distributed_bft::BFT_PROTOCOL_VERSION_V1,
+            protocol_version: oasis7_bft_protocol::BFT_PROTOCOL_VERSION_V1,
             scope: set.scope().clone(),
             authority_epoch,
             validator_set_hash: set.set_hash().to_string(),
@@ -60,7 +60,7 @@ impl BftHeightProposerScheduleV1 {
     }
 
     fn validate_for_set(&self, set: &BftValidatorSetV1) -> Result<(), String> {
-        if self.protocol_version != oasis7_proto::distributed_bft::BFT_PROTOCOL_VERSION_V1
+        if self.protocol_version != oasis7_bft_protocol::BFT_PROTOCOL_VERSION_V1
             || &self.scope != set.scope()
             || self.validator_set_hash != set.set_hash()
             || self.height == 0
