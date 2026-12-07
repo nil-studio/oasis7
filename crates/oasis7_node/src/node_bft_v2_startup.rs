@@ -12,7 +12,7 @@ use oasis7_consensus::tendermint_v2::{
     BftValidatorSetV2, VerifiedBftCommitCertificateV2, replay_bft_signing_journal_v2,
     replay_bft_signing_journal_with_effects_v2, verify_commit_certificate_token_v2,
 };
-use oasis7_distfs::protected_bft_v2::{
+use oasis7_protected_bft::protected_bft_v2::{
     BftLocalInstallEvidenceV2, BftSignerLeaseV2, BftSignerProviderV2,
     BftTransitionInstallPreparationV2,
 };
@@ -504,7 +504,7 @@ pub(super) fn provisioned_active_key(
 pub(super) fn restore_machine(
     selected: &SelectedNodeBftConfigV2,
     schedule: &BftHeightProposerScheduleV2,
-    checkpoint: &oasis7_distfs::protected_bft_v2::BftSignerCheckpointV2,
+    checkpoint: &oasis7_protected_bft::protected_bft_v2::BftSignerCheckpointV2,
     protected_now: i64,
 ) -> Result<BftConsensusMachineV2, NodeError> {
     restore_machine_with_effects(selected, schedule, checkpoint, protected_now)
@@ -514,7 +514,7 @@ pub(super) fn restore_machine(
 pub(super) fn restore_machine_with_effects(
     selected: &SelectedNodeBftConfigV2,
     schedule: &BftHeightProposerScheduleV2,
-    checkpoint: &oasis7_distfs::protected_bft_v2::BftSignerCheckpointV2,
+    checkpoint: &oasis7_protected_bft::protected_bft_v2::BftSignerCheckpointV2,
     protected_now: i64,
 ) -> Result<(BftConsensusMachineV2, Vec<BftConsensusActionV2>), NodeError> {
     match (
@@ -558,7 +558,7 @@ pub(super) fn maybe_install_transition(
     result: &NodeBftExecutionCommitResultV2,
     machine: &BftConsensusMachineV2,
     lease: &mut dyn BftSignerLeaseV2,
-    checkpoint: &mut oasis7_distfs::protected_bft_v2::BftSignerCheckpointV2,
+    checkpoint: &mut oasis7_protected_bft::protected_bft_v2::BftSignerCheckpointV2,
 ) -> Result<(), NodeError> {
     let Some(public_key) = provisioned_active_key(selected, schedule) else {
         return Ok(());
@@ -723,12 +723,12 @@ pub(super) fn maybe_install_transition(
 
 #[allow(clippy::too_many_arguments)]
 fn validate_install_receipt(
-    receipt: &oasis7_distfs::protected_bft_v2::BftTransitionInstallReceiptV2,
+    receipt: &oasis7_protected_bft::protected_bft_v2::BftTransitionInstallReceiptV2,
     selected: &SelectedNodeBftConfigV2,
     schedule: &BftHeightProposerScheduleV2,
     reference: &BftValidatorTransitionRefV2,
     result: &NodeBftExecutionCommitResultV2,
-    checkpoint: &oasis7_distfs::protected_bft_v2::BftSignerCheckpointV2,
+    checkpoint: &oasis7_protected_bft::protected_bft_v2::BftSignerCheckpointV2,
     request_id: &str,
 ) -> Result<(), NodeError> {
     let body = &receipt.body;

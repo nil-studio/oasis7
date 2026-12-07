@@ -5,7 +5,7 @@ use super::wire::{
     CHUNK, MAX_FRAME, decode_frame, digest, encode, encode_frame, hash, verify_signature,
 };
 use oasis7_bft_protocol::v2::BftScopeV2;
-use oasis7_distfs::protected_bft_v3::{
+use oasis7_protected_bft::protected_bft_v3::{
     BftAdmissionInputTransferPlanV2, BftPrivateRetentionAdmissionInputRefV1 as InputRef,
     BftPrivateRetentionAdmissionReadGrantV1,
 };
@@ -292,7 +292,7 @@ impl AdmissionBatchRequestV2 {
 pub(super) mod tests {
     use super::*;
     use ed25519_dalek::{Signer, SigningKey};
-    use oasis7_distfs::protected_bft_v3::{
+    use oasis7_protected_bft::protected_bft_v3::{
         BftPrivateRetentionAdmissionReadGrantBodyV1, BftPrivateRetentionAdmissionReadPurposeV1,
         BftPrivateRetentionKeyV1, BftPrivateRetentionSourceV1, BftSignerErrorV3,
         BftSigningKeyHandleV3, BftSuccessorWindowArchiveRefV1,

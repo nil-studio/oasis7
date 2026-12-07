@@ -6217,6 +6217,7 @@ dependencies = [
  "oasis7_consensus",
  "oasis7_distfs",
  "oasis7_net",
+ "oasis7_protected_bft",
  "oasis7_proto",
  "serde",
  "serde_cbor_2",

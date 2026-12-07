@@ -3,7 +3,7 @@
 //! separately check fresh issuer/view, revocation, Noise peers and all budgets.
 use super::admission_input_request_v2::{AdmissionBatchOperationV2, AdmissionBatchRequestV2};
 use super::wire::{CHUNK, decode_frame, encode_frame};
-use oasis7_distfs::protected_bft_v3::{
+use oasis7_protected_bft::protected_bft_v3::{
     BftAdmissionInputV2StreamStage, BftPrivateRetentionAdmissionInputRefV1,
 };
 use serde::de::{self, SeqAccess, Visitor};

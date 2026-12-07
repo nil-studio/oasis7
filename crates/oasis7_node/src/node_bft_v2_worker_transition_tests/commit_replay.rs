@@ -4,7 +4,7 @@ use oasis7_consensus::tendermint_v2::{
     BftVoteIntentV2, replay_bft_signing_journal_with_effects_v2,
     verify_bft_signing_journal_transition_v2,
 };
-use oasis7_distfs::protected_bft_v2::{
+use oasis7_protected_bft::protected_bft_v2::{
     BftSignerCheckpointV2, BftSignerLeaseV2, BftSignerProviderV2,
 };
 

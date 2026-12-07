@@ -7,7 +7,7 @@ use oasis7_consensus::{
     AuthorityCommitProof, AuthorityCommitVerifier, BftV3AuthorityCommitVerifier,
     CommitCandidateRef, TrustedCommitAnchor, VerifiedAuthorityCommit, tendermint_v3::*,
 };
-use oasis7_distfs::protected_bft_v3::{BftSignerCheckpointV3, BftSignerProviderV3};
+use oasis7_protected_bft::protected_bft_v3::{BftSignerCheckpointV3, BftSignerProviderV3};
 use std::sync::{Arc, Mutex, atomic::Ordering, mpsc};
 pub(super) type Hook = Arc<Mutex<Box<dyn NodeExecutionHook>>>;
 pub(super) fn verify_bft_v3_authority_commit(

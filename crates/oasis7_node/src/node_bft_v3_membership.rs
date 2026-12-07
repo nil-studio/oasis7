@@ -2,7 +2,7 @@
 use super::{SelectedNodeBftConfigV3, error};
 use crate::{NodeBftExecutionCommitResultV3, NodeError};
 use oasis7_consensus::tendermint_v3::*;
-use oasis7_distfs::protected_bft_v3::{
+use oasis7_protected_bft::protected_bft_v3::{
     BftLocalInstallEvidenceV3, BftSignerCheckpointV3, BftSignerLeaseV3,
     BftTransitionInstallPreparationV3,
 };

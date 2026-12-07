@@ -12,7 +12,7 @@ use oasis7_consensus::tendermint_v2::{
     VerifiedBftCommitCertificateV2, replay_bft_signing_journal_v2,
     verify_bft_signing_journal_transition_v2, verify_commit_certificate_token_v2,
 };
-use oasis7_distfs::protected_bft_v2::{BftSignerCheckpointV2, BftSignerLeaseV2};
+use oasis7_protected_bft::protected_bft_v2::{BftSignerCheckpointV2, BftSignerLeaseV2};
 
 use super::SelectedNodeBftConfigV2;
 use super::startup::{self, Hook, error, lock_hook};
