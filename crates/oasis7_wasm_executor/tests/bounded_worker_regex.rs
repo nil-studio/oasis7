@@ -1,10 +1,12 @@
 use oasis7_wasm_abi::{CanonicalCborAllocator, CanonicalCborStreamError};
 use oasis7_wasm_executor::bounded_worker::*;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+#[derive(Debug)]
 struct Pool {
     used: AtomicUsize,
     max: usize,
 }
+#[derive(Debug)]
 struct Charge<'a> {
     pool: &'a Pool,
     n: usize,
@@ -60,6 +62,14 @@ fn cancelled_and_unsealed_are_not_false() {
     assert!(matches!(
         host.match_regex_batch_v1(&probes, &mut || false),
         Err(RegexWorkerErrorV1::Unsupported)
+    ));
+    assert!(matches!(
+        host.match_regex_batch_v2(&probes, &mut || true),
+        Err(RegexWorkerErrorV2::Cancelled)
+    ));
+    assert!(matches!(
+        host.match_regex_batch_v2(&probes, &mut || false),
+        Err(RegexWorkerErrorV2::Unsupported)
     ));
     assert_eq!(pool.used.load(Ordering::Acquire), 0);
 }
@@ -216,5 +226,190 @@ fn native_bound_regex_without_actual_verifier_never_falls_back() {
         host.match_regex_batch_v1(&probes, &mut || true),
         Err(RegexWorkerErrorV1::Cancelled)
     ));
+    assert!(matches!(
+        host.match_regex_batch_v2(&probes, &mut || false),
+        Err(RegexWorkerErrorV2::Host(_))
+    ));
+    assert!(matches!(
+        host.match_regex_batch_v2(&probes, &mut || true),
+        Err(RegexWorkerErrorV2::Cancelled)
+    ));
+    assert_eq!(pool.used.load(Ordering::Acquire), 0);
+}
+
+#[test]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+fn sealed_regex_v2_complete_original_diagnostic_and_v1_compatibility() {
+    let file = sealed();
+    let pool = Pool {
+        used: AtomicUsize::new(0),
+        max: 300 << 20,
+    };
+    let allocator = &pool;
+    let stop = AtomicBool::new(false);
+    let mut host = BoundedWorkerSandboxV1 {
+        executable: WorkerExecutableV1::SealedFd(&file),
+        allocator: &allocator,
+        limits: limits(),
+        cancelled: &stop,
+    };
+    host.limits.max_request_bytes = 8 << 20;
+    host.limits.max_output_bytes = 4 << 20;
+    // The original exact V1 handshake must accept this same new binary.
+    let handshake = oasis7_wasm_abi::ModuleCallRequest {
+        module_id: String::new(),
+        trace_id: String::new(),
+        entrypoint: String::new(),
+        wasm_hash: String::new(),
+        input: Vec::new(),
+        limits: Default::default(),
+        wasm_bytes: Default::default(),
+    };
+    host.verify_native_protocol_v1(&handshake).unwrap();
+    assert_eq!(pool.used.load(Ordering::Acquire), 0);
+    let probes = [
+        RegexProbeV1 {
+            pattern: "^a+$",
+            text: Some("aaa"),
+        },
+        RegexProbeV1 {
+            pattern: "^a+$",
+            text: Some("b"),
+        },
+    ];
+    let expected = [true, false];
+    let v1 = host.match_regex_batch_v1(&probes, &mut || false).unwrap();
+    assert_eq!(v1.values(), expected);
+    drop(v1);
+    assert_eq!(pool.used.load(Ordering::Acquire), 0);
+    let v2 = host.match_regex_batch_v2(&probes, &mut || false).unwrap();
+    assert_eq!(v2.values(), expected);
+    drop(v2);
+    assert_eq!(pool.used.load(Ordering::Acquire), 0);
+    // This valid, shallow comment pattern is admitted by Hot and exceeds V1's 64KiB cap.
+    let long_valid = format!("(?x)#{}", "a".repeat((64 << 10) + 1));
+    let text = "a".repeat((4 << 20) + 1);
+    let wider = [
+        RegexProbeV1 {
+            pattern: &long_valid,
+            text: None,
+        },
+        RegexProbeV1 {
+            pattern: "never-match",
+            text: Some(&text),
+        },
+    ];
+    let expected_wider = wider
+        .iter()
+        .map(|p| {
+            let regex = regex::Regex::new(p.pattern).unwrap();
+            p.text.is_none_or(|text| regex.is_match(text))
+        })
+        .collect::<Vec<_>>();
+    let actual_wider = host.match_regex_batch_v2(&wider, &mut || false).unwrap();
+    assert_eq!(actual_wider.values(), expected_wider);
+    drop(actual_wider);
+    assert_eq!(pool.used.load(Ordering::Acquire), 0);
+    // The comment costs very little AST space but the original diagnostic must reproduce it.
+    let pattern = format!("(?x)#{}\n[", "字".repeat((1 << 20) / 3 + 1));
+    let expected = regex::Regex::new(&pattern).unwrap_err().to_string();
+    assert!(expected.len() > 1 << 20);
+    let error = match host.match_regex_batch_v2(
+        &[RegexProbeV1 {
+            pattern: &pattern,
+            text: None,
+        }],
+        &mut || false,
+    ) {
+        Err(RegexWorkerErrorV2::InvalidPattern(error)) => error,
+        other => panic!(
+            "unexpected diagnostic outcome: {}",
+            match other {
+                Ok(_) => "success",
+                Err(_) => "fault",
+            }
+        ),
+    };
+    assert_eq!(error.probe(), 0);
+    assert_eq!(error.detail(), expected);
+    let retained = pool.used.load(Ordering::Acquire);
+    assert_eq!(
+        retained,
+        std::mem::size_of::<RegexDiagnosticV2<Charge<'_>>>() + expected.len()
+    );
+    assert!(matches!(
+        host.match_regex_batch_v1(
+            &[RegexProbeV1 {
+                pattern: "[",
+                text: None
+            }],
+            &mut || false
+        ),
+        Err(RegexWorkerErrorV1::InvalidPattern { probe: 0 })
+    ));
+    assert_eq!(pool.used.load(Ordering::Acquire), retained);
+    host.limits.max_output_bytes = (REGEX_RESPONSE_HEADER_BYTES_V2 + 1) as u64;
+    assert!(matches!(
+        host.match_regex_batch_v2(
+            &[RegexProbeV1 {
+                pattern: "[",
+                text: None
+            }],
+            &mut || false
+        ),
+        Err(RegexWorkerErrorV2::Limit)
+    ));
+    assert_eq!(pool.used.load(Ordering::Acquire), retained);
+    drop(host);
+    drop(file);
+    assert_eq!(error.detail(), expected);
+    drop(error);
+    assert_eq!(pool.used.load(Ordering::Acquire), 0);
+}
+
+#[test]
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64"),
+    feature = "wasmtime"
+))]
+fn sealed_regex_v2_provider_cancel_keeps_its_cause_and_returns_charges() {
+    let file = sealed();
+    let pool = Pool {
+        used: AtomicUsize::new(0),
+        max: 300 << 20,
+    };
+    let allocator = &pool;
+    let stop = AtomicBool::new(false);
+    let mut host = BoundedWorkerSandboxV1 {
+        executable: WorkerExecutableV1::SealedFd(&file),
+        allocator: &allocator,
+        limits: limits(),
+        cancelled: &stop,
+    };
+    let mut provider_phase_seen = false;
+    let result = host.match_regex_batch_v2(
+        &[RegexProbeV1 {
+            pattern: "^a+$",
+            text: Some("aaa"),
+        }],
+        &mut || {
+            // Initial pre-scan checks have no charge. Only cancel once the
+            // real provider's process/result admission is held; this exercises
+            // its error return, rather than the early cancellation fast path.
+            if pool.used.load(Ordering::Acquire) != 0 {
+                provider_phase_seen = true;
+                true
+            } else {
+                false
+            }
+        },
+    );
+    assert!(provider_phase_seen);
+    assert!(matches!(result, Err(RegexWorkerErrorV2::Cancelled)));
     assert_eq!(pool.used.load(Ordering::Acquire), 0);
 }

@@ -857,6 +857,10 @@ flowchart TB
 
 实际编译依赖沿现有 WorldState(native)→Client API→Agent API/Proto/WASM ABI，WorldService 复用 Client API；不引入反向业务依赖或为解决 orphan rule 搬迁持久信封。共享层不反向了解状态记录、服务 DTO 或执行资格。架构环与 PR 白名单按[现行切片规范](../engineering/workflow/pr-slicing-and-circuit-breaker.md)独立核对，不能由 Cargo 边合法性推导任意跨环同片修改。
 
+**普通 Rule 路由的同源 JSON 与发布顺序（target）**：完整 `ActionEnvelope` 的窄 paid JSON producer 复用原 Serialize/Model 绑定；sizing pass 必须审计 custom Serialize 和 `collect_str`，以不分配的计数 writer 或事前准入的临时峰替代默认先格式化 String。完整目的 Value 图、序列化临时峰和原 Serde 错误须先付，不裸构造后 adopt，不把错误降成固定 Invalid。JSON 原件在 invocation 选择前生成，供整个 phase 共用；同一语法/自定义行为变化由原模型资格检查拒绝或复审，不维护第二份 Action 字段名单。
+
+Rule 模块的原选择、订阅验证及[过滤拒绝次序](module/module-subscription-filters.design.md#des-filter-001)保持。phase 必须先完成所有 invocation 的原输出 suffix 与调用接受边界，再按捕获次序解析 Rule 输出并记录审计；不能在单个调用后提前解析而改变后续调用、head/hash 或首错。Move 的 General phase 完成调用、解析和审计后，才按原 Modify 结果构造保留元数据的 Pricing 输入；最后真正执行 override 时按原规则清理授权/recipe origin。持费原输出、trace 和 invocation 源 owner 必须活过借读，资源/取消不降成 Rule Deny。该接线不另建 World/事务或提交 owner，不代替全部动作、尾链、TC/cognition 或最终 Ready。
+
 **共享受控解码的安全合同（target）**：
 
 - 选定 Proto 私有字段/构造的 `DecodeFrame` + 无捕获函数指针根构造，Client API 使用私有 seed trait 或本地 seed 类型处理孤儿规则；不把 Proto trait 交给下游任意实现外部类型。根入口借用 caller 同一 MemoryBudget、连续 Work 与取消，不另建预算池；WorldState 保留自己的 operation/IO/poison 与本地信封组合。

@@ -464,3 +464,13 @@ mod tests {
         ));
     }
 }
+
+#[path = "bounded_worker_regex_v2.rs"]
+mod v2;
+pub use v2::{REGEX_RESPONSE_HEADER_BYTES_V2, RegexDiagnosticV2, RegexWorkerErrorV2};
+#[cfg(all(
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub(super) use v2::{child_regex_v2, evaluate_regex_probes_v2};

@@ -10,6 +10,7 @@ mod bindings;
 mod emitter;
 mod fixtures;
 mod model_fields;
+mod prepare_profile;
 mod rule_json;
 mod shared_bridge;
 mod shared_seed;
@@ -707,6 +708,7 @@ fn run() -> Result<(), String> {
 fn produce_all(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
     produce(root, check, inspect)?;
     if !inspect {
+        prepare_profile::produce(root, check)?;
         rule_json::produce(root, check)?;
     }
     Ok(())

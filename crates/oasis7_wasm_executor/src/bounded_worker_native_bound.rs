@@ -162,3 +162,25 @@ pub(super) fn child_regex_call<V: NativeEnvironmentVerifierV1>(
     verifier.after(&descriptor, &guard)?;
     write_native_response(0, &values)
 }
+
+#[cfg(all(
+    feature = "wasmtime",
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub(super) fn child_regex_call_v2<V: NativeEnvironmentVerifierV1>(
+    bytes: &[u8],
+    request_max: u64,
+    output_max: u64,
+    verifier: &mut V,
+) -> Result<(), &'static str> {
+    let DecodedNativeBoundRegexRequestV1 { descriptor, probes } =
+        serde_cbor::from_slice(bytes).map_err(|_| "native-bound regex request")?;
+    if descriptor.is_empty() || descriptor.len() > 1 << 20 {
+        return Err("native-bound regex descriptor limit");
+    }
+    let guard = verifier.before(&descriptor)?;
+    let values = super::regex_batch::evaluate_regex_probes_v2(&probes, request_max, output_max)?;
+    verifier.after(&descriptor, &guard)?;
+    write_native_response(0, &values)
+}
