@@ -97,7 +97,7 @@ impl World {
         Ok(self.journal.events.last().cloned())
     }
 
-    fn should_emit_action_accepted(action: &Action) -> bool {
+    pub(in crate::world) fn should_emit_action_accepted(action: &Action) -> bool {
         if matches!(
             action,
             Action::OpenEconomicContract {
@@ -136,7 +136,7 @@ impl World {
         )
     }
 
-    fn append_action_accepted_event(
+    pub(in crate::world) fn append_action_accepted_event(
         &mut self,
         envelope: &ActionEnvelope,
     ) -> Result<(), WorldError> {
@@ -401,7 +401,8 @@ impl World {
     }
 
     pub(super) fn step_inner(&mut self) -> Result<(), WorldError> {
-        self.state.time = super::step_staged_clock::TickClockDelta::ordinary_after(self.state.time).time();
+        self.state.time =
+            super::step_staged_clock::TickClockDelta::ordinary_after(self.state.time).time();
         let _ = self.process_factory_depreciation()?;
         while let Some(envelope) = self.pop_control_action_hot() {
             self.validate_governance_action_authorization(&envelope)?;
@@ -468,7 +469,8 @@ impl World {
         sandbox: &mut dyn ModuleSandbox,
         product_validation_checkpoint: &mut dyn FnMut(&World) -> Result<(), WorldError>,
     ) -> Result<(), WorldError> {
-        self.state.time = super::step_staged_clock::TickClockDelta::ordinary_after(self.state.time).time();
+        self.state.time =
+            super::step_staged_clock::TickClockDelta::ordinary_after(self.state.time).time();
         self.run_modules_for_current_tick(sandbox, None, false, product_validation_checkpoint)
     }
 

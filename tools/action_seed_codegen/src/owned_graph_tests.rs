@@ -337,6 +337,59 @@ fn effect_parts_cover_new_skipped_origin_storage_and_reject_unknown_clone_or_tup
 }
 
 #[test]
+fn reject_reason_parts_follow_the_complete_source_enum_and_borrow_fields() {
+    let model = load_model();
+    let parts = render_parts(&model).unwrap();
+    let (_, Decl::Enum(reason)) = &model.types["RejectReason"] else {
+        panic!("reject reason enum");
+    };
+    let reason_block = parts
+        .split("tick_enum_parts!(RejectReasonParts")
+        .nth(1)
+        .expect("generated RejectReason Parts")
+        .split("});")
+        .next()
+        .expect("generated RejectReason variants");
+    for variant in &reason.variants {
+        assert!(
+            reason_block.contains(&format!("{}{{", variant.ident)),
+            "missing source variant {}",
+            variant.ident
+        );
+        if let Fields::Named(fields) = &variant.fields {
+            for field in &fields.named {
+                assert!(
+                    reason_block.contains(&format!("{}:", field.ident.as_ref().unwrap())),
+                    "missing field {}::{}",
+                    variant.ident,
+                    field.ident.as_ref().unwrap()
+                );
+            }
+        }
+    }
+    assert!(parts.contains(
+        "ActionRejected{action_id:(u64,scalar,scalar),reason:(RejectReasonParts<'a>,nested_parts,nested_parts),},"
+    ));
+    assert!(parts.contains("reason=>RejectReasonParts::borrow_fields(reason)"));
+    assert!(parts.contains("notes:(TickTextList<'a>,texts,texts)"));
+    assert!(!parts.contains("reason:(&'a oasis7_agent_api::world_quote::RejectReason"));
+
+    // A source-model variant and dynamic field added after generator startup
+    // must flow through the same closure. This prevents a parallel hand list
+    // from silently going stale when the API enum changes.
+    let mut changed = load_model();
+    let (_, Decl::Enum(reason)) = changed.types.get_mut("RejectReason").unwrap() else {
+        panic!("reject reason enum");
+    };
+    reason
+        .variants
+        .push(syn::parse_quote!(GeneratorDriftProbe { payload: String }));
+    let changed_parts = render_parts(&changed).unwrap();
+    assert!(changed_parts.contains("GeneratorDriftProbe{payload:(&'a str,text,text),}"));
+    assert!(changed_parts.contains("payload=>payload.as_str()"));
+}
+
+#[test]
 fn extracted_clone_impls_and_inherent_methods_reach_owned_graph_rejection() {
     let rel = Path::new("crates/oasis7_agent_api/src/world_action/clone_audit_fixture.rs");
     for source in [

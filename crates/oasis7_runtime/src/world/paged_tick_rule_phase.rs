@@ -89,6 +89,18 @@ pub(super) struct PaidRuleOutcome {
     general: Option<PaidMergedRule>,
 }
 impl PaidRuleOutcome {
+    #[cfg(test)]
+    pub(super) fn from_decision_for_test<C: FnMut() -> bool>(
+        decision: &RuleDecision,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> std::result::Result<Self, PagedActionError> {
+        Ok(Self {
+            merged: merge(decision.action_id, std::iter::once(decision), maximum, ctx)?,
+            general: None,
+        })
+    }
+
     pub(super) fn uses_budget(&self, budget: &oasis7_proto::memory_budget::MemoryBudget) -> bool {
         self.merged._fee.uses_budget(budget)
             && self

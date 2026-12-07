@@ -109,7 +109,9 @@ impl<'a> MaterialRows<'a> {
             // the broader replay reducer is not the live consumer oracle.
             if !matches!(
                 event,
-                DomainEvent::AgentRegistered { .. } | DomainEvent::AgentMoved { .. }
+                DomainEvent::AgentRegistered { .. }
+                    | DomainEvent::AgentMoved { .. }
+                    | DomainEvent::ActionAccepted { .. }
             ) {
                 return Ok(None);
             }

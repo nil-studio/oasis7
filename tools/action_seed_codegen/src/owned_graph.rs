@@ -342,10 +342,14 @@ fn render_parts_blocks(model: &Model) -> Result<Vec<String>, String> {
         payloads.insert(name, canonical);
     }
     // Actual first-construction roots determine the nested Parts inventory.
+    // Rejected action events also construct RejectReason from borrowed input;
+    // keep that entire source enum in the generated inventory rather than
+    // requiring callers to materialize an unfunded intermediate graph.
     // Scalar-only leaves (currently ModuleLimits) can be borrowed without
     // creating an unpaid heap graph; every other declaration gets Parts.
-    let construction_roots = ["ModuleCallInput", "EffectIntent"];
+    let construction_roots = ["ModuleCallInput", "EffectIntent", "RejectReason"];
     let mut nested = BTreeMap::new();
+    let mut nested_roots = BTreeMap::new();
     for name in model.closure_from(&construction_roots)? {
         let (path, decl) = &model.types[&name];
         let scalar_only = match decl {
@@ -375,18 +379,22 @@ fn render_parts_blocks(model: &Model) -> Result<Vec<String>, String> {
         };
         if construction_roots.contains(&name.as_str()) || !scalar_only {
             let ty = model.name(&name)?;
-            nested.insert(ty.replace(' ', ""), format!("{name}Parts"));
+            let key = ty.replace(' ', "");
+            let parts = format!("{name}Parts");
+            if construction_roots.contains(&name.as_str()) {
+                nested_roots.insert(key.clone(), parts.clone());
+            }
+            nested.insert(key, parts);
             payloads.insert(name, ty);
         }
     }
-    let empty_nested = BTreeMap::new();
     let mut lifetimes = BTreeMap::new();
     for name in payloads.keys() {
         let (path, decl) = &model.types[name];
         let kinds = if nested.contains_key(&model.name(name)?.replace(' ', "")) {
             &nested
         } else {
-            &empty_nested
+            &nested_roots
         };
         let lifetime = match decl {
             Decl::Struct(st) => st
@@ -408,7 +416,7 @@ fn render_parts_blocks(model: &Model) -> Result<Vec<String>, String> {
         let kinds = if nested.contains_key(&model.name(name)?.replace(' ', "")) {
             &nested
         } else {
-            &empty_nested
+            &nested_roots
         };
         let parts = format!("{name}Parts");
         let generic = if lifetimes[name] { "<'a>" } else { "" };

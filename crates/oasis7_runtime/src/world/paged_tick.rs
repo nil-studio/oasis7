@@ -244,3 +244,6 @@ mod rule_fee;
 
 #[path = "paged_tick_state_root.rs"]
 mod state_root;
+
+#[path = "paged_tick_action_outcome.rs"]
+mod action_outcome;

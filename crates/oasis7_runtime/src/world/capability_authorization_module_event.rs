@@ -58,6 +58,7 @@ enum EventDomain {
     Module,
     Rule(u64),
     ActionOverride(u64),
+    ActionOutcome(u64),
     CoreActor(u64),
 }
 impl EventDomain {
@@ -73,6 +74,22 @@ impl EventDomain {
                 event.caused_by == Some(crate::CausedBy::Action(*action_id))
                     && matches!(&event.body, WorldEventBody::ActionOverridden(record)
                         if record.action_id == *action_id)
+            }
+            Self::ActionOutcome(action_id) => {
+                event.caused_by == Some(crate::CausedBy::Action(*action_id))
+                    && match &event.body {
+                        WorldEventBody::Domain(
+                            crate::DomainEvent::ActionAccepted {
+                                action_id: recorded,
+                                ..
+                            }
+                            | crate::DomainEvent::ActionRejected {
+                                action_id: recorded,
+                                ..
+                            },
+                        ) => recorded == action_id,
+                        _ => false,
+                    }
             }
             Self::CoreActor(action_id) => {
                 event.caused_by == Some(crate::CausedBy::Action(*action_id))
@@ -178,6 +195,30 @@ impl TrustedCommandStage<'_> {
             EventDomain::ActionOverride(action_id),
             |_, _| Ok(()),
             |_, _| Ok(()),
+        )
+    }
+
+    /// Transfer a paid action-result event after the caller has prepared its
+    /// original recipient routing. This is storage, not action admission.
+    pub(in crate::world) fn append_indexed_action_outcome_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        precheck: impl FnOnce(&Self, &crate::WorldEvent) -> Result<(), PagedActionError>,
+        apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_indexed_event_in_domain(
+            io,
+            event,
+            EventDomain::ActionOutcome(action_id),
+            precheck,
+            apply,
         )
     }
 

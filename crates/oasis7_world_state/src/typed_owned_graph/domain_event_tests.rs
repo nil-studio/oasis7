@@ -26,6 +26,72 @@ fn moved_parts<'a>(agent_id: &'a str, from: &'a GeoPos, to: &'a GeoPos) -> Domai
     DomainEventParts::AgentMoved { agent_id, from, to }
 }
 
+#[test]
+fn action_rejected_rule_notes_build_from_borrowed_texts() {
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(64), 100_000, || false).unwrap();
+    let notes = vec!["missing_capability".to_owned(), "policy_denied".to_owned()];
+    let body = ctx
+        .construct_tick_domain_event_body(
+            DomainEventParts::ActionRejected {
+                action_id: 41,
+                reason: RejectReasonParts::RuleDenied {
+                    notes: TickTextList::Strings(&notes),
+                },
+            },
+            1 << 19,
+        )
+        .unwrap();
+
+    let crate::events::DomainEvent::ActionRejected { action_id, reason } = body.value() else {
+        panic!("constructed ActionRejected domain event");
+    };
+    assert_eq!(*action_id, 41);
+    assert_eq!(
+        reason,
+        &oasis7_agent_api::world_quote::RejectReason::RuleDenied {
+            notes: vec!["missing_capability".to_owned(), "policy_denied".to_owned()],
+        }
+    );
+    assert!(body.uses_budget(&memory));
+    drop(body);
+    assert_eq!(memory.used(), 1024);
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn action_rejected_can_borrow_an_already_owned_reason() {
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(64), 100_000, || false).unwrap();
+    let source = oasis7_agent_api::world_quote::RejectReason::AgentsNotCoLocated {
+        agent_id: "worker-a".into(),
+        other_agent_id: "worker-b".into(),
+    };
+    let body = ctx
+        .construct_tick_domain_event_body(
+            DomainEventParts::ActionRejected {
+                action_id: 42,
+                reason: RejectReasonParts::borrow_fields(&source),
+            },
+            1 << 19,
+        )
+        .unwrap();
+
+    let crate::events::DomainEvent::ActionRejected { action_id, reason } = body.value() else {
+        panic!("constructed ActionRejected domain event");
+    };
+    assert_eq!(*action_id, 42);
+    assert_eq!(reason, &source);
+    assert!(body.uses_budget(&memory));
+    drop(body);
+    assert_eq!(memory.used(), 1024);
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+}
+
 fn body_bytes(agent_id: &str) -> usize {
     size_of::<DomainEvent>() + agent_id.len()
 }

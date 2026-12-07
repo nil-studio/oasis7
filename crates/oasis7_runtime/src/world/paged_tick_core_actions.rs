@@ -15,7 +15,7 @@ use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueNodeWriter
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, ControlPageError, DomainEventParts, OwnedTickDomainEvent, OwnedTickEvent,
-    TickEventMeta,
+    RejectReasonParts, TickEventMeta,
 };
 use std::{fmt, mem::size_of};
 
@@ -140,7 +140,7 @@ fn action_rejected_body<C: FnMut() -> bool>(
     domain_body(
         DomainEventParts::ActionRejected {
             action_id,
-            reason: &reason.value,
+            reason: RejectReasonParts::borrow_fields(&reason.value),
         },
         maximum,
         ctx,
