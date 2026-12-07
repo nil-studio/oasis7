@@ -7,7 +7,6 @@ use super::{
     ControlPageError, ERROR_PHASE_BYTES, ERROR_TEXT_BOUND, MemoryClass, RAW_TOKEN, State,
     allocation, shape,
 };
-use serde::de::Error as _;
 use serde::{
     Deserialize,
     de::{self, DeserializeSeed, MapAccess},

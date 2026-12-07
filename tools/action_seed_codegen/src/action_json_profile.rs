@@ -84,11 +84,11 @@ fn audit_map_keys(
             let arguments = match &segment.arguments {
                 PathArguments::AngleBracketed(arguments) => arguments,
                 _ => {
-                    if let Some((_, declaration)) = model.types.get(&name) {
-                        if seen.insert(name) {
-                            for field in declaration.fields() {
-                                audit_map_keys(model, &field.ty, seen)?;
-                            }
+                    if let Some((_, declaration)) = model.types.get(&name)
+                        && seen.insert(name)
+                    {
+                        for field in declaration.fields() {
+                            audit_map_keys(model, &field.ty, seen)?;
                         }
                     }
                     return Ok(());
