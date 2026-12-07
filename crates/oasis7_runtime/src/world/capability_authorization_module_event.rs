@@ -111,6 +111,21 @@ impl EventDomain {
 
 impl TrustedCommandStage<'_> {
     #[cfg(test)]
+    pub(in crate::world) fn reserve_indexed_output_events_for_test(
+        &mut self,
+        output: &oasis7_wasm_abi::ModuleOutput,
+    ) -> Result<(), crate::WorldError> {
+        self.reserve_indexed_output_events(output)
+    }
+
+    #[cfg(test)]
+    pub(in crate::world) fn indexed_resource_updates_for_test(
+        &self,
+    ) -> &std::collections::BTreeMap<oasis7_agent_api::world_action::ResourceKind, i64> {
+        &self.resource_updates
+    }
+
+    #[cfg(test)]
     pub(in crate::world) fn indexed_events_for_test(&self) -> &[crate::WorldEvent] {
         &self.events
     }

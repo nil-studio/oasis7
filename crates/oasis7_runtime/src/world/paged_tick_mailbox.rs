@@ -178,6 +178,11 @@ impl MailboxDelta {
 /// Complete logical mailbox over an unchanged base or a fresh registration,
 /// followed by its accepted DATA delta. Raw AgentCell does not stand for this
 /// view. Each actual read/terminal probe is charged before returning a borrow.
+type MailboxProjectionParts<'a> = (
+    &'a VecDeque<DomainEvent>,
+    (&'a [DomainEvent], &'a [DomainEvent]),
+);
+
 pub(in crate::world) struct MailboxRead<'a> {
     base: &'a VecDeque<DomainEvent>,
     delta: Option<&'a MailboxDelta>,
@@ -209,10 +214,7 @@ impl<'a> MailboxRead<'a> {
     pub(super) fn projection_parts<C: FnMut() -> bool>(
         &self,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<(
-        &'a VecDeque<DomainEvent>,
-        (&'a [DomainEvent], &'a [DomainEvent]),
-    )> {
+    ) -> Result<MailboxProjectionParts<'a>> {
         ctx.charge_work(1, 0)?;
         if let Some(delta) = self.delta {
             delta.check(ctx)?;

@@ -382,22 +382,20 @@ impl AgentRows<'_> {
                     }
                 };
                 pay_lookup(self.registered.len(), id, ctx)?;
-                if let Some(update) = self.registered.get(id) {
-                    if !update.fee.uses_budget(ctx.memory_budget())
-                        || !update._key_fee.uses_budget(ctx.memory_budget())
-                    {
-                        return Err(PagedActionError::Invalid(
-                            "tick projection registration pool",
-                        ));
-                    }
+                if let Some(update) = self.registered.get(id)
+                    && (!update.fee.uses_budget(ctx.memory_budget())
+                        || !update._key_fee.uses_budget(ctx.memory_budget()))
+                {
+                    return Err(PagedActionError::Invalid(
+                        "tick projection registration pool",
+                    ));
                 }
                 pay_lookup(self.values.len(), id, ctx)?;
-                if let Some(update) = self.values.get(id) {
-                    if !update.fee.uses_budget(ctx.memory_budget())
-                        || !update._key_fee.uses_budget(ctx.memory_budget())
-                    {
-                        return Err(PagedActionError::Invalid("tick projection movement pool"));
-                    }
+                if let Some(update) = self.values.get(id)
+                    && (!update.fee.uses_budget(ctx.memory_budget())
+                        || !update._key_fee.uses_budget(ctx.memory_budget()))
+                {
+                    return Err(PagedActionError::Invalid("tick projection movement pool"));
                 }
                 let read = self.read(id, ctx)?.ok_or(PagedActionError::Invalid(
                     "tick agent projection missing cell",

@@ -300,7 +300,13 @@ fn final_envelope_memory_failure_after_audit_aborts_the_real_private_frame() {
         .stage
         .as_mut()
         .unwrap()
-        .reserve_indexed_output_events(&oasis7_wasm_abi::ModuleOutput::default())
+        .reserve_indexed_output_events_for_test(&oasis7_wasm_abi::ModuleOutput {
+            new_state: None,
+            effects: vec![],
+            emits: vec![],
+            tick_lifecycle: None,
+            output_bytes: 0,
+        })
         .unwrap();
     let audit_bytes = size_of::<WorldEvent>() + "builder-原始".len() + 1;
     let filler = memory

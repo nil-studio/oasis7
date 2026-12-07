@@ -1,0 +1,82 @@
+//! Pure single-factory depreciation decision shared by Hot and paid tick work.
+//!
+//! This computes the original factory durability event payload only. It does
+//! not debit resource balances or publish an event.
+use crate::{FactoryState, WorldTime};
+
+const FACTORY_DURABILITY_PPM_BASE: i64 = 1_000_000;
+const FACTORY_DEPRECIATION_PPM_PER_MAINTENANCE_UNIT: i64 = 1_000;
+const FACTORY_DEPRECIATION_REASON: &str = "depreciation_tick";
+const FACTORY_LOAD_FACTOR_BASE_BPS: i64 = 10_000;
+const FACTORY_LOAD_FACTOR_MAX_BPS: i64 = 20_000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::world) struct FactoryDepreciation<'a> {
+    pub(in crate::world) factory_id: &'a str,
+    pub(in crate::world) previous_durability_ppm: i64,
+    pub(in crate::world) durability_ppm: i64,
+    pub(in crate::world) reason: &'static str,
+}
+
+/// Return the original depreciation change for one borrowed factory, when it
+/// should emit an event. The caller owns deterministic enumeration, active-job
+/// accounting, allocation, and publication order.
+pub(in crate::world) fn for_factory(
+    factory: &FactoryState,
+    now: WorldTime,
+    active_jobs: impl FnOnce() -> i64,
+) -> Option<FactoryDepreciation<'_>> {
+    if factory.built_at >= now {
+        return None;
+    }
+    let current = factory.durability_ppm.clamp(0, FACTORY_DURABILITY_PPM_BASE);
+    if current <= 0 {
+        return None;
+    }
+    let maintenance_rate = factory.spec.maintenance_per_tick.max(0);
+    if maintenance_rate <= 0 {
+        return None;
+    }
+    let base_decay = maintenance_rate
+        .saturating_mul(FACTORY_DEPRECIATION_PPM_PER_MAINTENANCE_UNIT)
+        .clamp(0, FACTORY_DURABILITY_PPM_BASE);
+    if base_decay <= 0 {
+        return None;
+    }
+
+    // Keep the old short-circuit order: only eligible factories perform the
+    // active-job lookup.
+    let active_jobs = active_jobs();
+    let recipe_slots = i64::from(factory.spec.recipe_slots.max(1));
+    let utilization_bps = ((active_jobs as i128)
+        .saturating_mul(FACTORY_LOAD_FACTOR_BASE_BPS as i128)
+        .saturating_div(recipe_slots as i128))
+    .clamp(0, FACTORY_LOAD_FACTOR_BASE_BPS as i128) as i64;
+    let load_factor_bps = FACTORY_LOAD_FACTOR_BASE_BPS
+        .saturating_add(utilization_bps)
+        .clamp(FACTORY_LOAD_FACTOR_BASE_BPS, FACTORY_LOAD_FACTOR_MAX_BPS);
+    let decay = ((base_decay as i128)
+        .saturating_mul(load_factor_bps as i128)
+        .saturating_div(FACTORY_LOAD_FACTOR_BASE_BPS as i128))
+    .clamp(0, FACTORY_DURABILITY_PPM_BASE as i128) as i64;
+    if decay <= 0 {
+        return None;
+    }
+    let durability_ppm = current
+        .saturating_sub(decay)
+        .clamp(0, FACTORY_DURABILITY_PPM_BASE);
+    if durability_ppm == current {
+        return None;
+    }
+
+    Some(FactoryDepreciation {
+        factory_id: &factory.factory_id,
+        previous_durability_ppm: current,
+        durability_ppm,
+        reason: FACTORY_DEPRECIATION_REASON,
+    })
+}
+
+#[cfg(test)]
+#[path = "factory_depreciation_tests.rs"]
+mod tests;

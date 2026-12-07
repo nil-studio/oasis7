@@ -9,8 +9,7 @@ use oasis7_agent_api::world_action::{GeoPos, MaterialLedgerId, ResourceKind};
 use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_world_state::control_page_cbor::{
-    ControlPageContext, ModuleRuntimeChargeEventParts, ModuleStateUpdateParts, TickEventMeta,
-    WorldEventBodyParts,
+    ControlPageContext, ModuleRuntimeChargeEventParts, ModuleStateUpdateParts, WorldEventBodyParts,
 };
 use std::collections::BTreeMap;
 fn owner(world: World, p: &Pages) -> PagedActionWorld<Pages> {

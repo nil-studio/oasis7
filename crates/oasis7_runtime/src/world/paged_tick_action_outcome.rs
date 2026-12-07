@@ -1,10 +1,12 @@
 //! Original-front outcome DATA and its strict publication consumer.
 //! The dispatcher retains original eligibility/Rule ordering and continue rules.
 use super::{FrontData, TickFrame};
+#[cfg(test)]
+use crate::DomainEvent;
 use crate::world::capability_authorization_command_stage::rule_fee::PaidRuleFeeRejection;
 use crate::world::paged_actions::PagedActionError;
 use crate::world::{World, module_runtime_labels::action_kind_label};
-use crate::{CausedBy, DomainEvent, WorldEventBody};
+use crate::{CausedBy, WorldEventBody};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},

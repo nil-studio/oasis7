@@ -164,7 +164,9 @@ fn frame_fee_selection_matches_hot_settlement_and_reads_previous_install() {
                     .stage
                     .as_ref()
                     .unwrap()
-                    .resource_updates
+                    .indexed_state_root_fields(&control)
+                    .unwrap()
+                    .treasury
                     .get(&ResourceKind::Data),
                 hot.state.resources.get(&ResourceKind::Data)
             );
@@ -207,7 +209,7 @@ fn frame_rule_deny_or_missing_move_result_is_fatal_without_debit() {
             matches!(result, Err(crate::world::paged_actions::PagedActionError::Invalid(message)) if message == if deny { "Rule fee source/phase" } else { "Rule fee movement outcome missing" })
         );
         let stage = frame.commands.stage.as_ref().unwrap();
-        assert!(stage.resource_updates.is_empty());
+        assert!(stage.indexed_resource_updates_for_test().is_empty());
         assert!(stage.indexed_events_for_test().is_empty());
         assert!(control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
         assert!(

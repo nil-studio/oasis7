@@ -313,8 +313,7 @@ impl<'world> TrustedCommandStage<'world> {
                                 drop(apply_rejection_fee);
                                 return Err(PagedActionError::Invalid("rule fee diagnostic bound"));
                             }
-                            let mut notes = Vec::with_capacity(1);
-                            notes.push(note);
+                            let notes = vec![note];
                             let reason = RejectReason::RuleDenied { notes };
                             drop(error);
                             drop(balances);

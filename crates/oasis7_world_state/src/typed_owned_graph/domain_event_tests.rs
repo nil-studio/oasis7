@@ -54,7 +54,7 @@ fn action_rejected_rule_notes_build_from_borrowed_texts() {
             notes: vec!["missing_capability".to_owned(), "policy_denied".to_owned()],
         }
     );
-    assert!(body.uses_budget(&memory));
+    assert!(body.fee.uses_budget(&memory));
     drop(body);
     assert_eq!(memory.used(), 1024);
     drop(ctx);

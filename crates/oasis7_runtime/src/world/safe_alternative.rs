@@ -12,6 +12,9 @@ use oasis7_client_api::safe_alternative::{
 };
 use serde_json::{Value, json};
 
+#[path = "paged_tick_safe_alternative_guard.rs"]
+pub(in crate::world) mod guard;
+
 pub const MAX_SAFE_ALTERNATIVE_GENERATIONS: u64 = 8;
 pub const MAX_SAFE_ALTERNATIVE_LINEAGES: usize = 1024;
 pub const MAX_SAFE_ALTERNATIVE_RECORD_BYTES: usize = 131072;
@@ -550,33 +553,32 @@ impl World {
         &self,
         envelope: &ActionEnvelope,
     ) -> Result<(), String> {
-        for r in self.capability_revocation_state.safe_alternatives.values() {
-            if r["authorization"]["action_id"].as_u64() != Some(envelope.id) {
-                continue;
-            }
-            if r["state"] != "execution_bound"
-                || r["authorization"]["state"] != "bound"
-                || self.state.time >= r["confirmation"]["valid_until_tick"].as_u64().unwrap_or(0)
-            {
-                return Err("authorization_expired_or_revoked".into());
-            }
-            let candidate = r["candidates"]
-                .as_array()
-                .and_then(|v| {
-                    v.iter()
-                        .find(|v| v["candidate_id"] == r["confirmation"]["candidate_id"])
-                })
-                .ok_or("outcome_unknown")?;
-            self.validate_alternative_scope(r, candidate, self.state.time)?;
-            let expected = json!({"MoveAgent":{"agent_id":r["agent_id"],"to":candidate["to"]}});
-            // Match the typed action rather than trusting arbitrary queued parameters.
-            match &envelope.action {
-                Action::MoveAgent { agent_id, to }
-                    if json!(agent_id) == r["agent_id"] && json!(to) == candidate["to"] => {}
-                _ => return Err(format!("identity_conflict:{expected}")),
-            }
-        }
-        Ok(())
+        guard::ordered_guard(
+            self.capability_revocation_state.safe_alternatives.values(),
+            envelope.id,
+            self.state.time,
+            |record, candidate| self.validate_alternative_scope(record, candidate, self.state.time),
+            |record, candidate| {
+                // Preserve the original unconditional expected-JSON creation
+                // after scope succeeds, including on a successful typed match.
+                let expected =
+                    json!({"MoveAgent":{"agent_id":record["agent_id"],"to":candidate["to"]}});
+                match &envelope.action {
+                    Action::MoveAgent { agent_id, to }
+                        if json!(agent_id) == record["agent_id"]
+                            && json!(to) == candidate["to"] =>
+                    {
+                        Ok(())
+                    }
+                    _ => Err(expected),
+                }
+            },
+        )
+        .map_err(|failure| match failure {
+            guard::GuardFailure::Static(reason) => reason.into(),
+            guard::GuardFailure::Scope(error) => error,
+            guard::GuardFailure::Identity(expected) => format!("identity_conflict:{expected}"),
+        })
     }
     pub(super) fn safe_alternative_outcome_projection(
         &self,

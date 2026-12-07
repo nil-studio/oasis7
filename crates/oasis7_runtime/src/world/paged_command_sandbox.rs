@@ -27,7 +27,7 @@ use raw::CommandSandboxOutput;
 pub use raw::PaidCommandWorkerFailure;
 pub(in crate::world) use raw::{IndexedCommandSandbox, RawCommandWorker};
 pub(in crate::world) use raw::{
-    PaidRawModuleFailure, PaidRawModuleOutcome, execute_outcome, execute_outcome_borrowed,
+    PaidRawModuleFailure, PaidRawModuleOutcome, execute_outcome_borrowed,
 };
 #[cfg(test)]
 pub(in crate::world) use raw::{run_raw_call, run_raw_outcome};
