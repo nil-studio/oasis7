@@ -45,9 +45,8 @@
       {"fact":["feature","oasis7_client_cli","crates/oasis7_client_cli/Cargo.toml","test_tier_full"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["feature","oasis7_client_cli","crates/oasis7_client_cli/Cargo.toml","viewer_live_integration"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["feature","oasis7_client_cli","crates/oasis7_client_cli/Cargo.toml","wasmtime"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
-      {"fact":["feature","oasis7_distfs","crates/oasis7_distfs/Cargo.toml","protected-bft-luna-key"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
       {"fact":["feature","oasis7_distfs","crates/oasis7_distfs/Cargo.toml","sync-builtin-wasm-identity"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
-      {"fact":["feature","oasis7_protected_bft","crates/oasis7_protected_bft/Cargo.toml","protected-bft-luna-key"],"state":"pending","reason":"Protected BFT split (#8416/#8519): move existing protected-bft-luna-key feature from oasis7_distfs to oasis7_protected_bft without adding upper-layer forwarding.","owner_role":"repository_health_engineer","issue":8519,"exit_condition":"Activate in #8519 PR 2/5 alongside removing oasis7_distfs protected-bft-luna-key."},
+      {"fact":["feature","oasis7_protected_bft","crates/oasis7_protected_bft/Cargo.toml","protected-bft-luna-key"],"state":"active","reason":"Protected BFT split (#8416/#8519): move existing protected-bft-luna-key feature from oasis7_distfs to oasis7_protected_bft without adding upper-layer forwarding.","owner_role":"repository_health_engineer","issue":8519,"exit_condition":"Activate in #8519 PR 2/5 alongside removing oasis7_distfs protected-bft-luna-key."},
       {"fact":["feature","oasis7_domain_types","crates/oasis7_domain_types/Cargo.toml","schema"],"state":"active","reason":"Existing schema capability or propagation edge; retain exact historical scope until API/feature graph review.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Remove or align only after schema API and reverse-dependency equivalence are verified."},
       {"fact":["feature","oasis7_formal_protocol","crates/oasis7_formal_protocol/Cargo.toml","test-support"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["feature","oasis7_game_client","crates/oasis7_game_client/Cargo.toml","default"],"state":"active","reason":"Existing workspace declaration at audited inventory; retained as technical debt, not authorization for expansion.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Review semantic necessity and retire on equivalent Cargo graph and protected coverage evidence."},
@@ -121,9 +120,8 @@
       {"fact":["feature-token","oasis7_chain_runtime","crates/oasis7_chain_runtime/Cargo.toml","wasmtime","oasis7_world_service/wasmtime"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
       {"fact":["feature-token","oasis7_client_cli","crates/oasis7_client_cli/Cargo.toml","test_tier_full","oasis7_legacy_viewer_host/test_tier_full"],"state":"active","reason":"Forward test_tier_full from oasis7_client_cli dev tests to oasis7_legacy_viewer_host during #8429 PR 2/2 consumer cutover.","owner_role":"repository_health_engineer","issue":8429,"exit_condition":"Consume in #8429 PR 2/2 when oasis7_client_cli switches its dev-dependency from oasis7_chain_runtime to oasis7_legacy_viewer_host."},
       {"fact":["feature-token","oasis7_client_cli","crates/oasis7_client_cli/Cargo.toml","wasmtime","oasis7_world_service/wasmtime"],"state":"active","reason":"Forward wasmtime from oasis7_client_cli dev tests to oasis7_world_service during #8429 PR 2/2 consumer cutover.","owner_role":"repository_health_engineer","issue":8429,"exit_condition":"Consume in #8429 PR 2/2 when oasis7_client_cli switches its dev-dependency from oasis7_chain_runtime to oasis7_legacy_viewer_host."},
-      {"fact":["feature-token","oasis7_distfs","crates/oasis7_distfs/Cargo.toml","protected-bft-luna-key","dep:cryptoki"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
       {"fact":["feature-token","oasis7_distfs","crates/oasis7_distfs/Cargo.toml","sync-builtin-wasm-identity","dep:oasis7_wasm_build"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
-      {"fact":["feature-token","oasis7_protected_bft","crates/oasis7_protected_bft/Cargo.toml","protected-bft-luna-key","dep:cryptoki"],"state":"pending","reason":"Protected BFT split (#8416/#8519): move existing protected-bft-luna-key dep:cryptoki token from oasis7_distfs to oasis7_protected_bft.","owner_role":"repository_health_engineer","issue":8519,"exit_condition":"Activate in #8519 PR 2/5 alongside removing oasis7_distfs protected-bft-luna-key token."},
+      {"fact":["feature-token","oasis7_protected_bft","crates/oasis7_protected_bft/Cargo.toml","protected-bft-luna-key","dep:cryptoki"],"state":"active","reason":"Protected BFT split (#8416/#8519): move existing protected-bft-luna-key dep:cryptoki token from oasis7_distfs to oasis7_protected_bft.","owner_role":"repository_health_engineer","issue":8519,"exit_condition":"Activate in #8519 PR 2/5 alongside removing oasis7_distfs protected-bft-luna-key token."},
       {"fact":["feature-token","oasis7_domain_types","crates/oasis7_domain_types/Cargo.toml","schema","dep:schemars"],"state":"active","reason":"Existing schema capability or propagation edge; retain exact historical scope until API/feature graph review.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Remove or align only after schema API and reverse-dependency equivalence are verified."},
       {"fact":["feature-token","oasis7_game_client","crates/oasis7_game_client/Cargo.toml","default","hosted-custody"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
       {"fact":["feature-token","oasis7_game_client","crates/oasis7_game_client/Cargo.toml","hosted-custody","dep:oasis7_custody_core"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
@@ -187,7 +185,7 @@
       {"fact":["internal-dependency-feature","oasis7_client_cli","crates/oasis7_client_cli/Cargo.toml","oasis7_world_service","crates/oasis7_world_service/Cargo.toml","dev","<unconditional>","oasis7_world_service","wasmtime"],"state":"active","reason":"Existing backend, platform, protocol or integration declaration/edge; preserve the observed configuration contract.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Reassess when backend/platform/consumer contract changes; retain necessary semantic isolation."},
       {"fact":["internal-dependency-feature","oasis7_consensus","crates/oasis7_consensus/Cargo.toml","oasis7_formal_protocol","crates/oasis7_formal_protocol/Cargo.toml","dev","<unconditional>","oasis7_formal_protocol","test-support"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["internal-dependency-feature","oasis7_distfs","crates/oasis7_distfs/Cargo.toml","oasis7_formal_protocol","crates/oasis7_formal_protocol/Cargo.toml","dev","<unconditional>","oasis7_formal_protocol","test-support"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
-      {"fact":["internal-dependency-feature","oasis7_protected_bft","crates/oasis7_protected_bft/Cargo.toml","oasis7_formal_protocol","crates/oasis7_formal_protocol/Cargo.toml","dev","<unconditional>","oasis7_formal_protocol","test-support"],"state":"pending","reason":"Protected BFT split (#8416/#8519): preserve existing oasis7_formal_protocol test-support dev fixtures used by protected_bft_v3 rotation tests.","owner_role":"repository_health_engineer","issue":8519,"exit_condition":"Activate in #8519 PR 2/5; retire only after protected_bft_v3 rotation tests no longer require formal_protocol test-support."},
+      {"fact":["internal-dependency-feature","oasis7_protected_bft","crates/oasis7_protected_bft/Cargo.toml","oasis7_formal_protocol","crates/oasis7_formal_protocol/Cargo.toml","dev","<unconditional>","oasis7_formal_protocol","test-support"],"state":"active","reason":"Protected BFT split (#8416/#8519): preserve existing oasis7_formal_protocol test-support dev fixtures used by protected_bft_v3 rotation tests.","owner_role":"repository_health_engineer","issue":8519,"exit_condition":"Activate in #8519 PR 2/5; retire only after protected_bft_v3 rotation tests no longer require formal_protocol test-support."},
       {"fact":["internal-dependency-feature","oasis7_launcher_backend","crates/oasis7_launcher_backend/Cargo.toml","oasis7_hosted_access","crates/oasis7_hosted_access/Cargo.toml","dev","<unconditional>","oasis7_hosted_access","test-support"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["internal-dependency-feature","oasis7_model_provider","crates/oasis7_model_provider/Cargo.toml","oasis7_agent_api","crates/oasis7_agent_api/Cargo.toml","dev","cfg(not(target_arch = \"wasm32\"))","oasis7_agent_api","test-support"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
       {"fact":["internal-dependency-feature","oasis7_protocol_tools","crates/oasis7_protocol_tools/Cargo.toml","oasis7_runtime","crates/oasis7_runtime/Cargo.toml","dev","<unconditional>","oasis7_runtime","test_tier_required"],"state":"active","reason":"Existing required/full/formal or test-support declaration/edge; retained for coverage-preserving migration, not a proof of necessity.","owner_role":"repository_health_engineer","issue":8242,"exit_condition":"Retire after equivalent trusted target, test and production coverage is proven and old policy requests are removed."},
@@ -2629,6 +2627,85 @@
       "required_profiles": [
         "default",
         "lightweight"
+      ]
+    },
+    {
+      "key": "protected-bft-distfs-isolation",
+      "upstream": "doc/engineering/rust-governance/rust-engineering-contracts.design.md#compile-topology-governance",
+      "roots": [
+        {
+          "name": "oasis7_protected_bft",
+          "source": null,
+          "version": "0.1.0"
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "oasis7_distfs"
+        },
+        {
+          "name": "oasis7_world_state"
+        },
+        {
+          "name": "oasis7_private_fs"
+        },
+        {
+          "name": "oasis7_node"
+        },
+        {
+          "name": "oasis7_chain_runtime"
+        },
+        {
+          "name": "oasis7"
+        }
+      ],
+      "kinds": [
+        "normal",
+        "build"
+      ],
+      "declaration_kinds": [
+        "normal",
+        "build",
+        "dev"
+      ],
+      "profiles": [
+        {
+          "id": "default",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "production"
+        },
+        {
+          "id": "protected_bft_luna_key",
+          "target": "host",
+          "default_features": true,
+          "features": [
+            "protected-bft-luna-key"
+          ],
+          "mode": "production"
+        },
+        {
+          "id": "default_test",
+          "target": "host",
+          "default_features": true,
+          "features": [],
+          "mode": "test"
+        }
+      ],
+      "allows": [
+        "Protected BFT backends and key-rotation state machines stay isolated from oasis7_distfs, oasis7_world_state, oasis7_private_fs, oasis7_node, oasis7_chain_runtime, and retired oasis7 umbrella"
+      ],
+      "exceptions": [],
+      "required_profiles": [
+        "default",
+        "protected_bft_luna_key",
+        "default_test"
+      ],
+      "test_kinds": [
+        "normal",
+        "build",
+        "dev"
       ]
     }
   ],

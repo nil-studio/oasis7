@@ -105,16 +105,17 @@ class RustHygieneTests(unittest.TestCase):
 class ScopePathsTests(unittest.TestCase):
     def postgres_fixture(self, root):
         contract = json.loads((SCRIPTS_DIR / 'ci-required-scope.json').read_text())['postgres_test_contract']
+        pkg = contract['target']['package']
         paths = ['scripts/ci-postgres.py', 'scripts/ci-postgres.test.py', 'scripts/ci_process_runner.py']
         data = {'postgres_test_contract': contract, 'groups': {'distfs': {}},
-                'package_groups': {'oasis7_distfs': ['distfs']},
+                'package_groups': {pkg: ['distfs']},
                 'scoped_control_paths': {p: ['workflow_governance'] for p in paths},
                 'python_control_contracts': {p: {'group': 'workflow_governance', 'tests': [paths[1]]}
                                              for p in paths}}
         files = {p: '# installed\n' for p in paths}
-        files.update({'crates/oasis7_distfs/Cargo.toml': '[package]\nname="oasis7_distfs"\n[lib]\npath="src/lib.rs"\n',
-                      'crates/oasis7_distfs/src/lib.rs': 'pub mod protected_bft_v3;\n',
-                      'crates/oasis7_distfs/src/protected_bft_v3/mod.rs': '// backend pending\n'})
+        files.update({f'crates/{pkg}/Cargo.toml': f'[package]\nname="{pkg}"\n[lib]\npath="src/lib.rs"\n',
+                      f'crates/{pkg}/src/lib.rs': 'pub mod protected_bft_v3;\n',
+                      f'crates/{pkg}/src/protected_bft_v3/mod.rs': '// backend pending\n'})
         for path, contents in files.items():
             destination = root / path
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -212,7 +213,8 @@ class ScopePathsTests(unittest.TestCase):
                     changed = json.loads(json.dumps(data))
                     changed['postgres_test_contract'][key] = value
                     self.assertTrue(self.missing_postgres_paths(root, changed))
-            for path in ('crates/oasis7_distfs/src/lib.rs', 'crates/oasis7_distfs/Cargo.toml'):
+            pkg = data['postgres_test_contract']['target']['package']
+            for path in (f'crates/{pkg}/src/lib.rs', f'crates/{pkg}/Cargo.toml'):
                 (root / path).unlink()
                 self.assertTrue(self.missing_postgres_paths(root, data))
 
