@@ -933,11 +933,10 @@ class TemporaryFormalChainFixtureProbe(unittest.TestCase):
                     print('formal_chain_codegen=' + json.dumps(dict(
                         returncode=result.returncode, stderr=result.stderr[-5000:])), flush=True)
                     self.assertEqual(result.returncode, 0, result.stderr[-5000:])
-                with self.subTest(owner='chain'):
+                def compile_and_execute(features, targets, expected):
                     command = ['cargo', 'test', '-p', 'oasis7_chain_runtime', '--locked',
-                               '--offline', '--no-default-features', '--features', 'test_tier_full',
-                               '--lib', '--test', 'incremental_cognition_history_original',
-                               '--no-run', '--message-format=json-render-diagnostics']
+                               '--offline', '--no-default-features', '--features', features,
+                               *targets, '--no-run', '--message-format=json-render-diagnostics']
                     try:
                         result = subprocess.run(command, cwd=work, env=env,
                                                 capture_output=True, text=True, timeout=540)
@@ -971,41 +970,61 @@ class TemporaryFormalChainFixtureProbe(unittest.TestCase):
                                      'oasis7_runtime', 'oasis7_chain_runtime',
                                      source_name, support_name):
                             units.append(dict(owner=owner, target=target['name'],
+                                              kind=target['kind'],
                                               test=event.get('profile', {}).get('test'),
                                               features=event.get('features'), fresh=event.get('fresh')))
                         if owner == 'oasis7_chain_runtime' and event.get('executable') \
                                 and event.get('profile', {}).get('test'):
-                            if target['name'] in ('oasis7_chain_runtime',
-                                                  'incremental_cognition_history_original'):
-                                binaries[target['name']] = event['executable']
+                            identity = (target['name'], tuple(target['kind']))
+                            if identity in expected:
+                                self.assertNotIn(identity, binaries)
+                                binaries[identity] = event['executable']
                     print('formal_chain_build=' + json.dumps(dict(
                         sha=sha, command=command, returncode=result.returncode,
-                        units=units, targets=sorted(binaries), errors=errors[-8:],
-                        stderr_tail=result.stderr[-5000:])), flush=True)
+                        units=units, targets=sorted([str(k) for k in binaries]),
+                        errors=errors[-8:], stderr_tail=result.stderr[-5000:])), flush=True)
                     self.assertEqual(result.returncode, 0,
                                      '\n'.join(errors[-8:]) + result.stderr[-5000:])
                     libs = [u for u in units if u['owner'] == 'oasis7_formal_protocol'
                             and not u['test']]
                     self.assertTrue(libs, units)
                     self.assertTrue(all(u['features'] == [] for u in libs), units)
-                    self.assertEqual(set(binaries), {'oasis7_chain_runtime',
-                                                     'incremental_cognition_history_original'})
-                    for target, selectors in (
-                        ('oasis7_chain_runtime',
-                         ('recovery_commit_adapter_uses_original_authority_from_successor_anchor',)),
-                        ('incremental_cognition_history_original',
-                         ('signed::', 'v2_signed::', 'normal_accept::')),
-                    ):
+                    self.assertEqual(set(binaries), set(expected))
+                    for identity, selectors in expected.items():
+                        binary = binaries[identity]
+                        listing = subprocess.run([binary, '--list'], cwd=work, env=env,
+                                                 capture_output=True, text=True, timeout=60)
+                        self.assertEqual(listing.returncode, 0, listing.stderr)
+                        inventory = sorted(line.removesuffix(': test')
+                                           for line in listing.stdout.splitlines()
+                                           if line.endswith(': test'))
+                        print('formal_chain_inventory=' + json.dumps(dict(
+                            target=identity, features=features, inventory=inventory)), flush=True)
                         for selector in selectors:
-                            executed = subprocess.run(
-                                [binaries[target], selector, '--test-threads=2'],
-                                cwd=work, env=env, capture_output=True, text=True, timeout=120)
-                            print('formal_chain_test=' + json.dumps(dict(
-                                target=target, selector=selector, returncode=executed.returncode,
-                                output=executed.stdout.splitlines(), stderr=executed.stderr[-4000:])),
-                                flush=True)
-                            self.assertEqual(executed.returncode, 0, executed.stderr[-4000:])
-                            self.assertRegex(executed.stdout, r'[1-9][0-9]* passed; 0 failed')
+                            matches = [case for case in inventory if selector in case]
+                            self.assertTrue(matches, (selector, identity, inventory))
+                            for case in matches:
+                                executed = subprocess.run(
+                                    [binary, case, '--exact', '--test-threads=2'],
+                                    cwd=work, env=env, capture_output=True, text=True, timeout=120)
+                                print('formal_chain_test=' + json.dumps(dict(
+                                    target=identity, selector=case, returncode=executed.returncode,
+                                    output=executed.stdout.splitlines(), stderr=executed.stderr[-4000:])),
+                                    flush=True)
+                                self.assertEqual(executed.returncode, 0, executed.stderr[-4000:])
+                                self.assertRegex(executed.stdout, r'1 passed; 0 failed; 0 ignored')
+
+                # Host is genuinely cfg(node-libp2p), not merely test_tier_full.
+                # Compile both actual targets with that feature so the recovery
+                # test is present. Explicit target kind prevents wrong-harness reuse.
+                with self.subTest(owner='chain'):
+                    compile_and_execute(
+                        'node-libp2p,test_tier_full',
+                        ['--lib', '--test', 'incremental_cognition_history_original'],
+                        {('oasis7_chain_runtime', ('lib',)):
+                            ('recovery_commit_adapter_uses_original_authority_from_successor_anchor',),
+                         ('incremental_cognition_history_original', ('test',)):
+                            ('signed::', 'normal_accept::')})
             finally:
                 subprocess.run(['git', 'worktree', 'remove', '--force', str(work)],
                                cwd=root, check=True, timeout=90)

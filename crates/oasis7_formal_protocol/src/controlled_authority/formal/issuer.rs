@@ -58,10 +58,6 @@ pub fn verify<T: Serialize>(
 pub fn policy_binding(policy: &RecoveryPolicyV1) -> Result<String, FormalError> {
     digest("oasis7.formal.issuer.policy.v1", policy)
 }
-#[cfg(any(test, feature = "test-support"))]
-pub fn test_policy_binding(policy: &RecoveryPolicyV1) -> Result<String, FormalError> {
-    policy_binding(policy)
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

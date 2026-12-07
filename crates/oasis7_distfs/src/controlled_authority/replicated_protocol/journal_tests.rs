@@ -47,7 +47,7 @@ fn archive_exceeds_previous_entry_and_byte_caps_and_preserves_old_identity() {
     assert!(
         history
             .iter()
-            .map(|e| e.proposal.body.record.byte_len())
+            .map(|e| record_object_bytes(&e.proposal.body.record))
             .sum::<usize>()
             > 16 * 1024 * 1024
     );
