@@ -178,11 +178,22 @@ fn recipe() -> (Action, CommittedRecipeOrigin) {
     (a, origin)
 }
 pub(in crate::world) fn bootstrap(world: World, p: &Pages) -> PagedActionWorld<Pages> {
+    bootstrap_with_roots(world, p, RootSetV1::empty("owner".into(), [9; 32]).unwrap())
+}
+pub(in crate::world) fn bootstrap_at_world_time(
+    world: World,
+    p: &Pages,
+) -> PagedActionWorld<Pages> {
+    let mut roots = RootSetV1::empty("owner".into(), [9; 32]).unwrap();
+    roots.simulation_tick = world.state.time;
+    bootstrap_with_roots(world, p, roots)
+}
+fn bootstrap_with_roots(world: World, p: &Pages, roots: RootSetV1) -> PagedActionWorld<Pages> {
     let mut q = quota();
     let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
     PagedActionWorld::bootstrap(
         Box::new(world),
-        &RootSetV1::empty("owner".into(), [9; 32]).unwrap(),
+        &roots,
         Arc::new(p.clone()),
         &mut p.clone(),
         &mut ctx,

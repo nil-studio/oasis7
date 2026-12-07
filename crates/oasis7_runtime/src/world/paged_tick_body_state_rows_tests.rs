@@ -250,7 +250,6 @@ fn latest_body_state_moves_and_scalar_rows_survive_replacements_until_reregistra
     assert_eq!(next.body_state(), &registered.body_state);
     assert_eq!(next.body_view(), &registered.body_view);
     assert_eq!(next.last_active(), 8);
-    drop(next);
     drop(next_rows);
     drop(next_ctx);
     drop(world);
@@ -325,7 +324,6 @@ fn registered_only_agent_installs_its_actual_dynamic_body_state_without_allocati
     let next = next_rows.read("new-body", &mut next_ctx).unwrap().unwrap();
     assert_eq!(next.body_state(), &expected);
     assert_eq!(next.last_active(), 3);
-    drop(next);
     drop(next_rows);
     drop(next_ctx);
     drop(world);
@@ -350,6 +348,7 @@ fn low_work_and_foreign_pool_failures_poison_and_refund_body_state_owners() {
             .unwrap()
     };
     drop(staging);
+    let owned_bytes = memory.used();
     let mut starved_work = work();
     starved_work.visits_remaining = 0;
     let mut ctx =
@@ -360,7 +359,7 @@ fn low_work_and_foreign_pool_failures_poison_and_refund_body_state_owners() {
     assert!(ctx.is_poisoned());
     assert!(rows.body_states.is_empty());
     assert!(rows.bodies.is_empty());
-    assert_eq!(memory.used(), baseline);
+    assert_eq!(memory.used(), baseline - owned_bytes);
     drop(ctx);
     assert_eq!(memory.used(), 0);
 

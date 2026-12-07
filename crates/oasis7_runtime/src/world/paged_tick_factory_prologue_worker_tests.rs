@@ -1,6 +1,7 @@
 //! Actual Linux provider plus the original Hot Wasmtime oracle, run by CI.
 use super::*;
 use crate::world::paged_actions::raw_command_worker_tests::{binary, install};
+use crate::world::paged_actions::tests::bootstrap_at_world_time as bootstrap;
 use oasis7_wasm_abi::{
     ModuleKind, ModuleLimits, ModuleManifest, ModuleRecord, ModuleRegistry, ModuleRole,
     ModuleSubscription, ModuleSubscriptionStage,

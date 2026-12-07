@@ -3,7 +3,9 @@ use super::*;
 use crate::world::World;
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
 use crate::world::capability_authorization_command_stage::ModuleVmFailureView;
-use crate::world::paged_actions::tests::{bootstrap, limits, pages, parent, quota, work};
+use crate::world::paged_actions::tests::{
+    bootstrap_at_world_time as bootstrap, limits, pages, parent, quota, work,
+};
 use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::{ModuleCallFailure, ModuleCallRequest, ModuleOutput, ModuleSandbox};
@@ -92,7 +94,8 @@ fn whole_factory_prologue_matches_hot_snapshot_order_fields_events_and_prefix_ro
         let mut sink = p.clone();
         let control =
             IndexedCommandControl::new(&mut tx, &p, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
-        let mut frame = TickFrame::begin(&owner, &control).unwrap_or_else(|_| panic!("begin"));
+        let mut frame =
+            TickFrame::begin(&owner, &control).unwrap_or_else(|error| panic!("begin: {error:?}"));
         let mut hot = owner.state().world.clone();
         hot.state.time = frame.clock.time();
         let originals = hot.process_factory_depreciation().unwrap();
@@ -217,7 +220,8 @@ fn actual_front_reader_prevents_late_factory_prologue() {
     let mut sink = p.clone();
     let control =
         IndexedCommandControl::new(&mut tx, &p, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
-    let mut frame = TickFrame::begin(&owner, &control).unwrap_or_else(|_| panic!("begin"));
+    let mut frame =
+        TickFrame::begin(&owner, &control).unwrap_or_else(|error| panic!("begin: {error:?}"));
     assert!(frame.next_front(8 << 20).unwrap().is_none());
     assert!(frame.front_started);
     let cancelled = AtomicBool::new(false);
@@ -320,7 +324,8 @@ fn first_route_failure_keeps_the_complete_published_batch_private_and_preserves_
     let mut sink = p.clone();
     let control =
         IndexedCommandControl::new(&mut tx, &p, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
-    let mut frame = TickFrame::begin(&owner, &control).unwrap_or_else(|_| panic!("begin"));
+    let mut frame =
+        TickFrame::begin(&owner, &control).unwrap_or_else(|error| panic!("begin: {error:?}"));
     let mut hot = owner.state().world.clone();
     hot.state.time = frame.clock.time();
     let original_events = hot.process_factory_depreciation().unwrap();
