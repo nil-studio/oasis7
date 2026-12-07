@@ -590,9 +590,11 @@ class SelectionPart5(unittest.TestCase):
                     self.write(f'crates/{package}/src/lib.rs', '// changed')
                     plan = selector.select(config, base, self.commit())
                     self.assertEqual(plan['scope'], 'targeted')
+                    # Client API is a direct generator input; Game Client
+                    # changes alone must not select the upstream seed profile.
                     expected_profiles = {'oasis7_game_client'}
                     if package == 'oasis7_client_api':
-                        expected_profiles.add('oasis7_client_api')
+                        expected_profiles.update({'oasis7_client_api', 'action_seed_codegen'})
                     self.assertEqual(set(plan['workspace_support_profiles']), expected_profiles)
                     self.assertEqual(set(plan['groups']), {'baseline', 'rust_baseline',
                                      'workspace_support', 'oasis7_required', 'formal_process'})
