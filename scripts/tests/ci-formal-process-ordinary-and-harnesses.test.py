@@ -607,6 +607,410 @@ class UnitTimingSampleTests(unittest.TestCase):
             self.assertEqual(rows[2]['samples'], 1)
 
 
+class TemporaryFormalChainFixtureProbe(unittest.TestCase):
+    """One-shot #8456 D2: actual Chain fixture consumers."""
+
+    def test_chain_real_fixture_consumers_without_formal_feature(self):
+        root = HERE.parent
+        env = dict(os.environ, CARGO_NET_RETRY='0', CARGO_HTTP_TIMEOUT='20',
+                   CARGO_TERM_COLOR='never')
+        env.pop('RUSTC_WRAPPER', None)
+        sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'],
+                                      cwd=root, text=True).strip()
+        with tempfile.TemporaryDirectory(prefix='o7-formal-fixture-source-') as temp:
+            work = Path(temp) / 'checkout'
+            subprocess.run(['git', 'worktree', 'add', '--detach', '--quiet',
+                            str(work), sha], cwd=root, check=True, timeout=90)
+            try:
+                env['CARGO_TARGET_DIR'] = str(Path(temp) / 'target')
+                def replace(path, old, new):
+                    data = path.read_text()
+                    self.assertEqual(data.count(old), 1, str(path))
+                    path.write_text(data.replace(old, new))
+
+                formal = work / 'crates/oasis7_formal_protocol'
+                consensus = work / 'crates/oasis7_consensus'
+                source_name = 'oasis7_formal_fixture_source_probe'
+                support_name = 'oasis7_formal_fixture_support_probe'
+                source = work / 'crates' / source_name
+                support = work / 'crates' / support_name
+                for package in (source, support):
+                    (package / 'src').mkdir(parents=True)
+                fixture = formal / 'src/controlled_authority/formal/test_fixtures.rs'
+                incremental = fixture.with_name('test_fixtures_incremental.rs')
+                original = fixture.read_text()
+                extra = incremental.read_text()
+                anchor = '#[path = "test_fixtures_incremental.rs"]\npub mod incremental;'
+                self.assertEqual(original.count(anchor), 1)
+                # Move both existing fixture bodies into a single item macro.
+                # No persistent duplicate or cross-crate include; expansion resolves
+                # crate paths in the receiving owner (unit-test or external crate).
+                body = original.replace(anchor, 'pub mod incremental {\n' + extra + '\n}')
+                self.assertNotIn(chr(36), body)
+                (source / 'src/lib.rs').write_text(
+                    '#[macro_export]\nmacro_rules! define_fixtures {\n'
+                    '    () => {\n' + body + '\n    };\n}\n')
+                fixture.write_text(source_name + '::define_fixtures!();\n')
+                incremental.unlink()
+                (source / 'Cargo.toml').write_text(
+                    '[package]\nname = "' + source_name + '"\n'
+                    'version = "0.1.0"\nedition = "2024"\npublish = false\n')
+                (support / 'Cargo.toml').write_text(
+                    '[package]\nname = "' + support_name + '"\n'
+                    'version = "0.1.0"\nedition = "2024"\npublish = false\n'
+                    '[dependencies]\n'
+                    'oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }\n'
+                    'oasis7_proto = { path = "../oasis7_proto" }\n'
+                    + source_name + ' = { path = "../' + source_name + '" }\n'
+                    'blake3 = "1"\nhex = "0.4"\ned25519-dalek = "3"\nserde_json = "1"\n')
+                (support / 'src/lib.rs').write_text(
+                    'use oasis7_formal_protocol::{controlled_authority, incremental_execution, '
+                    'incremental_history, incremental_state, native_environment};\n'
+                    'pub mod fixtures {\n    ' + source_name + '::define_fixtures!();\n}\n')
+                replace(work / 'Cargo.toml', '    "crates/oasis7_formal_protocol",\n',
+                        '    "crates/oasis7_formal_protocol",\n'
+                        '    "crates/' + source_name + '",\n'
+                        '    "crates/' + support_name + '",\n')
+                # A test-only module is not a production macro entry point.
+                # This narrow experiment intentionally does not migrate other
+                # consumers yet; it cannot be merged or used as whole-workspace proof.
+                replace(formal / 'src/controlled_authority/formal/mod.rs',
+                        '#[cfg(any(test, feature = "test-support"))]\npub mod test_fixtures;',
+                        '#[cfg(test)]\npub mod test_fixtures;')
+                replace(formal / 'Cargo.toml', '[dev-dependencies]\n',
+                        '[dev-dependencies]\n'
+                        + source_name + ' = { path = "../' + source_name + '" }\n')
+                replace(consensus / 'Cargo.toml',
+                        'oasis7_formal_protocol = { version = "0.1.0", path = "../oasis7_formal_protocol", features = ["test-support"] }',
+                        support_name + ' = { path = "../' + support_name + '" }')
+                for relative in ('src/tendermint_v3/tests.rs',
+                                 'src/authority_commit_verifier_tests.rs'):
+                    test = consensus / relative
+                    replace(test, 'VerifiedFormalReadAnchorV1, test_fixtures as fixtures,',
+                            'VerifiedFormalReadAnchorV1,')
+                    replace(test, 'use oasis7_formal_protocol::{',
+                            'use ' + support_name + '::fixtures;\nuse oasis7_formal_protocol::{')
+                world = work / 'crates/oasis7_world_state'
+                runtime = work / 'crates/oasis7_runtime'
+                # Keep one original frozen binary resource. Its original digest
+                # is still asserted by the existing World State compatibility test.
+                resource = formal / 'tests/fixtures/runtime_history/gen.bin'
+                (source / 'fixtures').mkdir()
+                resource.rename(source / 'fixtures/gen.bin')
+                with (source / 'src/lib.rs').open('a') as handle:
+                    handle.write('\npub const FROZEN_GEN_RUNTIME_HISTORY_V1: &[u8; 492] = '
+                                 'include_bytes!("../fixtures/gen.bin");\n')
+                replace(formal / 'src/incremental_runtime_history_manifest.rs',
+                        '#[cfg(any(test, feature = "test-support"))]\n'
+                        'pub const FROZEN_GEN_RUNTIME_HISTORY_V1: &[u8; RUNTIME_HISTORY_MANIFEST_BYTES_V1] =\n'
+                        '    include_bytes!("../tests/fixtures/runtime_history/gen.bin");',
+                        '#[cfg(test)]\n'
+                        'pub use ' + source_name + '::FROZEN_GEN_RUNTIME_HISTORY_V1;')
+                with (support / 'src/lib.rs').open('a') as handle:
+                    handle.write('\npub use ' + source_name + '::FROZEN_GEN_RUNTIME_HISTORY_V1;\n')
+                replace(world / 'Cargo.toml',
+                        'oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }\n',
+                        'oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }\n'
+                        + support_name + ' = { path = "../' + support_name + '", optional = true }\n')
+                replace(world / 'Cargo.toml',
+                        'test-support = ["oasis7_formal_protocol/test-support"]',
+                        'test-support = ["dep:' + support_name + '"]')
+                replace(world / 'Cargo.toml',
+                        'oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }',
+                        support_name + ' = { path = "../' + support_name + '" }')
+                replace(runtime / 'Cargo.toml',
+                        '[target.\'cfg(not(target_arch = "wasm32"))\'.dev-dependencies]\n',
+                        '[target.\'cfg(not(target_arch = "wasm32"))\'.dev-dependencies]\n'
+                        + support_name + ' = { path = "../' + support_name + '" }\n')
+                test = world / 'src/incremental_domain_event_proof_fixtures.rs'
+                replace(test,
+                        '        formal::{\n            self,\n'
+                        '            test_fixtures::{self as fixture, incremental},\n        },',
+                        '        formal,')
+                replace(test, 'use oasis7_formal_protocol::{',
+                        'use ' + support_name + '::fixtures::{self as fixture, incremental};\n'
+                        'use oasis7_formal_protocol::{')
+                replace(world / 'src/incremental_runtime_history_manifest.rs',
+                        'protocol::FROZEN_GEN_RUNTIME_HISTORY_V1',
+                        support_name + '::FROZEN_GEN_RUNTIME_HISTORY_V1')
+                test = runtime / 'src/world/incremental_agent_event_original_fact_tests.rs'
+                replace(test,
+                        '        formal::{\n            self,\n'
+                        '            test_fixtures::{self as signing, incremental as fixture},\n        },',
+                        '        formal,')
+                replace(test, 'use oasis7_formal_protocol::{',
+                        'use ' + support_name + '::fixtures::{self as signing, incremental as fixture};\n'
+                        'use oasis7_formal_protocol::{')
+                distfs = work / 'crates/oasis7_distfs'
+                replace(distfs / 'Cargo.toml',
+                        'oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }',
+                        support_name + ' = { path = "../' + support_name + '" }')
+                prefix = 'oasis7_formal_protocol::controlled_authority::formal::test_fixtures::'
+                new_prefix = support_name + '::fixtures::'
+                paths = subprocess.check_output(
+                    ['git', 'grep', '-l', 'test_fixtures', '--', 'crates/oasis7_distfs'],
+                    cwd=work, text=True).splitlines()
+                self.assertEqual(len(paths), 13, paths)
+                for relative in paths:
+                    file = work / relative
+                    text = file.read_text()
+                    text = text.replace(prefix, new_prefix)
+                    # Move actual grouped imports out of the production owner;
+                    # keep all non-fixture members in their original use trees.
+                    replacements = (
+                        ('        test_fixtures::incremental::{core_objects, setup},\n', '',
+                         'use ' + new_prefix + 'incremental::{core_objects, setup};\n'),
+                        ('        VerifiedFormalReadAnchorV1, test_fixtures as fixtures, verify_formal_qualified,',
+                         '        VerifiedFormalReadAnchorV1, verify_formal_qualified,',
+                         'use ' + support_name + '::fixtures;\n'),
+                        ('    test_fixtures::incremental as iws,\n', '',
+                         'use ' + new_prefix + 'incremental as iws;\n'),
+                        ('    test_fixtures::{h, initial},\n', '',
+                         'use ' + new_prefix + '{h, initial};\n'),
+                        ('    test_fixtures::{h, initial, key, public},\n', '',
+                         'use ' + new_prefix + '{h, initial, key, public};\n'),
+                    )
+                    for old, new, declaration in replacements:
+                        if old in text:
+                            self.assertEqual(text.count(old), 1, relative)
+                            text = text.replace(old, new)
+                            anchor = 'use oasis7_formal_protocol::'
+                            pos = text.index(anchor)
+                            text = text[:pos] + declaration + text[pos:]
+                    text = text.replace(
+                        '            test_fixtures::{proof, recovery_fixture_with_profile, verified_recovery},\n',
+                        '')
+                    if file.name == 'endpoint_recovery_original.rs':
+                        anchor = '        use oasis7_formal_protocol::controlled_authority::formal::{\n'
+                        pos = text.index(anchor, text.index('fn original_qualified_cut_requires_the_independent_proof_pin'))
+                        text = (text[:pos] + '        use ' + new_prefix
+                                + '{proof, recovery_fixture_with_profile, verified_recovery};\n' + text[pos:])
+                    if file.name == 'endpoint_incremental_tests.rs':
+                        text = text.replace(
+                            '    use oasis7_formal_protocol::controlled_authority::formal::{\n'
+                            '        self as formal, test_fixtures as signed_fixture,\n    };',
+                            '    use oasis7_formal_protocol::controlled_authority::formal;\n'
+                            '    use ' + support_name + '::fixtures as signed_fixture;')
+                        text = text.replace(
+                            '    use oasis7_formal_protocol::incremental_runtime_history_manifest::{\n'
+                            '        FROZEN_GEN_RUNTIME_HISTORY_V1, RuntimeHistoryManifestV1,\n    };',
+                            '    use oasis7_formal_protocol::incremental_runtime_history_manifest::RuntimeHistoryManifestV1;\n'
+                            '    use ' + support_name + '::FROZEN_GEN_RUNTIME_HISTORY_V1;')
+                    # Fully qualified nested use-tree branches cannot be imported
+                    # under a different root. Lift the exact branches as items.
+                    for old, new in (
+                        ('        controlled_authority::formal::test_fixtures::{\n'
+                         '            self as fixture, incremental::setup_with_memory,\n        },\n',
+                         '    use ' + new_prefix + '{self as fixture, incremental::setup_with_memory};\n'),
+                    ):
+                        # The earlier fully-qualified replacement does not match
+                        # a branch without the crate root.
+                        if old in text:
+                            text = text.replace(old, '')
+                            pos = text.index('    use oasis7_formal_protocol::{')
+                            text = text[:pos] + new + text[pos:]
+                    branches = (
+                        ('    controlled_authority::formal::test_fixtures::incremental::setup_with_native,\n',
+                         'use ' + new_prefix + 'incremental::setup_with_native;\n'),
+                        ('    controlled_authority::formal::test_fixtures::incremental::{genesis_config, setup_with_state},\n',
+                         'use ' + new_prefix + 'incremental::{genesis_config, setup_with_state};\n'),
+                        ('    controlled_authority::formal::test_fixtures::incremental::{\n'
+                         '        genesis_config, native_fixture, setup_with_execution_artifacts,\n    },\n',
+                         'use ' + new_prefix + 'incremental::{genesis_config, native_fixture, setup_with_execution_artifacts};\n'),
+                    )
+                    for old, declaration in branches:
+                        if old in text:
+                            text = text.replace(old, '')
+                            pos = text.index('use oasis7_formal_protocol::{')
+                            text = text[:pos] + declaration + text[pos:]
+                    self.assertNotIn('test_fixtures', text, relative)
+                    file.write_text(text)
+                print('formal_distfs_migrated=' + json.dumps(paths), flush=True)
+                # Reuse exactly the #8528 test-only helper retirement in
+                # this disposable tree; do not wait for its formal integration.
+                stats = distfs / 'src/controlled_authority/replicated_protocol'
+                stats_module = stats / 'mod.rs'
+                marker = '#[cfg(test)]\nfn record_object_bytes(record: &ClosedRecord) -> usize'
+                if marker not in stats_module.read_text():
+                    replace(stats_module, 'use serde::{Deserialize, Serialize};\n',
+                            'use serde::{Deserialize, Serialize};\n\n'
+                            + marker + ' {\n'
+                            '    record.objects.iter().map(|o| o.bytes.len()).sum()\n}\n')
+                    for name, old, new in (
+                        ('endpoint.rs', 'input.body.predecessor_record.byte_len()',
+                         'record_object_bytes(&input.body.predecessor_record)'),
+                        ('endpoint.rs', 'e.proposal.body.record.byte_len()',
+                         'record_object_bytes(&e.proposal.body.record)'),
+                        ('endpoint.rs', 'p.proposal.body.record.byte_len()',
+                         'record_object_bytes(&p.proposal.body.record)'),
+                        ('archive_tests.rs', 'history[4].proposal.body.record.byte_len()',
+                         'record_object_bytes(&history[4].proposal.body.record)'),
+                        ('journal_tests.rs', 'e.proposal.body.record.byte_len()',
+                         'record_object_bytes(&e.proposal.body.record)'),
+                    ):
+                        replace(stats / name, old, new)
+                for name in ('endpoint.rs', 'archive_tests.rs', 'journal_tests.rs'):
+                    self.assertNotRegex((stats / name).read_text(), r'(?:record|predecessor_record)\.byte_len\(\)')
+                print('formal_distfs_stats_helper=localized', flush=True)
+                chain = work / 'crates/oasis7_chain_runtime'
+                replace(chain / 'Cargo.toml',
+                        'oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }',
+                        support_name + ' = { path = "../' + support_name + '" }')
+                chain_paths = subprocess.check_output(
+                    ['git', 'grep', '-l', 'test_fixtures', '--', 'crates/oasis7_chain_runtime'],
+                    cwd=work, text=True).splitlines()
+                self.assertEqual(len(chain_paths), 4, chain_paths)
+                for relative in chain_paths:
+                    file = work / relative
+                    text = file.read_text()
+                    if file.name == 'formal_writer_saved_candidate_tests.rs':
+                        replace(file,
+                                '    use oasis7_formal_protocol::controlled_authority::formal::{\n'
+                                '        InitialActivationTrustV1, test_fixtures as protocol_fixtures,\n    };',
+                                '    use oasis7_formal_protocol::controlled_authority::formal::InitialActivationTrustV1;\n'
+                                '    use ' + support_name + '::fixtures as protocol_fixtures;')
+                    else:
+                        if file.name == 'cognition_history_normal_accept.rs':
+                            old = '        formal::{self, test_fixtures as fixture},'
+                            declaration = 'use ' + support_name + '::fixtures as fixture;\n'
+                        else:
+                            old = ('        formal::{\n            self,\n'
+                                   '            test_fixtures::{self as fixture, incremental},\n        },')
+                            declaration = 'use ' + support_name + '::fixtures::{self as fixture, incremental};\n'
+                        replace(file, old, '        formal,')
+                        replace(file, 'use oasis7_formal_protocol::{',
+                                declaration + 'use oasis7_formal_protocol::{')
+                    self.assertNotIn('test_fixtures', file.read_text(), relative)
+                print('formal_chain_migrated=' + json.dumps(chain_paths), flush=True)
+                lock = work / 'Cargo.lock'
+                data = lock.read_text()
+                def add_dep(data, package, dep):
+                    start = data.index('name = "' + package + '"\n')
+                    end = data.index('\n[[package]]', start)
+                    block = data[start:end]
+                    self.assertNotIn(' "' + dep + '",', block)
+                    key = ' "oasis7_formal_protocol",\n' if package == 'oasis7_consensus' else ' "oasis7_cas",\n'
+                    self.assertEqual(block.count(key), 1)
+                    return data[:start] + block.replace(key, key + ' "' + dep + '",\n') + data[end:]
+                data = add_dep(data, 'oasis7_consensus', support_name)
+                data = add_dep(data, 'oasis7_formal_protocol', source_name)
+                for package in ('oasis7_world_state', 'oasis7_runtime', 'oasis7_distfs', 'oasis7_chain_runtime'):
+                    start = data.index('name = "' + package + '"\n')
+                    end = data.index('\n[[package]]', start)
+                    block = data[start:end]
+                    anchor = ' "oasis7_formal_protocol",\n'
+                    self.assertEqual(block.count(anchor), 1)
+                    block = block.replace(anchor, ' "' + support_name + '",\n' + anchor)
+                    data = data[:start] + block + data[end:]
+                # Cargo lock entries are kept in lexical package order; no re-resolution.
+                anchor = '[[package]]\nname = "oasis7_formal_protocol"\n'
+                self.assertEqual(data.count(anchor), 1)
+                deps = ['blake3', 'ed25519-dalek', 'hex', source_name,
+                        'oasis7_formal_protocol', 'oasis7_proto', 'serde_json']
+                data = data.replace(anchor,
+                    '[[package]]\nname = "' + source_name + '"\nversion = "0.1.0"\n\n'
+                    '[[package]]\nname = "' + support_name + '"\nversion = "0.1.0"\n'
+                    'dependencies = [\n' + ''.join(' "' + dep + '",\n' for dep in deps)
+                    + ']\n\n' + anchor)
+                # Keep consensus lock dependency list in lexical order.
+                data = data.replace(' "oasis7_formal_protocol",\n "' + support_name + '",\n',
+                                    ' "' + support_name + '",\n "oasis7_formal_protocol",\n')
+                lock.write_text(data)
+                resolve = subprocess.run(
+                    ['cargo', 'tree', '--locked', '-p', 'oasis7_chain_runtime', '-p', 'action_seed_codegen', '--offline'],
+                    cwd=work, env=env, capture_output=True, text=True, timeout=45)
+                if resolve.returncode:
+                    resolve = subprocess.run(
+                        ['cargo', 'tree', '--locked', '-p', 'oasis7_chain_runtime', '-p', 'action_seed_codegen'],
+                        cwd=work, env=env, capture_output=True, text=True, timeout=120)
+                self.assertEqual(resolve.returncode, 0, resolve.stderr[-3000:])
+
+                with self.subTest(owner='codegen'):
+                    result = subprocess.run(
+                        ['cargo', 'run', '-p', 'action_seed_codegen', '--locked', '--offline',
+                         '--', '--check'], cwd=work, env=env, capture_output=True,
+                        text=True, timeout=180)
+                    print('formal_chain_codegen=' + json.dumps(dict(
+                        returncode=result.returncode, stderr=result.stderr[-5000:])), flush=True)
+                    self.assertEqual(result.returncode, 0, result.stderr[-5000:])
+                with self.subTest(owner='chain'):
+                    command = ['cargo', 'test', '-p', 'oasis7_chain_runtime', '--locked',
+                               '--offline', '--no-default-features', '--features', 'test_tier_full',
+                               '--lib', '--test', 'incremental_cognition_history_original',
+                               '--no-run', '--message-format=json-render-diagnostics']
+                    try:
+                        result = subprocess.run(command, cwd=work, env=env,
+                                                capture_output=True, text=True, timeout=540)
+                    except subprocess.TimeoutExpired as error:
+                        out = error.stdout or b''
+                        err = error.stderr or b''
+                        if isinstance(out, bytes):
+                            out = out.decode(errors='replace')
+                        if isinstance(err, bytes):
+                            err = err.decode(errors='replace')
+                        print('formal_chain_timeout=' + json.dumps(dict(
+                            command=command, stderr_tail=err[-5000:],
+                            artifact_events=sum('compiler-artifact' in x for x in out.splitlines()))),
+                            flush=True)
+                        raise
+                    units, binaries, errors = [], {}, []
+                    for line in result.stdout.splitlines():
+                        try:
+                            event = json.loads(line)
+                        except ValueError:
+                            continue
+                        if event.get('reason') == 'compiler-message':
+                            msg = event.get('message', {})
+                            if msg.get('level') == 'error':
+                                errors.append(msg.get('rendered') or msg.get('message'))
+                        if event.get('reason') != 'compiler-artifact':
+                            continue
+                        owner = Path(event.get('manifest_path', '')).parent.name
+                        target = event['target']
+                        if owner in ('oasis7_formal_protocol', 'oasis7_world_state',
+                                     'oasis7_runtime', 'oasis7_chain_runtime',
+                                     source_name, support_name):
+                            units.append(dict(owner=owner, target=target['name'],
+                                              test=event.get('profile', {}).get('test'),
+                                              features=event.get('features'), fresh=event.get('fresh')))
+                        if owner == 'oasis7_chain_runtime' and event.get('executable') \
+                                and event.get('profile', {}).get('test'):
+                            if target['name'] in ('oasis7_chain_runtime',
+                                                  'incremental_cognition_history_original'):
+                                binaries[target['name']] = event['executable']
+                    print('formal_chain_build=' + json.dumps(dict(
+                        sha=sha, command=command, returncode=result.returncode,
+                        units=units, targets=sorted(binaries), errors=errors[-8:],
+                        stderr_tail=result.stderr[-5000:])), flush=True)
+                    self.assertEqual(result.returncode, 0,
+                                     '\n'.join(errors[-8:]) + result.stderr[-5000:])
+                    libs = [u for u in units if u['owner'] == 'oasis7_formal_protocol'
+                            and not u['test']]
+                    self.assertTrue(libs, units)
+                    self.assertTrue(all(u['features'] == [] for u in libs), units)
+                    self.assertEqual(set(binaries), {'oasis7_chain_runtime',
+                                                     'incremental_cognition_history_original'})
+                    for target, selectors in (
+                        ('oasis7_chain_runtime',
+                         ('recovery_commit_adapter_uses_original_authority_from_successor_anchor',)),
+                        ('incremental_cognition_history_original',
+                         ('signed::', 'v2_signed::', 'normal_accept::')),
+                    ):
+                        for selector in selectors:
+                            executed = subprocess.run(
+                                [binaries[target], selector, '--test-threads=2'],
+                                cwd=work, env=env, capture_output=True, text=True, timeout=120)
+                            print('formal_chain_test=' + json.dumps(dict(
+                                target=target, selector=selector, returncode=executed.returncode,
+                                output=executed.stdout.splitlines(), stderr=executed.stderr[-4000:])),
+                                flush=True)
+                            self.assertEqual(executed.returncode, 0, executed.stderr[-4000:])
+                            self.assertRegex(executed.stdout, r'[1-9][0-9]* passed; 0 failed')
+            finally:
+                subprocess.run(['git', 'worktree', 'remove', '--force', str(work)],
+                               cwd=root, check=True, timeout=90)
+
+
 class SameConfigFingerprintReportTests(unittest.TestCase):
     def setUp(self):
         spec = importlib.util.spec_from_file_location(
