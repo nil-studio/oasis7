@@ -13,7 +13,7 @@ pub(super) fn exercise(
         store
             .state_session(physical(), class)
             .unwrap()
-            .with_read_memo(256, 256 << 10)
+            .with_read_memo(16, 64 << 10)
             .unwrap()
     });
     for (record, field, expected, bytes) in [

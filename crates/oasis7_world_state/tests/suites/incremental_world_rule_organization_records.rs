@@ -414,7 +414,7 @@ fn original_owner_fields_and_dynamic_identities_have_literal_cold_records() {
             let roots = roots(&root);
             let mut state = store.state_session(physical(), class).unwrap();
             if !cfg!(feature = "test_tier_full") {
-                state = state.with_read_memo(64, 128 << 10).unwrap();
+                state = state.with_read_memo(16, 64 << 10).unwrap();
             }
             let values = store.value_session(physical());
             let mut io = logical();
@@ -476,7 +476,7 @@ fn original_owner_fields_and_dynamic_identities_have_literal_cold_records() {
                     store
                         .state_session(physical(), class)
                         .unwrap()
-                        .with_read_memo(64, 128 << 10)
+                        .with_read_memo(16, 64 << 10)
                         .unwrap()
                 });
                 // These52 byte-level oracles are independently encoded original
