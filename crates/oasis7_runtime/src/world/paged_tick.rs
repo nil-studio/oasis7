@@ -23,6 +23,8 @@ mod manifest_hash;
 mod module_failure;
 #[path = "paged_tick_module_states.rs"]
 mod module_states;
+#[path = "paged_tick_policy_input.rs"]
+mod policy_input;
 
 /// A consumed original remains DATA until the original eligibility/Rule phase
 /// has succeeded. Only the actual queue reader can construct this carrier.

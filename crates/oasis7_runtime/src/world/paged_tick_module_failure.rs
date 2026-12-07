@@ -1,5 +1,7 @@
 //! Fund the original VM verdict without passing it through the fatal latch.
-use crate::world::capability_authorization_command_stage::ModuleVmFailureView;
+use crate::world::capability_authorization_command_stage::{
+    ModuleBusinessFailureView, ModuleVmFailureView,
+};
 use crate::world::paged_actions::PagedActionError;
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleCallFailure};
@@ -15,6 +17,60 @@ impl ModuleVmFailureView for PaidModuleDiagnostic {
     fn failure(&self) -> &ModuleCallFailure {
         &self.value
     }
+}
+
+pub(super) struct PaidHashBusinessError {
+    value: crate::WorldError,
+    _fee: MemoryReservation,
+}
+impl ModuleBusinessFailureView for PaidHashBusinessError {
+    fn world_error(&self) -> &crate::WorldError {
+        &self.value
+    }
+}
+impl PaidHashBusinessError {
+    /// Admit both original Debug source scans before the VM diagnostic writer.
+    pub(super) fn admit_debug<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        ctx.contribute(|ctx| {
+            let crate::WorldError::Serde(text) = &self.value else {
+                return Err(PagedActionError::Invalid("hash error variant"));
+            };
+            let bytes = text
+                .len()
+                .checked_mul(20)
+                .ok_or(PagedActionError::Invalid("hash error debug work"))?;
+            ctx.charge_work(2, bytes as u64)?;
+            Ok(())
+        })
+    }
+}
+
+/// Preserve the original `From<serde_json::Error>` display-to-String wrapper.
+/// The opaque source retains its original ErrorImpl throughout both passes.
+pub(super) fn construct_hash_business_error<C: FnMut() -> bool>(
+    source: &super::manifest_hash::PaidManifestHashCodec,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<PaidHashBusinessError, PagedActionError> {
+    ctx.contribute(|ctx| {
+        ctx.qualify_owned_control_allocations()?;
+        // The two closed manifest serializers cannot produce Message or a
+        // custom IO payload. Fixed ErrorCode text plus two usize coordinates
+        // fits 128 + 2*20 + 32 bytes, for each original Display pass.
+        ctx.charge_work(2, 2 * (128 + 2 * 20 + 32))?;
+        let length = measure_text(format_args!("{}", source.error()), ctx)?;
+        let bytes = std::mem::size_of::<crate::WorldError>()
+            .checked_add(length)
+            .ok_or(PagedActionError::Invalid("hash business error allocation"))?;
+        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let text = render_text(format_args!("{}", source.error()), length, ctx)?;
+        Ok(PaidHashBusinessError {
+            value: crate::WorldError::Serde(text),
+            _fee: fee,
+        })
+    })
 }
 
 struct DiagnosticWriter<'a, 'io, C> {
@@ -53,6 +109,49 @@ impl<C: FnMut() -> bool> fmt::Write for DiagnosticWriter<'_, '_, C> {
     }
 }
 
+fn measure_text<C: FnMut() -> bool>(
+    detail: fmt::Arguments<'_>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<usize, PagedActionError> {
+    let mut counter = DiagnosticWriter {
+        ctx,
+        value: None,
+        length: 0,
+        maximum: usize::MAX,
+        first: None,
+    };
+    let result = fmt::write(&mut counter, detail);
+    if let Some(error) = counter.first {
+        return Err(error.into());
+    }
+    result.map_err(|_| PagedActionError::Invalid("module diagnostic format"))?;
+    Ok(counter.length)
+}
+
+// The concrete caller holds its complete root/text reservation before rendering.
+fn render_text<C: FnMut() -> bool>(
+    detail: fmt::Arguments<'_>,
+    length: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<String, PagedActionError> {
+    let mut writer = DiagnosticWriter {
+        ctx,
+        value: Some(String::with_capacity(length)),
+        length: 0,
+        maximum: length,
+        first: None,
+    };
+    let result = fmt::write(&mut writer, detail);
+    if let Some(error) = writer.first {
+        return Err(error.into());
+    }
+    result.map_err(|_| PagedActionError::Invalid("module diagnostic format"))?;
+    if writer.length != length {
+        return Err(PagedActionError::Invalid("module diagnostic changed"));
+    }
+    Ok(writer.value.expect("funded diagnostic output"))
+}
+
 /// The shared interpreter supplies only original, borrowed diagnostic fields.
 /// A VM verdict is returned as successful DATA; only budget, work, cancellation
 /// or an inconsistent formatter fails the context contribution.
@@ -68,21 +167,7 @@ pub(super) fn construct_vm_failure<C: FnMut() -> bool>(
 ) -> Result<PaidModuleDiagnostic, PagedActionError> {
     ctx.contribute(|ctx| {
         ctx.qualify_owned_control_allocations()?;
-        let length = {
-            let mut counter = DiagnosticWriter {
-                ctx,
-                value: None,
-                length: 0,
-                maximum: usize::MAX,
-                first: None,
-            };
-            let result = fmt::write(&mut counter, detail);
-            if let Some(error) = counter.first {
-                return Err(error.into());
-            }
-            result.map_err(|_| PagedActionError::Invalid("module diagnostic format"))?;
-            counter.length
-        };
+        let length = measure_text(detail, ctx)?;
         let identity = module_id
             .len()
             .checked_add(trace_id.len())
@@ -95,24 +180,7 @@ pub(super) fn construct_vm_failure<C: FnMut() -> bool>(
         let fee = ctx
             .memory_budget()
             .reserve(allocation, MemoryClass::Ordinary)?;
-        let detail = {
-            let mut writer = DiagnosticWriter {
-                ctx,
-                value: Some(String::with_capacity(length)),
-                length: 0,
-                maximum: length,
-                first: None,
-            };
-            let result = fmt::write(&mut writer, detail);
-            if let Some(error) = writer.first {
-                return Err(error.into());
-            }
-            result.map_err(|_| PagedActionError::Invalid("module diagnostic format"))?;
-            if writer.length != length {
-                return Err(PagedActionError::Invalid("module diagnostic changed"));
-            }
-            writer.value.expect("funded diagnostic output")
-        };
+        let detail = render_text(detail, length, ctx)?;
         Ok(PaidModuleDiagnostic {
             value: ModuleCallFailure {
                 module_id: module_id.to_owned(),

@@ -299,8 +299,20 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
         self.canonical_bytes_prefixed(value, maximum, &[])
     }
 
-    // Shared encoding kernel. Only concrete typed producers may choose a
-    // fixed prefix; the generic public DATA writer retains its original wire.
+    /// Self-described canonical CBOR DATA, preserving the original util wire.
+    /// Admission covers this encoding's output and temporary allocator only.
+    /// The caller retains its actual source owner; this does not qualify source
+    /// construction, extra allocations inside Serialize, or execution authority.
+    pub fn self_described_canonical_bytes<T: Serialize + ?Sized>(
+        &mut self,
+        value: &T,
+        maximum: usize,
+    ) -> Result<ReservedValue<Vec<u8>>> {
+        self.canonical_bytes_prefixed(value, maximum, &[0xd9, 0xd9, 0xf7])
+    }
+
+    // Shared encoding kernel. Public callers select only the fixed wire forms;
+    // arbitrary prefixes remain private and cannot change either codec.
     fn canonical_bytes_prefixed<T: Serialize + ?Sized>(
         &mut self,
         value: &T,

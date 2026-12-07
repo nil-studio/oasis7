@@ -88,6 +88,9 @@ pub(super) fn hash_manifest<C: FnMut() -> bool>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::capability_authorization_command_stage::{
+        ModuleBusinessFailureView, ModuleVmFailureView,
+    };
     use crate::world::paged_actions::tests::{quota, work};
     use oasis7_proto::memory_budget::MemoryBudget;
 
@@ -202,5 +205,80 @@ mod tests {
         assert_eq!(memory.used(), baseline.get());
         drop(ctx);
         assert_eq!(memory.used(), 0);
+    }
+
+    #[test]
+    fn retained_codec_mapping_preserves_original_serde_string_and_vm_text() {
+        use super::super::module_failure::{construct_hash_business_error, construct_vm_failure};
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+        // The defensive codec branch is exercised with the same simple IO
+        // ErrorImpl the concrete hash writer can allocate on a work failure.
+        let phase = memory
+            .reserve(error_phase_bytes(), MemoryClass::Ordinary)
+            .unwrap();
+        let codec = PaidManifestHashCodec {
+            error: serde_json::Error::io(std::io::ErrorKind::Other.into()),
+            _phase: phase,
+        };
+        let expected: crate::WorldError =
+            serde_json::Error::io(std::io::ErrorKind::Other.into()).into();
+        let business = construct_hash_business_error(&codec, &mut ctx).unwrap();
+        assert_eq!(
+            format!("{:?}", business.world_error()),
+            format!("{expected:?}")
+        );
+        business.admit_debug(&mut ctx).unwrap();
+        let verdict = construct_vm_failure(
+            "module",
+            "trace",
+            oasis7_wasm_abi::ModuleCallErrorCode::PolicyDenied,
+            format_args!(
+                "pure policy hook {} cannot read world config hash: {:?}",
+                "policy",
+                business.world_error()
+            ),
+            &mut ctx,
+        )
+        .unwrap();
+        assert_eq!(
+            verdict.failure().detail,
+            format!("pure policy hook policy cannot read world config hash: {expected:?}")
+        );
+        assert!(!ctx.is_poisoned());
+        drop(codec);
+        drop(business);
+        drop(ctx);
+        assert!(memory.used() > 0);
+        drop(verdict);
+        assert_eq!(memory.used(), 0);
+    }
+
+    #[test]
+    fn serde_business_string_zero_n_minus_one_n_is_admitted_before_display_copy() {
+        use super::super::module_failure::construct_hash_business_error;
+        let text = serde_json::Error::io(std::io::ErrorKind::Other.into()).to_string();
+        let n = size_of::<crate::WorldError>() + text.len();
+        for allowance in [0, n - 1, n] {
+            let memory = MemoryBudget::new(1024 + error_phase_bytes() + allowance, 0).unwrap();
+            let mut io = quota();
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+            let phase = memory
+                .reserve(error_phase_bytes(), MemoryClass::Ordinary)
+                .unwrap();
+            let codec = PaidManifestHashCodec {
+                error: serde_json::Error::io(std::io::ErrorKind::Other.into()),
+                _phase: phase,
+            };
+            let result = construct_hash_business_error(&codec, &mut ctx);
+            assert_eq!(result.is_ok(), allowance == n);
+            assert_eq!(ctx.is_poisoned(), allowance < n);
+            drop(result);
+            drop(codec);
+            drop(ctx);
+            assert_eq!(memory.used(), 0);
+        }
     }
 }

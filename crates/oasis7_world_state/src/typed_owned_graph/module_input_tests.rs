@@ -290,3 +290,218 @@ fn module_input_encoding_maximum_includes_original_self_describe_tag() {
         }
     }
 }
+
+#[test]
+fn self_described_writer_unsized_data_matches_original_and_retains_output_after_source_drop() {
+    // UTF-8 text length two, plus the original canonical CBOR self-describe tag.
+    // This literal is independent of the shared writer and of a policy schema.
+    let expected = [0xd9, 0xd9, 0xf7, 0x62, 0xc3, 0xa9];
+    assert_eq!(crate::util::to_canonical_cbor(&"é").unwrap(), expected);
+    for maximum in [0, expected.len() - 1, expected.len()] {
+        let memory = MemoryBudget::new(1 << 24, 0).unwrap();
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+        // The fixture's source is admitted independently, before construction.
+        // The encoding API itself confers no source-funding qualification.
+        let source_fee = memory
+            .reserve(size_of::<String>() + 2, MemoryClass::Ordinary)
+            .unwrap();
+        let source = source_fee.retain(String::from("é"));
+        let before = memory.used();
+        let result = ctx.self_described_canonical_bytes(source.as_str(), maximum);
+        if maximum < expected.len() {
+            assert!(result.is_err());
+            assert!(ctx.is_poisoned());
+            assert_eq!(memory.used(), before);
+            drop(source);
+            drop(ctx);
+            assert_eq!(memory.used(), 0);
+        } else {
+            let bytes = result.unwrap();
+            assert_eq!(bytes.as_slice(), expected);
+            // The existing raw API remains tag-free through the same kernel.
+            let raw = ctx.canonical_bytes(source.as_str(), 3).unwrap();
+            assert_eq!(raw.as_slice(), [0x62, 0xc3, 0xa9]);
+            drop(raw);
+            drop(source);
+            drop(ctx);
+            assert_eq!(memory.used(), size_of::<Vec<u8>>() + expected.len());
+            assert_eq!(bytes.as_slice(), expected);
+            drop(bytes);
+            assert_eq!(memory.used(), 0);
+        }
+    }
+}
+
+fn context_allocation(index: usize) -> usize {
+    allocation(index, 0) - size_of::<ModuleCallInput>() + size_of::<ModuleContext>()
+}
+#[test]
+fn context_first_build_is_real_before_payload_and_moves_into_identical_input() {
+    let memory = MemoryBudget::new(1 << 24, 0).unwrap();
+    let mut io = quota();
+    let mut budget = work();
+    budget.visits_remaining = 1_000_000;
+    let mut ctx = ControlPageContext::new(&memory, &mut io, budget, 100_000, || false).unwrap();
+    let limits = ModuleLimits::default();
+    let before = memory.used();
+    for index in 0..4 {
+        for mask in [0, 7] {
+            let input_parts = parts(&limits, index, mask);
+            let context = ctx
+                .construct_tick_module_context(input_parts.ctx, context_allocation(index))
+                .unwrap();
+            assert_eq!(memory.used(), before + context_allocation(index));
+            assert_eq!(context.context(), &oracle(&limits, index, mask).ctx);
+            let original_trace = context.context().trace_id.as_ptr();
+            let input = ctx
+                .complete_tick_module_call_input(
+                    context,
+                    input_parts.event,
+                    input_parts.action,
+                    input_parts.state,
+                    allocation(index, mask),
+                )
+                .unwrap();
+            assert_eq!(memory.used(), before + allocation(index, mask));
+            assert_eq!(input.input().ctx.trace_id.as_ptr(), original_trace);
+            let expected = oracle(&limits, index, mask);
+            assert_eq!(input.input(), &expected);
+            let bytes = ctx.encode_tick_module_call_input(&input, 1 << 19).unwrap();
+            assert_eq!(
+                bytes.as_slice(),
+                crate::util::to_canonical_cbor(&expected).unwrap()
+            );
+            drop(bytes);
+            drop(input);
+            assert_eq!(memory.used(), before);
+        }
+    }
+}
+#[test]
+fn context_completion_extra_budget_zero_n_minus_one_n_and_owner_drop() {
+    let context_n = context_allocation(3);
+    let full_n = allocation(3, 7);
+    let extra = full_n - context_n;
+    for available in [0, extra - 1, extra] {
+        let memory = MemoryBudget::new(1024 + context_n + available, 0).unwrap();
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+        let limits = ModuleLimits::default();
+        let input_parts = parts(&limits, 3, 7);
+        let context = ctx
+            .construct_tick_module_context(input_parts.ctx, context_n)
+            .unwrap();
+        assert_eq!(memory.used(), 1024 + context_n);
+        let result = ctx.complete_tick_module_call_input(
+            context,
+            input_parts.event,
+            input_parts.action,
+            input_parts.state,
+            full_n,
+        );
+        if available < extra {
+            assert!(result.is_err());
+            assert!(ctx.is_poisoned());
+            assert_eq!(memory.used(), 1024);
+        } else {
+            let input = result.unwrap();
+            drop(ctx);
+            assert_eq!(memory.used(), full_n);
+            assert_eq!(input.input(), &oracle(&limits, 3, 7));
+            drop(input);
+            assert_eq!(memory.used(), 0);
+        }
+    }
+}
+#[test]
+fn context_completion_rejects_foreign_pool_before_payload_copy() {
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let foreign = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut other_io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+    let mut other =
+        ControlPageContext::new(&foreign, &mut other_io, work(), 100_000, || false).unwrap();
+    let context = ctx
+        .construct_tick_module_context(
+            parts(&ModuleLimits::default(), 3, 0).ctx,
+            context_allocation(3),
+        )
+        .unwrap();
+    assert!(
+        other
+            .complete_tick_module_call_input(context, Some(&[1]), Some(&[2]), Some(&[3]), 1 << 19)
+            .is_err()
+    );
+    assert!(other.is_poisoned());
+    assert!(!ctx.is_poisoned());
+    assert_eq!(memory.used(), 1024);
+    assert_eq!(foreign.used(), 1024);
+}
+#[test]
+fn context_completion_final_maximum_cancellation_and_panic_release_graph() {
+    for cancelled in [false, true] {
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut io = quota();
+        let flag = std::rc::Rc::new(std::cell::Cell::new(false));
+        let callback_flag = flag.clone();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, move || {
+            callback_flag.get()
+        })
+        .unwrap();
+        // This callback captures an Rc; the control context retains that
+        // capture in addition to its fixed baseline reservation.
+        let baseline = 1024 + size_of::<std::rc::Rc<std::cell::Cell<bool>>>();
+        assert_eq!(memory.used(), baseline);
+        let context = ctx
+            .construct_tick_module_context(
+                parts(&ModuleLimits::default(), 3, 0).ctx,
+                context_allocation(3),
+            )
+            .unwrap();
+        flag.set(cancelled);
+        assert!(
+            ctx.complete_tick_module_call_input(
+                context,
+                Some(&[1, 2]),
+                Some(&[3, 4, 5]),
+                Some(&[6, 7, 8, 9]),
+                if cancelled {
+                    allocation(3, 7)
+                } else {
+                    allocation(3, 7) - 1
+                }
+            )
+            .is_err()
+        );
+        assert!(ctx.is_poisoned());
+        assert_eq!(memory.used(), baseline);
+    }
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+    assert!(
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let context = ctx
+                .construct_tick_module_context(
+                    parts(&ModuleLimits::default(), 3, 0).ctx,
+                    context_allocation(3),
+                )
+                .unwrap();
+            let _input = ctx
+                .complete_tick_module_call_input(
+                    context,
+                    Some(&[1, 2]),
+                    Some(&[3, 4, 5]),
+                    Some(&[6, 7, 8, 9]),
+                    allocation(3, 7),
+                )
+                .unwrap();
+            assert_eq!(memory.used(), 1024 + allocation(3, 7));
+            panic!("drop moved context input");
+        }))
+        .is_err()
+    );
+    assert_eq!(memory.used(), 1024);
+}

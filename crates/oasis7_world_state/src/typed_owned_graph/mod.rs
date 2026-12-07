@@ -12,7 +12,7 @@ use std::{
 mod module_manifest;
 pub use module_manifest::OwnedTickModuleManifest;
 mod module_input;
-pub use module_input::OwnedTickModuleCallInput;
+pub use module_input::{OwnedTickModuleCallInput, OwnedTickModuleContext};
 mod primitives;
 mod registration;
 pub use registration::OwnedRegisteredAgent;
@@ -66,6 +66,21 @@ fn text_bytes(
     work.scan(1, value.len(), depth)?;
     Ok(value.len())
 }
+fn measure_optional_bytes(
+    value: Option<&[u8]>,
+    work: &mut Work<'_, '_, impl FnMut() -> bool>,
+    depth: usize,
+) -> Result<usize> {
+    work.visit(depth)?;
+    match value {
+        Some(value) => text_bytes(value, work, depth + 1),
+        None => Ok(0),
+    }
+}
+fn build_optional_bytes(value: Option<&[u8]>) -> Option<Vec<u8>> {
+    value.map(<[u8]>::to_vec)
+}
+
 /// Borrow either an already funded String slice or literal strings without
 /// constructing a Vec<String> before admission. No fee or authority is implied.
 #[derive(Clone, Copy)]
@@ -486,13 +501,9 @@ macro_rules! part_measure {
             None => Ok(0),
         }
     }};
-    ($v:expr,optional_bytes,$w:expr,$d:expr) => {{
-        $w.visit($d)?;
-        match $v {
-            Some(value) => text_bytes(value, $w, $d + 1),
-            None => Ok(0),
-        }
-    }};
+    ($v:expr,optional_bytes,$w:expr,$d:expr) => {
+        measure_optional_bytes(*$v, $w, $d)
+    };
     ($v:expr,bytes,$w:expr,$d:expr) => {
         text_bytes($v, $w, $d)
     };
@@ -526,7 +537,7 @@ macro_rules! part_build {
         $v.map(str::to_owned)
     };
     ($v:expr,optional_bytes) => {
-        $v.map(<[u8]>::to_vec)
+        build_optional_bytes($v)
     };
     ($v:expr,bytes) => {
         $v.to_vec()
