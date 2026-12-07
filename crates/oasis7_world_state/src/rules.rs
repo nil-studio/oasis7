@@ -120,7 +120,10 @@ pub struct ActionOverrideRecord {
 #[path = "rule_json_reader/mod.rs"]
 mod json_reader;
 pub(crate) use json_reader::prepare_rule_json_diagnostic;
-pub use json_reader::{OwnedRuleJsonError, OwnedTickRuleDecision, TickRuleDecodeFailure};
+pub use json_reader::{
+    OwnedRuleJsonError, OwnedTickRuleDecision, OwnedTickSafeAlternativeCommand,
+    TickRuleDecodeFailure,
+};
 
 /// Decode the original RuleDecision JSON representation without cloning its source payload.
 pub fn decode_rule_decision_value(

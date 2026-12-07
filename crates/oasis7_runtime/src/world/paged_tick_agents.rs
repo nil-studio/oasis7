@@ -55,7 +55,7 @@ impl AgentRead<'_> {
     }
 }
 
-fn pay_lookup<C: FnMut() -> bool>(
+pub(super) fn pay_lookup<C: FnMut() -> bool>(
     count: usize,
     key: &str,
     ctx: &mut ControlPageContext<'_, C>,

@@ -3,8 +3,9 @@
 //! Factories stay borrowed from the canonical World. Only the changed i64 is
 //! recorded here; this is one field-family candidate, not a Factory lifecycle
 //! or event-publication implementation.
-use super::super::read_view::{LatestMapFee, latest, tree_comparisons};
+use super::super::read_view::{LatestMapFee, latest};
 use super::super::{Admitted, ControlPageContext, PagedActionError, Update};
+use super::agents::pay_lookup;
 use crate::world::World;
 use crate::{DomainEvent, WorldState};
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
@@ -42,23 +43,6 @@ impl FactoryRead<'_> {
 
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid("tick factory allocation")
-}
-
-fn pay_lookup<C: FnMut() -> bool>(
-    count: usize,
-    key: &str,
-    ctx: &mut ControlPageContext<'_, C>,
-) -> Result<(), PagedActionError> {
-    let comparisons = tree_comparisons(count, 1)?;
-    let bytes = comparisons
-        .checked_mul(key.len())
-        .and_then(|n| n.checked_mul(2))
-        .ok_or_else(invalid)?;
-    ctx.charge_work(
-        u64::try_from(comparisons).map_err(|_| invalid())?,
-        u64::try_from(bytes).map_err(|_| invalid())?,
-    )?;
-    Ok(())
 }
 
 impl<'a> FactoryRows<'a> {
