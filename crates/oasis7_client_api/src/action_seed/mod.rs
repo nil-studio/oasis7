@@ -304,18 +304,4 @@ impl sealed::Sealed for oasis7_agent_api::world_action::MaterialLedgerId {
 mod generated;
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use oasis7_proto::{budgeted_cbor::decode_budgeted_cbor_root, memory_budget::MemoryBudget};
-    use oasis7_wasm_abi::{CanonicalCborWorkV1,encode_canonical_cbor};
-    use serde::Serialize;
-    pub(super) fn roundtrip<T: ActionSeedDecode + Serialize + PartialEq + std::fmt::Debug>(value:T){
-        let bytes=encode_canonical_cbor(&value).unwrap();
-        let memory=MemoryBudget::new(64<<20,0).unwrap();
-        let mut work=CanonicalCborWorkV1{visits_remaining:100_000_000,bytes_remaining:1<<30,max_depth:64,max_map_keys:4096,max_key_bytes:4096};
-        let paid=decode_budgeted_cbor_root(&bytes,&memory,&mut work,&mut||false,64<<20,|frame,span|T::read_in_frame(frame,span,0)).unwrap();
-        assert_eq!(paid.value(),&value);
-        drop(paid);
-        assert_eq!(memory.used(),0);
-    }
-}
+mod tests;
