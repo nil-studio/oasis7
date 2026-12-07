@@ -6,7 +6,7 @@ use cryptoki::context::{CInitializeArgs, CInitializeFlags, Pkcs11};
 use cryptoki::session::UserType;
 use cryptoki::types::AuthPin;
 use ed25519_dalek::{Signature, VerifyingKey};
-use oasis7_distfs::protected_bft_v3::{BftSigningKeyHandleV3, LunaBftSigningKeyV3};
+use oasis7_protected_bft::protected_bft_v3::{BftSigningKeyHandleV3, LunaBftSigningKeyV3};
 use std::{fs::File, io::Read};
 
 fn main() {
