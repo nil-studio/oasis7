@@ -1170,6 +1170,97 @@ def check_feature_policy(root, plan, expected_policy, expected_tested):
     return result
 
 
+def historical_profile_probe(root):
+    """One-off #8397 evidence; this branch must not be merged."""
+    import tempfile
+
+    refs = ('5449e9ef1b22a2ae9a7b10a8148ba26fdb875b9c',
+            '65a290b13d4feb50a62fc5755d8c92abca1b76c3')
+    owner = 'oasis7_client_cli'
+    started = time.monotonic()
+    def emit(value):
+        print('o7_8397_profile_probe=' + json.dumps(value, sort_keys=True), file=sys.stderr, flush=True)
+
+    def capture(cwd, command):
+        completed = subprocess.run(command, cwd=cwd, text=True, capture_output=True,
+                                   timeout=45, check=True)
+        return completed.stdout
+
+    with tempfile.TemporaryDirectory(prefix='o7-8397-', dir=os.environ.get('RUNNER_TEMP')) as temp:
+        trees = []
+        try:
+            for index, ref in enumerate(refs):
+                checkout = Path(temp) / str(index)
+                capture(root, ['git', 'worktree', 'add', '--detach', '--quiet', str(checkout), ref])
+                trees.append(checkout)
+            configs = [json.loads((tree / 'scripts/cargo-dev-architecture.json').read_text()) for tree in trees]
+            if ({k: v for k, v in configs[0].items() if k != 'feature_policy'}
+                    != {k: v for k, v in configs[1].items() if k != 'feature_policy'}):
+                raise InspectionError('historical architecture rules differ')
+            for name in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'):
+                blobs = [(tree / name).read_bytes() for tree in trees]
+                if blobs[0] != blobs[1]:
+                    raise InspectionError('historical root input differs: ' + name)
+            host = next(line.split(': ', 1)[1] for line in capture(trees[0], ['rustc', '-vV']).splitlines()
+                        if line.startswith('host: '))
+            toolchains = [capture(tree, ['rustc', '-vV']) for tree in trees]
+            if toolchains[0] != toolchains[1]:
+                raise InspectionError('historical toolchains differ')
+            emit(dict(event='start', refs=refs, host=host, toolchain=toolchains[0],
+                      owner=owner, root_lock_sha256=hashlib.sha256((trees[0] / 'Cargo.lock').read_bytes()).hexdigest()))
+            packages = []
+            for tree in trees:
+                packages.append(json.loads(capture(tree, ['cargo', 'metadata', '--offline', '--locked',
+                                                          '--all-features', '--format-version', '1']))['packages'])
+            profiles = equal = absent = owner_present = commands = 0
+            for rule in configs[0]['rules']:
+                for identity in rule['roots']:
+                    name = identity['name']
+                    for profile in rule['profiles']:
+                        target = host if profile['target'] == 'host' else profile['target']
+                        flags = ['--offline', '--locked', '--package', name, '--target', target]
+                        if not profile['default_features']:
+                            flags.append('--no-default-features')
+                        if profile['features']:
+                            flags += ['--features', ','.join(profile['features'])]
+                        kinds = list(rule['kinds'])
+                        if profile['mode'] == 'test' and 'dev' not in kinds:
+                            kinds.append('dev')
+                        variants = [kinds] + ([['normal', 'build']] if profile['mode'] == 'test' else [])
+                        digests = [[], []]
+                        owner_seen = [False, False]
+                        for edges in variants:
+                            command = ['cargo', 'tree', *flags, '--edges', ','.join(edges), '--prefix', 'depth',
+                                       '--format', '{p}|{f}', '--charset', 'ascii']
+                            for index, tree in enumerate(trees):
+                                if time.monotonic() - started > 240:
+                                    raise InspectionError('historical probe exceeded bounded 240s budget')
+                                output = capture(tree, command)
+                                nodes = tree_nodes(output, packages[index])
+                                owner_seen[index] |= any(p['name'] == owner and p['source'] is None
+                                                         for p, _, _ in nodes)
+                                normalized = output.replace(str(tree), '<workspace>')
+                                digests[index].append(hashlib.sha256(normalized.encode()).hexdigest())
+                                commands += 1
+                        same = digests[0] == digests[1]
+                        profiles += 1
+                        equal += same
+                        absent += same and not any(owner_seen)
+                        owner_present += any(owner_seen)
+                        emit(dict(event='profile', rule=rule['key'], root=name, profile=profile['id'],
+                                  target=target, owner_seen=owner_seen, graph_equal=same, digests=digests))
+            emit(dict(event='complete', profiles=profiles, equal_graphs=equal,
+                      equal_owner_absent=absent, owner_present=owner_present, tree_commands=commands,
+                      elapsed_seconds=round(time.monotonic() - started, 3)))
+        except (OSError, ValueError, KeyError, TypeError, InspectionError, subprocess.SubprocessError) as error:
+            emit(dict(event='incomplete', error=str(error), stderr=getattr(error, 'stderr', '')[-1500:],
+                      elapsed_seconds=round(time.monotonic() - started, 3)))
+        finally:
+            for tree in reversed(trees):
+                subprocess.run(['git', 'worktree', 'remove', '--force', str(tree)], cwd=root,
+                               capture_output=True, timeout=45, check=False)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--repo-root', type=Path, default=Path(__file__).resolve().parents[1])
@@ -1213,6 +1304,9 @@ def main():
         if (args.plan_file is not None or args.plan is not None) and not isinstance(plan, dict):
             raise InspectionError('trusted selection plan must be an object')
         report = inspect(args.repo_root.resolve(), config, not args.graphs_only, args.profile, plan)
+        if (os.environ.get('GITHUB_ACTIONS') == 'true' and os.environ.get('GITHUB_JOB') == 'rust-architecture'
+                and args.plan_file is not None and not args.graphs_only):
+            historical_profile_probe(args.repo_root.resolve())
     except (InspectionError, OSError, ValueError, KeyError, TypeError, AttributeError, StopIteration) as error:
         report = {'results': [{'status': 'inspection_error', 'reason': str(error)}]}
     print(json.dumps(report, indent=2))
