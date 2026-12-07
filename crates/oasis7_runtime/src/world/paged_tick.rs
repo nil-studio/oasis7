@@ -252,3 +252,6 @@ mod action_outcome;
 
 #[path = "paged_tick_factories.rs"]
 mod factories;
+
+#[path = "paged_tick_factory_publication.rs"]
+mod factory_publication;

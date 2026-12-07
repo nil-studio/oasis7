@@ -236,7 +236,6 @@ fn complete_action_json_and_paid_matching_preserve_metadata_pointer_and_empty_fi
             prepare_subscriptions_with_hooks(&subscriptions, "m.retained", &mut hooks).unwrap();
         drop(subscriptions);
         drop(source);
-        drop(hooks);
         drop(control);
         drop(ctx);
         drop(tx);
@@ -306,7 +305,6 @@ fn actual_composed_prepare_keeps_cancellation_cause_after_json_has_been_built() 
     );
     assert!(control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
     assert_eq!(paid.value()["id"], 47);
-    drop(hooks);
     drop(control);
     drop(ctx);
     drop(tx);
@@ -398,7 +396,6 @@ fn actual_stage_and_kind_short_circuit_avoid_pointer_allocation_at_zero_free_mem
     drop(filler);
     drop(prepared);
     drop(paid);
-    drop(hooks);
     drop(control);
     drop(ctx);
     drop(tx);
