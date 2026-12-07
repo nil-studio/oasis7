@@ -98,7 +98,7 @@ class RepositoryUpstreams(unittest.TestCase):
         self.assertNotIn('oasis7_viewer_runtime = {', manifest)
         native_qa = (root / 'crates/oasis7_chain_runtime/src/host/execution_bridge/tests/'
                      'simulator_driver.rs').read_text(encoding='utf-8')
-        self.assertIn('type_name::<crate::viewer::ViewerRuntimeLiveServer>()', native_qa)
+        self.assertIn('type_name::<oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer>()', native_qa)
         self.assertIn('.starts_with("oasis7_legacy_viewer_host::")', native_qa)
         qa = (root / 'crates/oasis7_chain_runtime/src/host/execution_bridge/tests/'
               'qa_conformance/application_fresh.rs').read_text(encoding='utf-8')

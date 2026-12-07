@@ -1,7 +1,7 @@
 //! Real scoped collection interleaves two independently authenticated reads.
 use super::application_stream_boundaries::Session;
 use super::*;
-use crate::viewer::{
+use oasis7_legacy_viewer_host::viewer::{
     CollectDataCommand, CollectDataRequest, ViewerRuntimeLiveServer, sign_collect_data_auth_proof,
 };
 use std::fs;

@@ -278,7 +278,15 @@ ci_python="$1"; driver_dir="$2"; support_profiles="$3"
         script += support_driver_definitions()
         script += '''
 run() { echo "contract $*"; }
-run_cargo() { echo "cargo $*"; }
+run_cargo() {
+    echo "cargo $*"
+    if [[ "$*" == "test -p oasis7_proto --locked --doc" ]]; then
+        echo "running 1 test"
+        echo "test result: ok. 1 passed; 0 failed; 0 ignored;"
+        echo "running 4 tests"
+        echo "test result: ok. 4 passed; 0 failed; 0 ignored;"
+    fi
+}
 run_cargo_clippy() { echo "clippy $*"; }
 run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
 '''
@@ -754,7 +762,7 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
                 (member / 'Cargo.toml').write_text('[package]\nname="' + package + '"\n'
                     '[features]\ntrusted_feature=[]\ncandidate_feature=[]\ntest_tier_full=[]\n')
             marker = '  run_group "$group"\n'
-            driver = DRIVER.replace(marker, '  run_cargo() { printf "cargo %s\\n" "$*"; }\n' + marker)
+            driver = DRIVER.replace(marker, '  run_cargo() { printf "cargo %s\\n" "$*"; if [[ "$*" == "test -p oasis7_proto --locked --doc" ]]; then echo "running 1 test"; echo "test result: ok. 1 passed; 0 failed; 0 ignored;"; echo "running 4 tests"; echo "test result: ok. 4 passed; 0 failed; 0 ignored;"; fi; }\n' + marker)
             (scripts / 'ci-tests.sh').write_text(driver)
             plan = dict(scope='full', groups=['workspace_support'], fast_plan_version=1,
                         test_policy_changed=True, execution_profile='pr-fast',
@@ -851,6 +859,13 @@ run_oasis7_workspace_support_crate_tests() { echo full-inventory; }
                     '[features]\ntest_tier_required=[]\ntest_tier_full=["test_tier_required"]\ntrusted_feature=[]\n')
                 (crate / 'src/lib.rs').write_text('#![cfg_attr(target_arch="wasm32", no_std)]\n'
                     '#[cfg(all(test, feature="trusted_feature"))] #[test] fn trusted_feature_case() {}\n')
+                if package == 'oasis7_proto':
+                    # Exercise actual rustdoc with the same positive/negative
+                    # inventory as the selected support contract.
+                    with (crate / 'src/lib.rs').open('a') as stream:
+                        stream.write('/// ```\n/// assert_eq!(1, 1);\n/// ```\n'
+                                     + '/// ```compile_fail\n/// let _: u8 = "bad";\n/// ```\n' * 4
+                                     + 'pub fn frame_fixture() {}\n')
             def command(*args, check=True):
                 result = subprocess.run(args, cwd=root, text=True, capture_output=True,
                                         env=dict(os.environ, CARGO_TARGET_DIR=str(root / 'target')))
@@ -1007,6 +1022,7 @@ run() {
   if [[ "$1" == */tools/action_seed_codegen/check-json-features.py ]]; then "$@"; fi
 }
 run_cargo() {
+  if [[ "$*" == "test -p oasis7_proto --locked --doc" ]]; then echo "running 1 test"; echo "test result: ok. 1 passed; 0 failed; 0 ignored;"; echo "running 4 tests"; echo "test result: ok. 4 passed; 0 failed; 0 ignored;"; fi
   if [[ "$*" == "test -p action_seed_codegen --all-targets --locked" ]]; then
     echo '["tool-test"]' >> "$ACTION_CALLS"
     [[ "$ACTION_FAIL" != tool-test ]] || return 29
@@ -1095,6 +1111,28 @@ run_selected_workspace_support
                         'oasis7_secure_envelope --all-targets --locked',
                         'oasis7_local_signer --test context_cli --locked']:
             self.assertIn(command, result.stdout)
+
+    def test_proto_frame_real_runner_requires_complete_doctest_receipts(self):
+        # Stub only the actual process boundary, not run_cargo: this exercises
+        # the hosted receipt validator separately from the dispatcher inventory.
+        for summaries, expected in (
+            ('running 1 test\ntest result: ok. 1 passed; 0 failed; 0 ignored;\n'
+             'running 4 tests\ntest result: ok. 4 passed; 0 failed; 0 ignored;\n', 0),
+            ('running 4 tests\ntest result: ok. 4 passed; 0 failed; 0 ignored;\n', 1),
+            ('running 5 tests\ntest result: ok. 4 passed; 0 failed; 1 ignored;\n', 1),
+            ('running 5 tests\ntest result: FAILED. 4 passed; 1 failed; 0 ignored;\n', 1),
+            ('running 5 tests\ntest result: ok. 5 passed; 0 failed; 0 ignored;\n', 0),
+            ('test result: ok. 5 passed; 0 failed; 0 ignored;\n', 1),
+        ):
+            with self.subTest(summaries=summaries):
+                script = ('set -euo pipefail\nsource "$1"\n'
+                          'run() { printf "%s" "$DOC_FIXTURE"; }\n')
+                script += 'run_cargo test -p oasis7_proto --locked --doc\n'
+                result = subprocess.run(
+                    ['bash', '-c', script, 'test', str(ROOT / 'scripts/ci-tests.sh')],
+                    text=True, capture_output=True,
+                    env=dict(os.environ, OASIS7_LOCAL_CHECK='0', DOC_FIXTURE=summaries))
+                self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
 
     def test_old_trusted_plan_cannot_narrow_support(self):
         result = self.invoke('plan:' + json.dumps(dict(groups=['workspace_support'], scope='targeted')))
@@ -1513,7 +1551,7 @@ class MaterializedDualContractAndZeroEngineImportTests(unittest.TestCase):
             self.assertFalse((scripts / 'ci_engine').exists())
             self.assertFalse((scripts / 'plan-rust-required-scope.py').exists())
             marker = '  run_group "$group"\n'
-            driver = DRIVER.replace(marker, '  run_cargo() { printf "cargo %s\\n" "$*"; }\n  run_cargo_clippy() { :; }\n' + marker)
+            driver = DRIVER.replace(marker, '  run_cargo() { printf "cargo %s\\n" "$*"; if [[ "$*" == "test -p oasis7_proto --locked --doc" ]]; then echo "running 1 test"; echo "test result: ok. 1 passed; 0 failed; 0 ignored;"; echo "running 4 tests"; echo "test result: ok. 4 passed; 0 failed; 0 ignored;"; fi; }\n  run_cargo_clippy() { :; }\n' + marker)
             (scripts / 'ci-tests.sh').write_text(driver, encoding='utf-8')
 
             # 1. Test ci-test-artifacts.py S2 -> S5 fail-closed rejection and S5 direct contract read.

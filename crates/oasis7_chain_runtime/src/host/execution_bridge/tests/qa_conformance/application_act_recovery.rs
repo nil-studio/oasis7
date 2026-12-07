@@ -1,6 +1,6 @@
 //! Genuine signed Unknown before publication must reconcile only the original Act.
 use super::*;
-use crate::viewer::ViewerRuntimeLiveServer;
+use oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer;
 
 #[test]
 fn real_tcp_hosted_act_unpublished_original_replays_exactly_once_canonically() {

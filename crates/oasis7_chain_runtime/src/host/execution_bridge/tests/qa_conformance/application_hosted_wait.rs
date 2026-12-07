@@ -1,6 +1,6 @@
 //! Ordinary HTTP-provider Wait; observations precede the actual model response.
 use super::*;
-use crate::viewer::ViewerRuntimeLiveServer;
+use oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer;
 
 #[test]
 fn real_tcp_hosted_ordinary_wait_resume_act_preserves_canonical_identity() {

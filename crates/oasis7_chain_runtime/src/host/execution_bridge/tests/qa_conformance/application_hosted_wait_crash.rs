@@ -1,6 +1,6 @@
 //! Real process death after canonical Wait admission, before the minimum-view response.
 use super::*;
-use crate::viewer::ViewerRuntimeLiveServer;
+use oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServer;
 use std::io::Write;
 
 const STORE: &str = "hosted-wait-private-lineage.json";

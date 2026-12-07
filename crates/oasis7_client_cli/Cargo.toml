@@ -16,9 +16,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [features]
-wasmtime = ["oasis7_chain_runtime/wasmtime"]
-viewer_live_integration = ["oasis7_chain_runtime/viewer_live_integration"]
-test_tier_full = ["oasis7_chain_runtime/test_tier_full"]
+wasmtime = ["oasis7_world_service/wasmtime"]
+viewer_live_integration = []
+test_tier_full = ["oasis7_legacy_viewer_host/test_tier_full"]
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -30,4 +30,4 @@ oasis7_runtime_host = { path = "../oasis7_runtime_host" }
 oasis7_simulator = { path = "../oasis7_simulator" }
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false, features = ["test_tier_required", "wasmtime"] }
-oasis7_chain_runtime = { path = "../oasis7_chain_runtime", default-features = false, features = ["test_tier_required"] }
+oasis7_legacy_viewer_host = { path = "../oasis7_legacy_viewer_host", default-features = false, features = ["test_tier_required"] }

@@ -446,6 +446,214 @@ class DocCargoTestCommandsTests(unittest.TestCase):
             self.assertEqual(len(warnings), 1)
             self.assertIn("vanished_case", warnings[0])
 
+    def test_diff_added_only_strict_ignores_legacy_lines_and_blocks_new_invalid_filter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
+            (root / "crates/demo/src").mkdir(parents=True)
+            (root / "crates/demo/Cargo.toml").write_text('[package]\nname = "demo"\n', encoding="utf-8")
+            (root / "crates/demo/src/lib.rs").write_text("fn live_case() {}\n", encoding="utf-8")
+            doc = root / "doc/guide.md"
+            doc.parent.mkdir(parents=True)
+            doc.write_text(
+                "# Guide\n"
+                "- Legacy: `cargo test -p demo legacy_missing_case`\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=root, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            # Editing unrelated lines + adding a valid command must pass --diff-added-only --strict
+            doc.write_text(
+                "# Guide\n"
+                "- Legacy: `cargo test -p demo legacy_missing_case`\n"
+                "- New valid: `cargo test -p demo live_case -- --nocapture`\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "add-valid"], cwd=root, check=True)
+            good_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            rc_good = doc_cargo.main(
+                ["--repo-root", str(root), "--base", base_sha, "--head", good_sha, "--diff-added-only", "--strict"]
+            )
+            self.assertEqual(rc_good, 0)
+
+            # Adding an invalid command on a new line must fail --diff-added-only --strict
+            doc.write_text(
+                "# Guide\n"
+                "- Legacy: `cargo test -p demo legacy_missing_case`\n"
+                "- New valid: `cargo test -p demo live_case -- --nocapture`\n"
+                "- New broken: `cargo test -p demo newly_broken_case`\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "add-broken"], cwd=root, check=True)
+            bad_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            rc_bad = doc_cargo.main(
+                ["--repo-root", str(root), "--base", base_sha, "--head", bad_sha, "--diff-added-only", "--strict"]
+            )
+            self.assertEqual(rc_bad, 1)
+
+            # Advance base (main) by deleting the legacy broken line; un-rebased good_sha must still pass via merge-base
+            subprocess.run(["git", "checkout", "-q", "-b", "main-advanced", base_sha], cwd=root, check=True)
+            doc.write_text("# Guide\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "main-removed-legacy"], cwd=root, check=True)
+            advanced_base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+            rc_behind = doc_cargo.main(
+                ["--repo-root", str(root), "--base", advanced_base_sha, "--head", good_sha, "--diff-added-only", "--strict"]
+            )
+            self.assertEqual(rc_behind, 0)
+
+            # Invalid git ref must fail closed with exit code 2
+            rc_invalid = doc_cargo.main(
+                ["--repo-root", str(root), "--base", "deadbeef", "--head", good_sha, "--diff-added-only", "--strict"]
+            )
+            self.assertEqual(rc_invalid, 2)
+
+
+class RustHygieneGitHubIssueTests(unittest.TestCase):
+    def test_fetch_github_issue_status_handles_open_closed_pr_404_and_transient_retry(self) -> None:
+        import io
+        import urllib.error
+
+        class FakeResp:
+            def __init__(self, body: str) -> None:
+                self._body = body.encode("utf-8")
+
+            def read(self) -> bytes:
+                return self._body
+
+            def __enter__(self) -> "FakeResp":
+                return self
+
+            def __exit__(self, *args: object) -> None:
+                return None
+
+        # Invalid repo slug must be rejected before issuing any HTTP request
+        called = False
+
+        def fail_if_called(req: object, timeout: float = 8.0) -> object:
+            nonlocal called
+            called = True
+            raise AssertionError("opener must not be called for invalid repo slug")
+
+        for bad_repo in ("../evil/repo", "owner/repo?x=1", "bad slug", "onlyone"):
+            st, _ = rust_hygiene.fetch_github_issue_status(bad_repo, 101, "tok", opener=fail_if_called)
+            self.assertEqual(st, "warn")
+        self.assertFalse(called)
+
+        st, _ = rust_hygiene.fetch_github_issue_status(
+            "nil-studio/oasis7",
+            101,
+            "tok",
+            opener=lambda req, timeout=8.0: FakeResp(json.dumps({"state": "open"})),
+        )
+        self.assertEqual(st, "open")
+
+        st, _ = rust_hygiene.fetch_github_issue_status(
+            "nil-studio/oasis7",
+            102,
+            "tok",
+            opener=lambda req, timeout=8.0: FakeResp(json.dumps({"state": "closed"})),
+        )
+        self.assertEqual(st, "closed")
+
+        st, _ = rust_hygiene.fetch_github_issue_status(
+            "nil-studio/oasis7",
+            103,
+            "tok",
+            opener=lambda req, timeout=8.0: FakeResp(json.dumps({"state": "open", "pull_request": {}})),
+        )
+        self.assertEqual(st, "is_pr")
+
+        def raise_404(req: object, timeout: float = 8.0) -> object:
+            raise urllib.error.HTTPError("https://api.github.com", 404, "Not Found", {}, io.BytesIO(b""))
+
+        st, _ = rust_hygiene.fetch_github_issue_status("nil-studio/oasis7", 404, "tok", opener=raise_404)
+        self.assertEqual(st, "not_found")
+
+        # Transient 503 retries max_retries times then degrades to warn
+        attempts = 0
+        sleeps: list[float] = []
+
+        def raise_503(req: object, timeout: float = 8.0) -> object:
+            nonlocal attempts
+            attempts += 1
+            raise urllib.error.HTTPError("https://api.github.com", 503, "Unavailable", {}, io.BytesIO(b""))
+
+        st, detail = rust_hygiene.fetch_github_issue_status(
+            "nil-studio/oasis7",
+            503,
+            "tok",
+            max_retries=2,
+            opener=raise_503,
+            sleep_fn=sleeps.append,
+        )
+        self.assertEqual(st, "warn")
+        self.assertEqual(attempts, 3)
+        self.assertEqual(sleeps, [0.5, 1.0])
+        self.assertIn("503", detail)
+
+    def test_check_allow_dead_code_github_issue_verification(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", "-b", "main"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=root, check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=root, check=True)
+            src = root / "crates/demo/src"
+            src.mkdir(parents=True)
+            (src / "lib.rs").write_text("pub fn base() {}\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=root, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            (src / "lib.rs").write_text(
+                "pub fn base() {}\n"
+                "// dark: #100\n"
+                "#[allow(dead_code)]\n"
+                "fn ok_open() {}\n"
+                "// dark: #200\n"
+                "#[allow(dead_code)]\n"
+                "fn bad_closed() {}\n"
+                "// dark: #300\n"
+                "#[allow(dead_code)]\n"
+                "fn bad_pr() {}\n"
+                "// dark: #404\n"
+                "#[allow(dead_code)]\n"
+                "fn bad_missing() {}\n"
+                "// dark: #503\n"
+                "#[allow(dead_code)]\n"
+                "fn ok_warn_degraded() {}\n",
+                encoding="utf-8",
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "head"], cwd=root, check=True)
+            head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+            table = {
+                100: ("open", ""),
+                200: ("closed", "issue #200 is closed"),
+                300: ("is_pr", "#300 is a pull request"),
+                404: ("not_found", "issue #404 does not exist"),
+                503: ("warn", "HTTP 503 degraded to warning"),
+            }
+            violations = rust_hygiene.check_allow_dead_code_comments(
+                root,
+                base_sha,
+                head_sha,
+                check_github_issues=True,
+                github_repo="nil-studio/oasis7",
+                issue_fetcher=lambda repo, num, tok: table[num],
+            )
+            self.assertEqual(len(violations), 3)
+            self.assertIn("RUST_ALLOW_DEAD_CODE_ISSUE_CLOSED", violations[0])
+            self.assertIn("RUST_ALLOW_DEAD_CODE_REF_IS_PR", violations[1])
+            self.assertIn("RUST_ALLOW_DEAD_CODE_ISSUE_NOT_FOUND", violations[2])
+
 
 def load_tests(loader: unittest.TestLoader, tests: unittest.TestSuite, pattern: str | None) -> unittest.TestSuite:
     suite = unittest.TestSuite(tests)

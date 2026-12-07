@@ -1152,6 +1152,7 @@ jobs:
       architecture-context: ${{ steps.architecture-context.outputs.context }}
     permissions:
       contents: read
+      issues: read
       packages: read
     container:
       image: ghcr.io/nil-studio/oasis7/ci-rust-build@sha256:3dee46c4b06f308d97a8f681f07e4877fb530acd3a0cba73e119a023e70f7b63
@@ -1248,6 +1249,7 @@ jobs:
         shell: bash
         env:
           CI_VERBOSE: "1"
+          GITHUB_TOKEN: ${{ github.token }}
           SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
           OASIS7_PRODUCT_DOC_BASE: ${{ needs.select.outputs.range_base }}
           OASIS7_PRODUCT_DOC_HEAD: ${{ needs.select.outputs.tested_sha }}

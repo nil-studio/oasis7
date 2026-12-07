@@ -1,4 +1,4 @@
-use oasis7_chain_runtime::viewer::ViewerRuntimeLiveServerConfig;
+use oasis7_legacy_viewer_host::viewer::ViewerRuntimeLiveServerConfig;
 use oasis7_world_service::client::{
     RemoteWorldServiceClient, WorldServiceAgentSignerConfig, WorldServiceClientConfig,
 };

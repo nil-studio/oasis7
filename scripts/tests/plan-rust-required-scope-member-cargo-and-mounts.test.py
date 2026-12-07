@@ -747,5 +747,97 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
             self.assertEqual(old_source_plan['ordinary_partitions'][0], 'controls')
 
 
+class DependencyKindShadowSelectionTests(_ScopeFixtureBase):
+    def test_kind_shadow_preserves_actual_selection_and_normal_bypass(self):
+        from unittest.mock import patch
+
+        manifest = '[package]\nname="{name}"\nversion="0.1.0"\nedition="2021"\n'
+        for name in ('core', 'consumer', 'other'):
+            self.write(f'crates/{name}/Cargo.toml', manifest.format(name=name))
+        self.write('crates/consumer/Cargo.toml', manifest.format(name='consumer') +
+                   '[dev-dependencies]\ncore={path="../core"}\n')
+        other = manifest.format(name='other') + '[dependencies]\nconsumer={path="../consumer"}\n'
+        self.write('crates/other/Cargo.toml', other)
+        base = self.commit()
+        self.write('crates/core/src/lib.rs', 'pub fn changed() {}\n')
+        head = self.commit()
+        before = selector.cargo_graph(base)
+        self.assertEqual(before[2]['__dependency_kind_edges__'],
+                         frozenset({('core', 'consumer', 'dev'), ('consumer', 'other', 'normal')}))
+        config = self.fast_config()
+        for profile in ('pr-fast', 'main-fast'):
+            with self.subTest(profile=profile):
+                with patch.object(selector, 'dependency_kind_shadow_reason', return_value=None):
+                    original = selector.select(config, base, head, profile=profile)
+                observed = selector.select(config, base, head, profile=profile)
+                reason = ('dependency kind shadow: hypothetical terminal dev edges would remove '
+                          '1 of 3 reverse consumers; routing unchanged')
+                self.assertIn(reason, observed['reasons'])
+                observed['reasons'].remove(reason)
+                self.assertEqual(observed, original)
+        self.write('crates/other/Cargo.toml', other + 'core={path="../core"}\n')
+        bypass = self.commit()
+        after = selector.cargo_graph(bypass)
+        self.assertIsNone(selector.dependency_kind_shadow_reason(
+            [before, after], {0: {'core'}, 1: {'core'}}))
+        self.assertIsNotNone(selector.dependency_kind_shadow_reason([before], {0: {'core'}}))
+        self.assertIsNone(selector.dependency_kind_shadow_reason([after], {0: {'core'}}))
+
+
+class DependencyImpactCandidateTests(unittest.TestCase):
+    """A terminal dev edge is an explicit proof input, never a default."""
+
+    def test_conservative_and_terminal_dev_closure(self):
+        module_path = HERE / 'ci_engine' / 'dependency_impact.py'
+        module_spec = importlib.util.spec_from_file_location('dependency_impact', module_path)
+        module = importlib.util.module_from_spec(module_spec)
+        module_spec.loader.exec_module(module)
+        dependency_impact_candidates = module.dependency_impact_candidates
+
+        dev = ('dep', 'harness', 'dev')
+        edges = {dev, ('harness', 'client', 'normal'),
+                 ('client', 'app', 'normal'), ('dep', 'builder', 'build')}
+        all_nodes = frozenset({'dep', 'harness', 'client', 'app', 'builder'})
+        self.assertEqual(dependency_impact_candidates({'dep'}, edges),
+                         (all_nodes, all_nodes, frozenset()))
+        self.assertEqual(
+            dependency_impact_candidates({'dep'}, edges, proven_terminal_dev={dev}),
+            (all_nodes, frozenset({'dep', 'builder'}), frozenset({'harness'})))
+
+        for kind in ('normal', 'build', 'unknown'):
+            with self.subTest(kind=kind):
+                self.assertEqual(
+                    dependency_impact_candidates(
+                        {'dep'}, edges | {('dep', 'harness', kind)},
+                        proven_terminal_dev={dev}),
+                    (all_nodes, all_nodes, frozenset()))
+
+        # A second changed production root or a different transitive route
+        # invalidates terminal-only treatment of the same consumer.
+        self.assertEqual(
+            dependency_impact_candidates({'dep', 'harness'}, edges,
+                                         proven_terminal_dev={dev}),
+            (all_nodes, all_nodes, frozenset()))
+        self.assertEqual(
+            dependency_impact_candidates(
+                {'dep'}, edges | {('builder', 'harness', 'normal')},
+                proven_terminal_dev={dev}),
+            (all_nodes, all_nodes, frozenset()))
+
+        # A test-only reached consumer must not propagate even via another dev
+        # edge. An unproven edge still propagates, including across a cycle.
+        next_dev = ('harness', 'extra', 'dev')
+        cyclic = edges | {next_dev, ('app', 'dep', 'normal')}
+        full = all_nodes | {'extra'}
+        self.assertEqual(
+            dependency_impact_candidates({'dep'}, cyclic, proven_terminal_dev={dev}),
+            (full, frozenset({'dep', 'builder'}), frozenset({'harness'})))
+        self.assertEqual(dependency_impact_candidates({'dep'}, cyclic),
+                         (full, full, frozenset()))
+        for invalid in ({('dep', 'builder', 'build')}, {('dep', 'missing', 'dev')}):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                dependency_impact_candidates({'dep'}, edges, proven_terminal_dev=invalid)
+
+
 if __name__ == '__main__':
     unittest.main()

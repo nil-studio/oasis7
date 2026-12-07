@@ -12,13 +12,7 @@ fn model() -> Model {
 }
 #[test]
 fn committed_decoder_and_manifest_are_regenerated_from_the_current_original_types() {
-    // Temporary read-only diagnostic for the independent ModuleOutput profile.
-    // Preserve strict rejection; do not approve changes by regeneration.
-    if let Err(error) = produce(&root(), true, false) {
-        eprintln!("owner-rule wire regeneration rejected: {error}");
-        super::wire_profile::inspect(&root()).expect("inspect actual ModuleOutput wire contract");
-        panic!("explicit independent wire profile review required");
-    }
+    produce(&root(), true, false).unwrap();
 }
 #[test]
 fn all_current_types_close_and_an_original_new_variant_is_not_a_handwritten_whitelist() {

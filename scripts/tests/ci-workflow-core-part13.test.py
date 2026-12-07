@@ -744,10 +744,19 @@ class WorkflowCorePart13(unittest.TestCase):
 class RustArchitectureSplitTests(unittest.TestCase):
     def test_split_jobs_share_the_selected_route_and_compiler_inputs(self):
         baseline, architecture = (JOBS[name] for name in ('rust-baseline', 'rust-architecture'))
-        for key in ('needs', 'runs-on', 'timeout-minutes', 'permissions', 'container'):
+        for key in ('needs', 'runs-on', 'timeout-minutes', 'container'):
             pattern = rf'^    {key}:.*?(?=^    [a-z-]+:|\Z)'
             self.assertEqual(re.search(pattern, baseline, re.M | re.S)[0],
                              re.search(pattern, architecture, re.M | re.S)[0])
+        perm_pattern = r'^    permissions:.*?(?=^    [a-z-]+:|\Z)'
+        self.assertEqual(
+            re.search(perm_pattern, baseline, re.M | re.S)[0],
+            '    permissions:\n      contents: read\n      issues: read\n      packages: read\n',
+        )
+        self.assertEqual(
+            re.search(perm_pattern, architecture, re.M | re.S)[0],
+            '    permissions:\n      contents: read\n      packages: read\n',
+        )
         self.assertIn("needs.select.outputs.run_rust_architecture == 'true'", architecture)
         self.assertIn("needs.select.outputs.run_rust_architecture == ''", architecture)
         self.assertIn("needs.select.outputs.run_rust_baseline == 'true'", architecture)

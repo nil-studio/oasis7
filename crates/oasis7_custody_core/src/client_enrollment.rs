@@ -8,7 +8,6 @@ pub enum EnrollmentError {
     Bounds,
 }
 
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PairingInviteTargetRefV1 {
@@ -35,7 +34,6 @@ impl PairingInviteTargetRefV1 {
     }
 }
 
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClientPairingBindingV1 {

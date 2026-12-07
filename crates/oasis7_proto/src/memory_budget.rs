@@ -237,6 +237,71 @@ impl MemoryReservation {
     }
 }
 
+/// Move-only decoded graph; the value is destroyed before its charge.
+#[derive(Debug)]
+// Consumer transfer migration: #8336.
+pub struct PaidValue<T> {
+    value: Option<T>,
+    fee: MemoryReservation,
+}
+
+impl<T> PaidValue<T> {
+    pub(crate) fn new(value: T, fee: MemoryReservation) -> Self {
+        Self {
+            value: Some(value),
+            fee,
+        }
+    }
+
+    pub fn value(&self) -> &T {
+        self.value.as_ref().expect("paid value")
+    }
+
+    pub fn reserved_bytes(&self) -> usize {
+        self.fee.bytes()
+    }
+
+    pub fn uses_budget(&self, budget: &MemoryBudget) -> bool {
+        self.fee.uses_budget(budget)
+    }
+
+    pub fn retain(self) -> ReservedValue<T> {
+        let Self { value, fee } = self;
+        fee.retain(value.expect("paid value"))
+    }
+
+    /// The trusted destination owner must have already admitted its backing
+    /// storage, and must drop the destination values before its reservation.
+    pub fn append_into_preallocated_vec(
+        mut self,
+        values: &mut Vec<T>,
+        target_fee: &mut MemoryReservation,
+    ) -> Result<(), &'static str> {
+        if values.len() == values.capacity() {
+            return Err("paid destination capacity");
+        }
+        target_fee.merge(&mut self.fee)?;
+        values.push(self.value.take().expect("paid value"));
+        Ok(())
+    }
+
+    /// The trusted destination owner admits its key, tree nodes and comparison
+    /// work before this call. This is not an allocator for arbitrary Ord/T.
+    pub fn insert_unique_btree<K: Ord>(
+        mut self,
+        key: K,
+        values: &mut std::collections::BTreeMap<K, T>,
+        target_fee: &mut MemoryReservation,
+    ) -> Result<(), &'static str> {
+        if values.contains_key(&key) {
+            return Err("duplicate paid destination key");
+        }
+        target_fee.merge(&mut self.fee)?;
+        values.insert(key, self.value.take().expect("paid value"));
+        Ok(())
+    }
+}
+
 /// Exposes shared access only; retained types must obey `retain`'s no-growth
 /// and no-detachment contract. Field order drops data before returning capacity.
 #[derive(Debug)]
