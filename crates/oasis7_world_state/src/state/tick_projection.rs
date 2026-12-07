@@ -12,6 +12,8 @@ pub struct TickAgentFields<'a> {
     pub pos: oasis7_agent_api::world_action::GeoPos,
     pub last_active: u64,
     pub resources: &'a oasis7_agent_api::world_resource::ResourceStock,
+    pub body_view: &'a crate::agent_state::BodyKernelView,
+    pub body_state: &'a crate::agent_state::AgentBodyState,
     pub mailbox: &'a VecDeque<DomainEvent>,
     pub appended: (&'a [DomainEvent], &'a [DomainEvent]),
 }
@@ -128,16 +130,16 @@ impl Serialize for State<'_, '_> {
             pos: _,
             body,
             resources: _,
-            body_view,
-            body_state,
+            body_view: _,
+            body_state: _,
         } = &self.0.cell.state;
         let mut out = serializer.serialize_struct("AgentState", 6)?;
         out.serialize_field("agent_id", agent_id)?;
         out.serialize_field("pos", &self.0.pos)?;
         out.serialize_field("body", body)?;
         out.serialize_field("resources", self.0.resources)?;
-        out.serialize_field("body_view", body_view)?;
-        out.serialize_field("body_state", body_state)?;
+        out.serialize_field("body_view", self.0.body_view)?;
+        out.serialize_field("body_state", self.0.body_state)?;
         out.end()
     }
 }
@@ -188,6 +190,10 @@ impl Serialize for Ledgers<'_> {
         out.end()
     }
 }
+
+#[cfg(test)]
+#[path = "tick_projection_tests.rs"]
+mod body_projection_tests;
 
 #[cfg(test)]
 mod tests {

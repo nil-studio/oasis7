@@ -131,6 +131,8 @@ impl Serialize for ResourceCell<'_> {
             pos: self.cell.state.pos,
             last_active: self.update.last_active,
             resources: &self.update.resources,
+            body_view: &self.cell.state.body_view,
+            body_state: &self.cell.state.body_state,
             mailbox: &self.cell.mailbox,
             appended: (&[], &[]),
         }
@@ -145,13 +147,27 @@ mod resource_tests {
     #[test]
     fn resource_patch_matches_old_cell_and_complete_state_bytes() {
         use crate::{
-            agent_state::AgentState,
+            agent_state::{AgentState, BodyKernelView, CargoEntityEntry, CargoEntityKind},
             state::{WorldState, WorldStateProjection},
         };
         use oasis7_agent_api::world_action::GeoPos;
         let mut base = WorldState::default();
         let mut cell = AgentCell::new(AgentState::new("payer", GeoPos::new(3, 4, 5)), 7);
         cell.state.body.kind = "unchanged-body".repeat(1024);
+        cell.state.body_view = BodyKernelView {
+            mass_kg: 73,
+            radius_cm: 19,
+            thrust_limit: 251,
+            cross_section_cm2: 367,
+        };
+        cell.state.body_state.frame_kind = "command-source-frame".into();
+        cell.state.body_state.expansion_level = 2;
+        cell.state.body_state.cargo_entries.push(CargoEntityEntry {
+            entity_id: "command-source-cargo".into(),
+            entity_kind: CargoEntityKind::Mineral,
+            quantity: 3,
+            size_per_unit: 5,
+        });
         cell.mailbox
             .push_back(crate::events::DomainEvent::ModuleTickScheduleUpdated {
                 instance_id: "historical-mailbox".repeat(128),

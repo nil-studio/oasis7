@@ -1,0 +1,98 @@
+use super::*;
+use crate::agent_state::{
+    AgentBodyState, AgentState, BodyKernelView, BodyModuleSlot, BodySlotType, CargoEntityEntry,
+    CargoEntityKind,
+};
+use oasis7_agent_api::world_action::GeoPos;
+
+#[test]
+fn tick_body_fields_match_cloned_agent_cell_json_and_cbor_oracles() {
+    let mut base = WorldState::default();
+    let mut cell = AgentCell::new(AgentState::new("body-owner", GeoPos::new(3, 4, 5)), 14);
+    cell.state.body_view = BodyKernelView {
+        mass_kg: 71,
+        radius_cm: 19,
+        thrust_limit: 251,
+        cross_section_cm2: 367,
+    };
+    cell.state.body_state.frame_kind = "base-frame".into();
+    cell.state.body_state.expansion_level = 1;
+    cell.state.body_state.slots.push(BodyModuleSlot {
+        slot_id: "base-extra-slot".into(),
+        slot_type: BodySlotType::Universal,
+        installed_module: Some("base.module".into()),
+        locked: true,
+    });
+    cell.state.body_state.cargo_entries.push(CargoEntityEntry {
+        entity_id: "base-cargo".into(),
+        entity_kind: CargoEntityKind::Mineral,
+        quantity: 2,
+        size_per_unit: 7,
+    });
+    base.agents.insert("body-owner".into(), cell);
+
+    let source = &base.agents["body-owner"];
+    let candidate_body_view = BodyKernelView {
+        mass_kg: 83,
+        radius_cm: 23,
+        thrust_limit: 307,
+        cross_section_cm2: 419,
+    };
+    let mut candidate_body_state: AgentBodyState = source.state.body_state.clone();
+    candidate_body_state.frame_kind = "candidate-frame".into();
+    candidate_body_state.expansion_level = 4;
+    candidate_body_state.slots[0].installed_module = Some("candidate.module".into());
+    candidate_body_state.cargo_entries[0].quantity = 11;
+    candidate_body_state.cargo_entries.push(CargoEntityEntry {
+        entity_id: "candidate-cargo".into(),
+        entity_kind: CargoEntityKind::ModuleItem,
+        quantity: 5,
+        size_per_unit: 13,
+    });
+
+    let row = TickAgentFields {
+        id: "body-owner",
+        cell: source,
+        pos: source.state.pos,
+        last_active: source.last_active,
+        resources: &source.state.resources,
+        body_view: &candidate_body_view,
+        body_state: &candidate_body_state,
+        mailbox: &source.mailbox,
+        appended: (&[], &[]),
+    };
+    let mut expected_cell = (*source).clone();
+    expected_cell.state.body_view = candidate_body_view.clone();
+    expected_cell.state.body_state = candidate_body_state.clone();
+
+    assert_eq!(
+        serde_json::to_vec(&row).unwrap(),
+        serde_json::to_vec(&expected_cell).unwrap()
+    );
+    assert_eq!(
+        serde_cbor::to_vec(&row).unwrap(),
+        serde_cbor::to_vec(&expected_cell).unwrap()
+    );
+
+    let rows = [row];
+    let overlay = TickStateOverlay {
+        time: base.time,
+        agents: &rows,
+        materials: None,
+        factories: None,
+    };
+    let mut expected_world = base.clone();
+    let expected_agent = expected_world.agents.get_mut("body-owner").unwrap();
+    expected_agent.state.body_view = candidate_body_view;
+    expected_agent.state.body_state = candidate_body_state;
+    let projected_world =
+        super::super::WorldStateProjection::borrowed(&base).with_tick_overlay(overlay);
+    assert_eq!(
+        serde_json::to_vec(&projected_world).unwrap(),
+        serde_json::to_vec(&expected_world).unwrap()
+    );
+    assert_eq!(
+        serde_cbor::to_vec(&projected_world).unwrap(),
+        serde_cbor::to_vec(&expected_world).unwrap()
+    );
+}
