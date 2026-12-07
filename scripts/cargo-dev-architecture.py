@@ -537,6 +537,7 @@ def inspect(root, config, builds=True, selected=None, plan=None):
     timings = {'graph_seconds': 0.0, 'build_seconds': 0.0, 'graph_profiles': 0, 'build_profiles': 0,
                'deferred_build_profiles': 0, 'deduplicated_build_profiles': 0}
     results = []
+    completed_checks = {}
     for rule in config['rules']:
         upstream_path, anchor = rule['upstream'].split('#')
         upstream = (root / upstream_path).read_text(encoding='utf-8')
@@ -650,6 +651,16 @@ def inspect(root, config, builds=True, selected=None, plan=None):
                                             build_policy='covered-build-dedup',
                                             deferred_command=build_command,
                                             required_groups=['rust_baseline', 'oasis7_required']))
+                    elif (tuple(build_command) in completed_checks
+                          and not evidence['tracked_changes']
+                          and run(root, ['git', 'rev-parse', 'HEAD']).strip() == tested_head
+                          and not run(root, ['git', 'status', '--porcelain', '--untracked-files=no']).strip()):
+                        timings['deduplicated_build_profiles'] += 1
+                        results.append(dict(scope, status='covered_by_same_run', view='build',
+                                            reason='identical Cargo check already succeeded in this architecture inspection',
+                                            build_policy='architecture-exact-command-dedup',
+                                            deferred_command=build_command,
+                                            covered_by=completed_checks[tuple(build_command)]))
                     else:
                         command = build_command
                         commands.append(command)
@@ -657,6 +668,8 @@ def inspect(root, config, builds=True, selected=None, plan=None):
                         started = time.monotonic()
                         try:
                             run(root, command)
+                            completed_checks[tuple(command)] = dict(rule=rule['key'], root=package['id'],
+                                                                    profile=profile['id'])
                         finally:
                             timings['build_seconds'] += time.monotonic() - started
                             timings['build_profiles'] += 1
