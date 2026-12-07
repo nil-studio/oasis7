@@ -584,8 +584,8 @@
       "default_features": false,
       "features": [],
       "cases": [
-        "incremental_projection::tests::genesis_projection_borrows_binary_and_nested_entries_without_mutating_sources",
-        "incremental_agent_fields::tests::exact_scalar_and_key_vectors_preserve_types_and_borrow_text",
+        "incremental_agent_authority_records::tests::original_intent_and_location_fields_are_complete_and_lossless",
+        "incremental_cognition_fields::tests::borrowed_registry_preserves_extremes_and_side_owner_values",
         "incremental_cognition_history_lifecycle::tests::original_terminal_and_error_branches_keep_their_order"
       ]
     },
@@ -786,7 +786,7 @@
         "crates/oasis7_runtime/src/world/incremental_agent_move_tests.rs",
         "crates/oasis7_runtime/src/world/incremental_scheduler_tests.rs",
         "crates/oasis7_runtime/src/world/incremental_scheduler_due_tests.rs",
-        "crates/oasis7_world_incremental/src/incremental_agent_body.rs"
+        "crates/oasis7_world_state/src/incremental_agent_body.rs"
       ],
       "targets": [
         "runtime-lib",
@@ -963,6 +963,7 @@
     {
       "match": [
         "crates/oasis7_runtime/src/world/incremental_*.rs",
+        "crates/oasis7_world_state/src/incremental_*.rs",
         "crates/oasis7_world_incremental/src/incremental_*.rs"
       ],
       "exclude": [],
