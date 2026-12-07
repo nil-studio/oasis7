@@ -236,13 +236,12 @@ fn late_stage_map_copy_reservation_failure_latches_after_body_and_event_slot_adm
     assert_eq!(stage.next_event_id(), next_event);
     assert!(stage.module_state(module_id).is_empty());
     assert!(
-        owner
+        !owner
             .state()
             .world
             .state
             .module_states
-            .get(module_id)
-            .is_none()
+            .contains_key(module_id)
     );
     match backend.take_failure() {
         Some(ControlPageError::Value(ValueTreeError::Memory(error))) => {

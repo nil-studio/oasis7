@@ -178,7 +178,7 @@ fn ordinary_request_refreshes_lru_command_preserves_and_latest_artifact_is_expli
         }
         hit_baseline = Some(used);
     }
-    assert!(stage.base.module_artifact_bytes.get("c").is_none());
+    assert!(!stage.base.module_artifact_bytes.contains_key("c"));
     assert!(stage.module_cache.peek("c").is_some());
     let old_backing = Arc::downgrade(latest.get("c").unwrap());
     for hash in ["d", "e"] {

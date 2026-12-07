@@ -164,15 +164,16 @@ fn call_input_budget_zero_n_minus_one_n_and_owned_lifetime() {
         let memory = MemoryBudget::new(1024 + available, 0).unwrap();
         let mut io = quota();
         let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
-        let limits = ModuleLimits::default();
-        let result = ctx.construct_tick_module_call_input(parts(&limits, 3, 7), n);
+        let result = {
+            let limits = ModuleLimits::default();
+            ctx.construct_tick_module_call_input(parts(&limits, 3, 7), n)
+        };
         if available < n {
             assert!(result.is_err());
             assert!(ctx.is_poisoned());
             assert_eq!(memory.used(), 1024);
         } else {
             let owned = result.unwrap();
-            drop(limits);
             drop(ctx);
             assert_eq!(owned.input(), &oracle(&ModuleLimits::default(), 3, 7));
             assert_eq!(memory.used(), n);

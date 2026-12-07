@@ -121,17 +121,27 @@ fn owner(world: World, pages: &Pages) -> crate::world::paged_actions::PagedActio
         .unwrap()
 }
 
+struct ExpectedHotMetadata<'a> {
+    stage: ModuleSubscriptionStage,
+    event: Option<&'a WorldEvent>,
+    time: u64,
+    journal_height: u64,
+}
+
 fn expected_hot_input(
     world: &World,
     manifest: &ModuleManifest,
     envelope: &ActionEnvelope,
     instance_id: &str,
-    stage: ModuleSubscriptionStage,
-    event: Option<&WorldEvent>,
     state: Option<Vec<u8>>,
-    time: u64,
-    journal_height: u64,
+    metadata: ExpectedHotMetadata<'_>,
 ) -> Vec<u8> {
+    let ExpectedHotMetadata {
+        stage,
+        event,
+        time,
+        journal_height,
+    } = metadata;
     let module_kind = match &manifest.kind {
         ModuleKind::Reducer => "reducer",
         ModuleKind::Pure => "pure",
@@ -259,11 +269,13 @@ fn paid_rule_input_preserves_full_envelope_reads_latest_reducer_state_and_enters
         &manifest,
         &envelope,
         "instance-原始",
-        ModuleSubscriptionStage::PreAction,
-        None,
         Some(vec![9, 8, 7]),
-        18,
-        base.journal.events.len() as u64 + 1,
+        ExpectedHotMetadata {
+            stage: ModuleSubscriptionStage::PreAction,
+            event: None,
+            time: 18,
+            journal_height: base.journal.events.len() as u64 + 1,
+        },
     );
     assert_eq!(prepared.1.as_slice(), expected);
     assert!(
@@ -418,11 +430,13 @@ fn paid_rule_post_action_preserves_event_and_pure_inputs_omit_reducer_state() {
         &manifest,
         &envelope,
         "pure-instance",
-        ModuleSubscriptionStage::PostAction,
-        Some(&event),
         None,
-        6,
-        base.journal.events.len() as u64,
+        ExpectedHotMetadata {
+            stage: ModuleSubscriptionStage::PostAction,
+            event: Some(&event),
+            time: 6,
+            journal_height: base.journal.events.len() as u64,
+        },
     );
     assert_eq!(input.as_slice(), expected);
     let expected_event = to_canonical_cbor(&event).unwrap();

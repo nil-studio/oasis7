@@ -411,7 +411,7 @@ fn module_suffix_literal_parts_match_the_original_fields_and_pre_admit_bytes() {
                 module_id: "module",
                 trace_id: "trace",
                 kind: "kind",
-                payload: &*source,
+                payload: &source,
             }),
             1 << 19,
         )

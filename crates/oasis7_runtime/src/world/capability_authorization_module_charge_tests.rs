@@ -266,7 +266,7 @@ fn ordinary_charge_latest_patch_insufficient_is_vm_data_and_empty_sources_skip()
         .invalidate_indexed_runtime_resource_patch(&backend, "payer")
         .unwrap();
     assert_eq!(stage.indexed_resource_patch_bytes, 0);
-    assert!(stage.agent_resource_updates.get("payer").is_none());
+    assert!(!stage.agent_resource_updates.contains_key("payer"));
     let fresh = ResourceStock {
         amounts: BTreeMap::from([(ResourceKind::Data, 1), (ResourceKind::Electricity, 9)]),
     };
