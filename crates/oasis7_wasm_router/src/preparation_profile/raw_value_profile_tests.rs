@@ -146,7 +146,7 @@ fn hidden_raw_depth_control_failure_keeps_its_typed_cause() {
     if !features.raw_value {
         return;
     }
-    let text = r#"{"$serde_json::private::RawValue":"{\"nested\":{\"$serde_json::private::RawValue\":\"[[[[0]]]]\"}}"}"#;
+    let text = r#"{"$serde_json::private::RawValue":"{\"nested\":[[[[0]]]]}"}"#;
     let oracle = serde_json::from_str::<JsonValue>(text).unwrap();
     assert_eq!(oracle, serde_json::json!({"nested": [[[[0]]]]}));
     fn maximum_depth(value: &JsonValue, depth: usize) -> usize {
@@ -205,4 +205,38 @@ fn malformed_raw_text_is_left_for_the_original_deserializer() {
     )
     .unwrap();
     assert!(!valid);
+}
+
+#[test]
+fn raw_validation_stack_is_admitted_even_when_value_depth_later_rejects() {
+    let features = probe();
+    if !features.raw_value {
+        return;
+    }
+    let text = format!("{}0{}", "[".repeat(100_000), "]".repeat(100_000));
+    let required = 3 * text.len() + ERROR_PHASE_BYTES;
+    let mut reserved = 0;
+    let error = profile_raw_text(
+        &text,
+        0,
+        test_map_bytes,
+        features,
+        |_, _, _| Ok::<(), &'static str>(()),
+        |bytes| {
+            reserved = bytes;
+            Err::<(), _>("validation scratch denied")
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(
+        error,
+        ProfileError::Control("validation scratch denied")
+    ));
+    assert!(reserved >= required);
+    let raw = JsonValue::Object(serde_json::Map::from_iter([(
+        RAW_VALUE_TOKEN.to_owned(),
+        JsonValue::String(text),
+    )]));
+    let original = serde_json::from_value::<JsonValue>(raw).unwrap_err();
+    assert!(original.to_string().contains("recursion limit exceeded"));
 }

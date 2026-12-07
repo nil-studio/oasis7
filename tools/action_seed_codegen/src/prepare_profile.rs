@@ -645,7 +645,7 @@ where
     let prepared_headers = add(prepared_headers, tree.prepared_rule_heap)?;
     // serde_core 1.0.229 formats Unexpected::Str with Debug escaping; one
     // input byte can expand to `\\u{1}`. The 8x factor also covers Unicode
-    // escapes and quoted/error prefixes. serde_json 1.0.154 then owns the
+    // escapes and quoted/error prefixes. serde_json 1.0.157 then owns the
     // formatted String, boxed str and ErrorImpl while the router formats its
     // module-prefixed diagnostic into another geometrically grown String.
     let error_source = add(add(tree.strings, copied_kind_bytes)?, module_id.len())?;
@@ -722,7 +722,7 @@ fn validate_locked_serde(root: &Path) -> Result<(), String> {
         ("serde", "1.0.229"),
         ("serde_core", "1.0.229"),
         ("serde_derive", "1.0.229"),
-        ("serde_json", "1.0.154"),
+        ("serde_json", "1.0.157"),
     ] {
         let found = lock
             .get("package")
@@ -750,9 +750,9 @@ fn validate_locked_serde(root: &Path) -> Result<(), String> {
         })
         .and_then(|package| package.get("checksum"))
         .and_then(toml::Value::as_str);
-    if json != Some("e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6") {
+    if json != Some("debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc") {
         return Err(
-            "router raw-value profile requires the reviewed serde_json 1.0.154 source".into(),
+            "router raw-value profile requires the reviewed serde_json 1.0.157 source".into(),
         );
     }
     Ok(())
@@ -832,12 +832,12 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     validate_prepared_types(&lib)?;
     validate_raw_profile_source(&raw_profile_source)?;
     let mut digest = blake3::Hasher::new();
-    digest.update(b"router-prepare-profile-serde-1.0.229-serde-json-1.0.154");
+    digest.update(b"router-prepare-profile-serde-1.0.229-serde-json-1.0.157");
     digest.update(filtering_source.as_bytes());
     digest.update(lib_source.as_bytes());
     digest.update(preparation_source.as_bytes());
     digest.update(
-        b"serde_json-1.0.154:ValueVisitor-RawValue-to-from_str;KeyClassifier-raw-token-first-key",
+        b"serde_json-1.0.157:ValueVisitor-RawValue-to-from_str;KeyClassifier-raw-token-first-key",
     );
     digest.update(raw_profile_source.as_bytes());
     let source = format_source(&generated_source(digest.finalize().to_hex().as_str()))?;

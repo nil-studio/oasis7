@@ -85,7 +85,7 @@ fn parser_scratch_bytes<E>(
         mul::<E>(scratch_source.escaped_string_bytes, 3)?.max(8)
     };
     let numeric = if arbitrary_precision && scratch_source.number_token_bytes != 0 {
-        // serde_json 1.0.154 starts parse_any_number with capacity 16 and pushes
+        // serde_json 1.0.157 starts parse_any_number with capacity 16 and pushes
         // one ASCII byte at a time. For n > 16, the last growth has old capacity
         // equal to the largest power of two strictly below n, and new capacity
         // is twice that. Include both live buffers; n <= 16 only retains the
@@ -941,8 +941,25 @@ where
         let mut charge = state.charge.borrow_mut();
         profile_scratch_source::<E, _>(text, depth, &mut **charge)?
     };
-    let scratch_bytes =
-        parser_scratch_bytes::<E>(scratch_source, state.features.arbitrary_precision)?;
+    // 1.0.157 validates BoxedFromString's RawValue before parsing its Value.
+    // ignore_raw_value uses an independent Vec<u8> frame stack with no depth
+    // limit. At most text.len() frames are pushed; max(8, 3L) covers old/new
+    // RawVec buffers, including inputs rejected later at Value depth 128.
+    // Keep this conservative sum inside the nested parser lifetime guard.
+    let validation_scratch = mul::<E>(text.len(), 3)?.max(8);
+    let scratch_bytes = add(
+        parser_scratch_bytes::<E>(scratch_source, state.features.arbitrary_precision)?,
+        validation_scratch,
+    )?;
+    // Separate future work for validation, including its escaped ASCII-token
+    // probe. Each object probes once and each probe consumes a disjoint key
+    // prefix; 16L + 1 covers the scan, probe and frame-stack writes. This is
+    // future original-parser work, not payment for this profiling traversal.
+    let validation_visits = text_len
+        .checked_mul(16)
+        .and_then(|value| value.checked_add(1))
+        .ok_or(ProfileError::Overflow)?;
+    let validation_bytes = text_len.checked_mul(16).ok_or(ProfileError::Overflow)?;
     let guard = state.reserve_parser_scratch(scratch_bytes)?;
     if let Err(error) = (state.charge.borrow_mut())(read_visits, read_bytes, depth) {
         state.release_scratch(scratch_bytes);
@@ -973,10 +990,12 @@ where
     shape.future_work_visits = shape
         .future_work_visits
         .checked_add(read_visits)
+        .and_then(|value| value.checked_add(validation_visits))
         .ok_or(ProfileError::Overflow)?;
     shape.future_work_bytes = shape
         .future_work_bytes
-        .checked_add(text_len.checked_mul(3).ok_or(ProfileError::Overflow)?)
+        .checked_add(read_bytes)
+        .and_then(|value| value.checked_add(validation_bytes))
         .ok_or(ProfileError::Overflow)?;
     Ok(valid)
 }

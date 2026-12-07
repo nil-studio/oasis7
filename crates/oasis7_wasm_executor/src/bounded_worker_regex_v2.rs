@@ -357,11 +357,12 @@ impl<A: CanonicalCborAllocator> BoundedWorkerSandboxV1<'_, A> {
                 limits: Default::default(),
                 wasm_bytes: Default::default(),
             };
+            type ResponseResult<Q> = Result<Response<Q>, RegexWorkerErrorV2<Q>>;
             struct Receiver<'a, A: CanonicalCborAllocator> {
                 allocator: &'a A,
                 count: usize,
                 maximum: u64,
-                result: Option<Result<Response<A::Charge>, RegexWorkerErrorV2<A::Charge>>>,
+                result: Option<ResponseResult<A::Charge>>,
             }
             impl<A: CanonicalCborAllocator> FramedWorkerResponse for Receiver<'_, A> {
                 fn receive(
