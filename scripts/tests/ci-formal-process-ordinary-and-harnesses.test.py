@@ -772,7 +772,7 @@ class TemporaryFormalProtectedBftFixtureProbe(unittest.TestCase):
                         returncode=result.returncode, stderr=result.stderr[-5000:])), flush=True)
                     self.assertEqual(result.returncode, 0, result.stderr[-5000:])
                 with self.subTest(owner='protected_bft'):
-                    build_and_run('oasis7_protected_bft', '', 'protected_bft_v3::rotation_tests::')
+                    build_and_run('oasis7_protected_bft', '', 'protected_bft_v3::rotation::tests::')
             finally:
                 subprocess.run(['git', 'worktree', 'remove', '--force', str(work)],
                                cwd=root, check=True, timeout=90)
