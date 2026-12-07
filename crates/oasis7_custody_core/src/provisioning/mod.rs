@@ -10,7 +10,6 @@ use serde::{Deserialize, Serialize};
 
 pub const OWNER_SETUP_RECONCILE_ATTEMPT_TRANSPORT_COST: u64 = 104;
 
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PublicRoleKey {
@@ -19,7 +18,6 @@ pub struct PublicRoleKey {
     pub public_key: String,
 }
 
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OwnerSetupStageV1 {
@@ -31,7 +29,6 @@ pub enum OwnerSetupStageV1 {
     FinalObservation,
 }
 
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OwnerSetupReconcilePlanV1 {
@@ -96,7 +93,6 @@ impl OwnerSetupReconcilePlanV1 {
     }
 }
 
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OwnerSetupPlanV2 {
@@ -119,7 +115,6 @@ pub struct OwnerSetupPlanV2 {
     pub executor_public_key: String,
     pub delegation_generation: DecimalU64,
     pub delegation_nonce: DecimalU64,
-    #[cfg_attr(test, schemars(with = "schema::ResourceSelectionSchemaV1"))]
     pub selection: wire::ResourceBasisSelectionV1,
     pub deadline: DecimalU64,
     pub request_limit: DecimalU64,
@@ -186,7 +181,6 @@ impl OwnerSetupPlanV2 {
     }
 }
 
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResourceTestSessionScopeV2 {
@@ -203,7 +197,6 @@ pub struct ResourceTestSessionScopeV2 {
     pub termination_plan_digest: String,
 }
 
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TestSessionPlanV2 {
@@ -213,7 +206,6 @@ pub struct TestSessionPlanV2 {
     pub basis_digest: String,
     pub owner_setup_plan_digest: String,
     pub prepared_resource_basis_digest: String,
-    #[cfg_attr(test, schemars(with = "schema::ResourceSelectionSchemaV1"))]
     pub selection: wire::ResourceBasisSelectionV1,
     pub actions: Vec<ApprovedActionV1>,
     pub allowed_resource_refs: Vec<String>,
@@ -432,10 +424,9 @@ fn digest<T: Serialize>(domain: &str, v: &T) -> Result<String, String> {
 #[cfg(test)]
 pub(crate) mod schema {
     //! Test-only schema projection of SDK wire. No authority or runtime conversion.
-    use schemars::JsonSchema;
     use serde::{Deserialize, Serialize};
 
-    #[derive(JsonSchema, Serialize, Deserialize)]
+    #[derive(Serialize, Deserialize)]
     #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
     pub(crate) enum ResourceLedgerSchemaV1 {
         World,
@@ -444,23 +435,21 @@ pub(crate) mod schema {
         Factory { factory_id: String },
     }
 
-    #[derive(JsonSchema, Serialize, Deserialize)]
+    #[derive(Serialize, Deserialize)]
     #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
     pub(crate) enum ResourceRoutingSchemaV1 {
         Direct,
         Routes { route_ids: Vec<String> },
     }
 
-    #[derive(JsonSchema, Serialize, Deserialize)]
+    #[derive(Serialize, Deserialize)]
     #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
     pub(crate) enum ResourceSelectionSchemaV1 {
         Transfer {
             from: ResourceLedgerSchemaV1,
             to: ResourceLedgerSchemaV1,
             material: String,
-            #[schemars(regex(pattern = "^(0|[1-9][0-9]*|-[1-9][0-9]*)$"))]
             amount: String,
-            #[schemars(regex(pattern = "^(0|[1-9][0-9]*|-[1-9][0-9]*)$"))]
             distance_km: String,
             priority: oasis7_agent_api::world_action::MaterialTransitPriority,
             routing: ResourceRoutingSchemaV1,

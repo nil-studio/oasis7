@@ -2,11 +2,9 @@
 //! and the legacy lifecycle/RFC whole seconds.
 use crate::DecimalU64;
 use serde::{Deserialize, Serialize};
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct UnixSeconds(DecimalU64);
-#[cfg_attr(test, derive(schemars::JsonSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct UnixMillis(DecimalU64);
