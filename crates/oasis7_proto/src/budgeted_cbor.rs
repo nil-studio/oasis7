@@ -129,7 +129,7 @@ impl<'b> DecodeFrame<'b, '_> {
     }
 
     /// Observe the remaining allowance before canonical verification without
-    /// exposing a mutable counter or a way to replenish work (#undefined).
+    /// exposing a mutable counter or a way to replenish work (#8499).
     pub fn remaining_visits(&self) -> u64 {
         self.work.visits_remaining
     }
