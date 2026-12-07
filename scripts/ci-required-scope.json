@@ -2253,6 +2253,7 @@
     "action_seed_codegen": {"ordinary_package": false, "support_profile": {"profile_id": "action_seed_codegen", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_agent_api": {"ordinary_package": false, "required_wasm_build": true, "support_profile": {"profile_id": "oasis7_agent_api", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_agent_harness": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_agent_harness", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
+    "oasis7_bft_protocol": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_bft_protocol", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_browser_game_client": {"ordinary_package": true, "support_profile": {"profile_id": "oasis7_browser_game_client", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_cas": {"ordinary_package": true},
     "oasis7_chain_runtime": {
@@ -2411,6 +2412,9 @@
       "pixel_world_bridge"
     ],
     "oasis7_private_fs": [
+      "workspace_support"
+    ],
+    "oasis7_bft_protocol": [
       "workspace_support"
     ],
     "oasis7_proto": [

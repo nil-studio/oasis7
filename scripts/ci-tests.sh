@@ -753,6 +753,7 @@ run_oasis7_workspace_support_crate_tests() {
     -p oasis7_browser_game_client \
     -p oasis7_client_api \
     -p oasis7_local_signer \
+    -p oasis7_bft_protocol \
     -p oasis7_proto \
     -p oasis7_wasm_abi \
     -p oasis7_wasm_build \

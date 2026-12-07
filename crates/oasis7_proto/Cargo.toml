@@ -8,6 +8,8 @@ license.workspace = true
 path = "src/lib.rs"
 
 [dependencies]
+# transitional: #8430 (retired in PR 4/4; kept as dev-dependency for cbor_compatibility_tests)
+oasis7_bft_protocol = { path = "../oasis7_bft_protocol" }
 oasis7_wasm_abi = { path = "../oasis7_wasm_abi" }
 serde.workspace = true
 serde_json.workspace = true
