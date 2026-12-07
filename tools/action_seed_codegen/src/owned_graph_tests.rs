@@ -495,3 +495,26 @@ fn native_cell_graph_covers_all_storage_and_keeps_clone_rejection() {
             .contains("Clone/clone_from AgentCell")
     );
 }
+
+#[test]
+fn module_lifecycle_roots_reject_manual_clone_and_render_complete_parts() {
+    let mut model = load_model();
+    for name in ["ModuleRecord", "ModuleInstanceState", "ModuleInstallTarget"] {
+        model.manual_clone.insert(name.into());
+        let (_, decl) = &model.types[name];
+        assert!(
+            audit(&model, name, decl)
+                .unwrap_err()
+                .contains("Clone/clone_from")
+        );
+        model.manual_clone.remove(name);
+    }
+    let blocks = render_parts_blocks(&model).unwrap().concat();
+    for name in [
+        "ModuleRecordParts",
+        "ModuleInstanceStateParts",
+        "ModuleInstallTargetParts",
+    ] {
+        assert!(blocks.contains(name));
+    }
+}

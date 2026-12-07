@@ -89,11 +89,10 @@ fn registration_acceptance_invalidates_the_previous_generation_module_charge_pat
             control.with_io(|tx, _, _, ctx| tx.contribute(|_| agents.resources(id, ctx)))
         };
         let base = &owner.state().world;
+        let module_view = frame.modules.view();
         let sources = PaidModuleSources {
-            registry: &base.module_registry,
+            modules: module_view,
             world_manifest: &base.manifest,
-            artifacts: &base.module_artifact_bytes,
-            artifact_owners: &base.state.module_artifact_owners,
             capabilities: &base.capabilities,
             policies: &base.policies,
             treasury: &base.state.resources,

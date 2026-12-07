@@ -3,7 +3,6 @@ use super::tests::owner;
 use super::*;
 use crate::world::World;
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
-use crate::world::module_runtime::ModuleSelectionSources;
 use crate::world::paged_actions::tests::{limits, pages, parent, quota, work};
 use oasis7_agent_api::world_action::GeoPos;
 use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
@@ -31,9 +30,6 @@ fn core_publication_matches_hot_order_and_latest_actor_mailbox_without_installin
 
     let mut hot = World::new();
     hot.state.time = frame.clock.time();
-    let registry = Default::default();
-    let instances = std::collections::BTreeMap::new();
-    let installed_targets = std::collections::BTreeMap::new();
     let actions = [
         crate::Action::RegisterAgent {
             agent_id: "actor".into(),
@@ -69,16 +65,7 @@ fn core_publication_matches_hot_order_and_latest_actor_mailbox_without_installin
             .unwrap()
             .unwrap();
         let actual = frame
-            .publish_core_actor_body(
-                body,
-                envelope.id,
-                ModuleSelectionSources {
-                    registry: &registry,
-                    instances: &instances,
-                    installed_targets: &installed_targets,
-                },
-                8 << 20,
-            )
+            .publish_core_actor_body(body, envelope.id, 8 << 20)
             .unwrap();
         assert_eq!(actual, expected_id);
         control.with_io(|_, _, _, ctx| {

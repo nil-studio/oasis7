@@ -1,3 +1,4 @@
+use super::module_read_view::ModuleReadView;
 use super::*;
 use crate::world::capability_authorization_command_stage::{
     ModuleCallFailureForTarget, ModuleCallTarget, ModuleTraceOwner, ModuleVmFailureView,
@@ -231,10 +232,8 @@ fn paid_rule_input_preserves_full_envelope_reads_latest_reducer_state_and_enters
             &mut stage,
             &backend,
             PaidModuleSources {
-                registry: &base.module_registry,
+                modules: ModuleReadView::base(base),
                 world_manifest: &base.manifest,
-                artifacts: &base.module_artifact_bytes,
-                artifact_owners: &base.state.module_artifact_owners,
                 capabilities: base.capabilities(),
                 policies: base.policies(),
                 treasury: &base.state.resources,
@@ -314,10 +313,8 @@ fn paid_rule_input_preserves_full_envelope_reads_latest_reducer_state_and_enters
             &mut stage,
             &backend,
             PaidModuleSources {
-                registry: &base.module_registry,
+                modules: ModuleReadView::base(base),
                 world_manifest: &base.manifest,
-                artifacts: &base.module_artifact_bytes,
-                artifact_owners: &base.state.module_artifact_owners,
                 capabilities: base.capabilities(),
                 policies: base.policies(),
                 treasury: &base.state.resources,

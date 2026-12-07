@@ -6,22 +6,20 @@ use crate::world::capability_authorization_command_stage::{
     construct_module_business_error,
 };
 use crate::world::paged_actions::PagedActionError;
+use crate::world::paged_actions::commands::authorization::tick::module_read_view::{
+    ModuleReadView, ReadBudget,
+};
 use crate::{ModuleManifest, ModuleRegistry, WorldError};
 use oasis7_agent_api::world_action::ModuleInstallTarget;
-use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, requested_btree_bytes};
-use oasis7_world_state::{
-    control_page_cbor::{ControlPageContext, ControlPageError},
-    state::ModuleInstanceState,
+use oasis7_proto::memory_budget::{
+    MemoryBudget, MemoryClass, MemoryReservation, requested_btree_bytes,
 };
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    mem::size_of,
-};
+use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
+use std::{collections::BTreeSet, mem::size_of};
 
+#[derive(Clone, Copy)]
 pub(in crate::world) struct ModuleSelectionSources<'a> {
-    pub(in crate::world) registry: &'a ModuleRegistry,
-    pub(in crate::world) instances: &'a BTreeMap<String, ModuleInstanceState>,
-    pub(in crate::world) installed_targets: &'a BTreeMap<String, ModuleInstallTarget>,
+    pub(in crate::world) modules: ModuleReadView<'a>,
 }
 #[derive(Clone, Copy, Debug)]
 pub(in crate::world) struct BorrowedModuleInvocation<'a> {
@@ -59,6 +57,7 @@ trait Budget {
     fn extend(&mut self, fee: &mut Self::Fee, bytes: usize) -> Result<(), Self::Fatal>;
     fn invalid(&self, reason: &'static str) -> Self::Fatal;
     fn limited(&self, reason: &'static str) -> Self::Fatal;
+    fn memory_budget(&self) -> Option<&MemoryBudget>;
     fn missing(&mut self, prefix: &'static str, value: &str)
     -> Result<Self::Business, Self::Fatal>;
 }
@@ -70,11 +69,6 @@ fn add<B: Budget>(a: usize, b: usize, budget: &B) -> Result<usize, Fault<B>> {
 fn mul<B: Budget>(a: usize, b: usize, budget: &B) -> Result<usize, Fault<B>> {
     a.checked_mul(b)
         .ok_or_else(|| ModulePreparationFailure::Fatal(budget.invalid("module selection size")))
-}
-fn iteration<B: Budget>(count: usize, b: &mut B) -> Result<(), Fault<B>> {
-    let h = (usize::BITS - count.max(1).leading_zeros()) as usize;
-    let visits = add(add(mul(count, 2, b)?, mul(h, 2, b)?, b)?, 1, b)?;
-    b.work(visits, 0).map_err(ModulePreparationFailure::Fatal)
 }
 fn lookup<B: Budget>(count: usize, key: &str, b: &mut B) -> Result<(), Fault<B>> {
     let h = (usize::BITS - count.max(1).leading_zeros()) as usize;
@@ -133,8 +127,11 @@ fn record<'a, B: Budget>(
             b.invalid("module selection key capacity"),
         ));
     }
-    lookup(sources.registry.records.len(), &key, b)?;
-    match sources.registry.records.get(&key) {
+    match sources
+        .modules
+        .record(&key, &mut Read { budget: b })
+        .map_err(ModulePreparationFailure::Fatal)?
+    {
         Some(record) => Ok(&record.manifest),
         None => Err(ModulePreparationFailure::Business(
             b.missing("module record missing ", &key)
@@ -152,8 +149,14 @@ fn collect<'a, B: Budget>(
         .map_err(ModulePreparationFailure::Fatal)?;
     let mut with_instances = BTreeSet::new();
     let mut active = 0usize;
-    iteration(sources.instances.len(), b)?;
-    for instance in sources.instances.values() {
+    let mut instances = sources
+        .modules
+        .iter_instances(&mut Read { budget: b })
+        .map_err(ModulePreparationFailure::Fatal)?;
+    while let Some((_, instance)) = instances
+        .next(&mut Read { budget: b })
+        .map_err(ModulePreparationFailure::Fatal)?
+    {
         lookup(with_instances.len(), &instance.module_id, b)?;
         if !with_instances.contains(instance.module_id.as_str()) {
             let extra = set_bytes(add(with_instances.len(), 1, b)?, b)?
@@ -171,10 +174,16 @@ fn collect<'a, B: Budget>(
         }
     }
     let mut count = active;
-    iteration(sources.registry.active.len(), b)?;
-    for module in sources.registry.active.keys() {
+    let mut active_modules = sources
+        .modules
+        .iter_active(&mut Read { budget: b })
+        .map_err(ModulePreparationFailure::Fatal)?;
+    while let Some((module, _)) = active_modules
+        .next(&mut Read { budget: b })
+        .map_err(ModulePreparationFailure::Fatal)?
+    {
         lookup(with_instances.len(), module, b)?;
-        if !with_instances.contains(module.as_str()) {
+        if !with_instances.contains(module) {
             count = add(count, 1, b)?;
         }
     }
@@ -198,8 +207,14 @@ fn collect<'a, B: Budget>(
     // BTree's outer-key order is the same order as the original cloned-key
     // lists followed by sort(). Keep record errors in this order, before the
     // final ordering by the independently stored instance_id field.
-    iteration(sources.instances.len(), b)?;
-    for instance in sources.instances.values() {
+    let mut instances = sources
+        .modules
+        .iter_instances(&mut Read { budget: b })
+        .map_err(ModulePreparationFailure::Fatal)?;
+    while let Some((_, instance)) = instances
+        .next(&mut Read { budget: b })
+        .map_err(ModulePreparationFailure::Fatal)?
+    {
         if !instance.active {
             continue;
         }
@@ -216,14 +231,23 @@ fn collect<'a, B: Budget>(
             },
         });
     }
-    iteration(sources.registry.active.len(), b)?;
-    for module in sources.registry.active.keys() {
+    let mut active_modules = sources
+        .modules
+        .iter_active(&mut Read { budget: b })
+        .map_err(ModulePreparationFailure::Fatal)?;
+    while let Some((module, _)) = active_modules
+        .next(&mut Read { budget: b })
+        .map_err(ModulePreparationFailure::Fatal)?
+    {
         lookup(with_instances.len(), module, b)?;
-        if with_instances.contains(module.as_str()) {
+        if with_instances.contains(module) {
             continue;
         }
-        lookup(sources.registry.active.len(), module, b)?;
-        let version = match sources.registry.active.get(module) {
+        let version = match sources
+            .modules
+            .active_version(module, &mut Read { budget: b })
+            .map_err(ModulePreparationFailure::Fatal)?
+        {
             Some(version) => version,
             None => {
                 return Err(ModulePreparationFailure::Business(
@@ -233,10 +257,10 @@ fn collect<'a, B: Budget>(
             }
         };
         let manifest = record(&sources, module, version, b)?;
-        lookup(sources.installed_targets.len(), module, b)?;
         let target = sources
-            .installed_targets
-            .get(module)
+            .modules
+            .target(module, &mut Read { budget: b })
+            .map_err(ModulePreparationFailure::Fatal)?
             .unwrap_or(&DEFAULT_TARGET);
         b.work(1, size_of::<Ranked<'a>>())
             .map_err(ModulePreparationFailure::Fatal)?;
@@ -283,6 +307,36 @@ fn collect<'a, B: Budget>(
     b.work(0, 0).map_err(ModulePreparationFailure::Fatal)?;
     Ok(Rows { values, _fee: fee })
 }
+// The map kernel sees the same real consumer budget, not a second context.
+struct Read<'b, B> {
+    budget: &'b mut B,
+}
+impl<B: Budget> ReadBudget for Read<'_, B> {
+    type Error = B::Fatal;
+    fn work(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error> {
+        let visits =
+            usize::try_from(visits).map_err(|_| self.budget.invalid("module read visits"))?;
+        let bytes = usize::try_from(bytes).map_err(|_| self.budget.invalid("module read bytes"))?;
+        self.budget.work(visits, bytes)
+    }
+    fn invalid(&mut self, reason: &'static str) -> Self::Error {
+        self.budget.invalid(reason)
+    }
+    fn memory_budget(&self) -> Option<&MemoryBudget> {
+        self.budget.memory_budget()
+    }
+    fn check_fee(&mut self, fee: &MemoryReservation) -> Result<(), Self::Error> {
+        if self
+            .budget
+            .memory_budget()
+            .is_some_and(|memory| fee.uses_budget(memory))
+        {
+            Ok(())
+        } else {
+            Err(self.budget.invalid("module selection source fee pool"))
+        }
+    }
+}
 struct Hot;
 impl Budget for Hot {
     type Fee = ();
@@ -290,6 +344,9 @@ impl Budget for Hot {
     type Business = WorldError;
     fn work(&mut self, _: usize, _: usize) -> Result<(), WorldError> {
         Ok(())
+    }
+    fn memory_budget(&self) -> Option<&MemoryBudget> {
+        None
     }
     fn reserve(&mut self, _: usize) -> Result<(), WorldError> {
         Ok(())
@@ -343,6 +400,9 @@ impl<C: FnMut() -> bool> Budget for Paid<'_, '_, C> {
         self.ctx
             .charge_work(visits as u64, bytes as u64)
             .map_err(Into::into)
+    }
+    fn memory_budget(&self) -> Option<&MemoryBudget> {
+        Some(self.ctx.memory_budget())
     }
     fn reserve(&mut self, bytes: usize) -> Result<MemoryReservation, PagedActionError> {
         self.ctx

@@ -8,17 +8,18 @@ use super::{
 };
 use crate::world::effect_event_stage::StageError;
 use crate::world::paged_actions::PagedActionError;
+use crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView;
 use oasis7_formal_protocol::incremental_state::MerkleNodeReader;
 use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueNodeWriter};
 use oasis7_proto::memory_budget::MemoryClass;
 use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleManifest};
 use oasis7_world_state::control_page_cbor::PaidModuleOutput;
-use std::{collections::BTreeMap, mem::size_of, sync::Arc};
+use std::mem::size_of;
 
 type Failure = ModuleCallFailureForTarget<PaidModuleVm, PagedActionError>;
 
 /// The target retains the original paid input and the real latest artifact
-/// map's owner throughout this call. These borrows confer no module authority.
+/// view's owner throughout this call. These borrows confer no module authority.
 pub(in crate::world) struct OrdinaryRawModuleInput<'a> {
     pub(in crate::world) module_id: &'a str,
     pub(in crate::world) trace_id: &'a str,
@@ -49,12 +50,12 @@ where
 impl TrustedCommandStage<'_> {
     /// Only non-Factory consumers may publish this Stage cache mutation now.
     /// Factory must apply the same kernel to its isolated complete call plan.
-    /// The explicit latest artifact map is never replaced by a base fallback.
+    /// The explicit closed module view is never replaced by a base fallback.
     pub(in crate::world) fn call_indexed_ordinary_module_raw<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         input: OrdinaryRawModuleInput<'_>,
-        artifacts: &BTreeMap<String, Arc<[u8]>>,
+        modules: ModuleReadView<'_>,
         worker: &RawCommandWorker<'_>,
     ) -> Result<PaidModuleOutput, Failure>
     where
@@ -91,7 +92,7 @@ impl TrustedCommandStage<'_> {
                     trace_id: input.trace_id,
                     bytes: input.bytes,
                 },
-                artifacts,
+                modules,
                 CacheRecency::Refresh,
             )
             .map_err(|error| ModuleCallFailureForTarget::Fatal(fatal(io, error.into())))?;

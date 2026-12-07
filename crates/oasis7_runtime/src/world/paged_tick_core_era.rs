@@ -70,14 +70,7 @@ where
         tx.contribute(|_| {
             ctx.contribute(|ctx| {
                 ctx.qualify_owned_control_allocations()?;
-                match validate_m1_storage_movement_event_era_from_sources(
-                    event_era,
-                    sources,
-                    |visits, bytes| {
-                        ctx.charge_work(visits, bytes)
-                            .map_err(PagedActionError::from)
-                    },
-                ) {
+                match validate_m1_storage_movement_event_era_from_sources(event_era, sources, ctx) {
                     Ok(()) => Ok(()),
                     Err(M1StorageMovementEraCheckFailure::Work(error)) => Err(error),
                     Err(M1StorageMovementEraCheckFailure::RequiresEraZero) => {

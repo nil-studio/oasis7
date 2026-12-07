@@ -157,6 +157,8 @@ fn render(model: &Model) -> Result<BTreeMap<String, String>, String> {
         "ModuleCallInput",
         "AgentCell",
         "AgentIndustrialOrderV1",
+        "ModuleRecord",
+        "ModuleInstanceState",
     ])? {
         let (path, decl) = &model.types[&name];
         audit(model, &name, decl)?;
@@ -348,7 +350,14 @@ fn render_parts_blocks(model: &Model) -> Result<Vec<String>, String> {
     // requiring callers to materialize an unfunded intermediate graph.
     // Scalar-only leaves (currently ModuleLimits) can be borrowed without
     // creating an unpaid heap graph; every other declaration gets Parts.
-    let construction_roots = ["ModuleCallInput", "EffectIntent", "RejectReason"];
+    let construction_roots = [
+        "ModuleCallInput",
+        "EffectIntent",
+        "RejectReason",
+        "ModuleRecord",
+        "ModuleInstanceState",
+        "ModuleInstallTarget",
+    ];
     let mut nested = BTreeMap::new();
     let mut nested_roots = BTreeMap::new();
     for name in model.closure_from(&construction_roots)? {

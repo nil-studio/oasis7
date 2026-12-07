@@ -53,6 +53,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     agents: agents::AgentRows<'frame>,
     factories: factories::FactoryRows<'frame>,
     materials: materials::MaterialRows<'frame>,
+    modules: module_read_view::ModuleRows<'frame>,
     commands: MixedCommands<'frame>,
     _fee: MemoryReservation,
 }
@@ -125,6 +126,9 @@ where
         })?;
         let stage = TrustedCommandStage::new_indexed(&owner.state().world, control)?
             .at_ordinary_tick(clock);
+        let modules = control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| module_read_view::ModuleRows::new(&owner.state().world, ctx))
+        })?;
         let mut commands = MixedCommands::new();
         commands.stage = Some(stage);
         Ok(Self {
@@ -139,6 +143,7 @@ where
                 &owner.state().world.state.material_ledgers,
                 &owner.state().world.state.materials,
             ),
+            modules,
             commands,
             _fee: fee,
         })
@@ -258,6 +263,9 @@ mod body_actions;
 
 #[path = "paged_tick_expand_actions.rs"]
 mod expand_actions;
+
+#[path = "paged_tick_module_read_view.rs"]
+pub(in crate::world) mod module_read_view;
 
 #[path = "paged_tick_rule_phase.rs"]
 mod rule_phase;

@@ -56,23 +56,7 @@ fn amount(a: usize) -> std::result::Result<u64, PagedActionError> {
 }
 
 pub(super) struct RulePhaseSources<'a> {
-    pub(super) selection: ModuleSelectionSources<'a>,
     pub(super) modules: PaidModuleSources<'a>,
-}
-impl<'a> RulePhaseSources<'a> {
-    fn modules(&self) -> PaidModuleSources<'a> {
-        let source = &self.modules;
-        PaidModuleSources {
-            registry: source.registry,
-            world_manifest: source.world_manifest,
-            artifacts: source.artifacts,
-            artifact_owners: source.artifact_owners,
-            capabilities: source.capabilities,
-            policies: source.policies,
-            treasury: source.treasury,
-            read_stock: source.read_stock,
-        }
-    }
 }
 /// Result graph precedes its conservative clone/merge phase charge on drop.
 pub(super) struct PaidMergedRule {
@@ -317,9 +301,7 @@ where
             ctx.contribute(|ctx| {
                 match collect_paid_module_invocations(
                     ModuleSelectionSources {
-                        registry: sources.selection.registry,
-                        instances: sources.selection.instances,
-                        installed_targets: sources.selection.installed_targets,
+                        modules: sources.modules.modules,
                     },
                     maximum,
                     ctx,
@@ -413,7 +395,7 @@ where
             tx.contribute(|_| ctx.contribute(|ctx| captured.reserve_one(maximum, ctx)))
         })?;
         let (trace, output) = {
-            let mut target = PaidModuleCallTarget::new(stage, control, sources.modules(), maximum)?;
+            let mut target = PaidModuleCallTarget::new(stage, control, sources.modules, maximum)?;
             execute_module_call_for_target_with_trace(
                 &mut target,
                 invocation.module_id,

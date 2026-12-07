@@ -64,7 +64,7 @@ fn state_sensitive_artifact(first: &[u8], second: &[u8]) -> Vec<u8> {
 fn real_linux_factory_routes_observe_latest_reducer_state_and_match_hot_suffix_order() {
     let (source, length) = binary();
     // Explicit provider fixture budget; no claim of the #8021 512MiB envelope.
-    let memory = MemoryBudget::new((768usize << 20) + length + 4096, 0).unwrap();
+    let memory = MemoryBudget::new((1024usize << 20) + length + 4096, 0).unwrap();
     let installed = install(source, length, &memory);
     let p = pages(&memory);
     let first: Vec<u8> = (1..=16).collect();
@@ -98,7 +98,14 @@ fn real_linux_factory_routes_observe_latest_reducer_state_and_match_hot_suffix_o
         required_caps: Vec::new(),
         abi_contract: Default::default(),
         artifact_identity: Some(crate::tests::signed_test_artifact_identity(&hash)),
-        limits: ModuleLimits::default(),
+        // This artifact declares one initial/maximum guest page. Zero in
+        // ModuleLimits is a real zero StoreLimits bound, not the host default.
+        limits: ModuleLimits {
+            max_mem_bytes: 65_536,
+            max_gas: 10_000_000,
+            max_output_bytes: 1 << 20,
+            ..ModuleLimits::default()
+        },
     };
     world
         .module_registry
@@ -139,7 +146,13 @@ fn real_linux_factory_routes_observe_latest_reducer_state_and_match_hot_suffix_o
     hot.state.time = frame.clock.time();
     let originals = hot.process_factory_depreciation().unwrap();
     assert_eq!(originals.len(), 2);
-    let mut oracle = WasmExecutor::new(WasmExecutorConfig::default()).unwrap();
+    let mut oracle = WasmExecutor::new(WasmExecutorConfig {
+        max_mem_bytes: 65_536,
+        max_fuel: 10_000_000,
+        max_output_bytes: 1 << 20,
+        ..WasmExecutorConfig::default()
+    })
+    .unwrap();
     for event in &originals {
         assert_eq!(hot.route_event_to_modules(event, &mut oracle).unwrap(), 1);
     }
@@ -148,7 +161,8 @@ fn real_linux_factory_routes_observe_latest_reducer_state_and_match_hot_suffix_o
     let mut worker = RawCommandWorker {
         executable: WorkerExecutableV1::SealedFd(&installed.file),
         limits: WorkerLimitsV1 {
-            address_space_bytes: 512 << 20,
+            // Fixture allowance, not a 512MiB production qualification.
+            address_space_bytes: 768 << 20,
             max_request_bytes: 4 << 20,
             max_output_bytes: 1 << 20,
             wall_time_ms: 10_000,

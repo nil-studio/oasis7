@@ -12,7 +12,7 @@ use oasis7_wasm_abi::{
 };
 use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
-use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, atomic::AtomicBool};
 
 fn owner(world: World, pages: &Pages) -> PagedActionWorld<Pages> {
     let owner = bootstrap(world, pages);
@@ -105,8 +105,10 @@ fn ordinary_request_refreshes_lru_command_preserves_and_latest_artifact_is_expli
     world.module_cache.insert(artifact("a"));
     world.module_cache.insert(artifact("b"));
     let mut expected = world.module_cache.clone();
-    let mut latest = BTreeMap::new();
-    latest.insert("c".into(), Arc::from(vec![3u8; 8193]));
+    let mut latest = World::new();
+    latest
+        .module_artifact_bytes
+        .insert("c".into(), Arc::from(vec![3u8; 8193]));
     fixture!(world; memory,pages,owner,ctx,tx,sink,backend,stage; || false);
     let mut stage = stage;
     let mut input = Vec::with_capacity(64 << 10);
@@ -126,7 +128,7 @@ fn ordinary_request_refreshes_lru_command_preserves_and_latest_artifact_is_expli
                     trace_id: "trace",
                     bytes: &input,
                 },
-                &latest,
+                ModuleReadView::base(&latest),
                 recency,
             )
             .unwrap();
@@ -137,6 +139,13 @@ fn ordinary_request_refreshes_lru_command_preserves_and_latest_artifact_is_expli
         assert_eq!(request.input.capacity(), 3);
         if hash == "c" {
             assert_eq!(request.wasm_bytes.len(), 8193);
+            assert!(
+                Arc::ptr_eq(
+                    &request.wasm_bytes,
+                    latest.module_artifact_bytes.get("c").unwrap()
+                ),
+                "Base Shared must clone the original Arc rather than copy its bytes"
+            );
         } else {
             assert_eq!(request.wasm_bytes.as_ref(), &[1, 2, 3]);
         }
@@ -148,7 +157,7 @@ fn ordinary_request_refreshes_lru_command_preserves_and_latest_artifact_is_expli
             "b" => {}
             "c" => expected.insert(ModuleArtifact {
                 wasm_hash: "c".into(),
-                bytes: Arc::clone(latest.get("c").unwrap()),
+                bytes: Arc::clone(latest.module_artifact_bytes.get("c").unwrap()),
             }),
             _ => unreachable!(),
         }
@@ -166,7 +175,7 @@ fn ordinary_request_refreshes_lru_command_preserves_and_latest_artifact_is_expli
                     trace_id: "trace",
                     bytes: &input,
                 },
-                &latest,
+                ModuleReadView::base(&latest),
                 CacheRecency::Refresh,
             )
             .unwrap();
@@ -180,9 +189,11 @@ fn ordinary_request_refreshes_lru_command_preserves_and_latest_artifact_is_expli
     }
     assert!(!stage.base.module_artifact_bytes.contains_key("c"));
     assert!(stage.module_cache.peek("c").is_some());
-    let old_backing = Arc::downgrade(latest.get("c").unwrap());
+    let old_backing = Arc::downgrade(latest.module_artifact_bytes.get("c").unwrap());
     for hash in ["d", "e"] {
-        latest.insert(hash.into(), artifact(hash).bytes);
+        latest
+            .module_artifact_bytes
+            .insert(hash.into(), artifact(hash).bytes);
         let manifest = manifest(hash);
         let prepared = stage
             .prepare_indexed_module_request(
@@ -193,14 +204,14 @@ fn ordinary_request_refreshes_lru_command_preserves_and_latest_artifact_is_expli
                     trace_id: "trace",
                     bytes: &input,
                 },
-                &latest,
+                ModuleReadView::base(&latest),
                 CacheRecency::Refresh,
             )
             .unwrap();
         assert!(prepared.request().is_some());
         drop(prepared);
     }
-    drop(latest.remove("c"));
+    drop(latest.module_artifact_bytes.remove("c"));
     drop(expected);
     assert!(stage.module_cache.peek("c").is_none());
     assert!(
@@ -251,7 +262,7 @@ fn ordinary_missing_artifact_preserves_hot_vm_detail_and_owner_without_poison() 
             bytes: &[1],
             manifest: &manifest,
         },
-        &BTreeMap::new(),
+        ModuleReadView::base(&World::new()),
         &worker(&cancelled),
     );
     let Err(ModuleCallFailureForTarget::Vm(failure)) = result else {
@@ -301,7 +312,7 @@ fn ordinary_request_memory_and_cancel_restore_typed_fatal_before_worker() {
                 bytes: &[],
                 manifest: &manifest,
             },
-            &BTreeMap::new(),
+            ModuleReadView::base(&World::new()),
             &worker(&cancelled),
         );
         if mode == 0 {
@@ -347,7 +358,7 @@ fn ordinary_raw_rejects_hot_stage_with_sticky_real_control_cause() {
             bytes: &[],
             manifest: &manifest,
         },
-        &BTreeMap::new(),
+        ModuleReadView::base(&World::new()),
         &worker(&cancelled),
     );
     assert!(matches!(

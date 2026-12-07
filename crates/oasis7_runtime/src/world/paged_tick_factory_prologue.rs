@@ -3,11 +3,11 @@
 use super::event_route::{
     EventRouteFailure, EventRouteRequest, EventRouteSources, run_event_route,
 };
+use super::module_read_view::ModuleReadView;
 use super::{FactoryPrologueState, TickFrame};
 use crate::world::capability_authorization_command_stage::{
     RawCommandWorker, module_target::PaidModuleSources,
 };
-use crate::world::module_runtime::ModuleSelectionSources;
 use crate::world::paged_actions::PagedActionError;
 use oasis7_formal_protocol::incremental_state::MerkleNodeReader;
 use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueNodeWriter};
@@ -101,23 +101,16 @@ where
             .expect("checked factory prologue Stage");
         let agents = &self.agents;
         let world = &self.owner.state().world;
-        // These immutable registry/config sources are the actual owner at the
-        // clock-after/before-front prologue. No action/module installation has
-        // run yet. Later whole-tick routes must use their own latest sources.
+        // The module maps come from this Frame's paid latest view. Other
+        // configuration remains borrowed from the real World owner.
+        let module_view: ModuleReadView<'_> = self.modules.view();
         let read_stock = |id: &str| {
             control.with_io(|tx, _, _, ctx| tx.contribute(|_| agents.resources(id, ctx)))
         };
         let sources = EventRouteSources {
-            selection: ModuleSelectionSources {
-                registry: &world.module_registry,
-                instances: &world.state.module_instances,
-                installed_targets: &world.state.installed_module_targets,
-            },
             modules: PaidModuleSources {
-                registry: &world.module_registry,
+                modules: module_view,
                 world_manifest: &world.manifest,
-                artifacts: &world.module_artifact_bytes,
-                artifact_owners: &world.state.module_artifact_owners,
                 capabilities: world.capabilities(),
                 policies: world.policies(),
                 treasury: &world.state.resources,

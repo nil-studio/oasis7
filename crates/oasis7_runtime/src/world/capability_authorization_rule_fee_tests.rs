@@ -237,7 +237,6 @@ fn checked_overflow_preserves_the_original_debug_diagnostic_as_paid_data() {
 #[test]
 fn later_rule_fee_reads_module_charge_overlay_and_preserves_aggregate_fee() {
     let original = world_with_payer();
-    let owners = original.state.module_artifact_owners.clone();
     let treasury = original.state.resources.clone();
     let stock = original.state.agents["payer"].state.resources.clone();
     let module_manifest = manifest();
@@ -255,7 +254,7 @@ fn later_rule_fee_reads_module_charge_overlay_and_preserves_aggregate_fee() {
                 output: &output,
             },
             RuntimeChargeSources {
-                artifact_owners: &owners,
+                modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(&owner.state().world),
                 treasury: &treasury,
             },
             |_| Ok(Some(&stock)),

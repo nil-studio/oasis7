@@ -70,6 +70,14 @@ pub(super) struct LatestMapFee {
     bytes: usize,
     fee: Option<MemoryReservation>,
 }
+impl LatestMapFee {
+    pub(super) fn uses_budget(&self, memory: &oasis7_proto::memory_budget::MemoryBudget) -> bool {
+        match &self.fee {
+            Some(fee) => fee.uses_budget(memory) && fee.bytes() >= self.bytes,
+            None => self.bytes == 0,
+        }
+    }
+}
 impl CommandAuthorizationUpdates {
     pub(super) fn into_updates<C: FnMut() -> bool>(
         mut self,

@@ -703,9 +703,7 @@ impl World {
         &self,
     ) -> Result<Vec<ActiveModuleInvocation>, WorldError> {
         selection::collect_hot_module_invocations(ModuleSelectionSources {
-            registry: &self.module_registry,
-            instances: &self.state.module_instances,
-            installed_targets: &self.state.installed_module_targets,
+            modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(self),
         })
     }
 

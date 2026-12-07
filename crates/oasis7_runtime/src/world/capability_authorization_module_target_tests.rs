@@ -6,6 +6,7 @@ use crate::world::capability_authorization_command_stage::{
     ModuleTraceOwner, ModuleVmFailureView, execute_module_call_for_target,
 };
 use crate::world::module_runtime::process_module_output_for_target;
+use crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView;
 use crate::world::paged_actions::{
     PagedActionWorld,
     tests::{Pages, bootstrap, limits, owner_world, pages, parent, quota, work},
@@ -132,10 +133,8 @@ fn actual_paid_target_missing_raw_matches_hot_and_publishes_failure_exactly_once
             &mut stage,
             &backend,
             PaidModuleSources {
-                registry: &base.module_registry,
+                modules: ModuleReadView::base(base),
                 world_manifest: &base.manifest,
-                artifacts: &base.module_artifact_bytes,
-                artifact_owners: &base.state.module_artifact_owners,
                 capabilities: base.capabilities(),
                 policies: base.policies(),
                 treasury: &base.state.resources,
@@ -332,10 +331,8 @@ fn actual_paid_target_shared_suffix_matches_hot_success_and_business_prefixes() 
                 &mut stage,
                 &backend,
                 PaidModuleSources {
-                    registry: &base.module_registry,
+                    modules: ModuleReadView::base(base),
                     world_manifest: &base.manifest,
-                    artifacts: &base.module_artifact_bytes,
-                    artifact_owners: &base.state.module_artifact_owners,
                     capabilities: base.capabilities(),
                     policies: base.policies(),
                     treasury: &base.state.resources,
@@ -569,10 +566,8 @@ fn actual_paid_target_two_suffix_outputs_and_traces_are_read_only_after_batch() 
                 &mut stage,
                 &backend,
                 PaidModuleSources {
-                    registry: &base.module_registry,
+                    modules: ModuleReadView::base(base),
                     world_manifest: &base.manifest,
-                    artifacts: &base.module_artifact_bytes,
-                    artifact_owners: &base.state.module_artifact_owners,
                     capabilities: base.capabilities(),
                     policies: base.policies(),
                     treasury: &base.state.resources,

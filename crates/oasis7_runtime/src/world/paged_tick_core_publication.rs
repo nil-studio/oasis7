@@ -12,13 +12,12 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    /// The complete dispatcher must supply its actual post-Rule body and latest
-    /// module selection sources. This method does not establish eligibility.
+    /// The complete dispatcher supplies its actual post-Rule body. Module
+    /// sources come from this same Frame; this does not establish eligibility.
     pub(super) fn publish_core_actor_body(
         &mut self,
         body: OwnedCoreActorBody,
         action_id: u64,
-        sources: ModuleSelectionSources<'_>,
         maximum: usize,
     ) -> Result<u64, PagedActionError> {
         let event = self.prepare_core_actor_event(body, action_id, maximum)?;
@@ -33,6 +32,9 @@ where
         };
         let control = self.control;
         let time = self.clock.time();
+        let sources = ModuleSelectionSources {
+            modules: self.modules.view(),
+        };
         let agents = &mut self.agents;
         let materials = &mut self.materials;
         // These are private Frame deltas, not canonical World installation.

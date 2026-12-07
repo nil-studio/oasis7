@@ -4,6 +4,8 @@ use crate::world::capability_authorization_command_stage::ModuleBusinessFailureV
 use crate::world::paged_actions::tests::{quota, work};
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::ModuleRecord;
+use oasis7_world_state::state::ModuleInstanceState;
+use std::collections::BTreeMap;
 
 fn legacy(world: &World) -> Result<Vec<ActiveModuleInvocation>, WorldError> {
     let mut invocations = Vec::new();
@@ -115,9 +117,7 @@ fn instance(id: &str, module: &str, version: &str, active: bool) -> ModuleInstan
 }
 fn sources(world: &World) -> ModuleSelectionSources<'_> {
     ModuleSelectionSources {
-        registry: &world.module_registry,
-        instances: &world.state.module_instances,
-        installed_targets: &world.state.installed_module_targets,
+        modules: ModuleReadView::base(world),
     }
 }
 fn fixture() -> World {

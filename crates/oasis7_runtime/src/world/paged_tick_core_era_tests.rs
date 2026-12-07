@@ -1,11 +1,12 @@
 use super::*;
 use crate::world::World;
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+use crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView;
 use crate::world::paged_actions::{
     PagedActionWorld,
     tests::{Pages, bootstrap, limits, pages, parent, quota, work},
 };
-use crate::{CausedBy, DomainEvent, ModuleRegistry, WorldError};
+use crate::{CausedBy, DomainEvent, WorldError};
 use oasis7_agent_api::world_action::{GeoPos, ModuleInstallTarget};
 use oasis7_formal_protocol::incremental_execution::{ExecutionError, ExecutionTransaction};
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
@@ -41,13 +42,11 @@ fn fixture(world: World) -> Fixture {
     }
 }
 
-fn latest_m1_sources() -> (
-    ModuleRegistry,
-    BTreeMap<String, ModuleInstanceState>,
-    BTreeMap<String, ModuleInstallTarget>,
-) {
-    let registry = ModuleRegistry::default();
-    let instances = BTreeMap::from([(
+// A coherent source fixture; real Frame-latest contributions are covered in
+// module_read_view tests rather than independently assembled map references.
+fn m1_source_world() -> World {
+    let mut world = World::new();
+    world.state.module_instances = BTreeMap::from([(
         "latest-instance".into(),
         ModuleInstanceState {
             instance_id: "latest-instance".into(),
@@ -60,7 +59,7 @@ fn latest_m1_sources() -> (
             installed_at: 0,
         },
     )]);
-    (registry, instances, BTreeMap::new())
+    world
 }
 
 fn moved_event() -> WorldEvent {
@@ -105,11 +104,9 @@ fn era_zero_short_circuits_before_sources_or_cancelled_control_are_consulted() {
     let mut sink = fixture.pages.clone();
     let control = indexed_control(&fixture, &mut ctx, &mut tx, &mut sink);
     let stage = TrustedCommandStage::new_indexed(&fixture.owner.state().world, &control).unwrap();
-    let (registry, instances, installed_targets) = latest_m1_sources();
+    let source_world = m1_source_world();
     let sources = ModuleSelectionSources {
-        registry: &registry,
-        instances: &instances,
-        installed_targets: &installed_targets,
+        modules: ModuleReadView::base(&source_world),
     };
     cancelled.store(true, Ordering::SeqCst);
 
@@ -141,11 +138,9 @@ fn non_move_domain_event_does_not_run_the_m1_movement_precheck() {
     let mut sink = fixture.pages.clone();
     let control = indexed_control(&fixture, &mut ctx, &mut tx, &mut sink);
     let stage = TrustedCommandStage::new_indexed(&fixture.owner.state().world, &control).unwrap();
-    let (registry, instances, installed_targets) = latest_m1_sources();
+    let source_world = m1_source_world();
     let sources = ModuleSelectionSources {
-        registry: &registry,
-        instances: &instances,
-        installed_targets: &installed_targets,
+        modules: ModuleReadView::base(&source_world),
     };
     let event = WorldEvent {
         id: 1,
@@ -201,11 +196,9 @@ fn moved_event_uses_the_latest_stage_era_and_explicit_selection_sources() {
         .unwrap();
     assert_eq!(stage.event_era_for_publish(), 1);
     let head_before = stage.current_head();
-    let (registry, instances, installed_targets) = latest_m1_sources();
+    let source_world = m1_source_world();
     let sources = ModuleSelectionSources {
-        registry: &registry,
-        instances: &instances,
-        installed_targets: &installed_targets,
+        modules: ModuleReadView::base(&source_world),
     };
     let event = moved_event();
 
@@ -255,11 +248,9 @@ fn cancellation_during_indexed_precheck_poison_latches_the_real_transaction_and_
     let mut sink = fixture.pages.clone();
     let control = indexed_control(&fixture, &mut ctx, &mut tx, &mut sink);
     let stage = TrustedCommandStage::new_indexed(&fixture.owner.state().world, &control).unwrap();
-    let (registry, instances, installed_targets) = latest_m1_sources();
+    let source_world = m1_source_world();
     let sources = ModuleSelectionSources {
-        registry: &registry,
-        instances: &instances,
-        installed_targets: &installed_targets,
+        modules: ModuleReadView::base(&source_world),
     };
     cancelled.store(true, Ordering::SeqCst);
 
@@ -298,11 +289,9 @@ fn error_graph_memory_failure_is_paid_and_latches_before_return() {
     let mut sink = fixture.pages.clone();
     let control = indexed_control(&fixture, &mut ctx, &mut tx, &mut sink);
     let stage = TrustedCommandStage::new_indexed(&fixture.owner.state().world, &control).unwrap();
-    let (registry, instances, installed_targets) = latest_m1_sources();
+    let source_world = m1_source_world();
     let sources = ModuleSelectionSources {
-        registry: &registry,
-        instances: &instances,
-        installed_targets: &installed_targets,
+        modules: ModuleReadView::base(&source_world),
     };
     let event = moved_event();
     let needed = std::mem::size_of::<WorldError>() + M1_STORAGE_MOVEMENT_ERA_REASON.len();

@@ -1,0 +1,150 @@
+use super::*;
+use crate::state::ModuleInstanceState;
+use oasis7_agent_api::world_action::ModuleInstallTarget;
+use oasis7_proto::memory_budget::MemoryBudget;
+fn work() -> CanonicalCborWorkV1 {
+    CanonicalCborWorkV1 {
+        visits_remaining: 100000,
+        bytes_remaining: 1 << 20,
+        max_depth: 64,
+        max_map_keys: 1024,
+        max_key_bytes: 1 << 16,
+    }
+}
+fn quota() -> ValueIoBudget {
+    ValueIoBudget {
+        nodes_remaining: 100000,
+        read_bytes_remaining: 1 << 20,
+        write_bytes_remaining: 1 << 20,
+    }
+}
+fn instance() -> ModuleInstanceState {
+    ModuleInstanceState {
+        instance_id: "instance".into(),
+        module_id: "module".into(),
+        module_version: "v1".into(),
+        wasm_hash: "hash".into(),
+        owner_agent_id: "owner".into(),
+        install_target: ModuleInstallTarget::LocationInfrastructure {
+            location_id: "location".into(),
+        },
+        active: true,
+        installed_at: 17,
+    }
+}
+#[test]
+fn instance_clone_exact_budget_and_source_drop_preserve_owner() {
+    let n = size_of::<ModuleInstanceState>() + 8 + 6 + 2 + 4 + 5 + 8;
+    for available in [0, n - 1, n] {
+        let memory = MemoryBudget::new(1024 + available, 0).unwrap();
+        let mut q = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 100000, || false).unwrap();
+        let mut source = instance();
+        source.instance_id.reserve(2048);
+        let result = ctx.clone_tick_module_instance_graph(&source, n);
+        if available < n {
+            assert!(result.is_err());
+            assert!(ctx.is_poisoned());
+            assert_eq!(memory.used(), 1024);
+        } else {
+            let owned = result.unwrap();
+            assert_eq!(owned.value(), &instance());
+            drop(source);
+            drop(ctx);
+            assert_eq!(memory.used(), n);
+            drop(owned);
+            assert_eq!(memory.used(), 0);
+        }
+    }
+}
+#[test]
+fn instance_parts_and_target_variants_move_only_to_empty_same_pool_slot() {
+    let memory = MemoryBudget::new(4 << 20, 0).unwrap();
+    let foreign = MemoryBudget::new(4 << 20, 0).unwrap();
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 100000, || false).unwrap();
+    let source = instance();
+    let owned = ctx
+        .construct_tick_module_instance(ModuleInstanceStateParts::borrow_fields(&source), 1 << 20)
+        .unwrap();
+    assert_eq!(owned.value(), &source);
+    let mut slot = None;
+    let mut wrong = foreign.reserve(0, MemoryClass::Ordinary).unwrap();
+    assert!(owned.prepare_into_slot(&mut slot, &mut wrong).is_err());
+    assert!(slot.is_none());
+    for source in [
+        ModuleInstallTarget::SelfAgent,
+        ModuleInstallTarget::LocationInfrastructure {
+            location_id: "site".into(),
+        },
+    ] {
+        let owned = ctx
+            .construct_tick_module_install_target(
+                ModuleInstallTargetParts::borrow_fields(&source),
+                1 << 20,
+            )
+            .unwrap();
+        assert_eq!(owned.value(), &source);
+        let mut fee = memory.reserve(0, MemoryClass::Ordinary).unwrap();
+        let mut slot = None;
+        owned.prepare_into_slot(&mut slot, &mut fee).unwrap();
+        assert_eq!(slot.as_ref(), Some(&source));
+        drop(slot);
+        drop(fee);
+    }
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn module_record_parts_preserve_complete_manifest_and_move_fee_lifetime() {
+    use oasis7_wasm_abi::{ModuleKind, ModuleLimits, ModuleManifest, ModuleRecord, ModuleRole};
+    let source = ModuleRecord {
+        manifest: ModuleManifest {
+            module_id: "module".into(),
+            name: "Original name".into(),
+            version: "v1".into(),
+            kind: ModuleKind::Reducer,
+            role: ModuleRole::Rule,
+            wasm_hash: "hash".into(),
+            interface_version: "wasm-1".into(),
+            exports: vec!["reduce".into()],
+            subscriptions: vec![],
+            required_caps: vec!["original-cap".into()],
+            abi_contract: Default::default(),
+            artifact_identity: None,
+            limits: ModuleLimits::default(),
+        },
+        registered_at: 27,
+        registered_by: "registrar".into(),
+        audit_event_id: Some(91),
+    };
+    let memory = MemoryBudget::new(4 << 20, 0).unwrap();
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 100000, || false).unwrap();
+    let clone = ctx
+        .clone_tick_module_record_graph(&source, 1 << 20)
+        .unwrap();
+    let built = ctx
+        .construct_tick_module_record(ModuleRecordParts::borrow_fields(&source), 1 << 20)
+        .unwrap();
+    assert_eq!(clone.value(), &source);
+    assert_eq!(built.value(), &source);
+    ctx.visit_tick_module_record_drop_source(clone.value(), 0)
+        .unwrap();
+    drop(source);
+    drop(clone);
+    let mut fee = memory.reserve(0, MemoryClass::Ordinary).unwrap();
+    let mut slot = None;
+    built.prepare_into_slot(&mut slot, &mut fee).unwrap();
+    drop(ctx);
+    assert_eq!(slot.as_ref().unwrap().audit_event_id, Some(91));
+    assert_eq!(
+        slot.as_ref().unwrap().manifest.required_caps,
+        ["original-cap"]
+    );
+    assert!(memory.used() > 0);
+    drop(slot);
+    drop(fee);
+    assert_eq!(memory.used(), 0);
+}

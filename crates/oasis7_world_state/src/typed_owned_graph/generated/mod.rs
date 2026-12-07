@@ -10,4 +10,6 @@ mod types_005;
 pub use parts_000::*;
 mod parts_001;
 pub use parts_001::*;
+mod parts_002;
+pub use parts_002::*;
 pub(super) mod registration;

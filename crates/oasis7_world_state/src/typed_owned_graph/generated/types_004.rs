@@ -146,6 +146,18 @@ location_id:String,
 },
 });
 
+// Source: crates/oasis7_world_state/src/state.rs :: ModuleInstanceState
+owned_struct!(crate::state::ModuleInstanceState,{
+instance_id:String,
+module_id:String,
+module_version:String,
+wasm_hash:String,
+owner_agent_id:String,
+install_target:oasis7_agent_api::world_action::ModuleInstallTarget,
+active:bool,
+installed_at:u64,
+});
+
 // Source: crates/oasis7_wasm_abi/src/lib.rs :: ModuleKind
 owned_enum!(oasis7_wasm_abi::ModuleKind,{
 Reducer,
@@ -184,6 +196,14 @@ owned_struct!(oasis7_agent_api::world_action::ModuleProfileChanges,{
 product_profiles:Vec<oasis7_wasm_abi::ProductProfileV1>,
 recipe_profiles:Vec<oasis7_wasm_abi::RecipeProfileV1>,
 factory_profiles:Vec<oasis7_wasm_abi::FactoryProfileV1>,
+});
+
+// Source: crates/oasis7_wasm_abi/src/lib.rs :: ModuleRecord
+owned_struct!(oasis7_wasm_abi::ModuleRecord,{
+manifest:oasis7_wasm_abi::ModuleManifest,
+registered_at:u64,
+registered_by:String,
+audit_event_id:Option<u64>,
 });
 
 // Source: crates/oasis7_wasm_abi/src/lib.rs :: ModuleRole
@@ -822,22 +842,4 @@ verdict:crate::rules::RuleVerdict,
 override_action:Option<oasis7_agent_api::world_action::Action>,
 cost:crate::rules::ResourceDelta,
 notes:Vec<String>,
-});
-
-// Source: crates/oasis7_world_state/src/rules.rs :: RuleDecisionRecord
-owned_struct!(crate::rules::RuleDecisionRecord,{
-action_id:u64,
-module_id:String,
-stage:oasis7_wasm_abi::ModuleSubscriptionStage,
-verdict:crate::rules::RuleVerdict,
-override_action:Option<oasis7_agent_api::world_action::Action>,
-cost:crate::rules::ResourceDelta,
-notes:Vec<String>,
-});
-
-// Source: crates/oasis7_world_state/src/rules.rs :: RuleVerdict
-owned_enum!(crate::rules::RuleVerdict,{
-Allow,
-Deny,
-Modify,
 });

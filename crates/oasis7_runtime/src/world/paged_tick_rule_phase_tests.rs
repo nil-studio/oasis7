@@ -1,4 +1,5 @@
 //! Component/real empty-route banks, not a full tick or worker-success claim.
+use super::module_read_view::ModuleReadView;
 use super::*;
 use crate::RuleDecisionMergeError;
 use crate::world::World;
@@ -258,16 +259,9 @@ fn complete_empty_rule_route_matches_hot_for_move_and_other_action_without_worke
             })
         };
         let sources = RulePhaseSources {
-            selection: ModuleSelectionSources {
-                registry: &base.module_registry,
-                instances: &base.state.module_instances,
-                installed_targets: &base.state.installed_module_targets,
-            },
             modules: PaidModuleSources {
-                registry: &base.module_registry,
+                modules: ModuleReadView::base(base),
                 world_manifest: &base.manifest,
-                artifacts: &base.module_artifact_bytes,
-                artifact_owners: &base.state.module_artifact_owners,
                 capabilities: &base.capabilities,
                 policies: &base.policies,
                 treasury: &base.state.resources,
@@ -409,16 +403,9 @@ fn actual_rule_invocation_builds_paid_input_and_keeps_missing_artifact_failure_b
         })
     };
     let sources = RulePhaseSources {
-        selection: ModuleSelectionSources {
-            registry: &base.module_registry,
-            instances: &base.state.module_instances,
-            installed_targets: &base.state.installed_module_targets,
-        },
         modules: PaidModuleSources {
-            registry: &base.module_registry,
+            modules: ModuleReadView::base(base),
             world_manifest: &base.manifest,
-            artifacts: &base.module_artifact_bytes,
-            artifact_owners: &base.state.module_artifact_owners,
             capabilities: &base.capabilities,
             policies: &base.policies,
             treasury: &base.state.resources,
@@ -709,16 +696,9 @@ fn route_publication_and_rule_audit_trim_between_phases_but_not_inside_a_phase()
         })
     };
     let sources = RulePhaseSources {
-        selection: ModuleSelectionSources {
-            registry: &base.module_registry,
-            instances: &base.state.module_instances,
-            installed_targets: &base.state.installed_module_targets,
-        },
         modules: PaidModuleSources {
-            registry: &base.module_registry,
+            modules: ModuleReadView::base(base),
             world_manifest: &base.manifest,
-            artifacts: &base.module_artifact_bytes,
-            artifact_owners: &base.state.module_artifact_owners,
             capabilities: &base.capabilities,
             policies: &base.policies,
             treasury: &base.state.resources,

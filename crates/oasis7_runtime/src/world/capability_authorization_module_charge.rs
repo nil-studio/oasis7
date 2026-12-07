@@ -6,6 +6,7 @@ use super::{
 #[cfg(test)]
 use crate::ModuleRuntimeChargeEvent;
 use crate::world::capability_authorization_command_stage::ModuleCallFailureForTarget;
+use crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView;
 use crate::world::{incremental_module_fee, paged_actions::PagedActionError};
 use crate::{ModuleManifest, WorldError, WorldEventBody};
 use oasis7_agent_api::{world_action::ResourceKind, world_resource::ResourceStock};
@@ -94,7 +95,7 @@ pub(in crate::world) struct OrdinaryRuntimeCharge<'a> {
     pub(in crate::world) output: &'a ModuleOutput,
 }
 pub(in crate::world) struct RuntimeChargeSources<'a> {
-    pub(in crate::world) artifact_owners: &'a BTreeMap<String, String>,
+    pub(in crate::world) modules: ModuleReadView<'a>,
     pub(in crate::world) treasury: &'a BTreeMap<ResourceKind, i64>,
 }
 // Every input-dependent field in the closed legacy StockError Debug source
@@ -311,8 +312,28 @@ impl TrustedCommandStage<'_> {
                 WorldError::JournalMismatch,
             )));
         }
-        lookup(io, sources.artifact_owners.len(), &call.manifest.wasm_hash)?;
-        let Some(payer) = sources.artifact_owners.get(&call.manifest.wasm_hash) else {
+        let payer = io
+            .with_io(|tx, _, _, ctx| {
+                tx.contribute(|_| {
+                    ctx.contribute(|ctx| {
+                        sources
+                            .modules
+                            .artifact_owner(&call.manifest.wasm_hash, ctx)
+                    })
+                })
+            })
+            .map_err(|error| {
+                let actual = if let Some((error, fee)) = io.take_owned_failure() {
+                    crate::world::effect_event_stage::StageError::PaidWorld { error, _fee: fee }
+                        .into()
+                } else if let Some(error) = io.take_failure() {
+                    error.into()
+                } else {
+                    error
+                };
+                ModuleCallFailureForTarget::Fatal(actual)
+            })?;
+        let Some(payer) = payer else {
             return Ok(());
         };
         let source_stock = read_stock(payer).map_err(|error| {

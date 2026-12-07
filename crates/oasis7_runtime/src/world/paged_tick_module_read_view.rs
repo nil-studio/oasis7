@@ -1,0 +1,619 @@
+//! The closed borrowed module source of one ordinary Frame.
+//! This is DATA, not invocation, lifecycle, or registration authority.
+use super::super::read_view::{LatestMapFee, latest};
+use super::super::{Admitted, Update};
+use crate::world::{World, paged_actions::PagedActionError};
+use oasis7_agent_api::world_action::ModuleInstallTarget;
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+use oasis7_wasm_abi::ModuleRecord;
+use oasis7_world_state::control_page_cbor::{
+    ControlPageContext, OwnedTickModuleInstallTarget, OwnedTickModuleInstance,
+    OwnedTickModuleRecord,
+};
+use oasis7_world_state::state::ModuleInstanceState;
+use std::{collections::BTreeMap, sync::Arc};
+#[path = "paged_tick_module_read_map.rs"]
+mod map;
+pub(in crate::world) use map::ReadBudget;
+use map::{ModuleReadDelta, ModuleReadIter, ModuleReadMap};
+
+type Records = BTreeMap<String, Update<Option<OwnedTickModuleRecord>>>;
+type Instances = BTreeMap<String, Update<Option<OwnedTickModuleInstance>>>;
+type Targets = BTreeMap<String, Update<Option<OwnedTickModuleInstallTarget>>>;
+type Text = BTreeMap<String, Update<Option<String>>>;
+type Blobs = BTreeMap<String, Update<Option<Vec<u8>>>>;
+
+pub(super) struct ModuleRows<'a> {
+    base: &'a World,
+    records: Records,
+    active: Text,
+    instances: Instances,
+    targets: Targets,
+    artifacts: Blobs,
+    owners: Text,
+    next_instance_id: u64,
+    // Actual maps and their values die before node funding.
+    structures: [LatestMapFee; 6],
+    memory: MemoryBudget,
+}
+/// Borrow the actual storage carrier; a shared base Arc can be reused without
+/// copying, while pending bytes require a separately admitted Arc constructor.
+#[derive(Clone, Copy)]
+pub(in crate::world) enum ModuleArtifactSource<'a> {
+    Shared(&'a Arc<[u8]>),
+    Pending(&'a [u8]),
+}
+impl ModuleArtifactSource<'_> {
+    pub(in crate::world) fn len(self) -> usize {
+        match self {
+            Self::Shared(bytes) => bytes.len(),
+            Self::Pending(bytes) => bytes.len(),
+        }
+    }
+}
+#[derive(Clone, Copy)]
+pub(in crate::world) struct ModuleReadView<'a> {
+    origin: Origin<'a>,
+}
+#[derive(Clone, Copy)]
+enum Origin<'a> {
+    Base(&'a World),
+    Latest(&'a ModuleRows<'a>),
+}
+fn identity<T>(value: &T) -> &T {
+    value
+}
+fn arc_bytes(value: &Arc<[u8]>) -> &[u8] {
+    value
+}
+fn check_pool<Q: ReadBudget>(valid: bool, budget: &mut Q) -> Result<(), Q::Error> {
+    if valid {
+        Ok(())
+    } else {
+        Err(budget.invalid("module source owner pool"))
+    }
+}
+fn record_pool<Q: ReadBudget>(
+    value: &OwnedTickModuleRecord,
+    budget: &mut Q,
+) -> Result<(), Q::Error> {
+    budget.work(1, 0)?;
+    let valid = budget
+        .memory_budget()
+        .is_some_and(|memory| value.uses_budget(memory));
+    check_pool(valid, budget)
+}
+fn instance_pool<Q: ReadBudget>(
+    value: &OwnedTickModuleInstance,
+    budget: &mut Q,
+) -> Result<(), Q::Error> {
+    budget.work(1, 0)?;
+    let valid = budget
+        .memory_budget()
+        .is_some_and(|memory| value.uses_budget(memory));
+    check_pool(valid, budget)
+}
+fn target_pool<Q: ReadBudget>(
+    value: &OwnedTickModuleInstallTarget,
+    budget: &mut Q,
+) -> Result<(), Q::Error> {
+    budget.work(1, 0)?;
+    let valid = budget
+        .memory_budget()
+        .is_some_and(|memory| value.uses_budget(memory));
+    check_pool(valid, budget)
+}
+fn no_extra_fee<T, Q: ReadBudget>(_: &T, _: &mut Q) -> Result<(), Q::Error> {
+    Ok(())
+}
+
+impl<'a> ModuleReadView<'a> {
+    pub(in crate::world) fn base(world: &'a World) -> Self {
+        Self {
+            origin: Origin::Base(world),
+        }
+    }
+    pub(super) fn latest(rows: &'a ModuleRows<'a>) -> Self {
+        Self {
+            origin: Origin::Latest(rows),
+        }
+    }
+    fn world(self) -> &'a World {
+        match self.origin {
+            Origin::Base(world) => world,
+            Origin::Latest(rows) => rows.base,
+        }
+    }
+    fn rows(self) -> Option<&'a ModuleRows<'a>> {
+        match self.origin {
+            Origin::Base(_) => None,
+            Origin::Latest(rows) => Some(rows),
+        }
+    }
+    fn check<Q: ReadBudget>(self, budget: &mut Q) -> Result<(), Q::Error> {
+        budget.work(1, 0)?;
+        if let Some(rows) = self.rows() {
+            let valid = budget
+                .memory_budget()
+                .is_some_and(|memory| rows.memory.same_pool(memory));
+            check_pool(valid, budget)?;
+        }
+        Ok(())
+    }
+    fn records(self) -> ModuleReadMap<'a, ModuleRecord, OwnedTickModuleRecord, ModuleRecord> {
+        ModuleReadMap::new(
+            &self.world().module_registry.records,
+            self.rows().map(|r| ModuleReadDelta {
+                map: &r.records,
+                nodes: &r.structures[0],
+            }),
+            identity,
+            OwnedTickModuleRecord::value,
+        )
+    }
+    fn active(self) -> ModuleReadMap<'a, String, String, str> {
+        ModuleReadMap::new(
+            &self.world().module_registry.active,
+            self.rows().map(|r| ModuleReadDelta {
+                map: &r.active,
+                nodes: &r.structures[1],
+            }),
+            String::as_str,
+            String::as_str,
+        )
+    }
+    fn instances(
+        self,
+    ) -> ModuleReadMap<'a, ModuleInstanceState, OwnedTickModuleInstance, ModuleInstanceState> {
+        ModuleReadMap::new(
+            &self.world().state.module_instances,
+            self.rows().map(|r| ModuleReadDelta {
+                map: &r.instances,
+                nodes: &r.structures[2],
+            }),
+            identity,
+            OwnedTickModuleInstance::value,
+        )
+    }
+    fn targets(
+        self,
+    ) -> ModuleReadMap<'a, ModuleInstallTarget, OwnedTickModuleInstallTarget, ModuleInstallTarget>
+    {
+        ModuleReadMap::new(
+            &self.world().state.installed_module_targets,
+            self.rows().map(|r| ModuleReadDelta {
+                map: &r.targets,
+                nodes: &r.structures[3],
+            }),
+            identity,
+            OwnedTickModuleInstallTarget::value,
+        )
+    }
+    pub(in crate::world) fn record<Q: ReadBudget>(
+        self,
+        key: &str,
+        budget: &mut Q,
+    ) -> Result<Option<&'a ModuleRecord>, Q::Error> {
+        self.check(budget)?;
+        self.records().get(key, budget, record_pool)
+    }
+    pub(in crate::world) fn active_version<Q: ReadBudget>(
+        self,
+        key: &str,
+        budget: &mut Q,
+    ) -> Result<Option<&'a str>, Q::Error> {
+        self.check(budget)?;
+        self.active().get(key, budget, no_extra_fee)
+    }
+    pub(in crate::world) fn instance<Q: ReadBudget>(
+        self,
+        key: &str,
+        budget: &mut Q,
+    ) -> Result<Option<&'a ModuleInstanceState>, Q::Error> {
+        self.check(budget)?;
+        self.instances().get(key, budget, instance_pool)
+    }
+    pub(in crate::world) fn target<Q: ReadBudget>(
+        self,
+        key: &str,
+        budget: &mut Q,
+    ) -> Result<Option<&'a ModuleInstallTarget>, Q::Error> {
+        self.check(budget)?;
+        self.targets().get(key, budget, target_pool)
+    }
+    pub(in crate::world) fn artifact<Q: ReadBudget>(
+        self,
+        key: &str,
+        budget: &mut Q,
+    ) -> Result<Option<&'a [u8]>, Q::Error> {
+        self.check(budget)?;
+        ModuleReadMap::new(
+            &self.world().module_artifact_bytes,
+            self.rows().map(|r| ModuleReadDelta {
+                map: &r.artifacts,
+                nodes: &r.structures[4],
+            }),
+            arc_bytes,
+            Vec::as_slice,
+        )
+        .get(key, budget, no_extra_fee)
+    }
+    pub(in crate::world) fn artifact_source<Q: ReadBudget>(
+        self,
+        key: &str,
+        budget: &mut Q,
+    ) -> Result<Option<ModuleArtifactSource<'a>>, Q::Error> {
+        self.check(budget)?;
+        ModuleReadMap::new(
+            &self.world().module_artifact_bytes,
+            self.rows().map(|r| ModuleReadDelta {
+                map: &r.artifacts,
+                nodes: &r.structures[4],
+            }),
+            arc_bytes,
+            Vec::as_slice,
+        )
+        .get_projected(
+            key,
+            budget,
+            no_extra_fee,
+            ModuleArtifactSource::Shared,
+            |bytes| ModuleArtifactSource::Pending(bytes.as_slice()),
+        )
+    }
+    pub(in crate::world) fn artifact_owner<Q: ReadBudget>(
+        self,
+        key: &str,
+        budget: &mut Q,
+    ) -> Result<Option<&'a str>, Q::Error> {
+        self.check(budget)?;
+        ModuleReadMap::new(
+            &self.world().state.module_artifact_owners,
+            self.rows().map(|r| ModuleReadDelta {
+                map: &r.owners,
+                nodes: &r.structures[5],
+            }),
+            String::as_str,
+            String::as_str,
+        )
+        .get(key, budget, no_extra_fee)
+    }
+    pub(in crate::world) fn next_instance_id<Q: ReadBudget>(
+        self,
+        budget: &mut Q,
+    ) -> Result<u64, Q::Error> {
+        self.check(budget)?;
+        budget.work(1, std::mem::size_of::<u64>() as u64)?;
+        Ok(match self.origin {
+            Origin::Base(world) => world.state.next_module_instance_id,
+            Origin::Latest(rows) => rows.next_instance_id,
+        })
+    }
+    pub(in crate::world) fn iter_instances<Q: ReadBudget>(
+        self,
+        budget: &mut Q,
+    ) -> Result<ModuleInstanceIter<'a>, Q::Error> {
+        self.check(budget)?;
+        Ok(ModuleInstanceIter(self.instances().iter(budget)?))
+    }
+    pub(in crate::world) fn iter_active<Q: ReadBudget>(
+        self,
+        budget: &mut Q,
+    ) -> Result<ActiveModuleIter<'a>, Q::Error> {
+        self.check(budget)?;
+        Ok(ActiveModuleIter(self.active().iter(budget)?))
+    }
+}
+pub(in crate::world) struct ModuleInstanceIter<'a>(
+    ModuleReadIter<'a, ModuleInstanceState, OwnedTickModuleInstance, ModuleInstanceState>,
+);
+impl<'a> ModuleInstanceIter<'a> {
+    pub(in crate::world) fn next<Q: ReadBudget>(
+        &mut self,
+        budget: &mut Q,
+    ) -> Result<Option<(&'a str, &'a ModuleInstanceState)>, Q::Error> {
+        self.0.next(budget, instance_pool)
+    }
+}
+pub(in crate::world) struct ActiveModuleIter<'a>(ModuleReadIter<'a, String, String, str>);
+impl<'a> ActiveModuleIter<'a> {
+    pub(in crate::world) fn next<Q: ReadBudget>(
+        &mut self,
+        budget: &mut Q,
+    ) -> Result<Option<(&'a str, &'a str)>, Q::Error> {
+        self.0.next(budget, no_extra_fee)
+    }
+}
+
+impl<'a> ModuleRows<'a> {
+    pub(super) fn new<C: FnMut() -> bool>(
+        base: &'a World,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, PagedActionError> {
+        ctx.contribute(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            // Six empty maps and six funding slots are constructed here;
+            // the original counter, base reference and pool handle are copied.
+            ctx.charge_work(1 + 7 * 6, std::mem::size_of::<Self>() as u64)?;
+            Ok(Self {
+                base,
+                records: BTreeMap::new(),
+                active: BTreeMap::new(),
+                instances: BTreeMap::new(),
+                targets: BTreeMap::new(),
+                artifacts: BTreeMap::new(),
+                owners: BTreeMap::new(),
+                next_instance_id: base.state.next_module_instance_id,
+                structures: std::array::from_fn(|_| LatestMapFee::default()),
+                memory: ctx.memory_budget().clone(),
+            })
+        })
+    }
+    pub(super) fn view(&self) -> ModuleReadView<'_> {
+        ModuleReadView::latest(self)
+    }
+    fn check<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        ctx.qualify_owned_control_allocations()?;
+        ctx.charge_work(1, 0)?;
+        if !self.memory.same_pool(ctx.memory_budget()) {
+            return Err(PagedActionError::Invalid("module rows pool"));
+        }
+        Ok(())
+    }
+}
+impl ModuleRows<'_> {
+    pub(super) fn contribute_record<C: FnMut() -> bool>(
+        &mut self,
+        key: &str,
+        value: Option<OwnedTickModuleRecord>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        ctx.contribute(|ctx| {
+            self.check(ctx)?;
+            ctx.charge_work(1, 0)?;
+            if let Some(value) = &value {
+                if !value.uses_budget(ctx.memory_budget()) {
+                    return Err(PagedActionError::Invalid("module contribution value pool"));
+                }
+            }
+            super::agents::pay_lookup(self.records.len(), key, ctx)?;
+            if let Some((physical, old)) = self.records.get_key_value(key) {
+                check_replaced_keys(physical, old, ctx)?;
+                if let Some(old) = &old.value {
+                    ctx.charge_work(1, 0)?;
+                    if !old.uses_budget(ctx.memory_budget()) {
+                        return Err(PagedActionError::Invalid("module replaced value pool"));
+                    }
+                    ctx.visit_tick_module_record_drop_source(old.value(), 0)?;
+                }
+            }
+            let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+            let update = Update::new(key, Admitted::new(value, marker), ctx)?;
+            latest(&mut self.records, &mut self.structures[0], update, ctx)
+        })
+    }
+    pub(super) fn contribute_instance<C: FnMut() -> bool>(
+        &mut self,
+        key: &str,
+        value: Option<OwnedTickModuleInstance>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        ctx.contribute(|ctx| {
+            self.check(ctx)?;
+            ctx.charge_work(1, 0)?;
+            if let Some(value) = &value {
+                if !value.uses_budget(ctx.memory_budget()) {
+                    return Err(PagedActionError::Invalid("module contribution value pool"));
+                }
+            }
+            super::agents::pay_lookup(self.instances.len(), key, ctx)?;
+            if let Some((physical, old)) = self.instances.get_key_value(key) {
+                check_replaced_keys(physical, old, ctx)?;
+                if let Some(old) = &old.value {
+                    ctx.charge_work(1, 0)?;
+                    if !old.uses_budget(ctx.memory_budget()) {
+                        return Err(PagedActionError::Invalid("module replaced value pool"));
+                    }
+                    ctx.visit_tick_module_instance_drop_source(old.value(), 0)?;
+                }
+            }
+            let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+            let update = Update::new(key, Admitted::new(value, marker), ctx)?;
+            latest(&mut self.instances, &mut self.structures[2], update, ctx)
+        })
+    }
+    pub(super) fn contribute_target<C: FnMut() -> bool>(
+        &mut self,
+        key: &str,
+        value: Option<OwnedTickModuleInstallTarget>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        ctx.contribute(|ctx| {
+            self.check(ctx)?;
+            ctx.charge_work(1, 0)?;
+            if let Some(value) = &value {
+                if !value.uses_budget(ctx.memory_budget()) {
+                    return Err(PagedActionError::Invalid("module contribution value pool"));
+                }
+            }
+            super::agents::pay_lookup(self.targets.len(), key, ctx)?;
+            if let Some((physical, old)) = self.targets.get_key_value(key) {
+                check_replaced_keys(physical, old, ctx)?;
+                if let Some(old) = &old.value {
+                    ctx.charge_work(1, 0)?;
+                    if !old.uses_budget(ctx.memory_budget()) {
+                        return Err(PagedActionError::Invalid("module replaced value pool"));
+                    }
+                    ctx.visit_tick_module_install_target_drop_source(old.value(), 0)?;
+                }
+            }
+            let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+            let update = Update::new(key, Admitted::new(value, marker), ctx)?;
+            latest(&mut self.targets, &mut self.structures[3], update, ctx)
+        })
+    }
+}
+impl ModuleRows<'_> {
+    pub(super) fn contribute_next_instance_id<C: FnMut() -> bool>(
+        &mut self,
+        value: u64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        ctx.contribute(|ctx| {
+            self.check(ctx)?;
+            ctx.charge_work(1, std::mem::size_of::<u64>() as u64)?;
+            self.next_instance_id = value;
+            Ok(())
+        })
+    }
+    pub(super) fn contribute_active<C: FnMut() -> bool>(
+        &mut self,
+        key: &str,
+        value: Option<&str>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        ctx.contribute(|ctx| {
+            self.check(ctx)?;
+            contribute_text(
+                &mut self.active,
+                &mut self.structures[1],
+                key,
+                value,
+                maximum,
+                ctx,
+            )
+        })
+    }
+    pub(super) fn contribute_artifact_owner<C: FnMut() -> bool>(
+        &mut self,
+        key: &str,
+        value: Option<&str>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        ctx.contribute(|ctx| {
+            self.check(ctx)?;
+            contribute_text(
+                &mut self.owners,
+                &mut self.structures[5],
+                key,
+                value,
+                maximum,
+                ctx,
+            )
+        })
+    }
+    pub(super) fn contribute_artifact<C: FnMut() -> bool>(
+        &mut self,
+        key: &str,
+        value: Option<&[u8]>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        ctx.contribute(|ctx| {
+            self.check(ctx)?;
+            let length = value.map_or(0, <[u8]>::len);
+            let bytes = std::mem::size_of::<Option<Vec<u8>>>()
+                .checked_add(length)
+                .ok_or(PagedActionError::Invalid("module blob size"))?;
+            if bytes > maximum {
+                return Err(PagedActionError::Invalid("module blob maximum"));
+            }
+            ctx.charge_work(2, bytes as u64)?;
+            let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+            let value = value.map(|source| source.to_vec());
+            if value.as_ref().is_some_and(|v| v.capacity() != length) {
+                return Err(PagedActionError::Invalid("module blob capacity"));
+            }
+            let incoming = Admitted::new(value, fee);
+            super::agents::pay_lookup(self.artifacts.len(), key, ctx)?;
+            if let Some((physical, old)) = self.artifacts.get_key_value(key) {
+                check_replaced_keys(physical, old, ctx)?;
+                ctx.charge_work(1, old.value.as_ref().map_or(0, Vec::capacity) as u64)?;
+            }
+            let update = Update::new(key, incoming, ctx)?;
+            latest(&mut self.artifacts, &mut self.structures[4], update, ctx)
+        })
+    }
+}
+fn check_replaced_keys<V, C: FnMut() -> bool>(
+    physical: &String,
+    old: &Update<V>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(), PagedActionError> {
+    ctx.charge_work(2, (std::mem::size_of::<String>() * 2) as u64)?;
+    let bytes = physical
+        .capacity()
+        .checked_add(old.key.capacity())
+        .ok_or(PagedActionError::Invalid("module replaced keys size"))?;
+    ctx.charge_work(2, bytes as u64)?;
+    if !old.fee.uses_budget(ctx.memory_budget()) || !old._key_fee.uses_budget(ctx.memory_budget()) {
+        return Err(PagedActionError::Invalid("module replaced row pool"));
+    }
+    Ok(())
+}
+fn contribute_text<C: FnMut() -> bool>(
+    map: &mut Text,
+    nodes: &mut LatestMapFee,
+    key: &str,
+    value: Option<&str>,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(), PagedActionError> {
+    let length = value.map_or(0, str::len);
+    let bytes = std::mem::size_of::<Option<String>>()
+        .checked_add(length)
+        .ok_or(PagedActionError::Invalid("module text size"))?;
+    if bytes > maximum {
+        return Err(PagedActionError::Invalid("module text maximum"));
+    }
+    ctx.charge_work(2, bytes as u64)?;
+    let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+    let value = value.map(str::to_owned);
+    if value.as_ref().is_some_and(|v| v.capacity() != length) {
+        return Err(PagedActionError::Invalid("module text capacity"));
+    }
+    let incoming = Admitted::new(value, fee);
+    super::agents::pay_lookup(map.len(), key, ctx)?;
+    if let Some((physical, old)) = map.get_key_value(key) {
+        check_replaced_keys(physical, old, ctx)?;
+        ctx.charge_work(1, old.value.as_ref().map_or(0, String::capacity) as u64)?;
+    }
+    let update = Update::new(key, incoming, ctx)?;
+    latest(map, nodes, update, ctx)
+}
+
+// Read errors are returned through the caller's actual ctx/transaction
+// contribution boundary; a failed latest lookup never retries the base.
+impl<C: FnMut() -> bool> ReadBudget for ControlPageContext<'_, C> {
+    type Error = PagedActionError;
+    fn work(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error> {
+        self.charge_work(visits, bytes)
+            .map_err(PagedActionError::from)
+    }
+    fn invalid(&mut self, reason: &'static str) -> Self::Error {
+        PagedActionError::Invalid(reason)
+    }
+    fn check_fee(
+        &mut self,
+        fee: &oasis7_proto::memory_budget::MemoryReservation,
+    ) -> Result<(), Self::Error> {
+        self.charge_work(1, 0)?;
+        if fee.uses_budget(ControlPageContext::memory_budget(self)) {
+            Ok(())
+        } else {
+            Err(PagedActionError::Invalid("module read row pool"))
+        }
+    }
+    fn memory_budget(&self) -> Option<&MemoryBudget> {
+        Some(ControlPageContext::memory_budget(self))
+    }
+}
+
+#[cfg(test)]
+#[path = "paged_tick_module_read_view_tests.rs"]
+mod tests;

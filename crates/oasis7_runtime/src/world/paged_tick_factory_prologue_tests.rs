@@ -324,17 +324,47 @@ fn first_route_failure_keeps_the_complete_published_batch_private_and_preserves_
     let mut sink = p.clone();
     let control =
         IndexedCommandControl::new(&mut tx, &p, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
+    let original_owner_state = serde_cbor::to_vec(&owner.state().world.state).unwrap();
+    let original_owner_roots = owner.roots().clone();
     let mut frame =
         TickFrame::begin(&owner, &control).unwrap_or_else(|error| panic!("begin: {error:?}"));
     let mut hot = owner.state().world.clone();
     hot.state.time = frame.clock.time();
     let original_events = hot.process_factory_depreciation().unwrap();
     assert_eq!(original_events.len(), 2);
-    let expected_error = hot.route_event_to_modules(&original_events[0], &mut MustNotCall);
+    // The actual Hot staged call has no failure suffix; its outer route
+    // boundary discards that candidate and publishes one failure audit. This
+    // loader failure precedes input decoding and never enters the sandbox.
+    let hot_route_base = hot.clone();
+    let mut hot_candidate =
+        crate::world::capability_authorization_command_stage::TrustedCommandStage::new(
+            &hot_route_base,
+        )
+        .unwrap();
+    let record = &hot_route_base.module_registry.records
+        [&ModuleRegistry::record_key("depreciation-rule", "1")];
+    let candidate_failure = hot_candidate.execute_module_call_with_manifest_and_state_key(
+        "depreciation-rule",
+        "depreciation-rule",
+        &record.manifest,
+        format!("event-{}-depreciation-rule", original_events[0].id),
+        Vec::new(),
+        &mut MustNotCall,
+    );
     assert!(matches!(
-        expected_error,
+        &candidate_failure,
         Err(crate::WorldError::ModuleCallFailed { .. })
     ));
+    assert!(hot_candidate.indexed_events_for_test().is_empty());
+    let expected_error = hot.route_event_to_modules(&original_events[0], &mut MustNotCall);
+    assert!(matches!(
+        &expected_error,
+        Err(crate::WorldError::ModuleCallFailed { .. })
+    ));
+    assert_eq!(
+        candidate_failure.as_ref().err(),
+        expected_error.as_ref().err()
+    );
     let expected_audit = hot.journal.events.last().unwrap();
     let cancelled = AtomicBool::new(false);
     let mut worker = RawCommandWorker {
@@ -361,16 +391,22 @@ fn first_route_failure_keeps_the_complete_published_batch_private_and_preserves_
         frame.factory_prologue,
         FactoryPrologueState::Running
     ));
+    let private_events = frame
+        .commands
+        .stage
+        .as_ref()
+        .unwrap()
+        .indexed_events_for_test();
     assert_eq!(
-        frame
-            .commands
-            .stage
-            .as_ref()
-            .unwrap()
-            .indexed_events_for_test(),
-        original_events.as_slice(),
-        "all original bodies publish before the first route; audit remains failure DATA",
+        &private_events[..original_events.len()],
+        original_events.as_slice()
     );
+    assert_eq!(private_events.len(), original_events.len() + 1);
+    // PaidTarget preserves the same interpreter's VM failure audit in its
+    // failed private Stage. This is not installed into the canonical owner.
+    // In this first-call/no-output fixture it equals Hot's outer full journal.
+    assert_eq!(private_events, hot.journal.events.as_slice());
+    assert_eq!(private_events.last(), Some(expected_audit));
     let mut probe_q = quota();
     let mut probe =
         ControlPageContext::new(&memory, &mut probe_q, work(), 1_000_000, || false).unwrap();
@@ -395,6 +431,11 @@ fn first_route_failure_keeps_the_complete_published_batch_private_and_preserves_
     );
     assert_eq!(owner.state().world.state.time, 7);
     assert!(owner.state().world.journal.events.is_empty());
+    assert_eq!(
+        serde_cbor::to_vec(&owner.state().world.state).unwrap(),
+        original_owner_state
+    );
+    assert_eq!(owner.roots(), &original_owner_roots);
     control.with_io(|tx, _, _, ctx| {
         assert!(ctx.is_poisoned());
         assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());

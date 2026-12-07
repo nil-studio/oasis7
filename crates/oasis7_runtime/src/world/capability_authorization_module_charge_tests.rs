@@ -133,7 +133,6 @@ fn ordinary_charge_matches_both_hot_producers_and_original_event_fields() {
     hot_stage
         .try_charge_module_runtime("instance", "trace", &manifest, 1025, &output)
         .unwrap();
-    let owners = original.state.module_artifact_owners.clone();
     let treasury = original.state.resources.clone();
     let stock = original.state.agents["payer"].state.resources.clone();
     fixture!(original.clone(); memory,pages,owner,ctx,tx,sink,backend,stage; ||false);
@@ -148,7 +147,7 @@ fn ordinary_charge_matches_both_hot_producers_and_original_event_fields() {
                 output: &output,
             },
             RuntimeChargeSources {
-                artifact_owners: &owners,
+                modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(&owner.state().world),
                 treasury: &treasury,
             },
             |id| {
@@ -186,7 +185,6 @@ fn ordinary_charge_matches_both_hot_producers_and_original_event_fields() {
 #[test]
 fn ordinary_charge_latest_patch_insufficient_is_vm_data_and_empty_sources_skip() {
     let original = world(1, 2);
-    let owners = original.state.module_artifact_owners.clone();
     let treasury = original.state.resources.clone();
     let stock = original.state.agents["payer"].state.resources.clone();
     let manifest = manifest();
@@ -204,7 +202,7 @@ fn ordinary_charge_latest_patch_insufficient_is_vm_data_and_empty_sources_skip()
                     output: &output,
                 },
                 RuntimeChargeSources {
-                    artifact_owners: &owners,
+                    modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(&owner.state().world),
                     treasury: &treasury,
                 },
                 |_| Ok(Some(&stock)),
@@ -224,7 +222,7 @@ fn ordinary_charge_latest_patch_insufficient_is_vm_data_and_empty_sources_skip()
             output: &output,
         },
         RuntimeChargeSources {
-            artifact_owners: &owners,
+            modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(&owner.state().world),
             treasury: &treasury,
         },
         |_| Ok(Some(&stock)),
@@ -241,7 +239,10 @@ fn ordinary_charge_latest_patch_insufficient_is_vm_data_and_empty_sources_skip()
     assert_eq!(stage.events.len(), events);
     assert!(!backend.with_io(|_, _, _, ctx| ctx.is_poisoned()));
     for missing_agent in [false, true] {
-        let empty = BTreeMap::new();
+        let mut source_world = owner.state().world.clone();
+        if !missing_agent {
+            source_world.state.module_artifact_owners.clear();
+        }
         stage
             .try_charge_indexed_ordinary_module(
                 &backend,
@@ -253,7 +254,7 @@ fn ordinary_charge_latest_patch_insufficient_is_vm_data_and_empty_sources_skip()
                     output: &output,
                 },
                 RuntimeChargeSources {
-                    artifact_owners: if missing_agent { &owners } else { &empty },
+                    modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(&source_world),
                     treasury: &treasury,
                 },
                 |_| Ok(None),
@@ -281,7 +282,7 @@ fn ordinary_charge_latest_patch_insufficient_is_vm_data_and_empty_sources_skip()
                 output: &output,
             },
             RuntimeChargeSources {
-                artifact_owners: &owners,
+                modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(&owner.state().world),
                 treasury: &treasury,
             },
             |_| Ok(Some(&fresh)),
@@ -309,7 +310,6 @@ fn ordinary_charge_latest_patch_insufficient_is_vm_data_and_empty_sources_skip()
 fn ordinary_charge_resource_or_cancel_failure_never_installs_fields_or_event() {
     for mode in 0..2 {
         let original = world(10, 10);
-        let owners = original.state.module_artifact_owners.clone();
         let treasury = original.state.resources.clone();
         let stock = original.state.agents["payer"].state.resources.clone();
         let manifest = manifest();
@@ -337,7 +337,7 @@ fn ordinary_charge_resource_or_cancel_failure_never_installs_fields_or_event() {
                 output: &output,
             },
             RuntimeChargeSources {
-                artifact_owners: &owners,
+                modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(&owner.state().world),
                 treasury: &treasury,
             },
             |_| Ok(Some(&stock)),
@@ -423,7 +423,6 @@ fn runtime_charge_plan_and_shared_sequential_kernel_keep_same_kind_atomic_bounda
 #[test]
 fn indexed_charge_event_then_ordinary_charge_share_counter_and_latest_stock() {
     let original = world(10, 10);
-    let owners = original.state.module_artifact_owners.clone();
     let treasury = original.state.resources.clone();
     let stock = original.state.agents["payer"].state.resources.clone();
     let manifest = manifest();
@@ -469,7 +468,7 @@ fn indexed_charge_event_then_ordinary_charge_share_counter_and_latest_stock() {
                 output: &output,
             },
             RuntimeChargeSources {
-                artifact_owners: &owners,
+                modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(&owner.state().world),
                 treasury: &treasury,
             },
             |_| Ok(Some(&stock)),

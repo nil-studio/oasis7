@@ -3,6 +3,9 @@
 //! actual children; this does not claim the provider's allocation peak.
 use super::*;
 use crate::world::effect_event_stage::StageError;
+use crate::world::paged_actions::commands::authorization::tick::module_read_view::{
+    ModuleArtifactSource, ModuleReadView, ReadBudget,
+};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -89,11 +92,50 @@ pub(super) struct ModuleRequestTarget<'a> {
     pub(super) cache_fee: &'a mut MemoryReservation,
     pub(super) aggregate_fee: &'a mut MemoryReservation,
 }
+// This adapter preserves the original ControlPageError in the actual backend
+// first-cause slot; it never reclassifies a read failure as artifact absence.
+struct ArtifactBudget<'a, 'io, C> {
+    ctx: &'a mut ControlPageContext<'io, C>,
+}
+impl<C: FnMut() -> bool> ReadBudget for ArtifactBudget<'_, '_, C> {
+    type Error = ControlPageError;
+    fn work(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error> {
+        self.ctx.charge_work(visits, bytes)
+    }
+    fn invalid(&mut self, reason: &'static str) -> Self::Error {
+        ControlPageError::Invalid(reason)
+    }
+    fn check_fee(&mut self, fee: &MemoryReservation) -> Result<(), Self::Error> {
+        self.ctx.charge_work(1, 0)?;
+        if fee.uses_budget(self.ctx.memory_budget()) {
+            Ok(())
+        } else {
+            Err(ControlPageError::Invalid("raw artifact source fee pool"))
+        }
+    }
+    fn memory_budget(&self) -> Option<&oasis7_proto::memory_budget::MemoryBudget> {
+        Some(self.ctx.memory_budget())
+    }
+}
+fn read_artifact<'a, R, W, C>(
+    modules: ModuleReadView<'a>,
+    hash: &str,
+    io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+) -> Result<Option<ModuleArtifactSource<'a>>, WorldError>
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    io.record(
+        io.with_control(|_, _, _, ctx| modules.artifact_source(hash, &mut ArtifactBudget { ctx })),
+    )
+}
 pub(super) fn prepare_module_request<'cache, R, W, C>(
     target: ModuleRequestTarget<'cache>,
     io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
     input: IndexedModuleRequestInput<'_>,
-    artifacts: &BTreeMap<String, Arc<[u8]>>,
+    modules: ModuleReadView<'_>,
     recency: CacheRecency,
 ) -> Result<PreparedIndexedModuleRequest<'cache>, WorldError>
 where
@@ -176,17 +218,7 @@ where
                 2,
             )?;
             let loaded = if target.cache.peek(hash).is_none() {
-                let h = usize::BITS as usize - artifacts.len().max(1).leading_zeros() as usize;
-                let probes = (h + 2).checked_mul(12).ok_or(WorldError::JournalMismatch)?;
-                io.charge_work_at_depth(
-                    probes as u64,
-                    probes
-                        .checked_mul(hash.len())
-                        .and_then(|n| n.checked_mul(2))
-                        .ok_or(WorldError::JournalMismatch)? as u64,
-                    1,
-                )?;
-                Some(artifacts.get(hash))
+                Some(read_artifact(modules, hash, io)?)
             } else {
                 None
             };
@@ -276,19 +308,7 @@ where
         let bytes = if let Some(loaded) = preloaded {
             loaded
         } else {
-            let height = usize::BITS as usize - artifacts.len().max(1).leading_zeros() as usize;
-            let visits = (height + 2)
-                .checked_mul(12)
-                .ok_or(WorldError::JournalMismatch)?;
-            io.charge_work_at_depth(
-                visits as u64,
-                visits
-                    .checked_mul(hash.len())
-                    .and_then(|n| n.checked_mul(2))
-                    .ok_or(WorldError::JournalMismatch)? as u64,
-                1,
-            )?;
-            artifacts.get(hash)
+            read_artifact(modules, hash, io)?
         };
         let Some(bytes) = bytes else {
             return Ok(PreparedIndexedModuleRequest {
@@ -363,16 +383,36 @@ where
             }
             buffer_overlap = Some(fee);
         }
+        // Source fees remain with the actual borrowed ModuleReadView owner.
+        // Pending Vec bytes become an Arc only here, after the cache backing
+        // reservation above covers its qualified header+payload layout.
+        let bytes = match bytes {
+            ModuleArtifactSource::Shared(bytes) => Arc::clone(bytes),
+            ModuleArtifactSource::Pending(bytes) => {
+                io.record(io.with_control(|_, _, _, ctx| {
+                    ctx.qualify_owned_control_allocations()?;
+                    let copied = bytes
+                        .len()
+                        .checked_add(2 * std::mem::size_of::<usize>())
+                        .ok_or(ControlPageError::Invalid("raw artifact Arc work"))?;
+                    ctx.charge_work(4, copied as u64)?;
+                    Ok(())
+                }))?;
+                // Rust 1.96 alloc/sync.rs: u8's TrivialClone specialization
+                // allocates one padded ArcInner slice and copy_nonoverlapping.
+                Arc::<[u8]>::from(bytes)
+            }
+        };
         target.cache.insert(ModuleArtifact {
             wasm_hash: hash.clone(),
-            bytes: Arc::clone(bytes),
+            bytes: Arc::clone(&bytes),
         });
         target.additions.push(ModuleArtifact {
             wasm_hash: hash.clone(),
-            bytes: Arc::clone(bytes),
+            bytes: Arc::clone(&bytes),
         });
         drop(buffer_overlap); // the replaced Vec allocation is now gone
-        Arc::clone(bytes)
+        bytes
     };
     if request_fee.is_none() {
         io.charge_work_at_depth(6, request_bytes as u64, 2)?;
@@ -817,7 +857,7 @@ impl TrustedCommandStage<'_> {
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         input: IndexedModuleRequestInput<'_>,
-        artifacts: &BTreeMap<String, Arc<[u8]>>,
+        modules: ModuleReadView<'_>,
         recency: CacheRecency,
     ) -> Result<PreparedIndexedModuleRequest<'_>, WorldError> {
         prepare_module_request(
@@ -836,7 +876,7 @@ impl TrustedCommandStage<'_> {
             },
             io,
             input,
-            artifacts,
+            modules,
             recency,
         )
     }
@@ -860,7 +900,7 @@ impl TrustedCommandStage<'_> {
                 trace_id: &input.trace,
                 bytes: input.bytes.as_slice(),
             },
-            &base.module_artifact_bytes,
+            ModuleReadView::base(base),
             CacheRecency::Preserve,
         )?;
         let Some(request) = prepared.request() else {

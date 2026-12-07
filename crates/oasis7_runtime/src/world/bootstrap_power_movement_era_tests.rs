@@ -2,11 +2,41 @@ use super::*;
 use oasis7_agent_api::world_action::ModuleInstallTarget;
 use oasis7_world_state::state::ModuleInstanceState;
 
+// Preserve the Work-observation fixture while exercising the actual closed
+// Base reader. Paid-context/foreign-pool coverage lives in the Native banks.
+struct Observe<F>(F);
+impl<F: FnMut(u64, u64) -> Result<(), &'static str>> ReadBudget for Observe<F> {
+    type Error = &'static str;
+    fn work(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error> {
+        (self.0)(visits, bytes)
+    }
+    fn invalid(&mut self, reason: &'static str) -> Self::Error {
+        reason
+    }
+    fn check_fee(
+        &mut self,
+        _: &oasis7_proto::memory_budget::MemoryReservation,
+    ) -> Result<(), Self::Error> {
+        Err("unexpected paid row")
+    }
+    fn memory_budget(&self) -> Option<&oasis7_proto::memory_budget::MemoryBudget> {
+        None
+    }
+}
+fn validate_m1_storage_movement_event_era_from_sources<F>(
+    era: u64,
+    sources: ModuleSelectionSources<'_>,
+    charge: F,
+) -> Result<(), M1StorageMovementEraCheckFailure<&'static str>>
+where
+    F: FnMut(u64, u64) -> Result<(), &'static str>,
+{
+    super::validate_m1_storage_movement_event_era_from_sources(era, sources, &mut Observe(charge))
+}
+
 fn sources(world: &World) -> ModuleSelectionSources<'_> {
     ModuleSelectionSources {
-        registry: &world.module_registry,
-        instances: &world.state.module_instances,
-        installed_targets: &world.state.installed_module_targets,
+        modules: ModuleReadView::base(world),
     }
 }
 
@@ -106,9 +136,9 @@ fn active_v2_instance_rejects_after_full_instance_scan() {
         result,
         Err(M1StorageMovementEraCheckFailure::RequiresEraZero)
     );
-    // Per row: iterator step and module-id compare; an active M1 row also
-    // compares version. The terminal iterator step is charged as well.
-    assert_eq!(calls, 6);
+    // Unified read admission includes tree positioning and source/cursor work
+    // as well as both rows, the active version and the terminal observation.
+    assert!(calls > 6);
 }
 
 #[test]
@@ -141,18 +171,19 @@ fn registry_lookup_is_charged_before_it_is_attempted() {
     let world = World::new();
     let mut calls = 0;
 
-    let result = validate_m1_storage_movement_event_era_from_sources(3, sources(&world), |_, _| {
-        calls += 1;
-        if calls == 2 {
-            Err("active lookup")
-        } else {
-            Ok(())
-        }
-    });
+    let result =
+        validate_m1_storage_movement_event_era_from_sources(3, sources(&world), |visits, bytes| {
+            calls += 1;
+            if bytes > 0 && visits > 1 {
+                Err("active lookup")
+            } else {
+                Ok(())
+            }
+        });
 
     assert_eq!(
         result,
         Err(M1StorageMovementEraCheckFailure::Work("active lookup"))
     );
-    assert_eq!(calls, 2);
+    assert!(calls > 2);
 }

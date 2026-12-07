@@ -9,6 +9,9 @@ use super::super::{
 };
 use super::World;
 use super::module_runtime::ModuleSelectionSources;
+use super::paged_actions::commands::authorization::tick::module_read_view::{
+    ModuleReadView, ReadBudget,
+};
 
 const M1_BOOTSTRAP_WASM_MAX_MEM_BYTES: u64 = 64 * 1024 * 1024;
 const M1_BOOTSTRAP_WASM_MAX_GAS: u64 = 2_000_000;
@@ -20,78 +23,74 @@ pub(in crate::world) enum M1StorageMovementEraCheckFailure<E> {
     RequiresEraZero,
 }
 
-fn charge_era_work<E, F>(
-    charge: &mut F,
-    visits: u64,
-    bytes: u64,
-) -> Result<(), M1StorageMovementEraCheckFailure<E>>
-where
-    F: FnMut(u64, u64) -> Result<(), E>,
-{
-    charge(visits, bytes).map_err(M1StorageMovementEraCheckFailure::Work)
-}
-
-fn charge_era_string_compare<E, F>(
-    charge: &mut F,
+fn charge_era_string_compare<Q: ReadBudget>(
+    budget: &mut Q,
     left: &str,
     right: &str,
-) -> Result<(), M1StorageMovementEraCheckFailure<E>>
-where
-    F: FnMut(u64, u64) -> Result<(), E>,
-{
+) -> Result<(), M1StorageMovementEraCheckFailure<Q::Error>> {
     let bytes = u64::try_from(left.len().max(right.len()))
         .unwrap_or(u64::MAX)
         .saturating_mul(2);
-    charge_era_work(charge, 1, bytes)
+    budget
+        .work(1, bytes)
+        .map_err(M1StorageMovementEraCheckFailure::Work)
 }
 
-fn charge_era_active_lookup<E, F>(
-    charge: &mut F,
-    count: usize,
-    key: &str,
-) -> Result<(), M1StorageMovementEraCheckFailure<E>>
-where
-    F: FnMut(u64, u64) -> Result<(), E>,
-{
-    let height = (usize::BITS - count.max(1).leading_zeros()) as u64;
-    let visits = (height + 2) * 12;
-    let bytes = visits
-        .saturating_mul(u64::try_from(key.len()).unwrap_or(u64::MAX))
-        .saturating_mul(2);
-    charge_era_work(charge, visits, bytes)
+struct HotEraRead;
+impl ReadBudget for HotEraRead {
+    type Error = WorldError;
+    fn work(&mut self, _: u64, _: u64) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    fn invalid(&mut self, reason: &'static str) -> Self::Error {
+        WorldError::ModuleChangeInvalid {
+            reason: reason.to_owned(),
+        }
+    }
+    fn check_fee(
+        &mut self,
+        _: &oasis7_proto::memory_budget::MemoryReservation,
+    ) -> Result<(), Self::Error> {
+        Err(self.invalid("Hot movement era cannot read a paid module row"))
+    }
+    fn memory_budget(&self) -> Option<&oasis7_proto::memory_budget::MemoryBudget> {
+        None
+    }
 }
 
 /// Shared borrowed predicate for Hot and the paid ordinary movement precheck.
 /// The caller supplies the era and the latest selection view from its actual
 /// Stage; this helper does not substitute a base World view.
-pub(in crate::world) fn validate_m1_storage_movement_event_era_from_sources<E, F>(
+pub(in crate::world) fn validate_m1_storage_movement_event_era_from_sources<Q: ReadBudget>(
     event_era: u64,
     sources: ModuleSelectionSources<'_>,
-    mut charge: F,
-) -> Result<(), M1StorageMovementEraCheckFailure<E>>
-where
-    F: FnMut(u64, u64) -> Result<(), E>,
-{
+    budget: &mut Q,
+) -> Result<(), M1StorageMovementEraCheckFailure<Q::Error>> {
     if event_era == 0 {
         return Ok(());
     }
 
     let mut has_instances = false;
     let mut active_v2_instance = false;
-    let mut instances = sources.instances.values();
+    let mut instances = sources
+        .modules
+        .iter_instances(budget)
+        .map_err(M1StorageMovementEraCheckFailure::Work)?;
     loop {
-        // Charge the iterator step before it visits an entry, including its
-        // terminal `None`, so cancellation and limits precede every scan.
-        charge_era_work(&mut charge, 1, 0)?;
-        let Some(instance) = instances.next() else {
+        // The unified cursor pays positioning, each step and its terminal
+        // before reading either the base or the accepted latest delta.
+        let Some((_, instance)) = instances
+            .next(budget)
+            .map_err(M1StorageMovementEraCheckFailure::Work)?
+        else {
             break;
         };
-        charge_era_string_compare(&mut charge, &instance.module_id, M1_STORAGE_POWER_MODULE_ID)?;
+        charge_era_string_compare(budget, &instance.module_id, M1_STORAGE_POWER_MODULE_ID)?;
         if instance.module_id == M1_STORAGE_POWER_MODULE_ID {
             has_instances = true;
             if instance.active {
                 charge_era_string_compare(
-                    &mut charge,
+                    budget,
                     &instance.module_version,
                     M1_STORAGE_POWER_MODULE_VERSION,
                 )?;
@@ -103,14 +102,13 @@ where
     let active_v2 = if has_instances {
         active_v2_instance
     } else {
-        charge_era_active_lookup(
-            &mut charge,
-            sources.registry.active.len(),
-            M1_STORAGE_POWER_MODULE_ID,
-        )?;
-        match sources.registry.active.get(M1_STORAGE_POWER_MODULE_ID) {
+        match sources
+            .modules
+            .active_version(M1_STORAGE_POWER_MODULE_ID, budget)
+            .map_err(M1StorageMovementEraCheckFailure::Work)?
+        {
             Some(version) => {
-                charge_era_string_compare(&mut charge, version, M1_STORAGE_POWER_MODULE_VERSION)?;
+                charge_era_string_compare(budget, version, M1_STORAGE_POWER_MODULE_VERSION)?;
                 version == M1_STORAGE_POWER_MODULE_VERSION
             }
             None => false,
@@ -147,14 +145,12 @@ impl World {
         &self,
     ) -> Result<(), WorldError> {
         let sources = ModuleSelectionSources {
-            registry: &self.module_registry,
-            instances: &self.state.module_instances,
-            installed_targets: &self.state.installed_module_targets,
+            modules: ModuleReadView::base(self),
         };
         match validate_m1_storage_movement_event_era_from_sources(
             self.next_event_id_era,
             sources,
-            |_, _| Ok::<_, std::convert::Infallible>(()),
+            &mut HotEraRead,
         ) {
             Ok(()) => Ok(()),
             Err(M1StorageMovementEraCheckFailure::RequiresEraZero) => {
@@ -162,7 +158,7 @@ impl World {
                     reason: M1_STORAGE_MOVEMENT_ERA_REASON.to_owned(),
                 })
             }
-            Err(M1StorageMovementEraCheckFailure::Work(never)) => match never {},
+            Err(M1StorageMovementEraCheckFailure::Work(error)) => Err(error),
         }
     }
 

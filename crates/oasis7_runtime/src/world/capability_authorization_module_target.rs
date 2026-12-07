@@ -11,6 +11,7 @@ use super::{
     construct_module_business_error, construct_vm_failure,
 };
 use crate::world::paged_actions::PagedActionError;
+use crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView;
 use crate::world::paged_actions::commands::authorization::tick::{
     manifest_hash::{ManifestHashOutcome, ManifestHashSource, hash_manifest},
     module_failure::construct_hash_business_error,
@@ -29,13 +30,12 @@ use oasis7_world_state::control_page_cbor::{
     ModuleStateUpdateParts, OwnedTickEffectIntent, OwnedTickModuleManifest, PaidModuleOutput,
     TickEventMeta, WorldEventBodyParts,
 };
-use std::{collections::BTreeMap, mem::size_of, sync::Arc};
+use std::{collections::BTreeMap, mem::size_of};
 
+#[derive(Clone, Copy)]
 pub(in crate::world) struct PaidModuleSources<'a> {
-    pub(in crate::world) registry: &'a ModuleRegistry,
+    pub(in crate::world) modules: ModuleReadView<'a>,
     pub(in crate::world) world_manifest: &'a Manifest,
-    pub(in crate::world) artifacts: &'a BTreeMap<String, Arc<[u8]>>,
-    pub(in crate::world) artifact_owners: &'a BTreeMap<String, String>,
     pub(in crate::world) capabilities: &'a BTreeMap<String, CapabilityGrant>,
     pub(in crate::world) policies: &'a PolicySet,
     pub(in crate::world) treasury: &'a BTreeMap<ResourceKind, i64>,
@@ -62,23 +62,6 @@ pub(in crate::world) struct PaidModuleCallTarget<
     sources: PaidModuleSources<'source>,
     maximum_owned: usize,
     _fee: MemoryReservation,
-}
-
-fn lookup<C: FnMut() -> bool>(
-    ctx: &mut ControlPageContext<'_, C>,
-    count: usize,
-    key: &str,
-) -> Result<(), PagedActionError> {
-    let height = usize::BITS as usize - count.max(1).leading_zeros() as usize;
-    let visits = (height + 2)
-        .checked_mul(12)
-        .ok_or(PagedActionError::Invalid("module source lookup work"))?;
-    let bytes = visits
-        .checked_mul(key.len())
-        .and_then(|n| n.checked_mul(2))
-        .ok_or(PagedActionError::Invalid("module source lookup bytes"))?;
-    ctx.charge_work_at_depth(visits as u64, bytes as u64, 1)?;
-    Ok(())
 }
 
 impl<'call, 'world, 'io, 'parent, 'ctx, 'source, R, W, C>
@@ -182,16 +165,18 @@ where
         &self,
         module_id: &str,
     ) -> Result<Self::Manifest, ModulePreparationFaultOf<Self>> {
-        let outcome = self.control.with_io(|tx, _, _, ctx| {
-            tx.contribute(|_| {
-                ctx.contribute(
+        let outcome =
+            self.control.with_io(|tx, _, _, ctx| {
+                tx.contribute(|_| {
+                    ctx.contribute(
                         |ctx| -> Result<
                             Result<Self::Manifest, Self::BusinessFailure>,
                             PagedActionError,
                         > {
                             ctx.qualify_owned_control_allocations()?;
-                            lookup(ctx, self.sources.registry.active.len(), module_id)?;
-                            let Some(version) = self.sources.registry.active.get(module_id) else {
+                            let Some(version) =
+                                self.sources.modules.active_version(module_id, ctx)?
+                            else {
                                 return Ok(Err(construct_module_business_error(
                                     ModuleBusinessErrorParts::ModuleChangeInvalid {
                                         prefix: "module not active ",
@@ -225,8 +210,7 @@ where
                             })?;
                             let key = fee.retain(key);
                             drop(phase);
-                            lookup(ctx, self.sources.registry.records.len(), key.as_str())?;
-                            let Some(record) = self.sources.registry.records.get(key.as_str())
+                            let Some(record) = self.sources.modules.record(key.as_str(), ctx)?
                             else {
                                 return Ok(Err(construct_module_business_error(
                                     ModuleBusinessErrorParts::ModuleChangeInvalid {
@@ -242,8 +226,8 @@ where
                             )?))
                         },
                     )
-            })
-        });
+                })
+            });
         match outcome {
             Ok(Ok(manifest)) => Ok(manifest),
             Ok(Err(error)) => Err(ModulePreparationFailure::Business(error)),
@@ -301,7 +285,7 @@ where
                 bytes: input.as_slice(),
                 manifest,
             },
-            self.sources.artifacts,
+            self.sources.modules,
             sandbox,
         )
     }
@@ -435,7 +419,7 @@ where
                 output,
             },
             RuntimeChargeSources {
-                artifact_owners: self.sources.artifact_owners,
+                modules: self.sources.modules,
                 treasury: self.sources.treasury,
             },
             |payer| (self.sources.read_stock)(payer),

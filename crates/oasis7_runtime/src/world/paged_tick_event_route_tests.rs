@@ -1,4 +1,5 @@
 //! Actual original routing/error oracle; not a full tick or worker-success claim.
+use super::module_read_view::ModuleReadView;
 use super::*;
 use crate::world::capability_authorization_command_stage::ModuleBusinessFailureView;
 use crate::world::paged_actions::tests::{bootstrap, limits, pages, parent, quota, work};
@@ -111,16 +112,9 @@ fn event_route_matches_original_empty_prepare_failure_and_missing_artifact_failu
             panic!("artifact/prepare/selection must precede stock access");
         };
         let sources = EventRouteSources {
-            selection: ModuleSelectionSources {
-                registry: &base.module_registry,
-                instances: &base.state.module_instances,
-                installed_targets: &base.state.installed_module_targets,
-            },
             modules: PaidModuleSources {
-                registry: &base.module_registry,
+                modules: ModuleReadView::base(base),
                 world_manifest: &base.manifest,
-                artifacts: &base.module_artifact_bytes,
-                artifact_owners: &base.state.module_artifact_owners,
                 capabilities: base.capabilities(),
                 policies: base.policies(),
                 treasury: &base.state.resources,
