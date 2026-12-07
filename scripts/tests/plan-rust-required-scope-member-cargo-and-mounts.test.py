@@ -876,6 +876,143 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
                 bad_head = self.commit()
                 self.assertEqual(selector.select(v3_cfg, self.base, bad_head, profile='pr-fast')['scope'], 'full')
 
+    def test_scoped_lock_does_not_cascade_through_reviewed_external_pin_build_rs_to_viewer(self):
+        import hashlib
+
+        proto_build = (
+            'fn main() {\n'
+            '    println!("cargo:rerun-if-changed=../../Cargo.lock");\n'
+            '    let _ = std::fs::read_to_string("../../Cargo.lock");\n'
+            '}\n'
+        )
+        chain_build = 'fn main() {}\n'
+        self.write(
+            'Cargo.toml',
+            self.ROOT_TOML.replace(
+                '"crates/oasis7_viewer"]',
+                '"crates/oasis7_viewer", "crates/oasis7_proto", "crates/oasis7_browser_game_client"]',
+            ),
+        )
+        ext_lock = (
+            self.BASE_LOCK
+            + '\n[[package]]\nname = "oasis7_browser_game_client"\nversion = "0.1.0"\n'
+            + 'dependencies = ["oasis7_proto"]\n'
+            + '\n[[package]]\nname = "oasis7_proto"\nversion = "0.1.0"\n'
+        )
+        self.write('Cargo.lock', ext_lock)
+        self.write(
+            'crates/oasis7_proto/Cargo.toml',
+            '[package]\nname="oasis7_proto"\nversion="0.1.0"\nedition="2021"\n',
+        )
+        self.write('crates/oasis7_proto/build.rs', proto_build)
+        self.write('crates/oasis7_proto/src/lib.rs', 'pub fn proto() {}\n')
+        self.write(
+            'crates/oasis7_browser_game_client/Cargo.toml',
+            '[package]\nname="oasis7_browser_game_client"\nversion="0.1.0"\nedition="2021"\n'
+            '[dependencies]\noasis7_proto={path="../oasis7_proto"}\n',
+        )
+        self.write('crates/oasis7_browser_game_client/src/lib.rs', 'pub fn bgc() {}\n')
+        base = self.commit()
+
+        cfg = copy.deepcopy(self.config)
+        cfg['workspace_member_cargo_manifest_scope_version'] = 3
+        cfg['reviewed_member_build_scripts'] = [
+            {
+                'package': 'oasis7_chain_runtime',
+                'script': 'crates/oasis7_chain_runtime/build.rs',
+                'sha256': hashlib.sha256(chain_build.encode()).hexdigest(),
+            },
+            {
+                'package': 'oasis7_proto',
+                'script': 'crates/oasis7_proto/build.rs',
+                'sha256': hashlib.sha256(proto_build.encode()).hexdigest(),
+            },
+        ]
+        # Internal member edge on oasis7_chain_runtime + Cargo.lock must not wake oasis7_proto -> viewer_js_required
+        self.write(
+            'crates/oasis7_chain_runtime/Cargo.toml',
+            '[package]\nname="oasis7_chain_runtime"\nversion="0.1.0"\nedition="2021"\n'
+            '[dependencies]\noasis7_runtime_host={path="../oasis7_runtime_host"}\n'
+            'oasis7_context={path="../oasis7_context"}\n',
+        )
+        self.write(
+            'Cargo.lock',
+            ext_lock.replace(
+                '[[package]]\nname = "oasis7_chain_runtime"\nversion = "0.1.0"\ndependencies = ["oasis7_runtime_host"]\n',
+                '[[package]]\nname = "oasis7_chain_runtime"\nversion = "0.1.0"\n'
+                'dependencies = ["oasis7_context", "oasis7_runtime_host"]\n',
+            ),
+        )
+        head = self.commit()
+        plan = selector.select(cfg, base, head, profile='pr-fast')
+        self.assertEqual(plan['scope'], 'targeted', plan['reasons'])
+        self.assertEqual(plan['affected_packages'], ['oasis7_chain_runtime'])
+        self.assertNotIn('oasis7_proto', plan['affected_packages'])
+        self.assertNotIn('oasis7_browser_game_client', plan['affected_packages'])
+        self.assertNotIn('viewer_js_required', plan['groups'])
+        self.assertEqual(plan['workspace_support_profiles'], ['action_seed_codegen'])
+
+        # Fail-closed 1: unanchored/stale reviewed SHA for oasis7_proto retains oasis7_proto + viewer_js_required
+        unanchored_cfg = copy.deepcopy(cfg)
+        unanchored_cfg['reviewed_member_build_scripts'] = [cfg['reviewed_member_build_scripts'][0]]
+        unanchored_plan = selector.select(unanchored_cfg, base, head, profile='pr-fast')
+        self.assertEqual(unanchored_plan['scope'], 'targeted')
+        self.assertIn('oasis7_proto', unanchored_plan['affected_packages'])
+        self.assertIn('oasis7_browser_game_client', unanchored_plan['affected_packages'])
+        self.assertIn('viewer_js_required', unanchored_plan['groups'])
+
+        # Fail-closed 2: non-build.rs reader or include_str!("../../Cargo.lock") retains full reverse closure
+        for label, lib_src, bld_src in (
+            ('lib_literal_reader', 'pub const P: &str = "../../Cargo.lock";\n', proto_build),
+            ('build_include_str', 'pub fn proto() {}\n', 'const _: &str = include_str!("../../Cargo.lock");\nfn main() {}\n'),
+        ):
+            with self.subTest(case=label):
+                self.git('checkout', '-q', base)
+                self.write('crates/oasis7_proto/src/lib.rs', lib_src)
+                self.write('crates/oasis7_proto/build.rs', bld_src)
+                variant_base = self.commit()
+                variant_cfg = copy.deepcopy(cfg)
+                variant_cfg['reviewed_member_build_scripts'][1]['sha256'] = hashlib.sha256(bld_src.encode()).hexdigest()
+                self.write(
+                    'crates/oasis7_chain_runtime/Cargo.toml',
+                    '[package]\nname="oasis7_chain_runtime"\nversion="0.1.0"\nedition="2021"\n'
+                    '[dependencies]\noasis7_runtime_host={path="../oasis7_runtime_host"}\n'
+                    'oasis7_context={path="../oasis7_context"}\n',
+                )
+                self.write(
+                    'Cargo.lock',
+                    ext_lock.replace(
+                        '[[package]]\nname = "oasis7_chain_runtime"\nversion = "0.1.0"\ndependencies = ["oasis7_runtime_host"]\n',
+                        '[[package]]\nname = "oasis7_chain_runtime"\nversion = "0.1.0"\n'
+                        'dependencies = ["oasis7_context", "oasis7_runtime_host"]\n',
+                    ),
+                )
+                variant_head = self.commit()
+                variant_plan = selector.select(variant_cfg, variant_base, variant_head, profile='pr-fast')
+                self.assertIn('oasis7_proto', variant_plan['affected_packages'])
+                self.assertIn('viewer_js_required', variant_plan['groups'])
+
+        # Positive 2: direct edit to oasis7_proto/Cargo.toml + Cargo.lock still selects oasis7_browser_game_client + viewer_js_required
+        self.git('checkout', '-q', base)
+        self.write(
+            'crates/oasis7_proto/Cargo.toml',
+            '[package]\nname="oasis7_proto"\nversion="0.1.0"\nedition="2021"\n'
+            '[dependencies]\nserde={workspace=true}\n',
+        )
+        self.write(
+            'Cargo.lock',
+            ext_lock.replace(
+                '[[package]]\nname = "oasis7_proto"\nversion = "0.1.0"\n',
+                '[[package]]\nname = "oasis7_proto"\nversion = "0.1.0"\ndependencies = ["serde"]\n',
+            ),
+        )
+        proto_head = self.commit()
+        proto_plan = selector.select(cfg, base, proto_head, profile='pr-fast')
+        self.assertEqual(proto_plan['scope'], 'targeted', proto_plan['reasons'])
+        self.assertIn('oasis7_proto', proto_plan['affected_packages'])
+        self.assertIn('oasis7_browser_game_client', proto_plan['affected_packages'])
+        self.assertIn('viewer_js_required', proto_plan['groups'])
+
     def test_real_policy_has_no_unmapped_workspace_support_packages_and_routes_formal_protocol(self):
         sup_profiles = set(selector._support_profiles(self.config))
         unmapped = sorted(
