@@ -405,7 +405,7 @@ class Coverage(unittest.TestCase):
         deferred = scope['formal_deferred_ordinary_cases']
         self.assertEqual(scope['formal_full_profiles_only_version'], 1)
         self.assertEqual(set(deferred), {'runtime-tests'})
-        self.assertEqual(len(deferred['runtime-tests']), 2)
+        self.assertEqual(len(deferred['runtime-tests']), 3)
         suites = artifacts.resolve_suites(self.config, self.binaries)
         shards = artifacts.resolve_shards(self.config, suites)
         for binary, names in deferred.items():

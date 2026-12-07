@@ -455,4 +455,65 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn legacy_indefinite_map_and_nonminimal_integer_are_not_definite_preflight_policy() {
+        use oasis7_proto::cbor_decode_preflight::{
+            CborPreflightErrorV1, CborPreflightWorkV1, preflight_definite_cbor_v1,
+        };
+
+        let envelope = Envelope::from_runtime_action(action());
+        let body = serde_cbor::to_vec(&envelope.body).unwrap();
+        let definite = network_map(&[("version", &[0x18, 1]), ("body", &body)], false);
+        let indefinite = network_map(&[("version", &[1]), ("body", &body)], true);
+        for bytes in [&definite, &indefinite] {
+            let mut codec = Codec::default();
+            assert!(matches!(
+                decode_consensus_action_payload_envelope_with(bytes, &mut codec).unwrap(),
+                Ok(DecodedConsensusPayloadV1::Envelope(value)) if value == envelope
+            ));
+        }
+        let work = || CborPreflightWorkV1 {
+            bytes_remaining: 1 << 20,
+            values_remaining: 1000,
+            max_depth: 64,
+        };
+        assert!(preflight_definite_cbor_v1(&definite, &mut work(), || false).is_ok());
+        assert!(matches!(
+            preflight_definite_cbor_v1(&indefinite, &mut work(), || false),
+            Err(CborPreflightErrorV1::Invalid)
+        ));
+        assert_ne!(
+            definite,
+            oasis7_wasm_abi::encode_canonical_cbor(&envelope).unwrap()
+        );
+    }
+
+    #[test]
+    fn legacy_duplicate_metadata_has_value_probe_and_typed_rejection_semantics() {
+        let body = serde_cbor::to_vec(&Envelope::from_runtime_action(action()).body).unwrap();
+        let duplicate_version = network_map(
+            &[("version", &[1]), ("body", &body), ("version", &[2])],
+            false,
+        );
+        let duplicate_origin = network_map(
+            &[
+                ("version", &[1]),
+                ("gameplay_submission_origin", &[0xf6]),
+                ("body", &body),
+                ("gameplay_submission_origin", &[0xf6]),
+            ],
+            false,
+        );
+        for bytes in [&duplicate_version, &duplicate_origin] {
+            assert!(serde_cbor::from_slice::<Envelope>(bytes).is_err());
+            let mut codec = Codec::default();
+            assert!(
+                decode_consensus_action_payload_envelope_with(bytes, &mut codec)
+                    .unwrap()
+                    .is_err()
+            );
+            assert!(!codec.calls.contains(&"runtime"));
+        }
+    }
 }

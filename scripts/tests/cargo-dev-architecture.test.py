@@ -1689,6 +1689,49 @@ class CommittedWorkspaceFeaturePolicy(unittest.TestCase):
                 violations = [r for r in report['results'] if r['status'] == 'violation']
                 self.assertTrue(violations, f'expected violation for [{section}] oasis7_distfs')
 
+    def test_distfs_forbids_protected_bft_after_facade_retirement(self):
+        real_rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))['rules']
+        rule = next(r for r in real_rules if r['key'] == 'distfs-protected-bft-isolation')
+        self.assertEqual([r['name'] for r in rule['roots']], ['oasis7_distfs'])
+        self.assertIn('oasis7_protected_bft', {f['name'] for f in rule['forbidden']})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nmembers = ["crates/oasis7_distfs", "crates/oasis7_protected_bft"]\nresolver = "2"\n',
+                encoding='utf-8',
+            )
+            (root / 'crates/oasis7_protected_bft/src').mkdir(parents=True)
+            (root / 'crates/oasis7_protected_bft/Cargo.toml').write_text(
+                '[package]\nname = "oasis7_protected_bft"\nversion = "0.1.0"\nedition = "2024"\n',
+                encoding='utf-8',
+            )
+            (root / 'crates/oasis7_protected_bft/src/lib.rs').write_text('', encoding='utf-8')
+            (root / 'crates/oasis7_distfs/src').mkdir(parents=True)
+            (root / 'crates/oasis7_distfs/src/lib.rs').write_text('', encoding='utf-8')
+            base_manifest = '[package]\nname = "oasis7_distfs"\nversion = "0.1.0"\nedition = "2024"\n'
+            config = {'revision': 1, 'rules': [rule]}
+            upstream = root / 'doc/engineering/rust-governance/rust-engineering-contracts.design.md'
+            upstream.parent.mkdir(parents=True)
+            upstream.write_text('<a id="compile-topology-governance"></a>\n', encoding='utf-8')
+            # Positive: oasis7_distfs without oasis7_protected_bft passes all profiles.
+            (root / 'crates/oasis7_distfs/Cargo.toml').write_text(base_manifest, encoding='utf-8')
+            checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+            checker.run(root, ['git', 'init', '-q'])
+            checker.run(root, ['git', 'add', '.'])
+            checker.run(root, ['git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture', 'commit', '-qm', 'init'])
+            report = checker.inspect(root, config, builds=False)
+            self.assertEqual([r for r in report['results'] if r['status'] in ('violation', 'inspection_error')], [], report)
+            # Negative: depending on oasis7_protected_bft in normal, build, or dev triggers violation.
+            for section in ('dependencies', 'build-dependencies', 'dev-dependencies'):
+                (root / 'crates/oasis7_distfs/Cargo.toml').write_text(
+                    base_manifest + f'[{section}]\noasis7_protected_bft = {{ path = "../oasis7_protected_bft" }}\n',
+                    encoding='utf-8',
+                )
+                checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+                report = checker.inspect(root, config, builds=False)
+                violations = [r for r in report['results'] if r['status'] == 'violation']
+                self.assertTrue(violations, f'expected violation for [{section}] oasis7_protected_bft')
+
 
 class SourceRuleTests(unittest.TestCase):
     def setUp(self):

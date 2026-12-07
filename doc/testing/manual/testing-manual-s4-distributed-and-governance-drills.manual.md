@@ -36,7 +36,7 @@ env -u RUSTC_WRAPPER cargo test -p oasis7_proto --lib distributed_bft::v2 -- --t
 env -u RUSTC_WRAPPER cargo test -p oasis7_consensus --lib tendermint_v2 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib governance_bft_parent -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_runtime --lib candidate_projection -- --test-threads=1
-env -u RUSTC_WRAPPER cargo test -p oasis7_distfs --lib protected_bft_v2 -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test -p oasis7_protected_bft --lib protected_bft_v2 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_node --lib node_bft_v2 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test -p oasis7_chain_runtime --lib driver_bft_v2 -- --test-threads=1
 ```
@@ -119,7 +119,7 @@ Trace refs: `O7-REQ-792f38f5-82d4-47bc-8b1f-e4d4568e1b46`; `O7-REQ-0bb14512-622e
 
 ```bash
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_consensus --lib tendermint_v3 -- --test-threads=1
-env -u RUSTC_WRAPPER cargo test --locked -p oasis7_distfs --lib protected_bft_v3 -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test --locked -p oasis7_protected_bft --lib protected_bft_v3 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_node --lib bft_v3 -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib formal_read_node_private -- --test-threads=1
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib node_execution_tests -- --test-threads=1
@@ -195,7 +195,7 @@ Net 生产接口的调用方必须提供原 operation 的持久准入、预留�
 
 ```bash
 env -u RUSTC_WRAPPER cargo test --locked -p oasis7_chain_runtime --lib covered_source_tests -- --test-threads=1
-env -u RUSTC_WRAPPER cargo test --locked -p oasis7_distfs --lib protected_bft_v3 -- --test-threads=1
+env -u RUSTC_WRAPPER cargo test --locked -p oasis7_protected_bft --lib protected_bft_v3 -- --test-threads=1
 ```
 
 `covered_source_tests` 必须实际运行 Local 与 Received 两项。两项均在测试进程内经 `crate::identity_receipt::dispatch` 调用真实 CLI 路由，使用实际 Runtime、新建的独立 reader 对象及原生 provider TCP service；未启动外层 shipping 二进制或独立 provider 子进程。Received 的输入来自实际 Node retain/export。验收比较原执行与独立冷读的 semantic/result roots，分别移除和损坏 manifest、H、ledger/private Origin、capsule、冷依赖与 admission input，拒绝无权 reference、错误 attestor、过期 deadline、提前释放／并发占用 transport hold、改变首价以及不匹配的 covered checkpoint。冷 CLI 用不存在的 live 路径和实际无法解析的 `/dev/null/old-*` 路径仍须成功；后者明确覆盖 ENOTDIR，不冒充 PermissionDenied 实测。原 Reserve→WAL 失败后，关闭 reader 的再次恢复仍须完成同一原字节。普通 covered-source Node 签名和复制目录冒充原 namespace 继续拒绝。

@@ -50,7 +50,8 @@
   "formal_deferred_ordinary_cases": {
     "runtime-tests": [
       "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_actual_world_noise_follower_installs_at_h_plus_two",
-      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_confirmation_proposal_timeout_recovers_after_original_governance_commit"
+      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_network_tests::membership_cases::wire3_membership_confirmation_proposal_timeout_recovers_after_original_governance_commit",
+      "execution_bridge_real_tests::real_execution_bridge::driver::bft_execution::v2::formal_read::tests::header_certificate_v3_tests::node_execution_tests::node_multivalue_tests::wire3_node_remote_first_local_selection_is_durable_and_keeps_original_digest"
     ]
   },
   "ordinary_scale_contract": {
@@ -79,7 +80,7 @@
       "crates/oasis7_distfs/src/feedback/tests.rs": "203c067a658b0f781bba1fb5172240ee42940cbdec0e5f9854f5ef771d84decf"
     },
     "anchors": {
-      "crates/oasis7_distfs/src/lib.rs": "062674108d9c7607229ea8ac75dc1b286e6b48d5bea47042e05fdc48730ff4e6"
+      "crates/oasis7_distfs/src/lib.rs": "fcf79d8cf97ed80d3e7d27fe43c49d6d14dc0923285c45651d33c5825d925a22"
     }
   },
   "fast_test_inventory_version": 1,
