@@ -607,6 +607,177 @@ class UnitTimingSampleTests(unittest.TestCase):
             self.assertEqual(rows[2]['samples'], 1)
 
 
+class TemporaryFormalProtectedBftFixtureProbe(unittest.TestCase):
+    """One-shot #8456 D2: actual Protected BFT fixture consumer after #8532."""
+
+    def test_protected_bft_rotation_without_formal_feature(self):
+        root = HERE.parent
+        env = dict(os.environ, CARGO_NET_RETRY='0', CARGO_HTTP_TIMEOUT='20',
+                   CARGO_TERM_COLOR='never')
+        env.pop('RUSTC_WRAPPER', None)
+        sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'],
+                                      cwd=root, text=True).strip()
+        with tempfile.TemporaryDirectory(prefix='o7-formal-fixture-source-') as temp:
+            work = Path(temp) / 'checkout'
+            subprocess.run(['git', 'worktree', 'add', '--detach', '--quiet',
+                            str(work), sha], cwd=root, check=True, timeout=90)
+            try:
+                env['CARGO_TARGET_DIR'] = str(Path(temp) / 'target')
+                def replace(path, old, new):
+                    data = path.read_text()
+                    self.assertEqual(data.count(old), 1, str(path))
+                    path.write_text(data.replace(old, new))
+
+                formal = work / 'crates/oasis7_formal_protocol'
+                source_name = 'oasis7_formal_fixture_source_probe'
+                support_name = 'oasis7_formal_fixture_support_probe'
+                source = work / 'crates' / source_name
+                support = work / 'crates' / support_name
+                for package in (source, support):
+                    (package / 'src').mkdir(parents=True)
+                fixture = formal / 'src/controlled_authority/formal/test_fixtures.rs'
+                incremental = fixture.with_name('test_fixtures_incremental.rs')
+                original = fixture.read_text()
+                extra = incremental.read_text()
+                anchor = '#[path = "test_fixtures_incremental.rs"]\npub mod incremental;'
+                self.assertEqual(original.count(anchor), 1)
+                # Move both existing fixture bodies into a single item macro.
+                # No persistent duplicate or cross-crate include; expansion resolves
+                # crate paths in the receiving owner (unit-test or external crate).
+                body = original.replace(anchor, 'pub mod incremental {\n' + extra + '\n}')
+                self.assertNotIn(chr(36), body)
+                (source / 'src/lib.rs').write_text(
+                    '#[macro_export]\nmacro_rules! define_fixtures {\n'
+                    '    () => {\n' + body + '\n    };\n}\n')
+                fixture.write_text(source_name + '::define_fixtures!();\n')
+                incremental.unlink()
+                (source / 'Cargo.toml').write_text(
+                    '[package]\nname = "' + source_name + '"\n'
+                    'version = "0.1.0"\nedition = "2024"\npublish = false\n')
+                (support / 'Cargo.toml').write_text(
+                    '[package]\nname = "' + support_name + '"\n'
+                    'version = "0.1.0"\nedition = "2024"\npublish = false\n'
+                    '[dependencies]\n'
+                    'oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }\n'
+                    'oasis7_proto = { path = "../oasis7_proto" }\n'
+                    + source_name + ' = { path = "../' + source_name + '" }\n'
+                    'blake3 = "1"\nhex = "0.4"\ned25519-dalek = "3"\nserde_json = "1"\n')
+                (support / 'src/lib.rs').write_text(
+                    'use oasis7_formal_protocol::{controlled_authority, incremental_execution, '
+                    'incremental_history, incremental_state, native_environment};\n'
+                    'pub mod fixtures {\n    ' + source_name + '::define_fixtures!();\n}\n')
+                replace(work / 'Cargo.toml', '    "crates/oasis7_formal_protocol",\n',
+                        '    "crates/oasis7_formal_protocol",\n'
+                        '    "crates/' + source_name + '",\n'
+                        '    "crates/' + support_name + '",\n')
+                # A test-only module is not a production macro entry point.
+                # This narrow experiment intentionally does not migrate other
+                # consumers yet; it cannot be merged or used as whole-workspace proof.
+                replace(formal / 'src/controlled_authority/formal/mod.rs',
+                        '#[cfg(any(test, feature = "test-support"))]\npub mod test_fixtures;',
+                        '#[cfg(test)]\npub mod test_fixtures;')
+                replace(formal / 'Cargo.toml', '[dev-dependencies]\n',
+                        '[dev-dependencies]\n'
+                        + source_name + ' = { path = "../' + source_name + '" }\n')
+                protected = work / 'crates/oasis7_protected_bft'
+                replace(protected / 'Cargo.toml',
+                        'oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }',
+                        support_name + ' = { path = "../' + support_name + '" }')
+                paths = subprocess.check_output(
+                    ['git', 'grep', '-l', 'test_fixtures', '--', 'crates/oasis7_protected_bft'],
+                    cwd=work, text=True).splitlines()
+                self.assertEqual(paths, ['crates/oasis7_protected_bft/src/protected_bft_v3/rotation_tests.rs'])
+                test = work / paths[0]
+                replace(test, 'VerifiedFormalReadAnchorV1, test_fixtures as fixtures, verify_formal_qualified,',
+                        'VerifiedFormalReadAnchorV1, verify_formal_qualified,')
+                replace(test, 'use oasis7_formal_protocol::{',
+                        'use ' + support_name + '::fixtures;\nuse oasis7_formal_protocol::{')
+                lock = work / 'Cargo.lock'
+                data = lock.read_text()
+                for package, dep in (('oasis7_formal_protocol', source_name),
+                                     ('oasis7_protected_bft', support_name)):
+                    start = data.index('name = "' + package + '"\n')
+                    end = data.index('\n[[package]]', start)
+                    block = data[start:end]
+                    anchor = ' "oasis7_proto",\n' if package == 'oasis7_formal_protocol' else ' "oasis7_formal_protocol",\n'
+                    self.assertEqual(block.count(anchor), 1)
+                    self.assertNotIn(' "' + dep + '",', block)
+                    data = data[:start] + block.replace(anchor, ' "' + dep + '",\n' + anchor) + data[end:]
+                anchor = '[[package]]\nname = "oasis7_formal_protocol"\n'
+                self.assertEqual(data.count(anchor), 1)
+                deps = ['blake3', 'ed25519-dalek', 'hex', source_name,
+                        'oasis7_formal_protocol', 'oasis7_proto', 'serde_json']
+                data = data.replace(anchor,
+                    '[[package]]\nname = "' + source_name + '"\nversion = "0.1.0"\n\n'
+                    '[[package]]\nname = "' + support_name + '"\nversion = "0.1.0"\n'
+                    'dependencies = [\n' + ''.join(' "' + dep + '",\n' for dep in deps)
+                    + ']\n\n' + anchor)
+                lock.write_text(data)
+                resolve = subprocess.run(
+                    ['cargo', 'tree', '--locked', '-p', 'oasis7_protected_bft', '-p', 'action_seed_codegen', '--offline'],
+                    cwd=work, env=env, capture_output=True, text=True, timeout=45)
+                if resolve.returncode:
+                    resolve = subprocess.run(
+                        ['cargo', 'tree', '--locked', '-p', 'oasis7_protected_bft', '-p', 'action_seed_codegen'],
+                        cwd=work, env=env, capture_output=True, text=True, timeout=120)
+                self.assertEqual(resolve.returncode, 0, resolve.stderr[-3000:])
+
+                def build_and_run(package, features, selector):
+                    command = ['cargo', 'test', '-p', package, '--lib', '--locked',
+                               '--offline', '--no-default-features',
+                               *(['--features', features] if features else []),
+                               '--message-format=json-render-diagnostics',
+                               '--', selector, '--test-threads=2']
+                    result = subprocess.run(command, cwd=work, env=env,
+                                            capture_output=True, text=True, timeout=420)
+                    units, output, errors = [], [], []
+                    for line in result.stdout.splitlines():
+                        try:
+                            event = json.loads(line)
+                        except ValueError:
+                            output.append(line)
+                            continue
+                        if event.get('reason') == 'compiler-message':
+                            msg = event.get('message', {})
+                            if msg.get('level') == 'error':
+                                errors.append(msg.get('rendered') or msg.get('message'))
+                        if event.get('reason') != 'compiler-artifact':
+                            continue
+                        owner = Path(event.get('manifest_path', '')).parent.name
+                        if owner in ('oasis7_formal_protocol', 'oasis7_world_state',
+                                     'oasis7_runtime', 'oasis7_protected_bft', source_name, support_name):
+                            units.append(dict(owner=owner, target=event['target']['name'],
+                                              test=event.get('profile', {}).get('test'),
+                                              features=event.get('features'), fresh=event.get('fresh')))
+                    print('formal_forwarding_probe=' + json.dumps(dict(
+                        sha=sha, command=command, returncode=result.returncode,
+                        units=units, output=output, errors=errors[-8:],
+                        stderr_tail=result.stderr[-5000:])), flush=True)
+                    self.assertEqual(result.returncode, 0,
+                                     '\n'.join(errors[-8:]) + result.stderr[-5000:])
+                    self.assertRegex('\n'.join(output), r'2 passed; 0 failed; 0 ignored')
+                    self.assertIn('native_typed_rotation_proofs_are_archived_before_release_and_cold_retry_never_resigns ... ok', '\n'.join(output))
+                    self.assertIn('rotation_archive_rejects_declared_65_entries_before_allocating_records ... ok', '\n'.join(output))
+                    formal_libs = [u for u in units if u['owner'] == 'oasis7_formal_protocol'
+                                   and not u['test']]
+                    self.assertTrue(formal_libs, units)
+                    self.assertTrue(all(u['features'] == [] for u in formal_libs), units)
+
+                with self.subTest(owner='codegen'):
+                    result = subprocess.run(
+                        ['cargo', 'run', '-p', 'action_seed_codegen', '--locked', '--offline',
+                         '--', '--check'], cwd=work, env=env, capture_output=True,
+                        text=True, timeout=180)
+                    print('formal_forwarding_codegen=' + json.dumps(dict(
+                        returncode=result.returncode, stderr=result.stderr[-5000:])), flush=True)
+                    self.assertEqual(result.returncode, 0, result.stderr[-5000:])
+                with self.subTest(owner='protected_bft'):
+                    build_and_run('oasis7_protected_bft', '', 'protected_bft_v3::rotation_tests::')
+            finally:
+                subprocess.run(['git', 'worktree', 'remove', '--force', str(work)],
+                               cwd=root, check=True, timeout=90)
+
+
 class SameConfigFingerprintReportTests(unittest.TestCase):
     def setUp(self):
         spec = importlib.util.spec_from_file_location(
