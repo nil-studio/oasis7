@@ -17,6 +17,94 @@ selector = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(selector)
 
 
+class HistoricalOpsFeatureForwarding(unittest.TestCase):
+    """One-off #8397 A2 graph evidence, not a merge candidate."""
+    @unittest.skipUnless(os.environ.get('GITHUB_ACTIONS') == 'true', 'hosted diagnostic only')
+    def test_historical_ops_feature_forwarding_real_cargo_graphs(self):
+        import time
+        root = HERE.parent
+        refs = ('93dc22eda4518bd951255f9f189f8449976262db',
+                'cb1956e76a3c8dca019f1dd74077003939496ff2')
+        expected_tree = '7aabb0615dfe238463e00bdbbc0eb295872e85fa'
+        started = time.monotonic()
+        def run(cwd, *args, timeout=45):
+            result = subprocess.run(args, cwd=cwd, text=True, capture_output=True,
+                                    timeout=timeout, check=False)
+            self.assertEqual(result.returncode, 0, result.stderr[-3000:])
+            return result.stdout
+        def emit(**row):
+            print('o7_8397_ops_graph=' + json.dumps(row, sort_keys=True), flush=True)
+        self.assertEqual(run(root, 'git', 'rev-parse', refs[1] + '^{tree}').strip(), expected_tree)
+        self.assertEqual(run(root, 'git', 'show', '-s', '--format=%P', refs[1]).strip(), refs[0])
+        with tempfile.TemporaryDirectory(prefix='o7-8397-ops-') as temp:
+            trees = []
+            try:
+                for index, ref in enumerate(refs):
+                    tree = Path(temp) / str(index)
+                    run(root, 'git', 'worktree', 'add', '--detach', '--quiet', str(tree), ref)
+                    trees.append(tree)
+                for name in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'):
+                    self.assertEqual((trees[0] / name).read_bytes(), (trees[1] / name).read_bytes(), name)
+                versions = [run(tree, 'rustc', '-vV') for tree in trees]
+                self.assertEqual(*versions)
+                host = next(line.split(': ', 1)[1] for line in versions[0].splitlines()
+                            if line.startswith('host: '))
+                configs = [json.loads((tree / 'scripts/cargo-dev-architecture.json').read_text())
+                           for tree in trees]
+                self.assertEqual(configs[0]['rules'], configs[1]['rules'])
+                rule = next(rule for rule in configs[0]['rules']
+                            if rule['key'] == 'ops-tools-umbrella-retirement')
+                self.assertEqual([x['name'] for x in rule['roots']], ['oasis7_ops_tools'])
+                fetch_start = time.monotonic()
+                # Both trees have identical locks. Fetch only the historical host
+                # registry data; cargo tree never executes historical build scripts.
+                run(trees[0], 'cargo', 'fetch', '--locked', '--target', host, timeout=90)
+                emit(event='start', refs=refs, host=host, toolchain=versions[0],
+                     fetch_seconds=round(time.monotonic()-fetch_start, 3))
+                scenarios = []
+                for profile in rule['profiles']:
+                    flags = ['-p', 'oasis7_ops_tools']
+                    if not profile['default_features']:
+                        flags.append('--no-default-features')
+                    if profile['features']:
+                        flags += ['--features', ','.join(profile['features'])]
+                    self.assertEqual(profile['target'], 'host')
+                    scenarios.append((profile['id'], flags, 'normal,build'))
+                    if profile['mode'] == 'test':
+                        scenarios.append((profile['id'] + '-dev', flags, 'normal,build,dev'))
+                # Actual multi-root required build from #8399 job 145729786507.
+                packages = ('simulator runtime runtime_host world_state world_projection world_service '
+                            'chain_runtime executable_image client_cli protocol_tools ops_tools provider_local_bridge '
+                            'provider_tools viewer_runtime viewer_codec observability hosted_access wasm_materializer '
+                            'game_client browser_game_client cas formal_protocol consensus node custody_core').split()
+                batch = [item for package in packages for item in ('-p', 'oasis7_' + package)]
+                features = ('simulator runtime runtime_host world_service chain_runtime '
+                            'client_cli ops_tools provider_tools').split()
+                batch += ['--features', ','.join('oasis7_' + p + '/test_tier_required' for p in features)]
+                scenarios.extend([('ordinary-batch-production', batch, 'normal,build'),
+                                  ('ordinary-batch-test', batch, 'normal,build,dev')])
+                equal = 0
+                for label, flags, kinds in scenarios:
+                    self.assertLess(time.monotonic() - started, 210, 'probe exceeded time budget')
+                    digests = []
+                    for tree in trees:
+                        output = run(tree, 'cargo', 'tree', '--offline', '--locked', '--target', host,
+                                     *flags, '--edges', kinds, '--prefix', 'depth',
+                                     '--format', '{p}|{f}', '--charset', 'ascii')
+                        self.assertTrue(output.strip())
+                        self.assertIn('oasis7_ops_tools', output)
+                        normalized = output.replace(str(tree), '<workspace>')
+                        digests.append(hashlib.sha256(normalized.encode()).hexdigest())
+                    equal += digests[0] == digests[1]
+                    emit(event='profile', profile=label, kinds=kinds,
+                         equal_graph=digests[0] == digests[1], digests=digests)
+                emit(event='complete', scenarios=len(scenarios), equal_graphs=equal,
+                     elapsed_seconds=round(time.monotonic()-started, 3),
+                     note='host graph evidence only, not compiler-unit/platform/behavior equivalence or routing authority')
+            finally:
+                for tree in reversed(trees):
+                    run(root, 'git', 'worktree', 'remove', '--force', str(tree))
+
 class _ScopeFixtureBase(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
