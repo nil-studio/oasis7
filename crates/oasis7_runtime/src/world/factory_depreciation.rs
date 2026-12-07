@@ -81,12 +81,15 @@ impl<F: FnOnce() -> i64> FactoryDepreciationMeter for HotFactoryDepreciationMete
 /// before each scalar check/calculation; the active-job lookup callback is
 /// invoked only after the original built-at, durability, and maintenance
 /// short-circuits have passed.
-pub(in crate::world) fn for_factory_with_metered_durability<M: FactoryDepreciationMeter>(
-    factory: &FactoryState,
+pub(in crate::world) fn for_factory_with_metered_durability<
+    'factory,
+    M: FactoryDepreciationMeter,
+>(
+    factory: &'factory FactoryState,
     current_durability_ppm: i64,
     now: WorldTime,
     meter: &mut M,
-) -> Result<Option<FactoryDepreciation<'_>>, M::Error> {
+) -> Result<Option<FactoryDepreciation<'factory>>, M::Error> {
     meter.work(1, 0)?;
     if factory.built_at >= now {
         return Ok(None);

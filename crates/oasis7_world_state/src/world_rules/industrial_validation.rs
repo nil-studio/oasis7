@@ -1,7 +1,7 @@
 //! Shared ordered Hot/paid industrial order and production checks.
 use super::*;
 
-fn meter_tree_iteration<M: IndustrialOrderMeter>(
+fn meter_tree_iteration<M: IndustrialOrderMeter + ?Sized>(
     meter: &mut M,
     entries: usize,
 ) -> Result<(), M::Error> {
@@ -113,7 +113,7 @@ impl IndustrialOrderMeter for HotIndustrialOrderMeter {
         order_id: &str,
         target_agent_id: &str,
     ) -> Result<bool, Self::Error> {
-        Ok(target_agent_id == format!("industrial:{}", crate::util::hash_json(order_id)?))
+        Ok(target_agent_id == format!("industrial:{}", crate::util::hash_json(&order_id)?))
     }
 }
 
@@ -140,7 +140,7 @@ impl IndustrialOrderMeter for HotIndustrialEligibilityMeter {
         order_id: &str,
         target_agent_id: &str,
     ) -> Result<bool, Self::Error> {
-        Ok(target_agent_id == format!("industrial:{}", crate::util::hash_json(order_id)?))
+        Ok(target_agent_id == format!("industrial:{}", crate::util::hash_json(&order_id)?))
     }
 }
 
