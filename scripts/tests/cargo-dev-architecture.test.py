@@ -18,6 +18,58 @@ checker = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(checker)
 
 
+class HistoricalRetirementCostProbe(unittest.TestCase):
+    """Temporary #8397 deployment preflight; remove before merging."""
+    @unittest.skipUnless(os.environ.get('GITHUB_ACTIONS') == 'true', 'hosted preflight only')
+    def test_historical_profile_intersection(self):
+        import time
+        repository = HERE.parent
+        ref = '65a290b13d4feb50a62fc5755d8c92abca1b76c3'
+        # Exact retained set from #8516, normalized two-path counterfactual.
+        inputs = sorted({
+            'oasis7_chain_runtime', 'oasis7_client_cli', 'oasis7_distfs',
+            'oasis7_node', 'oasis7_ops_tools', 'oasis7_protocol_tools',
+            'oasis7_provider_tools', 'oasis7_runtime', 'oasis7_runtime_host',
+            'oasis7_world_projection', 'oasis7_world_service', 'oasis7_world_state',
+        })
+        started = time.monotonic()
+        with tempfile.TemporaryDirectory(prefix='o7-retirement-cost-') as temp:
+            tree = Path(temp) / 'historical'
+            try:
+                subprocess.run(['git', 'worktree', 'add', '--detach', '--quiet', str(tree), ref],
+                               cwd=repository, check=True, capture_output=True, timeout=60)
+                config = json.loads((tree / 'scripts/cargo-dev-architecture.json').read_text())
+                # Graph-only diagnostic against the actual old checkout. The
+                # marker is deliberately absent because this is not a production
+                # policy or a claim that the historical tree supports v1.
+                plan = {'architecture': {'version': 1, 'mode': 'targeted',
+                                          'packages': inputs, 'tested': ref}}
+                report = checker.inspect(tree, config, builds=False, plan=plan)
+                errors = [row for row in report['results']
+                          if row['status'] in ('violation', 'inspection_error')]
+                self.assertFalse(errors, errors)
+                rows = [row for row in report['results'] if row.get('view') == 'closure']
+                self.assertEqual(len(rows), 73, report['timings'])
+                retained = [row for row in rows if row['build_required']]
+                omitted = [row for row in rows if not row['build_required']]
+                print('o7_8397_profile_intersection=' + json.dumps({
+                    'historical_ref': ref, 'input_packages': inputs,
+                    'graph_profiles': len(rows), 'retained_profiles': len(retained),
+                    'omitted_profiles': len(omitted),
+                    'omitted': [{'rule': row['rule'], 'root': row['root'],
+                                 'profile': row['profile']['id'], 'target': row['target']}
+                                for row in omitted],
+                    'graph_seconds': report['timings']['graph_seconds'],
+                    'elapsed_seconds': round(time.monotonic() - started, 3),
+                    'note': 'actual Cargo graph intersection, no build or new wall-time savings claim',
+                }, sort_keys=True), flush=True)
+                self.assertGreater(len(omitted), 0, 'no profile reduction in representative sample')
+            finally:
+                if tree.exists():
+                    subprocess.run(['git', 'worktree', 'remove', '--force', str(tree)],
+                                   cwd=repository, check=False, capture_output=True, timeout=60)
+
+
 class RepositoryUpstreams(unittest.TestCase):
     def test_explicit_invalid_plan_file_and_json_fail_before_inspection(self):
         with tempfile.TemporaryDirectory(prefix='oasis7-architecture-input-') as temp:
