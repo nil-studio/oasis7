@@ -608,15 +608,16 @@ class UnitTimingSampleTests(unittest.TestCase):
 
 
 class TemporaryViewerFormalRetirementProbe(unittest.TestCase):
-    """One-shot #8456 D1 candidate snapshot inventory/behavior; never merge."""
+    """One-shot #8456 D1 matched baseline inventory/behavior; never merge."""
 
-    def test_snapshot_harness_without_formal_test_support(self):
+    def test_snapshot_baseline_matches_feature_free_candidate(self):
         root = HERE.parent
         env = dict(os.environ, CARGO_NET_RETRY='0', CARGO_HTTP_TIMEOUT='20',
                    CARGO_TERM_COLOR='never')
         env.pop('RUSTC_WRAPPER', None)
-        sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'],
-                                      cwd=root, text=True).strip()
+        sha = 'f206f9bde368d9badaeecff19a0811e8cb6f3c73'
+        # Identical tree to the successful candidate tested merge b4f43fc2.
+        # Build the exact original manifest, without the candidate edit.
         plan = fast_execution_selection(artifacts.load_oasis7_required_packages())
         plan.update(scope='explicit-full', execution_profile='periodic-full')
         variants = artifacts.batch_ordinary_viewer_build(list(
@@ -638,7 +639,7 @@ class TemporaryViewerFormalRetirementProbe(unittest.TestCase):
                     command = ['cargo', *args, '--locked',
                                '--message-format=json-render-diagnostics']
                     # One bounded locked online graph resolution if needed.
-                    if phase == 'without-formal-dev-request':
+                    if phase == 'base':
                         resolve = subprocess.run(
                             ['cargo', 'tree', '--locked', '-p',
                              'oasis7_legacy_viewer_host', '--offline'],
@@ -698,7 +699,7 @@ class TemporaryViewerFormalRetirementProbe(unittest.TestCase):
                     formal_units = [unit for unit in units.get('oasis7_formal_protocol', [])
                                     if 'lib' in (unit['kind'] or [])]
                     self.assertTrue(formal_units, units)
-                    self.assertTrue(all(unit['features'] == [] for unit in formal_units),
+                    self.assertTrue(all(unit['features'] == ['test-support'] for unit in formal_units),
                                     formal_units)
                     def harness(options):
                         run = subprocess.run([bins[0], *options], cwd=work, env=env,
@@ -717,19 +718,29 @@ class TemporaryViewerFormalRetirementProbe(unittest.TestCase):
                         phase=phase, units=units, inventory=inventory,
                         ignored=ignored, snapshot_result=executed.splitlines())),
                         flush=True)
-                    return inventory, ignored
+                    snapshot_ids = sorted(line[5:-7] for line in executed.splitlines()
+                                          if line.startswith('test ') and line.endswith(' ... ok'))
+                    self.assertEqual(len(snapshot_ids), 31)
+                    return inventory, ignored, snapshot_ids
                 manifest = work / 'crates/oasis7_legacy_viewer_host/Cargo.toml'
-                old = manifest.read_text()
-                edge = 'oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }\n'
-                self.assertEqual(old.count(edge), 1)
-                manifest.write_text(old.replace(edge, ''))
-                try:
-                    candidate = run_build('without-formal-dev-request')
-                    print('viewer_retirement_candidate_inventory=' + json.dumps(dict(
-                        tests=len(candidate[0]), ignored=len(candidate[1]),
-                        baseline_comparison='pending_trusted_producer_inventory')), flush=True)
-                finally:
-                    manifest.write_text(old)
+                self.assertIn('features = ["test-support"]', manifest.read_text())
+                inventory, ignored, snapshot_ids = run_build('base')
+                self.assertEqual(len(inventory), 362)
+                self.assertEqual(len(ignored), 0)
+                def inventory_checksum(cases):
+                    # FNV-1a is only a compact cross-log comparison aid.
+                    # Full exact IDs are printed by run_build for independent comparison.
+                    value = 14695981039346656037
+                    for byte in '\n'.join(cases).encode('ascii'):
+                        value = ((value ^ byte) * 1099511628211) & ((1 << 64) - 1)
+                    return format(value, '016x')
+                self.assertEqual(inventory_checksum(inventory), 'b16f7f9fdda54a09')
+                self.assertEqual(inventory_checksum(ignored), 'cbf29ce484222325')
+                self.assertEqual(inventory_checksum(snapshot_ids), '82190c25fe845ba4')
+                print('viewer_retirement_baseline_comparison=' + json.dumps(dict(
+                    source_tree=sha, candidate_tested='b4f43fc25e7b9fbd8c379afd6135f7cafdd5f669',
+                    tests=len(inventory), ignored=len(ignored), checksum=inventory_checksum(inventory))),
+                    flush=True)
             finally:
                 subprocess.run(['git', 'worktree', 'remove', '--force', str(work)],
                                cwd=root, check=True, timeout=90)
