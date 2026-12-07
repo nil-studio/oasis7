@@ -12,17 +12,7 @@ fn model() -> Model {
 }
 #[test]
 fn committed_decoder_and_manifest_are_regenerated_from_the_current_original_types() {
-    // Temporary fail-closed inspection after the serde_json security upgrade.
-    if let Err(error) = produce(&root(), true, false) {
-        eprintln!("security-upgraded frame regeneration rejected: {error}");
-        if let Err(error) = produce(&root(), false, true) {
-            eprintln!("security-upgraded Action inspection rejected: {error}");
-        }
-        if let Err(error) = super::wire_profile::inspect(&root()) {
-            eprintln!("security-upgraded wire inspection rejected: {error}");
-        }
-        panic!("explicit semantic review and regeneration required");
-    }
+    produce(&root(), true, false).unwrap();
 }
 #[test]
 fn all_current_types_close_and_an_original_new_variant_is_not_a_handwritten_whitelist() {
