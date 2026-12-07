@@ -1399,6 +1399,76 @@ def workspace_member_cargo_manifest_selection(config, graphs, graph_refs, compar
         return {}
 
 
+def _scoped_lock_exempt_embedded_owners(config, graphs, graph_refs, comparisons, paths,
+                                        member_manifests, *, repo=None):
+    """Reviewed external-pin build.rs scripts do not consume internal member lock edges."""
+    if 'Cargo.lock' not in member_manifests or not comparisons or not graphs:
+        return frozenset()
+    version = config.get('workspace_member_cargo_manifest_scope_version')
+    if type(version) is not int or version < 3:
+        return frozenset()
+    _, lock_owners = member_manifests['Cargo.lock']
+    native_lock_producers = {
+        entry['package']
+        for entry in config.get('generated_inputs', ())
+        if isinstance(entry, dict) and isinstance(entry.get('package'), str)
+        and 'native-Cargo.lock' in entry.get('outputs', ())
+    }
+    reviewed = {
+        entry['package']: (entry['script'], entry['sha256'])
+        for entry in config.get('reviewed_member_build_scripts', ())
+        if isinstance(entry, dict)
+        and isinstance(entry.get('package'), str)
+        and isinstance(entry.get('script'), str)
+        and isinstance(entry.get('sha256'), str)
+    }
+    if not reviewed:
+        return frozenset()
+    try:
+        all_refs = list(dict.fromkeys([*graph_refs, *(rev for pair in comparisons for rev in pair)]))
+        verified_scripts = {}
+        for pkg, (rel_build, expected_sha) in reviewed.items():
+            if pkg in lock_owners or pkg in native_lock_producers or rel_build in paths:
+                continue
+            ok = True
+            for ref in all_refs:
+                blob = _git_regular_blob_bytes(ref, rel_build, repo=repo)
+                if blob is None or hashlib.sha256(blob).hexdigest() != expected_sha:
+                    ok = False
+                    break
+            if ok:
+                verified_scripts[pkg] = rel_build
+        if not verified_scripts:
+            return frozenset()
+        exempt = set(verified_scripts)
+        for manifests, _, embedded in graphs:
+            if 'Cargo.lock' in embedded.get('__rust_include_targets__', set()):
+                return frozenset()
+            unresolved = (set(embedded.get('__unresolved_embed__', ()))
+                          | set(embedded.get('__unresolved_rust_include_owners__', ())))
+            exempt -= unresolved
+            data_readers = embedded.get('__rust_data_readers__', {}).get('Cargo.lock', set())
+            include_data_readers = embedded.get('__private_test_data_readers__', {}).get('Cargo.lock', set())
+            lib_readers = embedded.get('__library_readers__', {})
+            for pkg in list(exempt):
+                if pkg not in manifests:
+                    continue
+                pkg_dir = manifests[pkg][0]
+                rel_build = verified_scripts[pkg]
+                pkg_readers = {
+                    rpath for rpath in data_readers
+                    if (pkg_dir and rpath.startswith(pkg_dir + '/'))
+                    or (not pkg_dir and rpath.startswith(('src/', 'tests/', 'examples/', 'benches/')))
+                    or any((not d or rpath.startswith(d + '/')) and pkg in readers
+                           for d, readers in lib_readers.items())
+                }
+                if not pkg_readers or pkg_readers != {rel_build} or (pkg_readers & include_data_readers):
+                    exempt.discard(pkg)
+        return frozenset(exempt)
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, UnicodeError):
+        return frozenset()
+
+
 def independent_target_input(path, directory, manifest):
     """These Cargo target roots do not form part of the package library."""
     relative = posixpath.relpath(path, directory or '.')
@@ -7462,10 +7532,13 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                 config, graphs, graph_refs, policy_comparisons, paths)
             member_manifests = workspace_member_cargo_manifest_selection(
                 config, graphs, graph_refs, policy_comparisons, paths, standalone_manifests)
+            scoped_lock_exempt_embeds = _scoped_lock_exempt_embedded_owners(
+                config, graphs, graph_refs, policy_comparisons, paths, member_manifests)
         else:
             scope_config_slice = None
             standalone_manifests = {}
             member_manifests = {}
+            scoped_lock_exempt_embeds = frozenset()
         candidate_added_rules = (
             scope_config_slice[2] if scope_config_slice is not None
             else (extract_candidate_added_rules(config, policy_comparisons, paths)
@@ -7532,11 +7605,12 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                 reasons.append('trusted Python control contract input changed: ' + path)
             matched = controlled or bool(contract_groups)
             non_cargo_support_profiles = _matching_non_cargo_support_profiles(config, path)
+            exempt_embeds = scoped_lock_exempt_embeds if path == 'Cargo.lock' else frozenset()
             for graph_index, (manifests, reverse, embedded) in enumerate(graphs):
                 direct = {name for name, (directory, _) in manifests.items()
                           if directory and path.startswith(directory + '/')}
                 owners = set() if non_cargo_support_profiles else set(direct)
-                owners.update(embedded.get(path, ()))
+                owners.update(set(embedded.get(path, ())) - exempt_embeds)
                 registered_owners = set(owners)
                 imported_readers = {reader for directory, readers in embedded.get('__library_readers__', {}).items()
                                     if (not directory or path.startswith(directory + '/')) for reader in readers}
@@ -7550,7 +7624,11 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                     # An external fixture has no direct source owner; its readers
                     # determine whether reverse consumers are affected.
                     direct_for_library = set() if non_cargo_support_profiles else direct
-                    library_owners = (set() if leaf else direct_for_library) | imported_readers | embedded.get('__library_embeds__', {}).get(path, set())
+                    library_owners = (
+                        (set() if leaf else direct_for_library)
+                        | imported_readers
+                        | (set(embedded.get('__library_embeds__', {}).get(path, set())) - exempt_embeds)
+                    )
                     architecture_inputs.update(owners)
                     if observe_dependency_kinds and library_owners:
                         dependency_shadow_roots.setdefault(graph_index, set()).update(library_owners)
