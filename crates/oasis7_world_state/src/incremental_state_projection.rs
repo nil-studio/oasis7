@@ -1,7 +1,7 @@
 //! Exhaustive WorldState field ownership for borrowed genesis traversal.
 use super::*;
-use oasis7_formal_protocol::incremental_state::StateNamespaceV1 as Namespace;
 use crate::state::WorldState;
+use oasis7_formal_protocol::incremental_state::StateNamespaceV1 as Namespace;
 macro_rules! fields {
     ($($name:ident => $mode:ident, $shape:ident, $destination:expr;)*) => {
         pub const WORLD_STATE_FIELDS: &[FieldDescriptor] = &[$(FieldDescriptor { owner: FieldOwner::WorldState, name: stringify!($name), destination: $destination, shape: FieldShape::$shape },)*];

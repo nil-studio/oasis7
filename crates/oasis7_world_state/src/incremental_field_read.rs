@@ -70,10 +70,7 @@ impl<
         }
         Ok(())
     }
-    pub fn lookup(
-        &mut self,
-        key: &WorldFieldKeyV1,
-    ) -> Result<Option<[u8; 32]>, ValueTreeError> {
+    pub fn lookup(&mut self, key: &WorldFieldKeyV1) -> Result<Option<[u8; 32]>, ValueTreeError> {
         self.check()?;
         let expected =
             WorldFieldKeyV1::from_bytes(key.as_bytes()).map_err(ValueTreeError::Invalid)?;

@@ -1,7 +1,7 @@
 #![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use super::*;
-use oasis7_agent_api::world_action::GeoPos;
 use crate::{AgentCell, AgentState, MaterialLedgerId, WorldState};
+use oasis7_agent_api::world_action::GeoPos;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 

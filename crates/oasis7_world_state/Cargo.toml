@@ -36,7 +36,3 @@ oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test
 [[test]]
 name = "pr_fast_reducers"
 path = "tests/pr_fast_reducers.rs"
-
-[[test]]
-name = "session_delegation"
-path = "tests/session_delegation.rs"

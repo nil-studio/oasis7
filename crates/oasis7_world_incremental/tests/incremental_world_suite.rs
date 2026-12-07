@@ -4,6 +4,19 @@
 
 #[path = "suites/incremental_world_balances.rs"]
 mod incremental_world_balances;
+#[path = "suites/incremental_world_rule_organization_records.rs"]
+mod incremental_world_rule_organization_records;
+#[path = "suites/incremental_world_rule_supply_roots.rs"]
+mod incremental_world_rule_supply_roots;
+#[path = "pending_action_reference.rs"]
+mod pending_action_reference_suite;
+
+#[cfg(feature = "test_tier_full")]
+#[path = "suites/incremental_world_rule_organization_pages.rs"]
+mod incremental_world_rule_organization_pages;
+#[cfg(feature = "test_tier_full")]
+#[path = "suites/incremental_world_rule_supply_bad_roots.rs"]
+mod incremental_world_rule_supply_bad_roots;
 
 #[cfg(feature = "test_tier_full")]
 #[path = "suites/incremental_authorization_mapsets.rs"]

@@ -154,12 +154,7 @@ pub fn emit_nodes<W: StatePageWriter, C: FnMut() -> bool>(
     }
     Ok(())
 }
-pub fn edit<
-    R: ValueNodeReader,
-    W: StatePageWriter,
-    C: FnMut() -> bool,
-    CW: FnMut() -> bool,
->(
+pub fn edit<R: ValueNodeReader, W: StatePageWriter, C: FnMut() -> bool, CW: FnMut() -> bool>(
     root: StateRootV1,
     key: &WorldFieldKeyV1,
     change: (Option<[u8; 32]>, Option<[u8; 32]>),

@@ -16,3 +16,6 @@ mod tests {
         include!("../../oasis7_runtime/src/tests/apply_domain_event_guards.rs");
     }
 }
+
+#[path = "session_delegation.rs"]
+mod session_delegation_suite;

@@ -21,26 +21,12 @@ required-features = ["test_tier_full"]
 [[test]]
 name = "wasm_executor"
 path = "tests/wasm_executor.rs"
+required-features = ["wasmtime", "test_tier_full"]
 
 [[test]]
 name = "module_release_sla_triad"
 path = "tests/module_release_sla_triad.rs"
-
-[[test]]
-name = "incremental_diplomacy_records"
-path = "tests/incremental_diplomacy_records.rs"
-
-[[test]]
-name = "incremental_factory_authority_records"
-path = "tests/incremental_factory_authority_records.rs"
-
-[[test]]
-name = "incremental_main_token_policy_records"
-path = "tests/incremental_main_token_policy_records.rs"
-
-[[test]]
-name = "incremental_reward_budget_records"
-path = "tests/incremental_reward_budget_records.rs"
+required-features = ["test_tier_full"]
 
 [[test]]
 name = "incremental_runtime_artifacts_suite"
