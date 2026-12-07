@@ -377,7 +377,7 @@ class WorkflowCorePart11(unittest.TestCase):
         self.assertEqual(CONFIG.get('main_fast_coalesce_concurrency_version'), 1)
         self.assertEqual(CONFIG.get('draft_pr_heavy_ci_skip_version'), 1)
         self.assertEqual(CONFIG.get('auxiliary_workflow_consolidation_version'), 1)
-        self.assertEqual(CONFIG.get('workspace_member_cargo_manifest_scope_version'), 2)
+        self.assertEqual(CONFIG.get('workspace_member_cargo_manifest_scope_version'), 3)
         self.assertEqual(CONFIG.get('ordinary_controls_in_rust_baseline_version'), 1)
         self.assertEqual(CONFIG.get('contract_job_consolidation_version'), 6)
         self.assertEqual(CONFIG.get('workspace_support_direct_gate_version'), 3)

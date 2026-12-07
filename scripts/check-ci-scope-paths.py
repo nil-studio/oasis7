@@ -327,6 +327,12 @@ def check_ci_fast_path_health(
             item["producer"],
             item["producer_sha256"],
         )
+    for idx, item in enumerate(data.get("reviewed_member_build_scripts", ())):
+        verify_sha256(
+            f"reviewed_member_build_scripts[{idx}].sha256",
+            item["script"],
+            item["sha256"],
+        )
     scale_contract = data.get("ordinary_scale_contract") or {}
     for rel_path, digest in sorted((scale_contract.get("anchors") or {}).items()):
         verify_sha256(f"ordinary_scale_contract.anchors[{rel_path}]", rel_path, digest)
