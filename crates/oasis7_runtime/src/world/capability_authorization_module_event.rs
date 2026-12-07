@@ -71,6 +71,30 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
+        self.append_indexed_module_event_using(io, event, |stage, body| {
+            if let Err(error) = stage.apply_event_effects(body, true) {
+                if !io.has_failure() {
+                    latch(io, "ordinary module event reducer failed");
+                }
+                return Err(fatal(io, PagedActionError::World(error)));
+            }
+            Ok(())
+        })
+    }
+
+    /// One ownership/metadata/counter kernel. Only Stage children can provide
+    /// a prepared field installation; this is not an external skip-effects flag.
+    pub(super) fn append_indexed_module_event_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
         // Re-enter the actual tx/context once at the boundary so an already
         // poisoned or cancelled control cannot accept a prebuilt DATA event.
         let gate = io.with_control(|_, _, _, ctx| {
@@ -140,17 +164,15 @@ impl TrustedCommandStage<'_> {
             ));
         }
 
-        // Reuse the historical reducer while the owned event remains alive.
-        // The ordinary module domain adds only the pure ModuleCallFailed
-        // record to the old command-compatible reducer.
-        if self.apply_event_effects(&value.body, true).is_err() {
-            if !io.has_failure() {
-                latch(io, "ordinary module event reducer failed");
-            }
-            return Err(fatal(
-                io,
-                PagedActionError::Invalid("ordinary module event reducer failed"),
-            ));
+        if let Err(error) = apply(self, &value.body) {
+            // Make both latches sticky without recording a replacement marker
+            // that could override the callback's already funded typed cause.
+            let _ = io.with_control::<()>(|_, _, _, _| {
+                Err(ControlPageError::Invalid(
+                    "ordinary module event installation failed",
+                ))
+            });
+            return Err(fatal(io, error));
         }
 
         let append_result = match self.indexed_allocations.as_mut() {

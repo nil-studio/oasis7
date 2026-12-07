@@ -10,23 +10,23 @@ use oasis7_world_state::{
 use std::mem::size_of;
 
 #[derive(Clone, Copy)]
-pub(super) enum ManifestHashSource<'a> {
+pub(in crate::world) enum ManifestHashSource<'a> {
     World(&'a Manifest),
     Module(&'a ModuleManifest),
 }
 
 /// Keep the original codec verdict for its original Business/VM mapping.
 /// This is not a WorldError conversion or a context-fatal return.
-pub(super) struct PaidManifestHashCodec {
+pub(in crate::world) struct PaidManifestHashCodec {
     error: serde_json::Error,
     _phase: MemoryReservation,
 }
 impl PaidManifestHashCodec {
-    pub(super) fn error(&self) -> &serde_json::Error {
+    pub(in crate::world) fn error(&self) -> &serde_json::Error {
         &self.error
     }
 }
-pub(super) enum ManifestHashOutcome {
+pub(in crate::world) enum ManifestHashOutcome {
     Hash(ReservedValue<String>),
     Codec(PaidManifestHashCodec),
 }
@@ -42,7 +42,7 @@ fn error_phase_bytes() -> usize {
         + size_of::<serde_json::Error>()
 }
 
-pub(super) fn hash_manifest<C: FnMut() -> bool>(
+pub(in crate::world) fn hash_manifest<C: FnMut() -> bool>(
     source: ManifestHashSource<'_>,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ManifestHashOutcome, PagedActionError> {

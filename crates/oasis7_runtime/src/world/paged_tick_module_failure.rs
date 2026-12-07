@@ -34,27 +34,38 @@ impl ModuleVmFailureView for PaidModuleVm {
     }
 }
 
-pub(super) struct PaidHashBusinessError {
+pub(in crate::world) struct PaidModuleBusinessError {
     value: crate::WorldError,
     _fee: MemoryReservation,
 }
-impl ModuleBusinessFailureView for PaidHashBusinessError {
+impl ModuleBusinessFailureView for PaidModuleBusinessError {
     fn world_error(&self) -> &crate::WorldError {
         &self.value
     }
 }
-impl PaidHashBusinessError {
+impl PaidModuleBusinessError {
     /// Admit both original Debug source scans before the VM diagnostic writer.
-    pub(super) fn admit_debug<C: FnMut() -> bool>(
+    pub(in crate::world) fn admit_debug<C: FnMut() -> bool>(
         &self,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<(), PagedActionError> {
         ctx.contribute(|ctx| {
-            let crate::WorldError::Serde(text) = &self.value else {
-                return Err(PagedActionError::Invalid("hash error variant"));
+            let text_bytes = match &self.value {
+                crate::WorldError::Serde(text)
+                | crate::WorldError::ModuleChangeInvalid { reason: text }
+                | crate::WorldError::CapabilityMissing { cap_ref: text }
+                | crate::WorldError::CapabilityExpired { cap_ref: text } => text.len(),
+                crate::WorldError::CapabilityNotAllowed { cap_ref, kind } => cap_ref
+                    .len()
+                    .checked_add(kind.len())
+                    .ok_or(PagedActionError::Invalid("module error debug length"))?,
+                crate::WorldError::PolicyDenied { intent_id, reason } => intent_id
+                    .len()
+                    .checked_add(reason.len())
+                    .ok_or(PagedActionError::Invalid("module error debug length"))?,
+                _ => return Err(PagedActionError::Invalid("module business error variant")),
             };
-            let bytes = text
-                .len()
+            let bytes = text_bytes
                 .checked_mul(20)
                 .ok_or(PagedActionError::Invalid("hash error debug work"))?;
             ctx.charge_work(2, bytes as u64)?;
@@ -63,12 +74,98 @@ impl PaidHashBusinessError {
     }
 }
 
+/// Closed original business errors. No arbitrary WorldError graph can be
+/// adopted after construction, and no variant changes the fatal latch.
+pub(in crate::world) enum ModuleBusinessErrorParts<'a> {
+    ModuleChangeInvalid {
+        prefix: &'static str,
+        value: &'a str,
+    },
+    CapabilityMissing {
+        cap_ref: &'a str,
+    },
+    CapabilityExpired {
+        cap_ref: &'a str,
+    },
+    CapabilityNotAllowed {
+        cap_ref: &'a str,
+        kind: &'a str,
+    },
+    PolicyDenied {
+        intent_id: &'a str,
+        reason: &'a str,
+    },
+}
+
+pub(in crate::world) fn construct_module_business_error<C: FnMut() -> bool>(
+    parts: ModuleBusinessErrorParts<'_>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<PaidModuleBusinessError, PagedActionError> {
+    ctx.contribute(|ctx| {
+        ctx.qualify_owned_control_allocations()?;
+        let (first, second) = match &parts {
+            ModuleBusinessErrorParts::ModuleChangeInvalid { prefix, value } => (*prefix, *value),
+            ModuleBusinessErrorParts::CapabilityMissing { cap_ref }
+            | ModuleBusinessErrorParts::CapabilityExpired { cap_ref } => (*cap_ref, ""),
+            ModuleBusinessErrorParts::CapabilityNotAllowed { cap_ref, kind } => (*cap_ref, *kind),
+            ModuleBusinessErrorParts::PolicyDenied { intent_id, reason } => (*intent_id, *reason),
+        };
+        let length = first
+            .len()
+            .checked_add(second.len())
+            .ok_or(PagedActionError::Invalid("module business error length"))?;
+        ctx.charge_work(3, length as u64)?;
+        let bytes = std::mem::size_of::<crate::WorldError>()
+            .checked_add(length)
+            .ok_or(PagedActionError::Invalid(
+                "module business error allocation",
+            ))?;
+        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let value = match parts {
+            ModuleBusinessErrorParts::ModuleChangeInvalid { prefix, value } => {
+                let mut reason = String::with_capacity(length);
+                if reason.capacity() != length {
+                    return Err(PagedActionError::Invalid("module business error capacity"));
+                }
+                reason.push_str(prefix);
+                reason.push_str(value);
+                crate::WorldError::ModuleChangeInvalid { reason }
+            }
+            ModuleBusinessErrorParts::CapabilityMissing { cap_ref } => {
+                crate::WorldError::CapabilityMissing {
+                    cap_ref: cap_ref.to_owned(),
+                }
+            }
+            ModuleBusinessErrorParts::CapabilityExpired { cap_ref } => {
+                crate::WorldError::CapabilityExpired {
+                    cap_ref: cap_ref.to_owned(),
+                }
+            }
+            ModuleBusinessErrorParts::CapabilityNotAllowed { cap_ref, kind } => {
+                crate::WorldError::CapabilityNotAllowed {
+                    cap_ref: cap_ref.to_owned(),
+                    kind: kind.to_owned(),
+                }
+            }
+            ModuleBusinessErrorParts::PolicyDenied { intent_id, reason } => {
+                crate::WorldError::PolicyDenied {
+                    intent_id: intent_id.to_owned(),
+                    reason: reason.to_owned(),
+                }
+            }
+        };
+        let error = PaidModuleBusinessError { value, _fee: fee };
+        error.admit_debug(ctx)?;
+        Ok(error)
+    })
+}
+
 /// Preserve the original `From<serde_json::Error>` display-to-String wrapper.
 /// The opaque source retains its original ErrorImpl throughout both passes.
-pub(super) fn construct_hash_business_error<C: FnMut() -> bool>(
+pub(in crate::world) fn construct_hash_business_error<C: FnMut() -> bool>(
     source: &super::manifest_hash::PaidManifestHashCodec,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<PaidHashBusinessError, PagedActionError> {
+) -> Result<PaidModuleBusinessError, PagedActionError> {
     ctx.contribute(|ctx| {
         ctx.qualify_owned_control_allocations()?;
         // The two closed manifest serializers cannot produce Message or a
@@ -81,7 +178,7 @@ pub(super) fn construct_hash_business_error<C: FnMut() -> bool>(
             .ok_or(PagedActionError::Invalid("hash business error allocation"))?;
         let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
         let text = render_text(format_args!("{}", source.error()), length, ctx)?;
-        Ok(PaidHashBusinessError {
+        Ok(PaidModuleBusinessError {
             value: crate::WorldError::Serde(text),
             _fee: fee,
         })
@@ -213,6 +310,144 @@ mod tests {
     use super::*;
     use crate::world::paged_actions::tests::{quota, work};
     use oasis7_proto::memory_budget::MemoryBudget;
+
+    fn business_case(
+        index: usize,
+    ) -> (ModuleBusinessErrorParts<'static>, crate::WorldError, usize) {
+        let first = "cap-原始\n";
+        let second = "effect-\t";
+        match index {
+            0 => (
+                ModuleBusinessErrorParts::ModuleChangeInvalid {
+                    prefix: "module not active ",
+                    value: first,
+                },
+                crate::WorldError::ModuleChangeInvalid {
+                    reason: format!("module not active {first}"),
+                },
+                "module not active ".len() + first.len(),
+            ),
+            1 => (
+                ModuleBusinessErrorParts::CapabilityMissing { cap_ref: first },
+                crate::WorldError::CapabilityMissing {
+                    cap_ref: first.to_owned(),
+                },
+                first.len(),
+            ),
+            2 => (
+                ModuleBusinessErrorParts::CapabilityExpired { cap_ref: first },
+                crate::WorldError::CapabilityExpired {
+                    cap_ref: first.to_owned(),
+                },
+                first.len(),
+            ),
+            3 => (
+                ModuleBusinessErrorParts::CapabilityNotAllowed {
+                    cap_ref: first,
+                    kind: second,
+                },
+                crate::WorldError::CapabilityNotAllowed {
+                    cap_ref: first.to_owned(),
+                    kind: second.to_owned(),
+                },
+                first.len() + second.len(),
+            ),
+            4 => (
+                ModuleBusinessErrorParts::PolicyDenied {
+                    intent_id: first,
+                    reason: second,
+                },
+                crate::WorldError::PolicyDenied {
+                    intent_id: first.to_owned(),
+                    reason: second.to_owned(),
+                },
+                first.len() + second.len(),
+            ),
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn closed_module_business_errors_match_original_variants_at_zero_n_minus_one_n() {
+        for index in 0..5 {
+            for admitted in [0, 1, 2] {
+                let (parts, expected, strings) = business_case(index);
+                let n = std::mem::size_of::<crate::WorldError>() + strings;
+                let available = match admitted {
+                    0 => 0,
+                    1 => n - 1,
+                    _ => n,
+                };
+                let memory = MemoryBudget::new(1024 + available, 0).unwrap();
+                let mut io = quota();
+                let mut ctx =
+                    ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+                let result = construct_module_business_error(parts, &mut ctx);
+                if available < n {
+                    assert!(result.is_err());
+                    assert!(ctx.is_poisoned());
+                    assert_eq!(memory.used(), 1024);
+                } else {
+                    let error = result.unwrap();
+                    assert_eq!(
+                        format!("{:?}", error.world_error()),
+                        format!("{expected:?}")
+                    );
+                    assert!(!ctx.is_poisoned());
+                    drop(ctx);
+                    assert_eq!(memory.used(), n);
+                    drop(error);
+                    assert_eq!(memory.used(), 0);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn module_business_debug_is_admitted_before_original_vm_wrapper_without_poison() {
+        for index in 0..5 {
+            let (parts, original, _) = business_case(index);
+            let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+            let mut io = quota();
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+            let error = construct_module_business_error(parts, &mut ctx).unwrap();
+            let diagnostic = construct_vm_failure(
+                "module",
+                "trace",
+                ModuleCallErrorCode::PolicyDenied,
+                format_args!("module preparation rejected: {:?}", error.world_error()),
+                &mut ctx,
+            )
+            .unwrap();
+            assert_eq!(
+                diagnostic.failure().detail,
+                format!("module preparation rejected: {original:?}")
+            );
+            assert!(!ctx.is_poisoned());
+            drop(error);
+            drop(ctx);
+            assert_eq!(
+                memory.used(),
+                std::mem::size_of::<ModuleCallFailure>()
+                    + "module".len()
+                    + "trace".len()
+                    + diagnostic.failure().detail.len()
+            );
+            drop(diagnostic);
+            assert_eq!(memory.used(), 0);
+        }
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut io = quota();
+        let mut allowance = work();
+        allowance.visits_remaining = 0;
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, allowance, 100_000, || false).unwrap();
+        assert!(construct_module_business_error(business_case(0).0, &mut ctx).is_err());
+        assert!(ctx.is_poisoned());
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
 
     #[test]
     fn vm_diagnostic_is_funded_data_and_does_not_poison_the_tick() {

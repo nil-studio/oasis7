@@ -18,18 +18,18 @@ use oasis7_world_state::control_page_cbor::{
 use oasis7_world_state::manifest::Manifest;
 use std::mem::size_of;
 
-pub(super) struct PolicyInputContext<'a> {
-    pub(super) world_manifest: &'a Manifest,
-    pub(super) time: u64,
-    pub(super) journal_height: u64,
+pub(in crate::world) struct PolicyInputContext<'a> {
+    pub(in crate::world) world_manifest: &'a Manifest,
+    pub(in crate::world) time: u64,
+    pub(in crate::world) journal_height: u64,
 }
-pub(super) struct PolicyHookInput<'a> {
-    pub(super) module_id: &'a str,
-    pub(super) trace_id: &'a str,
-    pub(super) policy_module_id: &'a str,
-    pub(super) manifest: &'a ModuleManifest,
-    pub(super) effect: &'a ModuleEffectIntent,
-    pub(super) resolved_cap_ref: &'a str,
+pub(in crate::world) struct PolicyHookInput<'a> {
+    pub(in crate::world) module_id: &'a str,
+    pub(in crate::world) trace_id: &'a str,
+    pub(in crate::world) policy_module_id: &'a str,
+    pub(in crate::world) manifest: &'a ModuleManifest,
+    pub(in crate::world) effect: &'a ModuleEffectIntent,
+    pub(in crate::world) resolved_cap_ref: &'a str,
 }
 type Prepared = PreparedPolicyCall<ReservedValue<Vec<u8>>>;
 type Outcome = Result<Prepared, PaidModuleDiagnostic>;
@@ -99,7 +99,7 @@ fn hash_codec_failure<C: FnMut() -> bool>(
     }
 }
 
-pub(super) fn prepare_policy_hook_input<C: FnMut() -> bool>(
+pub(in crate::world) fn prepare_policy_hook_input<C: FnMut() -> bool>(
     context: PolicyInputContext<'_>,
     request: PolicyHookInput<'_>,
     maximum: usize,

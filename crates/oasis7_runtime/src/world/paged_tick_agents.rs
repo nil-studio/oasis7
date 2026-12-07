@@ -6,6 +6,7 @@ use crate::agent_cell::AgentCell;
 use crate::world::World;
 use crate::world::movement_plan::{MovementPlan, plan_movement};
 use oasis7_agent_api::world_action::GeoPos;
+use oasis7_agent_api::world_resource::ResourceStock;
 use oasis7_proto::memory_budget::MemoryClass;
 use oasis7_world_state::control_page_cbor::OwnedRegisteredAgent;
 use oasis7_world_state::state::core_policy_transition::{PreparedAgentMove, prepare_agent_move};
@@ -98,6 +99,17 @@ impl<'a> AgentRows<'a> {
             cell,
             movement: self.values.get(id).map(|update| &update.value),
         }))
+    }
+
+    /// Borrow the actual current cell's stock without cloning its other
+    /// fields. The module target overlays accepted resource patches after
+    /// this existence/registration view; registration invalidates older ones.
+    pub(super) fn resources<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&ResourceStock>, PagedActionError> {
+        ctx.contribute(|ctx| Ok(self.cell(id, ctx)?.map(|cell| &cell.state.resources)))
     }
 
     /// Apply registration DATA after the original event producer has validated

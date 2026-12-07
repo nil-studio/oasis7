@@ -39,7 +39,8 @@ pub(super) use indexed_memory::IndexedCommandParts;
 #[path = "capability_authorization_module_state.rs"]
 mod module_state;
 pub(in crate::world) use super::paged_actions::commands::authorization::tick::module_failure::{
-    PaidModuleVm, construct_vm_failure,
+    ModuleBusinessErrorParts, PaidModuleBusinessError, PaidModuleVm,
+    construct_module_business_error, construct_vm_failure,
 };
 pub(in crate::world) use module_state::FactoryStateCandidate;
 #[path = "paged_command_sandbox.rs"]
@@ -49,8 +50,14 @@ mod module_raw;
 pub(in crate::world) use module_raw::OrdinaryRawModuleInput;
 #[path = "paged_command_visual.rs"]
 mod indexed_visual;
+#[path = "capability_authorization_module_charge.rs"]
+pub(in crate::world) mod module_charge;
 #[path = "capability_authorization_module_event.rs"]
 mod module_event;
+#[path = "capability_authorization_module_intent.rs"]
+mod module_intent;
+#[path = "capability_authorization_module_target.rs"]
+pub(in crate::world) mod module_target;
 pub use indexed_sandbox::PaidCommandWorkerFailure;
 pub(super) use indexed_sandbox::{IndexedCommandInput, IndexedCommandSandbox, RawCommandWorker};
 pub(in crate::world) use indexed_sandbox::{
@@ -62,8 +69,6 @@ pub(in crate::world) use indexed_visual::{
     PaidVisualTarget, admit_visual_target, apply_paid_visual_event,
 };
 
-const MODULE_RUNTIME_FEE_BYTES_PER_UNIT: u64 = 1_024;
-
 #[path = "module_call_ports.rs"]
 mod module_call_ports;
 pub(super) use module_call_ports::{
@@ -72,15 +77,6 @@ pub(super) use module_call_ports::{
     ModuleTraceOwner, ModuleVmFailureView, PreparedPolicyCall, execute_module_call_for_target,
     legacy_module_call_error,
 };
-
-fn metering_units(bytes: u64) -> i64 {
-    if bytes == 0 {
-        return 0;
-    }
-    let units = bytes.saturating_add(MODULE_RUNTIME_FEE_BYTES_PER_UNIT - 1)
-        / MODULE_RUNTIME_FEE_BYTES_PER_UNIT;
-    i64::try_from(units).unwrap_or(i64::MAX)
-}
 
 pub(super) struct PreparedCapabilityAuthorizationProjection {
     pub(super) capability_grants_v2: BTreeMap<String, JsonValue>,
@@ -150,6 +146,7 @@ pub(super) struct TrustedCommandStage<'a> {
     indexed_seed_fees: Option<indexed_memory::CommandSeedFees>,
     indexed_event_fee: Option<oasis7_proto::memory_budget::MemoryReservation>,
     indexed_visual_extent: usize,
+    indexed_resource_patch_bytes: usize,
 }
 
 impl<'a> TrustedCommandStage<'a> {
@@ -185,6 +182,7 @@ impl<'a> TrustedCommandStage<'a> {
             indexed_seed_fees: None,
             indexed_event_fee: None,
             indexed_visual_extent: base.state.module_visual_entities.len(),
+            indexed_resource_patch_bytes: 0,
         })
     }
 
@@ -717,17 +715,6 @@ impl<'a> TrustedCommandStage<'a> {
             return Ok(());
         };
 
-        let effect_count = i64::try_from(output.effects.len()).unwrap_or(i64::MAX);
-        let emit_count = i64::try_from(output.emits.len()).unwrap_or(i64::MAX);
-        let has_new_state = i64::from(output.new_state.is_some());
-        let compute_fee_amount = metering_units(input_bytes)
-            .saturating_add(metering_units(output.output_bytes))
-            .saturating_add(effect_count.saturating_mul(2))
-            .saturating_add(emit_count);
-        let electricity_fee_amount = 1_i64
-            .saturating_add(effect_count)
-            .saturating_add(emit_count)
-            .saturating_add(has_new_state);
         let (available_compute, available_electricity) = self
             .agent_updates
             .get(&payer_agent_id)
@@ -739,44 +726,50 @@ impl<'a> TrustedCommandStage<'a> {
                 )
             })
             .unwrap_or((0, 0));
-        if available_compute < compute_fee_amount || available_electricity < electricity_fee_amount
-        {
-            return Err(ModuleCallFailure {
+        let plan = match module_charge::plan_runtime_charge(
+            Some(module_charge::RuntimeChargePayer {
+                id: &payer_agent_id,
+                compute: available_compute,
+                electricity: available_electricity,
+            }),
+            input_bytes,
+            output,
+        ) {
+            module_charge::RuntimeChargeDecision::Skip => return Ok(()),
+            module_charge::RuntimeChargeDecision::Insufficient(plan) => {
+                return Err(plan.legacy_insufficient(module_id, trace_id));
+            }
+            module_charge::RuntimeChargeDecision::Charge(plan) => plan,
+        };
+        let module_charge::RuntimeChargePlan {
+            compute,
+            electricity,
+            input_bytes,
+            output_bytes,
+            effect_count,
+            emit_count,
+            payer: _,
+        } = plan;
+        let charge = ModuleRuntimeChargeEvent {
+            module_id: module_id.to_owned(),
+            trace_id: trace_id.to_owned(),
+            payer_agent_id,
+            compute_fee_kind: ResourceKind::Data,
+            compute_fee_amount: compute,
+            electricity_fee_kind: ResourceKind::Electricity,
+            electricity_fee_amount: electricity,
+            input_bytes,
+            output_bytes,
+            effect_count,
+            emit_count,
+        };
+        self.append_event(WorldEventBody::ModuleRuntimeCharged(charge))
+            .map_err(|err| ModuleCallFailure {
                 module_id: module_id.to_string(),
                 trace_id: trace_id.to_string(),
                 code: ModuleCallErrorCode::PolicyDenied,
-                detail: format!(
-                    "module runtime fee insufficient payer={} data {}/{} electricity {}/{}",
-                    payer_agent_id,
-                    available_compute,
-                    compute_fee_amount,
-                    available_electricity,
-                    electricity_fee_amount
-                ),
-            });
-        }
-
-        self.append_event(WorldEventBody::ModuleRuntimeCharged(
-            ModuleRuntimeChargeEvent {
-                module_id: module_id.to_string(),
-                trace_id: trace_id.to_string(),
-                payer_agent_id,
-                compute_fee_kind: ResourceKind::Data,
-                compute_fee_amount,
-                electricity_fee_kind: ResourceKind::Electricity,
-                electricity_fee_amount,
-                input_bytes,
-                output_bytes: output.output_bytes,
-                effect_count: u32::try_from(output.effects.len()).unwrap_or(u32::MAX),
-                emit_count: u32::try_from(output.emits.len()).unwrap_or(u32::MAX),
-            },
-        ))
-        .map_err(|err| ModuleCallFailure {
-            module_id: module_id.to_string(),
-            trace_id: trace_id.to_string(),
-            code: ModuleCallErrorCode::PolicyDenied,
-            detail: format!("module runtime fee apply failed: {err:?}"),
-        })?;
+                detail: format!("module runtime fee apply failed: {err:?}"),
+            })?;
         Ok(())
     }
 

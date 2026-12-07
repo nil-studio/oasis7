@@ -18,13 +18,16 @@ use oasis7_world_state::control_page_cbor::{
 #[path = "paged_tick_agents.rs"]
 mod agents;
 #[path = "paged_tick_manifest_hash.rs"]
-mod manifest_hash;
+pub(in crate::world) mod manifest_hash;
 #[path = "paged_tick_module_failure.rs"]
 pub(in crate::world) mod module_failure;
 #[path = "paged_tick_module_states.rs"]
 mod module_states;
 #[path = "paged_tick_policy_input.rs"]
-mod policy_input;
+pub(in crate::world) mod policy_input;
+#[cfg(test)]
+#[path = "paged_tick_target_tests.rs"]
+mod target_tests;
 
 /// A consumed original remains DATA until the original eligibility/Rule phase
 /// has succeeded. Only the actual queue reader can construct this carrier.
@@ -175,7 +178,20 @@ where
                 self.agents
                     .contribute_registration(id, pos, self.clock.time(), maximum, ctx)
             })
-        })
+        })?;
+        // The original registration replaces the whole cell. A resource patch
+        // from an earlier generation must not override its new initial stock.
+        // End the context loan above before this Stage method borrows it again.
+        let Some(stage) = self.commands.stage.as_mut() else {
+            return self.control.with_io(|tx, _, _, ctx| {
+                tx.contribute(|_| {
+                    ctx.contribute(|_| {
+                        Err(PagedActionError::Invalid("tick registration Stage missing"))
+                    })
+                })
+            });
+        };
+        stage.invalidate_indexed_runtime_resource_patch(self.control, id)
     }
 
     fn route_registered_mailbox_data(

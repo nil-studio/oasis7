@@ -197,50 +197,38 @@ impl World {
             return Ok(());
         };
 
-        let amounts = super::incremental_module_fee::actual(input_bytes, output);
-        let compute_fee_amount = amounts.compute;
-        let electricity_fee_amount = amounts.electricity;
-        let available_compute = self
-            .state
-            .agents
-            .get(&payer_agent_id)
-            .map(|cell| cell.state.resources.get(ResourceKind::Data))
-            .unwrap_or(0);
-        let available_electricity = self
-            .state
-            .agents
-            .get(&payer_agent_id)
-            .map(|cell| cell.state.resources.get(ResourceKind::Electricity))
-            .unwrap_or(0);
-        if available_compute < compute_fee_amount || available_electricity < electricity_fee_amount
-        {
-            return Err(ModuleCallFailure {
-                module_id: module_id.to_string(),
-                trace_id: trace_id.to_string(),
-                code: ModuleCallErrorCode::PolicyDenied,
-                detail: format!(
-                    "module runtime fee insufficient payer={} data {}/{} electricity {}/{}",
-                    payer_agent_id,
-                    available_compute,
-                    compute_fee_amount,
-                    available_electricity,
-                    electricity_fee_amount
-                ),
-            });
-        }
-
+        let plan = match super::capability_authorization_command_stage::module_charge::plan_runtime_charge(
+            Some(super::capability_authorization_command_stage::module_charge::RuntimeChargePayer {
+                id: &payer_agent_id,
+                compute: self.state.agents.get(&payer_agent_id).map(|cell| cell.state.resources.get(ResourceKind::Data)).unwrap_or(0),
+                electricity: self.state.agents.get(&payer_agent_id).map(|cell| cell.state.resources.get(ResourceKind::Electricity)).unwrap_or(0),
+            }), input_bytes, output,
+        ) {
+            super::capability_authorization_command_stage::module_charge::RuntimeChargeDecision::Skip => return Ok(()),
+            super::capability_authorization_command_stage::module_charge::RuntimeChargeDecision::Insufficient(plan) => return Err(plan.legacy_insufficient(module_id,trace_id)),
+            super::capability_authorization_command_stage::module_charge::RuntimeChargeDecision::Charge(plan) => plan,
+        };
+        let super::capability_authorization_command_stage::module_charge::RuntimeChargePlan {
+            compute,
+            electricity,
+            input_bytes,
+            output_bytes,
+            effect_count,
+            emit_count,
+            payer: _,
+        } = plan;
         let charge = ModuleRuntimeChargeEvent {
-            module_id: module_id.to_string(),
-            trace_id: trace_id.to_string(),
+            module_id: module_id.to_owned(),
+            trace_id: trace_id.to_owned(),
             payer_agent_id,
             compute_fee_kind: ResourceKind::Data,
-            compute_fee_amount,
+            compute_fee_amount: compute,
             electricity_fee_kind: ResourceKind::Electricity,
-            electricity_fee_amount,
-            input_bytes,
-            output_bytes: output.output_bytes,
-            effect_count: u32::try_from(output.effects.len()).unwrap_or(u32::MAX),
-            emit_count: u32::try_from(output.emits.len()).unwrap_or(u32::MAX),
+            electricity_fee_amount: electricity,
+            input_bytes: input_bytes,
+            output_bytes: output_bytes,
+            effect_count: effect_count,
+            emit_count: emit_count,
         };
         self.append_event(WorldEventBody::ModuleRuntimeCharged(charge), None)
             .map_err(|err| ModuleCallFailure {
