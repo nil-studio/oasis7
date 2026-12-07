@@ -606,6 +606,74 @@ def feature_registry_manifest_retirement(paths, comparisons, policy_ref, member_
         return None
 
 
+def route_feature_registry_retirement(config, plan, owners, affected, graphs, comparisons, source_inputs):
+    """Versioned, conservative architecture-only routing for exact dev request retirement.
+
+    All graph/declaration checks still run. Every old or new reverse consumer
+    retains its build profiles, even when an activation vanished from the
+    tested graph. This does not assert feature equivalence for any such root.
+    """
+    field = 'architecture_registry_retirement_version'
+    architecture = plan.get('architecture', {})
+    if (type(config.get(field)) is not int or config[field] != 1
+            or not owners or not graphs or not comparisons
+            or plan.get('scope') != 'targeted' or architecture.get('mode') != 'full'
+            or plan.get('windows_qualification') != {'version': 1, 'mode': 'full', 'packages': []}
+            or not {'rust_baseline', 'cargo_tooling_contracts'}.issubset(plan.get('groups', ()))
+            or 'build_policy' in architecture or 'build_policy_version' in architecture):
+        return
+    try:
+        # The policy and tested tree must both advertise the deployed contract.
+        # A candidate declaration cannot authorize its own first use.
+        for ref in (plan['policy_sha'], plan['tested_sha']):
+            source = _strict_json_object(_git_regular_blob_bytes(ref, 'scripts/ci-required-scope.json'))
+            if type(source.get(field)) is not int or source[field] != 1:
+                return
+        for before, after in comparisons:
+            root = _git_regular_blob_bytes(before, 'Cargo.toml')
+            lock = _git_regular_blob_bytes(before, 'Cargo.lock')
+            if (root is None or lock is None
+                    or root != _git_regular_blob_bytes(after, 'Cargo.toml')
+                    or lock != _git_regular_blob_bytes(after, 'Cargo.lock')
+                    or tomllib.loads(root.decode('utf-8')).get('workspace', {}).get('resolver') not in ('2', '3')):
+                return
+        seeds = set(owners) | set(affected) | set(architecture['packages'])
+        # _select moves Rust blobs into source_inputs before routing. Use the
+        # union so an implicit build entry in either tree remains conservative.
+        if not source_inputs or any(resolve_commit(ref) not in source_inputs
+                                    for pair in comparisons for ref in pair):
+            return
+        source_paths = set().union(*(info['sources'] for info in source_inputs.values()))
+        reverse = {}
+        for manifests, graph_reverse, embedded in graphs:
+            if embedded.get('__unresolved_embed__') or not seeds.issubset(manifests):
+                return
+            # Arbitrary build/proc-macro host readers are not proved isolated
+            # by a Cargo feature declaration; keep those roots and consumers.
+            possible_build_paths = source_paths | embedded.get('__symlink_sources__', set())
+            for package, (directory, manifest) in manifests.items():
+                build = manifest['package'].get('build')
+                lib = manifest.get('lib', {})
+                if ((build is not False and (build is not None or
+                        posixpath.join(directory, 'build.rs') in possible_build_paths))
+                        or lib.get('proc-macro') is True or lib.get('proc_macro') is True
+                        or 'proc-macro' in lib.get('crate-type', ())
+                        or 'proc-macro' in lib.get('crate_type', ())):
+                    seeds.add(package)
+            for package, consumers in graph_reverse.items():
+                reverse.setdefault(package, set()).update(consumers)
+        if not seeds.issubset(reverse):
+            return
+        inputs = reverse_consumers(seeds, reverse)
+        # No provable reduction: retain the original full matrix.
+        if not inputs or inputs == set(reverse):
+            return
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, UnicodeError):
+        return
+    architecture.update(mode='targeted', packages=sorted(inputs), registry_retirement_version=1)
+    plan['reasons'].append('exact registry retirement; architecture builds retain old/new reverse and host consumers')
+
+
 def _tracked_tree_paths(ref, *, repo=None):
     raw = git('ls-tree', '-r', '--name-only', '-z', ref, repo=repo)
     return tuple(entry.decode('utf-8', 'surrogateescape') for entry in raw.split(b'\0') if entry)
@@ -7572,6 +7640,7 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
     shadow_reason = feature_policy_shadow_reason(paths, policy_comparisons, policy_ref or base)
     if shadow_reason is not None:
         reasons.append(shadow_reason)
+    retirement_owners = None
     if profile in ('pr-fast', 'main-fast') and not full and not additions and snapshot is None:
         retirement_owners = feature_registry_manifest_retirement(
             paths, policy_comparisons, policy_ref or base, member_manifests, graphs)
@@ -7623,6 +7692,8 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                          scope_config_policy_changed=bool(scope_config_slice and scope_config_slice[1]),
                          member_manifest_paths=sorted(member_manifests))
         plan['windows_qualification'] = windows_qualification_contract(plan)
+        route_feature_registry_retirement(config, plan, retirement_owners, affected, graphs,
+                                          policy_comparisons, source_inputs)
     return plan
 
 

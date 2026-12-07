@@ -480,6 +480,13 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
                                                 feature_policy=dict(revision=1, entries=entries))))
 
         write_registry([entry('alpha'), entry('beta')])
+        # A separate implicit build-script owner must remain covered even
+        # though it is not a reverse consumer of the retired request.
+        self.write('crates/oasis7_context/build.rs', 'fn main() {}\n')
+        old_policy = self.commit()
+        capability = 'architecture_registry_retirement_version'
+        enabled = dict(self.config, **{capability: 1})
+        self.write('scripts/ci-required-scope.json', json.dumps(enabled))
         base = self.commit()
         retired = old_manifest.replace(',features=["alpha","beta"]', '')
         write_registry([])
@@ -492,6 +499,22 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
             self.assertEqual(plan['architecture']['mode'], 'full')
             self.assertEqual(plan['windows_qualification']['mode'], 'full')
             self.assertIn(reason, plan['reasons'])
+            active = selector.select(enabled, base, head, profile=profile, policy_ref=base)
+            self.assertEqual(active['architecture']['mode'], 'targeted', active['reasons'])
+            self.assertEqual(active['architecture']['registry_retirement_version'], 1)
+            self.assertIn(owner, active['architecture']['packages'])
+            self.assertIn('oasis7_chain_runtime', active['architecture']['packages'])
+            self.assertIn('oasis7_context', active['architecture']['packages'])
+            self.assertNotIn('oasis7_viewer', active['architecture']['packages'])
+            self.assertEqual(active['windows_qualification'], plan['windows_qualification'])
+            self.assertEqual({k: v for k, v in active.items() if k not in ('architecture', 'reasons')},
+                             {k: v for k, v in plan.items() if k not in ('architecture', 'reasons')})
+            for cfg, policy in ((dict(enabled, **{capability: 2}), base),
+                                (dict(enabled, **{capability: True}), base),
+                                (enabled, old_policy)):
+                fallback = selector.select(cfg, base, head, profile=profile, policy_ref=policy)
+                self.assertEqual(fallback['architecture']['mode'], 'full')
+                self.assertNotIn('registry_retirement_version', fallback['architecture'])
 
         for name, manifest, entries, rules in (
                 ('missing-retirement', old_manifest, [], None),
@@ -504,12 +527,12 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
                 self.write(path, manifest)
                 write_registry(entries, rules)
                 candidate = self.commit()
-                plan = selector.select(self.config, base, candidate, profile='pr-fast', policy_ref=base)
+                plan = selector.select(enabled, base, candidate, profile='pr-fast', policy_ref=base)
                 self.assertNotIn(reason, plan['reasons'])
                 self.assertEqual(plan['architecture']['mode'], 'full')
         self.git('checkout', '-q', head)
         self.write('crates/oasis7_context/src/lib.rs', 'pub fn mixed() {}\n')
-        mixed = selector.select(self.config, base, self.commit(), profile='pr-fast', policy_ref=base)
+        mixed = selector.select(enabled, base, self.commit(), profile='pr-fast', policy_ref=base)
         self.assertNotIn(reason, mixed['reasons'])
         self.assertEqual(mixed['architecture']['mode'], 'full')
 
