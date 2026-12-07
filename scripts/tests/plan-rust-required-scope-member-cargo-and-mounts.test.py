@@ -483,8 +483,11 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
         # A separate implicit build-script owner must remain covered even
         # though it is not a reverse consumer of the retired request.
         self.write('crates/oasis7_context/build.rs', 'fn main() {}\n')
-        old_policy = self.commit()
         capability = 'architecture_registry_retirement_version'
+        # Exercise the previous generation even when production enables v1.
+        self.config.pop(capability, None)
+        self.write('scripts/ci-required-scope.json', json.dumps(self.config))
+        old_policy = self.commit()
         enabled = dict(self.config, **{capability: 1})
         self.write('scripts/ci-required-scope.json', json.dumps(enabled))
         base = self.commit()
