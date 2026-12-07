@@ -628,6 +628,31 @@ class TemporaryFormalFixtureSourceProbe(unittest.TestCase):
                     self.assertEqual(data.count(old), 1, str(path))
                     path.write_text(data.replace(old, new))
 
+                def cargo_inventory(package):
+                    def inventory(ignored):
+                        result = subprocess.run(
+                            ['cargo', 'test', '-p', package, '--lib', '--locked',
+                             '--offline', '--', '--list', *(['--ignored'] if ignored else [])],
+                            cwd=work, env=env, capture_output=True, text=True, timeout=220)
+                        self.assertEqual(result.returncode, 0, result.stderr[-5000:])
+                        return sorted(line.removesuffix(': test') for line in
+                                      result.stdout.splitlines() if line.endswith(': test'))
+                    return inventory(False), inventory(True)
+
+                baseline_packages = ('oasis7_consensus', 'oasis7_formal_protocol')
+                resolve_args = ['cargo', 'tree', '--locked', '-p', 'oasis7_consensus',
+                                '-p', 'oasis7_formal_protocol', '-p', 'action_seed_codegen']
+                resolved = subprocess.run([*resolve_args, '--offline'], cwd=work,
+                                          env=env, capture_output=True, text=True, timeout=60)
+                if resolved.returncode:
+                    resolved = subprocess.run(resolve_args, cwd=work, env=env,
+                                              capture_output=True, text=True, timeout=120)
+                self.assertEqual(resolved.returncode, 0, resolved.stderr[-3000:])
+                baseline = {package: cargo_inventory(package) for package in baseline_packages}
+                self.assertTrue(all(value[0] for value in baseline.values()))
+                print('formal_fixture_baseline_inventory=' + json.dumps(dict(
+                    sha=sha, inventories=baseline)), flush=True)
+
                 formal = work / 'crates/oasis7_formal_protocol'
                 consensus = work / 'crates/oasis7_consensus'
                 source_name = 'oasis7_formal_fixture_source_probe'
@@ -725,9 +750,9 @@ class TemporaryFormalFixtureSourceProbe(unittest.TestCase):
                 def build_and_run(package, selector):
                     command = ['cargo', 'test', '-p', package, '--lib', '--locked',
                                '--offline', '--message-format=json-render-diagnostics',
-                               '--', selector]
+                               '--', selector, '--test-threads=2']
                     result = subprocess.run(command, cwd=work, env=env,
-                                            capture_output=True, text=True, timeout=330)
+                                            capture_output=True, text=True, timeout=300)
                     units, output = [], []
                     for line in result.stdout.splitlines():
                         try:
@@ -753,12 +778,28 @@ class TemporaryFormalFixtureSourceProbe(unittest.TestCase):
                         self.assertTrue(formal_libs, units)
                         self.assertTrue(all(u['features'] == [] for u in formal_libs), units)
 
-                # Independent subtests preserve actual failure evidence for both
-                # the external consumer and original crate-local type identity.
-                with self.subTest(owner='consensus'):
-                    build_and_run('oasis7_consensus', '')
-                with self.subTest(owner='formal'):
-                    build_and_run('oasis7_formal_protocol', 'explicit_fixture')
+                # Run the actual strict generator check in the modified checkout;
+                # never rewrite reviewed digests or broaden accepted macros.
+                with self.subTest(owner='codegen'):
+                    generated = subprocess.run(
+                        ['cargo', 'run', '-p', 'action_seed_codegen', '--locked', '--offline',
+                         '--', '--check'], cwd=work, env=env, capture_output=True, text=True,
+                        timeout=180)
+                    print('formal_fixture_codegen_check=' + json.dumps(dict(
+                        sha=sha, returncode=generated.returncode,
+                        stdout=generated.stdout[-5000:], stderr=generated.stderr[-7000:])),
+                        flush=True)
+                    self.assertEqual(generated.returncode, 0, generated.stderr[-7000:])
+                # Full real test execution, not only a compiler check. Preserve
+                # exact original IDs and ignored inventory for each original owner.
+                for package in baseline_packages:
+                    with self.subTest(owner=package):
+                        inventory = cargo_inventory(package)
+                        print('formal_fixture_candidate_inventory=' + json.dumps(dict(
+                            sha=sha, package=package, tests=inventory[0], ignored=inventory[1])),
+                            flush=True)
+                        self.assertEqual(baseline[package], inventory)
+                        build_and_run(package, '')
             finally:
                 subprocess.run(['git', 'worktree', 'remove', '--force', str(work)],
                                cwd=root, check=True, timeout=90)
