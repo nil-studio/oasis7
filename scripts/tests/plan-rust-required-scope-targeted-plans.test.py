@@ -219,6 +219,54 @@ class ScaleRiskGitPlans(_ScopeFixtureBase):
         self.assertEqual(retained['ordinary_risk_targets'], [consumer_target])
 
 
+class DependencyKindBatchProofTests(_ScopeFixtureBase):
+    def test_dev_only_edge_can_change_normal_consumer_in_actual_cargo_batch(self):
+        # A dev-only edge is not proof of independent production units. Under
+        # resolver 2, tests of consumer activate core's normal dependency
+        # features, which unify with the normal library used by other.
+        self.write('.gitignore', 'target/\nCargo.lock\n')
+        self.write('Cargo.toml', '[workspace]\nresolver="2"\nmembers=["crates/*"]\n')
+        manifest = '[package]\nname="{name}"\nversion="0.1.0"\nedition="2021"\n'
+        shared = manifest.format(name='shared') + '[features]\nextra=[]\n'
+        core = manifest.format(name='core') + '[dependencies]\nshared={path="../shared"'
+        self.write('crates/shared/Cargo.toml', shared)
+        self.write('crates/shared/src/lib.rs',
+                   'pub fn value() -> u8 { if cfg!(feature="extra") { 1 } else { 0 } }\n')
+        self.write('crates/core/Cargo.toml', core + '}\n')
+        self.write('crates/core/src/lib.rs', 'pub fn value() -> u8 { shared::value() }\n')
+        self.write('crates/consumer/Cargo.toml', manifest.format(name='consumer') +
+                   '[dependencies]\nshared={path="../shared"}\n'
+                   '[dev-dependencies]\ndev_probe={package="core",path="../core"}\n')
+        self.write('crates/consumer/src/lib.rs', 'pub fn value() -> u8 { shared::value() }\n')
+        self.write('crates/consumer/tests/dev.rs',
+                   '#[test] fn dev_case() { assert_eq!(dev_probe::value(), consumer::value()); }\n')
+        self.write('crates/other/Cargo.toml', manifest.format(name='other') +
+                   '[dependencies]\nconsumer={path="../consumer"}\n')
+        self.write('crates/other/src/lib.rs', 'pub fn value() -> u8 { consumer::value() }\n')
+        self.write('crates/other/tests/observed.rs',
+                   '#[test] fn observed() { assert_eq!(other::value(), '
+                   'std::env::var("EXPECTED_SHARED").unwrap().parse::<u8>().unwrap()); }\n')
+        base = self.commit()
+        def execute(roots, expected, *, batch):
+            env = dict(os.environ, EXPECTED_SHARED=str(expected), CARGO_TARGET_DIR=str(Path.cwd() / 'target'))
+            env.pop('RUSTC_WRAPPER', None)
+            result = subprocess.run(['cargo', 'test', '--offline', *roots], env=env,
+                                    text=True, capture_output=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('observed ... ok', result.stdout)
+            if batch:
+                self.assertIn('dev_case ... ok', result.stdout)
+
+        batch = ['-p', 'consumer', '-p', 'other', '--tests']
+        execute(batch, 0, batch=True)
+        self.write('crates/core/Cargo.toml', core + ',features=["extra"]}\n')
+        candidate = self.commit()
+        for tree in (base, candidate):
+            self.assertIn(('core', 'consumer', 'dev'), selector.cargo_graph(tree)[2]['__dependency_kind_edges__'])
+        execute(['-p', 'other', '--test', 'observed'], 0, batch=False)
+        execute(batch, 1, batch=True)
+
+
 class TargetedRuntimePartitionPlans(_ScopeFixtureBase):
     source = 'crates/oasis7_chain_runtime/src/host/node_lifecycle/formal_full_sync.rs'
 
