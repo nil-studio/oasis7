@@ -465,6 +465,15 @@ fn root_pool_rejection_retains_real_admission_details_and_visits_are_read_only()
         Ok(value)
     }
     let memory = MemoryBudget::new(PEAK_BYTES, 0).unwrap();
-    drop(root(&memory, &mut work(1024, 1024), &mut || false, ROOT_BYTES, observed).unwrap());
+    drop(
+        root(
+            &memory,
+            &mut work(1024, 1024),
+            &mut || false,
+            ROOT_BYTES,
+            observed,
+        )
+        .unwrap(),
+    );
     assert_eq!(memory.used(), 0);
 }
