@@ -262,6 +262,10 @@ pub(super) fn save_generated(path: &Path, source: &str, check: bool) -> Result<(
     let output = format_generated(source)?;
     if check {
         if std::fs::read_to_string(path).map_err(|e| e.to_string())? != output {
+            // Temporary diagnostic: preserve the strict stale-output rejection.
+            if path.ends_with("action_reader/generated.rs") {
+                eprintln!("C1 GENERATED INDEX BEGIN\n{output}C1 GENERATED INDEX END");
+            }
             return Err(format!(
                 "generated Action decoder is stale: {}",
                 path.display()
