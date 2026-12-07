@@ -120,8 +120,8 @@ impl<'a> MaterialRows<'a> {
     }
 
     /// Original Body reducers prepare normalized materials before looking up
-    /// the required target. Expanded success needs its separate dynamic plan.
-    pub(super) fn prepare_body_scalar_event<'row, C: FnMut() -> bool>(
+    /// the required target, including a failed Expanded consumption.
+    pub(super) fn prepare_body_event<'row, C: FnMut() -> bool>(
         &'row mut self,
         event: &DomainEvent,
         maximum: usize,
@@ -134,9 +134,10 @@ impl<'a> MaterialRows<'a> {
                 DomainEvent::BodyAttributesUpdated { .. }
                     | DomainEvent::BodyAttributesRejected { .. }
                     | DomainEvent::BodyInterfaceExpandRejected { .. }
+                    | DomainEvent::BodyInterfaceExpanded { .. }
             ) {
                 return Err(PagedActionError::Invalid(
-                    "tick body scalar material domain",
+                    "tick body material domain",
                 ));
             }
             self.prepare_normalization(maximum, ctx)

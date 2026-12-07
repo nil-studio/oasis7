@@ -26,12 +26,17 @@ use super::super::super::{
     Admitted, MapAllocations, PagedActionError, PreparedMap, Update, Updates,
 };
 
+#[path = "paged_tick_body_state_install.rs"]
+mod body_states;
+use body_states::{BodyStateAllocations, PreparedBodyStates};
+
 /// Persistent charge ledger for the native canonical `WorldState.agents` map.
 /// The Paged owner must drop its World before this ledger.
 #[derive(Default)]
 pub(in crate::world) struct AgentFieldAllocations {
     map: MapAllocations,
     mailbox: MailboxAllocations,
+    body_states: BodyStateAllocations,
 }
 
 /// Complete private actor-field work product for one future final Ready.
@@ -39,6 +44,7 @@ pub(in crate::world) struct AgentFieldAllocations {
 pub(in crate::world) struct PreparedAgentFields {
     registrations: Option<PreparedMap<AgentCell>>,
     mailboxes: Option<PreparedMailboxes>,
+    body_states: Option<PreparedBodyStates>,
     moves: BTreeMap<String, Update<PreparedAgentMove>>,
     bodies: BTreeMap<String, Update<PreparedBodyScalarFields>>,
     // Update values, keys and their BTree nodes must die before this fee.
@@ -173,6 +179,7 @@ impl PreparedAgentFields {
             }
         }
         let mailboxes = PreparedMailboxes::prepare(&mut rows, &previous.mailbox, ctx)?;
+        let body_states = PreparedBodyStates::prepare(&mut rows, &previous.body_states, ctx)?;
 
         let registrations = if rows.registered.is_empty() {
             None
@@ -213,6 +220,7 @@ impl PreparedAgentFields {
         Ok(Self {
             registrations,
             mailboxes,
+            body_states,
             moves: std::mem::take(&mut rows.values),
             bodies: std::mem::take(&mut rows.bodies),
             movement_structure: std::mem::take(&mut rows.structure),
@@ -227,6 +235,7 @@ impl PreparedAgentFields {
         let Self {
             registrations,
             mailboxes,
+            body_states,
             moves,
             bodies,
             movement_structure,
@@ -258,6 +267,9 @@ impl PreparedAgentFields {
                 &mut cell.last_active,
                 update.value,
             );
+        }
+        if let Some(body_states) = body_states {
+            body_states.install(world, &mut previous.body_states);
         }
         if let Some(mailboxes) = mailboxes {
             mailboxes.install(world, &mut previous.mailbox);

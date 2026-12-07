@@ -106,6 +106,8 @@ fn body_guard_reason<C: FnMut() -> bool>(
         ));
     }
     ctx.charge_work(1, amount(bytes)?)?;
+    // The temporary reason String has a distinct physical drop after copying.
+    ctx.charge_work(1, amount(text_capacity)?)?;
     let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
     let mut value = String::with_capacity(text_capacity);
     if value.capacity() != text_capacity {

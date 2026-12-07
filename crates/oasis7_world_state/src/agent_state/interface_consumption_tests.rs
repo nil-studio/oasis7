@@ -115,3 +115,33 @@ fn interface_consumption_late_work_failure_requires_discard_without_retain() {
     assert_eq!(source.cargo_entries[0].quantity, 1);
     assert_eq!(source.cargo_entries.len(), 2);
 }
+
+#[test]
+fn interface_availability_shared_work_kernel_preserves_any_short_circuit() {
+    let body = AgentBodyState {
+        cargo_entries: vec![
+            cargo(CargoEntityKind::InterfaceModuleItem, 0),
+            cargo(CargoEntityKind::InterfaceModuleItem, 2),
+        ],
+        ..Default::default()
+    };
+    assert!(body.has_interface_module_item("item"));
+    let mut calls = 0;
+    assert_eq!(
+        body.has_interface_module_item_with_work("item", |_, _| {
+            calls += 1;
+            Ok::<_, ()>(())
+        }),
+        Ok(true)
+    );
+    assert_eq!(calls, 8); // four operations per match; no terminal after success
+    assert_eq!(
+        body.has_interface_module_item_with_work("item", |_, _| Err("work")),
+        Err("work")
+    );
+    let empty = AgentBodyState::default();
+    assert_eq!(
+        empty.has_interface_module_item_with_work("item", |_, _| Err("terminal")),
+        Err("terminal")
+    );
+}

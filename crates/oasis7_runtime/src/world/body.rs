@@ -5,7 +5,9 @@ use super::super::{
 use super::World;
 use crate::agent_state::{BodyKernelView, BodySlotType, CargoEntityEntry};
 
+mod body_expansion;
 mod body_validation;
+pub(super) use body_expansion::prepare_expansion_with_work;
 pub(super) use body_validation::{
     BodyKernelValidationFailure, validate_body_kernel_view, validate_body_kernel_view_with_work,
 };
@@ -233,36 +235,27 @@ pub(super) fn evaluate_expand_body_interface(
         });
     };
 
-    let item_id = interface_module_item_id.trim();
-    if item_id.is_empty() {
-        return WorldEventBody::Domain(DomainEvent::BodyInterfaceExpandRejected {
-            agent_id: agent_id.to_string(),
-            consumed_item_id: interface_module_item_id.to_string(),
-            reason: "interface module item id is empty".to_string(),
-        });
-    }
-
-    if cell.state.body_state.slot_capacity >= BODY_SLOT_CAPACITY_MAX {
-        return WorldEventBody::Domain(DomainEvent::BodyInterfaceExpandRejected {
-            agent_id: agent_id.to_string(),
-            consumed_item_id: item_id.to_string(),
-            reason: format!("body slot capacity reached max {}", BODY_SLOT_CAPACITY_MAX),
-        });
-    }
-
-    if !cell.state.body_state.has_interface_module_item(item_id) {
-        return WorldEventBody::Domain(DomainEvent::BodyInterfaceExpandRejected {
-            agent_id: agent_id.to_string(),
-            consumed_item_id: item_id.to_string(),
-            reason: "interface module item unavailable or depleted".to_string(),
-        });
-    }
+    let prepared = match prepare_expansion_with_work(
+        &cell.state.body_state,
+        interface_module_item_id,
+        |_, _| Ok::<(), core::convert::Infallible>(()),
+    ) {
+        Ok(Ok(prepared)) => prepared,
+        Ok(Err(rejected)) => {
+            return WorldEventBody::Domain(DomainEvent::BodyInterfaceExpandRejected {
+                agent_id: agent_id.to_string(),
+                consumed_item_id: rejected.item_id.to_string(),
+                reason: rejected.reason.to_string(),
+            });
+        }
+        Err(never) => match never {},
+    };
 
     WorldEventBody::Domain(DomainEvent::BodyInterfaceExpanded {
         agent_id: agent_id.to_string(),
-        slot_capacity: cell.state.body_state.slot_capacity.saturating_add(1),
-        expansion_level: cell.state.body_state.expansion_level.saturating_add(1),
-        consumed_item_id: item_id.to_string(),
+        slot_capacity: prepared.slot_capacity,
+        expansion_level: prepared.expansion_level,
+        consumed_item_id: prepared.item_id.to_string(),
         new_slot_id: cell.state.body_state.next_slot_id(),
         slot_type: BodySlotType::Universal,
     })

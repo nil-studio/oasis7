@@ -68,7 +68,7 @@ fn boxed_vm_root_zero_n_minus_one_n_is_admitted_before_allocation_and_retains_ch
             assert_eq!(memory.used(), (1 << 20) - available - child_bytes);
         } else {
             assert_eq!(allocations, 1, "one actual failure Box");
-            let failure = result.ok().expect("exact root funding");
+            let failure = result.expect("exact root funding");
             assert_eq!(failure.reserved_bytes(), n);
             assert_eq!(failure.error.failure(), &expected);
             assert_eq!(failure.audit.value().id, 17);

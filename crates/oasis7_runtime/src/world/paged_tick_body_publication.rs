@@ -1,4 +1,4 @@
-//! Private Body scalar publication on the actual indexed Stage.
+//! Private Body publication on the actual indexed Stage.
 //! Complete action qualification and module routing belong to the tick driver.
 use super::TickFrame;
 use crate::world::paged_actions::PagedActionError;
@@ -18,7 +18,7 @@ where
     /// Consume a post-Rule DATA body with the actual action cause and current
     /// allocator. Failure poisons the enclosing transaction and discards all
     /// Frame candidates; this method does not expose a partial Ready.
-    pub(super) fn publish_body_scalar_body(
+    pub(super) fn publish_body_event_body(
         &mut self,
         body: OwnedTickDomainEvent,
         action_id: u64,
@@ -49,7 +49,7 @@ where
         let agents = &mut self.agents;
         let time = self.clock.time();
         let plan = RefCell::new(None);
-        let result = stage.append_indexed_body_scalar_event_using(
+        let result = stage.append_indexed_body_event_using(
             control,
             action_id,
             event,
@@ -61,7 +61,7 @@ where
                     tx.contribute(|_| {
                         ctx.contribute(|ctx| {
                             *plan.borrow_mut() =
-                                Some(materials.prepare_body_scalar_event(body, maximum, ctx)?);
+                                Some(materials.prepare_body_event(body, maximum, ctx)?);
                             match body {
                                 DomainEvent::BodyAttributesUpdated { agent_id, view, .. } => agents
                                     .contribute_body_scalars(
@@ -78,6 +78,32 @@ where
                                         time,
                                         ctx,
                                     )?
+                                }
+                                DomainEvent::BodyInterfaceExpanded { agent_id, .. } => {
+                                    let Some(read) = agents.read(agent_id, ctx)? else {
+                                        // Returns the original funded missing-target
+                                        // error before any dynamic graph preparation.
+                                        agents.contribute_body_scalars(
+                                            agent_id,
+                                            BodyScalarChange::Touch,
+                                            time,
+                                            ctx,
+                                        )?;
+                                        return Err(PagedActionError::Invalid(
+                                            "body target disappeared",
+                                        ));
+                                    };
+                                    match ctx.prepare_tick_body_interface_expansion(
+                                        read.body_state(),
+                                        body,
+                                        maximum,
+                                    )? {
+                                        Ok(state) => agents
+                                            .contribute_body_state(agent_id, state, time, ctx)?,
+                                        Err(reason) => super::expand_actions::reject_consumption(
+                                            agent_id, reason, maximum, ctx,
+                                        )?,
+                                    }
                                 }
                                 _ => {
                                     return Err(PagedActionError::Invalid(
@@ -107,3 +133,7 @@ where
 #[cfg(test)]
 #[path = "paged_tick_body_publication_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "paged_tick_expand_publication_tests.rs"]
+mod expansion_tests;

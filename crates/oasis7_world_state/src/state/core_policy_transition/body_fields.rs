@@ -103,3 +103,75 @@ fn copy_body_kernel_view(view: &BodyKernelView) -> BodyKernelView {
         cross_section_cm2,
     }
 }
+
+/// Borrowed original outer reducer diagnostic. No source graph is cloned.
+#[derive(Debug, Clone, Copy)]
+pub struct BodyInterfaceConsumptionError<'a> {
+    pub agent_id: &'a str,
+    pub reason: crate::agent_state::InterfaceConsumptionFailure<'a>,
+}
+const CONSUMPTION_PREFIX: &str = "consume interface module item failed for ";
+const CONSUMPTION_SEPARATOR: &str = ": ";
+impl BodyInterfaceConsumptionError<'_> {
+    pub fn maximum_bytes(self) -> Option<usize> {
+        CONSUMPTION_PREFIX
+            .len()
+            .checked_add(self.agent_id.len())?
+            .checked_add(CONSUMPTION_SEPARATOR.len())?
+            .checked_add(self.reason.maximum_bytes()?)
+    }
+}
+impl core::fmt::Display for BodyInterfaceConsumptionError<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(CONSUMPTION_PREFIX)?;
+        f.write_str(self.agent_id)?;
+        f.write_str(CONSUMPTION_SEPARATOR)?;
+        core::fmt::Display::fmt(&self.reason, f)
+    }
+}
+
+#[cfg(test)]
+mod consumption_error_tests {
+    use super::*;
+    use crate::agent_state::InterfaceConsumptionFailure;
+    #[test]
+    fn consumption_diagnostics_match_original_two_format_oracle() {
+        for item in ["", "item", "物品\nλ"] {
+            for agent in ["agent", "代理\n"] {
+                let missing = InterfaceConsumptionFailure::NotFound { item_id: item };
+                let original_inner = format!("interface module item not found: {item}");
+                let outer = BodyInterfaceConsumptionError {
+                    agent_id: agent,
+                    reason: missing,
+                };
+                assert_eq!(missing.to_string(), original_inner);
+                assert_eq!(
+                    outer.to_string(),
+                    format!("consume interface module item failed for {agent}: {original_inner}")
+                );
+                assert!(outer.to_string().len() <= outer.maximum_bytes().unwrap());
+                for quantity in [i64::MIN, -1, 0, i64::MAX] {
+                    let failure = InterfaceConsumptionFailure::Depleted {
+                        item_id: item,
+                        quantity,
+                    };
+                    let original_inner =
+                        format!("interface module item depleted: {item} quantity={quantity}");
+                    let outer = BodyInterfaceConsumptionError {
+                        agent_id: agent,
+                        reason: failure,
+                    };
+                    assert_eq!(failure.to_string(), original_inner);
+                    assert!(failure.to_string().len() <= failure.maximum_bytes().unwrap());
+                    assert_eq!(
+                        outer.to_string(),
+                        format!(
+                            "consume interface module item failed for {agent}: {original_inner}"
+                        )
+                    );
+                    assert!(outer.to_string().len() <= outer.maximum_bytes().unwrap());
+                }
+            }
+        }
+    }
+}

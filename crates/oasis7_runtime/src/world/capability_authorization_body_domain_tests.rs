@@ -4,7 +4,7 @@ use crate::{CausedBy, DomainEvent, WorldEvent};
 use oasis7_agent_api::world_action::BodyKernelView;
 
 #[test]
-fn body_scalar_port_requires_exact_action_cause_and_rejects_other_domains() {
+fn body_port_requires_exact_action_cause_and_rejects_other_domains() {
     let view = BodyKernelView {
         mass_kg: 1,
         radius_cm: 2,
@@ -16,6 +16,14 @@ fn body_scalar_port_requires_exact_action_cause_and_rejects_other_domains() {
             agent_id: "body".into(),
             view,
             reason: "update".into(),
+        },
+        DomainEvent::BodyInterfaceExpanded {
+            agent_id: "body".into(),
+            slot_capacity: 8,
+            expansion_level: 1,
+            consumed_item_id: "item".into(),
+            new_slot_id: "slot-8".into(),
+            slot_type: oasis7_world_state::agent_state::BodySlotType::Universal,
         },
         DomainEvent::BodyAttributesRejected {
             agent_id: "body".into(),
@@ -33,12 +41,12 @@ fn body_scalar_port_requires_exact_action_cause_and_rejects_other_domains() {
             caused_by: Some(CausedBy::Action(7)),
             body: WorldEventBody::Domain(body),
         };
-        assert!(EventDomain::BodyScalar(7).accepts(&event));
-        assert!(!EventDomain::BodyScalar(8).accepts(&event));
+        assert!(EventDomain::BodyUpdate(7).accepts(&event));
+        assert!(!EventDomain::BodyUpdate(8).accepts(&event));
         assert!(!EventDomain::CoreActor(7).accepts(&event));
         assert!(!EventDomain::FactoryDepreciation.accepts(&event));
         event.caused_by = None;
-        assert!(!EventDomain::BodyScalar(7).accepts(&event));
+        assert!(!EventDomain::BodyUpdate(7).accepts(&event));
     }
     let unrelated = WorldEvent {
         id: 1,
@@ -51,5 +59,5 @@ fn body_scalar_port_requires_exact_action_cause_and_rejects_other_domains() {
             reason: "depreciation_tick".into(),
         }),
     };
-    assert!(!EventDomain::BodyScalar(7).accepts(&unrelated));
+    assert!(!EventDomain::BodyUpdate(7).accepts(&unrelated));
 }

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_BODY_FRAME_KIND: &str = "standard_frame";
 pub const DEFAULT_BODY_SLOT_CAPACITY: u16 = 7;
+const BODY_SLOT_ID_PREFIX: &str = "slot-";
 
 pub use oasis7_agent_api::world_action::BodyKernelView;
 
@@ -118,25 +119,73 @@ pub enum InterfaceConsumptionFailure<'a> {
     NotFound { item_id: &'a str },
     Depleted { item_id: &'a str, quantity: i64 },
 }
+const INTERFACE_NOT_FOUND: &str = "interface module item not found: ";
+const INTERFACE_DEPLETED: &str = "interface module item depleted: ";
+const INTERFACE_QUANTITY: &str = " quantity=";
+impl InterfaceConsumptionFailure<'_> {
+    pub fn maximum_bytes(self) -> Option<usize> {
+        match self {
+            Self::NotFound { item_id } => INTERFACE_NOT_FOUND.len().checked_add(item_id.len()),
+            Self::Depleted { item_id, .. } => INTERFACE_DEPLETED
+                .len()
+                .checked_add(item_id.len())?
+                .checked_add(INTERFACE_QUANTITY.len())?
+                .checked_add(20),
+        }
+    }
+}
 impl core::fmt::Display for InterfaceConsumptionFailure<'_> {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::NotFound { item_id } => write!(f, "interface module item not found: {item_id}"),
-            Self::Depleted { item_id, quantity } => write!(
-                f,
-                "interface module item depleted: {item_id} quantity={quantity}"
-            ),
+            Self::NotFound { item_id } => {
+                f.write_str(INTERFACE_NOT_FOUND)?;
+                f.write_str(item_id)
+            }
+            Self::Depleted { item_id, quantity } => {
+                f.write_str(INTERFACE_DEPLETED)?;
+                f.write_str(item_id)?;
+                f.write_str(INTERFACE_QUANTITY)?;
+                write!(f, "{quantity}")
+            }
         }
     }
 }
 
 impl AgentBodyState {
     pub fn has_interface_module_item(&self, item_id: &str) -> bool {
-        self.cargo_entries.iter().any(|entry| {
-            entry.entity_id == item_id
-                && entry.entity_kind == CargoEntityKind::InterfaceModuleItem
-                && entry.quantity > 0
-        })
+        match self.has_interface_module_item_with_work(item_id, |_, _| {
+            Ok::<(), core::convert::Infallible>(())
+        }) {
+            Ok(available) => available,
+            Err(never) => match never {},
+        }
+    }
+
+    /// The original any predicate, with fallible work before each operation.
+    pub fn has_interface_module_item_with_work<E>(
+        &self,
+        item_id: &str,
+        mut work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<bool, E> {
+        let mut entries = self.cargo_entries.iter();
+        loop {
+            work(1, 0)?;
+            let Some(entry) = entries.next() else {
+                return Ok(false);
+            };
+            work(1, entry.entity_id.len().max(item_id.len()) as u64)?;
+            if entry.entity_id != item_id {
+                continue;
+            }
+            work(1, core::mem::size_of::<CargoEntityKind>() as u64)?;
+            if entry.entity_kind != CargoEntityKind::InterfaceModuleItem {
+                continue;
+            }
+            work(1, core::mem::size_of_val(&entry.quantity) as u64)?;
+            if entry.quantity > 0 {
+                return Ok(true);
+            }
+        }
     }
 
     pub fn consume_interface_module_item(&mut self, item_id: &str) -> Result<(), String> {
@@ -207,12 +256,26 @@ impl AgentBodyState {
 
     pub fn next_slot_id(&self) -> String {
         match self.next_slot_id_with_hooks(
-            |next| Ok::<_, core::convert::Infallible>(format!("slot-{next}")),
+            |next| {
+                let mut candidate = String::new();
+                Self::write_slot_id(next, &mut candidate).expect("String formatter cannot fail");
+                Ok::<_, core::convert::Infallible>(candidate)
+            },
             |_, _| Ok(()),
         ) {
             Ok(candidate) => candidate,
             Err(never) => match never {},
         }
+    }
+
+    /// The one slot identifier renderer shared by Hot and paid constructors.
+    pub fn write_slot_id(next: usize, out: &mut impl core::fmt::Write) -> core::fmt::Result {
+        out.write_str(BODY_SLOT_ID_PREFIX)?;
+        write!(out, "{next}")
+    }
+
+    pub fn slot_id_maximum_bytes() -> usize {
+        BODY_SLOT_ID_PREFIX.len() + usize::MAX.ilog10() as usize + 1
     }
 
     /// The original candidate loop. The constructor must admit its own output

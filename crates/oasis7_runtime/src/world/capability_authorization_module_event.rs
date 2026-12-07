@@ -60,7 +60,7 @@ enum EventDomain {
     ActionOverride(u64),
     ActionOutcome(u64),
     CoreActor(u64),
-    BodyScalar(u64),
+    BodyUpdate(u64),
     FactoryDepreciation,
 }
 impl EventDomain {
@@ -100,7 +100,7 @@ impl EventDomain {
                         WorldEventBody::Domain(crate::DomainEvent::FactoryDurabilityChanged { .. })
                     )
             }
-            Self::BodyScalar(action_id) => {
+            Self::BodyUpdate(action_id) => {
                 event.caused_by == Some(crate::CausedBy::Action(*action_id))
                     && matches!(
                         &event.body,
@@ -108,6 +108,7 @@ impl EventDomain {
                             crate::DomainEvent::BodyAttributesUpdated { .. }
                                 | crate::DomainEvent::BodyAttributesRejected { .. }
                                 | crate::DomainEvent::BodyInterfaceExpandRejected { .. }
+                                | crate::DomainEvent::BodyInterfaceExpanded { .. }
                         )
                     )
             }
@@ -325,10 +326,10 @@ impl TrustedCommandStage<'_> {
         )
     }
 
-    /// Store only an already qualified Body scalar DATA event. The caller
-    /// supplies original material, field and mailbox preparation; this boundary
-    /// neither admits an action nor accepts an unimplemented Expanded update.
-    pub(in crate::world) fn append_indexed_body_scalar_event_using<R, W, C>(
+    /// Store only an already qualified Body DATA event. The caller supplies
+    /// original material, field and mailbox preparation; this boundary does
+    /// not admit an action or select a body module.
+    pub(in crate::world) fn append_indexed_body_event_using<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         action_id: u64,
@@ -344,7 +345,7 @@ impl TrustedCommandStage<'_> {
         self.append_indexed_event_in_domain(
             io,
             event,
-            EventDomain::BodyScalar(action_id),
+            EventDomain::BodyUpdate(action_id),
             precheck,
             apply,
         )

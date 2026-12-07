@@ -7,8 +7,8 @@ use serde::ser::{SerializeMap, SerializeStruct};
 
 mod body_fields;
 pub use body_fields::{
-    BodyScalarChange, PreparedBodyScalarFields, apply_body_scalar_fields,
-    prepare_body_scalar_fields,
+    BodyInterfaceConsumptionError, BodyScalarChange, PreparedBodyScalarFields,
+    apply_body_scalar_fields, prepare_body_scalar_fields,
 };
 
 /// The two fields changed by the original AgentMoved state transition.
@@ -154,14 +154,18 @@ impl PreparedCorePolicyEvent {
                 slot_type,
             } => {
                 let mut cell = required_agent(state, agent_id)?;
-                cell.state
+                let consumption = match cell
+                    .state
                     .body_state
-                    .consume_interface_module_item(consumed_item_id)
-                    .map_err(|reason| WorldError::ResourceBalanceInvalid {
-                        reason: format!(
-                            "consume interface module item failed for {agent_id}: {reason}"
-                        ),
-                    })?;
+                    .consume_interface_module_item_with_work(consumed_item_id, |_, _| {
+                        Ok::<(), core::convert::Infallible>(())
+                    }) {
+                    Ok(result) => result,
+                    Err(never) => match never {},
+                };
+                consumption.map_err(|reason| WorldError::ResourceBalanceInvalid {
+                    reason: BodyInterfaceConsumptionError { agent_id, reason }.to_string(),
+                })?;
                 cell.state.body_state.slot_capacity = *slot_capacity;
                 cell.state.body_state.expansion_level = *expansion_level;
                 if !cell

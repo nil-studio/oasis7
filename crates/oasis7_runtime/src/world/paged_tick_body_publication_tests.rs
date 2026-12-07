@@ -92,7 +92,7 @@ fn actual_body_publication_preserves_latest_fields_mailbox_events_and_full_root(
             .unwrap();
         assert_eq!(
             frame
-                .publish_body_scalar_body(body, action_id, 8 << 20)
+                .publish_body_event_body(body, action_id, 8 << 20)
                 .unwrap(),
             expected_id
         );
@@ -183,9 +183,7 @@ fn missing_body_event_target_keeps_paid_original_error_and_restores_unpublished_
             )
         })
         .unwrap();
-    let error = frame
-        .publish_body_scalar_body(body, 1, 8 << 20)
-        .unwrap_err();
+    let error = frame.publish_body_event_body(body, 1, 8 << 20).unwrap_err();
     let PagedActionError::Effects(failure) = &error else {
         panic!("funded original missing target error")
     };
@@ -290,7 +288,7 @@ fn real_body_action_producer_after_publication_uses_latest_view_for_next_guard()
             .unwrap();
         assert_eq!(
             frame
-                .publish_body_scalar_body(actual, action_id, 8 << 20)
+                .publish_body_event_body(actual, action_id, 8 << 20)
                 .unwrap(),
             expected_id
         );
