@@ -192,7 +192,7 @@ impl Case {
 
 #[test]
 fn real_rooted_pending_fixed_children_bind_all_seven_actions_and_enforce_work() {
-    let cases: &[(MainTokenFeeKind, usize, bool)] = if cfg!(feature = "test_tier_full") {
+    let cases: &[(MainTokenFeeKind, u64, bool)] = if cfg!(feature = "test_tier_full") {
         &[
             (MainTokenFeeKind::GasBaseFee, 124, false),
             (MainTokenFeeKind::SlashPenalty, 124, true),

@@ -514,7 +514,7 @@ fn generic_valid_policy_receipts_require_closed_fields_original_keys_and_exact_d
         };
         let mut ctx = ctx!(
             &sealed.record.after.state[0],
-            &receiver_state,
+            receiver_state,
             &receiver_values,
             &memory,
             MemoryClass::Ordinary,
