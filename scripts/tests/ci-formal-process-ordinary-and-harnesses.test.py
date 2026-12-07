@@ -607,6 +607,115 @@ class UnitTimingSampleTests(unittest.TestCase):
             self.assertEqual(rows[2]['samples'], 1)
 
 
+class TemporaryViewerFormalRetirementProbe(unittest.TestCase):
+    """One-shot #8456 D1 real snapshot inventory/behavior; never merge."""
+
+    def test_snapshot_harness_without_formal_test_support(self):
+        root = HERE.parent
+        env = dict(os.environ, CARGO_NET_RETRY='0', CARGO_HTTP_TIMEOUT='20',
+                   CARGO_TERM_COLOR='never')
+        env.pop('RUSTC_WRAPPER', None)
+        sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'],
+                                      cwd=root, text=True).strip()
+        plan = fast_execution_selection(artifacts.load_oasis7_required_packages())
+        plan.update(scope='explicit-full', execution_profile='periodic-full')
+        variants = artifacts.batch_ordinary_viewer_build(list(
+            artifacts.isolate_ordinary_builds(artifacts.build_variants('ordinary', plan),
+                                              artifacts.load_ordinary_artifact_isolated_packages())))
+        selected = [args for name, args, _ in variants if name == 'viewer-snapshot-tests']
+        self.assertEqual(len(selected), 1)
+        args = selected[0]
+        self.assertIn('oasis7_legacy_viewer_host', args)
+        self.assertIn('--no-run', args)
+        self.assertIn('--lib', args)
+        with tempfile.TemporaryDirectory(prefix='o7-viewer-retirement-') as temp:
+            work = Path(temp) / 'checkout'
+            subprocess.run(['git', 'worktree', 'add', '--detach', '--quiet',
+                            str(work), sha], cwd=root, check=True, timeout=90)
+            try:
+                env['CARGO_TARGET_DIR'] = str(Path(temp) / 'target')
+                def run_build(phase):
+                    command = ['cargo', *args, '--locked',
+                               '--message-format=json-render-diagnostics']
+                    # One bounded locked online graph resolution if needed.
+                    if phase == 'base':
+                        resolve = subprocess.run(
+                            ['cargo', 'tree', '--locked', '-p',
+                             'oasis7_legacy_viewer_host', '--offline'],
+                            cwd=work, env=env, capture_output=True, text=True, timeout=45)
+                        if resolve.returncode:
+                            resolve = subprocess.run(
+                                ['cargo', 'tree', '--locked', '-p',
+                                 'oasis7_legacy_viewer_host'], cwd=work, env=env,
+                                capture_output=True, text=True, timeout=100)
+                        self.assertEqual(resolve.returncode, 0, resolve.stderr[-2000:])
+                    result = subprocess.run([*command, '--offline'], cwd=work, env=env,
+                                            capture_output=True, text=True, timeout=330)
+                    print('viewer_retirement_build=' + json.dumps(dict(
+                        tested_sha=sha, phase=phase, args=args,
+                        returncode=result.returncode, stderr_tail=result.stderr[-2500:])),
+                        flush=True)
+                    self.assertEqual(result.returncode, 0, result.stderr[-4000:])
+                    bins = []
+                    units = {}
+                    for line in result.stdout.splitlines():
+                        try:
+                            event = json.loads(line)
+                        except ValueError:
+                            continue
+                        if event.get('reason') != 'compiler-artifact':
+                            continue
+                        manifest = Path(event.get('manifest_path', ''))
+                        target = event.get('target', {})
+                        owner = manifest.parent.name
+                        if owner in ('oasis7_formal_protocol', 'oasis7_world_state',
+                                     'oasis7_runtime', 'oasis7_legacy_viewer_host'):
+                            units.setdefault(owner, []).append(dict(
+                                target=target.get('name'), kind=target.get('kind'),
+                                features=event.get('features'), fresh=event.get('fresh'),
+                                filenames=[Path(p).name for p in event.get('filenames', [])]))
+                        if (owner == 'oasis7_legacy_viewer_host'
+                                and event.get('executable')
+                                and event.get('profile', {}).get('test')
+                                and 'lib' in target.get('kind', [])):
+                            bins.append(event['executable'])
+                    self.assertEqual(len(bins), 1, bins)
+                    def harness(options):
+                        run = subprocess.run([bins[0], *options], cwd=work, env=env,
+                                             capture_output=True, text=True, timeout=90)
+                        self.assertEqual(run.returncode, 0, run.stderr[-2000:] + run.stdout[-2000:])
+                        return run.stdout
+                    def cases(output):
+                        return sorted(line.removesuffix(': test') for line in
+                                      output.splitlines() if line.endswith(': test'))
+                    inventory = cases(harness(['--list']))
+                    ignored = cases(harness(['--ignored', '--list']))
+                    executed = harness(['snapshot_progress::', '--test-threads=2'])
+                    self.assertTrue(inventory)
+                    self.assertRegex(executed, r'[1-9][0-9]* passed; 0 failed')
+                    print('viewer_retirement_evidence=' + json.dumps(dict(
+                        phase=phase, units=units, inventory=inventory,
+                        ignored=ignored, snapshot_result=executed.splitlines())),
+                        flush=True)
+                    return inventory, ignored
+                baseline = run_build('base')
+                manifest = work / 'crates/oasis7_legacy_viewer_host/Cargo.toml'
+                old = manifest.read_text()
+                edge = 'oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }\n'
+                self.assertEqual(old.count(edge), 1)
+                manifest.write_text(old.replace(edge, ''))
+                try:
+                    candidate = run_build('without-formal-dev-request')
+                    self.assertEqual(baseline, candidate)
+                    print('viewer_retirement_inventory_equal=' + json.dumps(dict(
+                        tests=len(candidate[0]), ignored=len(candidate[1]))), flush=True)
+                finally:
+                    manifest.write_text(old)
+            finally:
+                subprocess.run(['git', 'worktree', 'remove', '--force', str(work)],
+                               cwd=root, check=True, timeout=90)
+
+
 class SameConfigFingerprintReportTests(unittest.TestCase):
     def setUp(self):
         spec = importlib.util.spec_from_file_location(
