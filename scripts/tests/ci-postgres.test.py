@@ -163,6 +163,65 @@ class Postgres(unittest.TestCase):
             self.assertTrue(results[-1]['timeout'])
             self.assertEqual(results[-1]['cleanup_result'], 'clean')
 
+    def test_trusted_handoff_resolves_moved_owner_and_rejects_invalid_handoff(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            def git(*args):
+                return subprocess.check_output(['git', *args], cwd=root, text=True).strip()
+            git('init', '-q')
+            git('config', 'user.email', 'test@example.invalid')
+            git('config', 'user.name', 'CI test')
+            handoff = dict(
+                package='new_pkg',
+                target_name='new_pkg',
+                module='crates/new_pkg/src/backend.rs',
+                source='crates/new_pkg/src/backend/tests.rs',
+            )
+            base_descriptor = dict(
+                version=1, group='distfs', runner='scripts/ci-postgres.py', server_version_num=170012,
+                module='crates/old_pkg/src/backend.rs', source='crates/old_pkg/src/backend/tests.rs',
+                case='backend::tests::acceptance',
+                target=dict(package='old_pkg', target_kind='lib', target_name='old_pkg',
+                            default_features=True, features=[]),
+            )
+            descriptor = dict(base_descriptor, handoff=handoff)
+            (root / base_descriptor['module']).parent.mkdir(parents=True)
+            (root / base_descriptor['module']).write_text('pub mod tests;\n')
+            (root / base_descriptor['source']).parent.mkdir(parents=True)
+            (root / base_descriptor['source']).write_text('#[test] #[ignore] fn acceptance() {}\n')
+            config = root / pg.CONFIG
+            config.parent.mkdir()
+            config.write_text(json.dumps({pg.KEY: descriptor}))
+            git('add', '.')
+            git('commit', '-qm', 'Trusted policy with handoff')
+            policy = git('rev-parse', 'HEAD')
+            plan = dict(architecture=dict(base=policy), source_sha=policy, tested_sha=policy, policy_sha=policy)
+            plan[pg.KEY] = dict(base_descriptor, required=True, proof_refs=[policy])
+            self.assertEqual(pg.contract(root, plan), (base_descriptor, True))
+
+            # Move product module/source to handoff crate while policy_sha stays on trusted baseline.
+            (root / handoff['module']).parent.mkdir(parents=True)
+            (root / handoff['module']).write_text('pub mod tests;\n')
+            (root / handoff['source']).parent.mkdir(parents=True)
+            (root / handoff['source']).write_text('#[test] #[ignore] fn acceptance() {}\n')
+            git('rm', '-q', base_descriptor['module'], base_descriptor['source'])
+            git('add', '.')
+            git('commit', '-qm', 'Move postgres backend to new_pkg')
+            moved = git('rev-parse', 'HEAD')
+            expected_moved = dict(
+                base_descriptor,
+                module=handoff['module'],
+                source=handoff['source'],
+                target=dict(base_descriptor['target'], package='new_pkg', target_name='new_pkg'),
+            )
+            plan = dict(architecture=dict(base=policy), source_sha=moved, tested_sha=moved, policy_sha=policy)
+            plan[pg.KEY] = dict(expected_moved, required=True, proof_refs=sorted([policy, moved]))
+            self.assertEqual(pg.contract(root, plan), (expected_moved, True))
+            # Tampering target back to old_pkg after move must fail closed.
+            plan[pg.KEY] = dict(base_descriptor, required=True, proof_refs=sorted([policy, moved]))
+            with self.assertRaises(ValueError):
+                pg.contract(root, plan)
+
 
 if __name__ == '__main__':
     unittest.main()

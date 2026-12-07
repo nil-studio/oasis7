@@ -727,6 +727,15 @@ class Selection(unittest.TestCase):
                 altered['distfs_clippy_commands'][1][-1] = 'nonexistent_endpoint'
                 with self.assertRaisesRegex(ValueError, 'invalid DistFS Clippy command argv'):
                     selector.validate_distfs_clippy_commands(altered)
+                expanded = copy.deepcopy(original)
+                expanded['package_groups']['oasis7_protected_bft'] = ['distfs', 'formal_process']
+                expanded['package_capabilities']['oasis7_protected_bft'] = {'ordinary_package': False}
+                with self.assertRaisesRegex(ValueError, 'invalid DistFS Clippy command argv'):
+                    selector.validate_distfs_clippy_commands(expanded)
+                expanded['distfs_clippy_commands'][0] = [
+                    '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '-p', 'oasis7_protected_bft', '--lib',
+                ]
+                selector.validate_distfs_clippy_commands(expanded)
 
     def test_distfs_clippy_world_state_featureless_policy_keeps_exact_inventory(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())

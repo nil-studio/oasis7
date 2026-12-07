@@ -288,6 +288,17 @@ class DistfsClippyHandoff(unittest.TestCase):
             path.write_text(json.dumps(edited))
             with self.assertRaises(ValueError):
                 artifacts.load_distfs_clippy_commands(path)
+            expanded = copy.deepcopy(config)
+            expanded['package_groups']['oasis7_protected_bft'] = ['distfs', 'formal_process']
+            expanded['package_capabilities']['oasis7_protected_bft'] = {'ordinary_package': False}
+            path.write_text(json.dumps(expanded))
+            with self.assertRaises(ValueError):
+                artifacts.load_distfs_clippy_commands(path)
+            expanded['distfs_clippy_commands'][0] = [
+                '-p', 'oasis7_cas', '-p', 'oasis7_formal_protocol', '-p', 'oasis7_protected_bft', '--lib',
+            ]
+            path.write_text(json.dumps(expanded))
+            self.assertEqual(artifacts.load_distfs_clippy_commands(path), expanded['distfs_clippy_commands'])
 
     def test_partial_untrusted_or_incomplete_handoff_cannot_skip_lint(self):
         selected = self.selection()

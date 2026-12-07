@@ -2029,7 +2029,7 @@ def postgres_test_contract(config):
     if contract is None:
         return None
     keys = {'version', 'group', 'runner', 'server_version_num', 'module', 'source', 'target', 'case'}
-    if not isinstance(contract, dict) or set(contract) != keys:
+    if not isinstance(contract, dict) or set(contract) not in (keys, keys | {'handoff'}):
         raise ValueError('invalid PostgreSQL test contract')
     target = contract['target']
     if (type(contract['version']) is not int or contract['version'] != 1
@@ -2054,6 +2054,24 @@ def postgres_test_contract(config):
                 or posixpath.normpath(path) != path or '..' in path.split('/')
                 or any(char in path for char in '\\*?[]\x00')):
             raise ValueError('invalid PostgreSQL source proof path')
+    handoff = contract.get('handoff')
+    if handoff is not None:
+        if (not isinstance(handoff, dict) or set(handoff) != {'package', 'target_name', 'module', 'source'}
+                or any(not isinstance(handoff[key], str)
+                       or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9-]*', handoff[key])
+                       for key in ('package', 'target_name'))
+                or handoff['package'] == target['package']):
+            raise ValueError('invalid PostgreSQL handoff contract')
+        for key in ('module', 'source'):
+            path = handoff[key]
+            if (not isinstance(path, str) or not path.endswith('.rs') or path.startswith('/')
+                    or posixpath.normpath(path) != path or '..' in path.split('/')
+                    or any(char in path for char in '\\*?[]\x00')):
+                raise ValueError('invalid PostgreSQL handoff source proof path')
+        if (handoff['source'] != handoff['module'][:-3] + '/tests.rs'
+                or handoff['module'] == contract['module']
+                or handoff['source'] == contract['source']):
+            raise ValueError('invalid PostgreSQL handoff source proof path')
     return contract
 
 
@@ -2065,14 +2083,32 @@ def postgres_execution_proof(config, plan):
                    *(plan[key] for key in ('source_sha', 'tested_sha', 'policy_sha'))})
     paths = [contract[key] for key in ('module', 'source')]
     present = {ref: bool(git('ls-tree', '--name-only', ref, '--', *paths)) for ref in refs}
+    handoff = contract.get('handoff')
+    handoff_paths = [handoff['module'], handoff['source']] if handoff is not None else []
+    handoff_present = ({ref: bool(git('ls-tree', '--name-only', ref, '--', *handoff_paths)) for ref in refs}
+                       if handoff is not None else {ref: False for ref in refs})
     source, tested, policy = (plan[key] for key in ('source_sha', 'tested_sha', 'policy_sha'))
     # A fixed historical full run cannot contain tests introduced afterwards.
     # A new deletion or an unrelated branch cannot use this compatibility path.
     historical = (plan.get('execution_profile') in ('periodic-full', 'candidate-full')
-                  and source == tested and source != policy and not present[source]
+                  and source == tested and source != policy
+                  and not present[source] and not handoff_present[source]
                   and git('merge-base', source, policy).decode().strip() == source)
-    plan['postgres_test_contract'] = dict(contract, required=any(present.values()) and not historical,
-                                         proof_refs=refs)
+    base_contract = {key: value for key, value in contract.items() if key != 'handoff'}
+    if handoff is not None and handoff_present[tested] and not present[tested]:
+        effective = dict(
+            base_contract,
+            module=handoff['module'],
+            source=handoff['source'],
+            target=dict(contract['target'], package=handoff['package'], target_name=handoff['target_name']),
+        )
+    else:
+        effective = base_contract
+    plan['postgres_test_contract'] = dict(
+        effective,
+        required=(any(present.values()) or any(handoff_present.values())) and not historical,
+        proof_refs=refs,
+    )
 
 
 def distfs_clippy_target_features_valid(target, featureless_identities):
@@ -2137,9 +2173,13 @@ def validate_distfs_clippy_commands(config):
     if any(not isinstance(caps.get(pkg), dict)
            or type(caps[pkg].get('ordinary_package')) is not bool for pkg in members):
         raise ValueError('invalid DistFS Clippy command owners')
-    libraries = sorted(pkg for pkg in members if caps[pkg]['ordinary_package'])
-    endpoints = [pkg for pkg in members if not caps[pkg]['ordinary_package']]
-    if len(libraries) != 2 or len(endpoints) != 1:
+    endpoint_pkg = ((config.get('artifact_build_contracts') or {}).get('endpoint_binary') or {}).get('package')
+    if endpoint_pkg is None:
+        endpoints = [pkg for pkg in members if not caps[pkg]['ordinary_package']]
+    else:
+        endpoints = [pkg for pkg in members if pkg == endpoint_pkg and not caps[pkg]['ordinary_package']]
+    libraries = sorted(pkg for pkg in members if pkg not in endpoints)
+    if len(libraries) < 2 or len(endpoints) != 1:
         raise ValueError('incomplete DistFS Clippy command owners')
     expected = [arg for pkg in libraries for arg in ('-p', pkg)] + ['--lib']
     endpoint = commands[1]
@@ -4817,17 +4857,31 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
 
     def registered_ignored_owner(path, owner):
         entry = registered_ignored
-        if (entry is None or path != entry['source'] or owner[0] != 'fn' or owner[2] != 0
-                or source_owners(path) != {entry['target']['package']}
-                or not selected_inherited_context(path, entry['target'])):
+        if entry is None or owner[0] != 'fn' or owner[2] != 0:
             return False
-        info, features = parsed(path, True), selected_target_features(entry['target'])
+        candidates = [(entry['source'], entry['target'])]
+        handoff = entry.get('handoff')
+        if handoff is not None:
+            candidates.append((
+                handoff['source'],
+                dict(entry['target'], package=handoff['package'], target_name=handoff['target_name']),
+            ))
+        matched_target = None
+        for expected_source, target in candidates:
+            if (path == expected_source
+                    and source_owners(path) == {target['package']}
+                    and selected_inherited_context(path, target)):
+                matched_target = target
+                break
+        if matched_target is None:
+            return False
+        info, features = parsed(path, True), selected_target_features(matched_target)
         if owner not in info[2] or any(
                 not enabled_gate(attribute, True, features)
                 for attribute, enclosing in info[6] if applies_to(enclosing, owner)
                 and attribute[0] in ('cfg', 'cfg_attr')):
             return False
-        names = qualified_source_names(path, entry['target'])
+        names = qualified_source_names(path, matched_target)
         return len(names) == 1 and '::'.join((*names, owner[1])) == entry['case']
 
     def selected_inherited_context(path, target):
