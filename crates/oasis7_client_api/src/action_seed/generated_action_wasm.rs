@@ -27,7 +27,7 @@ decode_struct!(oasis7_wasm_abi::FactoryProfileV1, roundtrip_factory_profile_v1 {
 decode_struct!(oasis7_wasm_abi::GameplayContract, roundtrip_gameplay_contract {
     kind: ("kind", oasis7_wasm_abi::GameplayModuleKind, required),
     game_modes: ("game_modes", Vec<String>, default),
-    min_players: ("min_players", u16, scalar(1)),
+    min_players: ("min_players", u16, scalar(oasis7_wasm_abi::gameplay_min_players_default())),
     max_players: ("max_players", Option<u16>, default),
 });
 

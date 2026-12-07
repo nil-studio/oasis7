@@ -1,7 +1,7 @@
 //! Native shared Action seed; transition owner #8335, consumer #8336/#8337.
 //! Only repository-reviewed Proto roots may use this composition seam.
 use oasis7_proto::budgeted_cbor::{CborSpan as Span, DecodeError, DecodeFrame, DecodeResult as Result};
-use std::{collections::{BTreeMap, BTreeSet}, mem::size_of};
+use std::collections::{BTreeMap, BTreeSet};
 
 mod sealed {
     pub trait Sealed: Sized {

@@ -11,6 +11,7 @@ mod emitter;
 mod fixtures;
 mod model_fields;
 mod rule_json;
+mod shared_seed;
 mod wire_profile;
 
 use emitter::produce;
@@ -844,6 +845,7 @@ fn closed_model(root: &Path) -> Result<(Model, String), String> {
     // semantic contracts. A changed binding is never approved by regeneration.
     let source = model.generate()?;
     model.generate_grant_json()?;
+    shared_seed::verify(&model)?;
     let mut closed = BTreeSet::new();
     for name in model.source_closure()? {
         let (path, _) = &model.types[&name];
