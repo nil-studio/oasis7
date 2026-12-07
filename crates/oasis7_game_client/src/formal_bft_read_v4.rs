@@ -296,7 +296,7 @@ impl<T> VerifiedFormalBftHeaderReadPageV4<T> {
 // with a recomputed origin digest to masquerade as the same original source.
 fn check_original_source_against_qualified_h(
     original: &BftSuccessorWindowSourceV1,
-    scope: &oasis7_proto::distributed_bft::v2::BftScopeV2,
+    scope: &oasis7_bft_protocol::v2::BftScopeV2,
     handoff_position: u64,
     handoff_record_id: &str,
     handoff_snapshot_root: &str,
@@ -494,7 +494,7 @@ mod tests {
 
     #[test]
     fn original_successor_cut_binding_rejects_foreign_h_and_changed_head() {
-        use oasis7_proto::distributed_bft::v2::BftScopeV2;
+        use oasis7_bft_protocol::v2::BftScopeV2;
         let hash = |n: u8| format!("{n:02x}").repeat(32);
         let original = BftSuccessorWindowSourceV1 {
             scope: BftScopeV2 {

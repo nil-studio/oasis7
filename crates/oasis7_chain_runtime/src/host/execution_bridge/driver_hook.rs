@@ -945,14 +945,14 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
     fn build_bft_v2_candidate(
         &mut self,
         context: oasis7_node::NodeBftBuildContextV2,
-    ) -> Result<oasis7_proto::distributed_bft::v2::BftBlockV2, String> {
+    ) -> Result<oasis7_bft_protocol::v2::BftBlockV2, String> {
         self.build_bft_v2(context)
     }
 
     fn preview_bft_v2_candidate(
         &mut self,
         expected: &oasis7_node::NodeBftExecutionContextV2,
-        candidate: &oasis7_proto::distributed_bft::v2::BftBlockV2,
+        candidate: &oasis7_bft_protocol::v2::BftBlockV2,
     ) -> Result<(), String> {
         self.preview_bft_v2(expected, candidate)
     }
@@ -981,7 +981,7 @@ impl NodeExecutionHook for NodeRuntimeExecutionDriver {
         config: &oasis7_node::NodeBftExecutionConfigV2,
         after_height: u64,
         max_entries: usize,
-    ) -> Result<Vec<oasis7_proto::distributed_bft::v2::BftCommitCertificateV2>, String> {
+    ) -> Result<Vec<oasis7_bft_protocol::v2::BftCommitCertificateV2>, String> {
         self.bft_v2_history_page(config, after_height, max_entries)
     }
 }

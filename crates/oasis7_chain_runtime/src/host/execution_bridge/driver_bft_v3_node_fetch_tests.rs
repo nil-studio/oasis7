@@ -10,7 +10,7 @@ use oasis7_node::{
     NodeBftPrivateReadGateV3, NodeBftPrivateReadScopeV3, NodeBftReceivedPublicV3,
     NodeBftSharedSignerV3,
 };
-use oasis7_proto::distributed_bft::v3::BftVoteV3;
+use oasis7_bft_protocol::v3::BftVoteV3;
 use std::sync::{
     Condvar,
     atomic::{AtomicBool, Ordering},

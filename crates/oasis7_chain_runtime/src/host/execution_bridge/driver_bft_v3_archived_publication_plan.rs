@@ -8,7 +8,7 @@ use super::*;
 use oasis7_formal_protocol::bft::{
     BFT_FORMAL_HEADER_PREFIX_MAX_HEIGHTS_V3, FormalBftCertifiedHeaderPrefixV3,
 };
-use oasis7_proto::distributed_bft::v3::{
+use oasis7_bft_protocol::v3::{
     BFT_PROTOCOL_VERSION_V3, BftHeaderCommitCertificateV3, BftProposalHeaderV3,
     BftValidRoundEvidenceV3, BftVotePhaseV3, BftVoteV3, BftVoteValueV3,
 };

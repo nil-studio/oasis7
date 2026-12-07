@@ -76,7 +76,7 @@ fn batch_case() {
                     <= oasis7_consensus::formal_bft_payload_v3::BFT_PRIVATE_ACTIONS_MAX_COUNT_V3
             );
             let bytes = serde_cbor::to_vec(&batch.actions).unwrap();
-            assert!(bytes.len() <= oasis7_proto::distributed_bft::BFT_MAX_ACTIONS_CBOR_BYTES_V1);
+            assert!(bytes.len() <= oasis7_bft_protocol::BFT_MAX_ACTIONS_CBOR_BYTES_V1);
             assert_eq!(
                 oasis7_consensus::formal_bft_payload_v3::decode_private_actions_v3(&bytes).unwrap(),
                 batch.actions
@@ -199,7 +199,7 @@ impl NodeExecutionHook for TestHook {
         c: NodeBftBuildContextV3,
     ) -> Result<NodeBftPrivateCandidateV3, String> {
         use oasis7_consensus::tendermint_v3::FormalBftExecutionCommitmentV1;
-        use oasis7_proto::distributed_bft::v3::{BftBlockHeaderV3, actions_cbor_digest_v3};
+        use oasis7_bft_protocol::v3::{BftBlockHeaderV3, actions_cbor_digest_v3};
         let s = self.0.lock().unwrap();
         let actions_cbor = serde_cbor::to_vec(&c.actions).map_err(|e| e.to_string())?;
         // Independent production decoder is the oracle: old Worker truncation

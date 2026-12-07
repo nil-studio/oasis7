@@ -80,6 +80,7 @@ serde = { version = "1", features = ["derive"] }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 oasis7_client_api = { path = "../oasis7_client_api" }
 oasis7_local_wal = { path = "../oasis7_local_wal" }
+oasis7_bft_protocol = { path = "../oasis7_bft_protocol" }
 oasis7_proto = { path = "../oasis7_proto" }
 oasis7_consensus = { path = "../oasis7_consensus" }
 oasis7_domain_types = { path = "../oasis7_domain_types" }

@@ -6,6 +6,10 @@ use crate::{
     formal_result::{FormalBftResultSuccessorInputV1, FormalBusinessResultTreeV1},
 };
 use ed25519_dalek::SigningKey;
+use oasis7_bft_protocol::v2::{
+    BFT_PROTOCOL_VERSION_V2, BftBlockV2, BftCommitCertificateV2, BftProposalHeaderV2,
+    BftProposalV2, BftScopeV2, BftValidatorV2, BftVotePhaseV2, BftVoteV2, BftVoteValueV2,
+};
 use oasis7_client_api::world_service::{
     FORMAL_BFT_READ_PATH_V2, FormalBftReadRequestV2, FormalBftReadTargetV2,
 };
@@ -17,10 +21,6 @@ use oasis7_formal_protocol::bft::{
 use oasis7_formal_protocol::controlled_authority::formal::{
     FormalQualifiedCommitProofV1, ProfileHandoffV1, VerifiedFormalReadAnchorV1,
     business_index::{BusinessIndexNodeReader, BusinessIndexNodeWriteV1},
-};
-use oasis7_proto::distributed_bft::v2::{
-    BFT_PROTOCOL_VERSION_V2, BftBlockV2, BftCommitCertificateV2, BftProposalHeaderV2,
-    BftProposalV2, BftScopeV2, BftValidatorV2, BftVotePhaseV2, BftVoteV2, BftVoteValueV2,
 };
 use oasis7_runtime::{World, blake3_hex};
 use std::collections::BTreeMap;
