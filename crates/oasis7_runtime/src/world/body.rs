@@ -38,8 +38,19 @@ impl PreparedBodyAttributesUpdate {
                 agent_id: self.agent_id.clone(),
             }
         })?;
-        cell.state.body_view = self.body_view;
-        cell.last_active = self.last_active;
+        let fields = oasis7_world_state::state::core_policy_transition::prepare_body_scalar_fields(
+            Some(&cell.state.body_view),
+            oasis7_world_state::state::core_policy_transition::BodyScalarChange::Replace(
+                &self.body_view,
+            ),
+            self.last_active,
+        )
+        .expect("agent cell exists before body scalar preparation");
+        oasis7_world_state::state::core_policy_transition::apply_body_scalar_fields(
+            &mut cell.state.body_view,
+            &mut cell.last_active,
+            fields,
+        );
         Ok(())
     }
 
@@ -49,8 +60,19 @@ impl PreparedBodyAttributesUpdate {
             .agents
             .get_mut(&self.agent_id)
             .expect("prepared body target was validated before publication");
-        cell.state.body_view = self.body_view;
-        cell.last_active = self.last_active;
+        let fields = oasis7_world_state::state::core_policy_transition::prepare_body_scalar_fields(
+            Some(&cell.state.body_view),
+            oasis7_world_state::state::core_policy_transition::BodyScalarChange::Replace(
+                &self.body_view,
+            ),
+            self.last_active,
+        )
+        .expect("agent cell exists before body scalar preparation");
+        oasis7_world_state::state::core_policy_transition::apply_body_scalar_fields(
+            &mut cell.state.body_view,
+            &mut cell.last_active,
+            fields,
+        );
     }
 
     pub(super) fn body_overlay(&self) -> BodyOverlay {
