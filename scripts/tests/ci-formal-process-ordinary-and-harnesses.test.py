@@ -608,7 +608,7 @@ class UnitTimingSampleTests(unittest.TestCase):
 
 
 class TemporaryFormalFixtureSourceProbe(unittest.TestCase):
-    """One-shot #8456 D2: one fixture source, distinct internal/external type owners."""
+    """One-shot #8456 D2: isolate the macro in explicit cfg(test), no production macro entry point."""
 
     def test_consensus_consumes_same_fixture_without_formal_library_feature(self):
         root = HERE.parent
@@ -648,6 +648,14 @@ class TemporaryFormalFixtureSourceProbe(unittest.TestCase):
                     resolved = subprocess.run(resolve_args, cwd=work, env=env,
                                               capture_output=True, text=True, timeout=120)
                 self.assertEqual(resolved.returncode, 0, resolved.stderr[-3000:])
+                original_codegen = subprocess.run(
+                    ['cargo', 'run', '-p', 'action_seed_codegen', '--locked', '--offline',
+                     '--', '--check'], cwd=work, env=env, capture_output=True, text=True,
+                    timeout=180)
+                print('formal_fixture_original_codegen=' + json.dumps(dict(
+                    sha=sha, returncode=original_codegen.returncode,
+                    stderr=original_codegen.stderr[-5000:])), flush=True)
+                self.assertEqual(original_codegen.returncode, 0, original_codegen.stderr[-5000:])
                 baseline = {package: cargo_inventory(package) for package in baseline_packages}
                 self.assertTrue(all(value[0] for value in baseline.values()))
                 print('formal_fixture_baseline_inventory=' + json.dumps(dict(
@@ -696,12 +704,15 @@ class TemporaryFormalFixtureSourceProbe(unittest.TestCase):
                         '    "crates/oasis7_formal_protocol",\n'
                         '    "crates/' + source_name + '",\n'
                         '    "crates/' + support_name + '",\n')
+                # A test-only module is not a production macro entry point.
+                # This narrow experiment intentionally does not migrate other
+                # consumers yet; it cannot be merged or used as whole-workspace proof.
+                replace(formal / 'src/controlled_authority/formal/mod.rs',
+                        '#[cfg(any(test, feature = "test-support"))]\npub mod test_fixtures;',
+                        '#[cfg(test)]\npub mod test_fixtures;')
                 replace(formal / 'Cargo.toml', '[dev-dependencies]\n',
-                        source_name + ' = { path = "../' + source_name + '", optional = true }\n\n'
                         '[dev-dependencies]\n'
                         + source_name + ' = { path = "../' + source_name + '" }\n')
-                replace(formal / 'Cargo.toml', 'test-support = []',
-                        'test-support = ["dep:' + source_name + '"]')
                 replace(consensus / 'Cargo.toml',
                         'oasis7_formal_protocol = { version = "0.1.0", path = "../oasis7_formal_protocol", features = ["test-support"] }',
                         support_name + ' = { path = "../' + support_name + '" }')
@@ -789,6 +800,17 @@ class TemporaryFormalFixtureSourceProbe(unittest.TestCase):
                         sha=sha, returncode=generated.returncode,
                         stdout=generated.stdout[-5000:], stderr=generated.stderr[-7000:])),
                         flush=True)
+                    if generated.returncode:
+                        # Inspect only; never accept new hashes or rewrite audited files.
+                        for flag in ('--inspect-contracts', '--inspect-wire-contracts'):
+                            inspected = subprocess.run(
+                                ['cargo', 'run', '-p', 'action_seed_codegen', '--locked',
+                                 '--offline', '--', flag], cwd=work, env=env,
+                                capture_output=True, text=True, timeout=120)
+                            print('formal_fixture_codegen_inspection=' + json.dumps(dict(
+                                flag=flag, returncode=inspected.returncode,
+                                stdout=inspected.stdout[-12000:],
+                                stderr=inspected.stderr[-3000:])), flush=True)
                     self.assertEqual(generated.returncode, 0, generated.stderr[-7000:])
                 # Full real test execution, not only a compiler check. Preserve
                 # exact original IDs and ignored inventory for each original owner.
