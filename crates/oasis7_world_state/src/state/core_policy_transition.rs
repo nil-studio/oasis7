@@ -5,6 +5,12 @@ use oasis7_agent_api::world_action::GeoPos;
 use serde::Serialize;
 use serde::ser::{SerializeMap, SerializeStruct};
 
+mod body_fields;
+pub use body_fields::{
+    BodyScalarChange, PreparedBodyScalarFields, apply_body_scalar_fields,
+    prepare_body_scalar_fields,
+};
+
 /// The two fields changed by the original AgentMoved state transition.
 /// The caller supplies its actual current cell; this carries no actor authority.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -118,14 +124,25 @@ impl PreparedCorePolicyEvent {
             }
             DomainEvent::BodyAttributesUpdated { agent_id, view, .. } => {
                 let mut cell = required_agent(state, agent_id)?;
-                cell.state.body_view = view.clone();
-                cell.last_active = now;
+                let fields = prepare_body_scalar_fields(
+                    Some(&cell.state.body_view),
+                    BodyScalarChange::Replace(view),
+                    now,
+                )
+                .expect("required agent exists before body scalar preparation");
+                apply_body_scalar_fields(&mut cell.state.body_view, &mut cell.last_active, fields);
                 prepared.agent = Some((agent_id.clone(), cell));
             }
             DomainEvent::BodyAttributesRejected { agent_id, .. }
             | DomainEvent::BodyInterfaceExpandRejected { agent_id, .. } => {
                 let mut cell = required_agent(state, agent_id)?;
-                cell.last_active = now;
+                let fields = prepare_body_scalar_fields(
+                    Some(&cell.state.body_view),
+                    BodyScalarChange::Touch,
+                    now,
+                )
+                .expect("required agent exists before body scalar preparation");
+                apply_body_scalar_fields(&mut cell.state.body_view, &mut cell.last_active, fields);
                 prepared.agent = Some((agent_id.clone(), cell));
             }
             DomainEvent::BodyInterfaceExpanded {
@@ -435,3 +452,7 @@ mod move_tests;
 #[cfg(test)]
 #[path = "core_policy_registration_tests.rs"]
 mod registration_tests;
+
+#[cfg(test)]
+#[path = "core_policy_transition/body_fields_tests.rs"]
+mod body_fields_tests;
