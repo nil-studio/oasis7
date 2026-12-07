@@ -1,8 +1,8 @@
 //! Fixed outputs captured with serde_cbor 0.11.2 before migrating to the Kanidm fork.
 //! The fixture is an independent oracle: never regenerate it with the replacement codec.
 use crate::distributed::WorldBlock;
-use crate::distributed_bft::{BftScopeV1, BftVotePhaseV1, BftVoteV1, BftVoteValueV1};
 use ed25519_dalek::SigningKey;
+use oasis7_bft_protocol::{BftScopeV1, BftVotePhaseV1, BftVoteV1, BftVoteValueV1};
 use serde::Serialize;
 use serde_cbor::Value;
 use std::collections::BTreeMap;
