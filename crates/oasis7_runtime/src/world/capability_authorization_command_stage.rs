@@ -126,6 +126,17 @@ pub(crate) struct PreparedTrustedCommand {
     pub(super) capability_authorization: Option<PreparedCapabilityAuthorizationProjection>,
 }
 
+/// Logical Hot publication boundaries without discarding paid event DATA.
+#[derive(Clone, Copy)]
+enum IndexedJournalView {
+    Unspecified,
+    Published,
+    Route {
+        retained_before: usize,
+        events_before: usize,
+    },
+}
+
 /// A command-local overlay over immutable canonical state.
 pub(super) struct TrustedCommandStage<'a> {
     base: &'a World,
@@ -151,6 +162,7 @@ pub(super) struct TrustedCommandStage<'a> {
     indexed_event_fee: Option<oasis7_proto::memory_budget::MemoryReservation>,
     indexed_visual_extent: usize,
     indexed_resource_patch_bytes: usize,
+    indexed_journal_view: IndexedJournalView,
 }
 
 impl<'a> TrustedCommandStage<'a> {
@@ -188,6 +200,11 @@ impl<'a> TrustedCommandStage<'a> {
         clock: super::step_staged_clock::TickClockDelta,
     ) -> Self {
         self.now = clock.time();
+        if matches!(self.control, CommandControl::Indexed(_)) {
+            // Ordinary direct publications are individually trimmed by Hot.
+            // A module route explicitly opens its untrimmed local view below.
+            self.indexed_journal_view = IndexedJournalView::Published;
+        }
         self
     }
 
@@ -216,6 +233,7 @@ impl<'a> TrustedCommandStage<'a> {
             indexed_event_fee: None,
             indexed_visual_extent: base.state.module_visual_entities.len(),
             indexed_resource_patch_bytes: 0,
+            indexed_journal_view: IndexedJournalView::Unspecified,
         })
     }
 
@@ -224,6 +242,12 @@ impl<'a> TrustedCommandStage<'a> {
     }
     pub(super) fn next_event_id(&self) -> u64 {
         self.next_event_id.max(1)
+    }
+
+    /// Actual pending allocation era, including accepted pre-action events.
+    /// This is DATA and does not qualify registry/instance source views.
+    pub(in crate::world) fn event_era_for_publish(&self) -> u64 {
+        self.next_event_id_era
     }
 
     /// Finish a staged route without borrowing the canonical world.  The
@@ -391,7 +415,96 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     pub(super) fn journal_height_for_route(&self) -> u64 {
-        self.journal_height_for_call()
+        match self.indexed_journal_view {
+            IndexedJournalView::Unspecified => self.journal_height_for_call(),
+            IndexedJournalView::Published => self
+                .base
+                .journal
+                .events
+                .len()
+                .saturating_add(self.events.len())
+                .min(self.base.runtime_memory_limits.max_journal_events.max(1))
+                as u64,
+            IndexedJournalView::Route {
+                retained_before,
+                events_before,
+            } => {
+                // Events are append-only while this route owns the view. Hot
+                // permits an untrimmed route-local suffix above max_journal.
+                retained_before as u64 + (self.events.len() - events_before) as u64
+            }
+        }
+    }
+
+    pub(in crate::world) fn begin_indexed_module_route<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    ) -> Result<(), crate::world::paged_actions::PagedActionError>
+    where
+        R: oasis7_formal_protocol::incremental_state::MerkleNodeReader
+            + oasis7_formal_protocol::incremental_value::ValueNodeReader,
+        W: oasis7_formal_protocol::incremental_value::ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.check_indexed_control(io)?;
+        let retained_before = io.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.contribute(|ctx| {
+                    ctx.charge_work(1, 0)?;
+                    if matches!(self.indexed_journal_view, IndexedJournalView::Route { .. }) {
+                        return Err(crate::world::paged_actions::PagedActionError::Invalid(
+                            "nested journal route",
+                        ));
+                    }
+                    let total = self
+                        .base
+                        .journal
+                        .events
+                        .len()
+                        .checked_add(self.events.len())
+                        .ok_or(crate::world::paged_actions::PagedActionError::Invalid(
+                            "journal route prefix",
+                        ))?;
+                    Ok::<_, crate::world::paged_actions::PagedActionError>(
+                        total.min(self.base.runtime_memory_limits.max_journal_events.max(1)),
+                    )
+                })
+            })
+        })?;
+        self.indexed_journal_view = IndexedJournalView::Route {
+            retained_before,
+            events_before: self.events.len(),
+        };
+        Ok(())
+    }
+
+    /// Call at Hot's prepare_route/install boundary, before Rule output audits.
+    pub(in crate::world) fn finish_indexed_module_route<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    ) -> Result<(), crate::world::paged_actions::PagedActionError>
+    where
+        R: oasis7_formal_protocol::incremental_state::MerkleNodeReader
+            + oasis7_formal_protocol::incremental_value::ValueNodeReader,
+        W: oasis7_formal_protocol::incremental_value::ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.check_indexed_control(io)?;
+        io.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.contribute(|ctx| {
+                    ctx.charge_work(1, 0)?;
+                    if !matches!(self.indexed_journal_view, IndexedJournalView::Route { .. }) {
+                        return Err(crate::world::paged_actions::PagedActionError::Invalid(
+                            "journal route not active",
+                        ));
+                    }
+                    Ok::<_, crate::world::paged_actions::PagedActionError>(())
+                })
+            })
+        })?;
+        self.indexed_journal_view = IndexedJournalView::Published;
+        Ok(())
     }
 
     pub(super) fn remove_tick_schedule(&mut self, instance_id: &str) {

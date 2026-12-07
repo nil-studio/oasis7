@@ -57,6 +57,7 @@ fn is_module_event(body: &WorldEventBody) -> bool {
 enum EventDomain {
     Module,
     Rule(u64),
+    CoreActor(u64),
 }
 impl EventDomain {
     fn accepts(&self, event: &crate::WorldEvent) -> bool {
@@ -66,6 +67,20 @@ impl EventDomain {
                 event.caused_by == Some(crate::CausedBy::Action(*action_id))
                     && matches!(&event.body, WorldEventBody::RuleDecisionRecorded(record)
                         if record.action_id == *action_id)
+            }
+            Self::CoreActor(action_id) => {
+                event.caused_by == Some(crate::CausedBy::Action(*action_id))
+                    && match &event.body {
+                        WorldEventBody::Domain(
+                            crate::DomainEvent::AgentRegistered { .. }
+                            | crate::DomainEvent::AgentMoved { .. },
+                        ) => true,
+                        WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                            action_id: recorded,
+                            ..
+                        }) => recorded == action_id,
+                        _ => false,
+                    }
             }
         }
     }
@@ -112,7 +127,13 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        self.append_indexed_event_in_domain(io, event, EventDomain::Rule(action_id), |_, _| Ok(()))
+        self.append_indexed_event_in_domain(
+            io,
+            event,
+            EventDomain::Rule(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
     }
 
     /// One ownership/metadata/counter kernel. Only Stage children can provide
@@ -128,7 +149,34 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        self.append_indexed_event_in_domain(io, event, EventDomain::Module, apply)
+        self.append_indexed_event_in_domain(io, event, EventDomain::Module, |_, _| Ok(()), apply)
+    }
+
+    /// Transfer only a qualified private core-actor candidate. This is DATA
+    /// storage, not action admission or a skip-effects capability. The actual
+    /// Frame must preflight all fields and mailbox work before calling it.
+    /// The read-only precheck observes the real allocator before capacity
+    /// admission; prepared installation must not partially mutate on error.
+    pub(in crate::world) fn append_indexed_core_actor_event_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        precheck: impl FnOnce(&Self, &crate::WorldEvent) -> Result<(), PagedActionError>,
+        apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_indexed_event_in_domain(
+            io,
+            event,
+            EventDomain::CoreActor(action_id),
+            precheck,
+            apply,
+        )
     }
 
     fn append_indexed_event_in_domain<R, W, C>(
@@ -136,6 +184,7 @@ impl TrustedCommandStage<'_> {
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         event: OwnedTickEvent,
         domain: EventDomain,
+        precheck: impl FnOnce(&Self, &crate::WorldEvent) -> Result<(), PagedActionError>,
         apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -196,6 +245,14 @@ impl TrustedCommandStage<'_> {
                 io,
                 PagedActionError::Invalid("ordinary module event metadata or domain mismatch"),
             ));
+        }
+
+        if let Err(error) = precheck(self, value) {
+            // Keep the original paid cause while poisoning both actual owners.
+            let _ = io.with_control::<()>(|_, _, _, _| {
+                Err(ControlPageError::Invalid("ordinary event precheck failed"))
+            });
+            return Err(fatal(io, error));
         }
 
         if self.ensure_indexed_event_capacity(1).is_err() {

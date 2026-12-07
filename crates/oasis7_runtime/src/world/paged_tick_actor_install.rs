@@ -3,6 +3,7 @@
 //! Registration is the only path that rebuilds the native Agent map's key
 //! skeleton. The skeleton remains private and unreadable until its Ready install
 //! moves every old cell or paid registration cell into the prepared slots.
+use super::mailbox::{MailboxAllocations, PreparedMailboxes};
 use super::{AgentRows, LatestMapFee};
 use crate::{agent_cell::AgentCell, world::World};
 use oasis7_agent_api::{
@@ -27,12 +28,14 @@ use super::super::super::{
 #[derive(Default)]
 pub(in crate::world) struct AgentFieldAllocations {
     map: MapAllocations,
+    mailbox: MailboxAllocations,
 }
 
 /// Complete private actor-field work product for one future final Ready.
 /// Neither the skeleton nor its placeholder cells may be read or serialized.
 pub(in crate::world) struct PreparedAgentFields {
     registrations: Option<PreparedMap<AgentCell>>,
+    mailboxes: Option<PreparedMailboxes>,
     moves: BTreeMap<String, Update<PreparedAgentMove>>,
     // Update values, keys and their BTree nodes must die before this fee.
     movement_structure: LatestMapFee,
@@ -112,6 +115,39 @@ impl PreparedAgentFields {
             .memory_budget()
             .reserve(size_of::<Self>(), MemoryClass::Ordinary)?;
 
+        // Validate the actual logical first event while the registered source
+        // map and its sparse DATA rows are both still readable.
+        ctx.charge_work(rows.registered.len() as u64 + 1, 0)?;
+        for id in rows.registered.keys() {
+            let read = rows.read(id, ctx)?.expect("registered source");
+            let valid = if let Some(crate::DomainEvent::AgentRegistered { agent_id, .. }) =
+                read.mailbox().get(0, ctx)?
+            {
+                let bytes =
+                    agent_id
+                        .len()
+                        .checked_add(id.len())
+                        .ok_or(PagedActionError::Invalid(
+                            "tick registration mailbox comparison work",
+                        ))?;
+                ctx.charge_work(
+                    1,
+                    u64::try_from(bytes).map_err(|_| {
+                        PagedActionError::Invalid("tick registration mailbox comparison work")
+                    })?,
+                )?;
+                agent_id == id
+            } else {
+                false
+            };
+            if !valid {
+                return Err(PagedActionError::Invalid(
+                    "tick registration mailbox missing actual registration event",
+                ));
+            }
+        }
+        let mailboxes = PreparedMailboxes::prepare(&mut rows, &previous.mailbox, ctx)?;
+
         let registrations = if rows.registered.is_empty() {
             None
         } else {
@@ -122,15 +158,6 @@ impl PreparedAgentFields {
             for (id, registered) in std::mem::take(&mut rows.registered) {
                 let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
                 let mut update = Update::new(&id, Admitted::new(unread_agent_slot(), marker), ctx)?;
-                if !matches!(
-                    registered.value.cell().mailbox.front(),
-                    Some(crate::DomainEvent::AgentRegistered { agent_id, .. })
-                        if agent_id == &id
-                ) {
-                    return Err(PagedActionError::Invalid(
-                        "tick registration mailbox missing actual registration event",
-                    ));
-                }
                 registered
                     .value
                     .prepare_into_slot(&mut update.value, &mut update.fee)?;
@@ -150,6 +177,7 @@ impl PreparedAgentFields {
 
         Ok(Self {
             registrations,
+            mailboxes,
             moves: std::mem::take(&mut rows.values),
             movement_structure: std::mem::take(&mut rows.structure),
             _holder: holder,
@@ -161,6 +189,7 @@ impl PreparedAgentFields {
     pub(in crate::world) fn install(self, world: &mut World, previous: &mut AgentFieldAllocations) {
         let Self {
             registrations,
+            mailboxes,
             moves,
             movement_structure,
             _holder,
@@ -176,6 +205,9 @@ impl PreparedAgentFields {
                 .expect("prepared Agent move target");
             cell.state.pos = update.value.pos;
             cell.last_active = update.value.last_active;
+        }
+        if let Some(mailboxes) = mailboxes {
+            mailboxes.install(world, &mut previous.mailbox);
         }
         // `moves` and every key/value have been consumed before their nodes fee.
         drop(movement_structure);

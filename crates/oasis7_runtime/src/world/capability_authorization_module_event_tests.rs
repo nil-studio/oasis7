@@ -671,3 +671,165 @@ fn rule_audit_consumer_preserves_hot_cause_and_rejects_wrong_action_before_appen
         }
     }
 }
+
+#[test]
+fn core_actor_event_domain_keeps_module_domain_closed_and_checks_action_link() {
+    for case in 0..4 {
+        let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+        let pages = pages(&memory);
+        let owner = owner(World::new(), &pages);
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let mut tx = ExecutionTransaction::begin(
+            parent(owner.roots().clone()),
+            [8; 32],
+            &pages,
+            &memory,
+            limits(),
+        )
+        .unwrap();
+        let mut sink = pages.clone();
+        let backend =
+            IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 1 << 20)
+                .unwrap();
+        let mut stage = TrustedCommandStage::new_indexed(owner_world(&owner), &backend).unwrap();
+        let body = if case == 2 {
+            WorldEventBody::ModuleEmitted(ModuleEmitEvent {
+                module_id: "wrong-domain".into(),
+                trace_id: "trace".into(),
+                kind: "data".into(),
+                payload: json!(null),
+            })
+        } else {
+            WorldEventBody::Domain(crate::DomainEvent::ActionRejected {
+                action_id: if case == 1 { 8 } else { 7 },
+                reason: crate::RejectReason::AgentNotFound {
+                    agent_id: "absent".into(),
+                },
+            })
+        };
+        let mut source = module_event(&stage, body);
+        if case != 3 {
+            source.caused_by = Some(crate::CausedBy::Action(7));
+        }
+        let event = backend
+            .with_io(|_, _, _, ctx| ctx.clone_tick_event_graph(&source, 1 << 20))
+            .unwrap();
+        let prefix = (
+            stage.next_event_id,
+            stage.next_event_id_era,
+            stage.events.len(),
+        );
+        let checked = Cell::new(false);
+        let applied = Cell::new(false);
+        let result = stage.append_indexed_core_actor_event_using(
+            &backend,
+            7,
+            event,
+            |actual, value| {
+                checked.set(true);
+                assert_eq!(value, &source);
+                assert_eq!(actual.next_event_id, prefix.0);
+                Ok(())
+            },
+            |_, _| {
+                applied.set(true);
+                Ok(())
+            },
+        );
+        if case == 0 {
+            assert!(result.is_ok());
+            assert!(checked.get() && applied.get());
+            assert_eq!(stage.events.len(), prefix.2 + 1);
+            assert_eq!(stage.events.last(), Some(&source));
+        } else {
+            assert!(result.is_err());
+            assert!(!checked.get() && !applied.get());
+            assert_eq!(
+                (
+                    stage.next_event_id,
+                    stage.next_event_id_era,
+                    stage.events.len()
+                ),
+                prefix
+            );
+            assert!(backend.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+        }
+    }
+}
+
+#[test]
+fn core_actor_precheck_preserves_original_failure_before_capacity_admission() {
+    const LIMIT: usize = 128 << 20;
+    let memory = MemoryBudget::new(LIMIT, 0).unwrap();
+    let pages = pages(&memory);
+    let owner = owner(World::new(), &pages);
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let mut tx = ExecutionTransaction::begin(
+        parent(owner.roots().clone()),
+        [8; 32],
+        &pages,
+        &memory,
+        limits(),
+    )
+    .unwrap();
+    let mut sink = pages.clone();
+    let backend =
+        IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 1 << 20).unwrap();
+    let mut stage = TrustedCommandStage::new_indexed(owner_world(&owner), &backend).unwrap();
+    let mut source = module_event(
+        &stage,
+        WorldEventBody::Domain(crate::DomainEvent::AgentMoved {
+            agent_id: "actor".into(),
+            from: GeoPos::new(0, 0, 0),
+            to: GeoPos::new(1, 0, 0),
+        }),
+    );
+    source.caused_by = Some(crate::CausedBy::Action(7));
+    let event = backend
+        .with_io(|_, _, _, ctx| ctx.clone_tick_event_graph(&source, 1 << 20))
+        .unwrap();
+    let blocker = memory
+        .reserve(LIMIT - memory.used(), MemoryClass::Ordinary)
+        .unwrap();
+    let prefix = (
+        stage.next_event_id,
+        stage.next_event_id_era,
+        stage.events.len(),
+        stage.events.capacity(),
+    );
+    let applied = Cell::new(false);
+    let error = stage
+        .append_indexed_core_actor_event_using(
+            &backend,
+            7,
+            event,
+            |actual, _| {
+                assert_eq!(actual.next_event_id_era, prefix.1);
+                Err(PagedActionError::Invalid("original movement-era gate"))
+            },
+            |_, _| {
+                applied.set(true);
+                Ok(())
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        PagedActionError::Invalid("original movement-era gate")
+    ));
+    assert!(!applied.get());
+    assert_eq!(
+        (
+            stage.next_event_id,
+            stage.next_event_id_era,
+            stage.events.len(),
+            stage.events.capacity()
+        ),
+        prefix
+    );
+    assert!(backend.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+    drop(blocker);
+}

@@ -209,3 +209,9 @@ where
         })
     }
 }
+
+#[path = "paged_tick_governance.rs"]
+mod governance;
+
+#[path = "paged_tick_core_actions.rs"]
+mod core_actions;

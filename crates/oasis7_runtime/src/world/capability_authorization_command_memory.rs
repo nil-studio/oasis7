@@ -186,6 +186,7 @@ impl<'a> TrustedCommandStage<'a> {
             indexed_event_fee: None,
             indexed_visual_extent: base.state.module_visual_entities.len(),
             indexed_resource_patch_bytes: 0,
+            indexed_journal_view: super::IndexedJournalView::Unspecified,
         })
     }
     pub(in crate::world) fn into_indexed_parts(mut self) -> Result<IndexedCommandParts> {

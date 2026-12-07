@@ -167,6 +167,72 @@ impl OwnedTickDomainEvent {
     pub fn value(&self) -> &crate::events::DomainEvent {
         self.value.as_ref().expect("owned tick domain event")
     }
+
+    /// Transfer DATA into a private P-before-install plan. The caller owns each
+    /// container together with its distinct backing reservation. This grants
+    /// neither event publication nor actor/execution authority. Do not call
+    /// this fallible preparation operation after the final P boundary.
+    pub fn append_into_preallocated<C: FnMut() -> bool>(
+        self,
+        events: &mut std::collections::VecDeque<crate::events::DomainEvent>,
+        graph_fees: &mut Vec<MemoryReservation>,
+        event_backing: &MemoryReservation,
+        ledger_backing: &MemoryReservation,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        // Capture the whole opaque owner, preserving value-before-fee drop
+        // order when a qualification or capacity check returns early.
+        ctx.run(|ctx| {
+            self.append_into_preallocated_inner(
+                events,
+                graph_fees,
+                event_backing,
+                ledger_backing,
+                ctx,
+            )
+        })
+    }
+
+    fn append_into_preallocated_inner<C: FnMut() -> bool>(
+        self,
+        events: &mut std::collections::VecDeque<crate::events::DomainEvent>,
+        graph_fees: &mut Vec<MemoryReservation>,
+        event_backing: &MemoryReservation,
+        ledger_backing: &MemoryReservation,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        ctx.qualify_owned_control_allocations()?;
+        ctx.charge_work(
+            2,
+            add(
+                size_of::<crate::events::DomainEvent>(),
+                size_of::<MemoryReservation>(),
+            )? as u64,
+        )?;
+        if events.len() == events.capacity() || graph_fees.len() == graph_fees.capacity() {
+            return Err(ControlPageError::Invalid("tick mailbox transfer capacity"));
+        }
+        if std::ptr::eq(event_backing, ledger_backing)
+            || !self.fee.uses_budget(ctx.memory_budget())
+            || !event_backing.uses_budget(ctx.memory_budget())
+            || !ledger_backing.uses_budget(ctx.memory_budget())
+        {
+            return Err(ControlPageError::Invalid(
+                "tick mailbox transfer pool or backing identity",
+            ));
+        }
+        let event_bytes = mul(events.capacity(), size_of::<crate::events::DomainEvent>())?;
+        let ledger_bytes = mul(graph_fees.capacity(), size_of::<MemoryReservation>())?;
+        if event_backing.bytes() < event_bytes || ledger_backing.bytes() < ledger_bytes {
+            return Err(ControlPageError::Invalid("tick mailbox transfer backing"));
+        }
+        // All fallible operations precede the move. Retain the graph charge
+        // first, so even an invariant panic cannot leave an unfunded value.
+        let Self { mut value, fee } = self;
+        graph_fees.push(fee);
+        events.push_back(value.take().expect("owned tick domain event"));
+        Ok(())
+    }
 }
 /// Values drop before their reservation, including during unwinding.
 pub struct OwnedTickEvent {

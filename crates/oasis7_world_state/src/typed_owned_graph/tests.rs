@@ -577,3 +577,126 @@ fn pricing_envelope_keeps_metadata_before_final_override_and_admits_before_clone
         }
     }
 }
+
+#[test]
+fn domain_mailbox_transfer_keeps_graph_and_backing_charges_until_values_drop() {
+    use std::collections::VecDeque;
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+    let source = crate::events::DomainEvent::AgentMoved {
+        agent_id: "mailbox-界".into(),
+        from: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+        to: oasis7_agent_api::world_action::GeoPos::new(1, 2, 3),
+    };
+    let owned = ctx.clone_tick_domain_event_graph(&source, 1 << 19).unwrap();
+    let graph_bytes = owned.fee.bytes();
+    let event_backing = memory
+        .reserve(
+            size_of::<crate::events::DomainEvent>(),
+            MemoryClass::Ordinary,
+        )
+        .unwrap();
+    let ledger_backing = memory
+        .reserve(size_of::<MemoryReservation>(), MemoryClass::Ordinary)
+        .unwrap();
+    let mut events = VecDeque::with_capacity(1);
+    let mut fees = Vec::with_capacity(1);
+    assert_eq!(events.capacity(), 1);
+    assert_eq!(fees.capacity(), 1);
+    owned
+        .append_into_preallocated(
+            &mut events,
+            &mut fees,
+            &event_backing,
+            &ledger_backing,
+            &mut ctx,
+        )
+        .unwrap();
+    assert_eq!(events.front(), Some(&source));
+    assert_eq!(fees.len(), 1);
+    drop(source);
+    drop(ctx);
+    assert_eq!(
+        memory.used(),
+        graph_bytes + event_backing.bytes() + ledger_backing.bytes()
+    );
+    drop(events);
+    drop(event_backing);
+    assert_eq!(memory.used(), graph_bytes + ledger_backing.bytes());
+    drop(fees);
+    drop(ledger_backing);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn domain_mailbox_transfer_rejects_unfunded_or_aliased_backing_before_mutation() {
+    use std::collections::VecDeque;
+    for case in 0..7 {
+        let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+        let mut io = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+        let source = crate::events::DomainEvent::AgentRegistered {
+            registration_contract_version: 1,
+            agent_id: "mailbox".into(),
+            pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+        };
+        let foreign = MemoryBudget::new(1 << 20, 0).unwrap();
+        let owned = if case == 6 {
+            let mut foreign_io = quota();
+            let mut foreign_ctx =
+                ControlPageContext::new(&foreign, &mut foreign_io, work(), 100_000, || false)
+                    .unwrap();
+            foreign_ctx
+                .clone_tick_domain_event_graph(&source, 1 << 19)
+                .unwrap()
+        } else {
+            ctx.clone_tick_domain_event_graph(&source, 1 << 19).unwrap()
+        };
+        let graph_bytes = if case == 6 { 0 } else { owned.fee.bytes() };
+        let event_size = size_of::<crate::events::DomainEvent>();
+        let ledger_size = size_of::<MemoryReservation>();
+        let event_backing = (if case == 5 { &foreign } else { &memory })
+            .reserve(
+                if case == 2 {
+                    0
+                } else {
+                    event_size.max(ledger_size)
+                },
+                MemoryClass::Ordinary,
+            )
+            .unwrap();
+        let ledger_backing = memory
+            .reserve(
+                if case == 3 { 0 } else { ledger_size },
+                MemoryClass::Ordinary,
+            )
+            .unwrap();
+        let mut events = VecDeque::with_capacity(if case == 0 { 0 } else { 1 });
+        let mut fees = Vec::with_capacity(if case == 1 { 0 } else { 1 });
+        let before = memory.used();
+        let result = owned.append_into_preallocated(
+            &mut events,
+            &mut fees,
+            &event_backing,
+            if case == 4 {
+                &event_backing
+            } else {
+                &ledger_backing
+            },
+            &mut ctx,
+        );
+        assert!(result.is_err(), "case {case}");
+        assert!(ctx.is_poisoned());
+        assert!(events.is_empty());
+        assert!(fees.is_empty());
+        assert_eq!(memory.used(), before - graph_bytes);
+        drop(events);
+        drop(fees);
+        drop(ctx);
+        drop(event_backing);
+        drop(ledger_backing);
+        assert_eq!(memory.used(), 0);
+        assert_eq!(foreign.used(), 0);
+    }
+}
