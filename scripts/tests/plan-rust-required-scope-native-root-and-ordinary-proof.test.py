@@ -1092,5 +1092,168 @@ class ScheduledProductionBinary(unittest.TestCase):
             self.assertFalse(used)
 
 
+class ArchitectureBuildTieringContracts(_ScopeFixtureBase):
+    def tiering_fixture(self):
+        import shutil
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        shutil.rmtree('crates', ignore_errors=True)
+        self.write(
+            'Cargo.toml',
+            '[workspace]\nmembers=["crates/*","tools/action_seed_codegen"]\n',
+        )
+        self.write(
+            'crates/oasis7_formal_protocol/Cargo.toml',
+            '[package]\nname="oasis7_formal_protocol"\nversion="0.1.0"\n'
+            '[features]\ntest_tier_required=[]\ntest_tier_full=["test_tier_required"]\n',
+        )
+        self.write('crates/oasis7_formal_protocol/src/lib.rs', 'pub fn proto_v() -> u64 { 1 }\n')
+        self.write(
+            'crates/oasis7_chain_runtime/Cargo.toml',
+            '[package]\nname="oasis7_chain_runtime"\nversion="0.1.0"\n'
+            '[dependencies]\noasis7_formal_protocol={path="../oasis7_formal_protocol"}\n'
+            '[features]\ndefault=["wasmtime","node-libp2p"]\nwasmtime=[]\nnode-libp2p=[]\n'
+            'test_tier_required=[]\ntest_tier_full=["test_tier_required"]\n',
+        )
+        self.write('crates/oasis7_chain_runtime/src/lib.rs', 'pub fn rt_v() -> u64 { 1 }\n')
+        self.write(
+            'crates/oasis7_wasm_executor/Cargo.toml',
+            '[package]\nname="oasis7_wasm_executor"\nversion="0.1.0"\n',
+        )
+        self.write('crates/oasis7_wasm_executor/src/lib.rs', 'pub fn exec_v() -> u64 { 1 }\n')
+        self.write(
+            'crates/oasis7_agent_harness/Cargo.toml',
+            '[package]\nname="oasis7_agent_harness"\nversion="0.1.0"\n'
+            '[dependencies]\noasis7_formal_protocol={path="../oasis7_formal_protocol"}\n',
+        )
+        self.write('crates/oasis7_agent_harness/src/lib.rs', 'pub fn harness_v() -> u64 { 1 }\n')
+        self.write(
+            'crates/oasis7_custody_core/Cargo.toml',
+            '[package]\nname="oasis7_custody_core"\nversion="0.1.0"\n'
+            '[features]\ntest_tier_required=[]\ntest_tier_full=["test_tier_required"]\n',
+        )
+        self.write('crates/oasis7_custody_core/src/lib.rs', 'pub mod dev_test;\n')
+        self.write('crates/oasis7_custody_core/src/dev_test.rs', 'pub fn custody_dev() -> u64 { 1 }\n')
+        self.write(
+            'tools/action_seed_codegen/Cargo.toml',
+            '[package]\nname="action_seed_codegen"\nversion="0.1.0"\n',
+        )
+        # Trigger directory-level __library_readers__ on crates/oasis7_formal_protocol/src as in production.
+        self.write(
+            'tools/action_seed_codegen/src/main.rs',
+            'fn main() { let _ = "crates/oasis7_formal_protocol/src/lib.rs"; }\n',
+        )
+        self.write('scripts/ci-required-scope.json', json.dumps(config))
+        self.write('scripts/cargo-dev-architecture.json', (HERE / 'cargo-dev-architecture.json').read_text())
+        return config, self.commit()
+
+    def test_v5_ordinary_targets_and_v1_defer_full_tests_route_clean_and_risky_changes(self):
+        config, base = self.tiering_fixture()
+
+        # 1. Clean ordinary .rs edit with inferred action_seed_codegen library reader + workspace_support consumer -> v5.
+        self.write('crates/oasis7_formal_protocol/src/lib.rs', 'pub fn proto_v() -> u64 { 2 }\n')
+        ord_head = self.commit()
+        ord_plan = selector.select(config, base, ord_head, profile='pr-fast')
+        self.assertEqual(ord_plan['scope'], 'targeted')
+        self.assertIn('action_seed_codegen', ord_plan['architecture']['packages'])
+        self.assertIn('oasis7_formal_protocol', ord_plan['architecture']['packages'])
+        self.assertEqual(ord_plan['architecture'].get('build_policy_version'), 5)
+        self.assertEqual(ord_plan['architecture'].get('build_policy'), 'ordinary-targets')
+        self.assertNotIn('test_profile_tiering', ord_plan['architecture'])
+        self.assertEqual(
+            ord_plan['architecture']['consumer_groups'],
+            {
+                'distfs': ['oasis7_formal_protocol'],
+                'workspace_support': ['action_seed_codegen', 'oasis7_agent_harness'],
+            },
+        )
+
+        # 2. Direct .rs edit in a pure workspace_support crate -> profile-matrix + defer-full-tests (no ordinary-targets).
+        self.git('reset', '--hard', base)
+        self.write('crates/oasis7_wasm_executor/src/lib.rs', 'pub fn exec_v() -> u64 { 2 }\n')
+        sup_head = self.commit()
+        sup_plan = selector.select(config, base, sup_head, profile='pr-fast')
+        self.assertEqual(sup_plan['scope'], 'targeted')
+        self.assertNotIn('build_policy', sup_plan['architecture'])
+        self.assertNotIn('build_policy_version', sup_plan['architecture'])
+        self.assertEqual(sup_plan['architecture'].get('test_profile_tiering_version'), 1)
+        self.assertEqual(sup_plan['architecture'].get('test_profile_tiering'), 'defer-full-tests')
+
+        # 3. Direct edit inside action_seed_codegen alongside ordinary crate -> withholds v5, uses defer-full-tests.
+        self.git('reset', '--hard', base)
+        self.write('crates/oasis7_formal_protocol/src/lib.rs', 'pub fn proto_v() -> u64 { 3 }\n')
+        self.write(
+            'tools/action_seed_codegen/src/main.rs',
+            'fn main() { let _ = "crates/oasis7_formal_protocol/src/lib.rs"; println!("edited"); }\n',
+        )
+        mixed_head = self.commit()
+        mixed_plan = selector.select(config, base, mixed_head, profile='pr-fast')
+        self.assertNotIn('build_policy', mixed_plan['architecture'])
+        self.assertEqual(mixed_plan['architecture'].get('test_profile_tiering_version'), 1)
+        self.assertEqual(mixed_plan['architecture'].get('test_profile_tiering'), 'defer-full-tests')
+
+        # 4. Cross-package workspace_support_profile_paths hit on an ordinary crate (oasis7_dev_test_worker) -> defer-full-tests.
+        self.git('reset', '--hard', base)
+        self.write('crates/oasis7_custody_core/src/dev_test.rs', 'pub fn custody_dev() -> u64 { 2 }\n')
+        cross_plan = selector.select(config, base, self.commit(), profile='pr-fast')
+        self.assertIn('oasis7_dev_test_worker', cross_plan['workspace_support_profiles'])
+        self.assertNotIn('build_policy', cross_plan['architecture'])
+        self.assertEqual(cross_plan['architecture'].get('test_profile_tiering_version'), 1)
+        self.assertEqual(cross_plan['architecture'].get('test_profile_tiering'), 'defer-full-tests')
+
+        # 5. If inferred support reader is registered as an architecture rule root in BASE -> withholds v5, uses defer-full-tests.
+        self.git('reset', '--hard', base)
+        arch_doc = json.loads((HERE / 'cargo-dev-architecture.json').read_text())
+        arch_doc['rules'].append({
+            'key': 'codegen-root-fixture',
+            'upstream': 'doc/engineering/rust-governance/rust-engineering-contracts.design.md#trusted-local-architecture',
+            'roots': [{'name': 'action_seed_codegen'}],
+            'forbidden': [],
+            'kinds': ['normal', 'build'],
+            'declaration_kinds': ['normal', 'build', 'dev'],
+            'profiles': [],
+            'required_profiles': [],
+            'allows': [],
+            'exceptions': [],
+        })
+        self.write('scripts/cargo-dev-architecture.json', json.dumps(arch_doc))
+        root_policy_base = self.commit()
+        self.write('crates/oasis7_formal_protocol/src/lib.rs', 'pub fn proto_v() -> u64 { 22 }\n')
+        root_plan = selector.select(config, root_policy_base, self.commit(), profile='pr-fast')
+        self.assertNotIn('build_policy', root_plan['architecture'])
+        self.assertEqual(root_plan['architecture'].get('test_profile_tiering_version'), 1)
+        self.assertEqual(root_plan['architecture'].get('test_profile_tiering'), 'defer-full-tests')
+
+        # 6. Production #[cfg], test_tier_full policy change, Cargo.toml edit, and full profiles withhold BOTH deferrals.
+        self.git('reset', '--hard', base)
+        self.write('crates/oasis7_formal_protocol/src/lib.rs', '#[cfg(unix)]\npub fn proto_v() -> u64 { 4 }\n')
+        cfg_plan = selector.select(config, base, self.commit(), profile='pr-fast')
+        self.assertNotIn('build_policy', cfg_plan['architecture'])
+        self.assertNotIn('test_profile_tiering', cfg_plan['architecture'])
+
+        self.git('reset', '--hard', base)
+        self.write(
+            'crates/oasis7_formal_protocol/src/lib.rs',
+            'pub fn proto_v() -> u64 { 5 }\n#[cfg(feature = "test_tier_full")] #[test] fn added_full() {}\n',
+        )
+        policy_plan = selector.select(config, base, self.commit(), profile='pr-fast')
+        self.assertIs(policy_plan['test_policy_changed'], True)
+        self.assertNotIn('build_policy', policy_plan['architecture'])
+        self.assertNotIn('test_profile_tiering', policy_plan['architecture'])
+
+        self.git('reset', '--hard', base)
+        self.write(
+            'crates/oasis7_wasm_executor/Cargo.toml',
+            '[package]\nname="oasis7_wasm_executor"\nversion="0.1.0"\n# manifest edit\n',
+        )
+        manifest_plan = selector.select(config, base, self.commit(), profile='pr-fast')
+        self.assertNotIn('build_policy', manifest_plan['architecture'])
+        self.assertNotIn('test_profile_tiering', manifest_plan['architecture'])
+
+        for full_profile in ('periodic-full', 'candidate-full'):
+            full_plan = selector.full_plan(config, full_profile, ord_head)
+            self.assertNotIn('build_policy', full_plan['architecture'])
+            self.assertNotIn('test_profile_tiering', full_plan['architecture'])
+
+
 if __name__ == '__main__':
     unittest.main()

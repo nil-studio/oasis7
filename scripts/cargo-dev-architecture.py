@@ -5,6 +5,7 @@ Metadata supplies identities and declarations only. Cargo tree selects each
 root's graph; cargo check cross-checks compilation units including host tools.
 """
 import argparse
+import fnmatch
 import hashlib
 import importlib.util
 import json
@@ -40,6 +41,7 @@ def registry_retirement_supported(root, plan, architecture, members, tested_head
             or type(architecture.get('version')) is not int or architecture['version'] != 1
             or architecture.get('mode') != 'targeted'
             or 'build_policy' in architecture or 'build_policy_version' in architecture
+            or 'test_profile_tiering' in architecture or 'test_profile_tiering_version' in architecture
             or plan.get('scope') != 'targeted'
             or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
             or not isinstance(qualification, dict)
@@ -75,7 +77,90 @@ def registry_retirement_supported(root, plan, architecture, members, tested_head
     return True
 
 
-def ordinary_target_build_policy(root, plan, architecture, packages, members, *, clean=True):
+def _trusted_support_profiles(policy_config):
+    caps = policy_config.get('package_capabilities')
+    if isinstance(caps, dict):
+        return {
+            pkg for pkg, entry in caps.items()
+            if isinstance(entry, dict) and isinstance(entry.get('support_profile'), dict)
+        }
+    raw_sup = policy_config.get('workspace_support_profiles')
+    if isinstance(raw_sup, list) and all(isinstance(p, str) and p for p in raw_sup):
+        return set(raw_sup)
+    grp_map = policy_config.get('package_groups', {})
+    if isinstance(grp_map, dict):
+        return {
+            pkg for pkg, grps in grp_map.items()
+            if isinstance(grps, list) and 'workspace_support' in grps
+        }
+    return set()
+
+
+def _is_ancestor(root, ancestor, descendant):
+    env = dict(os.environ, CARGO_TERM_COLOR='never')
+    env.pop('RUSTC_WRAPPER', None)
+    res = subprocess.run(
+        ['git', 'merge-base', '--is-ancestor', ancestor, descendant],
+        cwd=root, env=env, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    if res.returncode == 0:
+        return True
+    if res.returncode == 1:
+        return False
+    raise InspectionError(f'git merge-base --is-ancestor failed: {res.stderr[-4000:]}')
+
+
+def _diff_changed_paths(root, before, after):
+    records = run(root, ['git', 'diff', '--name-status', '--find-renames', '-z', before, after]).split('\0')
+    if records.pop() != '':
+        raise ValueError('incomplete name-status diff')
+    result = []
+    while records:
+        status = records.pop(0)
+        count = 2 if status.startswith(('R', 'C')) else 1
+        if len(records) < count:
+            raise ValueError('incomplete rename record')
+        for _ in range(count):
+            result.append(records.pop(0))
+    return result
+
+
+def _v5_comparison_paths(root, architecture, selected):
+    base_raw = architecture.get('base')
+    policy_raw = selected.get('policy_sha')
+    source_raw = selected.get('source_sha')
+    tested_raw = selected.get('tested_sha')
+    for label, val in (('base', base_raw), ('policy', policy_raw), ('source', source_raw), ('tested', tested_raw)):
+        if not isinstance(val, str) or not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', val):
+            raise ValueError('invalid v5 commit identity: ' + label)
+    base_oid = run(root, ['git', 'rev-parse', '--verify', base_raw + '^{commit}']).strip()
+    policy_oid = run(root, ['git', 'rev-parse', '--verify', policy_raw + '^{commit}']).strip()
+    source_oid = run(root, ['git', 'rev-parse', '--verify', source_raw + '^{commit}']).strip()
+    tested_oid = run(root, ['git', 'rev-parse', '--verify', tested_raw + '^{commit}']).strip()
+    if (base_oid, policy_oid, source_oid, tested_oid) != (base_raw, policy_raw, source_raw, tested_raw):
+        raise ValueError('non-canonical v5 commit OID')
+    if tested_oid != source_oid:
+        parents = run(root, ['git', 'show', '-s', '--format=%P', tested_oid]).split()
+        if len(parents) != 2 or parents[1] != source_oid:
+            raise ValueError('tested commit is not a target/source merge')
+        target = parents[0]
+        if base_oid != policy_oid or not _is_ancestor(root, policy_oid, target):
+            raise ValueError('v5 merge base/policy mismatch')
+        forks = run(root, ['git', 'merge-base', '--all', target, source_oid]).split()
+        if len(forks) != 1:
+            raise ValueError('ambiguous v5 source/target merge base')
+        pairs = [(forks[0], source_oid), (target, tested_oid)]
+    else:
+        if not _is_ancestor(root, base_oid, policy_oid) or not _is_ancestor(root, policy_oid, source_oid):
+            raise ValueError('v5 base/policy/source ancestry mismatch')
+        pairs = list(dict.fromkeys([(base_oid, source_oid), (policy_oid, source_oid)]))
+    paths = []
+    for before, after in pairs:
+        paths.extend(_diff_changed_paths(root, before, after))
+    return list(dict.fromkeys(paths))
+
+
+def ordinary_target_build_policy(root, plan, architecture, packages, members, *, clean=True, rule_roots=()):
     """Validate the BASE-owned contract before deferring any profile build."""
     if 'build_policy_version' not in architecture:
         return False
@@ -83,11 +168,14 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
     if type(version) is not int:
         raise InspectionError('invalid architecture build policy version')
     # Version 3 is reserved as the baseline unknown-version fallback sentinel.
-    if version not in (1, 2, 4):
+    if version not in (1, 2, 4, 5):
         return False
     if (architecture.get('build_policy') != 'ordinary-targets'
             or type(architecture.get('version')) is not int or architecture['version'] != 1
-            or architecture.get('mode') != 'targeted'):
+            or architecture.get('mode') != 'targeted'
+            or (version == 5 and ('registry_retirement_version' in architecture
+                                  or 'test_profile_tiering' in architecture
+                                  or 'test_profile_tiering_version' in architecture))):
         raise InspectionError('invalid ordinary-targets architecture policy')
     try:
         spec = importlib.util.spec_from_file_location('architecture_test_artifacts',
@@ -157,7 +245,7 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
                 sorted(set(policy_required).intersection(tested_required)),
             )
             covered_owners = set(required_list)
-            if version == 4:
+            if version in (4, 5):
                 wasm_packages = selected.get('oasis7_required_wasm_packages')
                 policy_wasm = policy_config.get('oasis7_required_wasm_packages')
                 trusted_wasm = (
@@ -171,15 +259,60 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
                         or any(not isinstance(pkg, str) or not pkg for pkg in wasm_packages)
                         or wasm_packages != sorted(set(wasm_packages))
                         or not set(wasm_packages) <= trusted_wasm):
-                    raise ValueError('ordinary-targets v4 requires trusted portable WASM package coverage')
-        if not set(inputs) <= covered_owners:
-            raise ValueError('ordinary fast target owners do not cover every direct architecture input')
+                    raise ValueError('ordinary-targets v4/v5 requires trusted portable WASM package coverage')
+        if version == 5:
+            trusted_support = _trusted_support_profiles(policy_config)
+            direct_ordinary_inputs = set(inputs) & covered_owners
+            extra_inputs = set(inputs) - covered_owners
+            if not direct_ordinary_inputs or not direct_ordinary_inputs.isdisjoint(trusted_support):
+                raise ValueError('ordinary fast target owners do not cover every direct ordinary architecture input')
+            v5_changed_paths = _v5_comparison_paths(root, architecture, selected)
+            non_cargo_map = policy_config.get('workspace_member_non_cargo_support_paths', {})
+            support_path_map = policy_config.get('workspace_support_profile_paths', {})
+            if (any(fnmatch.fnmatchcase(p, pattern) for p in v5_changed_paths
+                    for patterns in (non_cargo_map.values() if isinstance(non_cargo_map, dict) else ())
+                    if isinstance(patterns, list) for pattern in patterns if isinstance(pattern, str))
+                    or any(fnmatch.fnmatchcase(p, pattern) for p in v5_changed_paths
+                           for sp, patterns in (support_path_map.items() if isinstance(support_path_map, dict) else ())
+                           if sp not in extra_inputs and isinstance(patterns, list)
+                           for pattern in patterns if isinstance(pattern, str))):
+                raise ValueError('ordinary-targets v5 excludes cross-package or non-Cargo support path contracts')
+            if extra_inputs:
+                selected_support = selected.get('workspace_support_profiles')
+                if ('workspace_support' not in selected['groups']
+                        or not isinstance(selected_support, list) or not selected_support
+                        or any(not isinstance(p, str) or not p for p in selected_support)
+                        or len(selected_support) != len(set(selected_support))
+                        or not extra_inputs <= set(selected_support)
+                        or not extra_inputs <= trusted_support
+                        or not extra_inputs.isdisjoint(set(rule_roots))):
+                    raise ValueError('ordinary-targets v5 extra inputs require selected standalone support coverage')
+                member_dirs = {
+                    p['name']: Path(p['manifest_path']).resolve().parent.relative_to(root.resolve()).as_posix()
+                    for p in members
+                }
+                if any(
+                    p == member_dirs[pkg] or p.startswith(member_dirs[pkg] + '/')
+                    for pkg in extra_inputs
+                    if pkg in member_dirs
+                    for p in v5_changed_paths
+                ):
+                    raise ValueError('ordinary-targets v5 extra inputs cannot have direct package directory changes')
+        else:
+            trusted_support = set()
+            direct_ordinary_inputs = set(inputs)
+            extra_inputs = set()
+            if not set(inputs) <= covered_owners:
+                raise ValueError('ordinary fast target owners do not cover every direct architecture input')
         extra_groups = set(selected['groups']) - {'baseline', 'rust_baseline', 'oasis7_required'}
         allowed_extra = (
             {'consensus', 'distfs', 'net', 'node'}
             if version in (1, 2)
             else {'consensus', 'distfs', 'net', 'node', 'viewer_js_required',
                   'pixel_world_bridge', 'fleet_health'}
+            if version == 4
+            else {'consensus', 'distfs', 'net', 'node', 'viewer_js_required',
+                  'pixel_world_bridge', 'fleet_health', 'workspace_support'}
         )
         if version == 4 and not selected['oasis7_required_wasm_packages'] and extra_groups <= {'consensus', 'distfs', 'net', 'node'}:
             raise ValueError('ordinary-targets v4 requires portable WASM or extended consumer groups')
@@ -187,7 +320,7 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
         if (not isinstance(consumers, dict) or set(consumers) != extra_groups
                 or not extra_groups <= allowed_extra):
             raise ValueError('extra native groups require exact reverse-consumer evidence')
-        if version == 4 or extra_groups:
+        if version in (4, 5) or extra_groups:
             affected = selected.get('affected_packages')
             policy = selected.get('policy_sha')
             if (not isinstance(affected, list) or not affected
@@ -203,7 +336,9 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
             for package in packages:
                 for dependency in package['_resolved_deps']:
                     reverse[dependency['pkg']].add(package['id'])
-            closure = {workspace_ids[name] for name in inputs}
+            if extra_inputs and any(reverse[workspace_ids[pkg]] for pkg in extra_inputs):
+                raise ValueError('ordinary-targets v5 inferred support input cannot have reverse consumers')
+            closure = {workspace_ids[name] for name in direct_ordinary_inputs}
             pending = list(closure)
             while pending:
                 for consumer in reverse[pending.pop()]:
@@ -211,17 +346,17 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
                         closure.add(consumer)
                         pending.append(consumer)
             actual_consumers = {name for name, identity in workspace_ids.items()
-                                if identity in closure and name not in inputs}
-            if version == 4:
-                if set(wasm_packages) != set(affected).intersection(trusted_wasm):
-                    raise ValueError('ordinary-targets v4 requires affected portable WASM alignment')
+                                if identity in closure and name not in direct_ordinary_inputs}
+            if version in (4, 5):
+                if set(wasm_packages) != (set(affected) - extra_inputs).intersection(trusted_wasm):
+                    raise ValueError('ordinary-targets v4/v5 requires affected portable WASM alignment')
                 if clean:
                     expected_wasm = {
                         name for name in trusted_wasm
                         if name in workspace_ids and workspace_ids[name] in closure
                     }
                     if set(wasm_packages) != expected_wasm:
-                        raise ValueError('ordinary-targets v4 requires exact affected portable WASM package coverage')
+                        raise ValueError('ordinary-targets v4/v5 requires exact affected portable WASM package coverage')
             if extra_groups:
                 # Read fixed BASE data, never the candidate's mutable scope file.
                 if policy_config is None:
@@ -230,18 +365,99 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
                 if not isinstance(group_map, dict):
                     raise ValueError('invalid trusted reverse-consumer group mapping')
                 for group, names in consumers.items():
+                    if version == 5:
+                        allowed_affected = (
+                            (set(affected) - direct_ordinary_inputs)
+                            if group == 'workspace_support'
+                            else (set(affected) - extra_inputs)
+                        )
+                        allowed_clean = (
+                            (actual_consumers | extra_inputs)
+                            if group == 'workspace_support'
+                            else (direct_ordinary_inputs | actual_consumers)
+                        )
+                    else:
+                        allowed_affected = set(affected) - set(inputs)
+                        allowed_clean = actual_consumers
                     if (not isinstance(names, list) or not names
                             or any(not isinstance(name, str) or not name for name in names)
                             or len(names) != len(set(names))
-                            or not set(names) <= (set(affected) - set(inputs))
-                            or (clean and not set(names) <= actual_consumers)
+                            or not set(names) <= allowed_affected
+                            or (clean and not set(names) <= allowed_clean)
                             or any(not isinstance(group_map.get(name), list)
                                    or group not in group_map[name] for name in names)):
                         raise ValueError('unproved native reverse-consumer group: ' + group)
+                    if version == 5 and group == 'workspace_support':
+                        selected_support = selected.get('workspace_support_profiles')
+                        if (not isinstance(selected_support, list)
+                                or any(not isinstance(p, str) or not p for p in selected_support)
+                                or len(selected_support) != len(set(selected_support))
+                                or not (set(names) & trusted_support) <= set(selected_support)):
+                            raise ValueError('ordinary-targets v5 workspace_support consumers require selected support profiles')
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError) as error:
         raise InspectionError('invalid ordinary-targets execution plan: ' + str(error)) from error
     # A dirty dependency graph cannot prove the committed consumer relationship;
     # it also cannot defer anything. Preserve the full compilation fallback.
+    return clean
+
+
+def test_profile_tiering_policy(root, plan, architecture, members, *, clean=True):
+    """Validate versioned targeted fast deferral of full-tier test profile builds."""
+    if 'test_profile_tiering_version' not in architecture:
+        if 'test_profile_tiering' in architecture:
+            raise InspectionError('test_profile_tiering requires test_profile_tiering_version')
+        return False
+    version = architecture['test_profile_tiering_version']
+    if type(version) is not int:
+        raise InspectionError('invalid architecture test profile tiering version')
+    if version != 1:
+        return False
+    if (architecture.get('test_profile_tiering') != 'defer-full-tests'
+            or 'build_policy' in architecture or 'build_policy_version' in architecture
+            or 'registry_retirement_version' in architecture
+            or type(architecture.get('version')) is not int or architecture['version'] != 1
+            or architecture.get('mode') != 'targeted'):
+        raise InspectionError('invalid defer-full-tests architecture policy')
+    try:
+        spec = importlib.util.spec_from_file_location('architecture_test_artifacts',
+                                                      Path(__file__).with_name('ci-test-artifacts.py'))
+        artifacts = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(artifacts)
+        artifacts.ROOT = root
+        selected = artifacts.fast_plan(plan)
+        if (selected is None
+                or selected.get('scope') != 'targeted'
+                or selected.get('execution_profile') not in ('pr-fast', 'main-fast')
+                or 'rust_baseline' not in selected['groups']
+                or len(selected['groups']) != len(set(selected['groups']))
+                or selected.get('test_policy_changed') is not False
+                or 'ordinary_full_fast_targets' in selected
+                or selected.get('fast_plan_exceptions') != []
+                or selected.get('formal_suites') != []):
+            raise ValueError('defer-full-tests requires a clean targeted fast plan without policy or manifest exceptions')
+        for key in ('source', 'tested'):
+            value = selected.get(key + '_sha')
+            if not isinstance(value, str) or architecture.get(key) != value:
+                raise ValueError('architecture and execution plan disagree on ' + key)
+        artifacts.validate_plan_identity(selected)
+        inputs = architecture.get('packages')
+        member_names = {package['name'] for package in members}
+        if (not isinstance(inputs, list) or not inputs
+                or any(not isinstance(package, str) or not package for package in inputs)
+                or len(inputs) != len(set(inputs))
+                or not set(inputs) <= member_names):
+            raise ValueError('defer-full-tests requires valid workspace architecture inputs')
+        policy = selected.get('policy_sha')
+        if not isinstance(policy, str) or not re.fullmatch(r'[0-9a-f]{40}|[0-9a-f]{64}', policy):
+            raise ValueError('defer-full-tests requires pinned policy_sha')
+        policy_config = json.loads(run(root, ['git', 'show', policy + ':scripts/ci-required-scope.json']))
+        if (not isinstance(policy_config, dict)
+                or policy_config.get('architecture_artifact_build_policy_version') != 1
+                or policy_config.get('ordinary_artifact_partition_version') != 2
+                or policy_config.get('ordinary_controls_in_rust_baseline_version') != 1):
+            raise ValueError('defer-full-tests requires trusted policy capability')
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError) as error:
+        raise InspectionError('invalid defer-full-tests execution plan: ' + str(error)) from error
     return clean
 
 
@@ -564,8 +780,12 @@ def inspect(root, config, builds=True, selected=None, plan=None):
     if not isinstance(architecture, dict):
         raise InspectionError('invalid architecture plan')
     retirement_supported = registry_retirement_supported(root, plan, architecture, members, tested_head)
+    rule_roots = {identity['name'] for rule in config['rules'] for identity in rule['roots']}
     ordinary_targets = retirement_supported and ordinary_target_build_policy(
-        root, plan, architecture, packages, members, clean=not evidence['tracked_changes'])
+        root, plan, architecture, packages, members, clean=not evidence['tracked_changes'],
+        rule_roots=rule_roots)
+    defer_full_tests = retirement_supported and test_profile_tiering_policy(
+        root, plan, architecture, members, clean=not evidence['tracked_changes'])
     targeted = retirement_supported and architecture.get('version') == 1 and architecture.get('mode') == 'targeted'
     if targeted:
         if (not isinstance(architecture.get('packages'), list) or
@@ -580,9 +800,11 @@ def inspect(root, config, builds=True, selected=None, plan=None):
             targeted = False  # worktree experiments cannot borrow committed-input scope
     inputs = set(architecture.get('packages', [])) if targeted else set()
     ordinary_targets = ordinary_targets and targeted
+    defer_full_tests = defer_full_tests and targeted and not ordinary_targets
     evidence['selection'] = {'mode': 'targeted' if targeted else 'full',
                              'inputs': sorted(inputs), 'plan': architecture,
                              'build_policy': 'ordinary-targets' if ordinary_targets else 'profile-matrix',
+                             'test_profile_tiering': 'defer-full-tests' if defer_full_tests else 'complete',
                              'reason': ('trusted input/profile graph intersection' if targeted else
                                         'unsupported registry retirement contract' if not retirement_supported else
                                         'full or no compatible trusted plan')}
@@ -691,6 +913,9 @@ def inspect(root, config, builds=True, selected=None, plan=None):
                     elif not required:
                         results.append(dict(scope, status='not_required', view='build', reason='no changed input in profile graph'))
                     elif ordinary_targets:
+                        if (architecture.get('build_policy_version') == 5
+                                and not (set(affected) <= set((plan or {}).get('oasis7_required_packages', ())))):
+                            raise InspectionError('uncovered support input reached architecture profile graph')
                         timings['deferred_build_profiles'] += 1
                         results.append(dict(scope, status='deferred_to_full', view='build',
                                             reason='validated ordinary fast targets cover every direct input; extra profile compilation remains in full',
@@ -715,6 +940,16 @@ def inspect(root, config, builds=True, selected=None, plan=None):
                                             build_policy='architecture-exact-command-dedup',
                                             deferred_command=build_command,
                                             covered_by=completed_checks[tuple(build_command)]))
+                    elif (defer_full_tests and profile['mode'] == 'test'
+                          and ('test_tier_full' in features
+                               or ('test-support' in features and package['name'] not in inputs))):
+                        timings['deferred_build_profiles'] += 1
+                        results.append(dict(scope, status='deferred_to_full', view='build',
+                                            reason='targeted fast source plan retains dependency graph and production/required-test checks; full-tier test profile build runs in full',
+                                            build_policy='defer-full-tests',
+                                            deferred_command=build_command,
+                                            required_groups=['rust_baseline'],
+                                            deferred_profiles=['periodic-full', 'candidate-full']))
                     else:
                         command = build_command
                         commands.append(command)
