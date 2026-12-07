@@ -62,16 +62,17 @@
 3. **物理挂钟窗口串行硬红线（`#6712`、`#7057`）**：
    - 当测试强依赖真实短挂钟新鲜度/租约窗口（如 `custody-node` 中本地 `World` + `workerd` + `native` 共享 **5 秒授权窗口**）时，**严禁在 4 核 VM 内跨文件并发执行**（实测双并发 CPU 争用会导致 `source_age_ms = 5070 > 5000ms` 假阴性）；
    - 正确手段：保持分片内单文件串行零争用，将超长单文件（如 `258s` 的 `test-session-paid`、`286s` 的 `test-session.integration.test.mjs`）按既有 suite 注册入口无损拆分为两个独立 `.test.mjs` 文件（同步更新 `rejection-diagnostic.test.mjs` 静态守护列表），再交由既有分片做 LPT 权重均衡（`#7057` 已将 `validate_results()` 解耦为集合划分校验，后续可直接单 PR 刷新 `FILE_SECONDS`）。
-4. **超大 Rust `--lib` 单元目标分片内双子批与重任务优先满核调度**：
-   - 在 4 核 Runner 上，`ci-test-artifacts.py` 对多分片多作业场景采用 `workers = 2, RUST_TEST_THREADS = 2`；若单个超大 `--lib` 二进制（如 `oasis7_chain_runtime` 的 `runtime-tests` 含 `355–711` 个用例）作为单条 `batch` 作业与数秒即完的轻量集成目标同片运行，轻量目标跑完后剩余数分钟仅剩单 worker 占用 2 核（50% CPU 闲置）；
-   - 在 `ordinary_universal_sharding_version=1` 下将该分片归属的 `runtime-tests` 用例按奇偶索引无交切分为两条 `batch` 作业（保持全分片 `(binary, case)` 双射覆盖不变），并对 `v2` 分片按 `(exclusive, -max(cost_ms, runtime_slice_ms), -count, name)` 将独占单例置后、重批次优先调度，使两个 2 线程 worker 全程并行跑满 4 核。
+4. **超大 Rust `--lib` 单元目标分片内双子批、跨库累积 LPT 与重任务优先满核调度**：
+   - 在 4 核 Runner 上，`ci-test-artifacts.py` 对多分片多作业场景采用 `workers = 2, RUST_TEST_THREADS = 2`；若单个超大 `--lib` 二进制（如 `oasis7_chain_runtime` 的 `runtime-tests`、`oasis7_runtime`、`oasis7_world_state`）作为单条 `batch` 作业与数秒即完的轻量集成目标同片运行，轻量目标跑完后剩余数分钟仅剩单 worker 占用 2 核（50% CPU 闲置）；
+   - 在 `ordinary_universal_sharding_version=1` 下先计入固定绑定的 `host_docker` 目标负载，再按**跨 `--lib` 累积 LPT 负载**分配重型单测（`mode: "filter"` 耗时在匹配用例间均摊而不重复乘以用例数，残余 `batch` 耗时按未单列用例比例分摊），将各分片子集拆为两条不交 `batch` 子批并按子批真实预估耗时 `(exclusive, -est_ms, -count, name)` 调度，防止多个 `--lib` 头号重用例固定叠入 `native-0` 造成单分片集成目标饥饿。
 
 ---
 
-## 5. LPT 装箱权重刷新闭环与第三方引擎瞬态故障受控重试
+## 5. LPT 装箱权重刷新闭环、双层成本隔离与防回退门禁
 
-1. **批量瘦身或拆分后的 LPT 分片成本表刷新（`#5804`、`#6401`、`#6919`、`#6712`、`#7057`）**：
+1. **批量瘦身或拆分后的 LPT 分片成本表刷新与防回退门禁（`#5804`、`#6401`、`#6919`、`#6712`、`#7057`）**：
    - 完成一批测试分层或拆分后，必须核对静态装箱权重（`scripts/ci-required-scope.json` 的 `ordinary_harness_costs` 与 `scripts/ci-custody-platform.py` 的 `FILE_SECONDS`；自 `#7057` 起 `ci-custody-platform.py::validate_results()` 仅校验非空有序无交集与全集覆盖，刷新 `FILE_SECONDS` 可单文件单 PR 直接完成）；
+   - **`required` vs `required-full` 双层成本严格隔离**：仅在 `test_tier_full` 下生效的 `[[test]]` 目标、`#[cfg(...test_tier_full...)]` 模块/函数或双分支大负载耗时**必须**登记在 `variant: "required-full"` 下（仅在二进制启用 `test_tier_full` 时覆盖生效，常规 `pr-fast` 严格忽略），**严禁把全量态分钟级耗时写入 `variant: "required"`** 挤占 `native-0` 预算（由 `plan-rust-required-scope-targeted-plans.test.py` 静态源码门控 + `300s` `pr-fast` 单项上限与 `ci-formal-process-ordinary-delivery.test.py` 全工作区零饥饿/偏斜比 `<=1.20` 回放门禁双重阻断；运行时通过分片日志 `ordinary_partition_telemetry` 监控 `>=2x` 且 `>=30s` 的成本漂移）；
    - 刷新 `ordinary_harness_costs` 时单独提交 1 文件校准 PR：绑定真实标准 4 核 Hosted GHA `evidence`（跨多 run 合并时以同机未改目标如 `--lib` 归一化消除机器差异），**零修改其他顶层键**（保持 `test_policy_changed=false`，走 `ordinary_scope_config_slice_version` 快速切片）；提交前先跑静态分配回放确认最大分片显著下降（若回放变差或改善 `<2%` 则不提交，`#5374` 实证）。
 2. **第三方引擎已知瞬态故障的受控进程内单次重试（`#6667`）**：
    - 自有代码竞态或超时（如 `.tmp` 原子写竞态 `#6365`）一律修根因，严禁靠重试掩盖；仅对已由 GDB 定位到第三方引擎精确指令位点的外部瞬态崩溃（如 Cloudflare `workerd` `0x573f313` `SIGSEGV`），可在捕获器（`scripts/ci-custody-workerd-capture.py`）内做进程内单次重试避免 ~11m 整 Job 重跑，须同时满足四条红线：

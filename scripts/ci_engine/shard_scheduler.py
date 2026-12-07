@@ -13,7 +13,10 @@ def compute_inline_partitions(selected_packages: Sequence[str], dedicated_partit
 
 
 def supports_universal_v2(selected: Set[str], *, anchor_packages: Set[str], harnesses: Sequence[Mapping[str, object]] = (), min_harnesses: int = 4) -> bool:
-    return bool(selected) and (bool(selected & set(anchor_packages)) or sum(1 for r in harnesses if r.get("package") in selected) >= min_harnesses)
+    return bool(selected) and (
+        bool(selected & set(anchor_packages))
+        or sum(1 for r in harnesses if r.get("package") in selected and r.get("variant") != "required-full") >= min_harnesses
+    )
 
 
 def compute_artifact_partitions(
@@ -25,10 +28,18 @@ def compute_artifact_partitions(
         return ()
     parts = FULL_TARGETED_ARTIFACT_PARTITIONS
     if dynamic_enabled and not (selected & set(compact_excluded_packages)):
+        batch_targets = {
+            (r.get("package"), r.get("target_kind"), r.get("target_name"), r.get("variant"))
+            for r in harnesses
+            if r.get("variant") != "required-full" and r.get("mode") == "batch"
+        }
         non_anchor_ms = sum(
             int(r["elapsed_ms"]) for r in harnesses
-            if r.get("package") in selected and not (r.get("package") in anchor_packages and r.get("target_kind") == "lib"
-                                                     and r.get("target_name") == r.get("package") and r.get("variant") == "required" and r.get("mode") == "batch")
+            if r.get("package") in selected
+            and r.get("variant") != "required-full"
+            and not (r.get("package") in anchor_packages and r.get("target_kind") == "lib")
+            and not (r.get("mode") != "batch"
+                     and (r.get("package"), r.get("target_kind"), r.get("target_name"), r.get("variant")) in batch_targets)
         )
         if non_anchor_ms <= compact_budget_ms:
             parts = COMPACT_TARGETED_ARTIFACT_PARTITIONS

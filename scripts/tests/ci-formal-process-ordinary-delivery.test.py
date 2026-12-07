@@ -884,6 +884,397 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
         self.assertEqual(set(heavy_owners), {heavy_a, heavy_b})
         self.assertNotEqual(heavy_owners[heavy_a], heavy_owners[heavy_b])
 
+    def test_full_workspace_multi_lib_and_integration_sharding_prevents_starvation_and_skew(self):
+        from contextlib import redirect_stdout
+        cfg = json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8'))
+        harnesses = cfg['ordinary_harness_costs']['harnesses']
+        splittable = {
+            pkg: cap['splittable_lib_harness']['logical_alias']
+            for pkg, cap in cfg['package_capabilities'].items()
+            if cap.get('splittable_lib_harness')
+        }
+        snapshot_min = sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases())
+        for full_tier in (False, True):
+            features = ['test_tier_required', 'test_tier_full'] if full_tier else ['test_tier_required']
+            binaries = {}
+            for pkg, alias in sorted(splittable.items()):
+                active_variants = {'required', 'required-full'} if full_tier else {'required'}
+                exact_cases = [
+                    r['selector'] for r in harnesses
+                    if r['package'] == pkg and r['target_kind'] == 'lib'
+                    and r['variant'] in active_variants and r['mode'] == 'exact'
+                ]
+                filter_cases = [
+                    f"{r['selector']}case_{idx}"
+                    for r in harnesses
+                    if r['package'] == pkg and r['target_kind'] == 'lib'
+                    and r['variant'] in active_variants and r['mode'] == 'filter'
+                    for idx in range(6)
+                ]
+                light_count = 900 if (pkg == 'oasis7_runtime' and full_tier) else 400 if pkg == 'oasis7_runtime' else 240
+                base_cases = sorted(set(exact_cases + filter_cases + [f'{pkg}_light_{i}' for i in range(light_count)]))
+                if pkg == 'oasis7_chain_runtime':
+                    base_cases = sorted(set(base_cases + snapshot_min))
+                binaries[alias] = {
+                    'package': pkg, 'target': pkg, 'target_kind': ['lib'], 'variant': 'required',
+                    'ordinary': True, 'test': True, 'default_features': True, 'features': list(features),
+                    'tests': base_cases, 'ignored_tests': [],
+                }
+            seen_complete = set()
+            for r in harnesses:
+                if r['mode'] != 'batch':
+                    continue
+                pkg, kind, tgt, var = r['package'], r['target_kind'], r['target_name'], r['variant']
+                if pkg in splittable and kind == 'lib' and tgt == pkg:
+                    continue
+                if var == 'required-full' and not full_tier:
+                    continue
+                logical_var = 'required' if var == 'required-full' else var
+                key = (pkg, kind, tgt, logical_var)
+                if key in seen_complete:
+                    continue
+                seen_complete.add(key)
+                bname = (
+                    f'{logical_var}-required-test-{pkg}-{kind}-{tgt}'
+                    if logical_var.startswith('required-risk-')
+                    else f'required-test-{pkg}-{kind}-{tgt}' if logical_var == 'required'
+                    else logical_var
+                )
+                cases = (
+                    snapshot_min if (pkg == 'oasis7_legacy_viewer_host' and kind == 'lib' and logical_var == 'required')
+                    else [f'snapshot_progress::{c}' for c in ('a', 'b', 'c')] if logical_var == 'viewer-snapshot-tests'
+                    else [f'{tgt}_c_{i}' for i in range(5)]
+                )
+                binaries[bname] = {
+                    'package': pkg, 'target': tgt, 'target_kind': [kind], 'variant': logical_var,
+                    'ordinary': logical_var != 'viewer-snapshot-tests', 'test': True,
+                    'default_features': True, 'features': list(features),
+                    'tests': cases, 'ignored_tests': [],
+                }
+            binaries['snapshot-tests'] = {
+                'package': 'oasis7', 'target': 'oasis7', 'target_kind': ['lib'],
+                'variant': 'snapshot-tests', 'ordinary': False, 'test': True,
+                'default_features': True, 'features': [], 'tests': ['snapshot_golden::case_0'], 'ignored_tests': [],
+            }
+            if full_tier:
+                binaries['viewer-snapshot-tests'] = {
+                    'package': 'oasis7_legacy_viewer_host', 'target': 'oasis7_legacy_viewer_host',
+                    'target_kind': ['lib'], 'variant': 'viewer-snapshot-tests', 'ordinary': False, 'test': True,
+                    'default_features': True, 'features': [], 'tests': ['snapshot_progress::case_0'], 'ignored_tests': [],
+                }
+            binaries['required-test-oasis7_chain_runtime-test-iws_legacy_workload'] = {
+                'package': 'oasis7_chain_runtime', 'target': 'iws_legacy_workload', 'target_kind': ['test'],
+                'variant': 'required', 'ordinary': True, 'test': True, 'default_features': True,
+                'features': list(features), 'tests': ['iws_case_0', 'iws_case_1'], 'ignored_tests': [],
+            }
+            owners = ['native-0', 'native-1', 'native-2', 'native-3']
+            plan = {
+                'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
+                'ordinary_artifact_partition_version': 2, 'ordinary_artifact_delivery_version': 2,
+                'ordinary_controls_in_rust_baseline_version': 1, 'ordinary_universal_sharding_version': 1,
+                'ordinary_clippy_group': 'rust_baseline', 'ordinary_wasm_group': 'rust_baseline',
+                'ordinary_partitions': owners,
+                'groups': ['baseline', 'rust_baseline', 'oasis7_required'],
+                'oasis7_required_packages': sorted(
+                    pkg for pkg, cap in cfg['package_capabilities'].items() if cap.get('ordinary_package')
+                ),
+                'oasis7_required_wasm_packages': [], 'test_policy_changed': full_tier,
+                'fast_plan_exceptions': [], 'formal_suites': [],
+                'ordinary_harness_costs': cfg['ordinary_harness_costs'],
+                'ordinary_execution_contract': {
+                    'version': 1, 'mode': 'artifact-v2', 'supports_universal_v2': True,
+                    'candidate_container_eligible': False, 'build_container_eligible': True,
+                    'host_docker_partitions': list(owners) if full_tier else ['native-0'],
+                    'selected_packages': sorted(
+                        pkg for pkg, cap in cfg['package_capabilities'].items() if cap.get('ordinary_package')
+                    ),
+                    'artifact_partitions': owners, 'partitions': owners,
+                    'logical_harness_aliases': splittable,
+                    'required_wasm_packages': [], 'required_host_docker_wasm_fixtures': [],
+                    'deferred_host_docker_wasm_fixtures': [], 'deferred_cases': {}, 'delegated_clippy': [],
+                },
+            }
+            manifest = {'scope': 'ordinary', 'execution_plan': plan, 'binaries': binaries}
+            audit = artifacts.audit_ordinary_partition_balance(manifest, plan=plan)
+            with self.subTest(full_tier=full_tier):
+                self.assertEqual(audit['starved_owners'], [], f'starved owners detected: {audit}')
+                for owner, count in audit['complete_harness_counts'].items():
+                    self.assertGreaterEqual(
+                        count, 8,
+                        f"shard {owner} starved of complete harnesses ({audit['complete_harness_counts']}, est={audit['loads_ms']})",
+                    )
+                limit = 1.30 if full_tier else 1.20
+                self.assertLessEqual(
+                    audit['skew_ratio'], limit,
+                    f"excessive cross-shard LPT load skew {audit['skew_ratio']:.3f} > {limit}: {audit['loads_ms']}",
+                )
+
+    def test_filter_cost_amortization_and_full_tier_variant_override(self):
+        from contextlib import redirect_stdout
+        owners = ['native-0', 'native-1', 'native-2', 'native-3']
+        costs = {
+            'version': 1, 'fallback_ms': 1000,
+            'evidence': {'run_id': 1, 'run_attempt': 1, 'source_sha': 'a' * 40, 'tested_sha': 'b' * 40, 'policy_sha': 'c' * 40},
+            'harnesses': [
+                {'package': 'oasis7_runtime', 'target_kind': 'lib', 'target_name': 'oasis7_runtime',
+                 'variant': 'required', 'mode': 'batch', 'selector': '', 'elapsed_ms': 120000},
+                {'package': 'oasis7_runtime', 'target_kind': 'lib', 'target_name': 'oasis7_runtime',
+                 'variant': 'required', 'mode': 'filter', 'selector': 'tests::mod_a::', 'elapsed_ms': 60000},
+                {'package': 'oasis7_world_state', 'target_kind': 'lib', 'target_name': 'oasis7_world_state',
+                 'variant': 'required', 'mode': 'batch', 'selector': '', 'elapsed_ms': 80000},
+                {'package': 'oasis7_world_state', 'target_kind': 'lib', 'target_name': 'oasis7_world_state',
+                 'variant': 'required', 'mode': 'exact', 'selector': 'ws_dual_tier_case', 'elapsed_ms': 10000},
+                {'package': 'oasis7_world_state', 'target_kind': 'lib', 'target_name': 'oasis7_world_state',
+                 'variant': 'required-full', 'mode': 'batch', 'selector': '', 'elapsed_ms': 800000},
+                {'package': 'oasis7_world_state', 'target_kind': 'lib', 'target_name': 'oasis7_world_state',
+                 'variant': 'required-full', 'mode': 'exact', 'selector': 'ws_dual_tier_case', 'elapsed_ms': 700000},
+            ],
+        }
+        def total_est(mod_a_count, full_tier):
+            feats = ['test_tier_required', 'test_tier_full'] if full_tier else ['test_tier_required']
+            plan = {
+                'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
+                'ordinary_artifact_partition_version': 2, 'ordinary_artifact_delivery_version': 2,
+                'ordinary_controls_in_rust_baseline_version': 1, 'ordinary_universal_sharding_version': 1,
+                'ordinary_clippy_group': 'rust_baseline', 'ordinary_wasm_group': 'rust_baseline',
+                'ordinary_partitions': owners, 'groups': ['baseline', 'rust_baseline', 'oasis7_required'],
+                'oasis7_required_packages': ['oasis7_chain_runtime', 'oasis7_runtime', 'oasis7_world_state'],
+                'oasis7_required_wasm_packages': [], 'test_policy_changed': full_tier,
+                'fast_plan_exceptions': [], 'formal_suites': [], 'ordinary_harness_costs': costs,
+                'ordinary_execution_contract': {
+                    'version': 1, 'mode': 'artifact-v2', 'supports_universal_v2': True,
+                    'candidate_container_eligible': True, 'build_container_eligible': True,
+                    'host_docker_partitions': [], 'selected_packages': ['oasis7_chain_runtime', 'oasis7_runtime', 'oasis7_world_state'],
+                    'artifact_partitions': owners, 'partitions': owners,
+                    'logical_harness_aliases': {
+                        'oasis7_chain_runtime': 'runtime-tests',
+                        'oasis7_runtime': 'required-test-oasis7_runtime-lib-oasis7_runtime',
+                        'oasis7_world_state': 'required-test-oasis7_world_state-lib-oasis7_world_state',
+                    },
+                    'required_wasm_packages': [], 'required_host_docker_wasm_fixtures': [],
+                    'deferred_host_docker_wasm_fixtures': [], 'deferred_cases': {}, 'delegated_clippy': [],
+                },
+            }
+            manifest = {
+                'scope': 'ordinary', 'execution_plan': plan,
+                'binaries': {
+                    'runtime-tests': {
+                        'package': 'oasis7_chain_runtime', 'target': 'oasis7_chain_runtime', 'target_kind': ['lib'],
+                        'variant': 'required', 'ordinary': True, 'test': True, 'default_features': True, 'features': feats,
+                        'tests': [f'ch_{i}' for i in range(8)] + sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases()),
+                        'ignored_tests': [],
+                    },
+                    'required-test-oasis7_runtime-lib-oasis7_runtime': {
+                        'package': 'oasis7_runtime', 'target': 'oasis7_runtime', 'target_kind': ['lib'],
+                        'variant': 'required', 'ordinary': True, 'test': True, 'default_features': True, 'features': feats,
+                        'tests': [f'tests::mod_a::c_{i}' for i in range(mod_a_count)] + [f'rt_light_{i}' for i in range(16)],
+                        'ignored_tests': [],
+                    },
+                    'required-test-oasis7_world_state-lib-oasis7_world_state': {
+                        'package': 'oasis7_world_state', 'target': 'oasis7_world_state', 'target_kind': ['lib'],
+                        'variant': 'required', 'ordinary': True, 'test': True, 'default_features': True, 'features': feats,
+                        'tests': ['ws_dual_tier_case'] + [f'ws_light_{i}' for i in range(16)],
+                        'ignored_tests': [],
+                    },
+                },
+            }
+            est = {}
+            for o in owners:
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    artifacts.targeted_ordinary_artifact_entries(manifest, o, plan=plan)
+                inv = json.loads([l for l in buf.getvalue().splitlines() if l.startswith('ordinary_partition_inventory=')][-1].split('=', 1)[1])
+                est[o] = inv['harness_estimated_ms']
+            return est
+
+        est_small = total_est(4, full_tier=False)
+        est_large = total_est(30, full_tier=False)
+        # Adding 26 fast tests under a filtered module must NOT multiply 60s x 30 = 1800s!
+        self.assertLessEqual(abs(sum(est_large.values()) - sum(est_small.values())), 100)
+        # pr-fast ignores required-full (total ~200s), whereas full-tier applies required-full (~920s).
+        self.assertLess(max(est_small.values()), 100_000)
+        est_full = total_est(4, full_tier=True)
+        self.assertGreaterEqual(max(est_full.values()), 700_000)
+
+    def test_audit_ordinary_partition_balance_and_runtime_drift_telemetry(self):
+        from contextlib import redirect_stdout
+        owners = ['native-0', 'native-1', 'native-2', 'native-3']
+        snapshot_min = sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases())
+        skewed_costs = {
+            'version': 1, 'fallback_ms': 1000,
+            'evidence': {'run_id': 1, 'run_attempt': 1, 'source_sha': 'a' * 40, 'tested_sha': 'b' * 40, 'policy_sha': 'c' * 40},
+            'harnesses': [
+                {'package': 'oasis7_chain_runtime', 'target_kind': 'lib', 'target_name': 'oasis7_chain_runtime',
+                 'variant': 'required', 'mode': 'exact', 'selector': 'huge_case_0', 'elapsed_ms': 900000},
+            ],
+        }
+        plan = {
+            'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
+            'ordinary_artifact_partition_version': 2, 'ordinary_artifact_delivery_version': 2,
+            'ordinary_controls_in_rust_baseline_version': 1, 'ordinary_universal_sharding_version': 1,
+            'ordinary_clippy_group': 'rust_baseline', 'ordinary_wasm_group': 'rust_baseline',
+            'ordinary_partitions': owners, 'groups': ['baseline', 'rust_baseline', 'oasis7_required'],
+            'oasis7_required_packages': ['oasis7_chain_runtime'],
+            'oasis7_required_wasm_packages': [], 'test_policy_changed': False,
+            'fast_plan_exceptions': [], 'formal_suites': [], 'ordinary_harness_costs': skewed_costs,
+            'ordinary_execution_contract': {
+                'version': 1, 'mode': 'artifact-v2', 'supports_universal_v2': True,
+                'candidate_container_eligible': True, 'build_container_eligible': True,
+                'host_docker_partitions': [], 'selected_packages': ['oasis7_chain_runtime'],
+                'artifact_partitions': owners, 'partitions': owners,
+                'logical_harness_aliases': {'oasis7_chain_runtime': 'runtime-tests'},
+                'required_wasm_packages': [], 'required_host_docker_wasm_fixtures': [],
+                'deferred_host_docker_wasm_fixtures': [], 'deferred_cases': {}, 'delegated_clippy': [],
+            },
+        }
+        binaries = {
+            'runtime-tests': {
+                'package': 'oasis7_chain_runtime', 'target': 'oasis7_chain_runtime', 'target_kind': ['lib'],
+                'variant': 'required', 'ordinary': True, 'test': True, 'default_features': True,
+                'features': ['test_tier_required'], 'path': 'bin/runtime-tests', 'cwd': 'crates/oasis7_chain_runtime',
+                'tests': ['huge_case_0'] + [f'ch_{i}' for i in range(8)] + snapshot_min,
+                'ignored_tests': [],
+            },
+        }
+        for idx in range(16):
+            binaries[f'it-{idx}'] = {
+                'package': 'oasis7_chain_runtime', 'target': f'it_{idx}', 'target_kind': ['test'],
+                'variant': 'required', 'ordinary': True, 'test': True, 'default_features': True,
+                'features': ['test_tier_required'], 'path': f'bin/it-{idx}', 'cwd': 'crates/oasis7_chain_runtime',
+                'tests': ['c0'], 'ignored_tests': [],
+            }
+        manifest = {'scope': 'ordinary', 'execution_plan': plan, 'binaries': binaries}
+        audit = artifacts.audit_ordinary_partition_balance(manifest, plan=plan)
+        self.assertIn('native-0', audit['starved_owners'])
+        self.assertGreater(audit['skew_ratio'], 2.0)
+
+        # Verify execute() emits ordinary_partition_telemetry and flags >=2x & >=30s drifted harnesses.
+        telemetry_costs = {
+            'version': 1, 'fallback_ms': 1000,
+            'evidence': {'run_id': 1, 'run_attempt': 1, 'source_sha': 'a' * 40, 'tested_sha': 'b' * 40, 'policy_sha': 'c' * 40},
+            'harnesses': [
+                {'package': 'oasis7_chain_runtime', 'target_kind': 'test', 'target_name': 'it_0',
+                 'variant': 'required', 'mode': 'batch', 'selector': '', 'elapsed_ms': 20000},
+                {'package': 'oasis7_chain_runtime', 'target_kind': 'test', 'target_name': 'it_1',
+                 'variant': 'required', 'mode': 'batch', 'selector': '', 'elapsed_ms': 20000},
+            ],
+        }
+        telemetry_plan = dict(plan, ordinary_harness_costs=telemetry_costs)
+        telemetry_manifest = {
+            'scope': 'ordinary',
+            'execution_plan': telemetry_plan,
+            'binaries': {
+                'runtime-tests': dict(binaries['runtime-tests'], tests=[f'ch_{i}' for i in range(8)] + snapshot_min),
+                'it-0': binaries['it-0'],
+                'it-1': binaries['it-1'],
+            },
+        }
+        def fake_inline_jobs(jobs, results_path, **kwargs):
+            rows = [json.dumps({'test_name': 'malformed_null_elapsed', 'elapsed_seconds': None})]
+            for job in jobs:
+                elapsed = 65.0 if job['name'] == 'it-0' else 22.0 if job['name'] == 'it-1' else 5.0
+                rows.append(json.dumps({
+                    'suite': job['suite'], 'test_name': job['name'], 'passed': True,
+                    'elapsed_seconds': elapsed, 'cleanup_result': 'clean',
+                }))
+            results_path.parent.mkdir(parents=True, exist_ok=True)
+            with results_path.open('a', encoding='utf-8') as stream:
+                stream.write('\n'.join(rows) + '\n')
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            bundle = Path(tmpdir) / 'bundle'
+            results_path = Path(tmpdir) / 'results.jsonl'
+            results_path.write_text(json.dumps({'test_name': 'stale_prior_run', 'elapsed_seconds': 999.0}) + '\n', encoding='utf-8')
+            buf = io.StringIO()
+            with patch.object(artifacts, 'load', return_value=(telemetry_manifest, {})), \
+                    patch.object(artifacts, 'execute_inline_jobs', side_effect=fake_inline_jobs), \
+                    redirect_stdout(buf):
+                artifacts.execute(bundle, 'ordinary', results_path, plan=telemetry_plan, ordinary_partition='native-0')
+            telemetry_lines = [l for l in buf.getvalue().splitlines() if l.startswith('ordinary_partition_telemetry=')]
+            self.assertEqual(len(telemetry_lines), 1)
+            payload = json.loads(telemetry_lines[0].split('=', 1)[1])
+            self.assertEqual(payload['partition'], 'native-0')
+            self.assertLess(payload['actual_slot_ms'], 200_000)
+            drifted_names = {item['test_name'] for item in payload['drifted_harnesses']}
+            self.assertIn('it-0', drifted_names)
+            self.assertNotIn('it-1', drifted_names)
+
+    def test_cumulative_lpt_rebalances_empty_shard_and_guards_single_case_sub_batches(self):
+        owners = ['native-0', 'native-1', 'native-2', 'native-3']
+        snapshot_min = sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases())
+        costs = {
+            'version': 1, 'fallback_ms': 1000,
+            'evidence': {'run_id': 1, 'run_attempt': 1, 'source_sha': 'a' * 40, 'tested_sha': 'b' * 40, 'policy_sha': 'c' * 40},
+            'harnesses': [
+                {'package': 'oasis7_chain_runtime', 'target_kind': 'lib', 'target_name': 'oasis7_chain_runtime',
+                 'variant': 'required', 'mode': 'exact', 'selector': 'dominant_chain_case', 'elapsed_ms': 200000},
+                {'package': 'oasis7_runtime', 'target_kind': 'lib', 'target_name': 'oasis7_runtime',
+                 'variant': 'required', 'mode': 'filter', 'selector': 'tests::all_filtered::', 'elapsed_ms': 40000},
+            ],
+        }
+        for extra_light in (0, 1):
+            rt_cases = [f'tests::all_filtered::c_{i}' for i in range(8)] + [f'rt_unfiltered_{i}' for i in range(extra_light)]
+            plan = {
+                'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
+                'ordinary_artifact_partition_version': 2, 'ordinary_artifact_delivery_version': 2,
+                'ordinary_controls_in_rust_baseline_version': 1, 'ordinary_universal_sharding_version': 1,
+                'ordinary_clippy_group': 'rust_baseline', 'ordinary_wasm_group': 'rust_baseline',
+                'ordinary_partitions': owners, 'groups': ['baseline', 'rust_baseline', 'oasis7_required'],
+                'oasis7_required_packages': ['oasis7_chain_runtime', 'oasis7_runtime'],
+                'oasis7_required_wasm_packages': [], 'test_policy_changed': False,
+                'fast_plan_exceptions': [], 'formal_suites': [], 'ordinary_harness_costs': costs,
+                'ordinary_execution_contract': {
+                    'version': 1, 'mode': 'artifact-v2', 'supports_universal_v2': True,
+                    'candidate_container_eligible': True, 'build_container_eligible': True,
+                    'host_docker_partitions': [], 'selected_packages': ['oasis7_chain_runtime', 'oasis7_runtime'],
+                    'artifact_partitions': owners, 'partitions': owners,
+                    'logical_harness_aliases': {
+                        'oasis7_chain_runtime': 'runtime-tests',
+                        'oasis7_runtime': 'required-test-oasis7_runtime-lib-oasis7_runtime',
+                    },
+                    'required_wasm_packages': [], 'required_host_docker_wasm_fixtures': [],
+                    'deferred_host_docker_wasm_fixtures': [], 'deferred_cases': {}, 'delegated_clippy': [],
+                },
+            }
+            manifest = {
+                'scope': 'ordinary', 'selection': {'suite': 'ordinary'}, 'execution_plan': plan, 'libraries': {},
+                'included_binaries': sorted(['runtime-tests', 'required-test-oasis7_runtime-lib-oasis7_runtime', 'viewer']),
+                'binaries': {
+                    'viewer': {
+                        'test': False, 'ordinary': False, 'path': 'bin/viewer', 'sha256': 'c' * 64,
+                        'libraries': [], 'tests': [], 'ignored_tests': [],
+                    },
+                    'runtime-tests': {
+                        'package': 'oasis7_chain_runtime', 'target': 'oasis7_chain_runtime', 'target_kind': ['lib'],
+                        'variant': 'required', 'ordinary': True, 'test': True, 'default_features': True,
+                        'features': ['test_tier_required'], 'path': 'bin/runtime-tests', 'sha256': 'a' * 64, 'libraries': [],
+                        'tests': ['dominant_chain_case'] + [f'ch_{i}' for i in range(8)] + snapshot_min,
+                        'ignored_tests': [],
+                    },
+                    'required-test-oasis7_runtime-lib-oasis7_runtime': {
+                        'package': 'oasis7_runtime', 'target': 'oasis7_runtime', 'target_kind': ['lib'],
+                        'variant': 'required', 'ordinary': True, 'test': True, 'default_features': True,
+                        'features': ['test_tier_required'], 'path': 'bin/rt-lib', 'sha256': 'b' * 64, 'libraries': [],
+                        'tests': rt_cases, 'ignored_tests': [],
+                    },
+                },
+            }
+            with self.subTest(extra_light=extra_light):
+                layout, _ = artifacts.ordinary_delivery_layout(manifest, plan)
+                self.assertEqual(set(layout['common']), {'runtime-tests', 'required-test-oasis7_runtime-lib-oasis7_runtime', 'viewer'})
+                covered_rt = []
+                for owner in owners:
+                    entries = artifacts.targeted_ordinary_artifact_entries(manifest, owner, plan=plan)
+                    rt_entries = [e for e in entries if e['binary'] == 'required-test-oasis7_runtime-lib-oasis7_runtime']
+                    self.assertGreaterEqual(len(rt_entries), 1)
+                    for e in rt_entries:
+                        self.assertGreaterEqual(e['count'], 1)
+                        selected = set(rt_cases) - set(e.get('skip', ())) - set(e.get('skip_exact', ()))
+                        self.assertEqual(len(selected), e['count'])
+                        covered_rt.extend(selected)
+                self.assertCountEqual(covered_rt, rt_cases)
+                self.assertEqual(len(covered_rt), len(set(covered_rt)))
+
 
 if __name__ == '__main__':
     unittest.main()
