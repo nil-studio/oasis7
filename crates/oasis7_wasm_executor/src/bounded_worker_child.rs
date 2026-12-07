@@ -52,8 +52,14 @@ fn linux_main<V: NativeEnvironmentVerifierV1>(verifier: &mut V) -> Result<(), &'
     let flag = args.next();
     let bound = flag.as_deref() == Some("--oasis7-native-bound-worker-v1");
     let bound_regex = flag.as_deref() == Some("--oasis7-native-bound-regex-worker-v1");
+    let bound_regex_v2 = flag.as_deref() == Some("--oasis7-native-bound-regex-worker-v2");
     let handshake = flag.as_deref() == Some("--oasis7-wasm-worker-handshake-v1");
-    if !bound_regex && !bound && !handshake && flag.as_deref() != Some("--oasis7-wasm-worker-v1") {
+    if !bound_regex_v2
+        && !bound_regex
+        && !bound
+        && !handshake
+        && flag.as_deref() != Some("--oasis7-wasm-worker-v1")
+    {
         return Err("worker mode flag required");
     }
     let mut number = || {
@@ -65,7 +71,9 @@ fn linux_main<V: NativeEnvironmentVerifierV1>(verifier: &mut V) -> Result<(), &'
     let request_max = number()?;
     let output_max = number()?;
     let cap = number()?;
-    let mode = if bound_regex {
+    let mode = if bound_regex_v2 {
+        Some("native-bound-regex-v2".to_owned())
+    } else if bound_regex {
         Some("native-bound-regex-v1".to_owned())
     } else if bound {
         Some("native-bound-v1".to_owned())
@@ -76,7 +84,9 @@ fn linux_main<V: NativeEnvironmentVerifierV1>(verifier: &mut V) -> Result<(), &'
     };
     if args.next().is_some()
         || mode.as_deref().is_some_and(|mode| {
-            mode != "regex-batch-v1"
+            mode != "regex-batch-v2"
+                && mode != "native-bound-regex-v2"
+                && mode != "regex-batch-v1"
                 && mode != "handshake-v1"
                 && mode != "native-bound-v1"
                 && mode != "native-bound-regex-v1"
@@ -125,6 +135,31 @@ fn linux_main<V: NativeEnvironmentVerifierV1>(verifier: &mut V) -> Result<(), &'
         .map_err(|_| "worker input")?;
     if bytes.len() as u64 > request_max {
         return Err("worker input bound");
+    }
+    if mode.as_deref() == Some("native-bound-regex-v2") {
+        #[cfg(feature = "wasmtime")]
+        {
+            return super::native_bound::child_regex_call_v2(
+                &bytes,
+                request_max,
+                output_max,
+                verifier,
+            );
+        }
+        #[cfg(not(feature = "wasmtime"))]
+        {
+            return Err("native-bound regex worker feature unavailable");
+        }
+    }
+    if mode.as_deref() == Some("regex-batch-v2") {
+        #[cfg(feature = "wasmtime")]
+        {
+            return super::regex_batch::child_regex_v2(&bytes, request_max, output_max);
+        }
+        #[cfg(not(feature = "wasmtime"))]
+        {
+            return Err("regex worker feature unavailable");
+        }
     }
     if mode.as_deref() == Some("native-bound-regex-v1") {
         #[cfg(feature = "wasmtime")]
