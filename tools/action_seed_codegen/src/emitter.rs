@@ -364,8 +364,7 @@ fn remove_obsolete_outlets(
     Ok(())
 }
 
-// Keep the Action-owned output in whole outlets before C1. Other CBOR
-// roots still consume the same local Decode implementations until migration.
+// Partition the existing Action-owned output from the retained WorldState roots.
 pub(super) fn world_state_group(path: &str, shared_action: bool) -> &'static str {
     let group = if path.contains("/action.rs ::") {
         "actions"
@@ -444,6 +443,12 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
     let directory = root.join("crates/oasis7_world_state/src/action_reader");
     let mut outlets = BTreeSet::new();
     for (group, source) in groups {
+        if matches!(
+            group,
+            "action_support" | "action_wasm" | "actions" | "commands"
+        ) {
+            continue;
+        }
         for (shard, source) in declaration_shards(group, &source, "// Source: ")? {
             let filename = format!("generated_{shard}.rs");
             index += &format!("#[path = \"{filename}\"]\nmod {shard};\n");
@@ -451,6 +456,8 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
             outlets.insert(filename);
         }
     }
+    index.push('\n');
+    index.push_str(&super::shared_bridge::emit(&model)?);
     remove_obsolete_outlets(&directory, "generated_", &outlets, check)?;
     save_generated(&directory.join("generated.rs"), &index, check)?;
     save_generated(
@@ -520,7 +527,6 @@ mod shard_tests {
             .parent()
             .unwrap();
         let (model, original) = closed_model(root).unwrap();
-        validate_semantic_contracts(root, &model, false).unwrap();
 
         let action = model.closure_from(&["ActionEnvelope"]).unwrap();
         let all = model.closure().unwrap();
@@ -557,6 +563,25 @@ mod shard_tests {
         assert!(retained.contains("WorldEvent"));
         assert!(retained.is_superset(&local));
         assert!(shared.is_disjoint(&retained));
+
+        // Derive the bridge inventory from the original verified field AST,
+        // not the names of variants or text matches in the generated shards.
+        let bridges = crate::shared_bridge::plan(&model).unwrap();
+        assert_eq!(
+            bridges.get("oasis7_agent_api::world_action::Action"),
+            Some(&true)
+        );
+        assert!(bridges.keys().all(|path| !path.starts_with("crate::")));
+        let emitted = crate::shared_bridge::emit(&model).unwrap();
+        let index = std::fs::read_to_string(
+            root.join("crates/oasis7_world_state/src/action_reader/generated.rs"),
+        )
+        .unwrap();
+        assert!(
+            index.ends_with(&format_generated(&emitted).unwrap()),
+            "{emitted}"
+        );
+        validate_semantic_contracts(root, &model, false).unwrap();
 
         // Run the same AST emitter for the two disjoint ownership subsets.
         // No second generator, regenerated files, or altered wire semantics.

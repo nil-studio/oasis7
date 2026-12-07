@@ -12,6 +12,7 @@ mod fixtures;
 mod model_fields;
 mod prepare_profile;
 mod rule_json;
+mod shared_bridge;
 mod shared_seed;
 mod wire_profile;
 
