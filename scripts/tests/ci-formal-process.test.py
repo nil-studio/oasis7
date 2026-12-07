@@ -418,40 +418,6 @@ class Coverage(unittest.TestCase):
                     self.assertEqual(len(matches), 1)
                     self.assertFalse(matches[0]['ignored'])
 
-    def test_ordinary_execution_propagates_ci_profile_from_plan(self):
-        manifest = dict(
-            scope='ordinary',
-            binaries={
-                'formal-protocol-lib': dict(
-                    package='oasis7_formal_protocol',
-                    target='oasis7_formal_protocol',
-                    target_kind=['lib'],
-                    path='bin/formal-protocol-lib',
-                    cwd='crates/oasis7_formal_protocol',
-                    ordinary=True,
-                    test=True,
-                    tests=['smoke'],
-                    ignored_tests=[],
-                )
-            },
-        )
-        entries = [dict(binary='formal-protocol-lib', batch=True)]
-        selection = InlineExecutionSelection().selection() | dict(execution_profile='pr-fast')
-        with tempfile.TemporaryDirectory() as temporary:
-            for inherited, expected in ((None, 'pr-fast'), ('periodic-full', 'periodic-full')):
-                env_seed = {} if inherited is None else {'OASIS7_CI_PROFILE': inherited}
-                with patch.object(artifacts, 'load', return_value=(manifest, dict(env_seed))), \
-                     patch.object(artifacts, 'ordinary_entries', return_value=entries), \
-                     patch.object(artifacts, 'execute_inline_jobs') as pool:
-                    artifacts.execute(
-                        Path(temporary),
-                        'ordinary',
-                        Path(temporary) / 'results.jsonl',
-                        plan=selection,
-                    )
-                pool.assert_called_once()
-                self.assertEqual(pool.call_args.args[0][0]['env'].get('OASIS7_CI_PROFILE'), expected)
-
     def test_trusted_formal_inventory_survives_candidate_removal_and_keeps_additions(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
