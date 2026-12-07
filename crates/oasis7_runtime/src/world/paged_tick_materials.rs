@@ -54,6 +54,24 @@ impl<'a> MaterialRows<'a> {
             latest: None,
         }
     }
+    pub(super) fn projection_base_matches(&self, state: &WorldState) -> bool {
+        std::ptr::eq(self.base_ledgers, &state.material_ledgers)
+            && std::ptr::eq(self.base_compatibility, &state.materials)
+    }
+    pub(super) fn projection<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<(&Balances, &Balances)>> {
+        ctx.charge_work(1, 0)?;
+        if let Some(value) = &self.latest {
+            if !value.uses_budget(ctx.memory_budget()) {
+                return Err(PagedActionError::Invalid("tick projection material pool"));
+            }
+            Ok(Some((value.materials(), value.world_materials())))
+        } else {
+            Ok(None)
+        }
+    }
     pub(in crate::world) fn compatibility(&self) -> &Balances {
         self.latest
             .as_ref()
@@ -327,7 +345,6 @@ impl PreparedMaterials {
             }
             destination = destinations.next();
         }
-        drop(destination);
         drop(destinations);
         drop(positions);
         // Both old material graphs have now physically died. Other old ledger

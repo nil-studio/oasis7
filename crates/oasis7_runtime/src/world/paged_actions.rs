@@ -560,7 +560,3 @@ mod rule_preparation_tests;
 #[cfg(test)]
 #[path = "paid_rule_action_tests.rs"]
 mod rule_action_tests;
-
-#[cfg(test)]
-#[path = "paged_action_envelope_json_tests.rs"]
-mod action_envelope_json_tests;

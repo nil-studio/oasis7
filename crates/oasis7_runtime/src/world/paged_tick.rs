@@ -235,3 +235,12 @@ mod core_publication;
 
 #[path = "paged_tick_rule_phase.rs"]
 mod rule_phase;
+
+#[path = "paged_tick_rule_override.rs"]
+mod rule_override;
+
+#[path = "paged_tick_rule_fee.rs"]
+mod rule_fee;
+
+#[path = "paged_tick_state_root.rs"]
+mod state_root;

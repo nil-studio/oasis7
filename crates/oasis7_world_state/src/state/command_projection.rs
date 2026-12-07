@@ -125,61 +125,16 @@ struct ResourceCell<'a> {
 }
 impl Serialize for ResourceCell<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeStruct;
-        // Exhaustive patterns keep both borrowed serializers coupled to the
-        // actual schemas when fields are added; no child is cloned or omitted.
-        let AgentCell {
-            state,
-            mailbox,
-            last_active: _,
-            activity,
-            intent,
-        } = self.cell;
-        let mut out = serializer.serialize_struct(
-            "AgentCell",
-            3 + usize::from(activity.is_some()) + usize::from(intent.is_some()),
-        )?;
-        out.serialize_field(
-            "state",
-            &ResourceState {
-                state,
-                update: self.update,
-            },
-        )?;
-        out.serialize_field("mailbox", mailbox)?;
-        out.serialize_field("last_active", &self.update.last_active)?;
-        if activity.is_some() {
-            out.serialize_field("activity", activity)?;
+        super::TickAgentFields {
+            id: &self.cell.state.agent_id,
+            cell: self.cell,
+            pos: self.cell.state.pos,
+            last_active: self.update.last_active,
+            resources: &self.update.resources,
+            mailbox: &self.cell.mailbox,
+            appended: (&[], &[]),
         }
-        if intent.is_some() {
-            out.serialize_field("intent", intent)?;
-        }
-        out.end()
-    }
-}
-struct ResourceState<'a> {
-    state: &'a crate::agent_state::AgentState,
-    update: &'a CommandAgentResourceUpdate,
-}
-impl Serialize for ResourceState<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeStruct;
-        let crate::agent_state::AgentState {
-            agent_id,
-            pos,
-            body,
-            resources: _,
-            body_view,
-            body_state,
-        } = self.state;
-        let mut out = serializer.serialize_struct("AgentState", 6)?;
-        out.serialize_field("agent_id", agent_id)?;
-        out.serialize_field("pos", pos)?;
-        out.serialize_field("body", body)?;
-        out.serialize_field("resources", &self.update.resources)?;
-        out.serialize_field("body_view", body_view)?;
-        out.serialize_field("body_state", body_state)?;
-        out.end()
+        .serialize(serializer)
     }
 }
 

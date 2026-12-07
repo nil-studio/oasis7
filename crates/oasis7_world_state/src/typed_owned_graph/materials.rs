@@ -12,6 +12,10 @@ pub struct OwnedTickNormalizedMaterials {
     fee: MemoryReservation,
 }
 impl OwnedTickNormalizedMaterials {
+    /// Query the real pool; this confers no source or execution qualification.
+    pub fn uses_budget(&self, budget: &MemoryBudget) -> bool {
+        self.fee.uses_budget(budget)
+    }
     pub fn materials(&self) -> &Balances {
         &self.materials
     }

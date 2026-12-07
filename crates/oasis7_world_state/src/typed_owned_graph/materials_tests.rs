@@ -23,8 +23,10 @@ fn balance(value: i64) -> Balances {
 fn normalized_materials_match_original_core_source_for_missing_empty_and_conflicting_world() {
     for world in [None, Some(Balances::new()), Some(balance(9))] {
         for compat in [Balances::new(), balance(3)] {
-            let mut original = crate::state::WorldState::default();
-            original.materials = compat.clone();
+            let mut original = crate::state::WorldState {
+                materials: compat.clone(),
+                ..Default::default()
+            };
             if let Some(world) = &world {
                 original
                     .material_ledgers

@@ -57,6 +57,7 @@ pub(super) fn serialize_world_state<S>(
     industry_history_overlay: Option<
         &super::industry_history_transition::PreparedIndustryHistoryEvent,
     >,
+    tick_overlay: Option<&TickStateOverlay<'_>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -238,7 +239,9 @@ where
     serialize_prefix(
         &mut output,
         state,
-        command_overlay.and_then(|overlay| overlay.time),
+        tick_overlay
+            .map(|overlay| overlay.time)
+            .or_else(|| command_overlay.and_then(|overlay| overlay.time)),
     )?;
     if let Some(overlay) = world_rule_overlay {
         output.serialize_field("world_rules", &overlay.rules)?;
@@ -263,7 +266,9 @@ where
     {
         output.serialize_field("world_rules", rules)?;
     }
-    if let Some(overlay) = world_rule_overlay {
+    if let Some(overlay) = tick_overlay {
+        overlay.serialize_agents(&mut output)?;
+    } else if let Some(overlay) = world_rule_overlay {
         overlay.serialize_agents(state, &mut output)?;
     } else if let Some(overlay) = agent_claim_terminal_overlay {
         overlay.serialize_agents(state, &mut output)?;
@@ -344,7 +349,9 @@ where
     } else {
         output.serialize_field("resources", &state.resources)?;
     }
-    if let Some(overlay) = world_rule_overlay {
+    if let Some(overlay) = tick_overlay {
+        overlay.serialize_materials(state, &mut output)?;
+    } else if let Some(overlay) = world_rule_overlay {
         overlay.serialize_materials(state, &mut output)?;
     } else if let Some(overlay) = core_policy_overlay {
         overlay.serialize_materials(state, &mut output)?;

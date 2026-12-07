@@ -3,9 +3,11 @@ use super::{
     CommandControl, CommandEffectBackend, IndexedCommandControl, PaidModuleVm, TrustedCommandStage,
     World, construct_vm_failure,
 };
+#[cfg(test)]
+use crate::ModuleRuntimeChargeEvent;
 use crate::world::capability_authorization_command_stage::ModuleCallFailureForTarget;
 use crate::world::{incremental_module_fee, paged_actions::PagedActionError};
-use crate::{ModuleManifest, ModuleRuntimeChargeEvent, WorldError, WorldEventBody};
+use crate::{ModuleManifest, WorldError, WorldEventBody};
 use oasis7_agent_api::{world_action::ResourceKind, world_resource::ResourceStock};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,

@@ -225,10 +225,10 @@ impl World {
             compute_fee_amount: compute,
             electricity_fee_kind: ResourceKind::Electricity,
             electricity_fee_amount: electricity,
-            input_bytes: input_bytes,
-            output_bytes: output_bytes,
-            effect_count: effect_count,
-            emit_count: emit_count,
+            input_bytes,
+            output_bytes,
+            effect_count,
+            emit_count,
         };
         self.append_event(WorldEventBody::ModuleRuntimeCharged(charge), None)
             .map_err(|err| ModuleCallFailure {

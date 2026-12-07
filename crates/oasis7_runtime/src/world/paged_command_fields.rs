@@ -305,7 +305,7 @@ pub(in crate::world) fn plain_state_root<C: FnMut() -> bool>(
     validation.finish(result)
 }
 
-fn hash_projection<C: FnMut() -> bool>(
+pub(in crate::world) fn hash_projection<C: FnMut() -> bool>(
     world: &World,
     projection: &oasis7_world_state::state::WorldStateProjection<'_>,
     ctx: &mut ControlPageContext<'_, C>,

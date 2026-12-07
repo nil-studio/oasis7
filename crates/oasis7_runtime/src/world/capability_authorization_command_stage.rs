@@ -65,7 +65,7 @@ pub(in crate::world) mod rule_output;
 pub use indexed_sandbox::PaidCommandWorkerFailure;
 pub(super) use indexed_sandbox::{IndexedCommandInput, IndexedCommandSandbox, RawCommandWorker};
 pub(in crate::world) use indexed_sandbox::{
-    PaidRawModuleFailure, PaidRawModuleOutcome, execute_outcome, execute_outcome_borrowed,
+    PaidRawModuleFailure, PaidRawModuleOutcome, execute_outcome_borrowed,
 };
 #[cfg(test)]
 pub(in crate::world) use indexed_sandbox::{run_raw_call, run_raw_outcome};
@@ -164,6 +164,12 @@ pub(super) struct TrustedCommandStage<'a> {
     indexed_resource_patch_bytes: usize,
     indexed_journal_view: IndexedJournalView,
 }
+
+#[path = "capability_authorization_state_root.rs"]
+mod state_root;
+
+#[path = "capability_authorization_rule_fee.rs"]
+pub(in crate::world) mod rule_fee;
 
 impl<'a> TrustedCommandStage<'a> {
     /// Check this concrete consumer/control pair before any caller allocation.

@@ -209,7 +209,8 @@ fn core_preflight_missing_stage_poison_uses_the_real_control() {
     drop(frame.commands.stage.take());
     let error = frame
         .prepare_core_actor_event(body, 7, 8 << 20)
-        .unwrap_err();
+        .err()
+        .expect("missing Stage must fail");
     assert!(matches!(
         error,
         PagedActionError::Invalid("core actor Stage missing")

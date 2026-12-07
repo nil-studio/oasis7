@@ -74,6 +74,7 @@ mod starter_industrial;
 #[path = "state_defaults.rs"]
 mod state_defaults;
 pub mod support;
+mod tick_projection;
 mod world_state_deserialize;
 
 #[cfg(test)]
@@ -94,6 +95,7 @@ pub use command_projection::{
 };
 pub use logistics_path_authority::LogisticsPathAuthorityV1;
 pub use projection::{BodyOverlay, WorldStateProjection};
+pub use tick_projection::{TickAgentFields, TickStateOverlay};
 
 pub use self::industry_state::{
     AgentLocationAuthorityV1, FACTORY_BUILD_STARTED_MODERN_VERSION, FactoryBuildPowerObligationV1,

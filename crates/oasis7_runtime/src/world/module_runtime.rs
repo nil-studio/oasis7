@@ -28,10 +28,7 @@ use oasis7_agent_api::world_action::ModuleInstallTarget;
 
 #[path = "paged_tick_module_selection.rs"]
 mod selection;
-pub(in crate::world) use selection::{
-    BorrowedModuleInvocation, ModuleSelectionSources, OwnedModuleInvocations,
-    collect_paid_module_invocations,
-};
+pub(in crate::world) use selection::{ModuleSelectionSources, collect_paid_module_invocations};
 
 fn count_exceeds_limit(count: usize, limit: u32) -> bool {
     match u32::try_from(count) {

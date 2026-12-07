@@ -178,7 +178,7 @@ impl MailboxDelta {
 /// Complete logical mailbox over an unchanged base or a fresh registration,
 /// followed by its accepted DATA delta. Raw AgentCell does not stand for this
 /// view. Each actual read/terminal probe is charged before returning a borrow.
-pub(super) struct MailboxRead<'a> {
+pub(in crate::world) struct MailboxRead<'a> {
     base: &'a VecDeque<DomainEvent>,
     delta: Option<&'a MailboxDelta>,
 }
@@ -186,14 +186,14 @@ impl<'a> MailboxRead<'a> {
     pub(super) fn new(base: &'a VecDeque<DomainEvent>, delta: Option<&'a MailboxDelta>) -> Self {
         Self { base, delta }
     }
-    pub(super) fn len<C: FnMut() -> bool>(
+    pub(in crate::world) fn len<C: FnMut() -> bool>(
         &self,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<usize> {
         ctx.charge_work(1, 0)?;
         add(self.base.len(), self.delta.map_or(0, MailboxDelta::len))
     }
-    pub(super) fn get<C: FnMut() -> bool>(
+    pub(in crate::world) fn get<C: FnMut() -> bool>(
         &self,
         ordinal: usize,
         ctx: &mut ControlPageContext<'_, C>,
@@ -205,6 +205,23 @@ impl<'a> MailboxRead<'a> {
         Ok(self
             .delta
             .and_then(|delta| delta.values.get(ordinal - self.base.len())))
+    }
+    pub(super) fn projection_parts<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(
+        &'a VecDeque<DomainEvent>,
+        (&'a [DomainEvent], &'a [DomainEvent]),
+    )> {
+        ctx.charge_work(1, 0)?;
+        if let Some(delta) = self.delta {
+            delta.check(ctx)?;
+        }
+        Ok((
+            self.base,
+            self.delta
+                .map_or((&[][..], &[][..]), |delta| delta.values.as_slices()),
+        ))
     }
     pub(super) fn cursor(&self) -> MailboxCursor<'a> {
         MailboxCursor {

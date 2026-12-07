@@ -57,6 +57,7 @@ fn is_module_event(body: &WorldEventBody) -> bool {
 enum EventDomain {
     Module,
     Rule(u64),
+    ActionOverride(u64),
     CoreActor(u64),
 }
 impl EventDomain {
@@ -66,6 +67,11 @@ impl EventDomain {
             Self::Rule(action_id) => {
                 event.caused_by == Some(crate::CausedBy::Action(*action_id))
                     && matches!(&event.body, WorldEventBody::RuleDecisionRecorded(record)
+                        if record.action_id == *action_id)
+            }
+            Self::ActionOverride(action_id) => {
+                event.caused_by == Some(crate::CausedBy::Action(*action_id))
+                    && matches!(&event.body, WorldEventBody::ActionOverridden(record)
                         if record.action_id == *action_id)
             }
             Self::CoreActor(action_id) => {
@@ -87,6 +93,11 @@ impl EventDomain {
 }
 
 impl TrustedCommandStage<'_> {
+    #[cfg(test)]
+    pub(in crate::world) fn indexed_events_for_test(&self) -> &[crate::WorldEvent] {
+        &self.events
+    }
+
     /// Borrow current allocator metadata for a DATA event. This does not
     /// advance the prefix or authorize publication.
     pub(in crate::world) fn current_event_metadata<'a>(
@@ -144,6 +155,27 @@ impl TrustedCommandStage<'_> {
             io,
             event,
             EventDomain::Rule(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
+    }
+
+    /// The original final Modify audit has no gameplay field reducer.
+    pub(in crate::world) fn append_indexed_action_override<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_indexed_event_in_domain(
+            io,
+            event,
+            EventDomain::ActionOverride(action_id),
             |_, _| Ok(()),
             |_, _| Ok(()),
         )

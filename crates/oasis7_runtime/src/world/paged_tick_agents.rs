@@ -18,7 +18,6 @@ mod install;
 mod mailbox;
 #[cfg(test)]
 pub(super) use install::count_native_install_allocations;
-pub(super) use install::{AgentFieldAllocations, PreparedAgentFields};
 use mailbox::{MailboxDelta, MailboxRead};
 
 pub(super) struct AgentRows<'a> {
@@ -305,6 +304,122 @@ impl<'a> AgentRows<'a> {
             let value_fee = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
             let update = Update::new(id, Admitted::new(movement, value_fee), ctx)?;
             latest(&mut self.values, &mut self.structure, update, ctx)
+        })
+    }
+}
+
+pub(super) struct BorrowedTickAgents<'a> {
+    pub(super) rows: Vec<oasis7_world_state::state::TickAgentFields<'a>>,
+    _fee: oasis7_proto::memory_budget::MemoryReservation,
+}
+impl AgentRows<'_> {
+    pub(super) fn projection_base(&self) -> &World {
+        self.base
+    }
+    pub(super) fn projection<'view, C: FnMut() -> bool>(
+        &'view self,
+        resources: &'view BTreeMap<String, oasis7_world_state::state::CommandAgentResourceUpdate>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<BorrowedTickAgents<'view>, PagedActionError> {
+        ctx.contribute(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let count = self
+                .base
+                .state
+                .agents
+                .len()
+                .checked_add(self.registered.len())
+                .ok_or(PagedActionError::Invalid("tick agent projection count"))?;
+            let bytes = count
+                .checked_mul(std::mem::size_of::<
+                    oasis7_world_state::state::TickAgentFields<'_>,
+                >())
+                .ok_or(PagedActionError::Invalid("tick agent projection size"))?;
+            ctx.charge_work(count as u64 + 2, bytes as u64)?;
+            let total = bytes
+                .checked_add(std::mem::size_of::<BorrowedTickAgents<'_>>())
+                .ok_or(PagedActionError::Invalid("tick agent projection holder"))?;
+            ctx.charge_work(1, std::mem::size_of::<BorrowedTickAgents<'_>>() as u64)?;
+            let fee = ctx.memory_budget().reserve(total, MemoryClass::Ordinary)?;
+            let mut rows = Vec::with_capacity(count);
+            if rows.capacity() != count {
+                return Err(PagedActionError::Invalid("tick agent projection capacity"));
+            }
+            let mut base = self.base.state.agents.keys().peekable();
+            let mut registered = self.registered.keys().peekable();
+            loop {
+                ctx.charge_work(4, 0)?;
+                let id = match (base.peek().copied(), registered.peek().copied()) {
+                    (None, None) => break,
+                    (Some(id), None) => {
+                        base.next();
+                        id
+                    }
+                    (None, Some(id)) => {
+                        registered.next();
+                        id
+                    }
+                    (Some(left), Some(right)) => {
+                        let bytes = left.len().checked_add(right.len()).ok_or(
+                            PagedActionError::Invalid("tick agent projection comparison"),
+                        )?;
+                        ctx.charge_work(1, bytes as u64)?;
+                        match left.cmp(right) {
+                            std::cmp::Ordering::Less => {
+                                base.next();
+                                left
+                            }
+                            std::cmp::Ordering::Equal => {
+                                base.next();
+                                registered.next();
+                                left
+                            }
+                            std::cmp::Ordering::Greater => {
+                                registered.next();
+                                right
+                            }
+                        }
+                    }
+                };
+                pay_lookup(self.registered.len(), id, ctx)?;
+                if let Some(update) = self.registered.get(id) {
+                    if !update.fee.uses_budget(ctx.memory_budget())
+                        || !update._key_fee.uses_budget(ctx.memory_budget())
+                    {
+                        return Err(PagedActionError::Invalid(
+                            "tick projection registration pool",
+                        ));
+                    }
+                }
+                pay_lookup(self.values.len(), id, ctx)?;
+                if let Some(update) = self.values.get(id) {
+                    if !update.fee.uses_budget(ctx.memory_budget())
+                        || !update._key_fee.uses_budget(ctx.memory_budget())
+                    {
+                        return Err(PagedActionError::Invalid("tick projection movement pool"));
+                    }
+                }
+                let read = self.read(id, ctx)?.ok_or(PagedActionError::Invalid(
+                    "tick agent projection missing cell",
+                ))?;
+                pay_lookup(resources.len(), id, ctx)?;
+                let stock = resources.get(id);
+                let (mailbox, appended) = read.mailbox.projection_parts(ctx)?;
+                ctx.charge_work(
+                    1,
+                    std::mem::size_of::<oasis7_world_state::state::TickAgentFields<'_>>() as u64,
+                )?;
+                rows.push(oasis7_world_state::state::TickAgentFields {
+                    id,
+                    cell: read.cell,
+                    pos: read.position(),
+                    last_active: stock.map_or(read.last_active(), |stock| stock.last_active),
+                    resources: stock.map_or(&read.cell.state.resources, |stock| &stock.resources),
+                    mailbox,
+                    appended,
+                });
+            }
+            Ok(BorrowedTickAgents { rows, _fee: fee })
         })
     }
 }

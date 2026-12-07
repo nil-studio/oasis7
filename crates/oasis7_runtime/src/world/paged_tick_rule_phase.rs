@@ -28,7 +28,7 @@ use oasis7_wasm_router::{
 };
 use oasis7_world_state::control_page_cbor::{ControlPageContext, PaidModuleOutput};
 use oasis7_world_state::rules::OwnedTickRuleDecision;
-use std::fmt::{self, Write as _};
+use std::fmt;
 use std::mem::size_of;
 
 type Result<T> = std::result::Result<T, RulePhaseFailure>;
@@ -89,6 +89,13 @@ pub(super) struct PaidRuleOutcome {
     general: Option<PaidMergedRule>,
 }
 impl PaidRuleOutcome {
+    pub(super) fn uses_budget(&self, budget: &oasis7_proto::memory_budget::MemoryBudget) -> bool {
+        self.merged._fee.uses_budget(budget)
+            && self
+                .general
+                .as_ref()
+                .is_none_or(|value| value._fee.uses_budget(budget))
+    }
     pub(super) fn decision(&self) -> &RuleDecision {
         self.merged.decision()
     }
@@ -650,3 +657,11 @@ fn deny_merge_error<C: FnMut() -> bool>(
 #[cfg(test)]
 #[path = "paged_tick_rule_phase_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "paged_tick_rule_override_tests.rs"]
+mod override_tests;
+
+#[cfg(test)]
+#[path = "paged_tick_rule_fee_tests.rs"]
+mod fee_tests;
