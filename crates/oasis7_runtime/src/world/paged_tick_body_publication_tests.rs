@@ -204,3 +204,124 @@ fn missing_body_event_target_keeps_paid_original_error_and_restores_unpublished_
     });
     assert!(owner.state().world.state.agents.is_empty());
 }
+
+#[test]
+fn real_body_action_producer_after_publication_uses_latest_view_for_next_guard() {
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let p = pages(&memory);
+    let mut world = World::new();
+    let mut state = AgentState::new("body", GeoPos::new(1, 2, 3));
+    state.body_view = BodyKernelView {
+        mass_kg: 100,
+        radius_cm: 10,
+        thrust_limit: 100,
+        cross_section_cm2: 100,
+    };
+    world
+        .state
+        .agents
+        .insert("body".into(), AgentCell::new(state, 1));
+    let owner = bootstrap(world, &p);
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let owner = owner
+        .bootstrap_effects(&mut p.clone(), &mut ctx)
+        .map_err(|(_, error)| error)
+        .unwrap();
+    drop(ctx);
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+    let mut tx = ExecutionTransaction::begin(
+        parent(owner.roots().clone()),
+        [8; 32],
+        &p,
+        &memory,
+        limits(),
+    )
+    .unwrap();
+    let mut sink = p.clone();
+    let control =
+        IndexedCommandControl::new(&mut tx, &p, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
+    let mut frame = TickFrame::begin(&owner, &control).unwrap_or_else(|_| panic!("begin"));
+    let mut hot = owner.state().world.clone();
+    hot.state.time = frame.clock.time();
+    for (index, mass_kg) in [1000, 5000, 60000, 500].into_iter().enumerate() {
+        let view = BodyKernelView {
+            mass_kg,
+            radius_cm: 10,
+            thrust_limit: 100,
+            cross_section_cm2: 100,
+        };
+        let action_id = 200 + index as u64;
+        let envelope = crate::ActionEnvelope {
+            id: action_id,
+            action: crate::Action::EmitBodyAttributes {
+                agent_id: "body".into(),
+                view: view.clone(),
+                reason: "real following action".into(),
+            },
+            governance_authorization: None,
+            committed_recipe_origin: None,
+        };
+        let expected = hot.action_to_event(&envelope).unwrap();
+        if index == 2 {
+            assert!(matches!(
+                &expected,
+                WorldEventBody::Domain(DomainEvent::BodyAttributesRejected { .. })
+            ));
+        } else {
+            assert!(matches!(
+                &expected,
+                WorldEventBody::Domain(DomainEvent::BodyAttributesUpdated { .. })
+            ));
+        }
+        let actual = frame
+            .prepare_body_attributes_event(
+                action_id,
+                "body",
+                &view,
+                "real following action",
+                8 << 20,
+            )
+            .unwrap();
+        assert_eq!(WorldEventBody::Domain(actual.value().clone()), expected);
+        let expected_id = hot
+            .append_event(expected, Some(crate::CausedBy::Action(action_id)))
+            .unwrap();
+        assert_eq!(
+            frame
+                .publish_body_scalar_body(actual, action_id, 8 << 20)
+                .unwrap(),
+            expected_id
+        );
+        let root = super::super::state_root::prefix_state_root(
+            &owner.state().world,
+            frame.commands.stage.as_ref().unwrap(),
+            super::super::state_root::TickRootRows {
+                agents: &frame.agents,
+                materials: &frame.materials,
+                factories: &frame.factories,
+            },
+            frame.clock,
+            &control,
+        )
+        .unwrap();
+        assert_eq!(&*root, &hot.current_state_root_hash().unwrap());
+        assert_eq!(
+            frame
+                .commands
+                .stage
+                .as_ref()
+                .unwrap()
+                .indexed_events_for_test(),
+            hot.journal.events.as_slice()
+        );
+    }
+    assert_eq!(
+        owner.state().world.state.agents["body"]
+            .state
+            .body_view
+            .mass_kg,
+        100
+    );
+}

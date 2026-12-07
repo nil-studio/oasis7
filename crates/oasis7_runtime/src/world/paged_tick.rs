@@ -253,6 +253,9 @@ mod core_publication;
 #[path = "paged_tick_body_publication.rs"]
 mod body_publication;
 
+#[path = "paged_tick_body_actions.rs"]
+mod body_actions;
+
 #[path = "paged_tick_rule_phase.rs"]
 mod rule_phase;
 
