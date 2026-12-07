@@ -35,15 +35,30 @@ fn build(frame: &mut DecodeFrame<'_, '_>, span: CborSpan) -> FrameResult<ActionE
     let [id, action] = frame.fields(span, ["id", "action"], None, 0)?;
     let id = frame.integer(id.ok_or(DecodeError::Invalid)?, 1)?;
     let (tag, data, depth) = frame.tag(
-        action.ok_or(DecodeError::Invalid)?, "adjacent", "type", "data", 1, None,
+        action.ok_or(DecodeError::Invalid)?,
+        "adjacent",
+        "type",
+        "data",
+        1,
+        None,
     )?;
     frame.comparisons(1, tag.0.len())?;
     if tag.0 != "MoveAgent" {
         return Err(DecodeError::Invalid);
     }
-    let [agent, to] = frame.fields(data.ok_or(DecodeError::Invalid)?, ["agent_id", "to"], None, depth)?;
+    let [agent, to] = frame.fields(
+        data.ok_or(DecodeError::Invalid)?,
+        ["agent_id", "to"],
+        None,
+        depth,
+    )?;
     let agent_id = frame.string(agent.ok_or(DecodeError::Invalid)?, depth + 1)?;
-    let [x, y, z] = frame.fields(to.ok_or(DecodeError::Invalid)?, ["x_cm", "y_cm", "z_cm"], None, depth + 1)?;
+    let [x, y, z] = frame.fields(
+        to.ok_or(DecodeError::Invalid)?,
+        ["x_cm", "y_cm", "z_cm"],
+        None,
+        depth + 1,
+    )?;
     let x = frame.integer(x.ok_or(DecodeError::Invalid)?, depth + 2)?;
     let y = frame.integer(y.ok_or(DecodeError::Invalid)?, depth + 2)?;
     let z = frame.integer(z.ok_or(DecodeError::Invalid)?, depth + 2)?;
@@ -51,7 +66,10 @@ fn build(frame: &mut DecodeFrame<'_, '_>, span: CborSpan) -> FrameResult<ActionE
         governance_authorization: None,
         committed_recipe_origin: None,
         id,
-        action: Action::MoveAgent { agent_id, to: GeoPos::new(x, y, z) },
+        action: Action::MoveAgent {
+            agent_id,
+            to: GeoPos::new(x, y, z),
+        },
     })
 }
 
@@ -92,7 +110,14 @@ fn decode_root(
     if !raw.uses_budget(memory) || raw.reserved_bytes() < raw.capacity() {
         return Err(DecodeError::Invalid);
     }
-    decode_budgeted_cbor_root(raw, memory, work, cancelled, std::mem::size_of::<ActionEnvelope>() + "agent-1".len(), build)
+    decode_budgeted_cbor_root(
+        raw,
+        memory,
+        work,
+        cancelled,
+        std::mem::size_of::<ActionEnvelope>() + "agent-1".len(),
+        build,
+    )
 }
 
 fn read<C: FnMut() -> bool>(
@@ -437,31 +462,51 @@ fn actual_paid_root_transfer_rejects_foreign_duplicate_and_full_destinations() {
     let mut allowance = work();
     let mut decode = || decode_root(&raw, &memory, &mut allowance, &mut || false, build).unwrap();
     let owned = std::mem::size_of::<ActionEnvelope>() + "agent-1".len();
-    let backing = memory.reserve(std::mem::size_of::<ActionEnvelope>(), MemoryClass::Ordinary).unwrap();
+    let backing = memory
+        .reserve(std::mem::size_of::<ActionEnvelope>(), MemoryClass::Ordinary)
+        .unwrap();
     let mut rows = Vec::with_capacity(1);
     let mut fees = memory.reserve(0, MemoryClass::Ordinary).unwrap();
     let mut wrong = foreign.reserve(0, MemoryClass::Ordinary).unwrap();
-    assert!(decode().append_into_preallocated_vec(&mut rows, &mut wrong).is_err());
+    assert!(
+        decode()
+            .append_into_preallocated_vec(&mut rows, &mut wrong)
+            .is_err()
+    );
     assert!(rows.is_empty());
     assert_eq!(wrong.bytes(), 0);
-    decode().append_into_preallocated_vec(&mut rows, &mut fees).unwrap();
+    decode()
+        .append_into_preallocated_vec(&mut rows, &mut fees)
+        .unwrap();
     assert_eq!(rows.as_slice(), &[expected()]);
     assert_eq!(fees.bytes(), owned);
-    assert!(decode().append_into_preallocated_vec(&mut rows, &mut fees).is_err());
+    assert!(
+        decode()
+            .append_into_preallocated_vec(&mut rows, &mut fees)
+            .is_err()
+    );
     assert_eq!(fees.bytes(), owned);
     assert_eq!(rows.len(), 1);
     drop(rows);
     drop(fees);
     drop(backing);
 
-    let backing = memory.reserve(
-        oasis7_proto::memory_budget::requested_btree_bytes::<u64, ActionEnvelope>(1).unwrap(),
-        MemoryClass::Ordinary,
-    ).unwrap();
+    let backing = memory
+        .reserve(
+            oasis7_proto::memory_budget::requested_btree_bytes::<u64, ActionEnvelope>(1).unwrap(),
+            MemoryClass::Ordinary,
+        )
+        .unwrap();
     let mut rows = std::collections::BTreeMap::new();
     let mut fees = memory.reserve(0, MemoryClass::Ordinary).unwrap();
-    decode().insert_unique_btree(7, &mut rows, &mut fees).unwrap();
-    assert!(decode().insert_unique_btree(7, &mut rows, &mut fees).is_err());
+    decode()
+        .insert_unique_btree(7, &mut rows, &mut fees)
+        .unwrap();
+    assert!(
+        decode()
+            .insert_unique_btree(7, &mut rows, &mut fees)
+            .is_err()
+    );
     assert_eq!(rows.get(&7), Some(&expected()));
     assert_eq!(fees.bytes(), owned);
     drop(rows);
