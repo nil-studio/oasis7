@@ -264,23 +264,7 @@ where
                 // both existing graph owners still hold their reservations.
                 // The outer reservation drops after Box and its child owners.
                 let failure = control.with_io(|tx, _, _, ctx| {
-                    tx.contribute(|_| {
-                        ctx.contribute(|ctx| {
-                            ctx.qualify_owned_control_allocations()?;
-                            let bytes = std::mem::size_of::<PaidEventRouteVmFailure>();
-                            if bytes > maximum {
-                                return Err(PagedActionError::Invalid(
-                                    "event failure root maximum",
-                                ));
-                            }
-                            ctx.charge_work(1, bytes as u64)?;
-                            let fee = ctx.memory_budget().reserve(
-                                bytes,
-                                oasis7_proto::memory_budget::MemoryClass::Ordinary,
-                            )?;
-                            Ok(fee.retain(Box::new(PaidEventRouteVmFailure { error, audit })))
-                        })
-                    })
+                    tx.contribute(|_| pack_vm_failure(error, audit, maximum, ctx))
                 })?;
                 return Err(EventRouteFailure::Vm(failure));
             }
@@ -289,6 +273,35 @@ where
     stage.finish_indexed_module_route(control)?;
     Ok(invoked)
 }
+
+/// Only this same-pool constructor allocates the failure root. Child owners
+/// remain whole inside the contribution on every early return or unwind.
+fn pack_vm_failure<C: FnMut() -> bool>(
+    error: PaidModuleVm,
+    audit: OwnedTickEvent,
+    maximum: usize,
+    ctx: &mut oasis7_world_state::control_page_cbor::ControlPageContext<'_, C>,
+) -> Result<
+    oasis7_proto::memory_budget::ReservedValue<Box<PaidEventRouteVmFailure>>,
+    PagedActionError,
+> {
+    ctx.contribute(|ctx| {
+        ctx.qualify_owned_control_allocations()?;
+        let bytes = std::mem::size_of::<PaidEventRouteVmFailure>();
+        if bytes > maximum {
+            return Err(PagedActionError::Invalid("event failure root maximum"));
+        }
+        ctx.charge_work(1, bytes as u64)?;
+        let fee = ctx
+            .memory_budget()
+            .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)?;
+        Ok(fee.retain(Box::new(PaidEventRouteVmFailure { error, audit })))
+    })
+}
+
+#[cfg(test)]
+#[path = "paged_tick_event_failure_tests.rs"]
+mod failure_tests;
 
 #[cfg(test)]
 #[path = "paged_tick_event_route_tests.rs"]
