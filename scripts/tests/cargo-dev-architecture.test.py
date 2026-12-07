@@ -335,9 +335,14 @@ class CargoBoundaries(unittest.TestCase):
         for key in ('agent-api', 'client-api'):
             api_rule = next(r for r in rules if r['key'] == key)
             scenarios.append((api_rule, dict(name='oasis7_cas')))
-        for rule, forbidden in scenarios:
-            with self.subTest(rule=rule['key'], forbidden=forbidden['name']):
+        # Each disposable workspace has one selected root. Exercise every
+        # registered root independently, including multi-root policy rules.
+        root_scenarios = [(rule, forbidden, root) for rule, forbidden in scenarios
+                          for root in rule['roots']]
+        for rule, forbidden, root in root_scenarios:
+            with self.subTest(rule=rule['key'], forbidden=forbidden['name'], root=root['name']):
                 rule = json.loads(json.dumps(rule))
+                rule['roots'] = [copy.deepcopy(root)]
                 rule['upstream'] = 'owner.md#boundary'
                 rule['profiles'] = [dict(id='production', target='host', default_features=True,
                                          features=[], mode='production')]
