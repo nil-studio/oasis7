@@ -52,20 +52,25 @@ fn test_module_artifact_signing_key() -> SigningKey {
 
 #[cfg(feature = "wasmtime")]
 pub(crate) fn test_wasm_executor_config() -> oasis7_wasm_executor::WasmExecutorConfig {
-    let mut config = oasis7_wasm_executor::WasmExecutorConfig::default();
-    // Builtin economy/gameplay suites exercise >32 distinct WASM modules in one tick;
-    // avoid 0% LRU hit-rate thrashing against the 32-entry production default.
-    config.max_cache_entries = 256;
-    if cfg!(any(
+    let default = oasis7_wasm_executor::WasmExecutorConfig::default();
+    let max_call_ms = if cfg!(any(
         feature = "test_tier_required",
         feature = "test_tier_full"
     )) {
         // Required/full-tier CI runs builtin/historical wasm tests in parallel on fresh runners.
         // Keep production defaults strict, but avoid conflating cold debug Cranelift compile time
         // with module execution regressions in these integration-style tests.
-        config.max_call_ms = 60_000;
+        60_000
+    } else {
+        default.max_call_ms
+    };
+    oasis7_wasm_executor::WasmExecutorConfig {
+        // Builtin economy/gameplay suites exercise >32 distinct WASM modules in one tick;
+        // avoid 0% LRU hit-rate thrashing against the 32-entry production default.
+        max_cache_entries: 256,
+        max_call_ms,
+        ..default
     }
-    config
 }
 
 #[cfg(feature = "test_tier_full")]
