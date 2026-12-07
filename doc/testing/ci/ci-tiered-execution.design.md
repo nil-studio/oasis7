@@ -966,7 +966,7 @@ Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；沿用快速准入、�
 
 ### ordinary 宿主 Docker 分片时间预算
 
-Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；可信 `host_docker_partitions` 的普通分片需要实际 canonical WASM fallback，复用既有50分钟重档，不再沿用无Docker容器的25分钟预算。1f6正式run47227430968的native0在25分钟外层取消：已通过的Runtime cold fallback686秒，IWS启动前约17分36秒；IWS既有704757ms成本证据（run46760129674/job143058356504）表明合法组合约29分21秒，不能用外层取消推定测试失败。host分片仅新增47分钟执行step，使原每harness2400秒内限<47分钟step<50分钟job；原非host step原env/run与时间层保持，inline/原重档50、integrations-0 45和其他25分钟不变。host/nonhost条件互斥且覆盖一次相同正式命令，失败不吞没；实际新run仍需核真实host fallback、完整银行与余量，非P95或全组合时长保证。
+Trace refs: O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29；可信 `host_docker_partitions` 与 `oasis7-required` 全分片分离执行水位：当 `native-0..3` 满足 `test_policy_changed != false`、`ordinary_deferred_wasm_fixtures != '[]'` 或多宿主分片回退（`contains(ordinary_host_docker_partitions, 'native-1')`）触发 `test_tier_full` 冷 WASM 回退时（1f6 正式 run47227430968 中 Runtime cold fallback 686 秒、叠加原 IWS 704757ms 约 29 分 21 秒），继续保持每 harness `2400` 秒（`40m`）内限 `< 47m` host 执行 Step `< 50m` Job（与 `inline`、`all`、`component-libs` 同档）；当常规预构建分片满足 `test_policy_changed == false`、`ordinary_deferred_wasm_fixtures == '[]'` 且无 `native-1` 宿主扩散时（`#8502` 四分片 LPT 重平衡与 `#8521` 夹具瘦身后标准 `ubuntu-24.04` 实测 `native-0..3` 墙钟 `4.6m–6.5m`、近 60 次 `native-0` 峰值 `7.95m`），`ci-test-artifacts.py` 将 `native-0..3`（及 `controls`、`integrations-1`）每 harness 内限收紧至 `600` 秒（`10m`），宿主 `native-0` 采用 `15m` 执行 Step 与 `20m` Job（`10m < 15m < 20m` 且高于静态 `11m` APT Step），容器预构建 `native-1..3`（及 `controls`、`integrations-1`）收紧至 `16m` Job（消除原 `40m > 25m` 内外层倒挂），`runtime` 与 `integrations-0` 每 harness 内限收紧至 `1500` 秒（`25m`）并配 `30m` Job。host/nonhost 条件仍保持互斥且覆盖一次相同正式命令，失败不吞没。
 
 ### Preview provider 测试附属产物
 

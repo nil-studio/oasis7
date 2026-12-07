@@ -290,6 +290,29 @@ class WorkflowCorePart11(unittest.TestCase):
                     self.assertGreater(actual, 0)
                     self.assertLessEqual(actual, max_minutes)
 
+        def eval_timeout_expr(raw_expr, bindings):
+            expr = raw_expr.strip()
+            self.assertTrue(expr.startswith('${{') and expr.endswith('}}'), raw_expr)
+            expr = expr[3:-2].strip()
+            expr = re.sub(r"fromJSON\('([^']+)'\)", lambda m: repr(json.loads(m.group(1))), expr)
+            for token, value in sorted(bindings.items(), key=lambda item: -len(item[0])):
+                expr = expr.replace(token, repr(value))
+            expr = re.sub(r'\btrue\b', 'True', expr.replace('&&', ' and ').replace('||', ' or '))
+            expr = re.sub(r'\bfalse\b', 'False', expr)
+            expr = re.sub(r'!(?!=)', 'not ', expr)
+            tree = ast.parse(expr, mode='eval')
+            self.assertTrue(all(isinstance(n, (
+                ast.Expression, ast.BoolOp, ast.And, ast.Or, ast.UnaryOp, ast.Not,
+                ast.Compare, ast.Eq, ast.NotEq, ast.Call, ast.Name, ast.Load,
+                ast.Constant, ast.List,
+            )) for n in ast.walk(tree)), expr)
+            actual = eval(compile(tree, '<oasis7-required-timeout>', 'eval'),
+                          {'__builtins__': {}}, {'contains': lambda col, item: item in col})
+            self.assertIs(type(actual), int)
+            self.assertGreater(actual, 0)
+            return actual
+
+        evaluated_by_wf = {}
         for rel_path, has_host_docker in (
             ('.github/workflows/rust.yml', True),
             ('.github/workflows/rust-full.yml', False),
@@ -300,54 +323,148 @@ class WorkflowCorePart11(unittest.TestCase):
             required_job = workflow_jobs(wf_text)['oasis7-required']
             expr_match = re.search(r'^    timeout-minutes:\s*(\$\{\{.+?\}\})\s*$', required_job, re.M)
             self.assertIsNotNone(expr_match, f'{rel_path}:oasis7-required must declare partition-bounded timeout-minutes')
-            condition, heavy_raw, int0_raw, fast_raw = re.fullmatch(
-                r"\$\{\{\s*(.+?)\s*&&\s*(\d+)\s*\|\|\s*\(matrix\.partition == 'integrations-0' && (\d+) \|\| (\d+)\)\s*\}\}",
-                expr_match.group(1),
-            ).groups()
-            heavy_minutes, int0_minutes, fast_minutes = int(heavy_raw), int(int0_raw), int(fast_raw)
-            self.assertGreater(fast_minutes, 0)
-            self.assertLessEqual(fast_minutes, 25)
-            self.assertEqual(int0_minutes, 45)
-            self.assertGreater(heavy_minutes, fast_minutes)
-            self.assertLessEqual(heavy_minutes, 50)
             if not has_host_docker:
-                self.assertNotIn('ordinary_host_docker_partitions', condition)
-            heavy_list = re.search(r"fromJSON\('([^']+)'\)", condition)[1]
+                self.assertNotIn('ordinary_host_docker_partitions', expr_match.group(1))
+            static_steps = [int(s) for s in re.findall(r'^        timeout-minutes:\s*(\d+)\s*$', required_job, re.M)]
+            self.assertTrue(static_steps, f'{rel_path}:oasis7-required must keep bounded setup step timeout')
             host_cases = ([], ['native-0'], ['native-0', 'native-1', 'native-2', 'native-3']) if has_host_docker else ([],)
-            for execution, owner, host_parts in itertools.product(
+            policy_cases = (False, True, None)
+            deferred_cases = ('[]', '["builtin_test_modules"]') if has_host_docker else ('[]',)
+            wf_cases = {}
+            for execution, owner, host_parts, policy_changed, deferred in itertools.product(
                 (None, 'inline'),
                 ('controls', 'all', 'runtime', 'component-libs', 'integrations-0', 'integrations-1',
                  'native-0', 'native-1', 'native-2', 'native-3'),
                 host_cases,
+                policy_cases,
+                deferred_cases,
             ):
                 values = {
                     'fromJSON(needs.select.outputs.plan).ordinary_execution': execution,
-                    f"fromJSON('{heavy_list}')": json.loads(heavy_list),
+                    'fromJSON(needs.select.outputs.plan).test_policy_changed': policy_changed,
+                    'needs.select.outputs.ordinary_deferred_wasm_fixtures': deferred,
                     'matrix.partition': owner,
                     'fromJSON(needs.select.outputs.ordinary_host_docker_partitions)': host_parts,
                 }
-                expect_heavy = (
-                    execution == 'inline'
-                    or owner in host_parts
-                    or owner in ('all', 'component-libs', 'runtime', 'integrations-1')
+                actual = eval_timeout_expr(expr_match.group(1), values)
+                cold_native_fallback = (
+                    owner in ('native-0', 'native-1', 'native-2', 'native-3')
+                    and (policy_changed is not False
+                         or (has_host_docker and (deferred != '[]' or 'native-1' in host_parts)))
                 )
-                with self.subTest(workflow=rel_path, execution=execution, owner=owner, host_parts=host_parts):
-                    self.assertEqual(effective_job_condition(condition, values, []), expect_heavy)
+                if execution == 'inline' or owner in ('all', 'component-libs') or cold_native_fallback:
+                    expected = 50
+                elif owner in ('runtime', 'integrations-0'):
+                    expected = 30
+                elif has_host_docker and owner in host_parts:
+                    expected = 20
+                else:
+                    expected = 16
+                with self.subTest(workflow=rel_path, execution=execution, owner=owner,
+                                  host_parts=host_parts, policy_changed=policy_changed, deferred=deferred):
+                    self.assertEqual(actual, expected)
+                    for step_minutes in static_steps:
+                        self.assertLess(step_minutes, actual)
+                if not host_parts and deferred == '[]':
+                    wf_cases[(execution, owner, policy_changed)] = actual
+            evaluated_by_wf[rel_path] = wf_cases
+        if '.github/workflows/rust.yml' in evaluated_by_wf and '.github/workflows/rust-full.yml' in evaluated_by_wf:
+            for ctx, pr_minutes in evaluated_by_wf['.github/workflows/rust.yml'].items():
+                self.assertGreaterEqual(evaluated_by_wf['.github/workflows/rust-full.yml'][ctx], pr_minutes, ctx)
 
     def test_host_ordinary_step_has_one_execution_and_bounds_only_its_new_phase(self):
+        spec = importlib.util.spec_from_file_location('ci_test_artifacts_timeout_check', ROOT / 'scripts/ci-test-artifacts.py')
+        artifacts = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(artifacts)
         job = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text())['oasis7-required']
+        job_expr = re.search(r'^    timeout-minutes:\s*(\$\{\{.+?\}\})\s*$', job, re.M)[1]
         names = ('Execute selected group', 'Execute selected host-Docker group')
         steps = {name: next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
                             if 'name: ' + name + '\n' in step) for name in names}
         self.assertNotIn('timeout-minutes:', steps[names[0]])
-        minutes = int(re.search(r'^        timeout-minutes: ([0-9]+)$', steps[names[1]], re.M)[1])
-        self.assertEqual(minutes, 47)
+        step_expr = re.search(r'^        timeout-minutes:\s*(\$\{\{.+?\}\})\s*$', steps[names[1]], re.M)[1]
         run = next(node for node in ast.parse((ROOT / 'scripts/ci_process_runner.py').read_text()).body
                    if isinstance(node, ast.FunctionDef) and node.name == 'run')
         defaults = dict(zip([arg.arg for arg in run.args.args][-len(run.args.defaults):], run.args.defaults))
-        self.assertLess(ast.literal_eval(defaults['timeout_seconds']), minutes * 60)
-        heavy_minutes = int(re.search(r'^    timeout-minutes: .*?&& ([0-9]+) \|\|', job, re.M)[1])
-        self.assertLess(minutes, heavy_minutes)
+        default_runner_seconds = ast.literal_eval(defaults['timeout_seconds'])
+        self.assertEqual(default_runner_seconds, artifacts.DEFAULT_HARNESS_TIMEOUT_SECONDS)
+        self.assertEqual(artifacts.ORDINARY_FAST_NATIVE_HARNESS_TIMEOUT_SECONDS, 600)
+        self.assertEqual(artifacts.ORDINARY_MEDIUM_PARTITION_HARNESS_TIMEOUT_SECONDS, 1500)
+
+        def eval_expr(raw_expr, bindings):
+            expr = raw_expr.strip()[3:-2].strip()
+            expr = re.sub(r"fromJSON\('([^']+)'\)", lambda m: repr(json.loads(m.group(1))), expr)
+            for token, value in sorted(bindings.items(), key=lambda item: -len(item[0])):
+                expr = expr.replace(token, repr(value))
+            expr = re.sub(r'\btrue\b', 'True', expr.replace('&&', ' and ').replace('||', ' or '))
+            expr = re.sub(r'\bfalse\b', 'False', expr)
+            expr = re.sub(r'!(?!=)', 'not ', expr)
+            return eval(expr, {'__builtins__': {}}, {'contains': lambda col, item: item in col})
+
+        for execution, host_parts, policy_changed, deferred, owner in itertools.product(
+            ('artifact', 'inline'),
+            ([], ['native-0'], ['native-0', 'native-1', 'native-2', 'native-3']),
+            (False, True, None),
+            ('[]', '["builtin_test_modules"]'),
+            ('controls', 'all', 'runtime', 'component-libs', 'integrations-0', 'integrations-1',
+             'native-0', 'native-1', 'native-2', 'native-3'),
+        ):
+            plan = {
+                'ordinary_execution': execution,
+                'test_policy_changed': policy_changed,
+                'ordinary_execution_contract': {
+                    'host_docker_partitions': host_parts,
+                    'deferred_host_docker_wasm_fixtures': json.loads(deferred),
+                },
+            }
+            bindings = {
+                'fromJSON(needs.select.outputs.plan).ordinary_execution': execution,
+                'fromJSON(needs.select.outputs.plan).test_policy_changed': policy_changed,
+                'needs.select.outputs.ordinary_deferred_wasm_fixtures': deferred,
+                'fromJSON(needs.select.outputs.ordinary_host_docker_partitions)': host_parts,
+                'matrix.partition': owner,
+            }
+            inner_seconds = artifacts.ordinary_harness_timeout_seconds(plan, owner, {'features': ['test_tier_required']})
+            job_minutes = eval_expr(job_expr, bindings)
+            with self.subTest(execution=execution, host_parts=host_parts,
+                              policy_changed=policy_changed, deferred=deferred, owner=owner):
+                self.assertLess(inner_seconds, job_minutes * 60)
+                if owner in host_parts:
+                    step_minutes = eval_expr(step_expr, bindings)
+                    cold = (
+                        execution == 'inline'
+                        or policy_changed is not False
+                        or deferred != '[]'
+                        or 'native-1' in host_parts
+                    )
+                    self.assertEqual(step_minutes, 47 if cold else 15)
+                    self.assertEqual(inner_seconds, 2400 if cold else 600)
+                    self.assertLess(inner_seconds, step_minutes * 60)
+                    self.assertLess(step_minutes, job_minutes)
+        # Full-tier runtime lib binary keeps 2400s fallback even if metadata claims fast flags,
+        # while fast-admitted integration test targets (e.g. incremental_full_scales) stay within 600s.
+        fast_plan_sample = {
+            'ordinary_execution': 'artifact',
+            'test_policy_changed': False,
+            'ordinary_execution_contract': {
+                'host_docker_partitions': ['native-0'],
+                'deferred_host_docker_wasm_fixtures': [],
+            },
+        }
+        self.assertEqual(
+            artifacts.ordinary_harness_timeout_seconds(
+                fast_plan_sample, 'native-0',
+                {'target': 'oasis7_runtime', 'target_kind': ['lib'], 'features': ['test_tier_full']}
+            ),
+            2400,
+        )
+        self.assertEqual(
+            artifacts.ordinary_harness_timeout_seconds(
+                fast_plan_sample, 'native-1',
+                {'target': 'incremental_full_scales', 'target_kind': ['test'], 'features': ['test_tier_full']}
+            ),
+            600,
+        )
         self.assertEqual(workflow_step_script(job, names[0]), workflow_step_script(job, names[1]))
         environments = [steps[name].split('        env:\n')[1].split('        run: ')[0] for name in names]
         self.assertEqual(environments[0], environments[1])
