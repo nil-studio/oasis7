@@ -41,9 +41,14 @@
 
 Rule 路由必须保留与原 Hot `regex::Regex::new` 相同的合法匹配、非法 pattern 首因和完整错误文本。既有 v1 请求/响应及消费者保持原协议；承载完整诊断的新能力使用显式 v2 模式，不静默降回 v1。worker 与 Hot 的 regex 版本、features 和语义配置必须在准确候选版本验证，不从相同 crate 名或 bool fixture 推定等价。
 
-v2 的非法 pattern 响应包含固定版本/状态、probe index、UTF-8 字节长度和原 regex 错误文本。子进程在已准入且实际执行的进程峰/RLIMIT 内格式化；父进程先读取固定头，检查版本、index、长度和诊断上限，再预留 String/root 后接收正文、验证 UTF-8，返回值先于 reservation 析构的诊断 owner。超限是 typed resource failure；未知版本/非法协议是协议失败，不截断后冒称原文，也不在 host 无界重编译来补诊断。
+v2 使用显式 `regex-batch-v2` / `--oasis7-native-bound-regex-worker-v2` 模式；v1 handshake 的原字节不增加能力字段。v2 不继承 v1 的固定 pattern/text/request/work 上限或 min-clamp，也不添加固定 1MiB 诊断上限。其有限输入、输出和真实进程峰来自调用方 `WorkerLimitsV1` 与同一预算池；v2 流式接收不先构造 maximum-output 父缓冲，因此进程峰仅加实际成功 Vec 根/元素及原进程开销，诊断按实际长度另付，不把输出 quota 自身当已存在图重复持费；具体 Rule 调用者须先为真实源、请求编码和 worker 峰准入，不把协议成功当作选择资格。
 
-为保持原逐条 shape→regex 次序，最小正确接线可在每个 regex 的原 prepare 位置同步执行 validation probe，匹配时对相同不可变 pattern 与借用 text 使用真实 worker。不得跨尚未验证的后续 shape 批处理以优化首错。已验证 pattern 在同一真实 binary/profile 的匹配阶段再次报非法，按一致性失败处理，不静默形成新的业务判定。调用期间不得持 Runtime context loan，进程 allocator/poll 继续消耗原连续预算。缺平台能力的 Unsupported 保留为明确失败，不能记为 false match 或成功 provider。
+外帧保持 tag=0 与 u64BE payload 长度；v2 内帧固定 24 字节：`RGX2` 四字节版本、u8 状态（0 成功/1 非法/2 资源拒绝）、三字节零保留位、u64BE count 或首非法 probe index、u64BE diagnostic 字节长度。成功正文为 count 个 0/1；非法正文为完整 UTF-8 Display。status=2 仅携首超限 probe index，diagnostic 长度为零且无正文，用于实际调用方输出额度不足，映射 typed Limit，绝不截断成业务诊断。父进程先检查固定头、checked usize 转换、caller 输出额度及外帧精确长度，再按实际诊断长度独立预付根与 String backing，之后才接收正文；进程峰 reservation 不借作逃逸诊断的持久费用。u64 长度覆盖当前 64-bit 原源表示域，不从任意无界 Hot 输入推定有限预算一定足够。
+
+
+v2 的非法 pattern 响应包含固定版本/状态、probe index、UTF-8 字节长度和原 regex 错误文本。子进程在已准入且实际执行的进程峰/RLIMIT 内格式化；父进程先读取固定头，检查版本、index、长度和调用方输出额度，再预留 String/root 后接收正文、验证 UTF-8，返回值先于 reservation 析构的诊断 owner。超限是 typed resource failure；未知版本/非法协议是协议失败，不截断后冒称原文，也不在 host 无界重编译来补诊断。
+
+为保持原逐条 shape→regex 次序，最小正确接线可在每个 regex 的原 prepare 位置同步执行 validation probe，匹配时对相同不可变 pattern 与借用 text 使用真实 worker。不得跨尚未验证的后续 shape 批处理以优化首错。已验证 pattern 在同一真实 binary/profile 的匹配阶段再次报非法，按一致性失败处理，不静默形成新的业务判定。调用期间不得持 Runtime context loan，进程 allocator/poll 继续消耗原连续预算。v2 的 `_with_work` 入口在请求编码/写入、worker 等待轮询、固定响应头读取和按真实诊断长度进行 zero/read/UTF-8 扫描之前调用同一 `work(visits, bytes)`；返回 false 为 typed Work，调用方恢复原首因，不能转 domain invalid。普通入口薄委托其 allocator 的连续 work 并保留原 Admission cause，不能两处重复收费。缺平台能力的 Unsupported 保留为明确失败，不能记为 false match 或成功 provider。
 
 验收覆盖准确 HEAD 的 Linux 真实 worker 正向/非法 pattern 原文本、v1 兼容、未知 v2、错误长度/UTF-8/index、诊断上限、低资源/取消、父子进程峰及 owner 生命周期；组件 fixture 不代替真实进程或完整 Rule route 验收。
 
