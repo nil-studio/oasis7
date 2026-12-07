@@ -1,4 +1,5 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
+#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 #[path = "support/incremental_factory_authority_fixture.rs"]
 mod incremental_factory_authority_fixture;
 use incremental_factory_authority_fixture::{physical_scope, scan, source, state_error};
@@ -11,25 +12,32 @@ use oasis7_runtime::{
     WorldState, incremental_factory_authority_records::*, incremental_field_member::*,
     incremental_field_read::*,
 };
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_factory_authority_carriers.rs"]
 mod carriers;
 #[allow(dead_code)]
 #[path = "support/incremental_inventory_fixture.rs"]
 mod fixture;
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_factory_authority_genesis.rs"]
 mod genesis;
 use fixture::{Directory, logical, physical};
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_factory_authority_malformed.rs"]
 mod malformed;
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_factory_authority_missing.rs"]
 mod missing;
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_factory_authority_overlay.rs"]
 mod overlay;
 #[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_factory_authority_pages.rs"]
 mod pages;
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_factory_authority_points.rs"]
 mod points;
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_factory_authority_put.rs"]
 mod put;
 #[path = "support/incremental_factory_authority_scaling.rs"]

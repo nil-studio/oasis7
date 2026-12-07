@@ -3,7 +3,7 @@ use oasis7_agent_api::world_action::GeoPos;
 use oasis7_consensus::tendermint_v2::{
     BftHeightProposerScheduleV2, BftSchedulePolicyV2, verify_commit_certificate_token_v2,
 };
-use oasis7_distfs::protected_bft_v2::{
+use oasis7_protected_bft::protected_bft_v2::{
     BftSignerAcquireOutcomeV2, BftSignerBackendSnapshotV2, BftSignerBackendV2, BftSignerBindingV2,
     BftSignerErrorV2, BftSignerKeyIdentityV2, BftSignerServiceV2, BftSignerStateV2,
     BftSignerTrustV2, BftSigningKeyHandleV2, RemoteBftSignerProviderV2,

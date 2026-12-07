@@ -4,7 +4,7 @@
 //! and native loopback TCP service are not separate shipping binary processes.
 use super::super::super::super::formal_header::ArchivedOriginalSourceReaderV1;
 use super::*;
-use oasis7_distfs::protected_bft_v3::{
+use oasis7_protected_bft::protected_bft_v3::{
     BftCurrentRetentionV1, BftFirstReadyLocalVerifierV1, BftOriginalRetentionTxnSnapshotV1,
     BftRetainedOriginalOperationV1,
 };
@@ -689,7 +689,7 @@ fn activation_case(received: bool, positive_ready: bool) {
     let cold_digest = cold_dependency.unwrap()["digest"].as_str().unwrap();
     if let Some(package) = &package {
         let mut extra = package.clone();
-        let reference: oasis7_distfs::protected_bft_v3::BftSuccessorWindowArchiveRefV1 =
+        let reference: oasis7_protected_bft::protected_bft_v3::BftSuccessorWindowArchiveRefV1 =
             serde_json::from_value(cold_dependency.unwrap().clone()).unwrap();
         extra.dependency_nodes.push((
             cold_digest.to_owned(),

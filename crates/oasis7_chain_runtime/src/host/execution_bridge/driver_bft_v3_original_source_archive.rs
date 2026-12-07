@@ -1,7 +1,7 @@
 //! Complete immutable first-H material for independently authorized Runtime replay.
 //! The activation attestor is supplied by deployment, never by the archive.
 use super::*;
-use oasis7_distfs::protected_bft_v3::{
+use oasis7_protected_bft::protected_bft_v3::{
     BftAuthorizedOriginalReserveInputV1, BftFirstReadyLocalVerifierV1, BftFirstReserveSourceV1,
     BftFirstReservedOriginalV1, BftPrivateRetentionActivationV1,
     BftPrivateRetentionAttestorV1, BftSignerBindingV3,
@@ -460,7 +460,7 @@ impl ArchivedOriginalSourceReaderV1 {
             .open(&self.archive, self.anchor.clone(), self.target.clone())?;
         let manifest = &parent.manifest;
         let marker = &manifest.marker;
-        oasis7_distfs::protected_bft_v3::validate_successor_source_for_binding_v3(
+        oasis7_protected_bft::protected_bft_v3::validate_successor_source_for_binding_v3(
             &manifest.source,
             &self.binding,
         )

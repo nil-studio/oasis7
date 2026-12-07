@@ -45,11 +45,6 @@ impl Fixture for serde_json::Value {
         Self::Null
     }
 }
-impl Fixture for oasis7_agent_api::world_action::MaterialLedgerId {
-    fn fixture() -> Self {
-        Self::World
-    }
-}
 
 fn work() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
@@ -126,9 +121,8 @@ fn envelope(action: oasis7_agent_api::world_action::Action) -> ActionEnvelope {
 }
 #[test]
 fn snapshot_data_reader_runs_every_action_variant_without_a_second_persistence_schema() {
-    use oasis7_agent_api::world_action::Action;
     let mut records = VecDeque::new();
-    Action::each(|action| {
+    oasis7_client_api::action_seed::for_each_action_seed_fixture(|action| {
         let mut v = envelope(action);
         v.id = records.len() as u64 + 1;
         records.push_back(v)
@@ -155,11 +149,12 @@ fn snapshot_data_reader_runs_every_action_variant_without_a_second_persistence_s
 #[test]
 fn nested_data_before_type_and_internal_tags_preserve_original_bytes() {
     use oasis7_agent_api::world_action::{Action, OrdinaryStarterCommandV1, WorldRuleCommandV1};
+    use oasis7_client_api::action_seed::ActionSeedDecode;
     let action = Action::WorldRule {
         actor_id: "actor".into(),
         request_id: "original".into(),
         command: WorldRuleCommandV1::OrdinaryStarter {
-            command: Box::new(OrdinaryStarterCommandV1::fixture()),
+            command: Box::new(OrdinaryStarterCommandV1::minimal_seed_fixture()),
         },
     };
     let value = envelope(action);
@@ -429,13 +424,25 @@ fn custom_signature_limit_and_canonical_only_defaults_match_the_original_contrac
     assert!(serde_cbor::from_slice::<GovernanceAuthorizationV1>(&bytes).is_err());
     assert!(read::<GovernanceAuthorizationV1>(&bytes, &memory).is_err());
     assert_eq!(memory.used(), 0);
-    let mut gameplay = serde_json::to_value(oasis7_wasm_abi::GameplayContract::fixture()).unwrap();
+    use oasis7_client_api::action_seed::ActionSeedDecode;
+    let mut gameplay =
+        serde_json::to_value(oasis7_wasm_abi::GameplayContract::minimal_seed_fixture()).unwrap();
     gameplay.as_object_mut().unwrap().remove("min_players");
     let bytes = original(&gameplay);
     let old: oasis7_wasm_abi::GameplayContract = serde_cbor::from_slice(&bytes).unwrap();
     assert_eq!(old.min_players, 1);
     assert_ne!(original(&old), bytes);
-    assert!(read::<oasis7_wasm_abi::GameplayContract>(&bytes, &memory).is_err());
+    assert!(
+        decode_budgeted_cbor_root(
+            &bytes,
+            &memory,
+            &mut work(),
+            &mut || false,
+            usize::MAX,
+            |frame, span| oasis7_wasm_abi::GameplayContract::read_in_frame(frame, span, 0),
+        )
+        .is_err()
+    );
     assert_eq!(memory.used(), 0);
 }
 

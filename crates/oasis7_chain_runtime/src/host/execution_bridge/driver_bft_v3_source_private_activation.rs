@@ -1,7 +1,7 @@
 //! Original covered H private namespace publication. The protected lease
 //! supplies the original empty activation before any local WAL is written.
 use super::*;
-use oasis7_distfs::protected_bft_v3::{
+use oasis7_protected_bft::protected_bft_v3::{
     BftPrivateRetentionActivationV1, BftPrivateRetentionAttestorV1,
     BftPrivateRetentionCreationMarkerV1, BftSignerCheckpointV3,
 };
@@ -430,7 +430,7 @@ pub(in super::super) fn verify_archived_original(
     }
     let activation = &record.original_empty_coverage;
     let body = &activation.receipt.body;
-    let mut state = oasis7_distfs::protected_bft_v3::BftSignerStateV3::from_handoff(binding)
+    let mut state = oasis7_protected_bft::protected_bft_v3::BftSignerStateV3::from_handoff(binding)
         .map_err(|error| error.to_string())?;
     state.revision = body.after_revision;
     state.state_digest = body.after_state_digest.clone();
@@ -491,7 +491,7 @@ pub(in super::super) fn read_authenticated_original(
     let activation = &record.original_empty_coverage;
     let body = &activation.receipt.body;
     let mut original_state =
-        oasis7_distfs::protected_bft_v3::BftSignerStateV3::from_handoff(binding)
+        oasis7_protected_bft::protected_bft_v3::BftSignerStateV3::from_handoff(binding)
             .map_err(|error| error.to_string())?;
     original_state.revision = body.after_revision;
     original_state.state_digest = body.after_state_digest.clone();
@@ -532,9 +532,9 @@ fn original_candidate_basename(data: &Data) -> Result<String, String> {
 }
 
 pub(in super::super) fn pending_original_basename(
-    input: &oasis7_distfs::protected_bft_v3::BftPrivateRetentionAdmissionInputV1,
+    input: &oasis7_protected_bft::protected_bft_v3::BftPrivateRetentionAdmissionInputV1,
 ) -> Result<String, String> {
-    use oasis7_distfs::protected_bft_v3::BftPrivateRetentionInputObjectKindV1 as Kind;
+    use oasis7_protected_bft::protected_bft_v3::BftPrivateRetentionInputObjectKindV1 as Kind;
     input.validate().map_err(|error| error.to_string())?;
     let object = input
         .objects
@@ -551,9 +551,9 @@ pub(in super::super) fn pending_original_basename(
 
 pub(in super::super) struct PreparedPendingOriginal<'a> {
     original: &'a AuthenticatedOriginalV1,
-    input: &'a oasis7_distfs::protected_bft_v3::BftPrivateRetentionAdmissionInputV1,
+    input: &'a oasis7_protected_bft::protected_bft_v3::BftPrivateRetentionAdmissionInputV1,
     data: Data,
-    metadata: &'a oasis7_distfs::protected_bft_v3::BftPrivateRetentionInputObjectV1,
+    metadata: &'a oasis7_protected_bft::protected_bft_v3::BftPrivateRetentionInputObjectV1,
     dependencies: BTreeMap<String, Vec<u8>>,
     existing: Option<Slot>,
 }
@@ -561,9 +561,9 @@ pub(in super::super) struct PreparedPendingOriginal<'a> {
 impl AuthenticatedOriginalV1 {
     fn exact_pending_candidate(
         &self,
-        input: &oasis7_distfs::protected_bft_v3::BftPrivateRetentionAdmissionInputV1,
+        input: &oasis7_protected_bft::protected_bft_v3::BftPrivateRetentionAdmissionInputV1,
     ) -> Result<Data, String> {
-        use oasis7_distfs::protected_bft_v3::BftPrivateRetentionInputObjectKindV1 as Kind;
+        use oasis7_protected_bft::protected_bft_v3::BftPrivateRetentionInputObjectKindV1 as Kind;
 
         input.validate().map_err(|error| error.to_string())?;
         let data = input
@@ -614,7 +614,7 @@ impl AuthenticatedOriginalV1 {
     // reserved or published by this read path.
     pub(in super::super) fn verify_completed_local_publication(
         &self,
-        input: &oasis7_distfs::protected_bft_v3::BftPrivateRetentionAdmissionInputV1,
+        input: &oasis7_protected_bft::protected_bft_v3::BftPrivateRetentionAdmissionInputV1,
         store: &LocalCasStore,
         expected_identity: (&str, u64),
         deadline: Instant,
@@ -695,11 +695,11 @@ impl AuthenticatedOriginalV1 {
 
     pub(in super::super) fn prepare_pending_original<'a>(
         &'a self,
-        input: &'a oasis7_distfs::protected_bft_v3::BftPrivateRetentionAdmissionInputV1,
+        input: &'a oasis7_protected_bft::protected_bft_v3::BftPrivateRetentionAdmissionInputV1,
         ledger: &mut storage::Ledger,
         store: &LocalCasStore,
     ) -> Result<PreparedPendingOriginal<'a>, String> {
-        use oasis7_distfs::protected_bft_v3::BftPrivateRetentionInputObjectKindV1 as Kind;
+        use oasis7_protected_bft::protected_bft_v3::BftPrivateRetentionInputObjectKindV1 as Kind;
 
         let candidate = self.exact_pending_candidate(input)?;
         let metadata = input

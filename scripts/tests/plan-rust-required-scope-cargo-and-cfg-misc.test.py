@@ -555,6 +555,37 @@ class LoadedExecutableComponent(_ScopeFixtureBase):
             self.assertNotIn('ordinary_fast_targets', expanded)
             self.assertIn('oasis7_chain_runtime', expanded['oasis7_required_packages'])
 
+    def test_digest_rule_retirement_expands_real_git_selection(self):
+        config, base = self.fixture()
+        path = 'crates/oasis7_executable_image/src/digest.rs'
+        original = Path(path).read_text()
+        changed = original.replace('64 * 1024', '32 * 1024')
+        self.assertNotEqual(changed, original)
+        self.write(path, changed)
+        head = self.commit()
+        without_rule = copy.deepcopy(config)
+        before = without_rule['ordinary_fast_component_rules']
+        after = [rule for rule in before if rule['match'] != [path]]
+        self.assertEqual(len(before) - len(after), 1)
+        without_rule['ordinary_fast_component_rules'] = after
+        # Counterfactual policy removes only the exact path mapping, not
+        # the existing named inventory or any full-profile obligations.
+        for profile in ('pr-fast', 'main-fast'):
+            with self.subTest(profile=profile):
+                exact = selector.select(config, base, head, profile=profile)
+                fallback = selector.select(without_rule, base, head, profile=profile)
+                self.assertEqual(exact['ordinary_execution'], 'inline')
+                self.assertEqual(exact['ordinary_fast_targets'],
+                                 [config['ordinary_fast_targets']['executable-image-lib']])
+                self.assertNotIn('ordinary_fast_targets', fallback)
+                self.assertIn('oasis7_chain_runtime', fallback['oasis7_required_packages'])
+                self.assertIn('oasis7_executable_image', fallback['oasis7_required_packages'])
+                self.assertFalse(fallback['test_policy_changed'])
+        for profile in ('periodic-full', 'candidate-full'):
+            with self.subTest(profile=profile):
+                self.assertEqual(selector.full_plan(config, profile, head),
+                                 selector.full_plan(without_rule, profile, head))
+
     def test_full_inventory_keeps_leaf_behavior_and_real_host(self):
         config, base = self.fixture()
         target = config['ordinary_fast_targets']['executable-image-lib']

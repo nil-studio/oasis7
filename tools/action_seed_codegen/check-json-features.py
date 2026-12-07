@@ -5,6 +5,7 @@ This is a profile postcondition, never a nested Cargo unit test.
 All cases run under this worktree's target and exercise the public SnapshotView API.
 """
 from concurrent.futures import ThreadPoolExecutor
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -22,10 +23,36 @@ SUITES = (
     ('action-reader-allocation-contract', ('--exact', TEST), 1),
     ('rule-reader-json-contract', (RULE_TEST_PREFIX,), 9),
 )
+
 CASES = (('normal', None, False), ('raw_value', 'raw', False),
          ('preserve_order', 'preserve', True), ('arbitrary_precision', 'arbitrary', True),
          ('unknown_rustc', None, True),
          ('raw_float_roundtrip', 'raw,float_roundtrip', False))
+REQUIRED_CASES = (CASES[0],)
+_CMD_SPEC = importlib.util.spec_from_file_location(
+    'ci_local_check_command', ROOT / 'scripts/ci-local-check-command.py')
+_CMD_MOD = importlib.util.module_from_spec(_CMD_SPEC)
+_CMD_SPEC.loader.exec_module(_CMD_MOD)
+JSON_FEATURES_LOCAL_MANIFESTS = _CMD_MOD.JSON_FEATURES_LOCAL_MANIFESTS
+requires_full_json_features_path = _CMD_MOD.requires_full_json_features_path
+
+
+def parse_tier(argv=None) -> str:
+    args = list(sys.argv[1:] if argv is None else argv)
+    if not args or args == ['--tier', 'full']:
+        return 'full'
+    if args == ['--tier', 'required']:
+        return 'required'
+    sys.stderr.write(f'usage: {Path(__file__).name} [--tier required|full]\n')
+    raise SystemExit(2)
+
+
+def cases_for_tier(tier: str):
+    if tier == 'required':
+        return REQUIRED_CASES
+    if tier == 'full':
+        return CASES
+    raise ValueError(f'unsupported json features tier: {tier}')
 
 
 def resolve_worker_count(case_count=len(CASES), env=None, cpu_count=None):
@@ -118,7 +145,9 @@ def _seed_feature_target(source_target: Path, dest_target: Path):
                         _link_or_copy(src_file, dst_file)
 
 
-def main():
+def main(argv=None):
+    tier = parse_tier(argv)
+    selected_cases = cases_for_tier(tier)
     manifest = ROOT / 'tools/action_seed_codegen/tests/fixtures/json_features/Cargo.toml'
     target = ROOT / 'target'
     if target.is_symlink():
@@ -126,7 +155,7 @@ def main():
     real_rustc = shutil.which('rustc')
     if real_rustc is None:
         raise SystemExit('rustc is required')
-    workers = resolve_worker_count()
+    workers = resolve_worker_count(case_count=len(selected_cases))
     cpus = max(1, os.cpu_count() or 1)
     build_jobs = max(1, (cpus + workers - 1) // workers) if workers > 1 else None
     artifacts = target / 'action-reader-feature-results'
@@ -147,7 +176,7 @@ def main():
         run_dir = Path(tempfile.mkdtemp(prefix='run-', dir=artifacts))
         results = run_dir / 'results.jsonl'
         if workers == 1:
-            for name, feature, unsupported in CASES:
+            for name, feature, unsupported in selected_cases:
                 _, record = _run_case(
                     name, feature, unsupported,
                     manifest=manifest, case_target=target, wrapper=wrapper,
@@ -158,25 +187,34 @@ def main():
         else:
             with tempfile.TemporaryDirectory(prefix='run-', dir=targets_root) as parallel_targets:
                 parallel_root = Path(parallel_targets)
-                case_result_files = {name: run_dir / f'{name}.jsonl' for name, _, _ in CASES}
+                case_result_files = {name: run_dir / f'{name}.jsonl' for name, _, _ in selected_cases}
                 records_by_name = {}
-                base_name, base_feature, base_unsupported = CASES[0]
-                unknown_case = next(case for case in CASES[1:] if case[0] == 'unknown_rustc')
-                seeded_cases = [case for case in CASES[1:] if case[0] != 'unknown_rustc']
-                unknown_dir = parallel_root / unknown_case[0]
-                unknown_dir.mkdir(parents=True, exist_ok=True)
-                wave0_unknown_jobs = max(1, cpus // 2)
-                wave0_base_jobs = max(1, cpus - wave0_unknown_jobs)
+                base_name, base_feature, base_unsupported = selected_cases[0]
+                unknown_case = next(
+                    (case for case in selected_cases[1:] if case[0] == 'unknown_rustc'),
+                    None,
+                )
+                seeded_cases = [case for case in selected_cases[1:] if case[0] != 'unknown_rustc']
+                if unknown_case is not None:
+                    unknown_dir = parallel_root / unknown_case[0]
+                    unknown_dir.mkdir(parents=True, exist_ok=True)
+                    wave0_unknown_jobs = max(1, cpus // 2)
+                    wave0_base_jobs = max(1, cpus - wave0_unknown_jobs)
+                else:
+                    wave0_base_jobs = build_jobs
                 with ThreadPoolExecutor(max_workers=workers) as pool:
                     # `unknown_rustc` compiles under a distinct `RUSTC` fingerprint and does
-                    # not seed from `target`, so overlap it with `normal` from T=0.
-                    unknown_future = pool.submit(
-                        _run_case, *unknown_case,
-                        manifest=manifest,
-                        case_target=unknown_dir,
-                        wrapper=wrapper,
-                        case_results=case_result_files[unknown_case[0]],
-                        build_jobs=wave0_unknown_jobs,
+                    # not seed from `target`, so overlap it with `normal` from T=0 when selected.
+                    unknown_future = (
+                        pool.submit(
+                            _run_case, *unknown_case,
+                            manifest=manifest,
+                            case_target=unknown_dir,
+                            wrapper=wrapper,
+                            case_results=case_result_files[unknown_case[0]],
+                            build_jobs=wave0_unknown_jobs,
+                        )
+                        if unknown_case is not None else None
                     )
                     base_future = pool.submit(
                         _run_case, base_name, base_feature, base_unsupported,
@@ -189,11 +227,12 @@ def main():
                     _, base_record = base_future.result()
                     records_by_name[base_name] = base_record
                     if not (base_record.get('passed') is True and base_record.get('count_ok') is True):
-                        unknown_future.result()
+                        if unknown_future is not None:
+                            unknown_future.result()
                         if case_result_files[base_name].is_file():
                             results.write_text(case_result_files[base_name].read_text())
                         return 1
-                    futures = [unknown_future]
+                    futures = [unknown_future] if unknown_future is not None else []
                     for name, feature, unsupported in seeded_cases:
                         case_dir = parallel_root / name
                         case_dir.mkdir(parents=True, exist_ok=True)
@@ -213,7 +252,7 @@ def main():
                         records_by_name[name] = record
                 merged_lines = []
                 all_passed = True
-                for name, _, _ in CASES:
+                for name, _, _ in selected_cases:
                     record = records_by_name[name]
                     if not (record.get('passed') is True and record.get('count_ok') is True):
                         all_passed = False
@@ -223,7 +262,7 @@ def main():
                 if not all_passed:
                     return 1
         records = [json.loads(line) for line in results.read_text().splitlines()]
-        expected = {(suite, name) for suite, _, _ in SUITES for name, _, _ in CASES}
+        expected = {(suite, name) for suite, _, _ in SUITES for name, _, _ in selected_cases}
         actual = {(record.get('suite'), record.get('test_name')) for record in records}
         return 0 if (len(records) == len(expected) and actual == expected
                      and all(record.get('passed') is True and record.get('count_ok') is True

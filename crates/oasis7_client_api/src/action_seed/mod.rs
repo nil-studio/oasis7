@@ -8,7 +8,6 @@ use std::collections::{BTreeMap, BTreeSet};
 mod sealed {
     pub trait Sealed: Sized {
         fn fixture() -> Self;
-        #[cfg(test)]
         fn each(mut f: impl FnMut(Self)) {
             f(Self::fixture());
         }
@@ -183,7 +182,7 @@ macro_rules! decode_enum {
         }
         impl sealed::Sealed for $ty {
             fn fixture()->Self {first_fixture!({$($variant $({$($fields)*})? $(($tuple))?,)*})}
-            #[cfg(test)] fn each(mut f:impl FnMut(Self)) {$(f(variant_fixture!($variant $({$($fields)*})? $(($tuple))?));)*}
+            fn each(mut f:impl FnMut(Self)) {$(f(variant_fixture!($variant $({$($fields)*})? $(($tuple))?));)*}
         }
         #[cfg(test)] #[test] fn $test(){<$ty as Fixture>::each(crate::action_seed::tests::roundtrip);}
     };
@@ -383,6 +382,13 @@ impl sealed::Sealed for oasis7_agent_api::world_action::MaterialLedgerId {
     fn fixture() -> Self {
         Self::World
     }
+}
+
+/// Repository compatibility tests use the original generated 92-variant
+/// sample iteration; this constructs fixtures only, never decodes or authorizes.
+#[doc(hidden)]
+pub fn for_each_action_seed_fixture(f: impl FnMut(oasis7_agent_api::world_action::Action)) {
+    <oasis7_agent_api::world_action::Action as Fixture>::each(f);
 }
 
 mod generated;

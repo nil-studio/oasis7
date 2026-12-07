@@ -64,8 +64,10 @@ pub(crate) fn prepare_staged_tick(
         | StagedTickEntrypoint::ProductValidationResume { context, .. } => context.height,
     };
 
-    let mut tx =
-        StagedRootTransaction::<StagedTickExecutionDelta>::begin(world, TransitionContext::new(target_tick, None))?;
+    let mut tx = StagedRootTransaction::<StagedTickExecutionDelta>::begin(
+        world,
+        TransitionContext::new(target_tick, None),
+    )?;
 
     let clock_delta = match &entrypoint {
         StagedTickEntrypoint::Ordinary | StagedTickEntrypoint::WithModules { .. } => {
@@ -225,17 +227,10 @@ mod tests {
         assert_eq!(legacy.next_event_id_era, staged.next_event_id_era);
         assert_eq!(legacy.pending_actions.len(), staged.pending_actions.len());
         assert_eq!(legacy.scheduler_cursor, staged.scheduler_cursor);
+        assert_eq!(legacy.tick_consensus_records, staged.tick_consensus_records);
         assert_eq!(
-            legacy.tick_consensus_records,
-            staged.tick_consensus_records
-        );
-        assert_eq!(
-            legacy
-                .current_state_root_hash()
-                .expect("legacy state root"),
-            staged
-                .current_state_root_hash()
-                .expect("staged state root"),
+            legacy.current_state_root_hash().expect("legacy state root"),
+            staged.current_state_root_hash().expect("staged state root"),
         );
     }
 
@@ -396,10 +391,7 @@ mod tests {
                 },
             )
             .expect_err("StatusUnknown must fence");
-            assert!(matches!(
-                err,
-                TransitionReject::StatusUnknownFenced { .. }
-            ));
+            assert!(matches!(err, TransitionReject::StatusUnknownFenced { .. }));
             assert_eq!(world.snapshot(), before);
             assert_eq!(world.journal.events, before_journal);
             assert_eq!(world.tick_consensus_records.len(), before_consensus_len);

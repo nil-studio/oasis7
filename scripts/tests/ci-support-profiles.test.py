@@ -1085,6 +1085,240 @@ run_selected_workspace_support
                                 self.assertIn('tests::actual_unified_json_features_gate_the_public_action_reader_before_source_or_allocation', event[2])
                             self.assertEqual(event[2][-1], '--test-threads=1')
 
+    def test_action_seed_codegen_tiers_normal_in_required_and_escalates_sensitive_paths_and_full_scopes(self):
+        import importlib.util
+        cjf_spec = importlib.util.spec_from_file_location(
+            'cjf', ROOT / 'tools/action_seed_codegen/check-json-features.py')
+        cjf = importlib.util.module_from_spec(cjf_spec)
+        cjf_spec.loader.exec_module(cjf)
+        cmd_spec = importlib.util.spec_from_file_location(
+            'local_cmd', ROOT / 'scripts/ci-local-check-command.py')
+        local_cmd = importlib.util.module_from_spec(cmd_spec)
+        cmd_spec.loader.exec_module(local_cmd)
+
+        self.assertEqual(tuple(name for name, _, _ in cjf.CASES), local_cmd.FULL_JSON_FEATURE_CASES)
+        self.assertEqual(tuple(name for name, _, _ in cjf.REQUIRED_CASES), local_cmd.REQUIRED_JSON_FEATURE_CASES)
+        self.assertEqual(cjf.JSON_FEATURES_LOCAL_MANIFESTS, local_cmd.JSON_FEATURES_LOCAL_MANIFESTS)
+        fixture_lock = tomllib.loads(
+            (ROOT / 'tools/action_seed_codegen/tests/fixtures/json_features/Cargo.lock').read_text())
+        expected_local_manifests = frozenset(
+            f'crates/{pkg["name"]}/Cargo.toml'
+            for pkg in fixture_lock.get('package', [])
+            if 'source' not in pkg and pkg['name'] != 'action_reader_json_features'
+        )
+        self.assertEqual(cjf.JSON_FEATURES_LOCAL_MANIFESTS, expected_local_manifests)
+
+        bad_flag = subprocess.run(
+            [sys.executable, str(ROOT / 'tools/action_seed_codegen/check-json-features.py'), '--tier', 'bogus'],
+            text=True, capture_output=True, cwd=ROOT, timeout=30,
+        )
+        self.assertEqual(bad_flag.returncode, 2)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            calls = root / 'calls.jsonl'
+            cargo = root / 'cargo'
+            cargo.write_text('#!' + sys.executable + '\n' + r'''import json, os, pathlib, sys
+args = sys.argv[1:]
+case = ('unknown_rustc' if 'unqualified-rustc' in os.environ.get('RUSTC', '') else
+        {'raw':'raw_value','preserve':'preserve_order','arbitrary':'arbitrary_precision',
+         'raw,float_roundtrip':'raw_float_roundtrip'}.get(
+            args[args.index('--features') + 1] if '--features' in args else '', 'normal'))
+rule = 'rule_contract_tests::' in args
+case += '-rule' if rule else ''
+with pathlib.Path(os.environ['ACTION_CALLS']).open('a') as stream:
+    stream.write(json.dumps(['fixture', case]) + '\n')
+count = 9 if rule else 1
+print(f'running {count} tests')
+for n in range(count):
+    name = f'rule_contract_tests::oracle_{n}' if rule else 'tests::actual_unified_json_features_gate_the_public_action_reader_before_source_or_allocation'
+    print(f'test {name} ... ok')
+print(f'test result: ok. {count} passed; 0 failed; 0 ignored; 0 measured; 0 filtered out;')
+''')
+            cargo.chmod(0o755)
+            repo = root / 'repo'
+            repo.mkdir()
+            git_env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@e',
+                           GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@e')
+            subprocess.run(['git', 'init', '-q'], cwd=repo, env=git_env, check=True)
+            (repo / 'README.md').write_text('seed\n')
+            subprocess.run(['git', 'add', 'README.md'], cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'base'], cwd=repo, env=git_env, check=True)
+            base_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+
+            def commit_change(rel_path):
+                subprocess.run(['git', 'checkout', '-q', base_sha], cwd=repo, env=git_env, check=True)
+                target_file = repo / rel_path
+                target_file.parent.mkdir(parents=True, exist_ok=True)
+                target_file.write_text(f'changed {rel_path}\n')
+                subprocess.run(['git', 'add', rel_path], cwd=repo, env=git_env, check=True)
+                subprocess.run(['git', 'commit', '-qm', f'edit {rel_path}'], cwd=repo, env=git_env, check=True)
+                return subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+
+            script = ('''set -euo pipefail
+ci_python="$1"; driver_dir="$2"; support_profiles="$3"; repo_root="$4"
+''' + support_driver_definitions() + '''
+run() {
+  if [[ "$1" == */tools/action_seed_codegen/check-json-features.py ]]; then "$@"; fi
+}
+run_cargo() {
+  if [[ "$*" == "test -p action_seed_codegen --all-targets --locked" ]]; then
+    echo '["tool-test"]' >> "$ACTION_CALLS"
+  fi
+}
+run_cargo_clippy() {
+  if [[ "$*" == "-p action_seed_codegen --all-targets --locked" ]]; then
+    echo '["tool-clippy"]' >> "$ACTION_CALLS"
+  fi
+}
+run_selected_workspace_support
+''')
+            base_plan = dict(
+                groups=['workspace_support'],
+                scope='targeted',
+                execution_profile='pr-fast',
+                fast_plan_version=1,
+                test_policy_changed=False,
+                workspace_support_profile_version=1,
+                workspace_support_profiles=['action_seed_codegen'],
+            )
+            full_expected = [
+                'tool-test', 'tool-clippy',
+                *[name for case in local_cmd.FULL_JSON_FEATURE_CASES for name in (case, case + '-rule')],
+            ]
+            required_expected = ['tool-test', 'tool-clippy', 'normal', 'normal-rule']
+
+            def invoke_for(plan_overrides, changed_path, extra_env=None, *, gha=False):
+                head_sha = commit_change(changed_path)
+                calls.unlink(missing_ok=True)
+                env = dict(
+                    os.environ,
+                    PATH=str(root) + os.pathsep + os.environ['PATH'],
+                    ACTION_CALLS=str(calls),
+                    GITHUB_ACTIONS='true' if gha else '',
+                    OASIS7_LOCAL_CHECK='0',
+                    OASIS7_ACTION_JSON_FEATURES_WORKERS='3',
+                    OASIS7_SUPPORT_RANGE_BASE=base_sha,
+                    OASIS7_SUPPORT_SOURCE_SHA=head_sha if gha else '',
+                    OASIS7_SUPPORT_TESTED_SHA=head_sha,
+                )
+                env.pop('OASIS7_LOCAL_CHECK_COMMAND_RUNNER', None)
+                if extra_env:
+                    env.update(extra_env)
+                plan_data = dict(base_plan, **plan_overrides)
+                res = subprocess.run(
+                    ['bash', '-c', script, 'test', sys.executable, str(ROOT / 'scripts'),
+                     'plan:' + json.dumps(plan_data), str(repo)],
+                    text=True, capture_output=True, cwd=ROOT, env=env, timeout=90,
+                )
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                events = [json.loads(line) for line in calls.read_text().splitlines()]
+                return [e[1] if e[0] == 'fixture' else e[0] for e in events]
+
+            for benign_path in (
+                'crates/oasis7_formal_protocol/src/lib.rs',
+                'crates/oasis7_world_state/src/events/domain_event.rs',
+                'crates/oasis7_agent_api/src/model.rs',
+                'crates/oasis7_runtime/Cargo.toml',
+            ):
+                with self.subTest(benign_path=benign_path):
+                    self.assertEqual(invoke_for({}, benign_path), required_expected)
+                    self.assertEqual(invoke_for({}, benign_path, gha=True), required_expected)
+
+            for sensitive_path in (
+                'Cargo.lock',
+                'rust-toolchain.toml',
+                'crates/oasis7_world_state/Cargo.toml',
+                'crates/oasis7_world_state/build.rs',
+                'crates/oasis7_world_state/src/action_reader/mod.rs',
+                'crates/oasis7_world_state/src/module_output_wire_json.rs',
+                'crates/oasis7_world_state/src/rule_json_reader/content.rs',
+                'crates/oasis7_world_state/src/control_page_cbor.rs',
+                'crates/oasis7_world_state/src/control_page_read.rs',
+                'crates/oasis7_world_state/src/indexed_actions.rs',
+                'crates/oasis7_world_state/src/world_event_reader.rs',
+                'crates/oasis7_world_state/src/rules.rs',
+                'crates/oasis7_agent_api/src/world_action/test_data/sample.json',
+                'fixtures/action_serde_v2/sample.json',
+                'tools/action_seed_codegen/src/main.rs',
+            ):
+                with self.subTest(sensitive_path=sensitive_path):
+                    self.assertEqual(sorted(invoke_for({}, sensitive_path)), sorted(full_expected))
+
+            for label, plan_overrides, env_overrides in (
+                ('periodic-full', {'execution_profile': 'periodic-full'}, None),
+                ('candidate-full', {'execution_profile': 'candidate-full'}, None),
+                ('full-scope', {'scope': 'full'}, None),
+                ('explicit-full', {'scope': 'explicit-full'}, None),
+                ('policy-changed', {'test_policy_changed': True}, None),
+                ('missing-range-base', {}, {'OASIS7_SUPPORT_RANGE_BASE': ''}),
+                ('missing-gha-source-sha', {}, {'GITHUB_ACTIONS': 'true', 'OASIS7_SUPPORT_SOURCE_SHA': ''}),
+                ('mismatched-gha-head', {}, {
+                    'GITHUB_ACTIONS': 'true',
+                    'OASIS7_SUPPORT_SOURCE_SHA': base_sha,
+                    'OASIS7_SUPPORT_TESTED_SHA': base_sha,
+                }),
+            ):
+                with self.subTest(escalation=label):
+                    self.assertEqual(
+                        sorted(invoke_for(plan_overrides, 'crates/oasis7_formal_protocol/src/lib.rs', env_overrides)),
+                        sorted(full_expected),
+                    )
+
+            def invoke_at_head(tested_sha, source_sha):
+                subprocess.run(['git', 'checkout', '-q', tested_sha], cwd=repo, env=git_env, check=True)
+                calls.unlink(missing_ok=True)
+                env = dict(
+                    os.environ,
+                    PATH=str(root) + os.pathsep + os.environ['PATH'],
+                    ACTION_CALLS=str(calls),
+                    GITHUB_ACTIONS='true',
+                    OASIS7_LOCAL_CHECK='0',
+                    OASIS7_ACTION_JSON_FEATURES_WORKERS='3',
+                    OASIS7_SUPPORT_RANGE_BASE=base_sha,
+                    OASIS7_SUPPORT_SOURCE_SHA=source_sha,
+                    OASIS7_SUPPORT_TESTED_SHA=tested_sha,
+                )
+                res = subprocess.run(
+                    ['bash', '-c', script, 'test', sys.executable, str(ROOT / 'scripts'),
+                     'plan:' + json.dumps(base_plan), str(repo)],
+                    text=True, capture_output=True, cwd=ROOT, env=env, timeout=90,
+                )
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                events = [json.loads(line) for line in calls.read_text().splitlines()]
+                return [e[1] if e[0] == 'fixture' else e[0] for e in events]
+
+            # 2-parent PR merge commit: main advanced Cargo.lock + sensitive file after base_sha,
+            # while the PR branch only edited a benign Rust file -> must stay `required` (`normal`).
+            subprocess.run(['git', 'checkout', '-q', base_sha], cwd=repo, env=git_env, check=True)
+            (repo / 'Cargo.lock').write_text('# main advanced lockfile\n')
+            sensitive_file = repo / 'crates/oasis7_world_state/src/module_output_wire_json.rs'
+            sensitive_file.parent.mkdir(parents=True, exist_ok=True)
+            sensitive_file.write_text('// main v2\n')
+            subprocess.run(['git', 'add', 'Cargo.lock', 'crates/oasis7_world_state/src/module_output_wire_json.rs'],
+                           cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'main advance'], cwd=repo, env=git_env, check=True)
+            target_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+
+            source_sha = commit_change('crates/oasis7_formal_protocol/src/lib.rs')
+            subprocess.run(['git', 'checkout', '-q', target_sha], cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'merge', '--no-ff', '-qm', 'pr merge', source_sha],
+                           cwd=repo, env=git_env, check=True)
+            benign_merge_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+            self.assertEqual(invoke_at_head(benign_merge_sha, source_sha), required_expected)
+
+            # 2-parent PR merge commit whose merge tree alters/reverts a sensitive file relative
+            # to target_sha (T..M) must escalate to `full`.
+            subprocess.run(['git', 'checkout', '-q', target_sha], cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'merge', '--no-ff', '--no-commit', '-q', source_sha],
+                           cwd=repo, env=git_env, check=True)
+            sensitive_file.write_text('// reverted in merge commit\n')
+            subprocess.run(['git', 'add', 'crates/oasis7_world_state/src/module_output_wire_json.rs'],
+                           cwd=repo, env=git_env, check=True)
+            subprocess.run(['git', 'commit', '-qm', 'evil merge'], cwd=repo, env=git_env, check=True)
+            evil_merge_sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+            self.assertEqual(sorted(invoke_at_head(evil_merge_sha, source_sha)), sorted(full_expected))
+
     def test_full_inventory_preserves_packages_and_special_commands(self):
         import importlib.util
         spec = importlib.util.spec_from_file_location('scope', ROOT / 'scripts/plan-rust-required-scope.py')

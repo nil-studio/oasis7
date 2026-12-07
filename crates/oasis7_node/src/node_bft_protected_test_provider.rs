@@ -1,6 +1,6 @@
 // Test-only simulated storage and software keys; never production custody.
 use ed25519_dalek::{Signer, SigningKey};
-use oasis7_distfs::protected_bft::*;
+use oasis7_protected_bft::protected_bft::*;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};

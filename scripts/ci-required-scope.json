@@ -8,22 +8,16 @@
     "group": "distfs",
     "runner": "scripts/ci-postgres.py",
     "server_version_num": 170012,
-    "module": "crates/oasis7_distfs/src/protected_bft_v3/postgres_backend.rs",
-    "source": "crates/oasis7_distfs/src/protected_bft_v3/postgres_backend/tests.rs",
+    "module": "crates/oasis7_protected_bft/src/protected_bft_v3/postgres_backend.rs",
+    "source": "crates/oasis7_protected_bft/src/protected_bft_v3/postgres_backend/tests.rs",
     "target": {
-      "package": "oasis7_distfs",
+      "package": "oasis7_protected_bft",
       "target_kind": "lib",
-      "target_name": "oasis7_distfs",
+      "target_name": "oasis7_protected_bft",
       "default_features": true,
       "features": []
     },
-    "case": "protected_bft_v3::postgres_backend::tests::pg_real_sql_and_native_signer_preserve_lease_and_unknown_commit",
-    "handoff": {
-      "package": "oasis7_protected_bft",
-      "target_name": "oasis7_protected_bft",
-      "module": "crates/oasis7_protected_bft/src/protected_bft_v3/postgres_backend.rs",
-      "source": "crates/oasis7_protected_bft/src/protected_bft_v3/postgres_backend/tests.rs"
-    }
+    "case": "protected_bft_v3::postgres_backend::tests::pg_real_sql_and_native_signer_preserve_lease_and_unknown_commit"
   },
   "ordinary_dynamic_partition_version": 1,
   "ordinary_universal_sharding_version": 1,
@@ -85,7 +79,7 @@
       "crates/oasis7_distfs/src/feedback/tests.rs": "203c067a658b0f781bba1fb5172240ee42940cbdec0e5f9854f5ef771d84decf"
     },
     "anchors": {
-      "crates/oasis7_distfs/src/lib.rs": "77bca2db2f8c12de3ce8c1666d6dcac8d6505e0dc80987dd36887aa3092d6939"
+      "crates/oasis7_distfs/src/lib.rs": "062674108d9c7607229ea8ac75dc1b286e6b48d5bea47042e05fdc48730ff4e6"
     }
   },
   "fast_test_inventory_version": 1,
@@ -335,6 +329,7 @@
     ["-p", "oasis7_distfs", "--lib", "--bin", "oasis7_durability_endpoint"]
   ],
   "architecture_build_policy_version": 1,
+  "architecture_registry_retirement_version": 1,
   "additive_governance_registration_version": 1,
   "engineering_job_observation": {
     "schema_version": 1,
@@ -1022,6 +1017,7 @@
         "crates/oasis7_distfs/tests/**",
         "crates/oasis7_protected_bft/src/**",
         "crates/oasis7_protected_bft/tests/**",
+        "crates/oasis7_protected_bft/examples/**",
         "crates/oasis7_cas/src/**",
         "crates/oasis7_cas/tests/**",
         "crates/oasis7_formal_protocol/src/**",

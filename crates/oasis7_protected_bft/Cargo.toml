@@ -6,3 +6,43 @@ license = "MIT"
 
 [lib]
 path = "src/lib.rs"
+
+[dependencies]
+oasis7_agent_api = { path = "../oasis7_agent_api" }
+oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
+oasis7_cas = { path = "../oasis7_cas" }
+oasis7_consensus = { path = "../oasis7_consensus" }
+oasis7_bft_protocol = { version = "0.1.0", path = "../oasis7_bft_protocol" }
+oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_cbor = { package = "serde_cbor_2", version = "0.13", features = ["unsealed_read_write"] }
+blake3 = "1"
+hex = "0.4"
+zstd = { version = "0.14.3", default-features = false }
+ed25519-dalek = "3"
+cryptoki = { version = "0.12.1", optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+postgres = "0.19.14"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }
+sha2 = "0.11"
+
+[target.'cfg(unix)'.dev-dependencies]
+polling = "3.11.0"
+
+[target.'cfg(windows)'.dev-dependencies]
+polling = "3.11.0"
+
+[features]
+protected-bft-luna-key = ["dep:cryptoki"]
+
+[[example]]
+name = "qualify_luna_bft_key"
+required-features = ["protected-bft-luna-key"]
+test = false

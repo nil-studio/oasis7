@@ -15,6 +15,7 @@ mod owned_graph;
 mod prepare_profile;
 mod registration;
 mod rule_json;
+mod shared_bridge;
 mod shared_seed;
 mod wire_profile;
 

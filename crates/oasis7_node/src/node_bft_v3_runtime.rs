@@ -1,7 +1,7 @@
 //! Qualified-H wire-3 runtime with explicitly configured separate peer planes.
 use crate::runtime_util::lock_state;
 use crate::{NodeError, NodeRuntime};
-use oasis7_distfs::protected_bft_v3::{BftSignerBindingV3, RemoteBftSignerProviderV3};
+use oasis7_protected_bft::protected_bft_v3::{BftSignerBindingV3, RemoteBftSignerProviderV3};
 use std::sync::{Arc, atomic::Ordering};
 #[path = "node_bft_v3_actions.rs"]
 mod actions;

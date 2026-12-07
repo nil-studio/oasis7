@@ -437,6 +437,32 @@ def _ordinary_cost_variants(variant, *, full_tier=False):
     return (variant,)
 
 
+ORDINARY_FAST_NATIVE_HARNESS_TIMEOUT_SECONDS = 600
+ORDINARY_MEDIUM_PARTITION_HARNESS_TIMEOUT_SECONDS = 1500
+DEFAULT_HARNESS_TIMEOUT_SECONDS = 2400
+
+
+def ordinary_harness_timeout_seconds(plan, ordinary_partition, binary=None):
+    if not isinstance(plan, dict) or plan.get('ordinary_execution') == 'inline':
+        return DEFAULT_HARNESS_TIMEOUT_SECONDS
+    if ordinary_partition in ('runtime', 'integrations-0'):
+        return ORDINARY_MEDIUM_PARTITION_HARNESS_TIMEOUT_SECONDS
+    if ordinary_partition in ('controls', 'integrations-1'):
+        return ORDINARY_FAST_NATIVE_HARNESS_TIMEOUT_SECONDS
+    contract = plan.get('ordinary_execution_contract')
+    if (isinstance(ordinary_partition, str)
+            and ordinary_partition in ('native-0', 'native-1', 'native-2', 'native-3')
+            and plan.get('test_policy_changed') is False
+            and isinstance(contract, dict)
+            and contract.get('deferred_host_docker_wasm_fixtures') == []
+            and 'native-1' not in (contract.get('host_docker_partitions') or ())
+            and (not isinstance(binary, dict)
+                 or binary.get('target_kind') == ['test']
+                 or not _is_full_tier_ordinary_binary(binary, plan))):
+        return ORDINARY_FAST_NATIVE_HARNESS_TIMEOUT_SECONDS
+    return DEFAULT_HARNESS_TIMEOUT_SECONDS
+
+
 def targeted_ordinary_artifact_partitions(plan):
     if (isinstance(plan, dict)
             and plan.get('ordinary_dynamic_partition_version') == 1
@@ -5100,8 +5126,11 @@ def execute_inline_jobs(jobs, results, *, formal=False, shard=None, ordinary_par
         if stop.is_set():
             raise InterruptedError('cancelled before starting harness')
         env = dict(job['env'], RUST_TEST_THREADS=str(1 if job.get('exclusive') else threads))
+        run_kwargs = dict(expected_count=job['count'], cancellation_event=stop)
+        if 'timeout_seconds' in job:
+            run_kwargs['timeout_seconds'] = job['timeout_seconds']
         result = run(job['command'], job['cwd'], env, job['suite'], job['name'],
-                     receipt, expected_count=job['count'], cancellation_event=stop)
+                     receipt, **run_kwargs)
         if not result.get('passed'):
             stop.set()
         return result
@@ -5774,8 +5803,18 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                 command += ['--test-threads=1']
             cwd = ROOT / binary['cwd']
         test_env = dict(env, CARGO_MANIFEST_DIR=str(cwd))
+        binary_meta = manifest['binaries'][entry['binary']] if 'binary' in entry else None
+        harness_timeout = (
+            ordinary_harness_timeout_seconds(
+                plan, ordinary_partition or manifest.get('ordinary_partition'), binary_meta
+            )
+            if suite == 'ordinary' and not shard
+            else DEFAULT_HARNESS_TIMEOUT_SECONDS
+        )
         job = dict(command=command, cwd=cwd, env=test_env, suite=logical_suite,
                    name=name, count=count, binary=entry.get('binary'), _entry=entry)
+        if harness_timeout != DEFAULT_HARNESS_TIMEOUT_SECONDS:
+            job['timeout_seconds'] = harness_timeout
         if entry.get('exclusive'):
             job['exclusive'] = True
         if (entry.get('binary'), name) in resources:
@@ -5900,18 +5939,22 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
     for job in jobs:
         command, cwd, test_env = job['command'], job['cwd'], job['env']
         logical_suite, name, count = job['suite'], job['name'], job['count']
+        timeout_kwargs = ({'timeout_seconds': job['timeout_seconds']}
+                          if 'timeout_seconds' in job else {})
         if shard:
             # The generic runner owns cleanup and all result checks. Keep shard
             # metadata in this execution entry point, after its complete result.
             with tempfile.TemporaryDirectory(prefix='oasis7-ci-result-') as temporary:
                 result = run(command, cwd, test_env, logical_suite, name,
-                             Path(temporary) / 'result.jsonl', expected_count=count)
+                             Path(temporary) / 'result.jsonl', expected_count=count,
+                             **timeout_kwargs)
             result = dict(result, shard=shard)
             results.parent.mkdir(parents=True, exist_ok=True)
             with results.open('a') as stream:
                 stream.write(json.dumps(result) + '\n')
         else:
-            result = run(command, cwd, test_env, logical_suite, name, results, expected_count=count)
+            result = run(command, cwd, test_env, logical_suite, name, results,
+                         expected_count=count, **timeout_kwargs)
         failed |= not result['passed']
         if result['cleanup_result'] != 'clean':
             break

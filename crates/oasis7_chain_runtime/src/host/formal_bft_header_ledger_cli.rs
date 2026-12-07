@@ -13,7 +13,7 @@ use crate::execution_bridge_real_tests::real_execution_bridge::{
     ReplayedCommittedPrefixV1, ReplayedOriginalCandidateV1,
 };
 
-use oasis7_distfs::protected_bft_v3::{
+use oasis7_protected_bft::protected_bft_v3::{
     BftPrivateRetentionCreationMarkerV1, BftSuccessorWindowSourceV1,
     LocalBftSuccessorArchiveStoreV1,
 };

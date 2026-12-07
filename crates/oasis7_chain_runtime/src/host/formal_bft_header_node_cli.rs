@@ -11,7 +11,7 @@ use crate::execution_bridge_real_tests::real_execution_bridge::{
     OriginalCandidateArchivePinV1, OriginalSourceArchivePinV1,
 };
 use oasis7_consensus::tendermint_v1::BftTimeoutsV1;
-use oasis7_distfs::protected_bft_v3::{
+use oasis7_protected_bft::protected_bft_v3::{
     BftSignerBindingV3, BftSignerKeyIdentityV3, BftSignerTrustV3, RemoteBftSignerProviderV3,
 };
 use oasis7_node::{NodeConfig, NodeReplicationConfig, NodeRole, NodeRuntime};

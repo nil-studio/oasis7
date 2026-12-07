@@ -30,6 +30,10 @@ inputs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(inputs)
 Blocked = inputs.Blocked
 
+command_spec = importlib.util.spec_from_file_location('local_command', Path(__file__).with_name('ci-local-check-command.py'))
+command_evidence = importlib.util.module_from_spec(command_spec)
+command_spec.loader.exec_module(command_evidence)
+
 # These are audited driver capabilities, not path-selection rules. New groups
 # remain selected in the report and block execution until their write and
 # evidence contracts are supported. Never turn an unknown group into a skip.
@@ -648,18 +652,24 @@ def baseline_complete(commands, base, head):
             and any(len(command) == 2 and command[1] == '-' for command in actual))
 
 
-def support_complete(commands, profiles, root=None):
+def support_complete(commands, profiles, root=None, *, allow_required_json_tier=False):
     expected = [('test', profile) for profile in profiles]
     expected.extend(('clippy', profile) for profile in profiles if profile in SUPPORT_CLIPPY_PROFILES)
     if 'oasis7_proto' in profiles:
         expected.append(('doc', 'oasis7_proto'))
     actual = []
     feature_driver = None
+    driver_path = str(root / 'tools/action_seed_codegen/check-json-features.py') if root is not None else None
     for index, item in enumerate(commands):
         command = item['argv']
-        if root is not None and command == [str(root / 'tools/action_seed_codegen/check-json-features.py')]:
-            cases = ('normal', 'raw_value', 'preserve_order', 'arbitrary_precision',
-                     'unknown_rustc', 'raw_float_roundtrip')
+        if driver_path is not None and command and command[0] == driver_path:
+            driver_tier = command_evidence.json_feature_driver_tier(command)
+            if driver_tier is None or (driver_tier == 'required' and not allow_required_json_tier):
+                return False
+            cases = (command_evidence.REQUIRED_JSON_FEATURE_CASES
+                     if driver_tier == 'required'
+                     else command_evidence.FULL_JSON_FEATURE_CASES)
+            expected_total = 10 * len(cases)
             required = {(suite, name): count for suite, count in (
                 ('action-reader-allocation-contract', 1), ('rule-reader-json-contract', 9))
                 for name in cases}
@@ -678,8 +688,8 @@ def support_complete(commands, profiles, root=None):
                 return False
             if ('action_seed_codegen' not in profiles or feature_driver is not None
                     or item.get('status') != 'passed'
-                    or type(item.get('tests_expected')) is not int or item['tests_expected'] != 60
-                    or type(item.get('tests_executed')) is not int or item['tests_executed'] != 60
+                    or type(item.get('tests_expected')) is not int or item['tests_expected'] != expected_total
+                    or type(item.get('tests_executed')) is not int or item['tests_executed'] != expected_total
                     or type(item.get('business_tests_executed')) is not int
                     or item['business_tests_executed'] != 0
                     or not all(kind in actual for kind in (
@@ -726,6 +736,29 @@ def support_complete(commands, profiles, root=None):
             and ('action_seed_codegen' not in profiles or feature_driver is not None))
 
 
+def _allow_local_required_json_tier(result):
+    input_summary = result.get('input')
+    changes = input_summary.get('changes') if isinstance(input_summary, dict) else None
+    if not isinstance(changes, list) or not changes:
+        return False
+    paths = []
+    for item in changes:
+        if not isinstance(item, dict) or not isinstance(item.get('path'), str):
+            return False
+        status = item.get('status')
+        has_old = 'old_path' in item or (isinstance(status, str) and status.startswith(('R', 'C')))
+        if has_old:
+            if not isinstance(item.get('old_path'), str):
+                return False
+            paths.append(item['old_path'])
+        paths.append(item['path'])
+    return command_evidence.allow_required_json_features_tier(
+        result.get('plan'),
+        paths,
+        allow_none_profile=True,
+    )
+
+
 def execute(root, args, result, directory, env):
     driver = root / 'scripts/ci-tests.sh'
     command_runner = Path(__file__).with_name('ci-local-check-command.py').resolve()
@@ -738,6 +771,7 @@ def execute(root, args, result, directory, env):
                         **{name: len(checks) for name, checks in ENGINEERING_CHECKS.items()})
     result['checks_expected'] = (sum(check_counts[group['name']] for group in result['groups'])
                                  if all(group['name'] in check_counts for group in result['groups']) else None)
+    allow_required_json_tier = _allow_local_required_json_tier(result)
     for index, group in enumerate(result['groups']):
         group_dir = directory / f'group-{index:02d}-{group["name"]}'
         group_dir.mkdir()
@@ -748,6 +782,7 @@ def execute(root, args, result, directory, env):
             argv += ['--plan', str(directory / 'plan.json')]
         group_env = dict(env, OASIS7_LOCAL_CHECK='1', OASIS7_LOCAL_CHECK_COMMAND_RUNNER=str(command_runner),
                          OASIS7_LOCAL_CHECK_RUN_DIR=str(group_dir), OASIS7_LOCAL_CHECK_GROUP=group['name'],
+                         OASIS7_LOCAL_ALLOW_REQUIRED_JSON_FEATURES='1' if allow_required_json_tier else '0',
                          OASIS7_PRODUCT_DOC_BASE=result['base_sha'], OASIS7_PRODUCT_DOC_HEAD=result['source_sha'])
         if group['name'] == 'doc_checker_contracts':
             # Fixture CLIs also invoke literal python/python3. Bind the same
@@ -802,7 +837,8 @@ def execute(root, args, result, directory, env):
             group.update(status='incomplete', reason='baseline command inventory is incomplete')
             raise Failed('baseline did not execute its complete input/check inventory')
         if group['name'] == 'workspace_support' and not support_complete(
-                commands, result['plan']['workspace_support_profiles'], root):
+                commands, result['plan']['workspace_support_profiles'], root,
+                allow_required_json_tier=allow_required_json_tier):
             group.update(status='incomplete', reason='support command inventory is incomplete or unexpected')
             raise Failed('workspace_support: support command inventory is incomplete or unexpected')
         expected_commands = ENGINEERING_CHECKS.get(group['name'])

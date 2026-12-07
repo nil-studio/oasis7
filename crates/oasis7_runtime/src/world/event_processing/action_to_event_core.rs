@@ -34,7 +34,6 @@ impl World {
         }
     }
 
-
     fn ensure_restricted_starter_claim_admin(&self, issuer_account_id: &str) -> Result<(), String> {
         let registry = self
             .governance_main_token_controller_registry()
@@ -108,10 +107,12 @@ impl World {
                         Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                             action_id,
                             reason: RejectReason::RuleDenied {
-                                notes: vec![super::super::movement_plan::with_forbidden_movement_note(
-                                    *to,
-                                    std::fmt::format,
-                                )],
+                                notes: vec![
+                                    super::super::movement_plan::with_forbidden_movement_note(
+                                        *to,
+                                        std::fmt::format,
+                                    ),
+                                ],
                             },
                         }))
                     }

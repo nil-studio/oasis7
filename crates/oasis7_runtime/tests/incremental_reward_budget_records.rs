@@ -1,4 +1,5 @@
 #![cfg(all(unix, not(target_arch = "wasm32")))]
+#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use oasis7_distfs::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget, PageStoreError,
 };
@@ -341,12 +342,15 @@ fn original_epochs_maps_and_ordered_duplicate_mints_cold_recover() {
     }
 }
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_reward_budget_operations.rs"]
 mod operations;
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_reward_budget_oracle.rs"]
 mod oracle;
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_reward_budget_faults.rs"]
 mod faults;
 
@@ -354,6 +358,7 @@ mod faults;
 #[path = "support/incremental_reward_budget_pages.rs"]
 mod pages;
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_reward_budget_malformed.rs"]
 mod malformed;
 
@@ -361,6 +366,7 @@ mod malformed;
 #[path = "support/incremental_reward_budget_scaling.rs"]
 mod scaling;
 
+#[cfg(feature = "test_tier_full")]
 #[path = "support/incremental_reward_budget_genesis.rs"]
 mod genesis;
 

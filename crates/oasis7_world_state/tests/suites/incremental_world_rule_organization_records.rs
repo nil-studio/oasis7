@@ -582,29 +582,37 @@ fn original_owner_fields_and_dynamic_identities_have_literal_cold_records() {
     }
 }
 
+#[cfg(feature = "test_tier_full")]
 #[path = "../support/incremental_world_rule_organization_relative_bad_roots.rs"]
 mod relative_bad_roots;
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn nested_markers_and_required_columns_are_mandatory_in_complete_raw_scan() {
     relative_bad_roots::exercise();
 }
 
+#[cfg(feature = "test_tier_full")]
 #[path = "../support/incremental_world_rule_organization_relative_transitions.rs"]
 mod relative_transitions;
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn qualified_scope_changes_and_closed_deletes_have_independent_receiver_and_cold_successors() {
     relative_transitions::exercise();
 }
 
+#[cfg(feature = "test_tier_full")]
 #[path = "../support/incremental_world_rule_organization_relative_failures.rs"]
 mod relative_failures;
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn qualified_point_failures_and_final_noop_cancellation_poison_successful_prefix() {
     relative_failures::exercise();
 }
 
+#[cfg(feature = "test_tier_full")]
 #[path = "../support/incremental_world_rule_organization_relative_genesis_failures.rs"]
 mod relative_genesis_failures;
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn qualified_genesis_failures_discard_the_combined_prefix() {
     relative_genesis_failures::exercise();
