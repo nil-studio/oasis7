@@ -207,38 +207,37 @@ mod tests {
     }
     #[test]
     fn default_generation_checks_the_actual_rule_reader_too() {
-        super::super::produce_all(&root(), true, false).unwrap();
+        crate::run_on_cached_test_worker(|| {
+            super::super::produce_all(&root(), true, false).unwrap();
+        });
     }
     #[test]
     fn new_original_action_metadata_is_generated_and_stale_output_is_rejected() {
-        let mut model = Model::load(&root()).unwrap();
-        let before = render(&model).unwrap();
-        let (_, Decl::Enum(action)) = model.types.get_mut("Action").unwrap() else {
-            panic!("Action enum")
-        };
-        let extra: syn::ItemEnum =
-            syn::parse_str("enum Extra { NewRuleAction { text: String } }").unwrap();
-        action.variants.push(extra.variants[0].clone());
-        let after = render(&model).unwrap();
-        assert!(after.values().any(|s| s.contains("NewRuleAction")));
-        assert_ne!(before, after);
-        let directory =
-            std::env::temp_dir().join(format!("o7-rule-json-generated-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
-        write_files(&directory, before, true).unwrap_err();
-        write_files(
-            &directory,
-            render(&Model::load(&root()).unwrap()).unwrap(),
-            false,
-        )
-        .unwrap();
-        assert!(
-            write_files(&directory, after.clone(), true)
-                .unwrap_err()
-                .contains("stale")
-        );
-        write_files(&directory, after.clone(), false).unwrap();
-        write_files(&directory, after, true).unwrap();
-        std::fs::remove_dir_all(directory).unwrap();
+        crate::run_on_cached_test_worker(|| {
+            let mut model = Model::load(&root()).unwrap();
+            let before = render(&model).unwrap();
+            let (_, Decl::Enum(action)) = model.types.get_mut("Action").unwrap() else {
+                panic!("Action enum")
+            };
+            let extra: syn::ItemEnum =
+                syn::parse_str("enum Extra { NewRuleAction { text: String } }").unwrap();
+            action.variants.push(extra.variants[0].clone());
+            let after = render(&model).unwrap();
+            assert!(after.values().any(|s| s.contains("NewRuleAction")));
+            assert_ne!(before, after);
+            let directory = crate::test_temp_root()
+                .join(format!("o7-rule-json-generated-{}", std::process::id()));
+            std::fs::create_dir_all(&directory).unwrap();
+            write_files(&directory, before.clone(), true).unwrap_err();
+            write_files(&directory, before, false).unwrap();
+            assert!(
+                write_files(&directory, after.clone(), true)
+                    .unwrap_err()
+                    .contains("stale")
+            );
+            write_files(&directory, after.clone(), false).unwrap();
+            write_files(&directory, after, true).unwrap();
+            std::fs::remove_dir_all(directory).unwrap();
+        });
     }
 }

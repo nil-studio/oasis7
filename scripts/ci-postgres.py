@@ -28,35 +28,70 @@ def contract(root, plan):
     trusted = json.loads(git('show', plan['policy_sha'] + ':' + CONFIG)).get(KEY)
     descriptor = trusted if trusted is not None else json.loads((root / CONFIG).read_text())[KEY]
     target = descriptor['target']
-    if (set(descriptor) != {'version', 'group', 'runner', 'server_version_num', 'module', 'source', 'target', 'case'}
+    base_keys = {'version', 'group', 'runner', 'server_version_num', 'module', 'source', 'target', 'case'}
+    if (not isinstance(descriptor, dict) or set(descriptor) not in (base_keys, base_keys | {'handoff'})
             or descriptor['version'] != 1 or descriptor['group'] != 'distfs'
             or descriptor['runner'] != 'scripts/ci-postgres.py'
             or type(descriptor['server_version_num']) is not int
+            or not isinstance(target, dict)
             or set(target) != {'package', 'target_kind', 'target_name', 'default_features', 'features'}
             or target['target_kind'] != 'lib' or target['default_features'] is not True or target['features'] != []
-            or any(not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9-]*', target[key]) for key in ('package', 'target_name'))
+            or any(not isinstance(target[key], str)
+                   or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9-]*', target[key])
+                   for key in ('package', 'target_name'))
+            or not isinstance(descriptor['case'], str)
             or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9]*(?:::[A-Za-z_][A-Za-z_0-9]*)+', descriptor['case'])):
         raise ValueError('invalid PostgreSQL test contract')
     paths = [descriptor[key] for key in ('module', 'source')]
-    if any(Path(path).is_absolute() or '..' in Path(path).parts or not path.endswith('.rs') for path in paths):
+    if any(not isinstance(path, str) or Path(path).is_absolute() or '..' in Path(path).parts or not path.endswith('.rs') for path in paths):
         raise ValueError('invalid PostgreSQL source proof paths')
+    handoff = descriptor.get('handoff')
+    handoff_paths = []
+    if handoff is not None:
+        if (not isinstance(handoff, dict) or set(handoff) != {'package', 'target_name', 'module', 'source'}
+                or any(not isinstance(handoff[key], str)
+                       or not re.fullmatch(r'[A-Za-z_][A-Za-z_0-9-]*', handoff[key])
+                       for key in ('package', 'target_name'))
+                or handoff['package'] == target['package']):
+            raise ValueError('invalid PostgreSQL handoff contract')
+        handoff_paths = [handoff['module'], handoff['source']]
+        if (any(not isinstance(path, str) or Path(path).is_absolute() or '..' in Path(path).parts
+                or not path.endswith('.rs') for path in handoff_paths)
+                or handoff['source'] != handoff['module'][:-3] + '/tests.rs'
+                or handoff['module'] == descriptor['module']
+                or handoff['source'] == descriptor['source']):
+            raise ValueError('invalid PostgreSQL handoff source proof paths')
     for ref in refs:
         git('cat-file', '-e', ref + '^{commit}')
     present = {ref: bool(git('ls-tree', '--name-only', ref, '--', *paths)) for ref in refs}
+    handoff_present = ({ref: bool(git('ls-tree', '--name-only', ref, '--', *handoff_paths)) for ref in refs}
+                       if handoff is not None else {ref: False for ref in refs})
     source, policy = plan['source_sha'], plan['policy_sha']
+    tested = plan['tested_sha']
     historical = (trusted is not None and plan.get('execution_profile') in ('periodic-full', 'candidate-full')
-                  and source == plan['tested_sha'] and source != policy and not present[source]
+                  and source == tested and source != policy
+                  and not present[source] and not handoff_present[source]
                   and git('merge-base', source, policy) == source)
-    required = any(present.values()) and not historical
+    required = (any(present.values()) or any(handoff_present.values())) and not historical
+    base_descriptor = {key: value for key, value in descriptor.items() if key != 'handoff'}
+    if handoff is not None and handoff_present[tested] and not present[tested]:
+        effective = dict(
+            base_descriptor,
+            module=handoff['module'],
+            source=handoff['source'],
+            target=dict(target, package=handoff['package'], target_name=handoff['target_name']),
+        )
+    else:
+        effective = base_descriptor
     selected = plan.get(KEY)
     if trusted is None:
         if selected is not None or required:
             raise ValueError('old policy cannot authorize a PostgreSQL product test')
-    elif (not isinstance(selected, dict) or selected != dict(descriptor, required=required, proof_refs=selected.get('proof_refs'))
+    elif (not isinstance(selected, dict) or selected != dict(effective, required=required, proof_refs=selected.get('proof_refs'))
           or type(selected['required']) is not bool or not isinstance(selected['proof_refs'], list)
           or len(selected['proof_refs']) != len(refs) or set(selected['proof_refs']) != refs):
         raise ValueError('missing or changed trusted PostgreSQL execution proof')
-    return descriptor, required
+    return effective, required
 
 
 def probe(host, port, expected_version):

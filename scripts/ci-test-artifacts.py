@@ -639,9 +639,13 @@ def load_distfs_clippy_commands(scope_config=None):
            or not isinstance(caps.get(pkg), dict)
            or type(caps[pkg].get('ordinary_package')) is not bool for pkg in members):
         raise ValueError('invalid DistFS Clippy command owners')
-    libraries = sorted(pkg for pkg in members if caps[pkg]['ordinary_package'])
-    endpoints = [pkg for pkg in members if not caps[pkg]['ordinary_package']]
-    if len(libraries) != 2 or len(endpoints) != 1:
+    endpoint_pkg = ((config.get('artifact_build_contracts') or {}).get('endpoint_binary') or {}).get('package')
+    if endpoint_pkg is None:
+        endpoints = [pkg for pkg in members if not caps[pkg]['ordinary_package']]
+    else:
+        endpoints = [pkg for pkg in members if pkg == endpoint_pkg and not caps[pkg]['ordinary_package']]
+    libraries = sorted(pkg for pkg in members if pkg not in endpoints)
+    if len(libraries) < 2 or len(endpoints) != 1:
         raise ValueError('incomplete DistFS Clippy command owners')
     expected_libraries = [arg for pkg in libraries for arg in ('-p', pkg)] + ['--lib']
     endpoint = commands[1]

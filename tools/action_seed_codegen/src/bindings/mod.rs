@@ -14,6 +14,7 @@ mod audit;
 mod effects;
 mod locked;
 mod lookup;
+use lookup::{LookupHitCache, LookupMissDepsCache};
 mod macro_imports;
 mod method_scope;
 mod semantics;
@@ -85,6 +86,9 @@ struct Dependency {
     semantic: String,
 }
 
+type VerifiedDerivesCache = BTreeMap<(String, String), Result<Vec<(String, String)>, String>>;
+type VerifiedGeneratedTypesCache = BTreeMap<(String, String), String>;
+
 #[derive(Clone)]
 pub(super) struct Graph {
     root: PathBuf,
@@ -102,7 +106,16 @@ pub(super) struct Graph {
     effect_methods: RefCell<BTreeMap<String, BTreeSet<String>>>,
     pinned_macro_sources: RefCell<BTreeSet<(String, String)>>,
     lookup_miss_cache: RefCell<BTreeSet<(String, String, bool, bool)>>,
+    lookup_miss_deps: RefCell<LookupMissDepsCache>,
+    lookup_hit_cache: RefCell<LookupHitCache>,
+    lookup_depths: RefCell<BTreeMap<String, usize>>,
+    lookup_dep_frames: RefCell<Vec<BTreeSet<String>>>,
+    min_cycle_depth: Cell<usize>,
     lookup_cycle_hits: Cell<u64>,
+    file_modules: RefCell<BTreeMap<PathBuf, Result<String, String>>>,
+    verified_generated_types: RefCell<VerifiedGeneratedTypesCache>,
+    verified_derives: RefCell<VerifiedDerivesCache>,
+    static_attributes_audited: Cell<bool>,
     recording: Cell<bool>,
     loading: BTreeSet<PathBuf>,
 }
@@ -289,17 +302,116 @@ impl Graph {
             effect_methods: RefCell::new(BTreeMap::new()),
             pinned_macro_sources: RefCell::new(BTreeSet::new()),
             lookup_miss_cache: RefCell::new(BTreeSet::new()),
+            lookup_miss_deps: RefCell::new(BTreeMap::new()),
+            lookup_hit_cache: RefCell::new(BTreeMap::new()),
+            lookup_depths: RefCell::new(BTreeMap::new()),
+            lookup_dep_frames: RefCell::new(Vec::new()),
+            min_cycle_depth: Cell::new(usize::MAX),
             lookup_cycle_hits: Cell::new(0),
+            file_modules: RefCell::new(BTreeMap::new()),
+            verified_generated_types: RefCell::new(BTreeMap::new()),
+            verified_derives: RefCell::new(BTreeMap::new()),
+            static_attributes_audited: Cell::new(false),
             recording: Cell::new(true),
             loading: BTreeSet::new(),
         };
         graph.load_dependencies()?;
         for package in OWNERS {
-            let file = PathBuf::from(format!("crates/{package}/src/lib.rs"));
-            let key = graph.load_file(package, Vec::new(), file, "crate root".into())?;
-            graph.roots.insert(package.into(), key);
+            graph.load_owner_package(package)?;
         }
         Ok(graph)
+    }
+
+    #[cfg(not(test))]
+    fn load_owner_package(&mut self, package: &str) -> Result<(), String> {
+        let file = PathBuf::from(format!("crates/{package}/src/lib.rs"));
+        let key = self.load_file(package, Vec::new(), file, "crate root".into())?;
+        self.roots.insert(package.into(), key);
+        Ok(())
+    }
+
+    #[cfg(test)]
+    fn load_owner_package(&mut self, package: &str) -> Result<(), String> {
+        use std::collections::HashMap;
+        type PackageSnapshot = (String, Vec<(String, Module)>);
+        type PackageCacheMap = HashMap<(String, [u8; 32]), PackageSnapshot>;
+        thread_local! {
+            static PACKAGE_CACHE: RefCell<PackageCacheMap> = RefCell::new(HashMap::new());
+        }
+        fn hash_src_tree(base: &Path, dir: &Path, hasher: &mut blake3::Hasher) -> Option<()> {
+            let mut entries = Vec::new();
+            for entry in std::fs::read_dir(dir).ok()? {
+                let entry = entry.ok()?;
+                let ft = entry.file_type().ok()?;
+                if ft.is_symlink() {
+                    return None;
+                }
+                entries.push((entry.path(), ft.is_dir()));
+            }
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            for (path, is_dir) in entries {
+                let rel = path.strip_prefix(base).ok()?.to_str()?;
+                if is_dir {
+                    hasher.update(b"D\0");
+                    hasher.update(rel.as_bytes());
+                    hasher.update(b"\0");
+                    hash_src_tree(base, &path, hasher)?;
+                } else {
+                    let bytes = std::fs::read(&path).ok()?;
+                    hasher.update(b"F\0");
+                    hasher.update(rel.as_bytes());
+                    hasher.update(b"\0");
+                    hasher.update(&(bytes.len() as u64).to_le_bytes());
+                    hasher.update(&bytes);
+                }
+            }
+            Some(())
+        }
+        let pkg_dir = self.root.join(format!("crates/{package}"));
+        let src_dir = pkg_dir.join("src");
+        let digest = if !pkg_dir
+            .symlink_metadata()
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(true)
+            && src_dir.is_dir()
+        {
+            let mut hasher = blake3::Hasher::new();
+            hash_src_tree(&src_dir, &src_dir, &mut hasher).map(|()| *hasher.finalize().as_bytes())
+        } else {
+            None
+        };
+        if let Some(digest) = digest {
+            let cache_key = (package.to_owned(), digest);
+            if let Some((root_key, modules)) =
+                PACKAGE_CACHE.with(|cache| cache.borrow().get(&cache_key).cloned())
+            {
+                self.roots.insert(package.into(), root_key);
+                for (k, m) in modules {
+                    self.modules.insert(k, m);
+                }
+                return Ok(());
+            }
+            let file = PathBuf::from(format!("crates/{package}/src/lib.rs"));
+            let key = self.load_file(package, Vec::new(), file, "crate root".into())?;
+            let modules = self
+                .modules
+                .iter()
+                .filter(|(_, m)| m.package == package)
+                .map(|(k, m)| (k.clone(), m.clone()))
+                .collect::<Vec<_>>();
+            self.roots.insert(package.into(), key.clone());
+            let src_prefix = format!("crates/{package}/src/");
+            if modules.iter().all(|(_, m)| m.file.starts_with(&src_prefix)) {
+                PACKAGE_CACHE.with(|cache| {
+                    cache.borrow_mut().insert(cache_key, (key, modules));
+                });
+            }
+            return Ok(());
+        }
+        let file = PathBuf::from(format!("crates/{package}/src/lib.rs"));
+        let key = self.load_file(package, Vec::new(), file, "crate root".into())?;
+        self.roots.insert(package.into(), key);
+        Ok(())
     }
 
     fn record(&self, key: String, value: String) {
@@ -761,6 +873,7 @@ impl Graph {
         match definition {
             Definition::Alias(id, alias) => {
                 let visit = format!("alias:{}::{}", key, id.name);
+                self.note_lookup_visit(&visit);
                 if !seen.insert(visit.clone()) {
                     return Err(format!("cyclic alias {visit}"));
                 }
@@ -1022,38 +1135,6 @@ impl Graph {
             names.insert(0, "::".into())
         }
         self.resolve(key, &names, seen)
-    }
-
-    fn file_module(&self, file: &Path) -> Result<String, String> {
-        let depth = self
-            .modules
-            .values()
-            .filter(|m| m.file == file)
-            .map(|m| m.path.len())
-            .min()
-            .ok_or_else(|| format!("unloaded source {}", file.display()))?;
-        let candidates = self
-            .modules
-            .iter()
-            .filter(|(_, m)| m.file == file && m.path.len() == depth)
-            .map(|(key, _)| key.clone())
-            .collect::<Vec<_>>();
-        if candidates.len() != 1 {
-            return Err(format!("ambiguous declaration module {}", file.display()));
-        }
-        Ok(candidates[0].clone())
-    }
-
-    pub fn definition(&self, file: &Path, name: &str) -> Result<Identity, String> {
-        let key = self.file_module(file)?;
-        let node = self.modules[&key]
-            .definitions
-            .get(name)
-            .ok_or("declaration identity missing")?;
-        let [Definition::Type(id)] = node.as_slice() else {
-            return Err("ambiguous declaration identity".into());
-        };
-        Ok(id.clone())
     }
 }
 
