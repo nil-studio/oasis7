@@ -47,8 +47,18 @@ class HistoricalRetirementRouteProbe(unittest.TestCase):
             try:
                 config = json.loads(git('show', before + ':' + scope_path))
                 enabled = dict(config, **{field: 1})
-                policy = synth(before, {scope_path: json.dumps(enabled).encode()})
-                candidate = synth(policy, {path: git('show', after + ':' + path) for path in paths})
+                # Historical v1 predates source_rules. Normalize only the
+                # synthetic counterfactual, identically on both trees.
+                registry_path = paths[1]
+                registries = [json.loads(git('show', ref + ':' + registry_path))
+                              for ref in (before, after)]
+                self.assertTrue(all('source_rules' not in doc for doc in registries))
+                for doc in registries:
+                    doc['source_rules'] = []
+                policy = synth(before, {scope_path: json.dumps(enabled).encode(),
+                                        registry_path: json.dumps(registries[0]).encode()})
+                candidate = synth(policy, {paths[0]: git('show', after + ':' + paths[0]),
+                                           registry_path: json.dumps(registries[1]).encode()})
                 mixed = synth(candidate, {'scripts/tests/ci-bin-ownership.test.py':
                     git('show', after + ':scripts/tests/ci-bin-ownership.test.py')})
                 # Compare real Git objects through the merged planner, with the
@@ -81,10 +91,15 @@ class HistoricalRetirementRouteProbe(unittest.TestCase):
                                      {k: v for k, v in new.items() if k not in ('architecture', 'reasons')})
                     self.assertEqual(plans['mixed']['architecture']['mode'], 'full')
                     self.assertEqual(plans['historical_original']['architecture']['mode'], 'full')
-                    emit(event='complete', elapsed_seconds=round(time.monotonic() - started, 3),
-                         historical_profiles=len(roots), actual_route=new['architecture']['mode'],
-                         retained_package_count=len(new['architecture']['packages']),
-                         note='synthetic exact-path counterfactual, not production capability or build proof')
+                    actual_route = new['architecture']['mode']
+                    emit(event='complete' if actual_route == 'targeted' else 'blocked',
+                         elapsed_seconds=round(time.monotonic() - started, 3),
+                         historical_profiles=len(roots), actual_route=actual_route,
+                         retained_package_count=(len(new['architecture']['packages'])
+                                                 if actual_route == 'targeted' else None),
+                         note='schema-normalized exact-path counterfactual, not production capability or build proof')
+                    self.assertEqual(actual_route, 'targeted', new['reasons'])
+                    self.assertEqual(new['architecture']['registry_retirement_version'], 1)
                 finally:
                     os.chdir(original_cwd)
             except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
