@@ -70,13 +70,18 @@ pub(crate) fn prepare_at_depth<C: FnMut() -> bool>(
     ctx: &mut ControlPageContext<'_, C>,
     depth: usize,
 ) -> ControlResult<MemoryReservation> {
+    prepare_for_schema(value, ctx, depth, super::generated::DIAGNOSTIC_SCHEMA_BYTES)
+}
+pub(super) fn prepare_for_schema<C: FnMut() -> bool>(
+    value: &Value,
+    ctx: &mut ControlPageContext<'_, C>,
+    depth: usize,
+    schema_bytes: usize,
+) -> ControlResult<MemoryReservation> {
     let maximum = source_max(value, ctx, depth)?;
     // One input-bearing scalar + the largest real schema field/variant list.
     // Debug UTF-8/control escaping has at most six output bytes/input byte.
-    let text = add(
-        add(mul(maximum, 6)?, super::generated::DIAGNOSTIC_SCHEMA_BYTES)?,
-        SCALAR_TEXT_BYTES,
-    )?;
+    let text = add(add(mul(maximum, 6)?, schema_bytes)?, SCALAR_TEXT_BYTES)?;
     // String amortized growth + into_boxed_str shrinking can retain old/new
     // allocations, while a fixed Serde bridge marker coexists with the first
     // original error. Both ErrorImpl roots and four text capacities are held.

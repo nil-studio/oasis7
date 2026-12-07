@@ -423,7 +423,13 @@ impl<'a, 'io, C: FnMut() -> bool> Budget<'a, 'io, C> {
         ctx: &'a mut ControlPageContext<'io, C>,
         maximum: usize,
     ) -> std::result::Result<Self, ControlPageError> {
-        let bytes = size_of::<crate::rules::RuleDecision>();
+        Self::new_for::<crate::rules::RuleDecision>(ctx, maximum)
+    }
+    pub(super) fn new_for<T>(
+        ctx: &'a mut ControlPageContext<'io, C>,
+        maximum: usize,
+    ) -> std::result::Result<Self, ControlPageError> {
+        let bytes = size_of::<T>();
         if bytes > maximum {
             return Err(
                 oasis7_formal_protocol::incremental_value::ValueTreeError::ResourceLimited(

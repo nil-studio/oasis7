@@ -509,7 +509,12 @@ where
     if let Some(overlay) = industry_overlay {
         overlay.serialize_factory_fields(state, &mut output)?;
     } else {
-        output.serialize_field("factories", &state.factories)?;
+        // Factory rows replace one field; the remaining industry fields below
+        // continue to use their canonical sources.
+        match tick_overlay.filter(|overlay| overlay.factories.is_some()) {
+            Some(overlay) => overlay.serialize_factories(&mut output)?,
+            None => output.serialize_field("factories", &state.factories)?,
+        }
         output.serialize_field("retired_factory_ids", &state.retired_factory_ids)?;
         output.serialize_field(
             "settled_factory_build_ids",

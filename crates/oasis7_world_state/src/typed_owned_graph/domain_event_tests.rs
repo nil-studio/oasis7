@@ -85,7 +85,7 @@ fn action_rejected_can_borrow_an_already_owned_reason() {
     };
     assert_eq!(*action_id, 42);
     assert_eq!(reason, &source);
-    assert!(body.uses_budget(&memory));
+    assert!(body.fee.uses_budget(&memory));
     drop(body);
     assert_eq!(memory.used(), 1024);
     drop(ctx);

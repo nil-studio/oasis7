@@ -23,6 +23,9 @@ pub struct OwnedRuleJsonError {
     fee: MemoryReservation,
 }
 impl OwnedRuleJsonError {
+    pub(super) fn from_funded(error: Error, fee: MemoryReservation) -> Self {
+        Self { error, fee }
+    }
     pub fn error(&self) -> &Error {
         &self.error
     }

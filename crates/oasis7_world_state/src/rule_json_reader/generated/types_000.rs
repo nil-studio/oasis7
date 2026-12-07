@@ -754,6 +754,13 @@ json_enum!(oasis7_agent_api::world_action::FinalityKeyRotationRoleV1,"FinalityKe
 "NewKeyPossession"=>NewKeyPossession,
 });
 
+// Source: crates/oasis7_client_api/src/safe_alternative.rs :: FineGrainedMoveRequestV1
+json_struct!(oasis7_client_api::safe_alternative::FineGrainedMoveRequestV1, "FineGrainedMoveRequestV1", true {
+    goal:("goal",String,required,required),
+    waypoints:("waypoints",Vec<oasis7_agent_api::world_action::GeoPos>,required,required),
+    arrival_tick:("arrival_tick",Option<u64>,default,required),
+});
+
 // Source: crates/oasis7_wasm_abi/src/lib.rs :: GameplayContract
 json_struct!(oasis7_wasm_abi::GameplayContract, "GameplayContract", false {
     kind:("kind",oasis7_wasm_abi::GameplayModuleKind,required,required),
@@ -889,11 +896,4 @@ json_enum!(oasis7_agent_api::world_action::IndustrialWorkCommandV1,"IndustrialWo
 "release_lot"=>ReleaseLot{
     lot_ref:("lot_ref",oasis7_agent_api::world_action::IndustrialRefV1,required,required),
 },
-});
-
-// Source: crates/oasis7_agent_api/src/world_action/main_token.rs :: MainTokenBurnPolicy
-json_struct!(oasis7_agent_api::world_action::MainTokenBurnPolicy, "MainTokenBurnPolicy", false {
-    gas_base_fee_burn_bps:("gas_base_fee_burn_bps",u32,required,required),
-    slash_burn_bps:("slash_burn_bps",u32,required,required),
-    module_fee_burn_bps:("module_fee_burn_bps",u32,required,required),
 });

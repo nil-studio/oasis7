@@ -110,7 +110,9 @@ mod allocation;
 mod diagnostics;
 pub(crate) use diagnostics::prepare_at_depth as prepare_rule_json_diagnostic;
 mod paid;
+mod safe_alternative;
 pub use paid::{OwnedRuleJsonError, OwnedTickRuleDecision, TickRuleDecodeFailure};
+pub use safe_alternative::OwnedTickSafeAlternativeCommand;
 mod content;
 mod number;
 fn extra_sequence(input: Input<'_>, actual: usize, expected: usize) -> Error {

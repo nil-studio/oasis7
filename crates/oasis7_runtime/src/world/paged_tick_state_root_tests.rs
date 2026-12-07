@@ -12,6 +12,36 @@ use oasis7_world_state::control_page_cbor::{
     ControlPageContext, ModuleRuntimeChargeEventParts, ModuleStateUpdateParts, WorldEventBodyParts,
 };
 use std::collections::BTreeMap;
+fn factory(factory_id: &str, durability_ppm: i64) -> oasis7_world_state::state::FactoryState {
+    oasis7_world_state::state::FactoryState {
+        factory_id: factory_id.to_owned(),
+        site_id: "site.factory-row".to_owned(),
+        builder_agent_id: "builder.factory-row".to_owned(),
+        spec: oasis7_wasm_abi::FactoryModuleSpec {
+            factory_id: factory_id.to_owned(),
+            display_name: "Factory Row".to_owned(),
+            tier: 1,
+            tags: Vec::new(),
+            build_cost: Vec::new(),
+            build_time_ticks: 1,
+            base_power_draw: 0,
+            recipe_slots: 1,
+            throughput_bps: 10_000,
+            maintenance_per_tick: 1,
+        },
+        input_ledger: crate::MaterialLedgerId::world(),
+        output_ledger: crate::MaterialLedgerId::world(),
+        durability_ppm,
+        production: crate::FactoryProductionState::default(),
+        site_authority_revision: None,
+        site_location_id: None,
+        location_anchor_revision: None,
+        construction_power_profile_key: None,
+        construction_power_profile_revision: None,
+        built_at: 1,
+    }
+}
+
 fn owner(world: World, p: &Pages) -> PagedActionWorld<Pages> {
     let owner = bootstrap(world, p);
     let mut io = quota();
@@ -45,6 +75,10 @@ fn prefix_root_matches_hot_clock_actor_mailbox_material_module_and_runtime_charg
         MaterialLedgerId::world(),
         BTreeMap::from([("ore".into(), 9)]),
     );
+    original
+        .state
+        .factories
+        .insert("outer.factory".into(), factory("embedded.factory", 700_000));
     let owner = owner(original, &p);
     let base = &owner.state().world;
     let mut hot = base.clone();
@@ -67,6 +101,7 @@ fn prefix_root_matches_hot_clock_actor_mailbox_material_module_and_runtime_charg
         .unwrap()
         .at_ordinary_tick(clock);
     let mut agents = AgentRows::new(base);
+    let mut factories = FactoryRows::new(base);
     let mut materials = MaterialRows::new(&base.state.material_ledgers, &base.state.materials);
     for event in [
         DomainEvent::AgentRegistered {
@@ -95,8 +130,56 @@ fn prefix_root_matches_hot_clock_actor_mailbox_material_module_and_runtime_charg
         });
         hot.append_event(WorldEventBody::Domain(event), None)
             .unwrap();
-        let root = prefix_state_root(base, &stage, &agents, &materials, clock, &control).unwrap();
+        let root = prefix_state_root(
+            base,
+            &stage,
+            TickRootRows {
+                agents: &agents,
+                materials: &materials,
+                factories: &factories,
+            },
+            clock,
+            &control,
+        )
+        .unwrap();
         assert_eq!(&*root, &hot.current_state_root_hash().unwrap());
+    }
+    // Compare real Hot publication after each sparse update, including clamp,
+    // replacement, and an embedded ID that must not match the outer map key.
+    for (factory_id, durability_ppm) in [
+        ("outer.factory", 600_000),
+        ("embedded.factory", 111_111),
+        ("outer.factory", 1_000_001),
+        ("outer.factory", -1),
+    ] {
+        let event = DomainEvent::FactoryDurabilityChanged {
+            factory_id: factory_id.into(),
+            previous_durability_ppm: 123,
+            durability_ppm,
+            reason: "wear".into(),
+        };
+        control.with_io(|_, _, _, ctx| {
+            factories.contribute_durability_event(&event, ctx).unwrap();
+        });
+        hot.append_event(WorldEventBody::Domain(event), None)
+            .unwrap();
+        let root = prefix_state_root(
+            base,
+            &stage,
+            TickRootRows {
+                agents: &agents,
+                materials: &materials,
+                factories: &factories,
+            },
+            clock,
+            &control,
+        )
+        .unwrap();
+        assert_eq!(&*root, &hot.current_state_root_hash().unwrap());
+        assert_eq!(
+            base.state.factories["outer.factory"].durability_ppm,
+            700_000
+        );
     }
     let update = oasis7_wasm_abi::ModuleStateUpdate {
         module_id: "module".into(),
@@ -148,15 +231,36 @@ fn prefix_root_matches_hot_clock_actor_mailbox_material_module_and_runtime_charg
     stage.append_indexed_module_event(&control, paid).unwrap();
     hot.append_event(WorldEventBody::ModuleRuntimeCharged(charge), None)
         .unwrap();
-    let root = prefix_state_root(base, &stage, &agents, &materials, clock, &control).unwrap();
+    let root = prefix_state_root(
+        base,
+        &stage,
+        TickRootRows {
+            agents: &agents,
+            materials: &materials,
+            factories: &factories,
+        },
+        clock,
+        &control,
+    )
+    .unwrap();
     assert_eq!(&*root, &hot.current_state_root_hash().unwrap());
-    assert!(base.state.agents.get("new").is_none());
+    assert!(!base.state.agents.contains_key("new"));
     assert_eq!(base.state.agents["payer"].state.pos, pos);
     let other = base.clone();
     let wrong = AgentRows::new(&other);
     let before = memory.used();
     assert!(matches!(
-        prefix_state_root(base, &stage, &wrong, &materials, clock, &control),
+        prefix_state_root(
+            base,
+            &stage,
+            TickRootRows {
+                agents: &wrong,
+                materials: &materials,
+                factories: &factories
+            },
+            clock,
+            &control
+        ),
         Err(PagedActionError::Invalid("tick root source fields differ"))
     ));
     assert!(memory.used() <= before, "foreign source allocated a root");

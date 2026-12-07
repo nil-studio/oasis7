@@ -1,6 +1,7 @@
 //! Current implemented Tick fields through the original canonical root kernel.
 //! No root here qualifies unimplemented action families, publication or Ready.
 use super::agents::AgentRows;
+use super::factories::FactoryRows;
 use super::materials::MaterialRows;
 use crate::world::capability_authorization_command_stage::{
     IndexedCommandControl, TrustedCommandStage,
@@ -53,11 +54,16 @@ fn pay_string_map<K, V, C: FnMut() -> bool>(
     Ok(())
 }
 
+pub(super) struct TickRootRows<'a, 'base> {
+    pub(super) agents: &'a AgentRows<'base>,
+    pub(super) materials: &'a MaterialRows<'base>,
+    pub(super) factories: &'a FactoryRows<'base>,
+}
+
 pub(super) fn prefix_state_root<R, W, C>(
     world: &World,
     stage: &TrustedCommandStage<'_>,
-    agents: &AgentRows<'_>,
-    materials: &MaterialRows<'_>,
+    rows: TickRootRows<'_, '_>,
     clock: TickClockDelta,
     control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
 ) -> Result<ReservedValue<String>, PagedActionError>
@@ -66,21 +72,39 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    let TickRootRows {
+        agents,
+        materials,
+        factories,
+    } = rows;
     let fields = stage.indexed_state_root_fields(control)?;
     control.with_io(|tx, _, _, ctx| {
         tx.contribute(|_| {
             ctx.contribute(|ctx| {
                 ctx.qualify_owned_control_allocations()?;
-                ctx.charge_work(5, 0)?;
+                ctx.charge_work(6, 0)?;
                 if !std::ptr::eq(world, fields.base)
                     || !std::ptr::eq(world, agents.projection_base())
                     || !materials.projection_base_matches(&world.state)
+                    || !factories.projection_base_matches(&world.state)
                     || fields.now != clock.time()
                 {
                     return Err(PagedActionError::Invalid("tick root source fields differ"));
                 }
                 let agents = agents.projection(fields.agent_resources, ctx)?;
                 let material_view = materials.projection(ctx)?;
+                let factories = factories.projection(ctx)?;
+                // Each serialization validates the exact outer-key sequence and
+                // original borrowed row pointer; pay both passes before hashing.
+                ctx.charge_work(2 * (factories.rows.len() as u64 + 1), 0)?;
+                for row in &factories.rows {
+                    let bytes = row
+                        .id
+                        .len()
+                        .checked_mul(4)
+                        .ok_or(PagedActionError::Invalid("tick root factory key work"))?;
+                    ctx.charge_work(2, bytes as u64)?;
+                }
                 // The existing map projections perform membership/get operations in
                 // addition to serializing their output. Pay both actual state passes
                 // before entering those original serializer implementations.
@@ -161,6 +185,7 @@ where
                         time: clock.time(),
                         agents: &agents.rows,
                         materials: material_view,
+                        factories: Some(&factories.rows),
                     });
                 let result = super::super::super::fields::hash_projection(world, &projection, ctx);
                 validation.finish(result).map_err(stage_error)

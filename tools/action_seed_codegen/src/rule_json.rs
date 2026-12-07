@@ -15,10 +15,13 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
 }
 fn render(model: &Model) -> Result<BTreeMap<String, String>, String> {
     let mut files = BTreeMap::new();
+    let rule_types = model.closure_from(&["RuleDecision"])?;
+    let safe_types = model.closure_from(&["SafeAlternativeCommandV1"])?;
     let mut diagnostic_schema_bytes = 0usize;
+    let mut safe_diagnostic_schema_bytes = 0usize;
     let mut chunks = Vec::new();
     let mut chunk = String::new();
-    for name in model.closure_from(&["RuleDecision"])? {
+    for name in model.closure_from(&["RuleDecision", "SafeAlternativeCommandV1"])? {
         let (path, decl) = &model.types[&name];
         model
             .graph
@@ -30,7 +33,13 @@ fn render(model: &Model) -> Result<BTreeMap<String, String>, String> {
         if !Model::derived(decl, "Deserialize") {
             return Err(format!("unreviewed Rule JSON Deserialize {name}"));
         }
-        diagnostic_schema_bytes = diagnostic_schema_bytes.max(diagnostic_bound(&name, decl)?);
+        let bound = diagnostic_bound(&name, decl)?;
+        if rule_types.contains(&name) {
+            diagnostic_schema_bytes = diagnostic_schema_bytes.max(bound);
+        }
+        if safe_types.contains(&name) {
+            safe_diagnostic_schema_bytes = safe_diagnostic_schema_bytes.max(bound);
+        }
         let ty = model.name(&name)?;
         let mut source = format!("// Source: {} :: {name}\n", path.display());
         match decl {
@@ -105,6 +114,9 @@ fn render(model: &Model) -> Result<BTreeMap<String, String>, String> {
     );
     modules +=
         &format!("pub(super) const DIAGNOSTIC_SCHEMA_BYTES: usize = {diagnostic_schema_bytes};\n");
+    modules += &format!(
+        "pub(super) const SAFE_ALTERNATIVE_DIAGNOSTIC_SCHEMA_BYTES: usize = {safe_diagnostic_schema_bytes};\n"
+    );
     for (i, chunk) in chunks.iter().enumerate() {
         let name = format!("types_{i:03}");
         modules += &format!("mod {name};\n");
@@ -250,6 +262,42 @@ mod tests {
             .parent()
             .unwrap()
             .to_owned()
+    }
+    #[test]
+    fn safe_alternative_root_is_generated_without_changing_rule_diagnostic_bound() {
+        crate::run_on_cached_test_worker(|| {
+            let mut model = Model::load(&root()).unwrap();
+            let before = render(&model).unwrap();
+            assert!(
+                before
+                    .values()
+                    .any(|source| source.contains("SafeAlternativeCommandV1"))
+            );
+            let (_, Decl::Struct(command)) =
+                model.types.get_mut("SafeAlternativeCommandV1").unwrap()
+            else {
+                panic!("command struct");
+            };
+            let field: syn::Field = syn::parse_quote!(pub future_identity: String);
+            let Fields::Named(fields) = &mut command.fields else {
+                panic!("named fields");
+            };
+            fields.named.push(field);
+            let after = render(&model).unwrap();
+            assert!(
+                after
+                    .values()
+                    .any(|source| source.contains("future_identity"))
+            );
+            let bound = |files: &BTreeMap<String, String>| {
+                files["mod.rs"]
+                    .lines()
+                    .find(|line| line.contains("const DIAGNOSTIC_SCHEMA_BYTES:"))
+                    .unwrap()
+                    .to_owned()
+            };
+            assert_eq!(bound(&before), bound(&after));
+        });
     }
     #[test]
     fn default_generation_checks_the_actual_rule_reader_too() {

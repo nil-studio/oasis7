@@ -305,7 +305,6 @@ fn complete_empty_rule_route_matches_hot_for_move_and_other_action_without_worke
         let parts = stage.into_indexed_parts().unwrap();
         assert!(parts.events.is_empty(), "empty Rule phase emitted an audit");
         drop(parts);
-        drop(sources);
         drop(control);
         drop(ctx);
         drop(tx);
@@ -481,7 +480,6 @@ fn actual_rule_invocation_builds_paid_input_and_keeps_missing_artifact_failure_b
             .all(|event| !matches!(event.body, crate::WorldEventBody::RuleDecisionRecorded(_)))
     );
     drop(parts);
-    drop(sources);
     drop(control);
     drop(ctx);
     drop(tx);
@@ -882,7 +880,6 @@ fn route_publication_and_rule_audit_trim_between_phases_but_not_inside_a_phase()
     drop(decision);
     drop(output);
     drop(stage);
-    drop(sources);
     drop(control);
     drop(ctx);
     drop(tx);

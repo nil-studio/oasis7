@@ -21,6 +21,15 @@ impl Serialize for WorldStateProjection<'_> {
     {
         if let Some(tick) = self.tick_overlay.as_ref()
             && (!tick.agents.windows(2).all(|pair| pair[0].id < pair[1].id)
+                || tick.factories.is_some_and(|rows| {
+                    rows.len() != self.state.factories.len()
+                        || rows
+                            .iter()
+                            .zip(&self.state.factories)
+                            .any(|(row, (id, factory))| {
+                                row.id != id || !std::ptr::eq(row.factory, factory)
+                            })
+                })
                 || self.body_overlay.is_some()
                 || self.world_rule_overlay.is_some()
                 || self.command_agent_resources.is_some()

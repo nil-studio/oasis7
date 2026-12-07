@@ -54,6 +54,7 @@ mod body_projection;
 mod command_projection;
 pub mod core_policy_transition;
 mod factory_authority;
+pub mod factory_durability_projection;
 pub mod profile_governance_validation;
 pub(crate) use factory_authority::canonical_factory_profile_matches_spec;
 mod formal_retention_projection;
@@ -95,7 +96,7 @@ pub use command_projection::{
 };
 pub use logistics_path_authority::LogisticsPathAuthorityV1;
 pub use projection::{BodyOverlay, WorldStateProjection};
-pub use tick_projection::{TickAgentFields, TickStateOverlay};
+pub use tick_projection::{TickAgentFields, TickFactoryFields, TickStateOverlay};
 
 pub use self::industry_state::{
     AgentLocationAuthorityV1, FACTORY_BUILD_STARTED_MODERN_VERSION, FactoryBuildPowerObligationV1,

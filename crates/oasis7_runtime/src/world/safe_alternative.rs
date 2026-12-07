@@ -15,6 +15,9 @@ use serde_json::{Value, json};
 #[path = "paged_tick_safe_alternative_guard.rs"]
 pub(in crate::world) mod guard;
 
+#[path = "paged_tick_safe_alternative_scope.rs"]
+pub(in crate::world) mod scope;
+
 pub const MAX_SAFE_ALTERNATIVE_GENERATIONS: u64 = 8;
 pub const MAX_SAFE_ALTERNATIVE_LINEAGES: usize = 1024;
 pub const MAX_SAFE_ALTERNATIVE_RECORD_BYTES: usize = 131072;
@@ -505,49 +508,59 @@ impl World {
     ) -> Result<(), String> {
         let c: SafeAlternativeCommandV1 =
             serde_json::from_value(r["binding"].clone()).map_err(|_| "outcome_unknown")?;
-        let identity = self
-            .current_agent_identity(&c.agent_id)
-            .ok_or("authority_changed")?;
-        let binding = self
-            .current_cognition_runtime_binding()
-            .map_err(|_| "authority_changed")?;
-        let owner = self
-            .current_agent_owner(&c.agent_id)
-            .ok_or("authority_changed")?;
-        if !self.state.module_instances.is_empty() || !self.module_registry.active.is_empty() {
-            return Err("evaluation_unavailable".into());
-        }
-        if identity.owner_binding != c.owner_binding
-            || identity.generation != c.owner_generation
-            || owner.player_id != c.owner_binding
-            || crate::service_admission::agent_authority::owner_public_key(self, &c.agent_id)
-                .ok()
-                .as_deref()
-                != r["owner_public_key"].as_str()
-            || binding.world_id != c.world_id
-            || binding.branch_id != c.branch_id
-            || binding.reorg_epoch != c.reorg_epoch
-            || self
-                .state
-                .agents
-                .get(&c.agent_id)
-                .is_none_or(|a| json!(a.state.pos) != r["initial_position"])
-            || self
-                .state
-                .gameplay_policy
-                .forbidden_location_ids
-                .contains(&format!(
-                    "{}:{}:{}",
-                    candidate["to"]["x_cm"], candidate["to"]["y_cm"], candidate["to"]["z_cm"]
-                ))
-        {
-            return Err("authority_changed".into());
-        }
-        if now >= r["valid_until_tick"].as_u64().unwrap_or(0) || candidate["cost_upper_bound"] != 0
-        {
-            return Err("candidate_stale".into());
-        }
-        Ok(())
+        scope::run_scope(
+            r,
+            candidate,
+            &c,
+            now,
+            scope::ScopeGetters {
+                identity: |agent: &str| {
+                    self.current_agent_identity(agent)
+                        .ok_or_else(|| "authority_changed".to_owned())
+                },
+                // Invoke the complete original producer here, never while building
+                // this callback set or after comparing only three selected fields.
+                binding: || {
+                    self.current_cognition_runtime_binding()
+                        .map_err(|_| "authority_changed".to_owned())
+                },
+                owner: |agent: &str| {
+                    self.current_agent_owner(agent)
+                        .ok_or_else(|| "authority_changed".to_owned())
+                },
+                module_instances: || Ok::<_, String>(self.state.module_instances.len()),
+                active_modules: || Ok::<_, String>(self.module_registry.active.len()),
+                owner_key: |agent: &str| {
+                    Ok(
+                        crate::service_admission::agent_authority::owner_public_key(self, agent)
+                            .ok(),
+                    )
+                },
+                position_equal: |agent: &str, expected: &Value| {
+                    Ok(self
+                        .state
+                        .agents
+                        .get(agent)
+                        .is_some_and(|agent| json!(agent.state.pos) == *expected))
+                },
+                forbidden_location: |candidate: &Value| {
+                    Ok(self
+                        .state
+                        .gameplay_policy
+                        .forbidden_location_ids
+                        .contains(&format!(
+                            "{}:{}:{}",
+                            candidate["to"]["x_cm"],
+                            candidate["to"]["y_cm"],
+                            candidate["to"]["z_cm"]
+                        )))
+                },
+                literal_failure: |reason: &'static str| reason.to_owned(),
+            },
+        )
+        .map_err(|error| match error {
+            scope::ScopeFailure::Rejected(error) | scope::ScopeFailure::Source(error) => error,
+        })
     }
     pub(super) fn safe_alternative_action_guard(
         &self,

@@ -15,6 +15,32 @@ pub struct TickAgentFields<'a> {
     pub mailbox: &'a VecDeque<DomainEvent>,
     pub appended: (&'a [DomainEvent], &'a [DomainEvent]),
 }
+/// One borrowed factory row. This is serialization DATA, not update authority.
+#[derive(Debug)]
+pub struct TickFactoryFields<'a> {
+    pub id: &'a str,
+    pub factory: &'a FactoryState,
+    pub durability_ppm: i64,
+}
+impl Serialize for TickFactoryFields<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        super::factory_durability_projection::FactoryDurabilityProjection::new(
+            self.factory,
+            self.durability_ppm,
+        )
+        .serialize(serializer)
+    }
+}
+struct Factories<'a>(&'a [TickFactoryFields<'a>]);
+impl Serialize for Factories<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut out = serializer.serialize_map(Some(self.0.len()))?;
+        for row in self.0 {
+            out.serialize_entry(row.id, row)?;
+        }
+        out.end()
+    }
+}
 pub type TickMaterialMaps<'a> = (&'a BTreeMap<String, i64>, &'a BTreeMap<String, i64>);
 
 #[derive(Debug, Clone, Copy)]
@@ -22,8 +48,19 @@ pub struct TickStateOverlay<'a> {
     pub time: u64,
     pub agents: &'a [TickAgentFields<'a>],
     pub materials: Option<TickMaterialMaps<'a>>,
+    pub factories: Option<&'a [TickFactoryFields<'a>]>,
 }
 impl TickStateOverlay<'_> {
+    pub(super) fn serialize_factories<S: SerializeStruct>(
+        &self,
+        out: &mut S,
+    ) -> Result<(), S::Error> {
+        out.serialize_field(
+            "factories",
+            &Factories(self.factories.expect("factory rows selected")),
+        )
+    }
+
     pub(super) fn serialize_agents<S: SerializeStruct>(&self, out: &mut S) -> Result<(), S::Error> {
         out.serialize_field("agents", &Agents(self.agents))
     }
@@ -165,6 +202,7 @@ mod tests {
             time: 7,
             agents: &[],
             materials: None,
+            factories: None,
         };
         let mismatched = super::super::WorldStateProjection::borrowed(&state)
             .with_tick_overlay(overlay)
