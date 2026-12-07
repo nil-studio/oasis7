@@ -37,10 +37,19 @@ struct FrontData {
     original: ReservedValue<ActionEnvelope>,
 }
 
+#[derive(Clone, Copy)]
+enum FactoryPrologueState {
+    Pending,
+    Running,
+    Complete,
+}
+
 struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     owner: &'frame PagedActionWorld<R>,
     control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
     clock: TickClockDelta,
+    factory_prologue: FactoryPrologueState,
+    front_started: bool,
     agents: agents::AgentRows<'frame>,
     factories: factories::FactoryRows<'frame>,
     materials: materials::MaterialRows<'frame>,
@@ -123,6 +132,8 @@ where
             control,
             clock,
             agents: agents::AgentRows::new(&owner.state().world),
+            factory_prologue: FactoryPrologueState::Pending,
+            front_started: false,
             factories: factories::FactoryRows::new(&owner.state().world),
             materials: materials::MaterialRows::new(
                 &owner.state().world.state.material_ledgers,
@@ -137,12 +148,16 @@ where
         &mut self,
         maximum_original: usize,
     ) -> Result<Option<FrontData>, PagedActionError> {
-        self.control
+        let result = self
+            .control
             .with_control(|tx, source, sink, ctx| {
                 consume_indexed_action_front(tx, source, sink, ctx, maximum_original)
             })
             .map(|value| value.map(|original| FrontData { original }))
-            .map_err(Into::into)
+            .map_err(Into::into);
+        // The actual queue-reader boundary, not caller-reported eligibility.
+        self.front_started = true;
+        result
     }
 
     fn movement_plan(
@@ -255,3 +270,15 @@ mod factories;
 
 #[path = "paged_tick_factory_publication.rs"]
 mod factory_publication;
+
+#[path = "paged_tick_factory_depreciation.rs"]
+mod factory_depreciation;
+
+#[path = "paged_tick_event_input.rs"]
+mod event_input;
+
+#[path = "paged_tick_event_route.rs"]
+mod event_route;
+
+#[path = "paged_tick_factory_prologue.rs"]
+mod factory_prologue;

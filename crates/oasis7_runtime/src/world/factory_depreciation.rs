@@ -26,55 +26,124 @@ pub(in crate::world) fn for_factory(
     now: WorldTime,
     active_jobs: impl FnOnce() -> i64,
 ) -> Option<FactoryDepreciation<'_>> {
+    for_factory_with_durability(factory, factory.durability_ppm, now, active_jobs)
+}
+
+/// Evaluate the same reducer against the explicit latest durability scalar.
+/// The ordinary Hot wrapper above supplies the original Factory field; paid
+/// field-family consumers may supply their borrowed overlay value.
+pub(in crate::world) fn for_factory_with_durability(
+    factory: &FactoryState,
+    current_durability_ppm: i64,
+    now: WorldTime,
+    active_jobs: impl FnOnce() -> i64,
+) -> Option<FactoryDepreciation<'_>> {
+    let mut meter = HotFactoryDepreciationMeter {
+        active_jobs: Some(active_jobs),
+    };
+    match for_factory_with_metered_durability(factory, current_durability_ppm, now, &mut meter) {
+        Ok(value) => value,
+        Err(never) => match never {},
+    }
+}
+
+/// The single shared scalar-read/active-job seam. The source predicate and
+/// short-circuit order remain in this module; Hot and paid callers supply only
+/// their Work and current active-job view.
+pub(in crate::world) trait FactoryDepreciationMeter {
+    type Error;
+
+    fn work(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error>;
+    fn active_jobs(&mut self, factory_id: &str) -> Result<i64, Self::Error>;
+}
+
+struct HotFactoryDepreciationMeter<F> {
+    active_jobs: Option<F>,
+}
+
+impl<F: FnOnce() -> i64> FactoryDepreciationMeter for HotFactoryDepreciationMeter<F> {
+    type Error = std::convert::Infallible;
+
+    fn work(&mut self, _visits: u64, _bytes: u64) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    fn active_jobs(&mut self, _factory_id: &str) -> Result<i64, Self::Error> {
+        Ok(self
+            .active_jobs
+            .take()
+            .expect("eligible factory reads active jobs once")(
+        ))
+    }
+}
+
+/// Fallible paid form of the same ordered arithmetic. The Work callback runs
+/// before each scalar check/calculation; the active-job lookup callback is
+/// invoked only after the original built-at, durability, and maintenance
+/// short-circuits have passed.
+pub(in crate::world) fn for_factory_with_metered_durability<M: FactoryDepreciationMeter>(
+    factory: &FactoryState,
+    current_durability_ppm: i64,
+    now: WorldTime,
+    meter: &mut M,
+) -> Result<Option<FactoryDepreciation<'_>>, M::Error> {
+    meter.work(1, 0)?;
     if factory.built_at >= now {
-        return None;
+        return Ok(None);
     }
-    let current = factory.durability_ppm.clamp(0, FACTORY_DURABILITY_PPM_BASE);
+    meter.work(1, 0)?;
+    let current = current_durability_ppm.clamp(0, FACTORY_DURABILITY_PPM_BASE);
     if current <= 0 {
-        return None;
+        return Ok(None);
     }
+    meter.work(1, 0)?;
     let maintenance_rate = factory.spec.maintenance_per_tick.max(0);
     if maintenance_rate <= 0 {
-        return None;
+        return Ok(None);
     }
+    meter.work(1, 0)?;
     let base_decay = maintenance_rate
         .saturating_mul(FACTORY_DEPRECIATION_PPM_PER_MAINTENANCE_UNIT)
         .clamp(0, FACTORY_DURABILITY_PPM_BASE);
     if base_decay <= 0 {
-        return None;
+        return Ok(None);
     }
 
     // Keep the old short-circuit order: only eligible factories perform the
     // active-job lookup.
-    let active_jobs = active_jobs();
+    let active_jobs = meter.active_jobs(&factory.factory_id)?;
+    meter.work(1, 0)?;
     let recipe_slots = i64::from(factory.spec.recipe_slots.max(1));
     let utilization_bps = ((active_jobs as i128)
         .saturating_mul(FACTORY_LOAD_FACTOR_BASE_BPS as i128)
         .saturating_div(recipe_slots as i128))
     .clamp(0, FACTORY_LOAD_FACTOR_BASE_BPS as i128) as i64;
+    meter.work(1, 0)?;
     let load_factor_bps = FACTORY_LOAD_FACTOR_BASE_BPS
         .saturating_add(utilization_bps)
         .clamp(FACTORY_LOAD_FACTOR_BASE_BPS, FACTORY_LOAD_FACTOR_MAX_BPS);
+    meter.work(1, 0)?;
     let decay = ((base_decay as i128)
         .saturating_mul(load_factor_bps as i128)
         .saturating_div(FACTORY_LOAD_FACTOR_BASE_BPS as i128))
     .clamp(0, FACTORY_DURABILITY_PPM_BASE as i128) as i64;
     if decay <= 0 {
-        return None;
+        return Ok(None);
     }
+    meter.work(1, 0)?;
     let durability_ppm = current
         .saturating_sub(decay)
         .clamp(0, FACTORY_DURABILITY_PPM_BASE);
     if durability_ppm == current {
-        return None;
+        return Ok(None);
     }
 
-    Some(FactoryDepreciation {
+    Ok(Some(FactoryDepreciation {
         factory_id: &factory.factory_id,
         previous_durability_ppm: current,
         durability_ppm,
         reason: FACTORY_DEPRECIATION_REASON,
-    })
+    }))
 }
 
 #[cfg(test)]

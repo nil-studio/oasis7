@@ -10,6 +10,7 @@ mod action_json_profile;
 mod bindings;
 mod emitter;
 mod fixtures;
+mod industrial_profile;
 mod model_fields;
 mod owned_graph;
 mod prepare_profile;
@@ -395,8 +396,10 @@ impl Model {
             "crates/oasis7_world_state/src/snapshot.rs",
             "crates/oasis7_world_state/src/state.rs",
             "crates/oasis7_world_state/src/state/industry_state.rs",
+            "crates/oasis7_world_state/src/world_rules/industrial.rs",
             "crates/oasis7_world_state/src/agent_cell.rs",
             "crates/oasis7_world_state/src/agent_state.rs",
+            "crates/oasis7_world_state/src/agent_claims.rs",
             "crates/oasis7_world_state/src/gameplay_state.rs",
             "crates/oasis7_world_state/src/main_token.rs",
             "crates/oasis7_world_state/src/reward_asset.rs",
@@ -741,10 +744,12 @@ fn run() -> Result<(), String> {
 }
 fn produce_all(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
     let _owned_bootstrap = owned_graph::bootstrap(root, check, inspect)?;
+    let _industrial_bootstrap = industrial_profile::bootstrap(root, check, inspect)?;
     produce(root, check, inspect)?;
     if !inspect {
         prepare_profile::produce(root, check)?;
         action_json_profile::produce(root, check)?;
+        industrial_profile::produce(root, check)?;
         rule_json::produce(root, check)?;
         owned_graph::produce(root, check)?;
     }

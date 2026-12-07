@@ -585,6 +585,57 @@ activity:Option<crate::agent_cell::AgentActivityV1>,
 intent:Option<crate::agent_cell::AgentIntentV2>,
 });
 
+// Source: crates/oasis7_world_state/src/agent_claims.rs :: AgentClaimCostQuote
+owned_struct!(crate::agent_claims::AgentClaimCostQuote,{
+reputation_tier:u8,
+claim_cap:u8,
+slot_index:u8,
+activation_fee_amount:u64,
+activation_fee_burn_amount:u64,
+activation_fee_treasury_amount:u64,
+claim_bond_amount:u64,
+upkeep_per_epoch:u64,
+release_cooldown_epochs:u64,
+grace_epochs:u64,
+idle_warning_epochs:u64,
+forced_idle_reclaim_epochs:u64,
+forced_reclaim_penalty_bps:u16,
+});
+
+// Source: crates/oasis7_world_state/src/world_rules/industrial.rs :: AgentIndustrialOrderV1
+owned_struct!(crate::world_rules::industrial::AgentIndustrialOrderV1,{
+order_id:String,
+owner_id:String,
+factory_id:String,
+target_agent_id:String,
+policy_version:u32,
+inputs:std::collections::BTreeMap<String, i64>,
+confirmed_at:u64,
+ready_at:u64,
+delivered_at:Option<u64>,
+phase:crate::world_rules::industrial::AgentIndustrialPhaseV1,
+quote:crate::world_rules::industrial::AgentManufacturingQuoteV1,
+started_at:Option<u64>,
+produced_at:Option<u64>,
+blocked_at:Option<u64>,
+completed_work_ticks:u32,
+last_progress_tick:Option<u64>,
+terminal_reason:Option<String>,
+refund_pending:bool,
+refunded_at:Option<u64>,
+});
+
+// Source: crates/oasis7_world_state/src/world_rules/industrial.rs :: AgentIndustrialPhaseV1
+owned_enum!(crate::world_rules::industrial::AgentIndustrialPhaseV1,{
+Reserved,
+Producing,
+ProductionBlocked,
+AwaitingDelivery,
+Delivered,
+Cancelled,
+Disposed,
+});
+
 // Source: crates/oasis7_world_state/src/agent_cell.rs :: AgentIntentV2
 owned_struct!(crate::agent_cell::AgentIntentV2,{
 schema_version:u32,
@@ -618,6 +669,30 @@ location_id:String,
 active:bool,
 authority_revision:u64,
 effective_at:u64,
+});
+
+// Source: crates/oasis7_world_state/src/world_rules/industrial.rs :: AgentManufacturingQuoteV1
+owned_struct!(crate::world_rules::industrial::AgentManufacturingQuoteV1,{
+policy_version:u32,
+world_binding:Option<String>,
+recipe_id:String,
+owner_id:String,
+owner_player_id:String,
+owner_source_id:String,
+factory_id:String,
+quoted_at:u64,
+expires_at:u64,
+quote_digest:String,
+dependency_digest:String,
+delivery_location_id:String,
+inputs:std::collections::BTreeMap<String, i64>,
+input_ledger:oasis7_agent_api::world_action::MaterialLedgerId,
+electricity:i64,
+claim_cost:crate::agent_claims::AgentClaimCostQuote,
+upfront_liquid:u64,
+liquid_after_reservation:u64,
+electricity_after_reservation:i64,
+maintenance_per_tick:i64,
 });
 
 // Source: crates/oasis7_client_api/src/world_service_wire.rs :: AgentSignerDelegationChangeV1
@@ -757,37 +832,4 @@ finality_status:String,
 revocation_epoch:u64,
 revoked_grant_ids:std::collections::BTreeSet<String>,
 superseded_by:std::collections::BTreeMap<String, String>,
-});
-
-// Source: crates/oasis7_world_state/src/capability_authorization.rs :: CapabilityAuthorizationAuditReceipt
-owned_struct!(crate::capability_authorization::CapabilityAuthorizationAuditReceipt,{
-receipt_id:String,
-root_receipt_id:Option<String>,
-grant_id:Option<String>,
-subject:serde_json::Value,
-presenter:Option<serde_json::Value>,
-audience:serde_json::Value,
-scope_hash:String,
-module_id:Option<String>,
-module_version:Option<String>,
-manifest_hash:Option<String>,
-catalog_snapshot_id:Option<String>,
-response_nonce:Option<String>,
-authorization_nonce_key_hash:Option<String>,
-decision:String,
-denial_code:Option<String>,
-budget_before:i64,
-budget_after:Option<i64>,
-world_head_before:u64,
-world_head_after:Option<u64>,
-branch_id:String,
-finality_epoch:u64,
-finality_block_hash:Option<String>,
-finality_status:String,
-state_hash_before:String,
-state_hash_after:Option<String>,
-committed_effect_receipt_id:Option<String>,
-committed_effect_receipt_ids:std::collections::BTreeSet<String>,
-canonical_request_hash:String,
-canonical_result_hash:String,
 });

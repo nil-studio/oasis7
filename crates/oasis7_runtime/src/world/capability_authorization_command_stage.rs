@@ -60,6 +60,8 @@ mod module_hot_target;
 mod module_intent;
 #[path = "capability_authorization_module_target.rs"]
 pub(in crate::world) mod module_target;
+#[path = "capability_authorization_published_event.rs"]
+mod published_event;
 #[path = "capability_authorization_rule_output.rs"]
 pub(in crate::world) mod rule_output;
 pub use indexed_sandbox::PaidCommandWorkerFailure;
