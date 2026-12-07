@@ -11,6 +11,8 @@ mod emitter;
 mod fixtures;
 mod model_fields;
 mod rule_json;
+#[cfg(test)]
+mod shared_bridge;
 mod shared_seed;
 mod wire_profile;
 

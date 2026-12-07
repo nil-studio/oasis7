@@ -558,6 +558,16 @@ mod shard_tests {
         assert!(retained.is_superset(&local));
         assert!(shared.is_disjoint(&retained));
 
+        // Derive the bridge inventory from the original verified field AST,
+        // not the names of variants or text matches in the generated shards.
+        let bridges = crate::shared_bridge::plan(&model).unwrap();
+        assert_eq!(
+            bridges.get("oasis7_agent_api::world_action::Action"),
+            Some(&true)
+        );
+        assert!(bridges.keys().all(|path| !path.starts_with("crate::")));
+        println!("C1 shared bridge inventory: {bridges:#?}");
+
         // Run the same AST emitter for the two disjoint ownership subsets.
         // No second generator, regenerated files, or altered wire semantics.
         fn blocks(source: &str) -> BTreeMap<&str, &str> {
