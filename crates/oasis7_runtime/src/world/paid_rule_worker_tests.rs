@@ -74,88 +74,92 @@ fn regex_bridge_prefers_the_existing_typed_failure_over_poisoned_entry() {
 }
 
 #[test]
-fn regex_bridge_cancellation_keeps_original_context_cause_before_provider() {
-    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
-    let pages = pages(&memory);
-    let owner = owner(&pages);
-    let cancelled = Cell::new(false);
-    let mut io = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || cancelled.get()).unwrap();
-    let mut tx = ExecutionTransaction::begin(
-        parent(owner.roots().clone()),
-        [8; 32],
-        &pages,
-        &memory,
-        limits(),
-    )
-    .unwrap();
-    let mut sink = pages.clone();
-    let control =
-        IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 1 << 20).unwrap();
-    let before = memory.used();
-    cancelled.set(true);
-    let provider_cancelled = AtomicBool::new(false);
-    let result = execute_regex(
-        &control,
-        &worker(&provider_cancelled),
-        &[RegexProbeV1 {
-            pattern: "[",
-            text: None,
-        }],
-    );
-    assert!(matches!(
-        result,
-        Err(PagedActionError::Page(ControlPageError::Value(
-            ValueTreeError::Cancelled
-        )))
-    ));
-    assert_eq!(memory.used(), before);
-    assert!(control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
-}
-
-#[cfg(not(target_os = "linux"))]
-#[test]
-fn regex_bridge_unsupported_is_fatal_and_keeps_its_owner_after_context_drop() {
-    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
-    let pages = pages(&memory);
-    let owner = owner(&pages);
-    let mut io = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
-    let mut tx = ExecutionTransaction::begin(
-        parent(owner.roots().clone()),
-        [8; 32],
-        &pages,
-        &memory,
-        limits(),
-    )
-    .unwrap();
-    let mut sink = pages.clone();
-    let control =
-        IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 1 << 20).unwrap();
-    let provider_cancelled = AtomicBool::new(false);
-    let failure = match execute_regex(
-        &control,
-        &worker(&provider_cancelled),
-        &[RegexProbeV1 {
-            pattern: "a",
-            text: Some("a"),
-        }],
-    ) {
-        Err(PagedActionError::RuleWorker(value)) => value,
-        _ => panic!("unsupported provider lost its typed fatal category"),
-    };
-    assert!(matches!(failure.failure(), RegexWorkerErrorV2::Unsupported));
-    assert!(control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
-    drop(control);
-    drop(ctx);
-    drop(tx);
-    drop(owner);
-    drop(sink);
-    drop(pages);
-    assert_eq!(memory.used(), failure.reserved_owned_bytes());
-    drop(failure);
-    assert_eq!(memory.used(), 0);
+fn regex_bridge_cancellation_and_platform_failure_preserve_original_owners() {
+    {
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let pages = pages(&memory);
+        let owner = owner(&pages);
+        let cancelled = Cell::new(false);
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || cancelled.get())
+                .unwrap();
+        let mut tx = ExecutionTransaction::begin(
+            parent(owner.roots().clone()),
+            [8; 32],
+            &pages,
+            &memory,
+            limits(),
+        )
+        .unwrap();
+        let mut sink = pages.clone();
+        let control =
+            IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 1 << 20)
+                .unwrap();
+        let before = memory.used();
+        cancelled.set(true);
+        let provider_cancelled = AtomicBool::new(false);
+        let result = execute_regex(
+            &control,
+            &worker(&provider_cancelled),
+            &[RegexProbeV1 {
+                pattern: "[",
+                text: None,
+            }],
+        );
+        assert!(matches!(
+            result,
+            Err(PagedActionError::Page(ControlPageError::Value(
+                ValueTreeError::Cancelled
+            )))
+        ));
+        assert_eq!(memory.used(), before);
+        assert!(control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+        let pages = pages(&memory);
+        let owner = owner(&pages);
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let mut tx = ExecutionTransaction::begin(
+            parent(owner.roots().clone()),
+            [8; 32],
+            &pages,
+            &memory,
+            limits(),
+        )
+        .unwrap();
+        let mut sink = pages.clone();
+        let control =
+            IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 1 << 20)
+                .unwrap();
+        let provider_cancelled = AtomicBool::new(false);
+        let failure = match execute_regex(
+            &control,
+            &worker(&provider_cancelled),
+            &[RegexProbeV1 {
+                pattern: "a",
+                text: Some("a"),
+            }],
+        ) {
+            Err(PagedActionError::RuleWorker(value)) => value,
+            _ => panic!("unsupported provider lost its typed fatal category"),
+        };
+        assert!(matches!(failure.failure(), RegexWorkerErrorV2::Unsupported));
+        assert!(control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+        drop(control);
+        drop(ctx);
+        drop(tx);
+        drop(owner);
+        drop(sink);
+        drop(pages);
+        assert_eq!(memory.used(), failure.reserved_owned_bytes());
+        drop(failure);
+        assert_eq!(memory.used(), 0);
+    }
 }
 
 #[cfg(all(
