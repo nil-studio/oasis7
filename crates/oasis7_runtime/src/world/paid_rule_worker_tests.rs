@@ -116,8 +116,7 @@ fn regex_bridge_cancellation_and_platform_failure_preserve_original_owners() {
         assert_eq!(memory.used(), before);
         assert!(control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
     }
-    #[cfg(not(target_os = "linux"))]
-    {
+    if !cfg!(target_os = "linux") {
         let memory = MemoryBudget::new(256 << 20, 0).unwrap();
         let pages = pages(&memory);
         let owner = owner(&pages);
