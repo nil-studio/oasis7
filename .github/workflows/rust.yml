@@ -653,11 +653,15 @@ jobs:
           from pathlib import Path
           runner_temp = Path(os.environ['RUNNER_TEMP'])
           plan = json.loads((runner_temp / 'selection.json').read_text())
-          architecture = plan.get('architecture') if isinstance(plan, dict) else None
-          packages = architecture.get('packages') if isinstance(architecture, dict) else None
-          known = (isinstance(plan, dict) and plan.get('scope') == 'targeted' and isinstance(architecture, dict)
-                   and type(architecture.get('version')) is int and architecture['version'] == 1
-                   and architecture.get('mode') == 'targeted' and isinstance(packages, list)
+          # An absent contract means an old trusted planner. A present but invalid
+          # contract must never borrow a narrower legacy architecture selection.
+          qualification = plan.get('windows_qualification', plan.get('architecture')) if isinstance(plan, dict) else None
+          explicit = isinstance(plan, dict) and 'windows_qualification' in plan
+          packages = qualification.get('packages') if isinstance(qualification, dict) else None
+          known = (isinstance(plan, dict) and plan.get('scope') == 'targeted' and isinstance(qualification, dict)
+                   and (not explicit or set(qualification) == {'version', 'mode', 'packages'})
+                   and type(qualification.get('version')) is int and qualification['version'] == 1
+                   and qualification.get('mode') == 'targeted' and isinstance(packages, list)
                    and all(isinstance(p, str) and p for p in packages)
                    and len(packages) == len(set(packages)))
           if not all(os.environ.get(key) for key in ('WAL_PACKAGE', 'CAS_PACKAGE', 'PRIVATE_FS_PACKAGE')):
@@ -701,11 +705,15 @@ jobs:
           from pathlib import Path
           runner_temp = Path(os.environ['RUNNER_TEMP'])
           plan = json.loads((runner_temp / 'selection.json').read_text())
-          architecture = plan.get('architecture') if isinstance(plan, dict) else None
-          packages = architecture.get('packages') if isinstance(architecture, dict) else None
-          known = (isinstance(plan, dict) and plan.get('scope') == 'targeted' and isinstance(architecture, dict)
-                   and type(architecture.get('version')) is int and architecture['version'] == 1
-                   and architecture.get('mode') == 'targeted' and isinstance(packages, list)
+          # An absent contract means an old trusted planner. A present but invalid
+          # contract must never borrow a narrower legacy architecture selection.
+          qualification = plan.get('windows_qualification', plan.get('architecture')) if isinstance(plan, dict) else None
+          explicit = isinstance(plan, dict) and 'windows_qualification' in plan
+          packages = qualification.get('packages') if isinstance(qualification, dict) else None
+          known = (isinstance(plan, dict) and plan.get('scope') == 'targeted' and isinstance(qualification, dict)
+                   and (not explicit or set(qualification) == {'version', 'mode', 'packages'})
+                   and type(qualification.get('version')) is int and qualification['version'] == 1
+                   and qualification.get('mode') == 'targeted' and isinstance(packages, list)
                    and all(isinstance(p, str) and p for p in packages)
                    and len(packages) == len(set(packages)))
           direct_client_packages = {

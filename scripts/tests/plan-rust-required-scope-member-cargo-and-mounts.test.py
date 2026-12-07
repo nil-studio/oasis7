@@ -747,6 +747,24 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
             self.assertEqual(old_source_plan['ordinary_partitions'][0], 'controls')
 
 
+class WindowsQualificationWireTests(_ScopeFixtureBase):
+    def test_wire_contract_preserves_legacy_inputs_and_fails_closed(self):
+        architecture = dict(version=1, mode='targeted', packages=['other', 'core'])
+        plan = dict(scope='targeted', architecture=architecture)
+        snapshot = selector.windows_qualification_contract(plan)
+        self.assertEqual(snapshot, dict(version=1, mode='targeted', packages=['core', 'other']))
+        architecture['mode'] = 'full'
+        self.assertEqual(snapshot['mode'], 'targeted')
+        for invalid in (None, {}, dict(architecture, version=True),
+                        dict(architecture, mode='targeted', packages=['core', 'core']),
+                        dict(architecture, mode='targeted', packages=[{}])):
+            self.assertEqual(selector.windows_qualification_contract(
+                dict(scope='targeted', architecture=invalid)),
+                dict(version=1, mode='full', packages=[]))
+        self.assertEqual(selector.windows_qualification_contract(dict(plan, scope='full')),
+                         dict(version=1, mode='full', packages=[]))
+
+
 class DependencyKindShadowSelectionTests(_ScopeFixtureBase):
     def test_kind_shadow_preserves_actual_selection_and_normal_bypass(self):
         from unittest.mock import patch

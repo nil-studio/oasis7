@@ -7537,11 +7537,12 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
     if profile is not None:
         if profile not in ('pr-fast', 'main-fast'):
             raise ValueError('select requires a fast execution profile')
-        return fast_plan(config, plan, base, source_head, test_head, paths, affected,
+        plan = fast_plan(config, plan, base, source_head, test_head, paths, affected,
                          path_affected, path_rules, additions, profile, formal_inventory, policy_ref,
                          policy_comparisons, feature_owners, feature_manifests, test_target_roots, source_inputs,
                          scope_config_policy_changed=bool(scope_config_slice and scope_config_slice[1]),
                          member_manifest_paths=sorted(member_manifests))
+        plan['windows_qualification'] = windows_qualification_contract(plan)
     return plan
 
 
@@ -7581,6 +7582,24 @@ def explain_plan_fallbacks(plan):
         'reasons': list(plan.get('reasons', ())),
     }
     return result
+
+
+
+def windows_qualification_contract(plan):
+    """Snapshot the legacy platform inputs independently of architecture builds.
+
+    This first wire version preserves the old routing exactly. A later policy
+    can narrow architecture builds without weakening Windows qualification.
+    """
+    architecture = plan.get('architecture')
+    packages = architecture.get('packages') if isinstance(architecture, dict) else None
+    known = (plan.get('scope') == 'targeted' and isinstance(architecture, dict)
+             and type(architecture.get('version')) is int and architecture['version'] == 1
+             and architecture.get('mode') == 'targeted' and isinstance(packages, list)
+             and all(isinstance(p, str) and p for p in packages)
+             and len(packages) == len(set(packages)))
+    return {'version': 1, 'mode': 'targeted' if known else 'full',
+            'packages': sorted(packages) if known else []}
 
 
 def main():
