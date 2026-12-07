@@ -1014,6 +1014,10 @@ class TemporaryFormalChainFixtureProbe(unittest.TestCase):
                                 self.assertEqual(executed.returncode, 0, executed.stderr[-4000:])
                                 self.assertRegex(executed.stdout, r'1 passed; 0 failed; 0 ignored')
 
+                # normal_accept is a support module, not a test module.
+                # Its accept_normal_history is called by the real normal
+                # continuation reached in signed_modes(0..6), so retain the
+                # four actual integration test IDs rather than invent a selector.
                 # Host is genuinely cfg(node-libp2p), not merely test_tier_full.
                 # Compile both actual targets with that feature so the recovery
                 # test is present. Explicit target kind prevents wrong-harness reuse.
@@ -1024,7 +1028,10 @@ class TemporaryFormalChainFixtureProbe(unittest.TestCase):
                         {('oasis7_chain_runtime', ('lib',)):
                             ('recovery_commit_adapter_uses_original_authority_from_successor_anchor',),
                          ('incremental_cognition_history_original', ('test',)):
-                            ('signed::', 'normal_accept::')})
+                            ('signed::actual_signed_views_require_unique_result_and_cold_normal_continuation',
+                             'signed::authenticated_index_point_joins_actual_original_and_accepted_result',
+                             'v2_signed::accepted_v2_retains_cache_references_through_cold_normal_continuation',
+                             'v2_signed::unrelated_accepted_predecessor_cannot_inherit_empty_lifecycle')})
             finally:
                 subprocess.run(['git', 'worktree', 'remove', '--force', str(work)],
                                cwd=root, check=True, timeout=90)
