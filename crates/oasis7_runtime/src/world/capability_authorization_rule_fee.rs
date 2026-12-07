@@ -272,7 +272,7 @@ impl<'world> TrustedCommandStage<'world> {
                     )?;
                     let plan_work_bytes = mul(MAX_PLAN_REASON_BYTES, 8)?;
                     diagnostic_work(ctx, add(48, mul(entries, 48)?)?, plan_work_bytes)?;
-                    let plan_fee = ctx
+                    let mut plan_fee = ctx
                         .memory_budget()
                         .reserve(plan_phase_bytes, MemoryClass::Ordinary)?;
                     let rejection_note_bytes = add(

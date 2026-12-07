@@ -6,8 +6,8 @@ pub(in crate::world) struct IndexedStateRootFields<'a> {
     pub module_states: &'a BTreeMap<String, Vec<u8>>,
     pub visuals: &'a BTreeMap<String, ModuleVisualEntity>,
     pub treasury: &'a BTreeMap<ResourceKind, i64>,
-    pub agent_resources: &'a BTreeMap<String, super::super::state::CommandAgentResourceUpdate>,
-    pub legacy_agents: &'a BTreeMap<String, super::super::agent_cell::AgentCell>,
+    pub agent_resources: &'a BTreeMap<String, crate::state::CommandAgentResourceUpdate>,
+    pub legacy_agents: &'a BTreeMap<String, crate::agent_cell::AgentCell>,
 }
 
 impl TrustedCommandStage<'_> {

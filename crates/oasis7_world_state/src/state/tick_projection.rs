@@ -15,11 +15,13 @@ pub struct TickAgentFields<'a> {
     pub mailbox: &'a VecDeque<DomainEvent>,
     pub appended: (&'a [DomainEvent], &'a [DomainEvent]),
 }
+pub type TickMaterialMaps<'a> = (&'a BTreeMap<String, i64>, &'a BTreeMap<String, i64>);
+
 #[derive(Debug, Clone, Copy)]
 pub struct TickStateOverlay<'a> {
     pub time: u64,
     pub agents: &'a [TickAgentFields<'a>],
-    pub materials: Option<(&'a BTreeMap<String, i64>, &'a BTreeMap<String, i64>)>,
+    pub materials: Option<TickMaterialMaps<'a>>,
 }
 impl TickStateOverlay<'_> {
     pub(super) fn serialize_agents<S: SerializeStruct>(&self, out: &mut S) -> Result<(), S::Error> {

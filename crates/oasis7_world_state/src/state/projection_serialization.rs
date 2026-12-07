@@ -19,8 +19,8 @@ impl Serialize for WorldStateProjection<'_> {
     where
         S: serde::Serializer,
     {
-        if let Some(tick) = self.tick_overlay.as_ref() {
-            if !tick.agents.windows(2).all(|pair| pair[0].id < pair[1].id)
+        if let Some(tick) = self.tick_overlay.as_ref()
+            && (!tick.agents.windows(2).all(|pair| pair[0].id < pair[1].id)
                 || self.body_overlay.is_some()
                 || self.world_rule_overlay.is_some()
                 || self.command_agent_resources.is_some()
@@ -45,12 +45,11 @@ impl Serialize for WorldStateProjection<'_> {
                 || self.agent_claim_light_lifecycle_overlay.is_some()
                 || self.agent_claim_economic_overlay.is_some()
                 || self.agent_claim_terminal_overlay.is_some()
-                || self.industry_history_overlay.is_some()
-            {
-                return Err(serde::ser::Error::custom(
-                    "conflicting tick field projections",
-                ));
-            }
+                || self.industry_history_overlay.is_some())
+        {
+            return Err(serde::ser::Error::custom(
+                "conflicting tick field projections",
+            ));
         }
         if let Some(overlay) = self.body_overlay.as_ref()
             && overlay.requires_body_target()
