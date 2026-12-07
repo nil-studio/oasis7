@@ -68,13 +68,14 @@ fn audit_map_keys(
     model: &Model,
     ty: &Type,
     seen: &mut std::collections::BTreeSet<String>,
+    unit_enum_keys: bool,
 ) -> Result<(), String> {
     match ty {
-        Type::Reference(reference) => audit_map_keys(model, &reference.elem, seen),
-        Type::Array(array) => audit_map_keys(model, &array.elem, seen),
+        Type::Reference(reference) => audit_map_keys(model, &reference.elem, seen, unit_enum_keys),
+        Type::Array(array) => audit_map_keys(model, &array.elem, seen, unit_enum_keys),
         Type::Tuple(tuple) => {
             for element in &tuple.elems {
-                audit_map_keys(model, element, seen)?;
+                audit_map_keys(model, element, seen, unit_enum_keys)?;
             }
             Ok(())
         }
@@ -88,7 +89,7 @@ fn audit_map_keys(
                         && seen.insert(name)
                     {
                         for field in declaration.fields() {
-                            audit_map_keys(model, &field.ty, seen)?;
+                            audit_map_keys(model, &field.ty, seen, unit_enum_keys)?;
                         }
                     }
                     return Ok(());
@@ -103,15 +104,49 @@ fn audit_map_keys(
                 })
                 .collect::<Vec<_>>();
             if name == "BTreeMap" {
-                if types.len() != 2 || compact_type(types[0]) != "String" {
-                    return Err("Action JSON map keys must remain String".into());
+                if types.len() != 2 {
+                    return Err("routing JSON map shape".into());
                 }
-                audit_map_keys(model, types[1], seen)?;
+                let string_key = compact_type(types[0]) == "String";
+                let unit_key = if unit_enum_keys {
+                    let Type::Path(key) = types[0] else {
+                        return Err("routing JSON key must be a String or derived unit enum".into());
+                    };
+                    key.path
+                        .segments
+                        .last()
+                        .and_then(|key| model.types.get(&key.ident.to_string()))
+                        .is_some_and(|(_, declaration)| {
+                            let Decl::Enum(key) = declaration else {
+                                return false;
+                            };
+                            let Ok(attributes) = attrs(&key.attrs) else {
+                                return false;
+                            };
+                            Model::derived(declaration, "Serialize")
+                                && attributes.tag.is_none()
+                                && attributes.content.is_none()
+                                && attributes.into.is_none()
+                                && attributes.custom.is_none()
+                                && key.variants.iter().all(|variant| {
+                                    matches!(variant.fields, Fields::Unit)
+                                        && attrs(&variant.attrs).is_ok_and(|attributes| {
+                                            !attributes.skip && attributes.custom.is_none()
+                                        })
+                                })
+                        })
+                } else {
+                    false
+                };
+                if !string_key && !unit_key {
+                    return Err("routing JSON map key requires an explicit source profile".into());
+                }
+                audit_map_keys(model, types[1], seen, unit_enum_keys)?;
                 return Ok(());
             }
             if ["Vec", "BTreeSet", "Option", "Box", "Arc"].contains(&name.as_str()) {
                 for ty in types {
-                    audit_map_keys(model, ty, seen)?;
+                    audit_map_keys(model, ty, seen, unit_enum_keys)?;
                 }
                 return Ok(());
             }
@@ -122,16 +157,16 @@ fn audit_map_keys(
                 && seen.insert(name)
             {
                 for field in declaration.fields() {
-                    audit_map_keys(model, &field.ty, seen)?;
+                    audit_map_keys(model, &field.ty, seen, unit_enum_keys)?;
                 }
             }
             for ty in types {
-                audit_map_keys(model, ty, seen)?;
+                audit_map_keys(model, ty, seen, unit_enum_keys)?;
             }
             Ok(())
         }
-        Type::Paren(paren) => audit_map_keys(model, &paren.elem, seen),
-        Type::Group(group) => audit_map_keys(model, &group.elem, seen),
+        Type::Paren(paren) => audit_map_keys(model, &paren.elem, seen, unit_enum_keys),
+        Type::Group(group) => audit_map_keys(model, &group.elem, seen, unit_enum_keys),
         _ => Ok(()),
     }
 }
@@ -169,10 +204,57 @@ fn validate_locked_serde(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn render(root: &Path, model: &Model) -> Result<String, String> {
+// The only collect_str producer admitted by either closed routing root.
+// Bind both its exact serializer and allocation-free Display, rather than
+// accepting an arbitrary Display implementation through a generic flag.
+fn audit_ledger_collect_str(model: &Model) -> Result<(), String> {
+    let serializer: syn::ItemImpl = syn::parse_quote! {
+        impl Serialize for MaterialLedgerId {
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                serializer.collect_str(self)
+            }
+        }
+    };
+    let display: syn::ItemImpl = syn::parse_quote! {
+        impl fmt::Display for MaterialLedgerId {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                match self {
+                    MaterialLedgerId::World => write!(f, "world"),
+                    MaterialLedgerId::Agent(agent_id) => write!(f, "agent:{agent_id}"),
+                    MaterialLedgerId::Site(site_id) => write!(f, "site:{site_id}"),
+                    MaterialLedgerId::Factory(factory_id) => write!(f, "factory:{factory_id}"),
+                }
+            }
+        }
+    };
+    for (name, expected) in [
+        (
+            "MaterialLedgerId.Serialize",
+            serializer.to_token_stream().to_string(),
+        ),
+        (
+            "MaterialLedgerId.Display",
+            display.to_token_stream().to_string(),
+        ),
+    ] {
+        if model.semantics.get(name) != Some(&expected) {
+            return Err(format!(
+                "routing JSON requires reviewed {name} collect_str profile"
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn render_source(
+    root: &Path,
+    model: &Model,
+    source_root: &str,
+    constant_prefix: &str,
+) -> Result<String, String> {
     let payload_path =
         Path::new("crates/oasis7_agent_api/src/world_action/action_serialize_payloads.rs");
-    let mut roots = vec!["ActionEnvelope".to_owned()];
+    let mut roots = vec![source_root.to_owned()];
     roots.extend(
         model
             .types
@@ -180,20 +262,37 @@ fn render(root: &Path, model: &Model) -> Result<String, String> {
             .filter(|(_, (path, _))| path == payload_path)
             .map(|(name, _)| name.clone()),
     );
+    let domain_directory =
+        Path::new("crates/oasis7_world_state/src/events/domain_event/serialization");
+    if source_root == "WorldEvent" {
+        roots.extend(
+            model
+                .types
+                .iter()
+                .filter(|(name, (path, _))| {
+                    path.starts_with(domain_directory) && name.ends_with("Payload")
+                })
+                .map(|(name, _)| name.clone()),
+        );
+    }
     let root_refs = roots.iter().map(String::as_str).collect::<Vec<_>>();
     let closure = model.closure_from(&root_refs)?;
+    let unit_enum_keys = source_root == "WorldEvent";
     let mut closed = BTreeSet::new();
+    audit_ledger_collect_str(model)?;
     for name in &closure {
         let (path, declaration) = &model.types[name];
         model.graph.verify_derives(path, declaration.attributes())?;
+        let domain_serializer = source_root == "WorldEvent" && name == "DomainEvent";
         if !Model::derived(declaration, "Serialize")
+            && !domain_serializer
             && !["Action", "DecimalU64", "MaterialLedgerId"].contains(&name.as_str())
         {
             return Err(format!("unreviewed Action JSON serializer {name}"));
         }
         let mut types = BTreeSet::new();
         for field in declaration.fields() {
-            audit_map_keys(model, &field.ty, &mut types)?;
+            audit_map_keys(model, &field.ty, &mut types, unit_enum_keys)?;
         }
         closed.insert(model.graph.definition(path, name)?);
     }
@@ -230,13 +329,51 @@ fn render(root: &Path, model: &Model) -> Result<String, String> {
         digest.update(source.as_bytes());
     }
 
+    if source_root == "WorldEvent" {
+        let directory = root.join(domain_directory);
+        let mut paths = std::fs::read_dir(directory)
+            .map_err(|error| error.to_string())?
+            .map(|entry| {
+                entry
+                    .map(|entry| entry.path())
+                    .map_err(|error| error.to_string())
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        paths.push(root.join("crates/oasis7_world_state/src/events/domain_event/serialization.rs"));
+        paths.sort();
+        for path in paths {
+            if path.extension().is_none_or(|extension| extension != "rs") {
+                continue;
+            }
+            let source = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+            let audit =
+                audit_source(&source).map_err(|error| format!("{}: {error}", path.display()))?;
+            max_error = max_error.max(audit.max_custom_error_bytes);
+            digest.update(
+                path.strip_prefix(root)
+                    .map_err(|error| error.to_string())?
+                    .to_string_lossy()
+                    .as_bytes(),
+            );
+            digest.update(source.as_bytes());
+        }
+    }
+    for name in ["MaterialLedgerId.Serialize", "MaterialLedgerId.Display"] {
+        digest.update(name.as_bytes());
+        digest.update(model.semantics[name].as_bytes());
+    }
     let fingerprint = digest.finalize().to_hex();
     Ok(format!(
         "// Generated by action_seed_codegen; do not edit.\n\
-         pub(super) const ACTION_ENVELOPE_JSON_PROFILE_FINGERPRINT: &str = {fingerprint:?};\n\
-         pub(super) const ACTION_ENVELOPE_SERDE_CUSTOM_ERROR_MAX_BYTES: usize = {max_error};\n\
-         pub(super) const ACTION_ENVELOPE_COLLECT_STR_ALLOWED: bool = false;\n"
+         pub(super) const {constant_prefix}_JSON_PROFILE_FINGERPRINT: &str = {fingerprint:?};\n\
+         pub(super) const {constant_prefix}_SERDE_CUSTOM_ERROR_MAX_BYTES: usize = {max_error};\n\
+         pub(super) const {constant_prefix}_COLLECT_STR_ALLOWED: bool = true;\n\
+         pub(super) const {constant_prefix}_UNIT_ENUM_MAP_KEYS_ALLOWED: bool = {unit_enum_keys};\n"
     ))
+}
+
+fn render(root: &Path, model: &Model) -> Result<String, String> {
+    render_source(root, model, "ActionEnvelope", "ACTION_ENVELOPE")
 }
 
 pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
@@ -246,6 +383,12 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     super::emitter::save_generated(
         &root.join("crates/oasis7_runtime/src/world/paged_command_json_action_profile.rs"),
         &source,
+        check,
+    )?;
+    let event = render_source(root, &model, "WorldEvent", "WORLD_EVENT")?;
+    super::emitter::save_generated(
+        &root.join("crates/oasis7_runtime/src/world/paged_command_json_event_profile.rs"),
+        &event,
         check,
     )
 }
@@ -281,8 +424,80 @@ mod tests {
             .unwrap();
         let (model, _) = super::super::closed_model(root).unwrap();
         let output = render(root, &model).unwrap();
-        assert!(output.contains("ACTION_ENVELOPE_COLLECT_STR_ALLOWED: bool = false"));
+        assert!(output.contains("ACTION_ENVELOPE_COLLECT_STR_ALLOWED: bool = true"));
         assert!(output.contains("ACTION_ENVELOPE_SERDE_CUSTOM_ERROR_MAX_BYTES"));
+    }
+
+    #[test]
+    fn event_profile_closes_the_real_event_and_keeps_its_error_bound_separate() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let (model, _) = super::super::closed_model(root).unwrap();
+        let event = render_source(root, &model, "WorldEvent", "WORLD_EVENT").unwrap();
+        assert!(event.contains("WORLD_EVENT_COLLECT_STR_ALLOWED: bool = true"));
+        assert!(event.contains("WORLD_EVENT_SERDE_CUSTOM_ERROR_MAX_BYTES"));
+        assert!(!event.contains("ACTION_ENVELOPE_JSON_PROFILE_FINGERPRINT"));
+    }
+
+    #[test]
+    fn event_profile_rejects_a_new_unreviewed_map_key_shape() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let (mut model, _) = super::super::closed_model(root).unwrap();
+        let (_, Decl::Struct(event)) = model.types.get_mut("WorldEvent").unwrap() else {
+            panic!("event struct");
+        };
+        let syn::Fields::Named(fields) = &mut event.fields else {
+            panic!("named fields");
+        };
+        fields
+            .named
+            .push(syn::parse_quote!(pub future: std::collections::BTreeMap<u64, String>));
+        assert!(render_source(root, &model, "WorldEvent", "WORLD_EVENT").is_err());
+    }
+
+    #[test]
+    fn event_profile_rejects_a_resource_key_gaining_payload_or_custom_serialization() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        for mode in 0..2 {
+            let (mut model, _) = super::super::closed_model(root).unwrap();
+            let (_, Decl::Enum(key)) = model.types.get_mut("ResourceKind").unwrap() else {
+                panic!("resource enum");
+            };
+            if mode == 0 {
+                key.variants.push(syn::parse_quote!(Future(String)));
+            } else {
+                key.variants[0]
+                    .attrs
+                    .push(syn::parse_quote!(#[serde(skip)]));
+            }
+            assert!(render_source(root, &model, "WorldEvent", "WORLD_EVENT").is_err());
+        }
+    }
+
+    #[test]
+    fn ledger_collect_str_profile_rejects_display_and_serializer_changes() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        for name in ["MaterialLedgerId.Serialize", "MaterialLedgerId.Display"] {
+            let (mut model, _) = super::super::closed_model(root).unwrap();
+            model.semantics.get_mut(name).unwrap().push_str(" changed");
+            assert!(render(root, &model).is_err());
+            assert!(render_source(root, &model, "WorldEvent", "WORLD_EVENT").is_err());
+        }
     }
 
     #[test]

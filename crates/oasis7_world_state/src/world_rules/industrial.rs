@@ -2,9 +2,26 @@ use super::*;
 use crate::{AgentActivityV1, agent_state::AgentState};
 use oasis7_agent_api::world_action::ResourceKind;
 use std::collections::BTreeSet;
+#[path = "industrial_validation.rs"]
+mod industrial_validation;
+pub use industrial_validation::{
+    IndustrialEligibilityMeter, IndustrialOrderMeter, order_production_eligibility,
+    order_production_eligibility_with_meter,
+};
+
+#[path = "industrial_profile_generated.rs"]
+mod industrial_profile_generated;
+pub use industrial_profile_generated::{
+    AgentManufacturingQuoteDigestView, BuiltinFactorySpecAllocationProfile,
+    builtin_factory_spec_allocation_profile, factory_module_spec_matches_with_work,
+};
 
 pub const AGENT_MANUFACTURING_WORK_TICKS: u32 = 12;
 pub const AGENT_MANUFACTURING_POWER: i64 = 48;
+
+#[cfg(test)]
+#[path = "industrial_paid_tests.rs"]
+mod paid_tests;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -69,22 +86,55 @@ pub struct AgentIndustrialOrderV1 {
 }
 impl AgentIndustrialOrderV1 {
     pub fn validate(&self) -> Result<(), WorldError> {
+        let mut meter = industrial_validation::HotIndustrialOrderMeter;
+        match self.validate_with_meter(&mut meter) {
+            Err(error) => Err(error),
+            Ok(Err(reason)) => Err(invalid(reason)),
+            Ok(Ok(())) => Ok(()),
+        }
+    }
+
+    /// Shared ordered validation used by Hot callers and the paid tick
+    /// workload. The meter owns only admission callbacks; this function owns
+    /// the original business-check ordering and static invalid categories.
+    pub fn validate_with_meter<M: IndustrialOrderMeter>(
+        &self,
+        meter: &mut M,
+    ) -> Result<Result<(), &'static str>, M::Error> {
         use AgentIndustrialPhaseV1 as P;
-        let mut quote = self.quote.clone();
-        let digest = std::mem::take(&mut quote.quote_digest);
-        if self.policy_version != 1
-            || quote.policy_version != 1
-            || self.owner_id != quote.owner_id
-            || self.factory_id != quote.factory_id
-            || self.inputs != quote.inputs
-            || quote.electricity != AGENT_MANUFACTURING_POWER
-            || quote.claim_cost.slot_index < 2
-            || quote.recipe_id != "recipe.assembler.agent_mk1"
-            || crate::util::hash_json(&quote)? != digest
-            || self.target_agent_id
-                != format!("industrial:{}", crate::util::hash_json(&self.order_id)?)
-        {
-            return Err(invalid("manufacturing_recovery_incomplete"));
+        meter.work(1, 0)?;
+        if self.policy_version != 1 {
+            return Ok(Err("manufacturing_recovery_incomplete"));
+        }
+        meter.work(1, 0)?;
+        if self.quote.policy_version != 1 {
+            return Ok(Err("manufacturing_recovery_incomplete"));
+        }
+        if !meter.text_eq(&self.owner_id, &self.quote.owner_id)? {
+            return Ok(Err("manufacturing_recovery_incomplete"));
+        }
+        if !meter.text_eq(&self.factory_id, &self.quote.factory_id)? {
+            return Ok(Err("manufacturing_recovery_incomplete"));
+        }
+        if !meter.string_map_eq(&self.inputs, &self.quote.inputs)? {
+            return Ok(Err("manufacturing_recovery_incomplete"));
+        }
+        meter.work(1, 0)?;
+        if self.quote.electricity != AGENT_MANUFACTURING_POWER {
+            return Ok(Err("manufacturing_recovery_incomplete"));
+        }
+        meter.work(1, 0)?;
+        if self.quote.claim_cost.slot_index < 2 {
+            return Ok(Err("manufacturing_recovery_incomplete"));
+        }
+        if !meter.text_eq(&self.quote.recipe_id, "recipe.assembler.agent_mk1")? {
+            return Ok(Err("manufacturing_recovery_incomplete"));
+        }
+        if !meter.quote_digest_matches(&self.quote, &self.quote.quote_digest)? {
+            return Ok(Err("manufacturing_recovery_incomplete"));
+        }
+        if !meter.order_id_matches(&self.order_id, &self.target_agent_id)? {
+            return Ok(Err("manufacturing_recovery_incomplete"));
         }
         let phase_valid = match self.phase {
             P::Reserved => {
@@ -120,12 +170,12 @@ impl AgentIndustrialOrderV1 {
                 .refunded_at
                 .is_some_and(|at| !refundable_terminal || at < self.confirmed_at)
         {
-            return Err(invalid("manufacturing_refund_recovery_incomplete"));
+            return Ok(Err("manufacturing_refund_recovery_incomplete"));
         }
         if !phase_valid {
-            return Err(invalid("manufacturing_recovery_incomplete"));
+            return Ok(Err("manufacturing_recovery_incomplete"));
         }
-        Ok(())
+        Ok(Ok(()))
     }
     pub fn is_terminal(&self) -> bool {
         matches!(
@@ -182,6 +232,7 @@ impl AgentIndustrialOrderV1 {
         None
     }
 }
+
 pub fn manufacturing_reserved_targets(state: &WorldState, owner: &str) -> BTreeSet<String> {
     state
         .world_rules
@@ -196,18 +247,11 @@ pub fn manufacturing_existing_targets(
     state: &WorldState,
     owner: &str,
 ) -> Result<BTreeSet<String>, WorldError> {
-    if !state.agents.contains_key(owner) {
-        return Err(invalid("primary_bound_agent_missing"));
-    }
-    let root = state
-        .starter_oc_claims
-        .get(owner)
-        .ok_or_else(|| invalid("primary_bound_agent_required"))?;
-    if root.agent_id != owner
-        || root.player_id.is_empty()
-        || root.public_key.as_ref().is_none_or(|key| key.is_empty())
-    {
-        return Err(invalid("primary_owner_source_unavailable"));
+    let mut meter = industrial_validation::HotIndustrialOrderMeter;
+    match industrial_validation::manufacturing_owner_root_with_meter(state, owner, &mut meter) {
+        Err(error) => return Err(error),
+        Ok(Err(reason)) => return Err(invalid(reason)),
+        Ok(Ok(_)) => {}
     }
     let mut targets = BTreeSet::from([owner.to_string()]);
     targets.extend(
@@ -263,49 +307,7 @@ fn production_eligibility(
     factory_id: &str,
     location: &str,
 ) -> Result<(), WorldError> {
-    manufacturing_existing_targets(state, owner)?;
-    if state.retired_factory_ids.contains(factory_id) {
-        return Err(invalid("factory_retired"));
-    }
-    if state
-        .gameplay_policy
-        .blocked_agents
-        .iter()
-        .any(|id| id == owner)
-    {
-        return Err(invalid("production_authority_blocked"));
-    }
-    let f = state
-        .factories
-        .get(factory_id)
-        .ok_or_else(|| invalid("factory_missing"))?;
-    let canonical = crate::builtin_factory_spec("factory.assembler.mk1", factory_id)
-        .ok_or_else(|| invalid("assembler_policy_unavailable"))?;
-    if f.builder_agent_id != owner
-        || f.spec != canonical
-        || f.spec.recipe_slots < 2
-        || f.durability_ppm <= 0
-    {
-        return Err(invalid("owned_working_assembler_required"));
-    }
-    let site = state
-        .factory_site_authorities
-        .get(&f.site_id)
-        .ok_or_else(|| invalid("factory_site_authority_unavailable"))?;
-    let anchor = state
-        .location_anchors
-        .get(location)
-        .ok_or_else(|| invalid("factory_location_unavailable"))?;
-    if !site.active
-        || !site.chunk_ready
-        || site.location_id != location
-        || !anchor.active
-        || f.site_location_id.as_deref() != Some(location)
-        || !(site.owner_agent_id == owner || site.authorized_agent_ids.iter().any(|id| id == owner))
-    {
-        return Err(invalid("factory_authority_changed"));
-    }
-    Ok(())
+    industrial_validation::production_eligibility(state, owner, factory_id, location)
 }
 fn refund_source_is_current(state: &WorldState, order: &AgentIndustrialOrderV1) -> bool {
     !state
@@ -322,31 +324,6 @@ fn refund_source_is_current(state: &WorldState, order: &AgentIndustrialOrderV1) 
             })
 }
 
-pub fn order_production_eligibility(
-    state: &WorldState,
-    order: &AgentIndustrialOrderV1,
-) -> Result<(), WorldError> {
-    production_eligibility(
-        state,
-        &order.owner_id,
-        &order.factory_id,
-        &order.quote.delivery_location_id,
-    )?;
-    if state.factories[&order.factory_id].input_ledger != order.quote.input_ledger {
-        return Err(invalid("manufacturing_input_source_changed"));
-    }
-    if !state
-        .resolved_agent_owner(&order.owner_id)
-        .is_some_and(|owner| {
-            owner.player_id == order.quote.owner_player_id
-                && owner.source_id == order.quote.owner_source_id
-                && owner.public_key.as_ref().is_some_and(|key| !key.is_empty())
-        })
-    {
-        return Err(invalid("manufacturing_root_owner_changed"));
-    }
-    Ok(())
-}
 impl WorldState {
     /// Private order bodies belong to the frozen principal, not merely a
     /// reusable Agent registry key. Source revocation leaves public status only.

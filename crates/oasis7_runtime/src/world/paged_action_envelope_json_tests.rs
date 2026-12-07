@@ -121,3 +121,39 @@ fn action_envelope_json_limits_and_reserves_before_value_construction() {
         assert_eq!(memory.used(), baseline);
     }
 }
+
+#[test]
+fn material_action_json_uses_the_original_borrowed_ledger_display() {
+    for id in [
+        "a".to_owned(),
+        "abc".to_owned(),
+        "界🦀".to_owned(),
+        "x".repeat(4096),
+    ] {
+        let mut source = envelope(false);
+        source.action = Action::TransferMaterial {
+            requester_agent_id: "actor".into(),
+            from_ledger: crate::MaterialLedgerId::world(),
+            to_ledger: crate::MaterialLedgerId::agent(id),
+            kind: "ore".into(),
+            amount: 3,
+            distance_km: 1,
+            priority: None,
+            route_id: None,
+            route_ids: Vec::new(),
+            auto_reroute: false,
+        };
+        let expected = serde_json::to_value(&source).unwrap();
+        let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+        let mut q = crate::world::paged_actions::tests::quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
+        let baseline = memory.used();
+        let paid = action_envelope_json(&source, 8 << 20, &mut ctx).unwrap();
+        assert_eq!(paid.value(), &expected);
+        assert_eq!(memory.used(), baseline + paid._fee.bytes());
+        drop(paid);
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+}

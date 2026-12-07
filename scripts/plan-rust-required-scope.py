@@ -1399,6 +1399,76 @@ def workspace_member_cargo_manifest_selection(config, graphs, graph_refs, compar
         return {}
 
 
+def _scoped_lock_exempt_embedded_owners(config, graphs, graph_refs, comparisons, paths,
+                                        member_manifests, *, repo=None):
+    """Reviewed external-pin build.rs scripts do not consume internal member lock edges."""
+    if 'Cargo.lock' not in member_manifests or not comparisons or not graphs:
+        return frozenset()
+    version = config.get('workspace_member_cargo_manifest_scope_version')
+    if type(version) is not int or version < 3:
+        return frozenset()
+    _, lock_owners = member_manifests['Cargo.lock']
+    native_lock_producers = {
+        entry['package']
+        for entry in config.get('generated_inputs', ())
+        if isinstance(entry, dict) and isinstance(entry.get('package'), str)
+        and 'native-Cargo.lock' in entry.get('outputs', ())
+    }
+    reviewed = {
+        entry['package']: (entry['script'], entry['sha256'])
+        for entry in config.get('reviewed_member_build_scripts', ())
+        if isinstance(entry, dict)
+        and isinstance(entry.get('package'), str)
+        and isinstance(entry.get('script'), str)
+        and isinstance(entry.get('sha256'), str)
+    }
+    if not reviewed:
+        return frozenset()
+    try:
+        all_refs = list(dict.fromkeys([*graph_refs, *(rev for pair in comparisons for rev in pair)]))
+        verified_scripts = {}
+        for pkg, (rel_build, expected_sha) in reviewed.items():
+            if pkg in lock_owners or pkg in native_lock_producers or rel_build in paths:
+                continue
+            ok = True
+            for ref in all_refs:
+                blob = _git_regular_blob_bytes(ref, rel_build, repo=repo)
+                if blob is None or hashlib.sha256(blob).hexdigest() != expected_sha:
+                    ok = False
+                    break
+            if ok:
+                verified_scripts[pkg] = rel_build
+        if not verified_scripts:
+            return frozenset()
+        exempt = set(verified_scripts)
+        for manifests, _, embedded in graphs:
+            if 'Cargo.lock' in embedded.get('__rust_include_targets__', set()):
+                return frozenset()
+            unresolved = (set(embedded.get('__unresolved_embed__', ()))
+                          | set(embedded.get('__unresolved_rust_include_owners__', ())))
+            exempt -= unresolved
+            data_readers = embedded.get('__rust_data_readers__', {}).get('Cargo.lock', set())
+            include_data_readers = embedded.get('__private_test_data_readers__', {}).get('Cargo.lock', set())
+            lib_readers = embedded.get('__library_readers__', {})
+            for pkg in list(exempt):
+                if pkg not in manifests:
+                    continue
+                pkg_dir = manifests[pkg][0]
+                rel_build = verified_scripts[pkg]
+                pkg_readers = {
+                    rpath for rpath in data_readers
+                    if (pkg_dir and rpath.startswith(pkg_dir + '/'))
+                    or (not pkg_dir and rpath.startswith(('src/', 'tests/', 'examples/', 'benches/')))
+                    or any((not d or rpath.startswith(d + '/')) and pkg in readers
+                           for d, readers in lib_readers.items())
+                }
+                if not pkg_readers or pkg_readers != {rel_build} or (pkg_readers & include_data_readers):
+                    exempt.discard(pkg)
+        return frozenset(exempt)
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, UnicodeError):
+        return frozenset()
+
+
 def independent_target_input(path, directory, manifest):
     """These Cargo target roots do not form part of the package library."""
     relative = posixpath.relpath(path, directory or '.')
@@ -7132,9 +7202,6 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                     distfs_clippy_group='rust_baseline')
         plan['reasons'].append('complete DistFS/CAS/Formal strict Clippy stays required in rust_baseline; '
                                'all original DistFS group test targets remain serial')
-    add_ordinary_scale_contract(config, plan, paths, path_affected, comparisons or [(base, source)], source_inputs or {})
-    plan['reasons'] = list(dict.fromkeys(plan['reasons']))
-    complete_ordinary_partitions(config, plan)
     if config.get('formal_full_profiles_only_version') == 1:
         # Apply the deferral after inline ordinary coverage, Clippy and v1
         # architecture decisions so removing a Formal risk never narrows inline
@@ -7151,6 +7218,9 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                                           if not reason.startswith('necessary Formal risk suites: ')])
         plan['reasons'].append('heavy Formal process tests run only in complete profiles: '
                                'periodic-full and candidate-full')
+    add_ordinary_scale_contract(config, plan, paths, path_affected, comparisons or [(base, source)], source_inputs or {})
+    plan['reasons'] = list(dict.fromkeys(plan['reasons']))
+    complete_ordinary_partitions(config, plan)
     actual_extra_groups = set(plan['groups']) - required_groups
     actual_consumer_groups = {
         group: sorted(package for package in affected - inputs
@@ -7185,29 +7255,43 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
         and set(wasm_packages) <= policy_wasm_set
     )
     is_v2_native_only = actual_native_consumers and not wasm_packages
-    if (config.get('architecture_artifact_build_policy_version') == ARCHITECTURE_ARTIFACT_BUILD_POLICY_VERSION
-            and 'build_policy' not in architecture and 'build_policy_version' not in architecture
-            and 'fast_execution_version' not in plan and plan.get('ordinary_execution') != 'inline'
-            and 'ordinary_fast_targets' not in plan and 'ordinary_full_fast_targets' not in plan
-            and plan.get('ordinary_artifact_partition_version') in (1, 2)
-            and plan.get('ordinary_controls_in_rust_baseline_version') == ORDINARY_CONTROLS_IN_RUST_BASELINE_VERSION
-            and plan.get('ordinary_clippy_group') == 'rust_baseline'
-            and plan.get('ordinary_wasm_group') == 'rust_baseline'
-            and plan['scope'] == 'targeted'
-            and plan.get('execution_profile') in ('pr-fast', 'main-fast')
-            and architecture['mode'] == 'targeted'
-            and paths and not additions and not conservative
-            and not scoped_production_cfg and not member_manifest_paths
-            and required_groups.issubset(plan['groups']) and actual_artifact_consumers
-            and not plan['test_policy_changed'] and not plan['fast_plan_exceptions']
-            and not plan['formal_suites'] and portable_wasm_covered
+    required_ord = set(plan.get('oasis7_required_packages', ()))
+    direct_ordinary_inputs = inputs & required_ord
+    extra_inputs = inputs - required_ord
+    common_arch_fast_guards = (
+        config.get('architecture_artifact_build_policy_version') == ARCHITECTURE_ARTIFACT_BUILD_POLICY_VERSION
+        and 'build_policy' not in architecture and 'build_policy_version' not in architecture
+        and 'test_profile_tiering' not in architecture and 'test_profile_tiering_version' not in architecture
+        and 'registry_retirement_version' not in architecture
+        and plan['scope'] == 'targeted'
+        and plan.get('execution_profile') in ('pr-fast', 'main-fast')
+        and architecture['mode'] == 'targeted'
+        and paths and not additions and not conservative
+        and not scoped_production_cfg and not member_manifest_paths
+        and not plan['test_policy_changed'] and not plan['fast_plan_exceptions']
+        and not plan['formal_suites']
+        and 'ordinary_full_fast_targets' not in plan
+        and not any(path in ('Cargo.toml', 'Cargo.lock', 'build.rs')
+                    or path.endswith(('/Cargo.toml', '/Cargo.lock', '/build.rs')) for path in paths)
+        and not any(fnmatch.fnmatchcase(path, pattern) for path in paths for pattern in CONTROL)
+    )
+    common_ordinary_artifact_guards = (
+        common_arch_fast_guards
+        and 'fast_execution_version' not in plan and plan.get('ordinary_execution') != 'inline'
+        and 'ordinary_fast_targets' not in plan
+        and plan.get('ordinary_artifact_partition_version') in (1, 2)
+        and plan.get('ordinary_controls_in_rust_baseline_version') == ORDINARY_CONTROLS_IN_RUST_BASELINE_VERSION
+        and plan.get('ordinary_clippy_group') == 'rust_baseline'
+        and plan.get('ordinary_wasm_group') == 'rust_baseline'
+        and required_groups.issubset(plan['groups'])
+        and portable_wasm_covered
+    )
+    if (common_ordinary_artifact_guards
+            and actual_artifact_consumers
             and (is_v2_native_only or set(wasm_packages) == expected_closure_wasm)
-            and not any(path in ('Cargo.toml', 'Cargo.lock', 'build.rs')
-                        or path.endswith(('/Cargo.toml', '/Cargo.lock', '/build.rs')) for path in paths)
-            and not any(fnmatch.fnmatchcase(path, pattern) for path in paths for pattern in CONTROL)
             and not any(fnmatch.fnmatchcase(path, pattern) for path in paths
                         for pattern in _all_support_profile_path_patterns(config))
-            and inputs and inputs.issubset(set(plan.get('oasis7_required_packages', ())))
+            and inputs and inputs.issubset(required_ord)
             and tested_source_supports_capability(plan, 'architecture_artifact_build_policy_version',
                                                   ARCHITECTURE_ARTIFACT_BUILD_POLICY_VERSION)):
         # Version 3 is reserved as the baseline unknown-version fallback sentinel.
@@ -7217,6 +7301,121 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             architecture['consumer_groups'] = actual_consumer_groups
         plan['reasons'].append('all architecture inputs have mandatory ordinary artifact and strict Clippy coverage; '
                                'extra profile compilation stays in full, all dependency graphs remain required')
+        plan['reasons'] = list(dict.fromkeys(plan['reasons']))
+    elif (common_ordinary_artifact_guards
+          and direct_ordinary_inputs
+          and direct_ordinary_inputs.isdisjoint(set(_support_profiles(config)))):
+        v5_extra_inputs_ok = True
+        if extra_inputs:
+            v5_extra_inputs_ok = (
+                bool(source_inputs)
+                and 'workspace_support' in plan['groups']
+                and extra_inputs <= set(plan.get('workspace_support_profiles', ()))
+                and extra_inputs <= set(_support_profiles(config))
+                and extra_inputs.isdisjoint(policy_wasm_set)
+            )
+            if v5_extra_inputs_ok:
+                try:
+                    for arch_ref in {plan['policy_sha'], plan['tested_sha']}:
+                        raw_arch = _git_regular_blob_bytes(arch_ref, 'scripts/cargo-dev-architecture.json')
+                        if raw_arch is None:
+                            continue
+                        arch_doc = json.loads(raw_arch.decode('utf-8'))
+                        if not isinstance(arch_doc, dict) or not isinstance(arch_doc.get('rules'), list):
+                            v5_extra_inputs_ok = False
+                            break
+                        arch_roots = {
+                            identity['name']
+                            for rule in arch_doc['rules']
+                            if isinstance(rule, dict) and isinstance(rule.get('roots'), list)
+                            for identity in rule['roots']
+                            if isinstance(identity, dict) and isinstance(identity.get('name'), str)
+                        }
+                        if not extra_inputs.isdisjoint(arch_roots):
+                            v5_extra_inputs_ok = False
+                            break
+                except (OSError, subprocess.CalledProcessError, ValueError, UnicodeError, TypeError):
+                    v5_extra_inputs_ok = False
+            for info in (source_inputs or {}).values():
+                if not v5_extra_inputs_ok:
+                    break
+                manifests_map = info.get('manifests', {})
+                dirs_map = info.get('directories', {})
+                rev_map = info.get('reverse', {})
+                present_extra = extra_inputs & set(manifests_map)
+                if any(rev_map.get(pkg) for pkg in present_extra):
+                    v5_extra_inputs_ok = False
+                    break
+                ord_dirs = [
+                    d for pkg in direct_ordinary_inputs
+                    for d in (dirs_map.get(pkg),)
+                    if isinstance(d, str) and d
+                ]
+                if (not ord_dirs
+                        or not all(any(path.startswith(d + '/') for d in ord_dirs) for path in paths)):
+                    v5_extra_inputs_ok = False
+                    break
+                for pkg in present_extra:
+                    pkg_dir = dirs_map.get(pkg)
+                    if (not isinstance(pkg_dir, str) or not pkg_dir
+                            or any(path == pkg_dir or path.startswith(pkg_dir + '/') for path in paths)):
+                        v5_extra_inputs_ok = False
+                        break
+        v5_support_paths_ok = (
+            not any(fnmatch.fnmatchcase(path, pattern) for path in paths
+                    for patterns in config.get('workspace_member_non_cargo_support_paths', {}).values()
+                    for pattern in patterns)
+            and not any(fnmatch.fnmatchcase(path, pattern) for path in paths
+                        for sp, patterns in config.get('workspace_support_profile_paths', {}).items()
+                        if sp not in extra_inputs
+                        for pattern in patterns)
+        )
+        expected_v5_wasm = set(direct_ordinary_inputs) & policy_wasm_set
+        for info in (source_inputs or {}).values():
+            present_ord = direct_ordinary_inputs.intersection(info.get('manifests', ()))
+            if present_ord:
+                expected_v5_wasm.update(
+                    reverse_consumers(present_ord, info.get('reverse', {})) & policy_wasm_set
+                )
+        v5_allowed_extra = artifact_consumer_extra_groups | {'workspace_support'}
+        v5_consumer_groups = {
+            group: sorted(
+                package
+                for package in ((affected - direct_ordinary_inputs) if group == 'workspace_support'
+                                else (affected - extra_inputs))
+                if group in config['package_groups'].get(package, ())
+            )
+            for group in sorted(actual_extra_groups)
+        }
+        v5_consumers_ok = (
+            actual_extra_groups <= v5_allowed_extra
+            and all(v5_consumer_groups.values())
+            and not any(actual_extra_groups.intersection(groups) for groups in path_rules.values())
+        )
+        if (v5_extra_inputs_ok
+                and v5_support_paths_ok
+                and v5_consumers_ok
+                and set(wasm_packages) == expected_v5_wasm
+                and tested_source_supports_capability(plan, 'architecture_artifact_build_policy_version',
+                                                      ARCHITECTURE_ARTIFACT_BUILD_POLICY_VERSION)):
+            architecture.update(build_policy_version=5, build_policy='ordinary-targets')
+            if v5_consumer_groups:
+                architecture['consumer_groups'] = v5_consumer_groups
+            plan['reasons'].append('all direct ordinary architecture inputs have mandatory artifact/Clippy coverage '
+                                   'and inferred standalone support readers run in workspace_support; '
+                                   'extra profile compilation stays in full, all dependency graphs remain required')
+            plan['reasons'] = list(dict.fromkeys(plan['reasons']))
+    if ('build_policy' not in architecture and 'build_policy_version' not in architecture
+            and common_arch_fast_guards
+            and config.get('ordinary_artifact_partition_version') == 2
+            and config.get('ordinary_controls_in_rust_baseline_version') == ORDINARY_CONTROLS_IN_RUST_BASELINE_VERSION
+            and inputs
+            and 'rust_baseline' in plan['groups']
+            and tested_source_supports_capability(plan, 'architecture_artifact_build_policy_version',
+                                                  ARCHITECTURE_ARTIFACT_BUILD_POLICY_VERSION)):
+        architecture.update(test_profile_tiering_version=1, test_profile_tiering='defer-full-tests')
+        plan['reasons'].append('targeted fast source plan retains all architecture dependency graphs and '
+                               'production/required-test profile checks; full-tier test profile checks defer to full')
         plan['reasons'] = list(dict.fromkeys(plan['reasons']))
     plan.update(fleet_health_subcontracts(config, chosen, affected, path_rules,
                                           full=conservative, additions=additions))
@@ -7462,10 +7661,13 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                 config, graphs, graph_refs, policy_comparisons, paths)
             member_manifests = workspace_member_cargo_manifest_selection(
                 config, graphs, graph_refs, policy_comparisons, paths, standalone_manifests)
+            scoped_lock_exempt_embeds = _scoped_lock_exempt_embedded_owners(
+                config, graphs, graph_refs, policy_comparisons, paths, member_manifests)
         else:
             scope_config_slice = None
             standalone_manifests = {}
             member_manifests = {}
+            scoped_lock_exempt_embeds = frozenset()
         candidate_added_rules = (
             scope_config_slice[2] if scope_config_slice is not None
             else (extract_candidate_added_rules(config, policy_comparisons, paths)
@@ -7532,11 +7734,12 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                 reasons.append('trusted Python control contract input changed: ' + path)
             matched = controlled or bool(contract_groups)
             non_cargo_support_profiles = _matching_non_cargo_support_profiles(config, path)
+            exempt_embeds = scoped_lock_exempt_embeds if path == 'Cargo.lock' else frozenset()
             for graph_index, (manifests, reverse, embedded) in enumerate(graphs):
                 direct = {name for name, (directory, _) in manifests.items()
                           if directory and path.startswith(directory + '/')}
                 owners = set() if non_cargo_support_profiles else set(direct)
-                owners.update(embedded.get(path, ()))
+                owners.update(set(embedded.get(path, ())) - exempt_embeds)
                 registered_owners = set(owners)
                 imported_readers = {reader for directory, readers in embedded.get('__library_readers__', {}).items()
                                     if (not directory or path.startswith(directory + '/')) for reader in readers}
@@ -7550,7 +7753,11 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                     # An external fixture has no direct source owner; its readers
                     # determine whether reverse consumers are affected.
                     direct_for_library = set() if non_cargo_support_profiles else direct
-                    library_owners = (set() if leaf else direct_for_library) | imported_readers | embedded.get('__library_embeds__', {}).get(path, set())
+                    library_owners = (
+                        (set() if leaf else direct_for_library)
+                        | imported_readers
+                        | (set(embedded.get('__library_embeds__', {}).get(path, set())) - exempt_embeds)
+                    )
                     architecture_inputs.update(owners)
                     if observe_dependency_kinds and library_owners:
                         dependency_shadow_roots.setdefault(graph_index, set()).update(library_owners)

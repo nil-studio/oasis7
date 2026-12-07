@@ -45,10 +45,10 @@ impl PreparedBodyScalarFields {
     /// This does not alter `last_active`; the current delta remains the owner
     /// of its own activity timestamp.
     pub fn preserve_previous_view(&mut self, previous: &Self) {
-        if self.body_view.is_none() {
-            if let Some(previous_view) = previous.body_view.as_ref() {
-                self.body_view = Some(copy_body_kernel_view(previous_view));
-            }
+        if self.body_view.is_none()
+            && let Some(previous_view) = previous.body_view.as_ref()
+        {
+            self.body_view = Some(copy_body_kernel_view(previous_view));
         }
     }
 }

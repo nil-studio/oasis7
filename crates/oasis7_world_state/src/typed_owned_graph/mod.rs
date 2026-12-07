@@ -12,6 +12,7 @@ use std::{
 mod domain_event;
 mod drop_source;
 mod effect_intent;
+mod industrial;
 pub use effect_intent::OwnedTickEffectIntent;
 mod module_manifest;
 pub use module_manifest::OwnedTickModuleManifest;

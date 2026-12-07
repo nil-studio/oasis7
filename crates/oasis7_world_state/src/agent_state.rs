@@ -112,6 +112,24 @@ impl Default for AgentBodyState {
     }
 }
 
+/// Original interface-item business errors, borrowing the caller's ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InterfaceConsumptionFailure<'a> {
+    NotFound { item_id: &'a str },
+    Depleted { item_id: &'a str, quantity: i64 },
+}
+impl core::fmt::Display for InterfaceConsumptionFailure<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::NotFound { item_id } => write!(f, "interface module item not found: {item_id}"),
+            Self::Depleted { item_id, quantity } => write!(
+                f,
+                "interface module item depleted: {item_id} quantity={quantity}"
+            ),
+        }
+    }
+}
+
 impl AgentBodyState {
     pub fn has_interface_module_item(&self, item_id: &str) -> bool {
         self.cargo_entries.iter().any(|entry| {
@@ -122,32 +140,110 @@ impl AgentBodyState {
     }
 
     pub fn consume_interface_module_item(&mut self, item_id: &str) -> Result<(), String> {
-        let Some(entry) = self.cargo_entries.iter_mut().find(|entry| {
-            entry.entity_id == item_id && entry.entity_kind == CargoEntityKind::InterfaceModuleItem
-        }) else {
-            return Err(format!("interface module item not found: {item_id}"));
-        };
-
-        if entry.quantity <= 0 {
-            return Err(format!(
-                "interface module item depleted: {item_id} quantity={}",
-                entry.quantity
-            ));
+        match self.consume_interface_module_item_with_work(item_id, |_, _| {
+            Ok::<(), core::convert::Infallible>(())
+        }) {
+            Ok(result) => result.map_err(|failure| failure.to_string()),
+            Err(never) => match never {},
         }
+    }
 
+    /// Mutates only a private candidate. A Work failure during retain admission
+    /// can occur after the selected quantity was decremented: discard that
+    /// candidate on outer Err. The inner Err is the original business failure.
+    pub fn consume_interface_module_item_with_work<'a, E>(
+        &mut self,
+        item_id: &'a str,
+        mut work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<Result<(), InterfaceConsumptionFailure<'a>>, E> {
+        let mut found = None;
+        let mut entries = self.cargo_entries.iter_mut();
+        loop {
+            work(1, 0)?; // next, including empty/terminal
+            let Some(entry) = entries.next() else {
+                break;
+            };
+            work(1, entry.entity_id.len().max(item_id.len()) as u64)?;
+            if entry.entity_id == item_id {
+                work(1, core::mem::size_of::<CargoEntityKind>() as u64)?;
+                if entry.entity_kind == CargoEntityKind::InterfaceModuleItem {
+                    found = Some(entry);
+                    break;
+                }
+            }
+        }
+        let Some(entry) = found else {
+            return Ok(Err(InterfaceConsumptionFailure::NotFound { item_id }));
+        };
+        work(1, core::mem::size_of_val(&entry.quantity) as u64)?;
+        if entry.quantity <= 0 {
+            return Ok(Err(InterfaceConsumptionFailure::Depleted {
+                item_id,
+                quantity: entry.quantity,
+            }));
+        }
+        work(1, core::mem::size_of_val(&entry.quantity) as u64)?;
         entry.quantity -= 1;
+
+        // Retain cannot return a Work error. Admit its full original scan and
+        // worst-case row relocation/destruction before calling it. Charge this
+        // metadata walk separately before each next/field read as well.
+        let mut entries = self.cargo_entries.iter();
+        loop {
+            work(1, 0)?;
+            let Some(entry) = entries.next() else {
+                break;
+            };
+            work(1, core::mem::size_of::<CargoEntityEntry>() as u64)?;
+            work(4, entry.entity_id.len().max(item_id.len()) as u64)?;
+            work(2, core::mem::size_of::<CargoEntityEntry>() as u64)?;
+            work(1, entry.entity_id.capacity() as u64)?;
+        }
+        work(1, 0)?; // retain's terminal visit
         self.cargo_entries
             .retain(|entry| !(entry.entity_id == item_id && entry.quantity <= 0));
-        Ok(())
+        Ok(Ok(()))
     }
 
     pub fn next_slot_id(&self) -> String {
+        match self.next_slot_id_with_hooks(
+            |next| Ok::<_, core::convert::Infallible>(format!("slot-{next}")),
+            |_, _| Ok(()),
+        ) {
+            Ok(candidate) => candidate,
+            Err(never) => match never {},
+        }
+    }
+
+    /// The original candidate loop. The constructor must admit its own output
+    /// before allocation; a returned candidate owns its storage through drop.
+    pub fn next_slot_id_with_hooks<T: AsRef<str>, E>(
+        &self,
+        mut make_candidate: impl FnMut(usize) -> Result<T, E>,
+        mut work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<T, E> {
+        work(1, core::mem::size_of::<usize>() as u64)?;
         let mut next = self.slots.len() + 1;
         loop {
-            let candidate = format!("slot-{next}");
-            if !self.slots.iter().any(|slot| slot.slot_id == candidate) {
-                return candidate;
+            let candidate = make_candidate(next)?;
+            let mut slots = self.slots.iter();
+            let collision = loop {
+                work(1, 0)?;
+                let Some(slot) = slots.next() else {
+                    break false;
+                };
+                work(1, slot.slot_id.len().max(candidate.as_ref().len()) as u64)?;
+                if slot.slot_id == candidate.as_ref() {
+                    break true;
+                }
+            };
+            if !collision {
+                return Ok(candidate);
             }
+            work(1, candidate.as_ref().len() as u64)?;
+            // Retire this candidate before the next constructor can allocate.
+            drop(candidate);
+            work(1, core::mem::size_of::<usize>() as u64)?;
             next += 1;
         }
     }
@@ -178,3 +274,11 @@ impl AgentState {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "agent_state/interface_consumption_tests.rs"]
+mod interface_consumption_tests;
+
+#[cfg(test)]
+#[path = "agent_state/slot_id_tests.rs"]
+mod slot_id_tests;

@@ -580,13 +580,33 @@ def viewer_preflight(root, result, env, reasons):
     result['viewer_tools'] = tools
 
 
-def viewer_commands(group, bindgen):
+def viewer_commands(group, bindgen, *, viewer_tiers=None):
     """The complete existing driver calls, independent of its result counts."""
     build = ('./scripts/build-viewer-software-safe.sh',)
     if group == 'viewer_performance_report':
         return [('bash', './scripts/tests/viewer-performance-report-only-contract.test.sh'), build,
                 ('env', 'WASM_BINDGEN_BIN=' + bindgen, 'npm', '--prefix', 'crates/oasis7_viewer',
                  'run', 'build:viewer:visual-test'), ('./scripts/viewer-performance-report-only.sh',)]
+    tiers = viewer_tiers if isinstance(viewer_tiers, dict) else {}
+    orthogonal_tier = tiers.get('orthogonal', 'full')
+    bfr_tier = tiers.get('bfr', 'full')
+    if orthogonal_tier not in ('full', 'deferred') or bfr_tier not in ('full', 'required'):
+        raise ValueError(f'unsupported Viewer tier specification: {tiers!r}')
+    orthogonal_cmds = (
+        [] if orthogonal_tier == 'deferred'
+        else [
+            ('env', '-u', 'RUSTC_WRAPPER', 'cargo', 'build', '--locked', '-p', 'oasis7_browser_game_client', '--example', 'orthogonal_browser_fixture', '--example', 'orthogonal_session_fixture'),
+            ('env', '-u', 'RUSTC_WRAPPER', 'cargo', 'build', '--locked', '-p', 'oasis7_world_service', '--no-default-features', '--example', 'orthogonal_browser_blob_fixture'),
+            ('node', '--test', '--test-reporter=tap', 'crates/oasis7_viewer/scripts/browser-orthogonal-outbox.test.mjs', 'crates/oasis7_viewer/scripts/browser-orthogonal-sender.test.mjs', 'crates/oasis7_viewer/scripts/browser-orthogonal-session.test.mjs', 'crates/oasis7_viewer/scripts/browser-orthogonal-blob.test.mjs'),
+        ]
+    )
+    bfr_cmd = (
+        ('node', 'crates/oasis7_viewer/scripts/browser-functional-regression.mjs', '--skip-build',
+         '--cases', command_evidence.REQUIRED_VIEWER_BFR_CASES_CSV,
+         '--viewports', command_evidence.REQUIRED_VIEWER_BFR_VIEWPORTS_CSV)
+        if bfr_tier == 'required'
+        else ('node', 'crates/oasis7_viewer/scripts/browser-functional-regression.mjs', '--skip-build')
+    )
     return [('./scripts/tests/viewer-dependency-preflight.test.sh',),
             ('bash', './scripts/tests/ensure-wasm-bindgen-cli.test.sh'),
             ('npm', '--prefix', 'crates/oasis7_viewer', 'run', 'test:frontend-structure'),
@@ -602,23 +622,41 @@ def viewer_commands(group, bindgen):
             ('node', '--test', '--test-reporter=tap', 'crates/oasis7_viewer/scripts/agent-browser-visual-runner-lifecycle.test.mjs'),
             ('./scripts/tests/bundle-freshness-lib.test.sh',),
             ('npm', '--prefix', 'crates/oasis7_viewer', 'run', 'test:ui', '--', '--reporter=tap-flat'), build,
-            ('env', '-u', 'RUSTC_WRAPPER', 'cargo', 'build', '--locked', '-p', 'oasis7_browser_game_client', '--example', 'orthogonal_browser_fixture', '--example', 'orthogonal_session_fixture'),
-            ('env', '-u', 'RUSTC_WRAPPER', 'cargo', 'build', '--locked', '-p', 'oasis7_world_service', '--no-default-features', '--example', 'orthogonal_browser_blob_fixture'),
-            ('node', '--test', '--test-reporter=tap', 'crates/oasis7_viewer/scripts/browser-orthogonal-outbox.test.mjs', 'crates/oasis7_viewer/scripts/browser-orthogonal-sender.test.mjs', 'crates/oasis7_viewer/scripts/browser-orthogonal-session.test.mjs', 'crates/oasis7_viewer/scripts/browser-orthogonal-blob.test.mjs'),
+            *orthogonal_cmds,
             ('npm', '--prefix', 'crates/oasis7_viewer', 'run', 'build:viewer:bundle', '--', '--mode', 'visual-test'),
-            ('node', 'crates/oasis7_viewer/scripts/browser-functional-regression.mjs', '--skip-build'),
+            bfr_cmd,
             ('node', 'crates/oasis7_viewer/scripts/viewer-auth-browser-security-smoke.mjs'),
             ('./scripts/build-viewer-software-safe.sh', '--canonical-only'),
             ('python', 'scripts/tests/release-web-startup.test.py',
              '--compiled-viewer-dist', '<owned-release-dist>')]
 
 
-def viewer_complete(commands, group, bindgen):
+def viewer_complete(commands, group, bindgen, *, viewer_tiers=None):
+    tiers = viewer_tiers if isinstance(viewer_tiers, dict) else {'orthogonal': 'full', 'bfr': 'full'}
+    if (tiers.get('orthogonal', 'full') not in ('full', 'deferred')
+            or tiers.get('bfr', 'full') not in ('full', 'required')):
+        return False
+    expected_bfr_count = (
+        command_evidence.REQUIRED_VIEWER_BFR_EXPECTED_COUNT
+        if tiers.get('bfr', 'full') == 'required'
+        else command_evidence.FULL_VIEWER_BFR_EXPECTED_COUNT
+    )
     actual = []
     for item in commands:
         argv = list(item['argv'])
         if argv and Path(argv[0]).name.startswith('python'):
             argv[0] = 'python'
+        if (group == 'viewer_js_required' and len(argv) >= 2
+                and argv[0] == 'node'
+                and argv[1] == 'crates/oasis7_viewer/scripts/browser-functional-regression.mjs'):
+            if (item.get('status') != 'passed'
+                    or type(item.get('tests_expected')) is not int
+                    or item['tests_expected'] != expected_bfr_count
+                    or type(item.get('tests_executed')) is not int
+                    or item['tests_executed'] != expected_bfr_count
+                    or type(item.get('business_tests_executed')) is not int
+                    or item['business_tests_executed'] != expected_bfr_count):
+                return False
         if len(argv) == 4 and argv[:3] == [
                 'python', 'scripts/tests/release-web-startup.test.py',
                 '--compiled-viewer-dist']:
@@ -632,7 +670,7 @@ def viewer_complete(commands, group, bindgen):
                 return False
             argv[3] = '<owned-release-dist>'
         actual.append(tuple(argv))
-    return Counter(actual) == Counter(viewer_commands(group, bindgen))
+    return Counter(actual) == Counter(viewer_commands(group, bindgen, viewer_tiers=tiers))
 
 
 def baseline_complete(commands, base, head):
@@ -736,23 +774,41 @@ def support_complete(commands, profiles, root=None, *, allow_required_json_tier=
             and ('action_seed_codegen' not in profiles or feature_driver is not None))
 
 
-def _allow_local_required_json_tier(result):
+def _extract_local_changed_paths(result):
     input_summary = result.get('input')
     changes = input_summary.get('changes') if isinstance(input_summary, dict) else None
     if not isinstance(changes, list) or not changes:
-        return False
+        return None
     paths = []
     for item in changes:
         if not isinstance(item, dict) or not isinstance(item.get('path'), str):
-            return False
+            return None
         status = item.get('status')
         has_old = 'old_path' in item or (isinstance(status, str) and status.startswith(('R', 'C')))
         if has_old:
             if not isinstance(item.get('old_path'), str):
-                return False
+                return None
             paths.append(item['old_path'])
         paths.append(item['path'])
+    return paths
+
+
+def _allow_local_required_json_tier(result):
+    paths = _extract_local_changed_paths(result)
+    if paths is None:
+        return False
     return command_evidence.allow_required_json_features_tier(
+        result.get('plan'),
+        paths,
+        allow_none_profile=True,
+    )
+
+
+def _resolve_local_viewer_js_tiers(result):
+    paths = _extract_local_changed_paths(result)
+    if paths is None:
+        return {'orthogonal': 'full', 'bfr': 'full'}
+    return command_evidence.resolve_viewer_js_tiers(
         result.get('plan'),
         paths,
         allow_none_profile=True,
@@ -772,6 +828,10 @@ def execute(root, args, result, directory, env):
     result['checks_expected'] = (sum(check_counts[group['name']] for group in result['groups'])
                                  if all(group['name'] in check_counts for group in result['groups']) else None)
     allow_required_json_tier = _allow_local_required_json_tier(result)
+    viewer_js_tiers = _resolve_local_viewer_js_tiers(result)
+    allow_required_viewer_tier = (
+        viewer_js_tiers.get('orthogonal') != 'full' or viewer_js_tiers.get('bfr') != 'full'
+    )
     for index, group in enumerate(result['groups']):
         group_dir = directory / f'group-{index:02d}-{group["name"]}'
         group_dir.mkdir()
@@ -783,6 +843,7 @@ def execute(root, args, result, directory, env):
         group_env = dict(env, OASIS7_LOCAL_CHECK='1', OASIS7_LOCAL_CHECK_COMMAND_RUNNER=str(command_runner),
                          OASIS7_LOCAL_CHECK_RUN_DIR=str(group_dir), OASIS7_LOCAL_CHECK_GROUP=group['name'],
                          OASIS7_LOCAL_ALLOW_REQUIRED_JSON_FEATURES='1' if allow_required_json_tier else '0',
+                         OASIS7_LOCAL_ALLOW_REQUIRED_VIEWER_TIER='1' if allow_required_viewer_tier else '0',
                          OASIS7_PRODUCT_DOC_BASE=result['base_sha'], OASIS7_PRODUCT_DOC_HEAD=result['source_sha'])
         if group['name'] == 'doc_checker_contracts':
             # Fixture CLIs also invoke literal python/python3. Bind the same
@@ -847,7 +908,9 @@ def execute(root, args, result, directory, env):
                 for script in expected_commands)):
             group.update(status='incomplete', reason='engineering contract command inventory is incomplete')
             raise Failed(f'{group["name"]}: incomplete command inventory')
-        if group['name'] in VIEWER_GROUPS and not viewer_complete(commands, group['name'], result['viewer_tools']['wasm_bindgen']):
+        if group['name'] in VIEWER_GROUPS and not viewer_complete(
+                commands, group['name'], result['viewer_tools']['wasm_bindgen'],
+                viewer_tiers=viewer_js_tiers):
             group.update(status='incomplete', reason='Viewer command inventory is incomplete or duplicated')
             raise Failed('Viewer did not execute its complete source/build/browser inventory')
         if group['name'] in (RUST_GROUPS - {'rust_baseline'}) | ENGINEERING_CHECKS.keys() and not group['tests_executed']:

@@ -35,7 +35,7 @@ pub(in crate::world) struct RuleActionInputRequest<'a> {
     pub(in crate::world) result_event: Option<&'a WorldEvent>,
 }
 
-fn decimal_action_id<C: FnMut() -> bool>(
+pub(super) fn decimal_id<C: FnMut() -> bool>(
     id: u64,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<String>, PagedActionError> {
@@ -135,7 +135,7 @@ pub(in crate::world) fn prepare_action_rule_input<
                                 );
                             }
                         };
-                    let action_id = decimal_action_id(request.envelope.id, ctx)?;
+                    let action_id = decimal_id(request.envelope.id, ctx)?;
                     let trace = action_trace(action_id.as_str(), request.instance_id, ctx)?;
                     let module_hash =
                         match hash_manifest(ManifestHashSource::Module(request.manifest), ctx)? {
@@ -214,7 +214,7 @@ pub(in crate::world) fn prepare_action_rule_input<
     Ok((ModuleTraceOwner::Paid(trace), input))
 }
 
-fn stage_lookup_error<R, W, C>(
+pub(super) fn stage_lookup_error<R, W, C>(
     control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
     fallback: crate::WorldError,
 ) -> PagedActionError

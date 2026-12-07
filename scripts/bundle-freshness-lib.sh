@@ -39,6 +39,8 @@ scope = [
     "crates/oasis7_client_storage/src",
     "crates/oasis7_world_state/Cargo.toml",
     "crates/oasis7_world_state/src",
+    "crates/oasis7_world_incremental/Cargo.toml",
+    "crates/oasis7_world_incremental/src",
     "crates/oasis7_world_projection/Cargo.toml",
     "crates/oasis7_world_projection/src",
     "crates/oasis7_runtime/Cargo.toml",

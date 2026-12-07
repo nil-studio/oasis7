@@ -20,7 +20,6 @@ pub mod controlled_authority;
 mod feedback;
 mod feedback_p2p;
 pub mod incremental_page_store;
-pub use oasis7_protected_bft::{protected_bft, protected_bft_v2, protected_bft_v3};
 mod replication;
 pub mod storage_inventory;
 

@@ -5945,13 +5945,9 @@ dependencies = [
  "ed25519-dalek",
  "hex",
  "libc",
- "oasis7_agent_api",
- "oasis7_bft_protocol",
  "oasis7_cas",
- "oasis7_consensus",
  "oasis7_formal_protocol",
  "oasis7_private_fs",
- "oasis7_protected_bft",
  "oasis7_proto",
  "oasis7_wasm_build",
  "oasis7_world_state",
@@ -6540,6 +6536,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "oasis7_world_incremental"
+version = "0.1.0"
 
 [[package]]
 name = "oasis7_world_projection"

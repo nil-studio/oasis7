@@ -9,9 +9,12 @@ use oasis7_agent_api::world_action::GeoPos;
 use oasis7_agent_api::world_resource::ResourceStock;
 use oasis7_proto::memory_budget::MemoryClass;
 use oasis7_world_state::control_page_cbor::OwnedRegisteredAgent;
+use oasis7_world_state::state::core_policy_transition::PreparedBodyScalarFields;
 use oasis7_world_state::state::core_policy_transition::{PreparedAgentMove, prepare_agent_move};
 use std::collections::BTreeMap;
 
+#[path = "paged_tick_body_rows.rs"]
+mod body_rows;
 #[path = "paged_tick_actor_install.rs"]
 mod install;
 #[path = "paged_tick_mailbox.rs"]
@@ -25,10 +28,12 @@ pub(super) struct AgentRows<'a> {
     registered: BTreeMap<String, Update<OwnedRegisteredAgent>>,
     values: BTreeMap<String, Update<PreparedAgentMove>>,
     mailboxes: BTreeMap<String, Update<MailboxDelta>>,
+    bodies: BTreeMap<String, Update<PreparedBodyScalarFields>>,
     // The actual nodes and keys above must die before their reservations.
     registered_structure: LatestMapFee,
     structure: LatestMapFee,
     mailbox_structure: LatestMapFee,
+    body_structure: LatestMapFee,
 }
 
 #[cfg(test)]
@@ -39,9 +44,10 @@ pub(super) struct AgentRead<'a> {
     cell: &'a AgentCell,
     movement: Option<&'a PreparedAgentMove>,
     mailbox: MailboxRead<'a>,
+    body: Option<&'a PreparedBodyScalarFields>,
 }
 
-impl AgentRead<'_> {
+impl<'a> AgentRead<'a> {
     pub(super) fn mailbox(&self) -> &MailboxRead<'_> {
         &self.mailbox
     }
@@ -50,8 +56,23 @@ impl AgentRead<'_> {
     }
 
     pub(super) fn last_active(&self) -> u64 {
-        self.movement
-            .map_or(self.cell.last_active, |m| m.last_active)
+        self.body.map_or_else(
+            || {
+                self.movement
+                    .map_or(self.cell.last_active, |m| m.last_active)
+            },
+            |body| body.last_active(),
+        )
+    }
+
+    pub(super) fn body_view(&self) -> &'a oasis7_agent_api::world_action::BodyKernelView {
+        self.body
+            .and_then(PreparedBodyScalarFields::body_view)
+            .unwrap_or(&self.cell.state.body_view)
+    }
+
+    pub(super) fn body_state(&self) -> &'a oasis7_world_state::agent_state::AgentBodyState {
+        &self.cell.state.body_state
     }
 }
 
@@ -79,9 +100,11 @@ impl<'a> AgentRows<'a> {
             registered: BTreeMap::new(),
             values: BTreeMap::new(),
             mailboxes: BTreeMap::new(),
+            bodies: BTreeMap::new(),
             registered_structure: LatestMapFee::default(),
             structure: LatestMapFee::default(),
             mailbox_structure: LatestMapFee::default(),
+            body_structure: LatestMapFee::default(),
         }
     }
 
@@ -108,10 +131,19 @@ impl<'a> AgentRows<'a> {
         };
         pay_lookup(self.values.len(), id, ctx)?;
         pay_lookup(self.mailboxes.len(), id, ctx)?;
+        pay_lookup(self.bodies.len(), id, ctx)?;
+        let body = self.bodies.get(id);
+        if let Some(body) = body
+            && (!body.fee.uses_budget(ctx.memory_budget())
+                || !body._key_fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(PagedActionError::Invalid("tick body source pool"));
+        }
         Ok(Some(AgentRead {
             cell,
             movement: self.values.get(id).map(|update| &update.value),
             mailbox: MailboxRead::new(&cell.mailbox, self.mailboxes.get(id).map(|v| &v.value)),
+            body: body.map(|v| &v.value),
         }))
     }
 
@@ -162,6 +194,9 @@ impl<'a> AgentRows<'a> {
             drop(self.values.remove_entry(id));
             pay_lookup(self.mailboxes.len(), id, ctx)?;
             drop(self.mailboxes.remove_entry(id));
+            // Registration replaces the whole original cell generation.
+            pay_lookup(self.bodies.len(), id, ctx)?;
+            drop(self.bodies.remove_entry(id));
             Ok(())
         })
     }
@@ -303,7 +338,16 @@ impl<'a> AgentRows<'a> {
             // accounted by the exact latest-map nodes, not a second AgentCell.
             let value_fee = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
             let update = Update::new(id, Admitted::new(movement, value_fee), ctx)?;
-            latest(&mut self.values, &mut self.structure, update, ctx)
+            latest(&mut self.values, &mut self.structure, update, ctx)?;
+            // The same actual later Move advances activity while preserving
+            // the earlier body view. Keep the aggregate body's install time
+            // current as well as the movement field result.
+            pay_lookup(self.bodies.len(), id, ctx)?;
+            ctx.charge_work(1, std::mem::size_of::<u64>() as u64)?;
+            if let Some(body) = self.bodies.get_mut(id) {
+                body.value.set_last_active(now);
+            }
+            Ok(())
         })
     }
 }
@@ -413,6 +457,8 @@ impl AgentRows<'_> {
                     pos: read.position(),
                     last_active: stock.map_or(read.last_active(), |stock| stock.last_active),
                     resources: stock.map_or(&read.cell.state.resources, |stock| &stock.resources),
+                    body_view: read.body_view(),
+                    body_state: read.body_state(),
                     mailbox,
                     appended,
                 });

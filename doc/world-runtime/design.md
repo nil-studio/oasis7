@@ -15,7 +15,7 @@ Legacy Scheduler 的纯合同由 `oasis7_agent_api::{legacy_economy, legacy_sche
 
 ### 状态与服务投影的编译边界
 
-权威执行的数据边界由 `oasis7_world_state` 拥有：`WorldState`、Agent cell、事件/envelope、Snapshot/Journal、catalog/rollback metadata 及其完整持久化值闭包、默认值、纯查询和必要状态变换。该包可以消费已有 API/Proto 合同，但不得依赖 Runtime、Service、Game Client、Simulator、Viewer、Chain host 或 Wasmtime 执行器。Runtime 依赖状态库，继续拥有活 World、行动准入、authority/base 检查、外部模块执行、事务发布、快照采集、恢复和 retention 编排。
+权威执行的数据边界由 `oasis7_world_state` 拥有：`WorldState`、Agent cell、事件/envelope、Snapshot/Journal、catalog/rollback metadata 及其完整持久化值闭包、默认值、纯查询和必要状态变换。该包可以消费已有 API/Proto 合同，但不得依赖 Runtime、Service、Game Client、Simulator、Viewer、Chain host 或 Wasmtime 执行器。基于该数据模型构建的 IWS 稀疏字段/页树家族与 owner closure 读验证在编译拓扑拆分（Target，见 [Rust 工程契约 §4.3.2](../engineering/rust-governance/rust-engineering-contracts.design.md#compile-topology-governance) `#8416`）中归入单向依赖 `oasis7_world_state` 的 `oasis7_world_incremental`，`oasis7_world_state` 不反向依赖它，Snapshot/Journal 具体编解码唯一 owner 保持在 `oasis7_world_state`。Runtime 依赖状态库（及 `oasis7_world_incremental`），继续拥有活 World、行动准入、authority/base 检查、外部模块执行、事务发布、快照采集、恢复和 retention 编排。
 
 状态投影使用借用和 typed sparse patch/view。仅依赖状态、事件和世界时间且只改变纯字段的准备值及其有限方法可下沉；读取活 World、授权事实、journal、receipt 或整体发布的准备/提交对象留 Runtime，改为持有下层 patch。下层 patch 不是外部提交命令，不能绕过 Runtime 对 event ID、journal、nonce、receipt、queue 和 consensus root 的原子检查。禁止跨包 `include!`、重复类型或整份 World clone 规避归属。
 

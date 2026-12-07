@@ -3,7 +3,7 @@
 use super::{add, mul, tree_comparisons};
 use crate::world::effect_event_stage::StageError;
 use crate::world::paged_actions::{PagedActionError, effects::stage_error};
-use crate::{ActionEnvelope, WorldError};
+use crate::{ActionEnvelope, WorldError, WorldEvent};
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, requested_btree_bytes};
 use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 use serde::{Serialize, Serializer, ser};
@@ -12,6 +12,8 @@ use std::{fmt, mem::size_of};
 
 #[path = "paged_command_json_action_profile.rs"]
 mod action_profile;
+#[path = "paged_command_json_event_profile.rs"]
+mod event_profile;
 
 #[derive(Debug)]
 struct Rejected;
@@ -33,7 +35,9 @@ struct Measure<'a, 'ctx, C> {
     bytes: u64,
     depth: usize,
     failure: Option<ControlPageError>,
-    action_profile: bool,
+    full_profile: bool,
+    collect_str_allowed: bool,
+    unit_enum_keys: bool,
 }
 impl<'m, 'ctx, C: FnMut() -> bool> Measure<'m, 'ctx, C> {
     fn work(&mut self, visits: u64, bytes: u64) -> Result<(), Rejected> {
@@ -85,7 +89,7 @@ impl<'m, 'ctx, C: FnMut() -> bool> Measure<'m, 'ctx, C> {
         })
     }
     fn variant_header(&mut self, variant: &str) -> Result<(), Rejected> {
-        if !self.action_profile {
+        if !self.full_profile {
             return Err(Rejected);
         }
         self.work(1, 0)?;
@@ -141,7 +145,10 @@ impl<C: FnMut() -> bool> Container<'_, '_, '_, C> {
         if !self.map || self.callbacks >= self.n || self.key_pending {
             return Err(Rejected);
         }
-        let mut measure = KeyMeasure { bytes: None };
+        let mut measure = KeyMeasure {
+            bytes: None,
+            unit_enum_keys: self.m.unit_enum_keys,
+        };
         key.serialize(&mut measure)?;
         let bytes = measure.bytes.ok_or(Rejected)?;
         self.m.work(1, bytes as u64)?;
@@ -180,6 +187,7 @@ impl<C: FnMut() -> bool> Container<'_, '_, '_, C> {
 
 struct KeyMeasure {
     bytes: Option<usize>,
+    unit_enum_keys: bool,
 }
 impl Serializer for &mut KeyMeasure {
     type Ok = ();
@@ -195,8 +203,9 @@ impl Serializer for &mut KeyMeasure {
         self.bytes = Some(value.len());
         Ok(())
     }
-    // The source-qualified Action closure admits only String map keys.
-    // Other Serializer entry points must fail closed, including wrappers.
+    // Action roots admit String keys only. The separate closed WorldEvent
+    // profile also admits derived unit-enum keys with their actual encoded
+    // variant names. Other entry points and wrappers fail closed.
     fn serialize_char(self, _: char) -> Result<(), Rejected> {
         Err(Rejected)
     }
@@ -265,9 +274,13 @@ impl Serializer for &mut KeyMeasure {
         self,
         _: &'static str,
         _: u32,
-        _: &'static str,
+        variant: &'static str,
     ) -> Result<(), Rejected> {
-        Err(Rejected)
+        if !self.unit_enum_keys {
+            return Err(Rejected);
+        }
+        self.bytes = Some(variant.len());
+        Ok(())
     }
     fn serialize_newtype_variant<T: Serialize + ?Sized>(
         self,
@@ -425,7 +438,7 @@ impl<'a, 'm, 'ctx, C: FnMut() -> bool> Serializer for &'a mut Measure<'m, 'ctx, 
         variant: &'static str,
         value: &T,
     ) -> Result<(), Rejected> {
-        if !self.action_profile {
+        if !self.full_profile {
             return Err(Rejected);
         }
         self.variant_header(variant)?;
@@ -451,7 +464,7 @@ impl<'a, 'm, 'ctx, C: FnMut() -> bool> Serializer for &'a mut Measure<'m, 'ctx, 
         variant: &'static str,
         n: usize,
     ) -> Result<Self::SerializeTupleVariant, Rejected> {
-        if !self.action_profile {
+        if !self.full_profile {
             return Err(Rejected);
         }
         self.variant_header(variant)?;
@@ -460,7 +473,7 @@ impl<'a, 'm, 'ctx, C: FnMut() -> bool> Serializer for &'a mut Measure<'m, 'ctx, 
         })
     }
     fn serialize_map(self, n: Option<usize>) -> Result<Self::SerializeMap, Rejected> {
-        if !self.action_profile {
+        if !self.full_profile {
             return Err(Rejected);
         }
         self.container(n.ok_or(Rejected)?, true, true)
@@ -479,7 +492,7 @@ impl<'a, 'm, 'ctx, C: FnMut() -> bool> Serializer for &'a mut Measure<'m, 'ctx, 
         variant: &'static str,
         n: usize,
     ) -> Result<Self::SerializeStructVariant, Rejected> {
-        if !self.action_profile {
+        if !self.full_profile {
             return Err(Rejected);
         }
         self.variant_header(variant)?;
@@ -488,7 +501,7 @@ impl<'a, 'm, 'ctx, C: FnMut() -> bool> Serializer for &'a mut Measure<'m, 'ctx, 
         })
     }
     fn collect_str<T: fmt::Display + ?Sized>(self, value: &T) -> Result<(), Rejected> {
-        if !self.action_profile || !action_profile::ACTION_ENVELOPE_COLLECT_STR_ALLOWED {
+        if !self.full_profile || !self.collect_str_allowed {
             return Err(Rejected);
         }
         struct Counter(usize);
@@ -498,14 +511,19 @@ impl<'a, 'm, 'ctx, C: FnMut() -> bool> Serializer for &'a mut Measure<'m, 'ctx, 
                 Ok(())
             }
         }
+        // Both root profiles bind the one concrete MaterialLedgerId Display:
+        // at most a fixed prefix and borrowed String, no allocation or scan in
+        // this length pass. Pay its bounded formatter work before calling it.
+        self.work(64, 0)?;
         let mut counter = Counter(0);
         fmt::write(&mut counter, format_args!("{value}")).map_err(|_| Rejected)?;
         let len = counter.0;
-        self.work(1, len as u64)?;
-        self.pay(len)?;
-        // serde_json's default collect_str path formats into a temporary
-        // String before the Value string allocation.
-        self.pay(len)
+        // Locked serde_json moves ToString's buffer into Value::String. Bound
+        // String's minimum capacity and simultaneous old/new geometric growth;
+        // this is a peak bound, not a claim that capacity equals text length.
+        let peak = len.max(8).checked_mul(3).ok_or(Rejected)?;
+        self.work(64, u64::try_from(peak).map_err(|_| Rejected)?)?;
+        self.pay(peak)
     }
 }
 impl<C: FnMut() -> bool> ser::SerializeSeq for Container<'_, '_, '_, C> {
@@ -618,7 +636,9 @@ fn convert<T: Serialize + ?Sized, C: FnMut() -> bool>(
         bytes: 0,
         depth,
         failure: None,
-        action_profile: false,
+        full_profile: false,
+        collect_str_allowed: false,
+        unit_enum_keys: false,
     };
     if v.serialize(&mut m).is_err() {
         return Err(m
@@ -638,14 +658,14 @@ fn convert<T: Serialize + ?Sized, C: FnMut() -> bool>(
     Ok((value, fee))
 }
 
-/// Paid complete public ActionEnvelope JSON for the entire routing phase.
+/// Paid complete JSON from one of the closed routing source roots.
 /// The value cannot outlive this source-derived allocation owner.
 #[derive(Debug)]
-pub(in crate::world) struct PaidActionEnvelopeJson {
+pub(in crate::world) struct PaidRouteJson {
     value: Value,
     _fee: MemoryReservation,
 }
-impl PaidActionEnvelopeJson {
+impl PaidRouteJson {
     pub(in crate::world) fn value(&self) -> &Value {
         &self.value
     }
@@ -654,11 +674,11 @@ impl PaidActionEnvelopeJson {
 /// Original Serde failure whose source Error and final WorldError string were
 /// both admitted before the original `to_value` call.
 #[derive(Debug)]
-pub(in crate::world) struct PaidActionEnvelopeSerdeFailure {
+pub(in crate::world) struct PaidRouteSerdeFailure {
     error: WorldError,
     _fee: MemoryReservation,
 }
-impl PaidActionEnvelopeSerdeFailure {
+impl PaidRouteSerdeFailure {
     pub(in crate::world) fn into_fatal(self) -> PagedActionError {
         let Self { error, _fee } = self;
         stage_error(StageError::PaidWorld { error, _fee })
@@ -666,11 +686,11 @@ impl PaidActionEnvelopeSerdeFailure {
 }
 
 #[derive(Debug)]
-pub(in crate::world) enum PaidActionEnvelopeJsonError {
+pub(in crate::world) enum PaidRouteJsonError {
     Preparation(PagedActionError),
-    Serde(PaidActionEnvelopeSerdeFailure),
+    Serde(PaidRouteSerdeFailure),
 }
-impl PaidActionEnvelopeJsonError {
+impl PaidRouteJsonError {
     pub(in crate::world) fn into_fatal(self) -> PagedActionError {
         match self {
             Self::Preparation(error) => error,
@@ -679,8 +699,7 @@ impl PaidActionEnvelopeJsonError {
     }
 }
 
-fn action_error_owner_bytes() -> Result<usize, PagedActionError> {
-    let source = action_profile::ACTION_ENVELOPE_SERDE_CUSTOM_ERROR_MAX_BYTES;
+fn serde_error_owner_bytes(source: usize) -> Result<usize, PagedActionError> {
     // serde_json 1.0.157 first formats the custom message into a String, then
     // boxes it inside ErrorImpl. Reserve for String growth plus the old/new
     // buffers during into_boxed_str, and for the ErrorImpl allocation itself.
@@ -697,21 +716,65 @@ fn action_error_owner_bytes() -> Result<usize, PagedActionError> {
     add(serde_error_peak, world_error)
 }
 
-/// Measure and admit the complete original envelope, then invoke its original
-/// Serialize implementation exactly once for the destination Value. No
-/// generic Serialize source is exposed; the AST-generated profile pins this
-/// Action closure and its custom error bound.
+// Only the two typed entrypoints below choose these generated profiles.
+// An arbitrary Serialize source cannot provide its own byte qualification.
+struct RoutingJsonProfile {
+    fingerprint: &'static str,
+    error_max_bytes: usize,
+    collect_str_allowed: bool,
+    unit_enum_keys: bool,
+}
+
 pub(in crate::world) fn action_envelope_json<C: FnMut() -> bool>(
     envelope: &ActionEnvelope,
     maximum_owned_bytes: usize,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<PaidActionEnvelopeJson, PaidActionEnvelopeJsonError> {
+) -> Result<PaidRouteJson, PaidRouteJsonError> {
+    source_json(
+        envelope,
+        RoutingJsonProfile {
+            fingerprint: action_profile::ACTION_ENVELOPE_JSON_PROFILE_FINGERPRINT,
+            error_max_bytes: action_profile::ACTION_ENVELOPE_SERDE_CUSTOM_ERROR_MAX_BYTES,
+            collect_str_allowed: action_profile::ACTION_ENVELOPE_COLLECT_STR_ALLOWED,
+            unit_enum_keys: action_profile::ACTION_ENVELOPE_UNIT_ENUM_MAP_KEYS_ALLOWED,
+        },
+        maximum_owned_bytes,
+        ctx,
+    )
+}
+
+pub(in crate::world) fn world_event_json<C: FnMut() -> bool>(
+    event: &WorldEvent,
+    maximum_owned_bytes: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<PaidRouteJson, PaidRouteJsonError> {
+    source_json(
+        event,
+        RoutingJsonProfile {
+            fingerprint: event_profile::WORLD_EVENT_JSON_PROFILE_FINGERPRINT,
+            error_max_bytes: event_profile::WORLD_EVENT_SERDE_CUSTOM_ERROR_MAX_BYTES,
+            collect_str_allowed: event_profile::WORLD_EVENT_COLLECT_STR_ALLOWED,
+            unit_enum_keys: event_profile::WORLD_EVENT_UNIT_ENUM_MAP_KEYS_ALLOWED,
+        },
+        maximum_owned_bytes,
+        ctx,
+    )
+}
+
+// Both passes invoke the actual original Serialize implementation. The
+// source/Serde profile and error owner are admitted before destination to_value.
+fn source_json<T: Serialize, C: FnMut() -> bool>(
+    source: &T,
+    profile: RoutingJsonProfile,
+    maximum_owned_bytes: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<PaidRouteJson, PaidRouteJsonError> {
     ctx.qualify_owned_control_allocations()
-        .map_err(|error| PaidActionEnvelopeJsonError::Preparation(error.into()))?;
-    if action_profile::ACTION_ENVELOPE_JSON_PROFILE_FINGERPRINT.is_empty() {
-        return Err(PaidActionEnvelopeJsonError::Preparation(
-            PagedActionError::Invalid("action envelope JSON source profile"),
-        ));
+        .map_err(|error| PaidRouteJsonError::Preparation(error.into()))?;
+    if profile.fingerprint.is_empty() {
+        return Err(PaidRouteJsonError::Preparation(PagedActionError::Invalid(
+            "routing JSON source profile",
+        )));
     }
     let mut measure = Measure {
         ctx,
@@ -720,67 +783,58 @@ pub(in crate::world) fn action_envelope_json<C: FnMut() -> bool>(
         bytes: 0,
         depth: 0,
         failure: None,
-        action_profile: true,
+        full_profile: true,
+        collect_str_allowed: profile.collect_str_allowed,
+        unit_enum_keys: profile.unit_enum_keys,
     };
-    if envelope.serialize(&mut measure).is_err() {
+    if source.serialize(&mut measure).is_err() {
         let failure = measure.failure.take().map(PagedActionError::from);
-        return Err(PaidActionEnvelopeJsonError::Preparation(failure.unwrap_or(
-            PagedActionError::Invalid("action envelope JSON profile"),
-        )));
-    }
-    let output_bytes =
-        add(measure.heap, size_of::<Value>()).map_err(PaidActionEnvelopeJsonError::Preparation)?;
-    if output_bytes > maximum_owned_bytes {
-        return Err(PaidActionEnvelopeJsonError::Preparation(
-            PagedActionError::Invalid("action envelope JSON maximum bytes"),
+        return Err(PaidRouteJsonError::Preparation(
+            failure.unwrap_or(PagedActionError::Invalid("routing JSON profile")),
         ));
     }
-    let error_bytes =
-        action_error_owner_bytes().map_err(PaidActionEnvelopeJsonError::Preparation)?;
-    let total_bytes =
-        add(output_bytes, error_bytes).map_err(PaidActionEnvelopeJsonError::Preparation)?;
+    let output_bytes =
+        add(measure.heap, size_of::<Value>()).map_err(PaidRouteJsonError::Preparation)?;
+    if output_bytes > maximum_owned_bytes {
+        return Err(PaidRouteJsonError::Preparation(PagedActionError::Invalid(
+            "routing JSON maximum bytes",
+        )));
+    }
+    let error_bytes = serde_error_owner_bytes(profile.error_max_bytes)
+        .map_err(PaidRouteJsonError::Preparation)?;
+    let total_bytes = add(output_bytes, error_bytes).map_err(PaidRouteJsonError::Preparation)?;
     let visits = measure.visits.checked_add(1).ok_or_else(|| {
-        PaidActionEnvelopeJsonError::Preparation(PagedActionError::Invalid(
-            "action envelope JSON work size",
-        ))
+        PaidRouteJsonError::Preparation(PagedActionError::Invalid("routing JSON work size"))
     })?;
     // The source profile permits only literal serializer errors. Prepay their
     // maximum formatting before invoking to_value, where serde_json constructs
     // ErrorImpl and its boxed message on the original serialization path.
-    let error_work = action_profile::ACTION_ENVELOPE_SERDE_CUSTOM_ERROR_MAX_BYTES
-        .checked_add(128)
-        .ok_or_else(|| {
-            PaidActionEnvelopeJsonError::Preparation(PagedActionError::Invalid(
-                "action envelope JSON work size",
-            ))
-        })? as u64;
+    let error_work = profile.error_max_bytes.checked_add(128).ok_or_else(|| {
+        PaidRouteJsonError::Preparation(PagedActionError::Invalid("routing JSON work size"))
+    })? as u64;
     let work_bytes = measure.bytes.checked_add(error_work).ok_or_else(|| {
-        PaidActionEnvelopeJsonError::Preparation(PagedActionError::Invalid(
-            "action envelope JSON work size",
-        ))
+        PaidRouteJsonError::Preparation(PagedActionError::Invalid("routing JSON work size"))
     })?;
     measure
         .ctx
         .charge_work(visits, work_bytes)
-        .map_err(|error| PaidActionEnvelopeJsonError::Preparation(error.into()))?;
+        .map_err(|error| PaidRouteJsonError::Preparation(error.into()))?;
     let mut fee = measure
         .ctx
         .memory_budget()
         .reserve(total_bytes, MemoryClass::Ordinary)
-        .map_err(|error| PaidActionEnvelopeJsonError::Preparation(PagedActionError::from(error)))?;
+        .map_err(|error| PaidRouteJsonError::Preparation(PagedActionError::from(error)))?;
     let error_fee = fee.split(error_bytes).map_err(|_| {
-        PaidActionEnvelopeJsonError::Preparation(PagedActionError::Invalid(
-            "action envelope JSON error allocation",
-        ))
+        PaidRouteJsonError::Preparation(PagedActionError::Invalid("routing JSON error allocation"))
     })?;
-    match serde_json::to_value(envelope) {
+    match serde_json::to_value(source) {
         Ok(value) => {
             measure
                 .ctx
                 .charge_work(0, 0)
-                .map_err(|error| PaidActionEnvelopeJsonError::Preparation(error.into()))?;
+                .map_err(|error| PaidRouteJsonError::Preparation(error.into()))?;
             drop(error_fee);
-            Ok(PaidActionEnvelopeJson { value, _fee: fee })
+            Ok(PaidRouteJson { value, _fee: fee })
         }
         Err(error) => {
             struct Counter(usize);
@@ -792,42 +846,38 @@ pub(in crate::world) fn action_envelope_json<C: FnMut() -> bool>(
             }
             let mut counter = Counter(0);
             fmt::write(&mut counter, format_args!("{error}")).map_err(|_| {
-                PaidActionEnvelopeJsonError::Preparation(PagedActionError::Invalid(
-                    "action envelope Serde error profile",
+                PaidRouteJsonError::Preparation(PagedActionError::Invalid(
+                    "routing Serde error profile",
                 ))
             })?;
-            let max_display = action_profile::ACTION_ENVELOPE_SERDE_CUSTOM_ERROR_MAX_BYTES
-                .checked_add(128)
-                .ok_or_else(|| {
-                    PaidActionEnvelopeJsonError::Preparation(PagedActionError::Invalid(
-                        "action envelope Serde error profile",
-                    ))
-                })?;
+            let max_display = profile.error_max_bytes.checked_add(128).ok_or_else(|| {
+                PaidRouteJsonError::Preparation(PagedActionError::Invalid(
+                    "routing Serde error profile",
+                ))
+            })?;
             if counter.0 > max_display {
-                return Err(PaidActionEnvelopeJsonError::Preparation(
-                    PagedActionError::Invalid("action envelope Serde error profile"),
-                ));
+                return Err(PaidRouteJsonError::Preparation(PagedActionError::Invalid(
+                    "routing Serde error profile",
+                )));
             }
             measure
                 .ctx
                 .charge_work(1, counter.0 as u64)
-                .map_err(|error| PaidActionEnvelopeJsonError::Preparation(error.into()))?;
+                .map_err(|error| PaidRouteJsonError::Preparation(error.into()))?;
             // Keep the original serde_json display, but format into the
             // already-admitted destination capacity instead of growing an
             // untracked String through ToString's geometric reserve path.
             let mut message = String::with_capacity(max_display);
             fmt::write(&mut message, format_args!("{error}")).map_err(|_| {
-                PaidActionEnvelopeJsonError::Preparation(PagedActionError::Invalid(
-                    "action envelope Serde error profile",
+                PaidRouteJsonError::Preparation(PagedActionError::Invalid(
+                    "routing Serde error profile",
                 ))
             })?;
             drop(fee);
-            Err(PaidActionEnvelopeJsonError::Serde(
-                PaidActionEnvelopeSerdeFailure {
-                    error: WorldError::Serde(message),
-                    _fee: error_fee,
-                },
-            ))
+            Err(PaidRouteJsonError::Serde(PaidRouteSerdeFailure {
+                error: WorldError::Serde(message),
+                _fee: error_fee,
+            }))
         }
     }
 }
@@ -901,3 +951,7 @@ mod tests;
 #[cfg(test)]
 #[path = "paged_action_envelope_json_tests.rs"]
 mod action_envelope_tests;
+
+#[cfg(test)]
+#[path = "paged_world_event_json_tests.rs"]
+mod event_json_tests;

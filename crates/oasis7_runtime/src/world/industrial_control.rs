@@ -1,6 +1,60 @@
 use super::*;
 use crate::CapabilityAgentIdentity;
 pub use oasis7_world_state::world::industrial_control::*;
+
+/// Meter used by the shared Runtime identity resolver. The Hot implementation
+/// is infallible; paged consumers pay each map lookup/comparison and may fund
+/// the exact world-binding hash before the same ordered checks.
+pub(crate) trait IndustrialIdentityWorkMeter {
+    type Error;
+
+    fn work(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error>;
+
+    fn lookup(&mut self, entries: usize, key: &str) -> Result<(), Self::Error> {
+        let height = (usize::BITS - entries.max(1).leading_zeros()) as u64;
+        let visits = height.saturating_mul(12);
+        self.work(
+            visits,
+            visits.saturating_mul(key.len().min(u64::MAX as usize) as u64),
+        )
+    }
+
+    fn text_eq(&mut self, left: &str, right: &str) -> Result<bool, Self::Error> {
+        self.work(
+            1,
+            left.len()
+                .saturating_add(right.len())
+                .min(u64::MAX as usize) as u64,
+        )?;
+        Ok(left == right)
+    }
+}
+
+pub(crate) trait IndustrialIdentityMeter: IndustrialIdentityWorkMeter {
+    /// This preserves the original `Option<String> == Option<String>` check.
+    /// In particular, a Hot hash codec error remains `None`; a paid Work error
+    /// must propagate and may never be converted into that business result.
+    fn world_binding_matches(&mut self, expected: Option<&str>) -> Result<bool, Self::Error>;
+}
+
+struct HotIndustrialIdentityMeter<'a> {
+    world: &'a World,
+}
+
+impl IndustrialIdentityMeter for HotIndustrialIdentityMeter<'_> {
+    fn world_binding_matches(&mut self, expected: Option<&str>) -> Result<bool, Self::Error> {
+        Ok(expected == self.world.world_rule_binding().as_deref())
+    }
+}
+
+impl IndustrialIdentityWorkMeter for HotIndustrialIdentityMeter<'_> {
+    type Error = std::convert::Infallible;
+
+    fn work(&mut self, _visits: u64, _bytes: u64) -> Result<(), Self::Error> {
+        Ok(())
+    }
+}
+
 impl World {
     pub(crate) fn world_rule_binding(&self) -> Option<String> {
         let m = &self.chain_resource_manifest;
@@ -18,30 +72,56 @@ impl World {
     }
     /// Native grants bind the current credential generation as well as the
     /// immutable economic claim source. Reauthentication cannot revive a grant.
-    pub fn current_agent_owner(&self, agent: &str) -> Option<ResolvedAgentOwnerV1> { self.current_agent_owner_with_revocation_state(&self.capability_revocation_state, agent) }
-    pub(crate) fn current_agent_owner_with_revocation_state(&self, rev: &crate::capability_authorization::CapabilityRevocationState, agent: &str) -> Option<ResolvedAgentOwnerV1> {
-        let participant = rev.participants.bindings.values()
+    pub fn current_agent_owner(&self, agent: &str) -> Option<ResolvedAgentOwnerV1> {
+        self.current_agent_owner_with_revocation_state(&self.capability_revocation_state, agent)
+    }
+    pub(crate) fn current_agent_owner_with_revocation_state(
+        &self,
+        rev: &crate::capability_authorization::CapabilityRevocationState,
+        agent: &str,
+    ) -> Option<ResolvedAgentOwnerV1> {
+        let participant = rev
+            .participants
+            .bindings
+            .values()
             .find(|receipt| receipt.agent_id == agent);
         if let Some(receipt) = participant {
-            let policy=rev.participants.policy.as_ref()?;
-            let identity=self.current_agent_identity_with_revocation_state(rev, agent)?;
-            if !self.state.agents.contains_key(agent) || self.state.is_manufactured_agent(agent)
+            let policy = rev.participants.policy.as_ref()?;
+            let identity = self.current_agent_identity_with_revocation_state(rev, agent)?;
+            if !self.state.agents.contains_key(agent)
+                || self.state.is_manufactured_agent(agent)
                 || receipt.world_id != self.chain_resource_manifest.world_id
-                || self.chain_resource_manifest.genesis_ref.as_ref() != Some(&receipt.genesis_digest)
-                || !receipt.identity_namespace.same_authority(&policy.identity_namespace)
-                || !crate::service_admission::participant::namespace_was_authorized_in_state(rev,&receipt.identity_namespace)
-                || identity.owner_binding != receipt.owner_binding || identity.generation != receipt.owner_generation.0
-                || self.state.agent_claims.get(agent).is_some_and(|claim| claim.claim_owner_id != agent || claim.control_source.is_some()) {
+                || self.chain_resource_manifest.genesis_ref.as_ref()
+                    != Some(&receipt.genesis_digest)
+                || !receipt
+                    .identity_namespace
+                    .same_authority(&policy.identity_namespace)
+                || !crate::service_admission::participant::namespace_was_authorized_in_state(
+                    rev,
+                    &receipt.identity_namespace,
+                )
+                || identity.owner_binding != receipt.owner_binding
+                || identity.generation != receipt.owner_generation.0
+                || self.state.agent_claims.get(agent).is_some_and(|claim| {
+                    claim.claim_owner_id != agent || claim.control_source.is_some()
+                })
+            {
                 return None;
             }
-            if let Some(starter)=self.state.starter_oc_claims.get(agent)
-                && (starter.agent_id != agent || starter.player_id != receipt.owner_binding
-                    || starter.public_key.as_ref() != Some(&receipt.owner_public_key)) {
+            if let Some(starter) = self.state.starter_oc_claims.get(agent)
+                && (starter.agent_id != agent
+                    || starter.player_id != receipt.owner_binding
+                    || starter.public_key.as_ref() != Some(&receipt.owner_public_key))
+            {
                 return None;
             }
-            return Some(ResolvedAgentOwnerV1 {primary_agent_id:agent.into(),player_id:receipt.owner_binding.clone(),
-                public_key:Some(receipt.owner_public_key.clone()),source_id:format!("participant:{}",receipt.business_digest),
-                generation:identity.generation});
+            return Some(ResolvedAgentOwnerV1 {
+                primary_agent_id: agent.into(),
+                player_id: receipt.owner_binding.clone(),
+                public_key: Some(receipt.owner_public_key.clone()),
+                source_id: format!("participant:{}", receipt.business_digest),
+                generation: identity.generation,
+            });
         }
         let mut owner = self.state.resolved_agent_owner(agent)?;
         if !self.state.is_manufactured_agent(agent) {
@@ -57,40 +137,119 @@ impl World {
         }
         Some(owner)
     }
-    pub fn current_agent_identity(&self, agent: &str) -> Option<CapabilityAgentIdentity> { self.current_agent_identity_with_revocation_state(&self.capability_revocation_state, agent) }
-    pub(crate) fn current_agent_identity_with_revocation_state(&self, rev: &crate::capability_authorization::CapabilityRevocationState, agent: &str) -> Option<CapabilityAgentIdentity> {
-        if !self.state.is_manufactured_agent(agent) {
-            return rev
+    pub fn current_agent_identity(&self, agent: &str) -> Option<CapabilityAgentIdentity> {
+        self.current_agent_identity_with_revocation_state(&self.capability_revocation_state, agent)
+    }
+    pub(crate) fn current_agent_identity_with_revocation_state(
+        &self,
+        rev: &crate::capability_authorization::CapabilityRevocationState,
+        agent: &str,
+    ) -> Option<CapabilityAgentIdentity> {
+        let mut meter = HotIndustrialIdentityMeter { world: self };
+        self.current_agent_identity_view_with_meter(rev, agent, &mut meter)
+            .ok()?
+            .map(|(owner_binding, generation)| CapabilityAgentIdentity {
+                owner_binding: owner_binding.to_owned(),
+                generation,
+            })
+    }
+
+    /// Borrow the exact identity used by the existing Hot path. This is the
+    /// one shared source for Hot materialization and paid conflict checks.
+    pub(crate) fn current_agent_identity_view_with_meter<'a, M>(
+        &'a self,
+        rev: &'a crate::capability_authorization::CapabilityRevocationState,
+        agent: &str,
+        meter: &mut M,
+    ) -> Result<Option<(&'a str, u64)>, M::Error>
+    where
+        M: IndustrialIdentityMeter,
+    {
+        let manufactured = self
+            .state
+            .is_manufactured_agent_with(agent, &mut |visits, bytes| meter.work(visits, bytes))?;
+        if !manufactured {
+            meter.lookup(rev.agent_identities.len(), agent)?;
+            return Ok(rev
                 .agent_identities
                 .get(agent)
-                .cloned();
+                .map(|identity| (identity.owner_binding.as_str(), identity.generation)));
         }
-        let order = self
+
+        let Some(rules) = &self.state.world_rules else {
+            return Ok(None);
+        };
+        let order_count = rules.agent_orders.len();
+        let order_height = (usize::BITS - order_count.max(1).leading_zeros()) as u64;
+        let order_walk = (order_count as u64)
+            .saturating_mul(2)
+            .saturating_add(order_height.saturating_mul(2))
+            .saturating_add(1);
+        meter.work(order_walk, 0)?;
+        let mut candidate_order = None;
+        for candidate in rules.agent_orders.values() {
+            meter.work(
+                1,
+                candidate
+                    .target_agent_id
+                    .len()
+                    .saturating_add(agent.len())
+                    .min(u64::MAX as usize) as u64,
+            )?;
+            if candidate.target_agent_id == agent && candidate.delivered_at.is_some() {
+                candidate_order = Some(candidate);
+                break;
+            }
+        }
+        let Some(order) = candidate_order else {
+            return Ok(None);
+        };
+        if !meter.world_binding_matches(order.quote.world_binding.as_deref())? {
+            return Ok(None);
+        }
+        let owner = self
             .state
-            .world_rules
-            .as_ref()?
-            .agent_orders
-            .values()
-            .find(|order| order.target_agent_id == agent && order.delivered_at.is_some())?;
-        if order.quote.world_binding != self.world_rule_binding() {
-            return None;
+            .resolved_agent_owner_view_with(agent, &mut |visits, bytes| {
+                meter.work(visits, bytes)
+            })?;
+        let Some(owner) = owner else {
+            return Ok(None);
+        };
+        meter.lookup(rev.agent_identities.len(), owner.primary_agent_id)?;
+        let Some(root) = rev.agent_identities.get(owner.primary_agent_id) else {
+            return Ok(None);
+        };
+        if !meter.text_eq(&root.owner_binding, owner.player_id)? {
+            return Ok(None);
         }
-        let owner = self.state.resolved_agent_owner(agent)?;
-        let root = rev
-            .agent_identities
-            .get(&owner.primary_agent_id)?;
-        if root.owner_binding != owner.player_id {
-            return None;
-        }
-        let generation = manufactured_identity_generation(
-            rev,
-            agent,
-            owner.generation,
-        )?;
-        Some(CapabilityAgentIdentity {
-            owner_binding: owner.player_id,
-            generation,
-        })
+        let Some(generation) =
+            manufactured_identity_generation_with_meter(rev, agent, owner.generation, meter)?
+        else {
+            return Ok(None);
+        };
+        Ok(Some((root.owner_binding.as_str(), generation)))
+    }
+
+    /// Preserve the existing `is_some_and` behavior while allowing a paid
+    /// caller to meter identity lookup/comparison before the Hot check.
+    pub(crate) fn industrial_owner_identity_conflicts_with_meter<M>(
+        &self,
+        owner: &str,
+        player: &str,
+        meter: &mut M,
+    ) -> Result<bool, M::Error>
+    where
+        M: IndustrialIdentityMeter,
+    {
+        let Some((identity, _)) = self.current_agent_identity_view_with_meter(
+            &self.capability_revocation_state,
+            owner,
+            meter,
+        )?
+        else {
+            return Ok(false);
+        };
+        Ok(!meter.text_eq(identity, player)?)
     }
 }
 
@@ -101,20 +260,56 @@ pub(crate) fn manufactured_identity_generation(
     target: &str,
     acquisition_sequence: u64,
 ) -> Option<u64> {
-    if acquisition_sequence == 0 {
-        return None;
+    let mut meter = HotIndustrialIdentityWorkMeter;
+    manufactured_identity_generation_with_meter(
+        revocation,
+        target,
+        acquisition_sequence,
+        &mut meter,
+    )
+    .ok()?
+}
+
+struct HotIndustrialIdentityWorkMeter;
+
+impl IndustrialIdentityWorkMeter for HotIndustrialIdentityWorkMeter {
+    type Error = std::convert::Infallible;
+
+    fn work(&mut self, _visits: u64, _bytes: u64) -> Result<(), Self::Error> {
+        Ok(())
     }
-    match revocation
+}
+
+fn manufactured_identity_generation_with_meter<M: IndustrialIdentityWorkMeter>(
+    revocation: &crate::capability_authorization::CapabilityRevocationState,
+    target: &str,
+    acquisition_sequence: u64,
+    meter: &mut M,
+) -> Result<Option<u64>, M::Error> {
+    if acquisition_sequence == 0 {
+        return Ok(None);
+    }
+    meter.lookup(
+        revocation.manufactured_identity_acquisition_sequences.len(),
+        target,
+    )?;
+    let Some(checkpoint_sequence) = revocation
         .manufactured_identity_acquisition_sequences
         .get(target)
-    {
-        None => Some(acquisition_sequence),
-        Some(checkpoint_sequence) => {
-            let checkpoint = revocation.agent_identities.get(target)?;
-            let delta = acquisition_sequence.checked_sub(*checkpoint_sequence)?;
-            checkpoint.generation.checked_add(delta).filter(|g| *g > 0)
-        }
-    }
+    else {
+        return Ok(Some(acquisition_sequence));
+    };
+    meter.lookup(revocation.agent_identities.len(), target)?;
+    let Some(checkpoint) = revocation.agent_identities.get(target) else {
+        return Ok(None);
+    };
+    let Some(delta) = acquisition_sequence.checked_sub(*checkpoint_sequence) else {
+        return Ok(None);
+    };
+    let Some(generation) = checkpoint.generation.checked_add(delta) else {
+        return Ok(None);
+    };
+    Ok((generation > 0).then_some(generation))
 }
 
 impl World {

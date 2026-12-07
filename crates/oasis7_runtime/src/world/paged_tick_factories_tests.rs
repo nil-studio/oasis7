@@ -191,9 +191,18 @@ fn late_tree_reservation_failure_keeps_prefix_unchanged_and_releases_fees() {
     base.state
         .factories
         .insert("factory.low".to_owned(), factory("factory.low", 410_000));
-    let memory = MemoryBudget::new("factory.low".len(), 0).unwrap();
+    const LIMIT: usize = 16 << 20;
+    let memory = MemoryBudget::new(LIMIT, 0).unwrap();
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    // Keep the real context diagnostic owner funded first. Leave only the
+    // actual key's bytes free so failure occurs at the later tree reservation.
+    let filler = memory
+        .reserve(
+            LIMIT - memory.used() - "factory.low".len(),
+            MemoryClass::Ordinary,
+        )
+        .unwrap();
     let mut rows = FactoryRows::new(&base);
 
     let error = rows
@@ -209,6 +218,7 @@ fn late_tree_reservation_failure_keeps_prefix_unchanged_and_releases_fees() {
 
     drop(rows);
     drop(ctx);
+    drop(filler);
     assert_eq!(memory.used(), 0);
 }
 

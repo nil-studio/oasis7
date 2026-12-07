@@ -52,6 +52,40 @@ fn graph_storage_fields_do_not_follow_serde_skip() {
     assert!(actual.contains("notes:"));
     assert!(actual.contains("Vec"));
 }
+
+#[test]
+fn industrial_quote_and_order_graphs_include_claim_cost_and_serde_skipped_storage() {
+    let model = load_model();
+    let quote_closure = model.closure_from(&["AgentManufacturingQuoteV1"]).unwrap();
+    assert!(quote_closure.contains("AgentClaimCostQuote"));
+
+    let generated = render(&model)
+        .unwrap()
+        .values()
+        .cloned()
+        .collect::<String>();
+    let (_, Decl::Struct(order)) = &model.types["AgentIndustrialOrderV1"] else {
+        panic!("industrial order struct")
+    };
+    for field in &order.fields {
+        let name = field.ident.as_ref().unwrap();
+        assert!(
+            generated.contains(&format!("{name}:")),
+            "missing order.{name}"
+        );
+    }
+    let (_, Decl::Struct(claim_cost)) = &model.types["AgentClaimCostQuote"] else {
+        panic!("claim cost struct")
+    };
+    for field in &claim_cost.fields {
+        let name = field.ident.as_ref().unwrap();
+        assert!(
+            generated.contains(&format!("{name}:")),
+            "missing claim_cost.{name}"
+        );
+    }
+}
+
 #[test]
 fn generated_parts_cover_the_actual_domain_and_rule_declarations() {
     let model = load_model();

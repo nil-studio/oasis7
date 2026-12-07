@@ -156,6 +156,7 @@ fn render(model: &Model) -> Result<BTreeMap<String, String>, String> {
         "RuleDecision",
         "ModuleCallInput",
         "AgentCell",
+        "AgentIndustrialOrderV1",
     ])? {
         let (path, decl) = &model.types[&name];
         audit(model, &name, decl)?;
