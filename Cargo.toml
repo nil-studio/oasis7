@@ -43,6 +43,7 @@ members = [
     "crates/oasis7_net",
     "crates/oasis7_node",
     "crates/pixel_world_bridge",
+    "crates/oasis7_bft_protocol",
     "crates/oasis7_proto",
     "crates/oasis7_wasm_build",
     "crates/oasis7_wasm_abi",
