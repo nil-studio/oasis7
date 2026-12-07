@@ -456,7 +456,7 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
             outlets.insert(filename);
         }
     }
-    index.push_str("\n");
+    index.push('\n');
     index.push_str(&super::shared_bridge::emit(&model)?);
     remove_obsolete_outlets(&directory, "generated_", &outlets, check)?;
     save_generated(&directory.join("generated.rs"), &index, check)?;
