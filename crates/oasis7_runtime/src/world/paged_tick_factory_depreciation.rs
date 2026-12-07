@@ -6,7 +6,7 @@
 use super::TickFrame;
 use super::factories::{BorrowedTickFactories, FactoryRows};
 use crate::World;
-use crate::world::factory_depreciation::{self, FactoryDepreciationMeter};
+use crate::world::economy::factory_depreciation::{self, FactoryDepreciationMeter};
 use crate::world::industrial_control::{IndustrialIdentityMeter, IndustrialIdentityWorkMeter};
 use crate::world::paged_actions::PagedActionError;
 use oasis7_formal_protocol::incremental_state::MerkleNodeReader;

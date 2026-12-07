@@ -1,6 +1,5 @@
 // Source: crates/oasis7_world_state/src/world_rules/industrial.rs :: AgentManufacturingQuoteV1
-pub const INDUSTRIAL_QUOTE_SERIALIZE_CLOSURE_FINGERPRINT: &str =
-    "7ed28dbf569779974d9e73f53b97ceb774f95a8a6fbb05155f3f6fa389ac96ae";
+// INDUSTRIAL_QUOTE_SERIALIZE_CLOSURE_FINGERPRINT: 7ed28dbf569779974d9e73f53b97ceb774f95a8a6fbb05155f3f6fa389ac96ae
 use super::*;
 #[derive(serde::Serialize)]
 pub struct AgentManufacturingQuoteDigestView<'a> {
@@ -54,8 +53,7 @@ impl<'a> AgentManufacturingQuoteDigestView<'a> {
 }
 
 // Source: crates/oasis7_agent_api/src/world_quote/factory_catalog.rs :: builtin_factory_spec
-pub const BUILTIN_FACTORY_SPEC_PROFILE_FINGERPRINT: &str =
-    "0536544f90f76ba152e931754a8d2e410ff1144cca7a59e276c3ab8c3fa887db";
+// BUILTIN_FACTORY_SPEC_PROFILE_FINGERPRINT: 0536544f90f76ba152e931754a8d2e410ff1144cca7a59e276c3ab8c3fa887db
 pub struct BuiltinFactorySpecAllocationProfile {
     pub peak_bytes: usize,
     pub work_visits: u64,

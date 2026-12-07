@@ -303,7 +303,7 @@ fn quote_view(root: &Path) -> Result<String, String> {
     declaration.push_str("}\n");
     constructor.push_str("} }\n}\n");
     Ok(format!(
-        "// Source: crates/oasis7_world_state/src/world_rules/industrial.rs :: AgentManufacturingQuoteV1\npub const INDUSTRIAL_QUOTE_SERIALIZE_CLOSURE_FINGERPRINT: &str = {closure_fingerprint:?};\nuse super::*;\n{declaration}{constructor}"
+        "// Source: crates/oasis7_world_state/src/world_rules/industrial.rs :: AgentManufacturingQuoteV1\n// INDUSTRIAL_QUOTE_SERIALIZE_CLOSURE_FINGERPRINT: {closure_fingerprint}\nuse super::*;\n{declaration}{constructor}"
     ))
 }
 
@@ -725,7 +725,7 @@ fn factory_constructor_profile(root: &Path) -> Result<String, String> {
     let source_fingerprint = fingerprint.finalize().to_hex().to_string();
     Ok(format!(
         "// Source: crates/oasis7_agent_api/src/world_quote/factory_catalog.rs :: builtin_factory_spec\n\
-         pub const BUILTIN_FACTORY_SPEC_PROFILE_FINGERPRINT: &str = {source_fingerprint:?};\n\
+         // BUILTIN_FACTORY_SPEC_PROFILE_FINGERPRINT: {source_fingerprint}\n\
          pub struct BuiltinFactorySpecAllocationProfile {{ pub peak_bytes: usize, pub work_visits: u64, pub work_bytes: u64 }}\n\
          pub fn builtin_factory_spec_allocation_profile(factory_kind: &str, factory_id: &str) -> Option<BuiltinFactorySpecAllocationProfile> {{\n\
          if factory_kind != \"factory.assembler.mk1\" {{ return None; }}\n\

@@ -223,15 +223,14 @@ pub fn order_production_eligibility_with_meter<M: IndustrialEligibilityMeter>(
     order: &AgentIndustrialOrderV1,
     meter: &mut M,
 ) -> Result<Result<(), &'static str>, M::Error> {
-    match production_eligibility_with_meter(
+    if let Err(reason) = production_eligibility_with_meter(
         state,
         &order.owner_id,
         &order.factory_id,
         &order.quote.delivery_location_id,
         meter,
     )? {
-        Err(reason) => return Ok(Err(reason)),
-        Ok(()) => {}
+        return Ok(Err(reason));
     }
     meter_lookup(meter, state.factories.len(), &order.factory_id)?;
     let Some(factory) = state.factories.get(&order.factory_id) else {
@@ -290,9 +289,8 @@ pub(super) fn production_eligibility_with_meter<M: IndustrialEligibilityMeter>(
     location: &str,
     meter: &mut M,
 ) -> Result<Result<(), &'static str>, M::Error> {
-    match manufacturing_owner_root_with_meter(state, owner, meter)? {
-        Err(reason) => return Ok(Err(reason)),
-        Ok(_) => {}
+    if let Err(reason) = manufacturing_owner_root_with_meter(state, owner, meter)? {
+        return Ok(Err(reason));
     }
     meter_lookup(meter, state.retired_factory_ids.len(), factory_id)?;
     if state.retired_factory_ids.contains(factory_id) {
