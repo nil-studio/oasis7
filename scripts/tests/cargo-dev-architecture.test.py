@@ -466,6 +466,72 @@ class CargoBoundaries(unittest.TestCase):
         self.assertTrue(any(r['status'] == 'coverage_gap' for r in diagnostic['results']))
         self.assertEqual(checker.inspect(self.root, config, plan={})['timings']['build_profiles'], 3)
 
+    def test_registry_retirement_contract_requires_both_committed_versions(self):
+        self.write('.gitignore', '/target/\n')
+        self.command('cargo', 'generate-lockfile', '--offline')
+        field = 'architecture_registry_retirement_version'
+        path = 'scripts/ci-required-scope.json'
+
+        def commit(message):
+            self.command('git', 'add', '.')
+            self.command('git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture',
+                         'commit', '-qm', message)
+            return self.command('git', 'rev-parse', 'HEAD').strip()
+
+        self.write(path, '{}')
+        legacy = commit('legacy')
+        self.write(path, json.dumps({field: 1}))
+        policy = commit('policy support')
+        self.write('other/src/lib.rs', 'pub fn fixture() {}\n')
+        tested = commit('tested support')
+        plan = {
+            'scope': 'targeted', 'execution_profile': 'pr-fast',
+            'groups': ['baseline', 'rust_baseline', 'cargo_tooling_contracts'],
+            'policy_sha': policy, 'source_sha': tested, 'tested_sha': tested,
+            'windows_qualification': {'version': 1, 'mode': 'full', 'packages': []},
+            'architecture': {'version': 1, 'mode': 'targeted', 'packages': ['other'],
+                             'source': tested, 'tested': tested, 'registry_retirement_version': 1},
+        }
+        config = dict(revision=1, rules=[self.rule])
+
+        def inspect(candidate, expected):
+            report = checker.inspect(self.root, config, plan=candidate)
+            self.assertEqual(report['evidence']['selection']['mode'], expected, report)
+            self.assertFalse(self.violations(report))
+            self.assertEqual(report['timings']['graph_profiles'], 1)
+            self.assertEqual(report['timings']['build_profiles'], int(expected == 'full'))
+            return report
+
+        inspect(plan, 'targeted')
+        for change in (
+                {'registry_retirement_version': 2}, {'registry_retirement_version': True},
+                {'packages': []}, {'packages': ['unknown']}, {'packages': ['other', 'other']},
+                {'source': legacy}, {'tested': policy}, {'build_policy_version': 1}):
+            with self.subTest(architecture=change):
+                invalid = copy.deepcopy(plan)
+                invalid['architecture'].update(change)
+                inspect(invalid, 'full')
+        for change in (
+                {'policy_sha': legacy}, {'tested_sha': policy}, {'source_sha': legacy},
+                {'scope': 'full'}, {'groups': ['rust_baseline']},
+                {'windows_qualification': {'version': 1, 'mode': 'targeted', 'packages': ['other']}}):
+            with self.subTest(plan=change):
+                inspect({**plan, **change}, 'full')
+        invalid = copy.deepcopy(plan)
+        invalid.pop('windows_qualification')
+        inspect(invalid, 'full')
+        # Legacy plans without the new marker retain the old targeted semantics.
+        old_plan = copy.deepcopy(plan)
+        old_plan['architecture'].pop('registry_retirement_version')
+        old_plan['policy_sha'] = legacy
+        inspect(old_plan, 'targeted')
+        # A supported policy cannot authorize a tested tree that lacks support.
+        self.write(path, json.dumps({field: 2}))
+        unsupported = commit('unsupported tested version')
+        invalid = {**plan, 'source_sha': unsupported, 'tested_sha': unsupported,
+                   'architecture': {**plan['architecture'], 'source': unsupported, 'tested': unsupported}}
+        inspect(invalid, 'full')
+
     def test_exact_profile_check_dedup_preserves_graphs_and_failed_builds(self):
         self.write('.gitignore', '/target/\n')
         self.rule['profiles'] = [

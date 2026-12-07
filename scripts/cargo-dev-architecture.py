@@ -24,6 +24,57 @@ class InspectionError(Exception):
     pass
 
 
+def registry_retirement_supported(root, plan, architecture, members, tested_head):
+    """Validate compatibility of the trusted planner's versioned retirement route.
+
+    This is not an independent retirement proof. Unknown or inconsistent
+    contracts must retain the full matrix, without ordinary-build deferrals.
+    """
+    if 'registry_retirement_version' not in architecture:
+        return True
+    qualification = plan.get('windows_qualification')
+    inputs = architecture.get('packages')
+    groups = plan.get('groups')
+    if (type(architecture['registry_retirement_version']) is not int
+            or architecture['registry_retirement_version'] != 1
+            or type(architecture.get('version')) is not int or architecture['version'] != 1
+            or architecture.get('mode') != 'targeted'
+            or 'build_policy' in architecture or 'build_policy_version' in architecture
+            or plan.get('scope') != 'targeted'
+            or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+            or not isinstance(qualification, dict)
+            or type(qualification.get('version')) is not int
+            or qualification != {'version': 1, 'mode': 'full', 'packages': []}
+            or not isinstance(groups, list) or any(not isinstance(g, str) for g in groups)
+            or not {'rust_baseline', 'cargo_tooling_contracts'}.issubset(groups)
+            or not isinstance(inputs, list) or not inputs
+            or any(not isinstance(p, str) for p in inputs)
+            or len(inputs) != len(set(inputs))
+            or not set(inputs).issubset({p['name'] for p in members})):
+        return False
+    for key in ('source', 'tested', 'policy'):
+        value = plan.get(key + '_sha')
+        if not isinstance(value, str) or not re.fullmatch(r'[0-9a-f]{40}', value):
+            return False
+    if (architecture.get('tested') != tested_head or plan['tested_sha'] != tested_head
+            or architecture.get('source') != plan['source_sha']):
+        return False
+    path = 'scripts/ci-required-scope.json'
+    field = 'architecture_registry_retirement_version'
+    try:
+        for ref in {plan['policy_sha'], tested_head}:
+            entry = run(root, ['git', 'ls-tree', ref, '--', path]).strip()
+            if not re.fullmatch(r'100644 blob [0-9a-f]{40}\t' + re.escape(path), entry):
+                return False
+            config = json.loads(run(root, ['git', 'show', f'{ref}:{path}']))
+            if (not isinstance(config, dict) or type(config.get(field)) is not int
+                    or config[field] != 1):
+                return False
+    except (InspectionError, OSError, ValueError, TypeError):
+        return False
+    return True
+
+
 def ordinary_target_build_policy(root, plan, architecture, packages, members, *, clean=True):
     """Validate the BASE-owned contract before deferring any profile build."""
     if 'build_policy_version' not in architecture:
@@ -512,9 +563,10 @@ def inspect(root, config, builds=True, selected=None, plan=None):
     architecture = (plan or {}).get('architecture', {})
     if not isinstance(architecture, dict):
         raise InspectionError('invalid architecture plan')
-    ordinary_targets = ordinary_target_build_policy(root, plan, architecture, packages, members,
-                                                     clean=not evidence['tracked_changes'])
-    targeted = architecture.get('version') == 1 and architecture.get('mode') == 'targeted'
+    retirement_supported = registry_retirement_supported(root, plan, architecture, members, tested_head)
+    ordinary_targets = retirement_supported and ordinary_target_build_policy(
+        root, plan, architecture, packages, members, clean=not evidence['tracked_changes'])
+    targeted = retirement_supported and architecture.get('version') == 1 and architecture.get('mode') == 'targeted'
     if targeted:
         if (not isinstance(architecture.get('packages'), list) or
                 any(not isinstance(p, str) for p in architecture['packages'])):
@@ -531,8 +583,10 @@ def inspect(root, config, builds=True, selected=None, plan=None):
     evidence['selection'] = {'mode': 'targeted' if targeted else 'full',
                              'inputs': sorted(inputs), 'plan': architecture,
                              'build_policy': 'ordinary-targets' if ordinary_targets else 'profile-matrix',
-                             'reason': 'trusted input/profile graph intersection' if targeted else 'full or no compatible trusted plan'}
-    covered_builds = (set() if ordinary_targets
+                             'reason': ('trusted input/profile graph intersection' if targeted else
+                                        'unsupported registry retirement contract' if not retirement_supported else
+                                        'full or no compatible trusted plan')}
+    covered_builds = (set() if ordinary_targets or not retirement_supported
                       else covered_ordinary_build_identities(root, plan, host, clean=not evidence['tracked_changes']))
     timings = {'graph_seconds': 0.0, 'build_seconds': 0.0, 'graph_profiles': 0, 'build_profiles': 0,
                'deferred_build_profiles': 0, 'deduplicated_build_profiles': 0}
