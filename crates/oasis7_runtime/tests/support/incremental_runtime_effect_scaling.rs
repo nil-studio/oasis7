@@ -149,7 +149,7 @@ pub(super) fn exercise_unchanged_params(sizes: &[usize]) {
             let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
             let store =
                 IncrementalPageStore::create(&path, memory.clone(), PageCompression::Raw).unwrap();
-            const FILL_X_BYTES: [u8; 65536] = [b'x'; 65536];
+            static FILL_X_BYTES: [u8; 65536] = [b'x'; 65536];
             let fill_x = std::str::from_utf8(&FILL_X_BYTES).unwrap();
             let mut text = String::with_capacity(size);
             let mut block = 0u64;
