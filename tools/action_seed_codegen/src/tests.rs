@@ -12,7 +12,18 @@ fn model() -> Model {
 }
 #[test]
 fn committed_decoder_and_manifest_are_regenerated_from_the_current_original_types() {
-    produce(&root(), true, false).unwrap();
+    // Temporary read-only diagnostic while the native outlet is integrated.
+    // Never accept regeneration on a changed, unreviewed semantic contract.
+    if let Err(error) = produce(&root(), true, false) {
+        eprintln!("shared seed regeneration rejected: {error}");
+        if let Err(error) = produce(&root(), false, true) {
+            eprintln!("shared seed Action inspection rejected: {error}");
+        }
+        if let Err(error) = super::wire_profile::inspect(&root()) {
+            eprintln!("shared seed wire inspection rejected: {error}");
+        }
+        panic!("explicit semantic review and regeneration required");
+    }
 }
 #[test]
 fn all_current_types_close_and_an_original_new_variant_is_not_a_handwritten_whitelist() {

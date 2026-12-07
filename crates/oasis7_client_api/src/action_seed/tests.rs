@@ -40,13 +40,18 @@ fn actual_move_agent_root_keeps_raw_owned_compare_peak_and_cancellation() {
         let memory = MemoryBudget::new(limit, 0).unwrap();
         let result = (|| {
             let raw_fee = memory.reserve(raw.len(), oasis7_proto::memory_budget::MemoryClass::Ordinary).ok()?;
+            let mut charged = Vec::new();
+            charged.try_reserve_exact(raw.len()).ok()?;
+            assert_eq!(charged.capacity(), raw.len());
+            charged.extend_from_slice(&raw);
             let value = decode_budgeted_cbor_root(
-                &raw, &memory, &mut allowance(), &mut || false, maximum, action_root,
+                &charged, &memory, &mut allowance(), &mut || false, maximum, action_root,
             ).ok()?;
             assert_eq!(value.value(), &wanted);
             assert_eq!(value.reserved_bytes(), maximum);
             assert_eq!(memory.used(), maximum + raw.len());
             drop(value);
+            drop(charged);
             drop(raw_fee);
             Some(())
         })();
