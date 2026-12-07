@@ -119,6 +119,30 @@ impl<'a> MaterialRows<'a> {
         })
     }
 
+    /// Original Body reducers prepare normalized materials before looking up
+    /// the required target. Expanded success needs its separate dynamic plan.
+    pub(super) fn prepare_body_scalar_event<'row, C: FnMut() -> bool>(
+        &'row mut self,
+        event: &DomainEvent,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedMaterialNormalization<'row, 'a>> {
+        ctx.contribute(move |ctx| {
+            ctx.charge_work(1, 0)?;
+            if !matches!(
+                event,
+                DomainEvent::BodyAttributesUpdated { .. }
+                    | DomainEvent::BodyAttributesRejected { .. }
+                    | DomainEvent::BodyInterfaceExpandRejected { .. }
+            ) {
+                return Err(PagedActionError::Invalid(
+                    "tick body scalar material domain",
+                ));
+            }
+            self.prepare_normalization(maximum, ctx)
+        })
+    }
+
     /// The original Industry durability reducer normalizes both material
     /// fields even when its outer-key Factory lookup will be a no-op.
     /// This prepares DATA only, before the enclosing event capacity gate.

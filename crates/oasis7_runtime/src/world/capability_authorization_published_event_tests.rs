@@ -12,7 +12,8 @@ fn published_event_clone_owns_its_actual_graph_after_stage_drop() {
     for case in 0..3 {
         let memory = MemoryBudget::new(128 << 20, 0).unwrap();
         let p = pages(&memory);
-        let owner = bootstrap(World::new(), &p);
+        let world = World::new();
+        let owner = bootstrap(world.clone(), &p);
         let mut q = quota();
         let mut ctx =
             ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
@@ -35,7 +36,7 @@ fn published_event_clone_owns_its_actual_graph_after_stage_drop() {
         let mut sink = p.clone();
         let control =
             IndexedCommandControl::new(&mut tx, &p, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
-        let mut stage = TrustedCommandStage::new_indexed(&owner.state().world, &control).unwrap();
+        let mut stage = TrustedCommandStage::new_indexed(&world, &control).unwrap();
         assert_eq!(stage.indexed_published_event_count(&control).unwrap(), 0);
         let meta = stage.current_event_metadata(None);
         let event = control

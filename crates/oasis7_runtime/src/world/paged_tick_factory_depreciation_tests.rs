@@ -77,18 +77,16 @@ fn paid_batch_preserves_sorted_hot_outputs_and_pending_recipe_load() {
         .pending_recipe_jobs
         .insert(7, pending_job("factory-a"));
     let owner = bootstrap(world, &pages);
-    let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
     let owner = owner
         .bootstrap_effects(&mut pages.clone(), &mut ctx)
         .map_err(|(_, error)| error)
         .unwrap();
     drop(ctx);
 
-    let mut quota = quota();
-    let mut ctx =
-        ControlPageContext::new(&memory, &mut quota, work(), 1_000_000, || false).unwrap();
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 1_000_000, || false).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
         [8; 32],

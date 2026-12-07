@@ -103,7 +103,7 @@ impl<C: FnMut() -> bool> PaidIndustrialMeter<'_, '_, '_, '_, C> {
             Err(JsonHashWorkErrorV1::Work(error)) => {
                 drop(output);
                 drop(phase);
-                Err(IndustrialMeterError::Fatal(error.into()))
+                Err(IndustrialMeterError::Fatal(error))
             }
             Err(JsonHashWorkErrorV1::Codec(error)) => {
                 drop(output);
@@ -295,7 +295,7 @@ impl<C: FnMut() -> bool> IndustrialEligibilityMeter for PaidIndustrialMeter<'_, 
         let read = self
             .factories
             .read(factory_id, self.ctx)
-            .map_err(|error| IndustrialMeterError::Fatal(error.into()))?;
+            .map_err(IndustrialMeterError::Fatal)?;
         let Some(read) = read else {
             return Ok(false);
         };

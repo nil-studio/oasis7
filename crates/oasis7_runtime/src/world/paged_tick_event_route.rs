@@ -59,7 +59,7 @@ pub(super) struct PaidEventRouteVmFailure {
 pub(super) enum EventRouteFailure {
     Fatal(PagedActionError),
     Business(PaidModuleBusinessError),
-    Vm(PaidEventRouteVmFailure),
+    Vm(oasis7_proto::memory_budget::ReservedValue<Box<PaidEventRouteVmFailure>>),
 }
 impl From<PagedActionError> for EventRouteFailure {
     fn from(error: PagedActionError) -> Self {
@@ -260,10 +260,29 @@ where
                         })
                     })
                 })?;
-                return Err(EventRouteFailure::Vm(PaidEventRouteVmFailure {
-                    error,
-                    audit,
-                }));
+                // Fund the actual boxed failure root before allocation while
+                // both existing graph owners still hold their reservations.
+                // The outer reservation drops after Box and its child owners.
+                let failure = control.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| {
+                        ctx.contribute(|ctx| {
+                            ctx.qualify_owned_control_allocations()?;
+                            let bytes = std::mem::size_of::<PaidEventRouteVmFailure>();
+                            if bytes > maximum {
+                                return Err(PagedActionError::Invalid(
+                                    "event failure root maximum",
+                                ));
+                            }
+                            ctx.charge_work(1, bytes as u64)?;
+                            let fee = ctx.memory_budget().reserve(
+                                bytes,
+                                oasis7_proto::memory_budget::MemoryClass::Ordinary,
+                            )?;
+                            Ok(fee.retain(Box::new(PaidEventRouteVmFailure { error, audit })))
+                        })
+                    })
+                })?;
+                return Err(EventRouteFailure::Vm(failure));
             }
         }
     }

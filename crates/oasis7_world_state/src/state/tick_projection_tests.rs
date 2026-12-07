@@ -83,8 +83,8 @@ fn tick_body_fields_match_cloned_agent_cell_json_and_cbor_oracles() {
     };
     let mut expected_world = base.clone();
     let expected_agent = expected_world.agents.get_mut("body-owner").unwrap();
-    expected_agent.state.body_view = candidate_body_view;
-    expected_agent.state.body_state = candidate_body_state;
+    expected_agent.state.body_view = candidate_body_view.clone();
+    expected_agent.state.body_state = candidate_body_state.clone();
     let projected_world =
         super::super::WorldStateProjection::borrowed(&base).with_tick_overlay(overlay);
     assert_eq!(

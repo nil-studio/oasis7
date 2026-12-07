@@ -2,6 +2,7 @@
 use super::*;
 use crate::world::World;
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+use crate::world::capability_authorization_command_stage::ModuleVmFailureView;
 use crate::world::paged_actions::tests::{bootstrap, limits, pages, parent, quota, work};
 use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
 use oasis7_proto::memory_budget::MemoryBudget;

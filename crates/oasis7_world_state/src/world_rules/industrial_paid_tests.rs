@@ -77,6 +77,6 @@ fn factory_constructor_profile_covers_the_real_catalog_temporary_peak() {
             .sum::<usize>();
     assert_eq!(profile.peak_bytes, expected_peak);
     assert!(profile.work_visits > 0);
-    assert!(profile.work_bytes >= factory_id.len() * 2);
+    assert!(profile.work_bytes >= u64::try_from(factory_id.len() * 2).unwrap());
     assert!(builtin_factory_spec_allocation_profile("factory.smelter.mk1", factory_id).is_none());
 }

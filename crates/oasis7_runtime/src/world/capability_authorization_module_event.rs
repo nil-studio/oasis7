@@ -60,6 +60,7 @@ enum EventDomain {
     ActionOverride(u64),
     ActionOutcome(u64),
     CoreActor(u64),
+    BodyScalar(u64),
     FactoryDepreciation,
 }
 impl EventDomain {
@@ -97,6 +98,17 @@ impl EventDomain {
                     && matches!(
                         &event.body,
                         WorldEventBody::Domain(crate::DomainEvent::FactoryDurabilityChanged { .. })
+                    )
+            }
+            Self::BodyScalar(action_id) => {
+                event.caused_by == Some(crate::CausedBy::Action(*action_id))
+                    && matches!(
+                        &event.body,
+                        WorldEventBody::Domain(
+                            crate::DomainEvent::BodyAttributesUpdated { .. }
+                                | crate::DomainEvent::BodyAttributesRejected { .. }
+                                | crate::DomainEvent::BodyInterfaceExpandRejected { .. }
+                        )
                     )
             }
             Self::CoreActor(action_id) => {
@@ -313,6 +325,31 @@ impl TrustedCommandStage<'_> {
         )
     }
 
+    /// Store only an already qualified Body scalar DATA event. The caller
+    /// supplies original material, field and mailbox preparation; this boundary
+    /// neither admits an action nor accepts an unimplemented Expanded update.
+    pub(in crate::world) fn append_indexed_body_scalar_event_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        precheck: impl FnOnce(&Self, &crate::WorldEvent) -> Result<(), PagedActionError>,
+        apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_indexed_event_in_domain(
+            io,
+            event,
+            EventDomain::BodyScalar(action_id),
+            precheck,
+            apply,
+        )
+    }
+
     fn append_indexed_event_in_domain<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -438,3 +475,7 @@ impl TrustedCommandStage<'_> {
 #[cfg(test)]
 #[path = "capability_authorization_module_event_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "capability_authorization_body_domain_tests.rs"]
+mod body_domain_tests;
