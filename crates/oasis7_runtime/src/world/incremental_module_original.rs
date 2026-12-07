@@ -5,7 +5,7 @@ use oasis7_formal_protocol::{
     incremental_value::ValueTreeError,
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
-use oasis7_world_state::incremental_runtime_artifact_content::{
+use oasis7_world_incremental::incremental_runtime_artifact_content::{
     RuntimeArtifactOriginalErrorV1, RuntimeArtifactOriginalWorkV1,
     verify_runtime_artifact_original_v1,
 };

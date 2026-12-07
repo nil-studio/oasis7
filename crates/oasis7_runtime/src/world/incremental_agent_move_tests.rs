@@ -1,7 +1,7 @@
 use super::*;
 use crate::world::incremental_agent_genesis::write_agent_scalar_value;
 use oasis7_agent_api::world_action::GeoPos;
-use oasis7_world_state::incremental_agent_fields::{
+use oasis7_world_incremental::incremental_agent_fields::{
     AgentFieldKeyV1, AgentFieldV1, AgentScalarRefV1,
 };
 

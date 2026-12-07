@@ -16,7 +16,7 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::MemoryClass;
 use oasis7_wasm_abi::CanonicalCborWorkV1;
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_event_fields::{EVENT_SEQUENCE_BYTES, EVENT_SEQUENCE_KEY_V1, EventSequenceV1},
     incremental_module_fields::ModuleStateKeyV1,
 };

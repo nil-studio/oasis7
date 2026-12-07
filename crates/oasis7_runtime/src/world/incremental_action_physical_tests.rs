@@ -319,7 +319,7 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
         incremental_value::{ValueReadContext, ValueTreeError},
     };
     use oasis7_proto::memory_budget::ReservedValue;
-    use oasis7_world_state::{
+    use oasis7_world_incremental::{
         incremental_field_member::{MemberRecordLimitsV1, MemberRecordWriteContext},
         incremental_field_read::WorldFieldReadContextV1,
         incremental_pending_action_reference::{
@@ -450,7 +450,7 @@ fn check_rooted_pending_actions(mixed: bool, fixed: Option<fixed::Case>) {
         },
     );
     if fixed.is_some_and(|case| case.cells + 1 == case.complete_cells()) {
-        use oasis7_world_state::incremental_field_member::MemberRecordError;
+        use oasis7_world_incremental::incremental_field_member::MemberRecordError;
         assert!(matches!(
             prepared, Err(MemberRecordError::Value(ValueTreeError::ResourceLimited("pending scalar cells")))
         ));

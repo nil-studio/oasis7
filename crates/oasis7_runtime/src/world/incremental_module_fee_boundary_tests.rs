@@ -2,7 +2,7 @@ use super::*;
 use crate::world::incremental_module_fee_contribution::{
     RootModuleFeeWriteContextV1, apply_charge, contribute_root_module_fee_v1,
 };
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_agent_fields::{AgentFieldKeyV1, AgentScalarRefV1},
     incremental_agent_subtree::{AgentSubtreeCellChangeV1, change_agent_subtree_scalar_v1},
 };
@@ -37,7 +37,7 @@ fn assert_body<M: MerkleNodeReader, E: FnMut() -> Option<ValueTreeError>, C: FnM
     ctx: &mut WorldFieldOverlayContextV1<'_, '_, '_, M, Values, E, C>,
     want: u64,
 ) {
-    use oasis7_world_state::incremental_agent_body::{AgentBodyKeyV1, AgentBodyValueV1};
+    use oasis7_world_incremental::incremental_agent_body::{AgentBodyKeyV1, AgentBodyValueV1};
     let key = AgentBodyKeyV1::new("payer").unwrap();
     let id = ctx
         .transaction

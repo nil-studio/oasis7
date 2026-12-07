@@ -104,7 +104,7 @@ fn field_catalogs_cover_runtime_state_and_snapshot_without_building_a_snapshot()
         sink.groups[&(FieldOwner::WorldState, "data_access_permissions")],
         vec![(json!("empty-permission"), 0)]
     );
-    for field in oasis7_world_state::incremental_projection::WORLD_STATE_FIELDS {
+    for field in oasis7_world_incremental::incremental_projection::WORLD_STATE_FIELDS {
         if field.destination != FieldDestination::Children {
             assert_eq!(sink.fields.get(&(field.owner, field.name)), Some(field));
         }
@@ -114,7 +114,7 @@ fn field_catalogs_cover_runtime_state_and_snapshot_without_building_a_snapshot()
             .fields
             .contains_key(&(FieldOwner::WorldState, "agents"))
     );
-    for field in oasis7_world_state::incremental_agent_fields::AgentFieldV1::ALL {
+    for field in oasis7_world_incremental::incremental_agent_fields::AgentFieldV1::ALL {
         assert_eq!(
             sink.fields[&(FieldOwner::WorldState, field.name())].destination,
             FieldDestination::State(field.namespace())
@@ -131,9 +131,9 @@ fn field_catalogs_cover_runtime_state_and_snapshot_without_building_a_snapshot()
             assert_eq!(sink.fields.get(&(field.owner, field.name)), Some(field));
         }
     }
-    for link in oasis7_world_state::incremental_projection::SNAPSHOT_FIELDS {
+    for link in oasis7_world_incremental::incremental_projection::SNAPSHOT_FIELDS {
         if link.kind
-            != oasis7_world_state::incremental_projection::SnapshotFieldLinkKind::HistoryView
+            != oasis7_world_incremental::incremental_projection::SnapshotFieldLinkKind::HistoryView
         {
             assert!(names.contains(link.runtime_field), "{}", link.name);
         }
@@ -164,7 +164,7 @@ fn module_wakes_use_fixed_bytes_and_reject_unencodable_instance_keys() {
     assert_eq!(sink.fields[&owner].shape, FieldShape::ByteMap);
     assert_eq!(
         sink.bytes["module_tick_schedule"].1,
-        oasis7_world_state::incremental_scheduler_fields::MODULE_WAKE_BYTES
+        oasis7_world_incremental::incremental_scheduler_fields::MODULE_WAKE_BYTES
     );
     assert!(!sink.values.contains_key(&owner));
     world.module_tick_schedule.insert("x".repeat(1024), 7);

@@ -11,7 +11,7 @@ use oasis7_formal_protocol::{
     incremental_state::{MerkleNodeReader, StateNamespaceV1 as Ns},
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_agent_body::{AGENT_BODY_VALUE_BYTES, AgentBodyKeyV1, AgentBodyValueV1},
     incremental_agent_fields::{
         AGENT_I64_VALUE_BYTES, AgentFieldKeyV1, AgentFieldV1, AgentScalarRefV1,

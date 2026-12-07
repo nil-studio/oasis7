@@ -2,7 +2,7 @@
 //! Not a new-format activation, snapshot importer, or ordinary commit exporter.
 use super::World;
 use oasis7_formal_protocol::incremental_state::StateNamespaceV1 as Namespace;
-use oasis7_world_state::incremental_projection::*;
+use oasis7_world_incremental::incremental_projection::*;
 #[path = "incremental_projection_cognition.rs"]
 mod cognition;
 
@@ -53,7 +53,7 @@ fn visit_registry<S: GenesisFieldVisitor>(
         destination: FieldDestination::State(Namespace::Artifacts),
         shape: FieldShape::Map,
     };
-    oasis7_world_state::visit_iws_field!(sink, field, active, map)
+    oasis7_world_incremental::visit_iws_field!(sink, field, active, map)
 }
 fn visit_policies<S: GenesisFieldVisitor>(
     policies: &super::super::PolicySet,
@@ -66,7 +66,7 @@ fn visit_policies<S: GenesisFieldVisitor>(
         destination: FieldDestination::State(Namespace::Authorization),
         shape: FieldShape::Ordered,
     };
-    oasis7_world_state::visit_iws_field!(sink, field, rules, ordered)
+    oasis7_world_incremental::visit_iws_field!(sink, field, rules, ordered)
 }
 fn visit_routing<S: GenesisFieldVisitor>(
     metrics: &super::module_tick_runtime::ModuleTickRoutingMetrics,
@@ -253,7 +253,7 @@ macro_rules! field_visit {
         visit_backpressure(&$this.runtime_backpressure_stats, $sink)
     };
     ($this:expr, $sink:expr, $field:expr, $name:ident, state) => {
-        $this.state.visit_iws_genesis_fields($sink)
+        oasis7_world_incremental::incremental_projection::visit_world_state_genesis_fields(&$this.state, $sink)
     };
     ($this:expr, $sink:expr, $field:expr, $name:ident, cognition) => {
         cognition::visit(&$this.cognition, $sink)
@@ -268,7 +268,7 @@ macro_rules! field_visit {
         visit_routing(&$this.module_tick_routing_metrics, $sink)
     };
     ($this:expr, $sink:expr, $field:expr, $name:ident, $mode:ident) => {
-        oasis7_world_state::visit_iws_field!($sink, $field, &$this.$name, $mode)
+        oasis7_world_incremental::visit_iws_field!($sink, $field, &$this.$name, $mode)
     };
 }
 fields! {

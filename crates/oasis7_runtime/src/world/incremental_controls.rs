@@ -1,7 +1,7 @@
 //! Borrow the actual persistent Runtime controls, excluding process observations.
 use super::World;
-use oasis7_world_state::incremental_runtime_controls::*;
-use oasis7_world_state::incremental_field_member::{MemberRecordError,MemberRecordWriteContext};
+use oasis7_world_incremental::incremental_runtime_controls::*;
+use oasis7_world_incremental::incremental_field_member::{MemberRecordError,MemberRecordWriteContext};
 use oasis7_formal_protocol::{incremental_execution::ExecutionWriteV1,incremental_value::{ValueNodeWriter,ValueTreeError}};
 use oasis7_proto::memory_budget::ReservedValue;
 impl World {

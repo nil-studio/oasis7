@@ -7,7 +7,7 @@ use oasis7_formal_protocol::{
     incremental_execution::RootSetV1, incremental_state::*, incremental_value::*,
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_field_member::*, incremental_field_read::WorldFieldReadContextV1,
     incremental_runtime_artifact_content::*,
 };
@@ -455,7 +455,7 @@ fn continue_storage_after_recovery(
     expected_encode_limit: bool,
 ) {
     use oasis7_formal_protocol::incremental_execution::*;
-    use oasis7_world_state::incremental_field_overlay::WorldFieldOverlayContextV1;
+    use oasis7_world_incremental::incremental_field_overlay::WorldFieldOverlayContextV1;
     let state = store
         .state_session(physical(), MemoryClass::Ordinary)
         .unwrap();
@@ -587,7 +587,7 @@ fn continue_storage_after_recovery(
             &live,
         );
         if expected_encode_limit {
-            use oasis7_world_state::incremental_field_overlay::WorldFieldOverlayErrorV1;
+            use oasis7_world_incremental::incremental_field_overlay::WorldFieldOverlayErrorV1;
             assert!(
                 matches!(changed,Err(WorldFieldOverlayErrorV1::Member(MemberRecordError::Value(ValueTreeError::Memory(error))))
                 if error.requested==16<<20 && error.admission_limit==4<<20)

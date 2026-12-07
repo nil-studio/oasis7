@@ -14,7 +14,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueIoBudget, ValueNodeWriter},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_agent_subtree::{AgentSubtreeScanWorkV1, qualify_agent_subtree_structure_v1},
     incremental_field_member::{MemberRecordLimitsV1, MemberRecordWriteContext},
     incremental_field_read::WorldFieldReadContextV1,
@@ -524,8 +524,8 @@ fn prefix<M: MerkleNodeReader, E: FnMut() -> Option<ValueTreeError>, C: FnMut() 
     sink: &mut Values,
     memory: &MemoryBudget,
 ) {
-    use oasis7_world_state::incremental_agent_fields::AgentScalarRefV1;
-    use oasis7_world_state::incremental_agent_subtree::{
+    use oasis7_world_incremental::incremental_agent_fields::AgentScalarRefV1;
+    use oasis7_world_incremental::incremental_agent_subtree::{
         AgentSubtreeCellChangeV1, change_agent_subtree_scalar_v1,
     };
     let guard = ctx.transaction.guard();

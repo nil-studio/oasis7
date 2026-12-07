@@ -11,11 +11,11 @@ use oasis7_formal_protocol::{
     },
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
-use oasis7_world_state::incremental_module_instance_fields::{
+use oasis7_world_incremental::incremental_module_instance_fields::{
     ModuleInstanceFieldV1, ModuleInstanceKeyV1, ModuleInstanceScalarRefV1,
     visit_module_instance_fields,
 };
-use oasis7_world_state::incremental_module_instance_index::*;
+use oasis7_world_incremental::incremental_module_instance_index::*;
 pub fn write_module_instance_scalar<W: ValueNodeWriter, C: FnMut() -> bool>(
     field: ModuleInstanceFieldV1,
     value: ModuleInstanceScalarRefV1<'_>,

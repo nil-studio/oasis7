@@ -12,7 +12,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueIoBudget, ValueNodeReader, ValueReadContext, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
-use oasis7_world_state::incremental_scheduler_fields::{
+use oasis7_world_incremental::incremental_scheduler_fields::{
     MODULE_WAKE_BYTES, MODULE_WAKE_INDEX_KEY_V1, ModuleWakeKeyV1, ModuleWakeV1,
 };
 use std::cell::RefCell;

@@ -21,6 +21,10 @@ required-features = ["wasmtime"]
 name = "iws_legacy_workload"
 required-features = ["wasmtime", "test_tier_full"]
 
+[[test]]
+name = "viewer_live_integration"
+required-features = ["viewer_live_integration", "test_tier_full"]
+
 [[bin]]
 name = "oasis7_viewer_live"
 path = "src/bin/oasis7_viewer_live.rs"
@@ -62,6 +66,7 @@ ed25519-dalek = { version = "3", features = ["rand_core"] }
 getrandom = "0.4"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+oasis7_world_incremental = { path = "../oasis7_world_incremental" }
 oasis7_legacy_viewer_host = { path = "../oasis7_legacy_viewer_host", optional = true }
 oasis7_runtime_host = { path = "../oasis7_runtime_host" }
 oasis7_executable_image = { path = "../oasis7_executable_image", optional = true }

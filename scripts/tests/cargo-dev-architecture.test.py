@@ -2168,6 +2168,93 @@ class CommittedWorkspaceFeaturePolicy(unittest.TestCase):
                 violations = [r for r in report['results'] if r['status'] == 'violation']
                 self.assertTrue(violations, f'expected violation for [{section}] oasis7_protected_bft')
 
+    def test_world_incremental_and_projection_enforce_bidirectional_isolation(self):
+        real_rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))['rules']
+        state_rule = next(r for r in real_rules if r['key'] == 'world-state')
+        proj_rule = next(r for r in real_rules if r['key'] == 'world-projection-incremental-isolation')
+        inc_rule = next(r for r in real_rules if r['key'] == 'world-incremental-isolation')
+        distfs_prod_rule = next(r for r in real_rules if r['key'] == 'world-incremental-distfs-production-isolation')
+        self.assertTrue({'oasis7_world_incremental', 'oasis7_distfs'}.issubset({f['name'] for f in state_rule['forbidden']}))
+        self.assertIn('oasis7_world_incremental', {f['name'] for f in proj_rule['forbidden']})
+        self.assertIn('oasis7_runtime', {f['name'] for f in inc_rule['forbidden']})
+        self.assertIn('oasis7_distfs', {f['name'] for f in distfs_prod_rule['forbidden']})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            members = [
+                'oasis7_world_state', 'oasis7_world_incremental', 'oasis7_world_projection',
+                'oasis7_distfs', 'oasis7_runtime',
+            ]
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nmembers = [' + ', '.join(f'"crates/{m}"' for m in members) + ']\nresolver = "2"\n',
+                encoding='utf-8',
+            )
+            for name in members:
+                (root / f'crates/{name}/src').mkdir(parents=True)
+                (root / f'crates/{name}/src/lib.rs').write_text('', encoding='utf-8')
+            state_base = '[package]\nname = "oasis7_world_state"\nversion = "0.1.0"\nedition = "2024"\n[features]\ntest_tier_full = []\ntest-support = []\n'
+            inc_base = (
+                '[package]\nname = "oasis7_world_incremental"\nversion = "0.1.0"\nedition = "2024"\n'
+                '[dependencies]\noasis7_world_state = { path = "../oasis7_world_state" }\n'
+                '[features]\ntest_tier_full = []\ntest-support = []\n'
+                '[target.\'cfg(not(target_arch = "wasm32"))\'.dev-dependencies]\n'
+                'oasis7_distfs = { path = "../oasis7_distfs" }\n'
+            )
+            proj_base = (
+                '[package]\nname = "oasis7_world_projection"\nversion = "0.1.0"\nedition = "2024"\n'
+                '[dependencies]\noasis7_world_state = { path = "../oasis7_world_state" }\n'
+            )
+            for name, content in (
+                ('oasis7_world_state', state_base),
+                ('oasis7_world_incremental', inc_base),
+                ('oasis7_world_projection', proj_base),
+                ('oasis7_distfs', '[package]\nname = "oasis7_distfs"\nversion = "0.1.0"\nedition = "2024"\n'),
+                ('oasis7_runtime', '[package]\nname = "oasis7_runtime"\nversion = "0.1.0"\nedition = "2024"\n'),
+            ):
+                (root / f'crates/{name}/Cargo.toml').write_text(content, encoding='utf-8')
+            for rel, anchor in (
+                ('doc/world-runtime/design.md', '状态与服务投影的编译边界'),
+                ('doc/engineering/rust-governance/rust-engineering-contracts.design.md', 'compile-topology-governance'),
+            ):
+                up = root / rel
+                up.parent.mkdir(parents=True, exist_ok=True)
+                up.write_text(f'<a id="{anchor}"></a>\n', encoding='utf-8')
+            config = {'revision': 1, 'rules': [state_rule, proj_rule, inc_rule, distfs_prod_rule]}
+            checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+            checker.run(root, ['git', 'init', '-q'])
+            checker.run(root, ['git', 'add', '.'])
+            checker.run(root, ['git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture', 'commit', '-qm', 'init'])
+            report = checker.inspect(root, config, builds=False)
+            self.assertEqual([r for r in report['results'] if r['status'] in ('violation', 'inspection_error')], [], report)
+            # Negative 1: oasis7_world_state reverse edge to oasis7_world_incremental or oasis7_distfs (including dev) fails.
+            for dep in ('oasis7_world_incremental', 'oasis7_distfs'):
+                (root / 'crates/oasis7_world_state/Cargo.toml').write_text(
+                    state_base + f'[dev-dependencies]\n{dep} = {{ path = "../{dep}" }}\n', encoding='utf-8',
+                )
+                checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+                self.assertTrue([r for r in checker.inspect(root, config, builds=False)['results'] if r['status'] == 'violation'])
+            (root / 'crates/oasis7_world_state/Cargo.toml').write_text(state_base, encoding='utf-8')
+            # Negative 2: oasis7_world_projection depending on oasis7_world_incremental (even in dev) fails.
+            (root / 'crates/oasis7_world_projection/Cargo.toml').write_text(
+                proj_base + '[dev-dependencies]\noasis7_world_incremental = { path = "../oasis7_world_incremental" }\n',
+                encoding='utf-8',
+            )
+            checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+            self.assertTrue([r for r in checker.inspect(root, config, builds=False)['results'] if r['status'] == 'violation'])
+            (root / 'crates/oasis7_world_projection/Cargo.toml').write_text(proj_base, encoding='utf-8')
+            # Negative 3: oasis7_world_incremental normal/build edge to oasis7_distfs or reverse edge to oasis7_runtime fails.
+            for extra in (
+                '[dependencies]\noasis7_distfs = { path = "../oasis7_distfs" }\n',
+                '[dev-dependencies]\noasis7_runtime = { path = "../oasis7_runtime" }\n',
+            ):
+                hdr, rest = inc_base.split('[dependencies]\n', 1)
+                (root / 'crates/oasis7_world_incremental/Cargo.toml').write_text(
+                    hdr + '[dependencies]\n' + (extra.removeprefix('[dependencies]\n') if extra.startswith('[dependencies]') else '') + rest
+                    + (extra if extra.startswith('[dev-dependencies]') else ''),
+                    encoding='utf-8',
+                )
+                checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+                self.assertTrue([r for r in checker.inspect(root, config, builds=False)['results'] if r['status'] == 'violation'])
+
 
 class SourceRuleTests(unittest.TestCase):
     def setUp(self):

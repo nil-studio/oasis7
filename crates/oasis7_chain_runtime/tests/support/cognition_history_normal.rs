@@ -152,7 +152,7 @@ pub(super) fn continue_view(
             .root;
     }
     let lifecycle_parent = if parent.1.derived().is_some() {
-        use oasis7_world_state::incremental_cognition_lifecycle_qualification_v2::*;
+        use oasis7_world_incremental::incremental_cognition_lifecycle_qualification_v2::*;
         let journal = parent
             .1
             .manifest()
@@ -187,7 +187,7 @@ pub(super) fn continue_view(
         None
     };
     if enabled {
-        use oasis7_world_state::incremental_cognition_history_hash_outboard::*;
+        use oasis7_world_incremental::incremental_cognition_history_hash_outboard::*;
         let caches = std::array::from_fn(|_| {
             CognitionHeadHashBuilderV1::new(memory, MemoryClass::Ordinary, || false)
                 .unwrap()
@@ -346,13 +346,13 @@ pub(super) fn continue_view(
             current.as_ref().unwrap()
         };
         read.root = s.roots.state_root(StateNamespaceV1::Allocator);
-        Some(oasis7_world_state::incremental_cognition_family::accept_cognition_current_transition_v1(
+        Some(oasis7_world_incremental::incremental_cognition_family::accept_cognition_current_transition_v1(
             before,
             &oasis7_formal_protocol::incremental_execution::TransitionVerifier { parent: &verification_parent, operation: [60;32], source: &state, memory, class: MemoryClass::Ordinary, max_pending_node_bytes: 4 << 20 },
             &sealed.record, &mut read,
-            &mut oasis7_world_state::incremental_json_records::JsonScalarChangeWorkV1 {
+            &mut oasis7_world_incremental::incremental_json_records::JsonScalarChangeWorkV1 {
                 paths_remaining: 0, max_pending_pairs: 0,
-                json: oasis7_world_state::incremental_json_records::JsonReadWorkV1 { cells_remaining: 0, json_nodes_remaining: 0, max_depth: 8, max_payload_bytes: 64 << 20 },
+                json: oasis7_world_incremental::incremental_json_records::JsonReadWorkV1 { cells_remaining: 0, json_nodes_remaining: 0, max_depth: 8, max_payload_bytes: 64 << 20 },
             },
         ).unwrap())
     } else {
@@ -400,7 +400,7 @@ pub(super) fn continue_view(
         use oasis7_formal_protocol::incremental_material::{
             FactReadContextV1, FactRequestV1, verify_fact_occurrence_v1,
         };
-        use oasis7_world_state::incremental_cognition_history_cbor::*;
+        use oasis7_world_incremental::incremental_cognition_history_cbor::*;
         read.root = after_index.root();
         let point = read_cognition_history_index_point_v1(
             after_index,
@@ -674,7 +674,7 @@ pub(super) fn continue_view(
                 cancelled: || false,
             };
             if s.alternate_parent.is_none() {
-                use oasis7_world_state::incremental_cognition_lifecycle_qualification_v2::{
+                use oasis7_world_incremental::incremental_cognition_lifecycle_qualification_v2::{
                     CognitionLifecycleReceiverBuilderV2, CognitionLifecycleReceiverV2,
                 };
                 // Entry, Formal entry/final inheritance and receiver final
@@ -703,9 +703,9 @@ pub(super) fn continue_view(
                     assert_eq!(memory.used(), used);
                 }
             }
-            let continued=oasis7_world_state::incremental_cognition_lifecycle_qualification_v2::accept_cognition_lifecycle_appends_v2(
-                oasis7_world_state::incremental_cognition_lifecycle_qualification_v2::CognitionLifecycleReceiverV2{extension:&extension,parent:life,before:parent.1,after:&selected,current:&binding,journal},std::iter::empty(),&mut read,&mut write,
-                &mut oasis7_world_state::incremental_cognition_lifecycle_index_v2::CognitionLifecycleWorkV2{key_bytes_remaining:0,cells_remaining:0,max_pending_node_bytes:1<<20},
+            let continued=oasis7_world_incremental::incremental_cognition_lifecycle_qualification_v2::accept_cognition_lifecycle_appends_v2(
+                oasis7_world_incremental::incremental_cognition_lifecycle_qualification_v2::CognitionLifecycleReceiverV2{extension:&extension,parent:life,before:parent.1,after:&selected,current:&binding,journal},std::iter::empty(),&mut read,&mut write,
+                &mut oasis7_world_incremental::incremental_cognition_lifecycle_index_v2::CognitionLifecycleWorkV2{key_bytes_remaining:0,cells_remaining:0,max_pending_node_bytes:1<<20},
                 &mut CognitionHistoryIndexWorkV1{cells_remaining:0,max_pending_node_bytes:1<<20});
             if s.alternate_parent.is_some() {
                 assert!(

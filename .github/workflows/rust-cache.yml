@@ -256,6 +256,10 @@ jobs:
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state --features test_tier_full --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_state --features test-support --tests
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_incremental --lib
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_incremental --tests
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_incremental --features test_tier_full --tests
+          env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_incremental --features test-support --tests
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_world_projection --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_runtime --lib
           env -u RUSTC_WRAPPER cargo check --locked -p oasis7_runtime --features test_tier_required --tests

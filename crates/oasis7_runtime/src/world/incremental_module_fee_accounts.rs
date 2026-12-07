@@ -9,7 +9,7 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleCallFailure, ModuleOutput};
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_agent_fields::AgentFieldV1,
     incremental_agent_subtree::{
         AgentSubtreeQualifiedRequestV1, AgentSubtreeScalarRequestV1,
@@ -30,7 +30,7 @@ pub enum RootModuleFeeErrorV1 {
     Body(super::incremental_body::BodyMutationError),
     World(crate::WorldError),
     Inventory(
-        oasis7_world_state::incremental_inventory_overlay_change::InventoryOverlayChangeError,
+        oasis7_world_incremental::incremental_inventory_overlay_change::InventoryOverlayChangeError,
     ),
 }
 impl From<ExecutionError> for RootModuleFeeErrorV1 {
