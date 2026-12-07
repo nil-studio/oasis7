@@ -265,11 +265,73 @@ fn input_heapless_leaf_gaining_storage_becomes_nested_first_construction_parts()
     };
     fields.named.push(
         syn::Field::parse_named
-            .parse_str("pub new_storage: String")
+            .parse_str("new_storage: String")
             .unwrap(),
     );
     let parts = render_parts(&model).unwrap();
     assert!(parts.contains("pub struct ModuleLimitsParts<'a>"));
     assert!(parts.contains("pub limits:ModuleLimitsParts<'a>"));
     assert!(parts.contains("pub new_storage:&'a str"));
+}
+
+#[test]
+fn effect_origin_first_construction_parts_follow_all_real_variants() {
+    let model = load_model();
+    let parts = render_parts(&model).unwrap();
+    let (_, Decl::Enum(origin)) = &model.types["EffectOrigin"] else {
+        panic!("origin");
+    };
+    assert_eq!(origin.variants.len(), 4);
+    for variant in &origin.variants {
+        let suffix = if matches!(variant.fields, Fields::Unit) {
+            ","
+        } else {
+            "{"
+        };
+        assert!(parts.contains(&format!("{}{suffix}", variant.ident)));
+    }
+    assert!(parts.contains("tick_enum_parts!(EffectOriginParts,crate::effect::EffectOrigin"));
+    assert!(parts.contains("pub origin:EffectOriginParts<'a>"));
+    assert!(parts.contains("EffectOriginParts::borrow_fields(&source.origin)"));
+    assert!(!parts.contains("pub origin:&'a crate::effect::EffectOrigin"));
+}
+#[test]
+fn effect_parts_cover_new_skipped_origin_storage_and_reject_unknown_clone_or_tuple() {
+    let mut model = load_model();
+    let (_, Decl::Enum(en)) = model.types.get_mut("EffectOrigin").unwrap() else {
+        panic!("origin");
+    };
+    let Fields::Named(fields) = &mut en
+        .variants
+        .iter_mut()
+        .find(|v| v.ident == "Module")
+        .unwrap()
+        .fields
+    else {
+        panic!("module");
+    };
+    let mut field = syn::Field::parse_named
+        .parse_str("new_storage: String")
+        .unwrap();
+    field.attrs.push(syn::parse_quote!(#[serde(skip)]));
+    fields.named.push(field);
+    let parts = render_parts(&model).unwrap();
+    assert!(parts.contains("new_storage:(&'a str,text,text)"));
+    assert!(parts.contains("new_storage=>new_storage.as_str()"));
+    model.manual_clone.insert("EffectOrigin".into());
+    assert!(
+        render_parts(&model)
+            .unwrap_err()
+            .contains("Clone/clone_from")
+    );
+    let mut model = load_model();
+    let (_, Decl::Enum(en)) = model.types.get_mut("EffectOrigin").unwrap() else {
+        panic!("origin");
+    };
+    en.variants.push(syn::parse_quote!(UnknownTuple(String)));
+    assert!(
+        render_parts(&model)
+            .unwrap_err()
+            .contains("unsupported tuple")
+    );
 }

@@ -9,6 +9,8 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     mem::size_of,
 };
+mod effect_intent;
+pub use effect_intent::OwnedTickEffectIntent;
 mod module_manifest;
 pub use module_manifest::OwnedTickModuleManifest;
 mod module_input;

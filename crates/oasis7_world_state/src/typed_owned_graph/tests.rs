@@ -478,7 +478,7 @@ fn module_suffix_literal_parts_match_the_original_fields_and_pre_admit_bytes() {
                 kind: "effect",
                 params: &serde_json::Value::Null,
                 cap_ref: "cap",
-                origin: &*origin,
+                origin: EffectOriginParts::borrow_fields(&origin),
             }),
             1 << 19,
         )

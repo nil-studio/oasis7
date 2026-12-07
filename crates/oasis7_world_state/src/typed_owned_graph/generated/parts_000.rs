@@ -817,7 +817,7 @@ pub struct EffectIntentParts<'a> {
     pub kind: &'a str,
     pub params: &'a serde_json::Value,
     pub cap_ref: &'a str,
-    pub origin: &'a crate::effect::EffectOrigin,
+    pub origin: EffectOriginParts<'a>,
 }
 impl<'a> EffectIntentParts<'a> {
     pub(in crate::control_page_cbor::typed_owned_graph) fn allocation(
@@ -840,7 +840,7 @@ impl<'a> EffectIntentParts<'a> {
         let n = add(n, part_measure!(kind, text, w, d + 1)?)?;
         let n = add(n, part_measure!(params, graph, w, d + 1)?)?;
         let n = add(n, part_measure!(cap_ref, text, w, d + 1)?)?;
-        let n = add(n, part_measure!(origin, graph, w, d + 1)?)?;
+        let n = add(n, part_measure!(origin, nested_parts, w, d + 1)?)?;
         Ok(n)
     }
     pub(in crate::control_page_cbor::typed_owned_graph) fn build(
@@ -852,7 +852,7 @@ impl<'a> EffectIntentParts<'a> {
             kind: part_build!(self.kind, text),
             params: part_build!(self.params, graph),
             cap_ref: part_build!(self.cap_ref, text),
-            origin: part_build!(self.origin, graph),
+            origin: part_build!(self.origin, nested_parts),
         }
     }
 }
@@ -864,10 +864,21 @@ impl<'a> EffectIntentParts<'a> {
             kind: (&source.kind).as_str(),
             params: (&source.params),
             cap_ref: (&source.cap_ref).as_str(),
-            origin: (&source.origin),
+            origin: EffectOriginParts::borrow_fields(&source.origin),
         }
     }
 }
+tick_enum_parts!(EffectOriginParts,crate::effect::EffectOrigin,{
+Reducer{name:(&'a str,text,text),},
+Plan{name:(&'a str,text,text),},
+Module{module_id:(&'a str,text,text),},
+System,
+});
+tick_enum_parts_from!(EffectOriginParts,crate::effect::EffectOrigin,{
+Reducer{name=>name.as_str(),
+},Plan{name=>name.as_str(),
+},Module{module_id=>module_id.as_str(),
+},System,});
 pub struct EffectReceiptParts<'a> {
     pub birth_era: &'a Option<u64>,
     pub world: &'a Option<
@@ -1087,8 +1098,3 @@ System{system_id:(&'a str,text,text),},
 Agent{agent_id:(&'a str,text,text),},
 Module{module_id:(&'a str,text,text),},
 });
-tick_enum_parts_from!(ModuleCallCallerParts,oasis7_wasm_abi::ModuleCallCaller,{
-LegacyUnspecified,System{system_id=>system_id.as_str(),
-},Agent{agent_id=>agent_id.as_str(),
-},Module{module_id=>module_id.as_str(),
-},});

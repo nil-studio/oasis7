@@ -329,11 +329,12 @@ fn render_parts_blocks(model: &Model) -> Result<Vec<String>, String> {
         }
         payloads.insert(name, canonical);
     }
-    // The actual ABI input closure determines the nested first-construction
-    // inventory. Scalar-only leaves (currently ModuleLimits) can be borrowed
-    // without creating an unpaid heap graph; every other declaration gets Parts.
+    // Actual first-construction roots determine the nested Parts inventory.
+    // Scalar-only leaves (currently ModuleLimits) can be borrowed without
+    // creating an unpaid heap graph; every other declaration gets Parts.
+    let construction_roots = ["ModuleCallInput", "EffectIntent"];
     let mut nested = BTreeMap::new();
-    for name in model.closure_from(&["ModuleCallInput"])? {
+    for name in model.closure_from(&construction_roots)? {
         let (path, decl) = &model.types[&name];
         let scalar_only = match decl {
             Decl::Struct(st) => st.fields.iter().all(|f| {
@@ -360,7 +361,7 @@ fn render_parts_blocks(model: &Model) -> Result<Vec<String>, String> {
             }),
             Decl::Enum(en) => en.variants.iter().all(|v| matches!(v.fields, Fields::Unit)),
         };
-        if name == "ModuleCallInput" || !scalar_only {
+        if construction_roots.contains(&name.as_str()) || !scalar_only {
             let ty = model.name(&name)?;
             nested.insert(ty.replace(' ', ""), format!("{name}Parts"));
             payloads.insert(name, ty);
