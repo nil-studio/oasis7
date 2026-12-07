@@ -281,6 +281,13 @@ class ScopePathsTests(unittest.TestCase):
                         "outputs": ["meta.txt"],
                     }
                 ],
+                "reviewed_member_build_scripts": [
+                    {
+                        "package": "demo",
+                        "script": "crates/demo/build.rs",
+                        "sha256": sha(build_rs),
+                    }
+                ],
                 "ordinary_scale_contract": {
                     "anchors": {"crates/demo/src/anchor.rs": sha(anchor_rs)}
                 },
@@ -306,10 +313,11 @@ class ScopePathsTests(unittest.TestCase):
 
             self.assertEqual(scope_paths.check_ci_fast_path_health(root, scope, planner), [])
 
-            # 1. Stale producer_sha256 anchor caught
+            # 1. Stale producer_sha256 and reviewed_member_build_scripts sha256 anchors caught
             build_rs.write_text("fn main() { println!(\"changed\"); }\n", encoding="utf-8")
             errs = scope_paths.check_ci_fast_path_health(root, scope, planner)
-            self.assertTrue(any("stale SHA-256 for crates/demo/build.rs" in e for e in errs), errs)
+            self.assertTrue(any("generated_inputs[0].producer_sha256: stale SHA-256 for crates/demo/build.rs" in e for e in errs), errs)
+            self.assertTrue(any("reviewed_member_build_scripts[0].sha256: stale SHA-256 for crates/demo/build.rs" in e for e in errs), errs)
             build_rs.write_text("fn main() {}\n", encoding="utf-8")
 
             # 2. Unregistered OUT_DIR include_bytes! caught

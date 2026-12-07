@@ -1,0 +1,210 @@
+use super::*;
+use oasis7_proto::{budgeted_cbor::decode_budgeted_cbor_root, memory_budget::MemoryBudget};
+use oasis7_wasm_abi::{CanonicalCborWorkV1, encode_canonical_cbor};
+use serde::Serialize;
+pub(super) fn roundtrip<T: ActionSeedDecode + Serialize + PartialEq + std::fmt::Debug>(value: T) {
+    let bytes = encode_canonical_cbor(&value).unwrap();
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let mut work = CanonicalCborWorkV1 {
+        visits_remaining: 100_000_000,
+        bytes_remaining: 1 << 30,
+        max_depth: 64,
+        max_map_keys: 4096,
+        max_key_bytes: 4096,
+    };
+    let paid = decode_budgeted_cbor_root(
+        &bytes,
+        &memory,
+        &mut work,
+        &mut || false,
+        64 << 20,
+        |frame, span| T::read_in_frame(frame, span, 0),
+    )
+    .unwrap();
+    assert_eq!(paid.value(), &value);
+    drop(paid);
+    assert_eq!(memory.used(), 0);
+}
+
+fn allowance() -> CanonicalCborWorkV1 {
+    CanonicalCborWorkV1 {
+        visits_remaining: 100_000_000,
+        bytes_remaining: 1 << 30,
+        max_depth: 64,
+        max_map_keys: 4096,
+        max_key_bytes: 4096,
+    }
+}
+
+use oasis7_agent_api::world_action::{Action, GeoPos};
+
+fn action_root(frame: &mut DecodeFrame<'_, '_>, span: Span) -> Result<Action> {
+    Action::read_in_frame(frame, span, 0)
+}
+
+#[test]
+fn actual_move_agent_root_keeps_raw_owned_compare_peak_and_cancellation() {
+    let wanted = Action::MoveAgent {
+        agent_id: "owned-seed".repeat(64),
+        to: GeoPos::new(10, -20, 30),
+    };
+    let raw = encode_canonical_cbor(&wanted).unwrap();
+    let maximum = std::mem::size_of::<Action>() + "owned-seed".len() * 64;
+    let attempt = |limit| {
+        let memory = MemoryBudget::new(limit, 0).unwrap();
+        let result = (|| {
+            let raw_fee = memory
+                .reserve(
+                    raw.len(),
+                    oasis7_proto::memory_budget::MemoryClass::Ordinary,
+                )
+                .ok()?;
+            let mut charged = Vec::new();
+            charged.try_reserve_exact(raw.len()).ok()?;
+            assert_eq!(charged.capacity(), raw.len());
+            charged.extend_from_slice(&raw);
+            let value = decode_budgeted_cbor_root(
+                &charged,
+                &memory,
+                &mut allowance(),
+                &mut || false,
+                maximum,
+                action_root,
+            )
+            .ok()?;
+            assert_eq!(value.value(), &wanted);
+            assert_eq!(value.reserved_bytes(), maximum);
+            assert_eq!(memory.used(), maximum + raw.len());
+            drop(value);
+            drop(charged);
+            drop(raw_fee);
+            Some(())
+        })();
+        assert_eq!(memory.used(), 0);
+        result.is_some()
+    };
+    let (mut lo, mut hi) = (0, 64 << 20);
+    assert!(attempt(hi));
+    while hi - lo > 1 {
+        let middle = lo + (hi - lo) / 2;
+        if attempt(middle) {
+            hi = middle;
+        } else {
+            lo = middle;
+        }
+    }
+    assert!(attempt(hi));
+    assert!(!attempt(hi - 1));
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let mut work = allowance();
+    let mut polls = 0;
+    let value = decode_budgeted_cbor_root(
+        &raw,
+        &memory,
+        &mut work,
+        &mut || {
+            polls += 1;
+            false
+        },
+        maximum,
+        action_root,
+    )
+    .unwrap();
+    assert_eq!(value.value(), &wanted);
+    drop(value);
+    let original_work = allowance();
+    let bytes_used = original_work.bytes_remaining - work.bytes_remaining;
+    let visits_used = original_work.visits_remaining - work.visits_remaining;
+    for (bytes, visits, accept) in [
+        (bytes_used, visits_used, true),
+        (bytes_used - 1, visits_used, false),
+        (bytes_used, visits_used - 1, false),
+    ] {
+        let mut work = allowance();
+        work.bytes_remaining = bytes;
+        work.visits_remaining = visits;
+        assert_eq!(
+            decode_budgeted_cbor_root(
+                &raw,
+                &memory,
+                &mut work,
+                &mut || false,
+                maximum,
+                action_root
+            )
+            .is_ok(),
+            accept
+        );
+        assert_eq!(memory.used(), 0);
+    }
+    for cancel_at in 1..=polls {
+        let mut n = 0;
+        assert!(matches!(
+            decode_budgeted_cbor_root(
+                &raw,
+                &memory,
+                &mut allowance(),
+                &mut || {
+                    n += 1;
+                    n == cancel_at
+                },
+                maximum,
+                action_root
+            ),
+            Err(DecodeError::Cancelled)
+        ));
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+fn assert_frozen_action(old: &Action, bytes: &[u8], tag: &str) {
+    let memory = MemoryBudget::new(64 << 20, 0).unwrap();
+    let paid = decode_budgeted_cbor_root(
+        bytes,
+        &memory,
+        &mut allowance(),
+        &mut || false,
+        64 << 20,
+        action_root,
+    )
+    .unwrap();
+    assert_eq!(paid.value(), old, "{tag}");
+    assert_eq!(encode_canonical_cbor(paid.value()).unwrap(), bytes);
+    drop(paid);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn frozen_action_json_oracle_is_independent_of_the_new_seed() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../oasis7_agent_api/src/world_action/test_data");
+    let path = root.join("action_serde_legacy_v1/action-all-variants-v1.json");
+    let rows: Vec<serde_json::Value> =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_eq!(rows.len(), 90);
+    let mut tags = BTreeSet::new();
+    for row in rows {
+        let tag = row["type"].as_str().unwrap();
+        assert!(tags.insert(tag.to_owned()));
+        let old: Action = serde_json::from_value(row.clone()).unwrap();
+        let bytes = encode_canonical_cbor(&old).unwrap();
+        assert_frozen_action(&old, &bytes, tag);
+    }
+    // The frozen v1 corpus predates both rotation variants. Reuse A1's
+    // independent canonical bytes rather than generating new expected data.
+    let rotation = std::fs::read(root.join("action_serde_v2_rotation.json")).unwrap();
+    let oracle: serde_json::Value = serde_json::from_slice(&rotation).unwrap();
+    assert_eq!(oracle["format"], "action-rotation-abi-oracle-v2");
+    let samples = oracle["samples"].as_array().unwrap();
+    assert_eq!(samples.len(), 2);
+    for (offset, sample) in samples.iter().enumerate() {
+        let tag = sample["tag"].as_str().unwrap();
+        assert_eq!(sample["index"].as_u64(), Some(90 + offset as u64));
+        assert!(tags.insert(tag.to_owned()));
+        let old: Action = serde_json::from_str(sample["wire_json"].as_str().unwrap()).unwrap();
+        let bytes = hex::decode(sample["canonical_hex"].as_str().unwrap()).unwrap();
+        assert_eq!(encode_canonical_cbor(&old).unwrap(), bytes);
+        assert_frozen_action(&old, &bytes, tag);
+    }
+    assert_eq!(tags.len(), 92);
+}

@@ -366,7 +366,7 @@ fn remove_obsolete_outlets(
 
 // Keep the Action-owned output in whole outlets before C1. Other CBOR
 // roots still consume the same local Decode implementations until migration.
-fn world_state_group(path: &str, shared_action: bool) -> &'static str {
+pub(super) fn world_state_group(path: &str, shared_action: bool) -> &'static str {
     let group = if path.contains("/action.rs ::") {
         "actions"
     } else if path.starts_with("crates/oasis7_wasm_abi/") {
@@ -439,6 +439,7 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
         text.push_str("// Source: ");
         text.push_str(block);
     }
+    emit_shared_seed(root, &groups, header, check)?;
     let mut index = header.to_owned();
     let directory = root.join("crates/oasis7_world_state/src/action_reader");
     let mut outlets = BTreeSet::new();
@@ -482,6 +483,29 @@ pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), Str
         model.closure()?.len()
     );
     Ok(())
+}
+
+fn emit_shared_seed(
+    root: &Path,
+    groups: &BTreeMap<&str, String>,
+    header: &str,
+    check: bool,
+) -> Result<(), String> {
+    let directory = root.join("crates/oasis7_client_api/src/action_seed");
+    let mut index = header.to_owned();
+    let mut outlets = BTreeSet::new();
+    for group in ["action_support", "action_wasm", "actions", "commands"] {
+        let source = groups.get(group).ok_or("missing shared Action group")?;
+        let source = super::shared_seed::with_owner_defaults(group, &format_generated(source)?)?;
+        for (shard, source) in declaration_shards(group, &source, "// Source: ")? {
+            let filename = format!("generated_{shard}.rs");
+            index += &format!("#[path = \"{filename}\"]\nmod {shard};\n");
+            save_generated(&directory.join(&filename), &source, check)?;
+            outlets.insert(filename);
+        }
+    }
+    remove_obsolete_outlets(&directory, "generated_", &outlets, check)?;
+    save_generated(&directory.join("generated.rs"), &index, check)
 }
 
 #[cfg(test)]

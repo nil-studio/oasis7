@@ -82,3 +82,7 @@ pub mod orthogonal_control;
 pub mod orthogonal_blob_read;
 
 pub mod orthogonal_blob_upload;
+
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub mod action_seed;

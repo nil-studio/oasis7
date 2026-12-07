@@ -18,6 +18,7 @@ mod macro_imports;
 mod method_scope;
 mod semantics;
 mod source_macro_adapters;
+mod verify;
 
 pub(super) const OWNERS: [&str; 7] = [
     "oasis7_world_state",
@@ -1053,63 +1054,6 @@ impl Graph {
             return Err("ambiguous declaration identity".into());
         };
         Ok(id.clone())
-    }
-
-    pub fn verify_export(
-        &self,
-        file: &Path,
-        name: &str,
-        generated: &str,
-    ) -> Result<Identity, String> {
-        let original = self.definition(file, name)?;
-        let ty = syn::parse_str::<Type>(generated).map_err(|e| e.to_string())?;
-        let target =
-            self.type_head(&self.roots["oasis7_world_state"], &ty, &mut BTreeSet::new())?;
-        if target != Target::Definition(original.clone()) {
-            return Err(format!("generated export redirected: {generated}"));
-        }
-        Ok(original)
-    }
-
-    fn type_identity(&self, key: &str, ty: &Type) -> Result<String, String> {
-        match ty {
-            Type::Array(array) => Ok(format!(
-                "[{};{}]",
-                self.type_identity(key, &array.elem)?,
-                array.len.to_token_stream()
-            )),
-            Type::Path(path) => {
-                let head = self.type_head(key, ty, &mut BTreeSet::new())?;
-                let mut result = format!("{head:?}");
-                if let PathArguments::AngleBracketed(args) =
-                    &path.path.segments.last().unwrap().arguments
-                {
-                    for argument in &args.args {
-                        let GenericArgument::Type(ty) = argument else {
-                            return Err("unclosed type argument".into());
-                        };
-                        result.push_str(&format!("<{}>", self.type_identity(key, ty)?));
-                    }
-                }
-                Ok(result)
-            }
-            _ => Err("unsupported field type identity".into()),
-        }
-    }
-
-    pub fn verify_type(&self, file: &Path, original: &Type, generated: &str) -> Result<(), String> {
-        let original_key = self.file_module(file)?;
-        let generated = syn::parse_str::<Type>(generated).map_err(|e| e.to_string())?;
-        if self.type_identity(&original_key, original)?
-            != self.type_identity(&self.roots["oasis7_world_state"], &generated)?
-        {
-            return Err(format!(
-                "field type identity redirected in {}: {}",
-                file.display(),
-                original.to_token_stream()
-            ));
-        }
-        Ok(())
     }
 }
 
