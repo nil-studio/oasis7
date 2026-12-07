@@ -86,7 +86,7 @@
   "fast_test_inventory_version": 1,
   "fast_execution_version": 1,
   "ordinary_unit_test_contract_version": 1,
-  "ordinary_unit_test_targets": ["runtime-lib", "world-state-lib"],
+  "ordinary_unit_test_targets": ["runtime-lib", "world-incremental-lib", "world-state-lib"],
   "ordinary_partition_version": 1,
   "ordinary_artifact_partition_version": 2,
   "ordinary_main_fast_cache_writer_version": 1,
@@ -261,7 +261,13 @@
       {"package": "oasis7_simulator", "target_kind": "test", "target_name": "oasis7_init_demo", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 7},
       {"package": "oasis7_viewer_codec", "target_kind": "lib", "target_name": "oasis7_viewer_codec", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 2},
       {"package": "oasis7_wasm_materializer", "target_kind": "lib", "target_name": "oasis7_wasm_materializer", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 6},
-      {"package": "oasis7_world_incremental", "target_kind": "lib", "target_name": "oasis7_world_incremental", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 10},
+      {"package": "oasis7_world_incremental", "target_kind": "lib", "target_name": "oasis7_world_incremental", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 116000},
+      {"package": "oasis7_world_incremental", "target_kind": "lib", "target_name": "oasis7_world_incremental", "variant": "required-full", "mode": "batch", "selector": "", "elapsed_ms": 480000},
+      {"package": "oasis7_world_incremental", "target_kind": "test", "target_name": "crisis_current", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 13694},
+      {"package": "oasis7_world_incremental", "target_kind": "test", "target_name": "incremental_world_organization_suite", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 53768},
+      {"package": "oasis7_world_incremental", "target_kind": "test", "target_name": "incremental_world_suite", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 10986},
+      {"package": "oasis7_world_incremental", "target_kind": "test", "target_name": "incremental_world_supply_suite", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 26118},
+      {"package": "oasis7_world_incremental", "target_kind": "test", "target_name": "pending_action_reference", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 342},
       {"package": "oasis7_world_projection", "target_kind": "lib", "target_name": "oasis7_world_projection", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 85},
       {"package": "oasis7_world_service", "target_kind": "lib", "target_name": "oasis7_world_service", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 15814},
       {"package": "oasis7_world_state", "target_kind": "lib", "target_name": "oasis7_world_state", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 232869},
@@ -271,11 +277,6 @@
       {"package": "oasis7_world_state", "target_kind": "lib", "target_name": "oasis7_world_state", "variant": "required-full", "mode": "batch", "selector": "", "elapsed_ms": 1056500},
       {"package": "oasis7_world_state", "target_kind": "lib", "target_name": "oasis7_world_state", "variant": "required-full", "mode": "exact", "selector": "control_page_cbor::queue::effects_order::prefix::authorization::tests::large_tests::default_8192_links_with_small_delta_match_old_bytes_without_hash_read_registration", "elapsed_ms": 570900},
       {"package": "oasis7_world_state", "target_kind": "lib", "target_name": "oasis7_world_state", "variant": "required-full", "mode": "exact", "selector": "control_page_cbor::queue::effects_order::tests::isolated_effects_bootstrap_uses_real_direct_anchors_without_an_execution_parent", "elapsed_ms": 86000},
-      {"package": "oasis7_world_state", "target_kind": "test", "target_name": "crisis_current", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 13694},
-      {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_organization_suite", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 53768},
-      {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_suite", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 10986},
-      {"package": "oasis7_world_state", "target_kind": "test", "target_name": "incremental_world_supply_suite", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 26118},
-      {"package": "oasis7_world_state", "target_kind": "test", "target_name": "pending_action_reference", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 342},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "pr_fast_reducers", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 6},
       {"package": "oasis7_world_state", "target_kind": "test", "target_name": "session_delegation", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 5},
       {"package": "scenario_test_runner", "target_kind": "lib", "target_name": "scenario_test_runner", "variant": "required", "mode": "batch", "selector": "", "elapsed_ms": 11}
@@ -325,8 +326,8 @@
     "oasis7_simulator"
   ],
   "distfs_clippy_contract_version": 1,
-  "distfs_clippy_target_keys": ["runtime-incremental", "runtime-lib", "world-reducers", "world-state-lib"],
-  "distfs_clippy_featureless_target_keys": ["world-reducers", "world-state-lib"],
+  "distfs_clippy_target_keys": ["runtime-incremental", "runtime-lib", "world-incremental-lib"],
+  "distfs_clippy_featureless_target_keys": ["world-incremental-lib"],
   "distfs_clippy_commands": [
     ["-p", "oasis7_cas", "-p", "oasis7_formal_protocol", "-p", "oasis7_protected_bft", "--lib"],
     ["-p", "oasis7_distfs", "--lib", "--bin", "oasis7_durability_endpoint"]
@@ -576,6 +577,18 @@
         "world::incremental_clock::tests::missing_stale_or_old_private_clock_never_preserves_a_typed_body_prefix"
       ]
     },
+    "world-incremental-lib": {
+      "package": "oasis7_world_incremental",
+      "target_kind": "lib",
+      "target_name": "oasis7_world_incremental",
+      "default_features": false,
+      "features": [],
+      "cases": [
+        "incremental_projection::tests::genesis_projection_borrows_binary_and_nested_entries_without_mutating_sources",
+        "incremental_agent_fields::tests::exact_scalar_and_key_vectors_preserve_types_and_borrow_text",
+        "incremental_cognition_history_lifecycle::tests::original_terminal_and_error_branches_keep_their_order"
+      ]
+    },
     "world-state-lib": {
       "package": "oasis7_world_state",
       "target_kind": "lib",
@@ -773,7 +786,7 @@
         "crates/oasis7_runtime/src/world/incremental_agent_move_tests.rs",
         "crates/oasis7_runtime/src/world/incremental_scheduler_tests.rs",
         "crates/oasis7_runtime/src/world/incremental_scheduler_due_tests.rs",
-        "crates/oasis7_world_state/src/incremental_agent_body.rs"
+        "crates/oasis7_world_incremental/src/incremental_agent_body.rs"
       ],
       "targets": [
         "runtime-lib",
@@ -876,6 +889,19 @@
     },
     {
       "match": [
+        "crates/oasis7_world_incremental/src/**"
+      ],
+      "exclude": [
+        "crates/oasis7_world_incremental/src/bin/**"
+      ],
+      "targets": [
+        "world-incremental-lib",
+        "runtime-lib"
+      ],
+      "reason": "whole_component_lib_and_registered_behavior_owners_oasis7_world_incremental"
+    },
+    {
+      "match": [
         "crates/oasis7_simulator/src/**"
       ],
       "exclude": [
@@ -937,7 +963,7 @@
     {
       "match": [
         "crates/oasis7_runtime/src/world/incremental_*.rs",
-        "crates/oasis7_world_state/src/incremental_*.rs"
+        "crates/oasis7_world_incremental/src/incremental_*.rs"
       ],
       "exclude": [],
       "targets": [
@@ -2397,7 +2423,22 @@
     "oasis7_wasm_router": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_wasm_router", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_wasm_sdk": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_wasm_sdk", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_wasm_store": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_wasm_store", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
-    "oasis7_world_incremental": {"ordinary_package": true},
+    "oasis7_world_incremental": {
+      "ordinary_package": true,
+      "inline_dedicated_partition": true,
+      "compact_non_runtime_excluded": true,
+      "splittable_lib_harness": {
+        "logical_alias": "required-test-oasis7_world_incremental-lib-oasis7_world_incremental",
+        "universal_v2_anchor": false
+      },
+      "ordinary_v1_harness_costs": {
+        "incremental_world_suite": {
+          "elapsed_ms": 565054,
+          "run_id": 46782172682,
+          "job_id": 143134676781
+        }
+      }
+    },
     "oasis7_world_projection": {"ordinary_package": true},
     "oasis7_world_service": {"ordinary_package": true},
     "oasis7_world_state": {
@@ -2407,13 +2448,6 @@
       "splittable_lib_harness": {
         "logical_alias": "required-test-oasis7_world_state-lib-oasis7_world_state",
         "universal_v2_anchor": false
-      },
-      "ordinary_v1_harness_costs": {
-        "incremental_world_suite": {
-          "elapsed_ms": 565054,
-          "run_id": 46782172682,
-          "job_id": 143134676781
-        }
       }
     },
     "pixel_world_bridge": {"ordinary_package": false, "support_profile": {"profile_id": "pixel_world_bridge", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},

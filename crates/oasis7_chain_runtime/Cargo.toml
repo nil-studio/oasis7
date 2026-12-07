@@ -62,6 +62,7 @@ ed25519-dalek = { version = "3", features = ["rand_core"] }
 getrandom = "0.4"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+oasis7_world_incremental = { path = "../oasis7_world_incremental" }
 oasis7_legacy_viewer_host = { path = "../oasis7_legacy_viewer_host", optional = true }
 oasis7_runtime_host = { path = "../oasis7_runtime_host" }
 oasis7_executable_image = { path = "../oasis7_executable_image", optional = true }

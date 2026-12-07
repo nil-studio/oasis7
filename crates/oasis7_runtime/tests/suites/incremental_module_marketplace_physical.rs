@@ -20,8 +20,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueNodeWriter, ValueReadContext, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
-use oasis7_world_state::{
-    ModuleArtifactBidState, ModuleArtifactListingState, WorldState,
+use oasis7_world_incremental::{
     incremental_field_member::{
         MemberPayloadCodecV1, MemberReadProfileV1, MemberRecordLimitsV1, MemberRecordWriteContext,
         SemanticKeyBudget, WorldFieldKeyV1, WorldFieldRecordKindV1, read_member_record_profile_v1,
@@ -38,6 +37,7 @@ use oasis7_world_state::{
     incremental_projection::{FieldDestination, FieldOwner, FieldShape, WORLD_STATE_FIELDS},
     incremental_world_u64::{WorldU64FieldV1, prepare_world_u64_genesis_v1},
 };
+use oasis7_world_state::{ModuleArtifactBidState, ModuleArtifactListingState, WorldState};
 use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 
 #[allow(dead_code)]
@@ -185,7 +185,7 @@ fn prepare_state_roots(path: &std::path::Path, compression: PageCompression) -> 
             "module_instances.active",
             "module_instances.installed_at",
         ] {
-            let descriptor = oasis7_world_state::incremental_projection::FieldDescriptor {
+            let descriptor = oasis7_world_incremental::incremental_projection::FieldDescriptor {
                 owner: FieldOwner::WorldState,
                 name,
                 destination: FieldDestination::State(StateNamespaceV1::Business),

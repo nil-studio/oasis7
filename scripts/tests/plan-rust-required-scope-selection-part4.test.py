@@ -427,27 +427,26 @@ class SelectionPart4(unittest.TestCase):
             config.pop(field, None)
         # Keep the registered Runtime/World State target identities and input
         # rules; only their Rust bodies and minimum cases are miniature fixtures.
-        target_keys = ('runtime-lib', 'runtime-incremental', 'world-state-lib', 'world-reducers')
+        target_keys = ('runtime-lib', 'runtime-incremental', 'world-incremental-lib')
         for key in target_keys:
             config['ordinary_fast_targets'][key]['cases'] = ['existing']
         self.write('Cargo.toml', '[workspace]\nresolver="2"\nmembers=["crates/*"]\n'
                    '[workspace.dependencies]\ncore={path="crates/core"}\n')
-        for package in ('oasis7_runtime', 'oasis7_world_state'):
+        for package in ('oasis7_runtime', 'oasis7_world_incremental'):
             self.write(f'crates/{package}/Cargo.toml',
                        f'[package]\nname="{package}"\nversion="0.1.0"\nedition="2024"\n'
                        '[features]\ntest_tier_required=[]\ntest_tier_full=["test_tier_required"]\n')
             self.write(f'crates/{package}/src/lib.rs', '#[test] fn existing() {}\n')
-        self.write('crates/oasis7_world_state/src/lib.rs',
+        self.write('crates/oasis7_world_incremental/src/lib.rs',
                    '#[cfg(not(target_arch="wasm32"))] pub mod incremental_industry_jobs;\n'
                    '#[test] fn existing() {}\n')
-        for package, target in (('oasis7_runtime', 'pr_fast_incremental'),
-                                ('oasis7_world_state', 'pr_fast_reducers')):
+        for package, target in (('oasis7_runtime', 'pr_fast_incremental'),):
             self.write(f'crates/{package}/tests/{target}.rs', '#[test] fn existing() {}\n')
         for package in ('oasis7_runtime', 'oasis7_distfs'):
             manifest = f'crates/{package}/Cargo.toml'
             self.write(manifest, Path(manifest).read_text()
-                       + '\n[dependencies]\noasis7_world_state={path="../oasis7_world_state"}\n')
-        fast_input = 'crates/oasis7_world_state/src/incremental_industry_jobs.rs'
+                       + '\n[dependencies]\noasis7_world_incremental={path="../oasis7_world_incremental"}\n')
+        fast_input = 'crates/oasis7_world_incremental/src/incremental_industry_jobs.rs'
         self.write(fast_input, 'pub fn value() -> u8 { 1 }\n')
         original = {path: Path(path).read_text() for path in (root, support, fast_input)}
         base = self.commit()
@@ -483,7 +482,7 @@ class SelectionPart4(unittest.TestCase):
                         self.assertNotIn('formal_process', plan['groups'])
                         self.assertEqual(plan['formal_suites'], [])
                         if mixed:
-                            self.assertTrue({'oasis7_runtime', 'oasis7_world_state'}.issubset(
+                            self.assertTrue({'oasis7_runtime', 'oasis7_world_incremental'}.issubset(
                                 plan['oasis7_required_packages']))
                         else:
                             self.assertEqual(plan['affected_packages'], ['oasis7_distfs'])

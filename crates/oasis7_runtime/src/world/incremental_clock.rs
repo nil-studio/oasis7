@@ -8,7 +8,7 @@ use oasis7_formal_protocol::{
     incremental_state::{MerkleNodeReader, StateNamespaceV1 as Ns},
     incremental_value::{ValueNodeWriter, ValueTreeError},
 };
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_field_member::{
         MemberPayloadRefV1, MemberRecordError, MemberRecordLimitsV1, MemberRecordWriteContext,
         write_member_record_v1,

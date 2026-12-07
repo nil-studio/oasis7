@@ -4,7 +4,7 @@ use super::*;
 use serde_json::Value;
 #[path = "incremental_projection_economy.rs"]
 mod economy;
-use oasis7_world_state::incremental_cognition_fields::{
+use oasis7_world_incremental::incremental_cognition_fields::{
     OPTIONAL_COGNITION_FIELDS as OPTIONAL, REQUIRED_COGNITION_FIELDS as REQUIRED,
 };
 
@@ -14,10 +14,10 @@ impl World {
     pub fn borrow_iws_cognition_envelope_v1(
         &self,
     ) -> Result<
-        oasis7_world_state::incremental_cognition_fields::CognitionEnvelopeRefV1<'_>,
+        oasis7_world_incremental::incremental_cognition_fields::CognitionEnvelopeRefV1<'_>,
         &'static str,
     > {
-        oasis7_world_state::incremental_cognition_fields::CognitionEnvelopeRefV1::new(
+        oasis7_world_incremental::incremental_cognition_fields::CognitionEnvelopeRefV1::new(
             &self.cognition,
         )
     }
@@ -26,10 +26,10 @@ impl World {
     pub fn borrow_iws_cognition_history_source_v1(
         &self,
     ) -> Result<
-        oasis7_world_state::incremental_cognition_history::CognitionHistorySourceRefV1<'_>,
+        oasis7_world_incremental::incremental_cognition_history::CognitionHistorySourceRefV1<'_>,
         &'static str,
     > {
-        oasis7_world_state::incremental_cognition_history::CognitionHistorySourceRefV1::from_original(Some(&self.cognition))
+        oasis7_world_incremental::incremental_cognition_history::CognitionHistorySourceRefV1::from_original(Some(&self.cognition))
     }
 }
 
@@ -48,19 +48,19 @@ impl World {
         ) -> Result<(), oasis7_formal_protocol::incremental_value::ValueTreeError>,
     >(
         &self,
-        context: &mut oasis7_world_state::incremental_field_member::MemberRecordWriteContext<
+        context: &mut oasis7_world_incremental::incremental_field_member::MemberRecordWriteContext<
             '_,
             W,
             C,
         >,
         records_remaining: &mut u64,
-        work: &mut oasis7_world_state::incremental_json_records::JsonWriteWorkV1,
+        work: &mut oasis7_world_incremental::incremental_json_records::JsonWriteWorkV1,
         sink: &mut S,
-    ) -> Result<(), oasis7_world_state::incremental_field_member::MemberRecordError> {
+    ) -> Result<(), oasis7_world_incremental::incremental_field_member::MemberRecordError> {
         let source = self
             .borrow_iws_cognition_envelope_v1()
-            .map_err(oasis7_world_state::incremental_field_member::MemberRecordError::Invalid)?;
-        oasis7_world_state::incremental_cognition_genesis::prepare_cognition_state_genesis_v1(
+            .map_err(oasis7_world_incremental::incremental_field_member::MemberRecordError::Invalid)?;
+        oasis7_world_incremental::incremental_cognition_genesis::prepare_cognition_state_genesis_v1(
             source,
             context,
             records_remaining,
@@ -182,7 +182,7 @@ pub(super) fn visit<S: GenesisFieldVisitor>(
         FieldDestination::State(Namespace::Effects),
         FieldShape::Ordered,
     );
-    oasis7_world_state::visit_iws_field!(sink, field, continuations, ordered)?;
+    oasis7_world_incremental::visit_iws_field!(sink, field, continuations, ordered)?;
     // These contain current-root/receipt projections. Keep them in the
     // independent proof owner instead of introducing a RootSet self-cycle.
     for key in ["recovery", "runtime_binding"] {
@@ -277,5 +277,5 @@ fn state_map<S: GenesisFieldVisitor>(
         .as_object()
         .ok_or(ProjectionError::Invalid("cognition state map shape"))?;
     let field = descriptor(name, FieldDestination::State(namespace), FieldShape::Map);
-    oasis7_world_state::visit_iws_field!(sink, field, value, map)
+    oasis7_world_incremental::visit_iws_field!(sink, field, value, map)
 }

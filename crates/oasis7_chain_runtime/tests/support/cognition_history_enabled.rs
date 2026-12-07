@@ -3,7 +3,7 @@
 use super::*;
 use oasis7_formal_protocol::{incremental_execution::RootSetV1, incremental_state::*};
 use oasis7_proto::memory_budget::ReservedValue;
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_cognition_family::{
         CognitionCurrentStateQualificationV1, qualify_cognition_current_state_v1,
     },

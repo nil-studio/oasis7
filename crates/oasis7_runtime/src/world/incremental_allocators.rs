@@ -10,7 +10,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueNodeWriter, ValueTreeError},
 };
 use oasis7_proto::memory_budget::MemoryClass;
-use oasis7_world_state::incremental_event_fields::{
+use oasis7_world_incremental::incremental_event_fields::{
     EVENT_SEQUENCE_BYTES, EVENT_SEQUENCE_KEY_V1, EventSequenceV1,
 };
 

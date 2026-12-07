@@ -16,7 +16,7 @@ use oasis7_formal_protocol::{
 };
 use oasis7_wasm_abi::{CanonicalCborWorkV1, ModuleTickLifecycleDirective};
 use oasis7_proto::memory_budget::ReservedValue;
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_diplomacy::{
         CrisisResolutionDataOutcomeV1, DiplomacyFamilyQualificationV1,
     },

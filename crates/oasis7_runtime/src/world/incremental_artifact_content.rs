@@ -6,7 +6,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeWriter, ValueTreeError},
 };
 use oasis7_proto::memory_budget::ReservedValue;
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_field_member::{MemberRecordError, MemberRecordWriteContext},
     incremental_runtime_artifact_content::{
         RuntimeArtifactOriginalWorkV1, prepare_runtime_artifact_content_genesis_v1,

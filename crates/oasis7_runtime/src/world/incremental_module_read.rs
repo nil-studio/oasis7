@@ -7,7 +7,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueIoBudget, ValueNodeReader, ValueReadContext, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_module_instance_fields::{
         ModuleInstanceFieldV1 as Field, ModuleInstanceKeyV1, ModuleInstanceScalarRefV1 as Scalar,
     },
@@ -42,7 +42,7 @@ impl PreparedModuleInstanceFields {
         &self,
         common: &mut oasis7_formal_protocol::controlled_authority::formal::bounded_context::FormalBoundedContextV1<'_>,
     ) -> Result<ReservedValue<oasis7_world_state::ModuleInstanceState>, BodyMutationError> {
-        use oasis7_world_state::incremental_module_instance_fields::ModuleInstallTargetRefV1 as T;
+        use oasis7_world_incremental::incremental_module_instance_fields::ModuleInstallTargetRefV1 as T;
         if self
             .fields
             .iter()
@@ -301,7 +301,7 @@ mod paid_snapshot_tests {
     use oasis7_formal_protocol::controlled_authority::formal::bounded_context::{
         FormalBoundedContextV1, FormalBoundedWorkV1,
     };
-    use oasis7_world_state::incremental_module_instance_fields::ModuleInstallTargetRefV1 as Target;
+    use oasis7_world_incremental::incremental_module_instance_fields::ModuleInstallTargetRefV1 as Target;
 
     fn fields(memory: &MemoryBudget, location: bool) -> PreparedModuleInstanceFields {
         let rows = [

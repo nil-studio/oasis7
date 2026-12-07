@@ -6,7 +6,7 @@ use oasis7_formal_protocol::{
     incremental_state::StateNamespaceV1 as Ns, incremental_value::ValueNodeWriter,
 };
 use oasis7_proto::memory_budget::ReservedValue;
-use oasis7_world_state::incremental_domain_event_proof::{
+use oasis7_world_incremental::incremental_domain_event_proof::{
     DomainEventProofContextV1, MailboxDomainProofRequestV1, VerifiedDomainEventOccurrenceV1,
     verified_mailbox_domain_original_with_cancel_v1,
 };

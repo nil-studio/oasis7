@@ -17,10 +17,10 @@ use oasis7_proto::memory_budget::MemoryClass;
 use oasis7_wasm_abi::CanonicalCborWorkV1;
 #[path = "incremental_agent_event_original.rs"]
 pub(super) mod original;
-use oasis7_world_state::incremental_agent_body::{
+use oasis7_world_incremental::incremental_agent_body::{
     AGENT_BODY_VALUE_BYTES, AgentBodyKeyV1, AgentBodyValueV1,
 };
-use oasis7_world_state::incremental_event_fields::*;
+use oasis7_world_incremental::incremental_event_fields::*;
 pub use original::{AgentEventOriginalSinkV1, AgentEventOriginalStreamV1, AgentEventOriginalV1};
 
 pub struct AgentEventContext<'a, V, W, C, F> {

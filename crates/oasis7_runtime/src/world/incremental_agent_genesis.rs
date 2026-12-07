@@ -4,8 +4,8 @@ use oasis7_formal_protocol::{
     incremental_state::StateNamespaceV1 as Ns, incremental_value::ValueNodeWriter,
 };
 use oasis7_world_state::DomainEvent;
-pub(super) use oasis7_world_state::incremental_agent_genesis::write_agent_cell_fields;
-pub use oasis7_world_state::incremental_agent_genesis::{
+pub(super) use oasis7_world_incremental::incremental_agent_genesis::write_agent_cell_fields;
+pub use oasis7_world_incremental::incremental_agent_genesis::{
     AgentGenesisContext, write_agent_scalar_value,
 };
 impl World {

@@ -7,7 +7,7 @@ use oasis7_formal_protocol::{
     },
     incremental_value::write_value,
 };
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_cognition_absence::qualify_cognition_current_absence_v1,
     incremental_cognition_fields::CognitionControlFieldV1,
     incremental_projection::{FieldDescriptor, FieldDestination, FieldOwner, FieldShape},

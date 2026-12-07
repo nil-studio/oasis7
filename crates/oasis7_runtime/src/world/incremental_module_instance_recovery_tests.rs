@@ -4,7 +4,7 @@ use oasis7_formal_protocol::incremental_scratch_counter::{
     CounterScratchStore, ScratchCounterDelta,
 };
 use oasis7_formal_protocol::incremental_state::{MerkleNodeReader, StateScanBudget};
-use oasis7_world_state::incremental_module_instance_index::*;
+use oasis7_world_incremental::incremental_module_instance_index::*;
 use std::cell::RefCell;
 
 struct Bytes(ReservedValue<Vec<u8>>);
