@@ -36,12 +36,22 @@ fn outlet(group: &str) -> PathBuf {
     ))
 }
 
+/// Select shared declarations by the actual original root closures, not by
+/// a second list of field or variant mappings.
+pub(super) fn types(model: &Model) -> Result<BTreeSet<String>, String> {
+    Ok(model
+        .closure_from(&["ActionEnvelope", "GameTaskRevokeAndCloseV2"])?
+        .into_iter()
+        .filter(|name| {
+            // DecimalU64 has existing reviewed owner-local manual adapters.
+            name != "DecimalU64" && !model.types[name].0.starts_with("crates/oasis7_world_state")
+        })
+        .collect())
+}
+
 pub(super) fn verify(model: &Model) -> Result<(), String> {
-    for name in model.closure_from(&["ActionEnvelope"])? {
+    for name in types(model)? {
         let (file, decl) = &model.types[&name];
-        if file.starts_with("crates/oasis7_world_state") {
-            continue;
-        }
         let manual = matches!(name.as_str(), "MaterialLedgerId" | "DecimalU64");
         let path = if manual {
             PathBuf::from("crates/oasis7_client_api/src/action_seed/mod.rs")
