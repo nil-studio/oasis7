@@ -1,3 +1,4 @@
+#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
 use super::business::OriginHistoryProofPages;
 use super::*;
 #[cfg(unix)]
@@ -540,7 +541,12 @@ impl PrivateProofPages {
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let path = std::env::temp_dir().canonicalize().unwrap().join(format!(
+        let base = std::env::var_os("RUNNER_TEMP")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_dir())
+            .unwrap_or_else(std::env::temp_dir);
+        let path = base.canonicalize().unwrap().join(format!(
             "oasis7-formal-origin-pages-{}-{now}-{nonce}",
             std::process::id()
         ));
@@ -938,6 +944,7 @@ fn external_and_cached_epoch_origins_replay_consecutive_recovery_chain_exactly()
     );
 }
 
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn external_and_cached_epoch_origins_replay_normal_progress_between_recoveries() {
     let (_world, trust, origin, _) = fixtures::actual_world_initial_fixture();

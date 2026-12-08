@@ -30,7 +30,12 @@ mod readmission;
 struct Directory(PathBuf);
 impl Directory {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!(
+        let base = std::env::var_os("RUNNER_TEMP")
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+            .filter(|dir| dir.is_dir())
+            .unwrap_or_else(std::env::temp_dir);
+        let path = base.join(format!(
             "oasis7-cognition-original-{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
