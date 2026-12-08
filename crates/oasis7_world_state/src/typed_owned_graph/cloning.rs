@@ -1,0 +1,155 @@
+//! Paid copies for action and event consumers.
+use super::*;
+use crate::events::{Action, ActionEnvelope, DomainEvent};
+use oasis7_formal_protocol::incremental_value::ValueTreeError;
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
+
+/// Copy of the action and its original envelope metadata.
+pub struct OwnedTickEnvelope(ReservedValue<ActionEnvelope>);
+
+impl OwnedTickEnvelope {
+    pub fn envelope(&self) -> &ActionEnvelope {
+        &self.0
+    }
+
+    pub fn uses_budget(&self, budget: &MemoryBudget) -> bool {
+        self.0.uses_budget(budget)
+    }
+}
+
+/// A borrowed view of an action's funded owned copy.
+pub struct OwnedTickAction(ReservedValue<Action>);
+
+impl OwnedTickAction {
+    pub fn value(&self) -> &Action {
+        &self.0
+    }
+}
+
+/// A funded event copy for mailbox preparation without publication authority.
+pub struct OwnedTickDomainEvent {
+    value: DomainEvent,
+    _fee: MemoryReservation,
+}
+
+impl OwnedTickDomainEvent {
+    pub fn value(&self) -> &DomainEvent {
+        &self.value
+    }
+}
+
+fn reserve(
+    ctx: &ControlPageContext<'_, impl FnMut() -> bool>,
+    bytes: usize,
+    maximum: usize,
+) -> Result<MemoryReservation> {
+    if bytes > maximum {
+        return Err(ValueTreeError::ResourceLimited("typed owned graph allocation").into());
+    }
+    ctx.memory_budget()
+        .reserve(bytes, MemoryClass::Ordinary)
+        .map_err(Into::into)
+}
+
+fn clone_children<T: Graph, C: FnMut() -> bool>(
+    ctx: &mut ControlPageContext<'_, C>,
+    source: &T,
+    depth: usize,
+) -> Result<usize> {
+    children::<false, _, _>(
+        source,
+        &mut Work {
+            ctx,
+            fresh_empty_trees: false,
+        },
+        depth,
+    )
+}
+
+impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    pub fn clone_action_graph(
+        &mut self,
+        source: &Action,
+        maximum: usize,
+    ) -> Result<ReservedValue<Action>> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let bytes = add(size_of::<Action>(), clone_children(ctx, source, 0)?)?;
+            let fee = reserve(ctx, bytes, maximum)?;
+            Ok(fee.retain(source.clone()))
+        })
+    }
+
+    pub fn clone_tick_action_graph(
+        &mut self,
+        source: &Action,
+        maximum: usize,
+    ) -> Result<OwnedTickAction> {
+        self.clone_action_graph(source, maximum)
+            .map(OwnedTickAction)
+    }
+
+    /// Pricing substitutes the action while preserving the source envelope's provenance.
+    pub fn clone_pricing_action_envelope(
+        &mut self,
+        envelope: &ActionEnvelope,
+        action: &Action,
+        maximum: usize,
+    ) -> Result<OwnedTickEnvelope> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work_at_depth(1, 0, 0)?;
+            ctx.charge_work_at_depth(1, 0, 1)?; // The original action ID is copied.
+            let authorization = clone_children(ctx, &envelope.governance_authorization, 1)?;
+            let origin = clone_children(ctx, &envelope.committed_recipe_origin, 1)?;
+            let action_bytes = clone_children(ctx, action, 1)?;
+            let bytes = add(
+                size_of::<ActionEnvelope>(),
+                add(add(authorization, origin)?, action_bytes)?,
+            )?;
+            let fee = reserve(ctx, bytes, maximum)?;
+            Ok(OwnedTickEnvelope(fee.retain(ActionEnvelope {
+                id: envelope.id,
+                action: action.clone(),
+                governance_authorization: envelope.governance_authorization.clone(),
+                committed_recipe_origin: envelope.committed_recipe_origin.clone(),
+            })))
+        })
+    }
+
+    /// The final execution override gets its own action ID and fresh metadata.
+    pub fn clone_override_action_envelope(
+        &mut self,
+        action: &Action,
+        action_id: crate::types::ActionId,
+        maximum: usize,
+    ) -> Result<OwnedTickEnvelope> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let bytes = add(size_of::<ActionEnvelope>(), clone_children(ctx, action, 1)?)?;
+            let fee = reserve(ctx, bytes, maximum)?;
+            Ok(OwnedTickEnvelope(fee.retain(ActionEnvelope {
+                id: action_id,
+                action: action.clone(),
+                governance_authorization: None,
+                committed_recipe_origin: None,
+            })))
+        })
+    }
+
+    pub fn clone_tick_domain_event_graph(
+        &mut self,
+        source: &DomainEvent,
+        maximum: usize,
+    ) -> Result<OwnedTickDomainEvent> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let bytes = add(size_of::<DomainEvent>(), clone_children(ctx, source, 0)?)?;
+            let fee = reserve(ctx, bytes, maximum)?;
+            Ok(OwnedTickDomainEvent {
+                value: source.clone(),
+                _fee: fee,
+            })
+        })
+    }
+}
