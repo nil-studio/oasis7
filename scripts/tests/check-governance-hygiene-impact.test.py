@@ -93,14 +93,18 @@ class SemanticImpactAndDocPathsTests(unittest.TestCase):
                 "旧脚本 `scripts/retired.sh`，请运行 `scripts/missing.sh`。\n"
                 "`scripts/vanished.sh` 已随 `#8323` 移除，改用 `scripts/new.sh`。\n"
                 "Run `scripts/broken.sh`; the legacy mode is supported.\n"
-                "Legacy path: `scripts/old.sh`; run `cargo test -p missing_pkg`.\n",
+                "Legacy path: `scripts/old.sh`; run `cargo test -p missing_pkg`.\n"
+                "删除对 `scripts/old.sh` 的旧调用，运行 `scripts/current.sh`。\n"
+                "The `.github/workflows/old.yml` manual workflow has been retired. "
+                "Run `scripts/replacement.sh`.\n",
                 encoding="utf-8",
             )
             findings = impact.check_explicit_doc_paths(root, ["README.md"], workspace_packages={})
             self.assertEqual(
                 [(f["line"], f["target"]) for f in findings],
                 [(1, "scripts/typo.sh"), (2, "scripts/missing.sh"), (3, "scripts/new.sh"),
-                 (4, "scripts/broken.sh"), (5, "missing_pkg")],
+                 (4, "scripts/broken.sh"), (5, "missing_pkg"), (6, "scripts/current.sh"),
+                 (7, "scripts/replacement.sh")],
             )
 
     def test_gate_reverse_checks_deleted_and_renamed_paths_in_the_selected_tree(self) -> None:

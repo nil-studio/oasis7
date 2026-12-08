@@ -48,14 +48,17 @@ EXPLICIT_PATH_TOKEN_RE = re.compile(
 HISTORICAL_PATH_PREFIX_RE = re.compile(
     r"(?:已退役|已删除|已下线|已拆解|历史|前身|旧|原)"
     r"(?:的)?(?:脚本|路径|入口|文件|目录|工作流|包|薄包装|兼容壳|受跟踪)?"
-    r"[ \t:：（(]*$"
+    r"(?:调用)?[ \t:：（(]*$"
     r"|\b(?:legacy|retired|removed|superseded|deleted|older)"
     r"(?:[ \t]+(?:script|path|entry(?: point)?|file|directory|workflow|package))?[ \t:：]*$",
     re.I,
 )
 HISTORICAL_PATH_SUFFIX_RE = re.compile(
     r"^[ \t]*(?:[（(，,][ \t]*)?(?:已(?:随|由|按)[ \t]*[`#0-9]+[ \t]*(?:退役|移除|删除|下线)"
-    r"|已(?:退役|移除|删除|下线|拆解)|历史路径已迁出"
+    r"|已(?:退役|移除|删除|下线|拆解)|历史路径已迁出|的旧调用"
+    r"|历史聚合|历史兼容伞包|兼容伞包退役"
+    r"|[0-9]{4}-[0-9]{2}-[0-9]{2}[ \t]+基线已拆解"
+    r"|(?:manual[ \t]+)?workflow[ \t]+(?:was|is|has been)[ \t]+(?:retired|removed|superseded|deleted)\b"
     r"|(?:(?:was|is|has been)[ \t]+)?(?:retired|removed|superseded|deleted)\b)",
     re.I,
 )
