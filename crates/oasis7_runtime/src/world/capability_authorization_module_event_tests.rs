@@ -11,7 +11,7 @@ use crate::{
 };
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
-use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleCallFailure, ModuleEmitEvent, ModuleStateUpdate};
 use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 use serde_json::json;
