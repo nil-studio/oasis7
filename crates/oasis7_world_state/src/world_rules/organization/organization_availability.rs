@@ -151,38 +151,109 @@ impl<'a> OrganizationAvailabilityRead<'a> {
         Ok(registrations.get(organization_id))
     }
 
+    fn staged_receipts(
+        self,
+    ) -> impl DoubleEndedIterator<Item = (&'a str, &'a WorldRuleReceiptV1)> + use<'a> {
+        self.staged
+            .iter()
+            .filter_map(|delta| delta.receipt.as_ref().map(|(key, row)| (key.as_str(), row)))
+            .chain(
+                self.registrations
+                    .iter()
+                    .map(|delta| (delta.receipt.0.as_str(), &delta.receipt.1)),
+            )
+            .chain(self.activity.iter().filter_map(|stage| match stage {
+                OrganizationActivityStage::Registration(delta) => {
+                    Some((delta.receipt.0.as_str(), &delta.receipt.1))
+                }
+                OrganizationActivityStage::Case(delta) => {
+                    Some((delta.receipt.0.as_str(), &delta.receipt.1))
+                }
+                OrganizationActivityStage::RuleReceipt { key, row } => Some((*key, *row)),
+                _ => None,
+            }))
+    }
+
+    fn latest_staged_receipt(
+        self,
+        key: &str,
+        meter: &mut Meter<'_>,
+    ) -> Result<Option<(usize, &'a WorldRuleReceiptV1)>, ControlPageError> {
+        meter.scan(
+            self.staged
+                .len()
+                .saturating_add(self.registrations.len())
+                .saturating_add(self.activity.len()),
+        )?;
+        let mut latest = None;
+        for (position, (candidate, row)) in self.staged_receipts().enumerate() {
+            meter.charge(1, key.len())?;
+            if candidate == key {
+                latest = Some((position, row));
+            }
+        }
+        Ok(latest)
+    }
+
     fn receipt(
         self,
         key: &str,
         meter: &mut Meter<'_>,
     ) -> Result<Option<&'a WorldRuleReceiptV1>, ControlPageError> {
-        for delta in self.staged.iter().rev() {
-            meter.charge(1, key.len())?;
-            if let Some((candidate, receipt)) = &delta.receipt
-                && candidate == key
-            {
-                return Ok(Some(receipt));
-            }
-        }
-        for delta in self.staged_registrations(meter)?.rev() {
-            meter.charge(1, key.len())?;
-            if delta.receipt.0 == key {
-                return Ok(Some(&delta.receipt.1));
-            }
-        }
-        for stage in self.activity.iter().rev() {
-            meter.charge(1, key.len())?;
-            if let OrganizationActivityStage::Case(delta) = stage
-                && delta.receipt.0 == key
-            {
-                return Ok(Some(&delta.receipt.1));
-            }
+        if let Some((_, row)) = self.latest_staged_receipt(key, meter)? {
+            return Ok(Some(row));
         }
         let Some(rules) = self.rules else {
             return Ok(None);
         };
         meter.lookup(rules.requests.len(), key.len())?;
         Ok(rules.requests.get(key))
+    }
+
+    pub(super) fn for_each_receipt(
+        self,
+        rules: Option<&'a WorldRulesStateV1>,
+        meter: &mut Meter<'_>,
+        mut visit: impl FnMut(
+            &'a str,
+            &'a WorldRuleReceiptV1,
+            &mut Meter<'_>,
+        ) -> availability_work::Result<bool>,
+    ) -> availability_work::Result<()> {
+        if let Some(rules) = rules {
+            meter.scan(rules.requests.len())?;
+            for (key, row) in &rules.requests {
+                let current = self
+                    .latest_staged_receipt(key, meter)?
+                    .map_or(row, |(_, value)| value);
+                if visit(key, current, meter)? {
+                    return Ok(());
+                }
+            }
+        }
+        meter.scan(
+            self.staged
+                .len()
+                .saturating_add(self.registrations.len())
+                .saturating_add(self.activity.len()),
+        )?;
+        for (index, (key, row)) in self.staged_receipts().enumerate() {
+            meter.charge(1, key.len())?;
+            if let Some(rules) = rules {
+                meter.lookup(rules.requests.len(), key.len())?;
+                if rules.requests.contains_key(key) {
+                    continue;
+                }
+            }
+            if self
+                .latest_staged_receipt(key, meter)?
+                .is_some_and(|(latest, _)| index == latest)
+                && visit(key, row, meter)?
+            {
+                break;
+            }
+        }
+        Ok(())
     }
 
     fn last_accounted(
@@ -649,12 +720,17 @@ pub(super) fn prepare_commit(
         }
         for stage in read.activity.iter().rev() {
             meter.charge(1, proposal.len())?;
-            if let OrganizationActivityStage::Case(delta) = stage
-                && delta
+            let consumed = match stage {
+                OrganizationActivityStage::Case(delta) => delta
                     .governance_effect
                     .as_ref()
-                    .is_some_and(|(id, _)| id == proposal)
-            {
+                    .is_some_and(|(id, _)| id == proposal),
+                OrganizationActivityStage::RuleReceipt { row, .. } => {
+                    row.command.governance_proposal() == Some(proposal)
+                }
+                _ => false,
+            };
+            if consumed {
                 return Err(invalid("governance_proposal_already_consumed").into());
             }
         }

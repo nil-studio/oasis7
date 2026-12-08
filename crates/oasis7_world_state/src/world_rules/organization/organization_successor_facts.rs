@@ -42,15 +42,16 @@ impl<'a> CaseView<'a> {
         Ok(self.row.candidates.get(candidate))
     }
 
-    pub(super) fn for_each_candidate(
+    pub(super) fn for_each_candidate_key(
         self,
         case_key: &str,
         meter: &mut Meter<'_>,
-        mut visit: impl FnMut(&'a OrganizationSuccessorCandidateV1, &mut Meter<'_>) -> Result<()>,
+        mut visit: impl FnMut(&str, &'a OrganizationSuccessorCandidateV1, &mut Meter<'_>) -> Result<()>,
     ) -> Result<()> {
         meter.scan(self.row.candidates.len())?;
         for key in self.row.candidates.keys() {
             visit(
+                key,
                 self.candidate(case_key, key, meter)?
                     .expect("stored candidate"),
                 meter,
@@ -75,7 +76,7 @@ impl<'a> CaseView<'a> {
                 }
             }
             if !superseded {
-                visit(&change.candidate, meter)?;
+                visit(key, &change.candidate, meter)?;
             }
         }
         Ok(())
@@ -409,81 +410,69 @@ fn case_scope(
 }
 
 pub(super) fn quarantined(
-    case: &OrganizationContinuityCaseV1,
+    case_key: &str,
+    case: CaseView<'_>,
     scope: &BTreeSet<String>,
     organization_scope: bool,
     meter: &mut Meter<'_>,
 ) -> Result<bool> {
-    let refs = &case.quarantined_scope_refs;
-    if !organization_scope && case_scope(case, refs, meter)? {
-        return Ok(true);
-    }
-    Ok(intersects(refs, scope, meter)?
-        || (organization_scope
-            && case_scope(case, refs, meter)?
-            && intersects(&case.manifest_asset_refs, scope, meter)?))
+    case.for_each_quarantine(case_key, meter, |item, meter| {
+        meter.charge(1, case.row.case_id.len().saturating_add("case:".len()))?;
+        meter.lookup(scope.len(), item.len())?;
+        Ok(scope.contains(item)
+            || (item.strip_prefix("case:") == Some(case.row.case_id.as_str())
+                && (!organization_scope
+                    || intersects(&case.row.manifest_asset_refs, scope, meter)?)))
+    })
 }
 
 pub(super) fn pending_remedy(
-    case: &OrganizationContinuityCaseV1,
+    case_key: &str,
+    case: CaseView<'_>,
     scope: &BTreeSet<String>,
     organization_scope: bool,
     meter: &mut Meter<'_>,
 ) -> Result<bool> {
-    meter.scan(case.remedies.len())?;
-    for remedy in case.remedies.values() {
+    case.for_each_remedy(case_key, meter, |remedy, meter| {
         meter.charge(1, 0)?;
         if remedy.outcome.is_some() {
-            continue;
+            return Ok(false);
         }
-        let refs = &remedy.scope_refs;
-        if !organization_scope && case_scope(case, refs, meter)? {
+        let refs = &remedy.row.scope_refs;
+        if !organization_scope && case_scope(case.row, refs, meter)? {
             return Ok(true);
         }
-        if intersects(refs, scope, meter)?
+        Ok(intersects(refs, scope, meter)?
             || (organization_scope
-                && case_scope(case, refs, meter)?
-                && intersects(&case.manifest_asset_refs, scope, meter)?)
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+                && case_scope(case.row, refs, meter)?
+                && intersects(&case.row.manifest_asset_refs, scope, meter)?))
+    })
 }
 
 pub(super) fn organization_scope_blocked(
     facts: CaseFacts<'_>,
     organization_id: &str,
     scope: &BTreeSet<String>,
-    check: impl Fn(
-        &OrganizationContinuityCaseV1,
-        &BTreeSet<String>,
-        bool,
-        &mut Meter<'_>,
-    ) -> Result<bool>,
+    check: impl Fn(&str, CaseView<'_>, &BTreeSet<String>, bool, &mut Meter<'_>) -> Result<bool>,
     meter: &mut Meter<'_>,
 ) -> Result<bool> {
-    for_each_case(facts.read, facts.continuity, meter, |_, case, meter| {
+    for_each_case(facts.read, facts.continuity, meter, |key, case, meter| {
         meter.charge(1, organization_id.len())?;
-        Ok(case.row.organization_id == organization_id && check(case.row, scope, true, meter)?)
+        Ok(case.row.organization_id == organization_id && check(key, case, scope, true, meter)?)
     })
 }
 
 pub(super) fn conflicted(
-    case: &OrganizationContinuityCaseV1,
+    case_key: &str,
+    case: CaseView<'_>,
     candidate: &str,
     scope: &BTreeSet<String>,
     meter: &mut Meter<'_>,
 ) -> Result<bool> {
-    meter.scan(case.remedies.len())?;
-    for remedy in case.remedies.values() {
+    case.for_each_remedy(case_key, meter, |remedy, meter| {
         meter.charge(1, candidate.len())?;
-        if remedy.outcome.is_none()
-            && remedy.requester_id == candidate
-            && intersects(&remedy.scope_refs, scope, meter)?
-        {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+        Ok(remedy.outcome.is_none()
+            && remedy.row.requester_id == candidate
+            && intersects(&remedy.row.scope_refs, scope, meter)?)
+    })
 }
