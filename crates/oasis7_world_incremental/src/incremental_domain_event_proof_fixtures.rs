@@ -1,13 +1,8 @@
 //! Test-authority signed original-history fixture; never a production authority.
 use super::*;
+use oasis7_formal_fixture_support::fixtures::{self as fixture, incremental};
 use oasis7_formal_protocol::{
-    controlled_authority::{
-        formal::{
-            self,
-            test_fixtures::{self as fixture, incremental},
-        },
-        replicated_protocol::ArtifactRole,
-    },
+    controlled_authority::{formal, replicated_protocol::ArtifactRole},
     incremental_execution::{ExecutionFactKindV1, ExecutionFactRefV1},
     incremental_history::{CatalogRootV1, HeaderPreparation},
     incremental_material::{
