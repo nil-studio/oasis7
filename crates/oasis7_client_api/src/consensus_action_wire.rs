@@ -166,6 +166,9 @@ pub use layout::{
 mod strict;
 #[cfg(not(target_arch = "wasm32"))]
 pub use strict::decode_strict_runtime_envelope_v1;
+// Dark #8337: repository-restricted construction glue, not a consumer API.
 #[cfg(not(target_arch = "wasm32"))]
 #[doc(hidden)]
-pub use strict::read_runtime_envelope_in_frame_v1;
+pub mod trusted_runtime_envelope_seed_v1 {
+    pub use super::strict::read_runtime_envelope_in_frame_v1;
+}
