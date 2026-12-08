@@ -1,5 +1,5 @@
 #[path = "product_validation_result.rs"]
-mod product_validation_result;
+pub(in crate::world) mod product_validation_result;
 
 use super::super::super::{FactoryProductionStatus, MaterialMarketQuote};
 use super::super::logistics::{logistics_path_id, normalize_logistics_route_kind};

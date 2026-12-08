@@ -24,7 +24,7 @@ mod body_state_rows;
 mod mailbox;
 #[path = "paged_tick_registration_map.rs"]
 mod registration_map;
-use mailbox::{MailboxDelta, MailboxRead};
+use mailbox::{MailboxDelta, MailboxRead, PreparedMailboxAppend};
 
 pub(super) struct AgentRows<'a> {
     base: &'a World,
@@ -38,7 +38,7 @@ pub(super) struct AgentRows<'a> {
     // The actual nodes and keys above must die before their reservations.
     registered_structure: LatestMapFee,
     structure: LatestMapFee,
-    mailbox_structure: LatestMapFee,
+    mailbox_structure: Option<MemoryReservation>,
     body_structure: LatestMapFee,
     body_state_structure: LatestMapFee,
 }
@@ -119,7 +119,7 @@ impl<'a> AgentRows<'a> {
             construction_nodes: None,
             registered_structure: LatestMapFee::default(),
             structure: LatestMapFee::default(),
-            mailbox_structure: LatestMapFee::default(),
+            mailbox_structure: None,
             body_structure: LatestMapFee::default(),
             body_state_structure: LatestMapFee::default(),
         }
@@ -243,8 +243,52 @@ impl<'a> AgentRows<'a> {
         })
     }
 
-    /// Append DATA for an explicitly selected real recipient. The publication
-    /// caller must use the original routing kernel to select every recipient.
+    /// Admit a single original recipient's mailbox append without changing
+    /// its live buffer. The caller retains the event's original routing order.
+    pub(super) fn prepare_mailbox_data<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        event: &crate::DomainEvent,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<PreparedAgentMailbox>, PagedActionError> {
+        ctx.contribute(|ctx| {
+            if self.cell(id, ctx)?.is_none() {
+                return Ok(None);
+            }
+            pay_lookup(self.mailboxes.len(), id, ctx)?;
+            let old = self.mailboxes.get(id);
+            let change = if let Some(old) = old {
+                if !old.fee.uses_budget(ctx.memory_budget())
+                    || !old._key_fee.uses_budget(ctx.memory_budget())
+                {
+                    return Err(PagedActionError::Invalid(
+                        "tick existing mailbox owner pool",
+                    ));
+                }
+                MailboxChange::Append(old.value.prepare_append(event, maximum, ctx)?)
+            } else {
+                let mut delta = MailboxDelta::new(maximum, ctx)?;
+                delta.prepare_append(event, maximum, ctx)?.apply(&mut delta);
+                MailboxChange::Create(delta)
+            };
+            let count = self
+                .mailboxes
+                .len()
+                .checked_add(usize::from(old.is_none()))
+                .ok_or(PagedActionError::Invalid("tick mailbox map count"))?;
+            pay_lookup(count, id, ctx)?;
+            let growth = MapGrowth::prepare::<String, Update<MailboxDelta>, _>(
+                count,
+                self.mailbox_structure.as_ref(),
+                ctx,
+            )?;
+            let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+            let update = Update::new(id, Admitted::new(change, marker), ctx)?;
+            Ok(Some(PreparedAgentMailbox { update, growth }))
+        })
+    }
+
     pub(super) fn append_mailbox_data<C: FnMut() -> bool>(
         &mut self,
         id: &str,
@@ -252,27 +296,11 @@ impl<'a> AgentRows<'a> {
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<bool, PagedActionError> {
-        ctx.contribute(|ctx| {
-            if self.cell(id, ctx)?.is_none() {
-                return Ok(false);
-            }
-            pay_lookup(self.mailboxes.len(), id, ctx)?;
-            if let Some(delta) = self.mailboxes.get_mut(id) {
-                delta.value.append(event, maximum, ctx)?;
-            } else {
-                let mut delta = MailboxDelta::new(maximum, ctx)?;
-                delta.append(event, maximum, ctx)?;
-                let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
-                let update = Update::new(id, Admitted::new(delta, marker), ctx)?;
-                latest(
-                    &mut self.mailboxes,
-                    &mut self.mailbox_structure,
-                    update,
-                    ctx,
-                )?;
-            }
-            Ok(true)
-        })
+        let Some(prepared) = self.prepare_mailbox_data(id, event, maximum, ctx)? else {
+            return Ok(false);
+        };
+        prepared.apply(self);
+        Ok(true)
     }
 
     /// Route every original recipient, in original order, using the shared
@@ -507,6 +535,48 @@ impl AgentRows<'_> {
             }
             Ok(BorrowedTickAgents { rows, _fee: fee })
         })
+    }
+}
+
+enum MailboxChange {
+    Create(MailboxDelta),
+    Append(PreparedMailboxAppend),
+}
+
+pub(super) struct PreparedAgentMailbox {
+    update: Update<MailboxChange>,
+    growth: MapGrowth,
+}
+
+impl PreparedAgentMailbox {
+    pub(super) fn apply(self, rows: &mut AgentRows<'_>) {
+        self.growth.apply(&mut rows.mailbox_structure);
+        let Update {
+            key,
+            value,
+            fee,
+            _key_fee,
+        } = self.update;
+        match value {
+            MailboxChange::Create(value) => {
+                rows.mailboxes.insert(
+                    key,
+                    Update {
+                        key: String::new(),
+                        value,
+                        fee,
+                        _key_fee,
+                    },
+                );
+            }
+            MailboxChange::Append(prepared) => {
+                let target = rows
+                    .mailboxes
+                    .get_mut(&key)
+                    .expect("previously read mailbox");
+                prepared.apply(&mut target.value);
+            }
+        }
     }
 }
 
