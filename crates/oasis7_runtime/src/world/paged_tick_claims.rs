@@ -29,6 +29,9 @@ pub(super) struct ClaimRows<'a> {
     base: &'a WorldState,
     rows: BTreeMap<String, Update<AgentClaimState>>,
     nodes: Option<MemoryReservation>,
+    sequences: BTreeMap<String, Update<u64>>,
+    sequence_nodes: Option<MemoryReservation>,
+    last_epoch: Option<u64>,
     memory: MemoryBudget,
 }
 
@@ -38,6 +41,9 @@ impl<'a> ClaimRows<'a> {
             base,
             rows: BTreeMap::new(),
             nodes: None,
+            sequences: BTreeMap::new(),
+            sequence_nodes: None,
+            last_epoch: None,
             memory: memory.clone(),
         }
     }
@@ -94,14 +100,116 @@ impl<'a> ClaimRows<'a> {
         self.accepted_raw(&source.target_agent_id, ctx)
     }
 
-    fn prepare<C: FnMut() -> bool>(
+    pub(super) fn claim_stage_count(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub(super) fn append_claim_stages<'row, C: FnMut() -> bool>(
+        &'row self,
+        stages: &mut Vec<(&'row str, Option<&'row AgentClaimState>)>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        self.qualify(ctx)?;
+        if stages.capacity().saturating_sub(stages.len()) < self.rows.len() {
+            return Err(PagedActionError::Invalid(CAPACITY));
+        }
+        for (key, row) in &self.rows {
+            ctx.charge_work(1, 0)?;
+            if !row.fee.uses_budget(ctx.memory_budget())
+                || !row._key_fee.uses_budget(ctx.memory_budget())
+            {
+                return Err(PagedActionError::Invalid(CAPACITY));
+            }
+            stages.push((key, Some(&row.value)));
+        }
+        Ok(())
+    }
+
+    pub(super) fn accepted_sequence<C: FnMut() -> bool>(
         &self,
-        request: &ReleaseRequest<'_>,
-        maximum: usize,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<u64>> {
+        self.qualify(ctx)?;
+        pay_lookup(self.sequences.len(), key, ctx)?;
+        if let Some(row) = self.sequences.get(key) {
+            if !row.fee.uses_budget(ctx.memory_budget())
+                || !row._key_fee.uses_budget(ctx.memory_budget())
+            {
+                return Err(PagedActionError::Invalid(CAPACITY));
+            }
+            return Ok(Some(row.value));
+        }
+        Ok(None)
+    }
+
+    pub(super) fn sequence<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<u64> {
+        if let Some(sequence) = self.accepted_sequence(key, ctx)? {
+            return Ok(sequence);
+        }
+        pay_lookup(self.base.agent_claim_acquisition_sequences.len(), key, ctx)?;
+        Ok(self
+            .base
+            .agent_claim_acquisition_sequences
+            .get(key)
+            .copied()
+            .unwrap_or_default())
+    }
+
+    pub(super) fn last_epoch<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<u64> {
+        self.qualify(ctx)?;
+        Ok(self
+            .last_epoch
+            .unwrap_or(self.base.agent_claim_last_processed_epoch))
+    }
+
+    pub(super) fn prepare_acquired<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        claim: AgentClaimState,
+        fee: MemoryReservation,
+        sequence: u64,
+        earlier_epoch: Option<u64>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedAcquiredClaim> {
+        let last_epoch = self
+            .last_epoch(ctx)?
+            .max(earlier_epoch.unwrap_or_default())
+            .max(claim.claimed_at_epoch);
+        let claim = self.prepare_entry(key, claim, fee, ctx)?;
+        let present = self.accepted_sequence(key, ctx)?.is_some();
+        let count = self
+            .sequences
+            .len()
+            .checked_add(usize::from(!present))
+            .ok_or(PagedActionError::Invalid(CAPACITY))?;
+        pay_lookup(count, key, ctx)?;
+        let seq_growth =
+            MapGrowth::prepare::<String, Update<u64>, _>(count, self.sequence_nodes.as_ref(), ctx)?;
+        let fee = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+        let sequence = Update::new(key, Admitted::new(sequence, fee), ctx)?;
+        Ok(PreparedAcquiredClaim {
+            claim,
+            sequence,
+            seq_growth,
+            last_epoch,
+        })
+    }
+
+    fn prepare_entry<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        claim: AgentClaimState,
+        fee: MemoryReservation,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedClaim> {
-        let source = request.claim;
-        let key = source.target_agent_id.as_str();
         let present = self.accepted_raw(key, ctx)?.is_some();
         let count = self
             .rows
@@ -114,6 +222,18 @@ impl<'a> ClaimRows<'a> {
             self.nodes.as_ref(),
             ctx,
         )?;
+        let update = Update::new(key, Admitted::new(claim, fee), ctx)?;
+        Ok(PreparedClaim { update, growth })
+    }
+
+    fn prepare<C: FnMut() -> bool>(
+        &self,
+        request: &ReleaseRequest<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedClaim> {
+        let source = request.claim;
+        let key = source.target_agent_id.as_str();
         let mut bytes = size_of::<AgentClaimState>();
         for text in [
             Some(source.target_agent_id.as_str()),
@@ -148,8 +268,7 @@ impl<'a> ClaimRows<'a> {
         let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
         let mut claim = source.clone();
         request.dates.apply(&mut claim);
-        let update = Update::new(key, Admitted::new(claim, fee), ctx)?;
-        Ok(PreparedClaim { update, growth })
+        self.prepare_entry(key, claim, fee, ctx)
     }
 }
 
@@ -163,6 +282,29 @@ impl PreparedClaim {
         let Self { mut update, growth } = self;
         growth.apply(&mut rows.nodes);
         rows.rows.insert(std::mem::take(&mut update.key), update);
+    }
+}
+
+pub(super) struct PreparedAcquiredClaim {
+    claim: PreparedClaim,
+    sequence: Update<u64>,
+    seq_growth: MapGrowth,
+    last_epoch: u64,
+}
+
+impl PreparedAcquiredClaim {
+    pub(super) fn apply(self, rows: &mut ClaimRows<'_>) {
+        let Self {
+            claim,
+            mut sequence,
+            seq_growth,
+            last_epoch,
+        } = self;
+        claim.apply(rows);
+        seq_growth.apply(&mut rows.sequence_nodes);
+        rows.sequences
+            .insert(std::mem::take(&mut sequence.key), sequence);
+        rows.last_epoch = Some(last_epoch);
     }
 }
 
