@@ -1129,6 +1129,6 @@ pub(crate) fn is_supported_resource_path(path: &str) -> bool {
     matches!(path, "agent.resource.electricity" | "agent.resource.data")
 }
 
-#[cfg(all(test, feature = "test_tier_required"))]
+#[cfg(test)]
 #[path = "cognition_bootstrap_authority_tests.rs"]
 mod bootstrap_authority_tests;
