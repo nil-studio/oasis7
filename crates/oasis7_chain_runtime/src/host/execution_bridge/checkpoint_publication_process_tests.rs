@@ -1,7 +1,7 @@
 //! Real subprocess interruption of the existing checkpoint publisher.
 //! SIGKILL proves process recovery, not device power-loss durability or S1 E.
 use super::*;
-use crate::host::{
+use crate::{
     runtime_file_io::{PublicationStep, with_observer},
     world_writer_lock::acquire_live_world_writer_lock,
 };
