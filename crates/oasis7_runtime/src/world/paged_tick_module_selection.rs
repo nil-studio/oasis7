@@ -1,6 +1,8 @@
 //! Shared original invocation inventory selection. Borrowed rows are DATA,
 //! not subscription matches or actor/Rule/execution authority.
+use super::module_failure::PaidModuleBusinessError;
 use super::module_read_view::{ModuleReadView, ReadBudget};
+use crate::world::capability_authorization_command_stage::ModulePreparationFailure;
 use crate::world::paged_actions::PagedActionError;
 use crate::world::{module_runtime::ActiveModuleInvocation, paid_diagnostic};
 use crate::{ModuleManifest, ModuleRegistry, WorldError};
@@ -10,24 +12,6 @@ use oasis7_proto::memory_budget::{
 };
 use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 use std::{collections::BTreeSet, mem::size_of};
-
-#[derive(Debug)]
-pub(in crate::world) enum ModulePreparationFailure<B, F> {
-    Business(B),
-    Fatal(F),
-}
-
-#[derive(Debug)]
-pub(in crate::world) struct PaidModuleBusinessError {
-    error: WorldError,
-    _fee: MemoryReservation,
-}
-
-impl PaidModuleBusinessError {
-    pub(in crate::world) fn world_error(&self) -> &WorldError {
-        &self.error
-    }
-}
 
 #[derive(Clone, Copy)]
 pub(in crate::world) struct ModuleSelectionSources<'a> {
@@ -452,10 +436,7 @@ impl<C: FnMut() -> bool> Budget for Paid<'_, '_, C> {
             "module inventory diagnostic",
             self.ctx,
         )?;
-        Ok(PaidModuleBusinessError {
-            error: WorldError::ModuleChangeInvalid { reason },
-            _fee: fee,
-        })
+        Ok(PaidModuleBusinessError::module_change_invalid(reason, fee))
     }
 }
 pub(in crate::world) fn collect_paid_module_invocations<'a, C: FnMut() -> bool>(

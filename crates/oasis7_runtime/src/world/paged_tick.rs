@@ -44,14 +44,20 @@ mod gameplay_votes;
 mod governance;
 #[path = "paged_tick_governance_rows.rs"]
 mod governance_rows;
+#[path = "paged_tick_manifest_hash.rs"]
+mod manifest_hash;
 #[path = "paged_tick_material_transit.rs"]
 mod material_transit;
 #[path = "paged_tick_materials.rs"]
 mod materials;
+#[path = "paged_tick_module_failure.rs"]
+mod module_failure;
 #[path = "paged_tick_module_read_view.rs"]
 pub(in crate::world) mod module_read_view;
 #[path = "paged_tick_module_selection.rs"]
 pub(in crate::world) mod module_selection;
+#[path = "paged_tick_policy_input.rs"]
+mod policy_input;
 #[path = "paged_tick_product_validation.rs"]
 mod product_validation;
 #[path = "paged_tick_proposal_prepare.rs"]
