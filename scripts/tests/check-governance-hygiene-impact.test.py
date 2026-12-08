@@ -84,6 +84,75 @@ class SemanticImpactAndDocPathsTests(unittest.TestCase):
             formatted = impact.format_finding_line(findings[0])
             self.assertRegex(formatted, r"^doc/guide/README\.md:\d+ \| DOC_MISSING_")
 
+    def test_history_exempts_only_the_adjacent_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            (root / "README.md").write_text(
+                "例如执行 `scripts/typo.sh`\n"
+                "旧脚本 `scripts/retired.sh`，请运行 `scripts/missing.sh`。\n"
+                "`scripts/vanished.sh` 已随 `#8323` 移除，改用 `scripts/new.sh`。\n"
+                "Run `scripts/broken.sh`; the legacy mode is supported.\n"
+                "Legacy path: `scripts/old.sh`; run `cargo test -p missing_pkg`.\n",
+                encoding="utf-8",
+            )
+            findings = impact.check_explicit_doc_paths(root, ["README.md"], workspace_packages={})
+            self.assertEqual(
+                [(f["line"], f["target"]) for f in findings],
+                [(1, "scripts/typo.sh"), (2, "scripts/missing.sh"), (3, "scripts/new.sh"),
+                 (4, "scripts/broken.sh"), (5, "missing_pkg")],
+            )
+
+    def test_gate_reverse_checks_deleted_and_renamed_paths_in_the_selected_tree(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _init_git_repo(root)
+            files = {
+                "scripts/deleted.sh": "",
+                "tools/retained/renamed.py": "# a renamed file\n",
+                "tools/retained/keep.py": "",
+                "scripts/historical.sh": "",
+                "README.md": (
+                    "Run `./scripts/deleted.sh:12#anchor` and `tools/retained/renamed.py`.\n"
+                    "Old: `scripts/historical.sh` was retired.\n"
+                    "The directory `tools/retained` and `scripts/deleted.sh.bak`.\n"
+                    "<!-- `scripts/deleted.sh` -->\n"
+                    "Plain text scripts/deleted.sh\n"
+                    "```text\n"
+                    "scripts/deleted.sh\n"
+                    "```\n"
+                ),
+                "doc/archive/README.md": "`scripts/deleted.sh`\n",
+            }
+            for name, content in files.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(content, encoding="utf-8")
+            base = _commit_all(root, "base")
+            (root / "scripts/deleted.sh").unlink()
+            (root / "scripts/historical.sh").unlink()
+            (root / "tools/retained/renamed.py").rename(root / "tools/retained/replacement.py")
+            head = _commit_all(root, "delete and rename")
+
+            gate_path = SCRIPTS_DIR / "check-governance-hygiene.py"
+            spec = importlib.util.spec_from_file_location("governance_gate", gate_path)
+            assert spec and spec.loader
+            gate = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(gate)
+            (root / "scripts/deleted.sh").touch()
+            expected = [
+                ("README.md", 1, "DOC_DELETED_REPO_PATH_REFERENCED", "scripts/deleted.sh"),
+                ("README.md", 1, "DOC_DELETED_REPO_PATH_REFERENCED", "tools/retained/renamed.py"),
+            ]
+            for local, wanted in ((False, expected), (True, expected[1:])):
+                with self.subTest(include_local_worktree=local):
+                    findings = gate.run_incremental_hygiene_checks(
+                        root, base, head, include_local_worktree=local
+                    )["doc_path_findings"]
+                    self.assertEqual(
+                        [(f["path"], f["line"], f["rule_id"], f["target"]) for f in findings], wanted
+                    )
+
     def test_semantic_drift_detects_valid_link_stale_consumers_and_ignores_untouched_unrelated_docs(self) -> None:
         trace_id = "O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6"
         with tempfile.TemporaryDirectory() as tmp:
