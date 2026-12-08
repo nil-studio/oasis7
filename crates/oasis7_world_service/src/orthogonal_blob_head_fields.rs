@@ -1,4 +1,4 @@
-//! Native header grammar and typed field results. Authority bytes still borrow the wire.
+//! Native header grammar and typed field results. Authority values stream out as events.
 use super::{
     BlobMethod, Result,
     compact_fields::{
@@ -6,9 +6,9 @@ use super::{
         UploadTokenValue,
     },
 };
-use std::ops::Range;
 
 const TRANSFER_ENCODING: usize = 2;
+const SIGNED_REQUEST: usize = 5;
 const NAMES: [&str; 11] = [
     "host",
     "content-length",
@@ -34,13 +34,12 @@ pub(crate) enum NativeContentType {
     OctetStream,
 }
 
-pub(crate) struct HeadFields<'a> {
-    pub(crate) signed_request: Option<&'a str>,
-    pub(crate) certificate: Option<&'a str>,
-    facts: &'a FieldFacts,
+pub(crate) struct HeadFields {
+    pub(crate) has_signed_request: bool,
+    facts: FieldFacts,
     content_type: Option<NativeContentType>,
 }
-impl HeadFields<'_> {
+impl HeadFields {
     pub(crate) fn content_length(&self) -> Result<u64> {
         self.facts.content_length.ok_or(411_u16)?
     }
@@ -87,8 +86,6 @@ struct FieldFacts {
 /// been accepted. The Origin scan continues even when field grammar fails.
 pub(super) struct FieldScan {
     line: FieldLine,
-    signed_request: Option<Range<u16>>,
-    certificate: Option<Range<u16>>,
     facts: FieldFacts,
     seen: u16,
     duplicates: u16,
@@ -100,9 +97,19 @@ enum FieldLine {
     Value { value: FieldValue, first: bool },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AuthorityField {
+    SignedRequest,
+    Certificate,
+}
+
+pub(crate) enum AuthorityEvent {
+    Value(AuthorityField, u8),
+    End(AuthorityField),
+}
+
 enum FieldValue {
-    SignedRequest(u16),
-    Certificate(u16),
+    Authority(AuthorityField),
     Host(bool),
     ContentEncoding(ExactValue),
     Length(ContentLength),
@@ -155,8 +162,6 @@ impl FieldScan {
     pub(super) fn new() -> Self {
         Self {
             line: FieldLine::new(),
-            signed_request: None,
-            certificate: None,
             facts: FieldFacts::default(),
             seen: 0,
             duplicates: 0,
@@ -164,9 +169,9 @@ impl FieldScan {
         }
     }
 
-    pub(super) fn feed(&mut self, byte: u8, at: u16) {
+    pub(super) fn feed(&mut self, byte: u8) -> Option<AuthorityEvent> {
         if self.invalid {
-            return;
+            return None;
         }
         match &mut self.line {
             FieldLine::Name { candidates, len } if byte == b':' && *len != 0 => {
@@ -192,8 +197,12 @@ impl FieldScan {
                         }
                         "content-type" => FieldValue::ContentType(ExactValue::new(&CONTENT_TYPES)),
                         "x-oasis7-upload-token" => FieldValue::UploadToken(UploadToken::new()),
-                        "x-oasis7-signed-request" => FieldValue::SignedRequest(at + 1),
-                        "x-oasis7-session-certificate" => FieldValue::Certificate(at + 1),
+                        "x-oasis7-signed-request" => {
+                            FieldValue::Authority(AuthorityField::SignedRequest)
+                        }
+                        "x-oasis7-session-certificate" => {
+                            FieldValue::Authority(AuthorityField::Certificate)
+                        }
                         // Origin is handled by HeadScan, and transfer-encoding
                         // is rejected by presence when finishing the grammar.
                         _ => FieldValue::Ignored,
@@ -223,11 +232,7 @@ impl FieldScan {
             }
             FieldLine::Value { value, first } if (32..=126).contains(&byte) => {
                 if std::mem::take(first) && byte == b' ' {
-                    if let FieldValue::SignedRequest(start) | FieldValue::Certificate(start) = value
-                    {
-                        *start += 1;
-                    }
-                    return;
+                    return None;
                 }
                 match value {
                     FieldValue::Host(nonempty) => *nonempty = true,
@@ -239,23 +244,24 @@ impl FieldScan {
                         kind.feed(byte.to_ascii_lowercase(), &CONTENT_TYPES)
                     }
                     FieldValue::UploadToken(token) => token.feed(byte),
-                    FieldValue::SignedRequest(_)
-                    | FieldValue::Certificate(_)
-                    | FieldValue::Ignored => {}
+                    FieldValue::Authority(field) => {
+                        return Some(AuthorityEvent::Value(*field, byte));
+                    }
+                    FieldValue::Ignored => {}
                 }
             }
             _ => self.invalid = true,
         }
+        None
     }
 
-    pub(super) fn end_line(&mut self, end: u16) {
+    pub(super) fn end_line(&mut self) -> Option<AuthorityEvent> {
         if self.invalid {
-            return;
+            return None;
         }
         match std::mem::replace(&mut self.line, FieldLine::new()) {
             FieldLine::Value { value, .. } => match value {
-                FieldValue::SignedRequest(start) => self.signed_request = Some(start..end),
-                FieldValue::Certificate(start) => self.certificate = Some(start..end),
+                FieldValue::Authority(field) => return Some(AuthorityEvent::End(field)),
                 FieldValue::Host(nonempty) => self.facts.host_nonempty = nonempty,
                 FieldValue::ContentEncoding(encoding) => {
                     self.facts.unsupported_encoding = encoding.finish(&ENCODING).is_none();
@@ -282,9 +288,10 @@ impl FieldScan {
                 self.invalid = len != 0;
             }
         }
+        None
     }
 
-    pub(super) fn finish<'a>(&'a self, bytes: &'a [u8], data: bool) -> Result<HeadFields<'a>> {
+    pub(super) fn finish(self, data: bool) -> Result<HeadFields> {
         let ignored = if data { 0 } else { 1 << CONTENT_TYPE };
         if self.invalid
             || self.duplicates & !ignored != 0
@@ -295,21 +302,9 @@ impl FieldScan {
             return Err(400);
         }
         Ok(HeadFields {
-            signed_request: borrow_value(bytes, self.signed_request.as_ref())?,
-            certificate: borrow_value(bytes, self.certificate.as_ref())?,
-            facts: &self.facts,
+            has_signed_request: self.seen & (1 << SIGNED_REQUEST) != 0,
             content_type: if data { self.facts.content_type } else { None },
+            facts: self.facts,
         })
     }
-}
-
-fn borrow_value<'a>(bytes: &'a [u8], range: Option<&Range<u16>>) -> Result<Option<&'a str>> {
-    range
-        .map(|range| {
-            let value = bytes
-                .get(usize::from(range.start)..usize::from(range.end))
-                .ok_or(400_u16)?;
-            std::str::from_utf8(value).map_err(|_| 400_u16)
-        })
-        .transpose()
 }

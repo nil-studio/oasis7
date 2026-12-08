@@ -150,7 +150,7 @@ fn head_first_cause_and_cors_match_the_frozen_native_contract() {
         let bytes = wire.as_bytes();
         let mut actual_cors = Cors::default();
         let scan = scan_test_head(bytes, &origins).unwrap();
-        let actual = scan.parse(bytes, &mut actual_cors, data);
+        let actual = scan.parse(&mut actual_cors, data);
         let mut expected_cors = String::new();
         let old = legacy_parse_head(wire.as_bytes(), &origins, &mut expected_cors, data);
         assert_eq!(actual.err(), Some(expected), "{wire:?}");
@@ -163,13 +163,13 @@ fn head_first_cause_and_cors_match_the_frozen_native_contract() {
     let mut cors = Cors::default();
     let scan = scan_test_head(&bytes, &origins).unwrap();
     assert_eq!(
-        scan.parse(&bytes, &mut cors, true).err(),
+        scan.parse(&mut cors, true).err(),
         Some(400)
     );
     assert!(cors.0.is_none());
 }
 
-fn assert_frozen_fields(actual: &HeadFields<'_>, expected: &LegacyHead<'_>) {
+fn assert_frozen_fields(actual: &HeadFields, expected: &LegacyHead<'_>) {
     use compact_fields::HeaderList;
 
     let length = expected.fields.get("content-length").copied();
@@ -251,16 +251,10 @@ fn assert_frozen_fields(actual: &HeadFields<'_>, expected: &LegacyHead<'_>) {
             .and_then(compact_fields::UploadToken::parse)
     );
 
-    for (field, key) in [
-        (actual.signed_request, "x-oasis7-signed-request"),
-        (actual.certificate, "x-oasis7-session-certificate"),
-    ] {
-        let original = expected.fields.get(key).copied();
-        assert_eq!(field, original, "{key}");
-        if let (Some(field), Some(original)) = (field, original) {
-            assert!(std::ptr::eq(field, original), "{key}");
-        }
-    }
+    assert_eq!(
+        actual.has_signed_request,
+        expected.fields.contains_key("x-oasis7-signed-request")
+    );
 }
 
 fn assert_split_head_matches(
@@ -276,8 +270,21 @@ fn assert_split_head_matches(
     wire.extend_from_slice(body);
     for split in splits {
         let mut scan = HeadScan::new(origins);
-        let (first, _) = scan.feed(&wire[..split]);
-        let (last, progress) = scan.feed(&wire[split..]);
+        let mut values = [Vec::new(), Vec::new()];
+        let mut ended = [false; 2];
+        let mut authority = |_: BlobMethod, _: &BlobRoute, event| {
+            let field = match event {
+                AuthorityEvent::Value(field, _) | AuthorityEvent::End(field) => field,
+            };
+            let slot = usize::from(field == AuthorityField::Certificate);
+            assert!(!ended[slot]);
+            match event {
+                AuthorityEvent::Value(_, byte) => values[slot].push(byte),
+                AuthorityEvent::End(_) => ended[slot] = true,
+            }
+        };
+        let (first, _) = scan.feed(&wire[..split], &mut authority);
+        let (last, progress) = scan.feed(&wire[split..], authority);
         assert_eq!(first + last, head.len(), "split {split}");
         assert_eq!(&wire[first + last..], body);
         assert_eq!(
@@ -290,7 +297,7 @@ fn assert_split_head_matches(
             "split {split}"
         );
         let mut cors = Cors::default();
-        let actual = scan.parse(head, &mut cors, data);
+        let actual = scan.parse(&mut cors, data);
         assert_eq!(
             actual.as_ref().err(),
             expected.as_ref().err(),
@@ -317,6 +324,16 @@ fn assert_split_head_matches(
                 assert_eq!(actual.route, BlobRoute::Read(bytes));
             }
             assert_frozen_fields(&actual.fields, expected);
+            for (slot, key) in ["x-oasis7-signed-request", "x-oasis7-session-certificate"]
+                .into_iter()
+                .enumerate()
+            {
+                assert_eq!(
+                    ended[slot].then_some(values[slot].as_slice()),
+                    expected.fields.get(key).map(|value| value.as_bytes()),
+                    "{key}, split {split}"
+                );
+            }
         }
     }
 }
@@ -379,7 +396,7 @@ fn known_fields_and_long_ignored_values_keep_original_native_meaning() {
         );
         let mut cors = Cors::default();
         let scan = scan_test_head(wire.as_bytes(), &origins).unwrap();
-        let head = scan.parse(wire.as_bytes(), &mut cors, data).unwrap();
+        let head = scan.parse(&mut cors, data).unwrap();
         let mut old_cors = String::new();
         let old = legacy_parse_head(wire.as_bytes(), &origins, &mut old_cors, data).unwrap();
         let mut legacy_cid = [0; 32];
@@ -411,7 +428,7 @@ fn long_cors_origin_is_rendered_from_the_retained_config() {
     for data in [false, true] {
         let mut cors = Cors::default();
         let scan = scan_test_head(wire.as_bytes(), &origins).unwrap();
-        scan.parse(wire.as_bytes(), &mut cors, data).unwrap();
+        scan.parse(&mut cors, data).unwrap();
         assert!(std::ptr::eq(cors.0.unwrap(), origin));
 
         let mut legacy_cors = String::new();

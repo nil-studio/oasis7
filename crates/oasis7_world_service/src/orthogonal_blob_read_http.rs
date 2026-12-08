@@ -29,12 +29,15 @@ mod origin_match;
 #[path = "orthogonal_blob_request_line.rs"]
 mod request_line;
 use head_fields::HeadFields;
+pub(crate) use head_fields::{AuthorityEvent, AuthorityField};
 pub(crate) use head_fields::NativeContentType;
-use head_hex::{HexField, HexPayload};
+use head_hex::HexPayload;
 use head_semantics::HeadScan;
 use header_admission::HeaderPool;
 pub(crate) use header_admission::{Admission, HeaderBytes};
-use header_framing::{HEADER_LIMIT, HeaderProgress};
+#[cfg(test)]
+use header_framing::HEADER_LIMIT;
+use header_framing::HeaderProgress;
 use origin_match::MAX_ORIGINS;
 pub(crate) use request_line::{BlobMethod, BlobRoute};
 
@@ -248,22 +251,19 @@ pub(crate) struct Request {
     pub(crate) certificate: HeaderBytes,
     pub(crate) options: bool,
 }
-pub(crate) fn decode_header_hex(
-    value: &str,
-    limit: usize,
-    admission: &Admission<'_>,
+pub(crate) fn use_authority_payload(
+    staged: Result<HeaderBytes>,
     carrier: &impl Transport,
 ) -> Result<HeaderBytes> {
-    // Length and syntax keep their existing precedence before storage admission.
-    let length = HexField::validate(value.as_bytes(), limit)?;
-    let mut payload = HexPayload::new(limit, length, admission, |_, _| {
-        carrier.remaining().map(|_| ())
-    });
-    for byte in value.bytes() {
-        payload.feed(byte, |_, _| carrier.remaining().map(|_| ()));
-    }
-    payload.finish()
+    let payload = staged?;
+    // The borrowed-wire path checked the deadline when it took ownership
+    // here. Earlier staging must not extend that authorization window.
+    carrier.remaining().map_err(|error| {
+        transport_storage_status(oasis7_transport_storage::Error::Work(error))
+    })?;
+    Ok(payload)
 }
+
 pub(crate) fn read_presign_bytes(
     length: usize,
     admission: &Admission<'_>,
@@ -278,19 +278,81 @@ pub(crate) fn read_presign_bytes(
     carrier.read_exact(&mut bytes).map_err(|_| 408_u16)?;
     Ok(bytes)
 }
-pub(crate) struct WireHead<'o> {
-    bytes: HeaderBytes,
-    scan: HeadScan<'o>,
+#[derive(Default)]
+pub(crate) struct AuthorityPayloads {
+    pub(crate) signed_request: Option<Result<HeaderBytes>>,
+    pub(crate) certificate: Option<Result<HeaderBytes>>,
+    active: Option<HexPayload>,
 }
 
-impl<'o> WireHead<'o> {
-    pub(crate) fn parse(&self, cors: &mut Cors<'o>, data: bool) -> Result<Head<'_>> {
-        self.scan.parse(&self.bytes, cors, data)
+impl AuthorityPayloads {
+    fn observe(
+        &mut self,
+        request: (BlobMethod, &BlobRoute),
+        data: bool,
+        event: AuthorityEvent,
+        admission: &Admission<'_>,
+        work: impl FnMut(u64, u64) -> io::Result<()>,
+    ) {
+        let field = match event {
+            AuthorityEvent::Value(field, _) | AuthorityEvent::End(field) => field,
+        };
+        let limit = match field {
+            AuthorityField::SignedRequest => 4096,
+            AuthorityField::Certificate => 256,
+        };
+        match request {
+            (BlobMethod::Get | BlobMethod::Options, BlobRoute::Read(_)) => {}
+            (BlobMethod::Post, BlobRoute::Upload) if data => {}
+            (BlobMethod::Post, BlobRoute::Presign) if data && field == AuthorityField::Certificate => {}
+            _ => return,
+        }
+        match event {
+            AuthorityEvent::Value(_, byte) => self.active
+                .get_or_insert_with(|| HexPayload::streaming(limit))
+                .feed(byte, admission, work),
+            AuthorityEvent::End(_) => {
+                let payload = self.active.take()
+                    .unwrap_or_else(|| HexPayload::streaming(limit))
+                    .finish(admission, work);
+                match field {
+                    AuthorityField::SignedRequest => self.signed_request = Some(payload),
+                    AuthorityField::Certificate => self.certificate = Some(payload),
+                }
+            }
+        }
+    }
+}
+
+pub(crate) struct StagedHead<'o> {
+    scan: HeadScan<'o>,
+    data: bool,
+    authorities: AuthorityPayloads,
+}
+
+impl<'o> StagedHead<'o> {
+    pub(crate) fn new(origins: &'o [String], data: bool) -> Self {
+        Self {
+            scan: HeadScan::new(origins),
+            data,
+            authorities: AuthorityPayloads::default(),
+        }
     }
 
-    #[cfg(test)]
-    pub(crate) fn bytes(&self) -> &[u8] {
-        &self.bytes
+    pub(crate) fn feed(
+        &mut self,
+        chunk: &[u8],
+        admission: &Admission<'_>,
+        mut work: impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> (usize, HeaderProgress) {
+        self.scan.feed(chunk, |method, route, event| {
+            self.authorities.observe((method, route), self.data, event, admission, &mut work);
+        })
+    }
+
+    pub(crate) fn parse(self, cors: &mut Cors<'o>) -> Result<(Head, AuthorityPayloads)> {
+        let head = self.scan.parse(cors, self.data)?;
+        Ok((head, self.authorities))
     }
 }
 
@@ -298,15 +360,13 @@ pub(crate) fn read_head<'o>(
     input: &mut impl Transport,
     scope: &HeaderScope<'_>,
     origins: &'o [String],
-) -> Result<WireHead<'o>> {
+    data: bool,
+) -> Result<StagedHead<'o>> {
     let admission = scope.admission.as_ref().ok_or(503_u16)?;
-    let mut bytes = admission
-        .bytes(HEADER_LIMIT, |_, _| input.remaining().map(|_| ()))
-        .map_err(transport_storage_status)?;
-    let mut scan = HeadScan::new(origins);
+    let mut staged = StagedHead::new(origins, data);
     loop {
-        // The current Read contract cannot return bytes to the transport.
-        // Future record carriers can send the full slice to HeadScan.
+        // Read cannot return same-record body bytes. A record carrier can feed
+        // whole authenticated slices while retaining their unconsumed suffix.
         let mut byte = [0];
         input.read_exact(&mut byte).map_err(|e| {
             if matches!(
@@ -318,33 +378,35 @@ pub(crate) fn read_head<'o>(
                 400_u16
             }
         })?;
-        bytes
-            .push(byte[0], |_, _| input.remaining().map(|_| ()))
-            .map_err(transport_storage_status)?;
-        match scan.feed(&byte).1 {
+        input.remaining().map_err(|error| {
+            transport_storage_status(oasis7_transport_storage::Error::Work(error))
+        })?;
+        let (_, progress) = staged.feed(&byte, admission, |_, _| input.remaining().map(|_| ()));
+        match progress {
             HeaderProgress::Incomplete => {}
-            HeaderProgress::Complete => return Ok(WireHead { bytes, scan }),
+            HeaderProgress::Complete => return Ok(staged),
             HeaderProgress::InvalidUtf8 => return Err(400),
             HeaderProgress::TooLarge => return Err(413),
         }
     }
 }
-pub(crate) struct Head<'a> {
+pub(crate) struct Head {
     pub(crate) method: BlobMethod,
     pub(crate) route: BlobRoute,
-    pub(crate) fields: HeadFields<'a>,
+    pub(crate) fields: HeadFields,
 }
 #[cfg(test)]
 fn scan_test_head<'o>(bytes: &[u8], origins: &'o [String]) -> Result<HeadScan<'o>> {
     let mut scan = HeadScan::new(origins);
-    let (consumed, progress) = scan.feed(bytes);
+    let (consumed, progress) = scan.feed(bytes, |_, _, _| {});
     if progress == HeaderProgress::Complete && consumed != bytes.len() {
         return Err(400);
     }
     Ok(scan)
 }
 pub(crate) fn get_request(
-    head: Head<'_>,
+    head: Head,
+    authorities: AuthorityPayloads,
     scope: &HeaderScope<'_>,
     carrier: &impl Transport,
 ) -> Result<Request> {
@@ -374,18 +436,14 @@ pub(crate) fn get_request(
             return Err(400);
         }
     }
-    let raw = decode_header_hex(
-        fields.signed_request.unwrap_or_default(),
-        4096,
-        admission,
-        carrier,
-    )?;
-    let certificate = decode_header_hex(
-        fields.certificate.unwrap_or_default(),
-        256,
-        admission,
-        carrier,
-    )?;
+    let empty = || {
+        admission.bytes(0, |_, _| carrier.remaining().map(|_| ()))
+            .map_err(transport_storage_status)
+    };
+    let raw = authorities.signed_request
+        .map_or_else(empty, |staged| use_authority_payload(staged, carrier))?;
+    let certificate = authorities.certificate
+        .map_or_else(empty, |staged| use_authority_payload(staged, carrier))?;
     if !options && (raw.is_empty() || SessionDelegationCert::decode(&certificate).is_err()) {
         return Err(400);
     }
@@ -402,9 +460,9 @@ fn request<'o>(
     cors: &mut Cors<'o>,
     scope: &HeaderScope<'_>,
 ) -> Result<Request> {
-    let bytes = read_head(input, scope, origins)?;
-    let head = bytes.parse(cors, false)?;
-    get_request(head, scope, input)
+    let staged = read_head(input, scope, origins, false)?;
+    let (head, authorities) = staged.parse(cors)?;
+    get_request(head, authorities, scope, input)
 }
 pub(crate) fn no_extra(input: &mut impl Transport) -> Result<()> {
     input.reject_extra()

@@ -359,11 +359,10 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             return Err(503);
         }
         self.cleanup()?;
-        let bytes = read::read_head(output, header, &self.get.origins)?;
-        let head = bytes.parse(cors, true)?;
+        let staged = read::read_head(output, header, &self.get.origins, true)?;
+        let (head, authorities) = staged.parse(cors)?;
         if !matches!(head.route, BlobRoute::Presign | BlobRoute::Upload) {
-            let request = read::get_request(head, header, output)?;
-            drop(bytes);
+            let request = read::get_request(head, authorities, header, output)?;
             return self
                 .get
                 .serve_read(output, started, cors, request, header, true);
@@ -376,7 +375,6 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             } else {
                 "Content-Type, X-Oasis7-Session-Certificate"
             };
-            drop(bytes);
             read::no_extra(output)?;
             *started = true;
             read::finish_output(output, |output| write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: {allowed}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")).map_err(|_| 408_u16)?;
@@ -388,19 +386,13 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         let upload = head.route == BlobRoute::Upload;
         let length = head.fields.content_length()?;
         let slot = admission.as_ref().ok_or(503_u16)?;
-        let certificate = read::decode_header_hex(
-            head.fields.certificate.ok_or(400_u16)?,
-            256,
-            slot,
-            output,
-        )?;
+        let certificate =
+            read::use_authority_payload(authorities.certificate.ok_or(400_u16)?, output)?;
         oasis7_proto::orthogonal_intent::SessionDelegationCert::decode(&certificate)
             .map_err(|_| 400_u16)?;
         let raw = if upload {
-            Some(read::decode_header_hex(
-                head.fields.signed_request.ok_or(400_u16)?,
-                4096,
-                slot,
+            Some(read::use_authority_payload(
+                authorities.signed_request.ok_or(400_u16)?,
                 output,
             )?)
         } else {
@@ -408,7 +400,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 return Err(413);
             }
             if length == 0
-                || head.fields.signed_request.is_some()
+                || head.fields.has_signed_request
                 || head.fields.has_upload_token()
             {
                 return Err(400);
@@ -428,7 +420,6 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         } else {
             None
         };
-        drop(bytes);
         let raw = match raw {
             Some(raw) => raw,
             None => {
@@ -649,7 +640,7 @@ fn encoded_length(length: u32) -> u64 {
     u64::from(length)
         + u64::from(length).div_ceil(CHUNK_BYTES as u64) * (8 + 32 * depth(length) as u64)
 }
-fn preflight(head: &Head<'_>) -> Result<()> {
+fn preflight(head: &Head) -> Result<()> {
     if !head.fields.content_length_is_zero_or_missing()
         || !head.fields.matches_preflight_method(BlobMethod::Post)
     {

@@ -3,7 +3,7 @@
 //! destination and releases it on sink failure. Wire length retains its
 //! original 413-before-400 priority.
 use super::{Admission, HeaderBytes, transport_storage_status};
-use std::{convert::Infallible, io};
+use std::io;
 
 pub(super) struct HexField {
     maximum_encoded: usize,
@@ -82,26 +82,43 @@ impl HexField {
         }
         Ok(self.encoded / 2)
     }
-    pub(super) fn validate(value: &[u8], maximum_decoded: usize) -> Result<usize, u16> {
-        let mut decoder = Self::new(maximum_decoded);
-        for &byte in value {
-            match decoder.feed(byte, |_| Ok::<(), Infallible>(())) {
-                Ok(()) => {}
-                Err(never) => match never {},
-            }
-        }
-        decoder.finish()
-    }
 }
-/// Owns one fixed-capacity candidate paid by the current header slot. Its
-/// bytes stay private until the caller reaches this field in route order.
+/// The fixed inline staging charge of the active field. Only one field can
+/// be open. This prefix is part of the carrier's eventual paid semantic state.
+const INLINE_DECODED: usize = 32;
+
+enum Candidate {
+    Inline {
+        prefix: [u8; INLINE_DECODED],
+        used: usize,
+    },
+    Paid {
+        bytes: HeaderBytes,
+        capacity: usize,
+    },
+}
+
+/// A short field pays its exact decoded length. A longer field promotes
+/// once from inline scratch to fixed paid backing and never reallocates.
 pub(crate) struct HexPayload {
     decoder: HexField,
-    capacity: usize,
-    bytes: Result<HeaderBytes, u16>,
+    limit: usize,
+    candidate: Result<Candidate, u16>,
 }
 
 impl HexPayload {
+    pub(super) fn streaming(limit: usize) -> Self {
+        Self {
+            decoder: HexField::new(limit),
+            limit,
+            candidate: Ok(Candidate::Inline {
+                prefix: [0; INLINE_DECODED],
+                used: 0,
+            }),
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn new(
         limit: usize,
         capacity: usize,
@@ -111,17 +128,41 @@ impl HexPayload {
         let capacity = capacity.min(limit);
         Self {
             decoder: HexField::new(limit),
-            capacity,
-            bytes: admission
+            limit,
+            candidate: admission
                 .bytes(capacity, work)
+                .map(|bytes| Candidate::Paid { bytes, capacity })
                 .map_err(transport_storage_status),
         }
     }
 
-    pub(crate) fn feed(&mut self, byte: u8, mut work: impl FnMut(u64, u64) -> io::Result<()>) {
+    pub(crate) fn feed(
+        &mut self,
+        byte: u8,
+        admission: &Admission<'_>,
+        mut work: impl FnMut(u64, u64) -> io::Result<()>,
+    ) {
         if let Err(status) = self.decoder.feed(byte, |byte| {
-            let bytes = self.bytes.as_mut().map_err(|status| *status)?;
-            if bytes.len() == self.capacity {
+            let candidate = self.candidate.as_mut().map_err(|status| *status)?;
+            if let Candidate::Inline { prefix, used } = candidate {
+                if let Some(next) = prefix.get_mut(*used) {
+                    work(1, 1).map_err(|error| {
+                        transport_storage_status(oasis7_transport_storage::Error::Work(error))
+                    })?;
+                    *next = byte;
+                    *used += 1;
+                    return Ok(());
+                }
+                let bytes = allocate_prefix(admission, self.limit, prefix, &mut work)?;
+                *candidate = Candidate::Paid {
+                    bytes,
+                    capacity: self.limit,
+                };
+            }
+            let Candidate::Paid { bytes, capacity } = candidate else {
+                unreachable!()
+            };
+            if bytes.len() == *capacity {
                 return Err(503);
             }
             bytes
@@ -130,19 +171,48 @@ impl HexPayload {
         }) {
             // Return the backing immediately. Syntax and wire length continue
             // independently, and no later byte can restart physical writes.
-            self.bytes = Err(status);
+            self.candidate = Err(status);
         }
     }
 
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn backing_ptr(&self) -> *const u8 {
-        self.bytes.as_ref().expect("staged payload").as_ptr()
+        let Ok(Candidate::Paid { bytes, .. }) = &self.candidate else {
+            panic!("staged payload")
+        };
+        bytes.as_ptr()
     }
 
-    pub(crate) fn finish(self) -> Result<HeaderBytes, u16> {
+    pub(crate) fn finish(
+        self,
+        admission: &Admission<'_>,
+        work: impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> Result<HeaderBytes, u16> {
         self.decoder.syntax()?;
-        self.bytes
+        match self.candidate? {
+            Candidate::Inline { prefix, used } => {
+                allocate_prefix(admission, used, &prefix[..used], work)
+            }
+            Candidate::Paid { bytes, .. } => Ok(bytes),
+        }
     }
+}
+
+fn allocate_prefix(
+    admission: &Admission<'_>,
+    capacity: usize,
+    prefix: &[u8],
+    mut work: impl FnMut(u64, u64) -> io::Result<()>,
+) -> Result<HeaderBytes, u16> {
+    let mut bytes = admission
+        .bytes(capacity, &mut work)
+        .map_err(transport_storage_status)?;
+    for &byte in prefix {
+        bytes
+            .push(byte, &mut work)
+            .map_err(transport_storage_status)?;
+    }
+    Ok(bytes)
 }
 
 #[cfg(test)]
