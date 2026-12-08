@@ -1,12 +1,13 @@
 //! Bounded Host encoding of the real prepared Runtime owner's borrowed DATA.
-use oasis7_formal_protocol::incremental_execution::ExecutionError;
-use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
+use oasis7_formal_protocol::incremental_execution::{ExecutionError, RootSetV1};
+use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
 use oasis7_runtime::stage_s1::{
     command_wal::{HEADER_BYTES, MAX_PAYLOAD, WalFrame},
     prepared_batch::{StageS1OperationReceipt, StageS1OriginalCommitView, StageS1OriginalKind},
 };
+use oasis7_world_state::control_page_cbor::ControlPageContext;
 use serde::{Serialize, ser::SerializeSeq};
-use std::io::{self, Write};
+use std::io;
 
 fn invalid() -> io::Error {
     io::Error::new(
@@ -24,29 +25,26 @@ pub(crate) struct PreparedOriginalFrame {
     _payload: MemoryReservation,
     _writer_copy: MemoryReservation,
 }
-struct Bounded<'a> {
-    bytes: Vec<u8>,
-    work: &'a mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
-    cause: Option<ExecutionError>,
-}
-impl Write for Bounded<'_> {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() > MAX_PAYLOAD - self.bytes.len() {
-            return Err(invalid());
-        }
-        if self.cause.is_some() {
-            return Err(invalid());
-        }
-        if let Err(cause) = (self.work)(1, bytes.len() as u64) {
-            self.cause = Some(cause);
-            return Err(invalid());
-        }
-        self.bytes.extend_from_slice(bytes);
-        Ok(bytes.len())
+fn root_bytes<C: FnMut() -> bool>(
+    root: &RootSetV1,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> io::Result<ReservedValue<Vec<u8>>> {
+    let memory = ctx.memory_budget().clone();
+    let mut cause = None;
+    let result = root.canonical_bytes_bounded_with_work(
+        &memory,
+        MemoryClass::Ordinary,
+        &mut |visits, bytes| {
+            ctx.charge_work(visits, bytes).map_err(|error| {
+                cause = Some(error);
+                ExecutionError::Aborted
+            })
+        },
+    );
+    if let Some(cause) = cause {
+        return Err(io::Error::other(cause));
     }
-    fn flush(&mut self) -> io::Result<()> {
-        Ok(())
-    }
+    result.map_err(io::Error::other)
 }
 struct Operations<'a>(&'a StageS1OriginalCommitView<'a>);
 impl Serialize for Operations<'_> {
@@ -93,12 +91,11 @@ impl Serialize for Operations<'_> {
     }
 }
 impl PreparedOriginalFrame {
-    pub(crate) fn encode(
+    pub(crate) fn encode<C: FnMut() -> bool>(
         view: &StageS1OriginalCommitView<'_>,
         parent_ledger: [u8; 32],
         next_ledger: [u8; 32],
-        memory: &MemoryBudget,
-        work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+        ctx: &mut ControlPageContext<'_, C>,
     ) -> io::Result<Self> {
         if view.operations.len() > 128
             || view.commit_tick == 0
@@ -110,7 +107,8 @@ impl PreparedOriginalFrame {
         }
         let mut end = 0;
         for (ordinal, op) in view.operations.iter().enumerate() {
-            work(1, op.original.bytes.len() as u64).map_err(io::Error::other)?;
+            ctx.charge_work(1, op.original.bytes.len() as u64)
+                .map_err(io::Error::other)?;
             let receipt_ok = match (op.original.kind, op.receipt) {
                 (StageS1OriginalKind::Intent, StageS1OperationReceipt::Intent(r)) => {
                     r.actor_pubkey == op.actor_pubkey
@@ -145,63 +143,63 @@ impl PreparedOriginalFrame {
         }
         // Each returned original Vec carries a split fee from the existing
         // bounded codec; neither canonical pass touches global empty hashes.
-        let parent = view
-            .parent_roots
-            .canonical_bytes_bounded_with_work(memory, MemoryClass::Ordinary, work)
-            .map_err(io::Error::other)?;
-        let next = view
-            .next_roots
-            .canonical_bytes_bounded_with_work(memory, MemoryClass::Ordinary, work)
-            .map_err(io::Error::other)?;
-        let payload = memory
-            .reserve(MAX_PAYLOAD, MemoryClass::Ordinary)
-            .map_err(io::Error::other)?;
-        // Worst case old header and new grown frame both exist during realloc.
-        let writer_copy = memory
-            .reserve(MAX_PAYLOAD + 2 * HEADER_BYTES, MemoryClass::Ordinary)
-            .map_err(io::Error::other)?;
-        let mut output = Bounded {
-            bytes: Vec::with_capacity(MAX_PAYLOAD),
-            work,
-            cause: None,
-        };
-        if output.bytes.capacity() != MAX_PAYLOAD {
-            return Err(invalid());
-        }
+        let parent = root_bytes(view.parent_roots, ctx)?;
+        let next = root_bytes(view.next_roots, ctx)?;
         let mut consumed = [None; 8];
         for (slot, item) in consumed.iter_mut().zip(view.consumed.iter()) {
             *slot = Some((item.cid, item.byte_len, item.kind as u8));
         }
-        let encoded = serde_cbor::to_writer(
-            &mut output,
-            &(
-                "oasis7.host.original.v1",
-                view.commit_tick,
-                view.leader_epoch,
-                view.deterministic_time_ms,
-                parent.as_slice(),
-                next.as_slice(),
-                view.legacy_state_root,
-                view.legacy_authorization_root,
-                view.legacy_receipts_root,
-                parent_ledger,
-                next_ledger,
-                view.events,
-                Operations(view),
-                (view.tail_range.start, view.tail_range.end),
-                consumed,
-            ),
-        );
-        if let Some(cause) = output.cause.take() {
-            return Err(io::Error::other(cause));
+        // The shared canonical serializer funds collect_str and every temporary
+        // from the same continuing context, through both measurement and output.
+        let canonical = ctx
+            .canonical_bytes(
+                &(
+                    "oasis7.host.original.v1",
+                    view.commit_tick,
+                    view.leader_epoch,
+                    view.deterministic_time_ms,
+                    parent.as_slice(),
+                    next.as_slice(),
+                    view.legacy_state_root,
+                    view.legacy_authorization_root,
+                    view.legacy_receipts_root,
+                    parent_ledger,
+                    next_ledger,
+                    view.events,
+                    Operations(view),
+                    (view.tail_range.start, view.tail_range.end),
+                    consumed,
+                ),
+                MAX_PAYLOAD,
+            )
+            .map_err(io::Error::other)?;
+        let memory = ctx.memory_budget();
+        let length = canonical.len();
+        let payload = memory
+            .reserve(length, MemoryClass::Ordinary)
+            .map_err(io::Error::other)?;
+        // Internal WAL growth may coexist with its old 32-byte header. Charge
+        // both requested allocations while the original payload stays live.
+        let writer_copy = memory
+            .reserve(
+                (length + HEADER_BYTES).max(2 * HEADER_BYTES) + HEADER_BYTES,
+                MemoryClass::Ordinary,
+            )
+            .map_err(io::Error::other)?;
+        ctx.charge_work(1, length as u64)
+            .map_err(io::Error::other)?;
+        let mut bytes = Vec::with_capacity(length);
+        if bytes.capacity() != length {
+            return Err(invalid());
         }
-        encoded.map_err(io::Error::other)?;
+        bytes.extend_from_slice(&canonical);
+        drop(canonical);
         drop((parent, next));
         Ok(Self {
             frame: WalFrame {
                 tick: view.commit_tick,
                 epoch: view.leader_epoch,
-                payload: output.bytes,
+                payload: bytes,
             },
             _payload: payload,
             _writer_copy: writer_copy,
