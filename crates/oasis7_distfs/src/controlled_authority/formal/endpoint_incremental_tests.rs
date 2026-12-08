@@ -7,7 +7,8 @@ use crate::incremental_page_store::{
 };
 use oasis7_formal_fixture_support::fixtures::incremental as iws;
 use oasis7_formal_protocol::controlled_authority::formal::{
-    bounded_context::{FormalBoundedContextV1, FormalBoundedWorkV1}, initial_activation_input_bytes,
+    bounded_context::{FormalBoundedContextV1, FormalBoundedWorkV1},
+    initial_activation_input_bytes,
 };
 use oasis7_formal_protocol::incremental_value::ValueIoBudget;
 use oasis7_formal_protocol::native_environment::*;

@@ -1,7 +1,9 @@
 use super::*;
 #[test]
 fn large_fact_streams_after_reopen_with_less_memory_than_original() {
-    use oasis7_formal_fixture_support::fixtures::{self as fixture, incremental::setup_with_memory};
+    use oasis7_formal_fixture_support::fixtures::{
+        self as fixture, incremental::setup_with_memory,
+    };
     use oasis7_formal_protocol::{
         incremental_history::HeaderPreparation,
         incremental_material::{FactBudget, verify_fact_originals},

@@ -766,7 +766,10 @@ fn native_formal_sealed_index_transfer_preserves_old_context_and_rejects_second_
     // obtain opaque evidence through the same verifier used in production.
     let resource_binding = fixture.provider.resource_binding().to_owned();
     let signed_seal = oasis7_formal_fixture_support::fixtures::signed_epoch_seal_receipt(
-        receipt.body, &key(5), &key(3), resource_binding.clone(),
+        receipt.body,
+        &key(5),
+        &key(3),
+        resource_binding.clone(),
     );
     let seal = fencing::verify_epoch_seal(
         &signed_seal,
