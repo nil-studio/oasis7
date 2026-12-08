@@ -147,23 +147,26 @@ fn head_first_cause_and_cors_match_the_frozen_native_contract() {
             403,
         ),
     ] {
-        let mut actual_cors = String::new();
-        let actual = parse_head(wire.as_bytes(), &origins, &mut actual_cors, data);
+        let bytes = wire.as_bytes();
+        let mut actual_cors = Cors::default();
+        let scan = scan_test_head(bytes, &origins).unwrap();
+        let actual = scan.parse(bytes, &mut actual_cors, data);
         let mut expected_cors = String::new();
         let old = legacy_parse_head(wire.as_bytes(), &origins, &mut expected_cors, data);
         assert_eq!(actual.err(), Some(expected), "{wire:?}");
         assert_eq!(old.err(), Some(expected), "frozen oracle {wire:?}");
-        assert_eq!(actual_cors, expected_cors);
+        assert_eq!(actual_cors.to_string(), expected_cors);
     }
     let mut bytes =
         b"GET / HTTP/1.1\r\nHost: x\r\nOrigin: https://evil.example\r\nX-Test: ".to_vec();
     bytes.extend_from_slice(&[0xff, b'\r', b'\n', b'\r', b'\n']);
-    let mut cors = String::new();
+    let mut cors = Cors::default();
+    let scan = scan_test_head(&bytes, &origins).unwrap();
     assert_eq!(
-        parse_head(&bytes, &origins, &mut cors, true).err(),
+        scan.parse(&bytes, &mut cors, true).err(),
         Some(400)
     );
-    assert!(cors.is_empty());
+    assert!(cors.0.is_none());
 }
 
 fn assert_frozen_fields(actual: &HeadFields<'_>, expected: &LegacyHead<'_>) {
@@ -215,12 +218,43 @@ fn assert_frozen_fields(actual: &HeadFields<'_>, expected: &LegacyHead<'_>) {
         });
         assert_eq!(actual.allows_requested_headers(scope), expected);
     }
-    for key in LEGACY_FIELDS {
-        let field = actual.get(key).copied();
-        if matches!(key, "content-length" | "access-control-request-headers") {
-            assert_eq!(field, None, "parsed field still borrows wire: {key}");
-            continue;
-        }
+    let method = expected
+        .fields
+        .get("access-control-request-method")
+        .copied();
+    assert_eq!(
+        actual.matches_preflight_method(BlobMethod::Get),
+        method == Some("GET")
+    );
+    assert_eq!(
+        actual.matches_preflight_method(BlobMethod::Post),
+        method == Some("POST")
+    );
+
+    let mime = expected.fields.get("content-type").copied();
+    for (kind, literal) in [
+        (NativeContentType::Json, "application/json"),
+        (NativeContentType::OctetStream, "application/octet-stream"),
+    ] {
+        assert_eq!(
+            actual.matches_content_type(kind),
+            mime.is_some_and(|v| v.eq_ignore_ascii_case(literal))
+        );
+    }
+
+    let token = expected.fields.get("x-oasis7-upload-token").copied();
+    assert_eq!(actual.has_upload_token(), token.is_some());
+    assert_eq!(
+        actual.upload_token(),
+        token
+            .ok_or(400_u16)
+            .and_then(compact_fields::UploadToken::parse)
+    );
+
+    for (field, key) in [
+        (actual.signed_request, "x-oasis7-signed-request"),
+        (actual.certificate, "x-oasis7-session-certificate"),
+    ] {
         let original = expected.fields.get(key).copied();
         assert_eq!(field, original, "{key}");
         if let (Some(field), Some(original)) = (field, original) {
@@ -256,7 +290,7 @@ fn assert_split_head_matches(
             "split {split}"
         );
         let mut cors = Cors::default();
-        let actual = scan.finish(head, data, |origin| cors.0 = origin);
+        let actual = scan.parse(head, &mut cors, data);
         assert_eq!(
             actual.as_ref().err(),
             expected.as_ref().err(),
@@ -343,8 +377,9 @@ fn known_fields_and_long_ignored_values_keep_original_native_meaning() {
             "0".repeat(64),
             "q".repeat(8000)
         );
-        let mut cors = String::new();
-        let head = parse_head(wire.as_bytes(), &origins, &mut cors, data).unwrap();
+        let mut cors = Cors::default();
+        let scan = scan_test_head(wire.as_bytes(), &origins).unwrap();
+        let head = scan.parse(wire.as_bytes(), &mut cors, data).unwrap();
         let mut old_cors = String::new();
         let old = legacy_parse_head(wire.as_bytes(), &origins, &mut old_cors, data).unwrap();
         let mut legacy_cid = [0; 32];
@@ -359,7 +394,7 @@ fn known_fields_and_long_ignored_values_keep_original_native_meaning() {
             (BlobMethod::Get, BlobRoute::Read(legacy_cid))
         );
         assert_frozen_fields(&head.fields, &old);
-        assert_eq!(cors, old_cors);
+        assert_eq!(cors.to_string(), old_cors);
     }
 }
 
@@ -375,8 +410,8 @@ fn long_cors_origin_is_rendered_from_the_retained_config() {
 
     for data in [false, true] {
         let mut cors = Cors::default();
-        let head = parse_borrowed_head(wire.as_bytes(), &origins, &mut cors, data).unwrap();
-        assert_eq!(head.fields.get("origin").copied(), Some(origin));
+        let scan = scan_test_head(wire.as_bytes(), &origins).unwrap();
+        scan.parse(wire.as_bytes(), &mut cors, data).unwrap();
         assert!(std::ptr::eq(cors.0.unwrap(), origin));
 
         let mut legacy_cors = String::new();
@@ -483,4 +518,54 @@ fn streamed_requested_headers_and_content_length_match_legacy_at_every_split() {
             head.len(),
         ],
     );
+}
+
+#[test]
+fn streamed_method_mime_token_and_carrier_fields_match_frozen_native_grammar() {
+    let origins = ["https://viewer.example".to_owned()];
+    let request = format!("OPTIONS /v1/blobs/{} HTTP/1.1", "ab".repeat(32));
+    let origin = "Origin: https://viewer.example\r\n";
+    let valid = format!(
+        "X-Oasis7-Upload-Token: {}.{}",
+        "ab".repeat(32),
+        "cd".repeat(32)
+    );
+    let oversized_generation = format!(
+        "X-Oasis7-Upload-Token: {}.{}",
+        "ab".repeat(33),
+        "cd".repeat(32)
+    );
+    let oversized_token = format!(
+        "X-Oasis7-Upload-Token: {}.{}",
+        "ab".repeat(32),
+        "cd".repeat(33)
+    );
+    for fields in [
+        valid.as_str(),
+        oversized_generation.as_str(),
+        oversized_token.as_str(),
+        "X-Oasis7-Upload-Token:",
+        "X-Oasis7-Upload-Token: 00\r\nX-Oasis7-Upload-Token: 00",
+        "Access-Control-Request-Method: GET",
+        "Access-Control-Request-Method: POST",
+        "Access-Control-Request-Method: get",
+        "Access-Control-Request-Method: GET ",
+        "Access-Control-Request-Method:  GET",
+        "Access-Control-Request-Method: GET\r\nAccess-Control-Request-Method: POST",
+        "Content-Type: Application/JSON",
+        "Content-Type: APPLICATION/OCTET-STREAM",
+        "Content-Type: application/json; charset=utf-8",
+        "Content-Type: application/json ",
+        "Content-Type:  application/json",
+        "Content-Type: application/json\r\nContent-Type: application/octet-stream",
+        "Content-Encoding: identity",
+        "Content-Encoding: Identity",
+        "Content-Encoding:  identity",
+        "Transfer-Encoding:",
+    ] {
+        let head = format!("{request}\r\nHost: x\r\n{fields}\r\n{origin}\r\n");
+        for data in [false, true] {
+            assert_split_head_matches(head.as_bytes(), &origins, data, 0..=head.len() + 4);
+        }
+    }
 }

@@ -1,7 +1,7 @@
 //! Request-line, CORS and field decisions over framed Native HTTP header chunks.
 
 use super::{
-    Head, Result,
+    Cors, Head, Result,
     head_fields::FieldScan,
     header_framing::{HEADER_LIMIT, HeaderFraming, HeaderProgress},
     origin_match::OriginMatch,
@@ -63,18 +63,18 @@ impl<'o> HeadScan<'o> {
         (consumed, progress)
     }
 
-    pub(super) fn finish<'a>(
-        &self,
+    pub(crate) fn parse<'a>(
+        &'a self,
         bytes: &'a [u8],
+        cors: &mut Cors<'o>,
         data: bool,
-        accept_origin: impl FnOnce(Option<&'o str>),
     ) -> Result<Head<'a>> {
         match self.framing.progress() {
             HeaderProgress::Complete => {}
             HeaderProgress::Incomplete | HeaderProgress::InvalidUtf8 => return Err(400),
             HeaderProgress::TooLarge => return Err(413),
         }
-        accept_origin(self.origin?);
+        cors.0 = self.origin?;
         let (method, route) = self.request?;
         if !data {
             if !matches!(route, BlobRoute::Read(_)) {

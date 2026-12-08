@@ -193,7 +193,7 @@ fn signed_field_cancel_releases_the_actual_same_slot_backing() {
 fn native_signed_fields_share_the_exact_record_stand_in_budget() {
     use crate::orthogonal_blob_read_http::{
         head_hex::HexPayload, head_semantics::HeadScan, header_framing::HeaderProgress,
-        parse_borrowed_head, read_presign_bytes,
+        read_presign_bytes,
     };
     use oasis7_transport_storage::Account;
 
@@ -250,12 +250,11 @@ fn native_signed_fields_share_the_exact_record_stand_in_budget() {
         ));
 
         let mut cors = Cors::default();
-        let head =
-            parse_borrowed_head(&record[..head.len()], &server.origins, &mut cors, false).unwrap();
+        let head = scan.parse(&record[..head.len()], &mut cors, false).unwrap();
         if extra_phase == 0 {
-            let stage = |key, capacity| {
+            let stage = |value: &str, capacity| {
                 let mut candidate = HexPayload::new(capacity, capacity, slot, |_, _| Ok(()));
-                for byte in head.fields.get(key).unwrap().bytes() {
+                for byte in value.bytes() {
                     candidate.feed(byte, |_, _| Ok(()));
                 }
                 let ptr = candidate.backing_ptr();
@@ -263,8 +262,8 @@ fn native_signed_fields_share_the_exact_record_stand_in_budget() {
                 assert_eq!(payload.as_ptr(), ptr);
                 payload
             };
-            let raw = stage("x-oasis7-signed-request", RAW);
-            let cert = stage("x-oasis7-session-certificate", CERT);
+            let raw = stage(head.fields.signed_request.unwrap(), RAW);
+            let cert = stage(head.fields.certificate.unwrap(), CERT);
             assert_eq!(&*raw, &[0xab; RAW]);
             assert_eq!(&*cert, &[0xcd; CERT]);
             assert!(matches!(read_presign_bytes(1, slot, &mut input), Err(503)));

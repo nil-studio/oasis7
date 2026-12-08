@@ -389,9 +389,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         let length = head.fields.content_length()?;
         let slot = admission.as_ref().ok_or(503_u16)?;
         let certificate = read::decode_header_hex(
-            head.fields
-                .get("x-oasis7-session-certificate")
-                .ok_or(400_u16)?,
+            head.fields.certificate.ok_or(400_u16)?,
             256,
             slot,
             output,
@@ -400,7 +398,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             .map_err(|_| 400_u16)?;
         let raw = if upload {
             Some(read::decode_header_hex(
-                head.fields.get("x-oasis7-signed-request").ok_or(400_u16)?,
+                head.fields.signed_request.ok_or(400_u16)?,
                 4096,
                 slot,
                 output,
@@ -410,28 +408,23 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 return Err(413);
             }
             if length == 0
-                || head.fields.contains_key("x-oasis7-signed-request")
-                || head.fields.contains_key("x-oasis7-upload-token")
+                || head.fields.signed_request.is_some()
+                || head.fields.has_upload_token()
             {
                 return Err(400);
             }
             None
         };
         let expected_type = if upload {
-            "application/octet-stream"
+            read::NativeContentType::OctetStream
         } else {
-            "application/json"
+            read::NativeContentType::Json
         };
-        if head
-            .fields
-            .get("content-type")
-            .is_none_or(|value| !value.eq_ignore_ascii_case(expected_type))
-        {
+        if !head.fields.matches_content_type(expected_type) {
             return Err(415);
         }
         let supplied = if upload {
-            let value = head.fields.get("x-oasis7-upload-token").ok_or(400_u16)?;
-            Some(read::compact_fields::UploadToken::parse(value)?)
+            Some(head.fields.upload_token()?)
         } else {
             None
         };
@@ -658,7 +651,7 @@ fn encoded_length(length: u32) -> u64 {
 }
 fn preflight(head: &Head<'_>) -> Result<()> {
     if !head.fields.content_length_is_zero_or_missing()
-        || head.fields.get("access-control-request-method") != Some(&"POST")
+        || !head.fields.matches_preflight_method(BlobMethod::Post)
     {
         return Err(400);
     }

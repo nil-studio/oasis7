@@ -152,6 +152,8 @@ impl ContentLength {
     }
 }
 
+pub(crate) type UploadTokenValue = ([u8; 32], [u8; 32]);
+
 /// Original split_once('.') -> generation lower_hex -> exact32 -> token
 /// lower_hex -> exact32 order. No temporary encoded or decoded Vec is needed.
 pub(crate) struct UploadToken {
@@ -198,7 +200,7 @@ impl UploadToken {
             Err(never) => match never {},
         }
     }
-    pub(crate) fn finish(self) -> Result<([u8; 32], [u8; 32]), u16> {
+    pub(crate) fn finish(self) -> Result<UploadTokenValue, u16> {
         if !self.separator {
             return Err(400);
         }
@@ -210,7 +212,8 @@ impl UploadToken {
         }
         Ok((self.generation_bytes, self.token_bytes))
     }
-    pub(crate) fn parse(value: &str) -> Result<([u8; 32], [u8; 32]), u16> {
+    #[cfg(test)]
+    pub(crate) fn parse(value: &str) -> Result<UploadTokenValue, u16> {
         let mut token = Self::new();
         for byte in value.bytes() {
             token.feed(byte);

@@ -29,6 +29,7 @@ mod origin_match;
 #[path = "orthogonal_blob_request_line.rs"]
 mod request_line;
 use head_fields::HeadFields;
+pub(crate) use head_fields::NativeContentType;
 use head_hex::{HexField, HexPayload};
 use head_semantics::HeadScan;
 use header_admission::HeaderPool;
@@ -284,7 +285,7 @@ pub(crate) struct WireHead<'o> {
 
 impl<'o> WireHead<'o> {
     pub(crate) fn parse(&self, cors: &mut Cors<'o>, data: bool) -> Result<Head<'_>> {
-        self.scan.finish(&self.bytes, data, |origin| cors.0 = origin)
+        self.scan.parse(&self.bytes, cors, data)
     }
 
     #[cfg(test)]
@@ -334,30 +335,6 @@ pub(crate) struct Head<'a> {
     pub(crate) fields: HeadFields<'a>,
 }
 #[cfg(test)]
-pub(crate) fn parse_head<'a>(
-    bytes: &'a [u8],
-    origins: &[String],
-    cors: &mut String,
-    data: bool,
-) -> Result<Head<'a>> {
-    let scan = scan_test_head(bytes, origins)?;
-    scan.finish(bytes, data, |origin| {
-        if let Some(origin) = origin {
-            *cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
-        }
-    })
-}
-#[cfg(test)]
-pub(crate) fn parse_borrowed_head<'a, 'o>(
-    bytes: &'a [u8],
-    origins: &'o [String],
-    cors: &mut Cors<'o>,
-    data: bool,
-) -> Result<Head<'a>> {
-    let scan = scan_test_head(bytes, origins)?;
-    scan.finish(bytes, data, |origin| cors.0 = origin)
-}
-#[cfg(test)]
 fn scan_test_head<'o>(bytes: &[u8], origins: &'o [String]) -> Result<HeadScan<'o>> {
     let mut scan = HeadScan::new(origins);
     let (consumed, progress) = scan.feed(bytes);
@@ -384,13 +361,13 @@ pub(crate) fn get_request(
     if method != BlobMethod::Get && !options {
         return Err(405);
     }
-    if fields.contains_key("x-oasis7-upload-token")
+    if fields.has_upload_token()
         || !fields.content_length_is_zero_or_missing()
     {
         return Err(400);
     }
     if options {
-        if fields.get("access-control-request-method") != Some(&"GET") {
+        if !fields.matches_preflight_method(BlobMethod::Get) {
             return Err(400);
         }
         if !fields.allows_requested_headers(compact_fields::HeaderList::Get) {
@@ -398,19 +375,13 @@ pub(crate) fn get_request(
         }
     }
     let raw = decode_header_hex(
-        fields
-            .get("x-oasis7-signed-request")
-            .copied()
-            .unwrap_or_default(),
+        fields.signed_request.unwrap_or_default(),
         4096,
         admission,
         carrier,
     )?;
     let certificate = decode_header_hex(
-        fields
-            .get("x-oasis7-session-certificate")
-            .copied()
-            .unwrap_or_default(),
+        fields.certificate.unwrap_or_default(),
         256,
         admission,
         carrier,
