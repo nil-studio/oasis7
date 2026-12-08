@@ -1,13 +1,8 @@
 //! A consumed, self-reported sink is not a durable-original/acceptance proof.
 use super::*;
+use oasis7_formal_fixture_support::fixtures::{self as signing, incremental as fixture};
 use oasis7_formal_protocol::{
-    controlled_authority::{
-        formal::{
-            self,
-            test_fixtures::{self as signing, incremental as fixture},
-        },
-        replicated_protocol::ArtifactRole,
-    },
+    controlled_authority::{formal, replicated_protocol::ArtifactRole},
     incremental_history::{CatalogRootV1, HeaderPreparation},
     incremental_material::{
         CoreBudget, CoreError, CoreRequest, FactBudget, OriginalObjectReader,

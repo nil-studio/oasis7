@@ -104,4 +104,5 @@ oasis7_world_state = { path = "../oasis7_world_state", features = ["test-support
 oasis7_world_incremental = { path = "../oasis7_world_incremental", features = ["test-support"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 oasis7_distfs = { path = "../oasis7_distfs" }
