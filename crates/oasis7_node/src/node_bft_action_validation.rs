@@ -237,8 +237,10 @@ impl NodeRuntime {
                     ),
                 });
             }
-            let envelope =
-                governance_auth::decode_authenticated_payload(config, action.payload_cbor.as_slice())?;
+            let envelope = governance_auth::decode_authenticated_payload(
+                config,
+                action.payload_cbor.as_slice(),
+            )?;
             execution_hook
                 .validate_bft_action_payload(action.payload_cbor.as_slice())
                 .map_err(|reason| NodeError::Consensus { reason })?;
