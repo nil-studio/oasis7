@@ -12,9 +12,11 @@ use oasis7_formal_protocol::incremental_execution::{ExecutionError, ExecutionFen
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
 use oasis7_world_state::{
     control_page_cbor::{ControlPageError, OwnedTickDomainEvent},
+    state::TickMaterialLedgerEdits,
     world_rules::{
         OrganizationActivityCloseDelta, OrganizationActivityStage, OrganizationAvailabilityDelta,
         OrganizationAvailabilityError, OrganizationAvailabilityRead, OrganizationCaseDelta,
+        OrganizationDepositDelta,
         OrganizationRegistrationDelta, WorldRuleReceiptV1,
     },
 };
@@ -22,6 +24,12 @@ use std::{mem::size_of, sync::Arc};
 
 #[path = "paged_tick_organization_authority.rs"]
 mod authority;
+// dark: #8600
+#[path = "paged_tick_direct_estate_deposit.rs"]
+mod direct_deposit;
+// dark: #8600
+#[path = "paged_tick_organization_custody.rs"]
+mod custody;
 #[path = "paged_tick_organization_install.rs"]
 mod install;
 
@@ -95,11 +103,25 @@ enum OrganizationEffect {
     Availability(OrganizationAvailabilityDelta),
     Close(OrganizationActivityCloseDelta),
     Case(OrganizationCaseDelta),
+    Deposit(Box<OrganizationDepositDelta>),
 }
 
 enum Entry<'a> {
     Evidence(&'a ReservedValue<OrganizationEvidence<'a>>),
     Effect(Box<InstallEffect>, MemoryReservation),
+}
+
+struct EntryGrowth<'a> {
+    entries: Vec<Entry<'a>>,
+    fee: MemoryReservation,
+}
+
+impl<'a> EntryGrowth<'a> {
+    fn apply(mut self, rows: &mut OrganizationRows<'a>) {
+        self.entries.append(&mut rows.entries);
+        drop(std::mem::replace(&mut rows.entries, self.entries));
+        rows.backing = self.fee;
+    }
 }
 
 /// A sparse candidate over one retained base. Pending receipt data and the
@@ -148,13 +170,13 @@ impl<'a> OrganizationRows<'a> {
         Ok(())
     }
 
-    fn reserve_next(
-        &mut self,
+    fn prepare_next(
+        &self,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
-    ) -> Result<()> {
+    ) -> Result<Option<EntryGrowth<'a>>> {
         if self.entries.len() < self.entries.capacity() {
-            return Ok(());
+            return Ok(None);
         }
         let count = self.entries.len().checked_add(1).ok_or_else(invalid)?;
         let capacity = count.checked_next_power_of_two().ok_or_else(invalid)?;
@@ -165,13 +187,21 @@ impl<'a> OrganizationRows<'a> {
             new_bytes.checked_add(move_bytes).ok_or_else(invalid)? as u64,
         )?;
         let fee = reserve(new_bytes, maximum, ctx)?;
-        let mut next = Vec::with_capacity(capacity);
-        if next.capacity() != capacity {
+        let entries = Vec::with_capacity(capacity);
+        if entries.capacity() != capacity {
             return Err(invalid());
         }
-        next.append(&mut self.entries);
-        drop(std::mem::replace(&mut self.entries, next));
-        self.backing = fee;
+        Ok(Some(EntryGrowth { entries, fee }))
+    }
+
+    fn reserve_next(
+        &mut self,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<()> {
+        if let Some(growth) = self.prepare_next(maximum, ctx)? {
+            growth.apply(self);
+        }
         Ok(())
     }
 
@@ -306,6 +336,7 @@ impl<'a> OrganizationRows<'a> {
                         OrganizationEffect::Case(row) => {
                             views.activity.push(OrganizationActivityStage::Case(row))
                         }
+                        OrganizationEffect::Deposit(row) => views.activity.push(row.stage()),
                     }
                 }
                 None => break,
@@ -353,6 +384,20 @@ impl<'a> OrganizationRows<'a> {
         maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     ) -> Result<OrganizationPreparation> {
+        self.prepare_with_material_sources(event, now, actors, loans, None, maximum, ctx)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn prepare_with_material_sources(
+        &self,
+        event: &DomainEvent,
+        now: u64,
+        actors: Option<&AgentRows<'_>>,
+        loans: &[OrganizationInputLoan<'_>],
+        material_edits: Option<&TickMaterialLedgerEdits>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<OrganizationPreparation> {
         ctx.contribute(|ctx| {
             self.qualify(ctx)?;
             let DomainEvent::WorldRuleCommitted {
@@ -367,6 +412,7 @@ impl<'a> OrganizationRows<'a> {
                 .with_staged(&views.availability)
                 .with_staged_activity(&views.activity)
                 .with_staged_governance(&views.governance);
+            let read = material_edits.map_or(read, |edits| read.with_latest_material_edits(edits));
             if let Some(rejection) = self.check_authority(event, read, &views.receipts, ctx)? {
                 return Ok(OrganizationPreparation::Rejected(rejection));
             }
@@ -429,14 +475,11 @@ impl<'a> OrganizationRows<'a> {
             };
             match delta {
                 Ok(Some(delta)) => {
-                    let target = MailboxTarget::read(
-                        event,
-                        &self.base.state,
-                        &views.activity,
-                        actors,
-                        maximum,
-                        ctx,
-                    )?;
+                    let target = if material_edits.is_none() {
+                        MailboxTarget::read(event, &self.base.state, &views.activity, actors, maximum, ctx)?
+                    } else {
+                        None
+                    };
                     let body = ctx.clone_tick_domain_event_graph(event, maximum)?;
                     let storage = reserve(size_of::<PreparedOrganization>(), maximum, ctx)?;
                     Ok(OrganizationPreparation::Changed(Box::new(
@@ -479,7 +522,7 @@ impl<'a> OrganizationRows<'a> {
             let mut structural =
                 prepared
                     .delta
-                    .install_backing(&self.base.state, &self.entries, maximum, ctx)?;
+                    .install_backing(&self.base.state, &self.entries, false, maximum, ctx)?;
             let mut strings = prepared.delta.install_strings(maximum, ctx)?;
             let body = prepared.body.take().expect("prepared organization event");
             let mut mailbox = Publication::prepare(
@@ -518,6 +561,7 @@ impl<'a> OrganizationRows<'a> {
                     delta: prepared.delta,
                     strings,
                     mailbox,
+                    shared_custody: false,
                     fee: prepared.fee,
                 }),
                 storage,
@@ -572,6 +616,7 @@ struct InstallEffect {
     delta: OrganizationEffect,
     strings: install::InstallStrings,
     mailbox: Publication,
+    shared_custody: bool,
     fee: MemoryReservation,
 }
 
@@ -622,7 +667,7 @@ impl OrganizationInstall {
                 .expect("same-pool prepaid organization state");
         }
         for row in self.writes {
-            row.delta.write(&mut world.state, row.strings);
+            row.delta.write(&mut world.state, row.strings, row.shared_custody);
             row.mailbox.write(&mut world.state);
         }
         Ok(())
@@ -696,7 +741,7 @@ impl OrganizationEffect {
             Self::Availability(delta) => delta.activity.as_ref(),
             Self::Registration(delta) => delta.activity.as_ref(),
             Self::Case(delta) => delta.activity.as_ref(),
-            Self::Close(_) => None,
+            Self::Close(_) | Self::Deposit(_) => None,
         };
         row.map(|(id, at)| (id.as_str(), *at))
     }
@@ -793,13 +838,7 @@ impl Publication {
         maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     ) -> Result<Self> {
-        let mut owned = Self {
-            events: std::collections::VecDeque::new(),
-            event_fees: Vec::new(),
-            recipient: None,
-            _event_backing: reserve(0, maximum, ctx)?,
-            _fee_backing: reserve(0, maximum, ctx)?,
-        };
+        let mut owned = Self::empty(maximum, ctx)?;
         if let Some(MailboxTarget {
             key,
             source_len,
@@ -830,6 +869,19 @@ impl Publication {
             owned.recipient = Some((key, source_len));
         }
         Ok(owned)
+    }
+
+    fn empty(
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<Self> {
+        Ok(Self {
+            events: std::collections::VecDeque::new(),
+            event_fees: Vec::new(),
+            recipient: None,
+            _event_backing: reserve(0, maximum, ctx)?,
+            _fee_backing: reserve(0, maximum, ctx)?,
+        })
     }
 
     fn matches_actor(&self, world: &WorldState) -> bool {

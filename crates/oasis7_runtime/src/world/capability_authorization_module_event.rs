@@ -45,12 +45,13 @@ enum Domain {
     Ordinary,
     Charge,
     ModuleInstance(u64),
+    Rule(u64),
 }
 
 impl Domain {
     fn has_cause(self, event: &WorldEvent) -> bool {
         match self {
-            Self::ModuleInstance(action_id) => {
+            Self::ModuleInstance(action_id) | Self::Rule(action_id) => {
                 event.caused_by == Some(CausedBy::Action(action_id))
             }
             Self::Ordinary | Self::Charge => event.caused_by.is_none(),
@@ -75,6 +76,10 @@ impl Domain {
                         | crate::DomainEvent::ModuleUpgraded { .. }
                         | crate::DomainEvent::ModuleRollbackApplied { .. }
                 )
+            ),
+            Self::Rule(action_id) => matches!(
+                body,
+                WorldEventBody::RuleDecisionRecorded(record) if record.action_id == action_id
             ),
         }
     }
@@ -166,6 +171,20 @@ impl TrustedCommandStage<'_> {
             precheck,
             apply,
         )
+    }
+
+    pub(super) fn append_indexed_rule_event<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(io, event, Domain::Rule(action_id), |_, _| Ok(()), |_, _| Ok(()))
     }
 
     fn append_owned_module_event<R, W, C>(

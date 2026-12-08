@@ -39,11 +39,11 @@ pub(super) use indexed_memory::IndexedCommandParts;
 #[path = "paged_command_sandbox.rs"]
 mod indexed_sandbox;
 // dark: #8600
+#[path = "paged_command_visual.rs"]
+mod indexed_visual;
 #[allow(dead_code)]
 #[path = "capability_authorization_module_raw.rs"]
 pub(in crate::world) mod module_raw;
-#[path = "paged_command_visual.rs"]
-mod indexed_visual;
 pub use indexed_sandbox::PaidCommandWorkerFailure;
 pub(in crate::world) use indexed_sandbox::raw::PaidRawModuleFailure;
 #[cfg(test)]
@@ -67,16 +67,41 @@ pub(super) use module_call_ports::{
 
 // dark: #8600
 #[allow(dead_code)]
+#[path = "capability_authorization_module_rule_input.rs"]
+pub(in crate::world) mod module_rule_input;
+
+// dark: #8600
+#[allow(dead_code)]
 #[path = "capability_authorization_module_event.rs"]
 mod module_event;
+
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_module_instance_schedule.rs"]
+pub(in crate::world) mod module_instance_schedule;
 
 // dark: #8600
 #[allow(dead_code)]
 #[path = "capability_authorization_module_charge.rs"]
 pub(in crate::world) mod module_charge;
 
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_module_intent.rs"]
+mod module_intent;
+
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_module_target.rs"]
+pub(in crate::world) mod module_target;
+
 #[path = "capability_authorization_module_hot_target.rs"]
 mod module_hot_target;
+
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_rule_output.rs"]
+pub(in crate::world) mod rule_output;
 
 pub(super) struct PreparedCapabilityAuthorizationProjection {
     pub(super) capability_grants_v2: BTreeMap<String, JsonValue>,
