@@ -30,124 +30,54 @@ impl PreparedMaterialTransit {
         now: WorldTime,
         reserved: bool,
     ) -> Result<Self, WorldError> {
-        let DomainEvent::MaterialTransitStarted {
-            job_id,
-            requester_agent_id,
-            from_ledger,
-            to_ledger,
-            kind,
-            amount,
-            distance_km,
-            loss_bps,
-            priority,
-            route_id,
-            path_id,
-            route_ids,
-            tariff_electricity_total,
-            reroute_count,
-            ready_at,
-        } = event
-        else {
-            unreachable!()
-        };
-        if state.pending_material_transits.contains_key(job_id)
-            || state.settled_logistics_transit_ids.contains(job_id)
-        {
-            return Err(invalid(format!(
-                "material transit job already settled or pending: job_id={job_id}"
-            )));
-        }
+        let transit = material_replay::TransitStartReplay::from_event(event)
+            .expect("material transit start event");
+        let plan = material_replay::plan_material_transit_start(
+            &mut material_replay::HotMaterialReplay(state),
+            transit,
+            reserved,
+        )
+        .map_err(material_replay::hot_replay_error)?;
+
         let mut route_updates = BTreeMap::new();
-        for route_id in route_ids {
-            let mut route = route_updates
-                .get(route_id)
-                .or_else(|| state.logistics_routes.get(route_id))
-                .cloned()
-                .ok_or_else(|| {
-                    invalid(format!(
-                        "logistics route not found for transit: route_id={route_id}"
-                    ))
-                })?;
-            if !route.available
-                || route.capacity_units <= 0
-                || route.reserved_capacity_units.saturating_add(*amount) > route.capacity_units
-            {
-                return Err(invalid(format!(
-                    "logistics route capacity unavailable for transit: route_id={route_id}"
-                )));
-            }
-            route.reserved_capacity_units = route.reserved_capacity_units.saturating_add(*amount);
-            route_updates.insert(route_id.clone(), route);
+        for (key, amount) in plan.route_updates() {
+            let mut route = state.logistics_routes[key].clone();
+            route.reserved_capacity_units = amount;
+            route_updates.insert(key.to_owned(), route);
         }
+
         let mut agents = BTreeMap::new();
-        if *tariff_electricity_total > 0 {
-            let mut payer = state
-                .agents
-                .get(requester_agent_id)
-                .cloned()
-                .ok_or_else(|| WorldError::AgentNotFound {
-                    agent_id: requester_agent_id.clone(),
-                })?;
-            let available = payer.state.resources.get(ResourceKind::Electricity);
-            if available < *tariff_electricity_total {
-                return Err(invalid(format!(
-                    "logistics tariff escrow insufficient: requested={} available={} agent={requester_agent_id}",
-                    tariff_electricity_total, available
-                )));
+        if plan.touch_actor {
+            let mut requester = state.agents[transit.actor].clone();
+            if let Some(balance) = plan.electricity {
+                requester
+                    .state
+                    .resources
+                    .set(ResourceKind::Electricity, balance)
+                    .expect("validated transit electricity");
             }
-            payer
-                .state
-                .resources
-                .remove(ResourceKind::Electricity, *tariff_electricity_total)
-                .map_err(|err| invalid(format!("logistics tariff escrow failed: {err:?}")))?;
-            payer.last_active = now;
-            agents.insert(requester_agent_id.clone(), payer);
-        } else if let Some(mut requester) = state.agents.get(requester_agent_id).cloned() {
             requester.last_active = now;
-            agents.insert(requester_agent_id.clone(), requester);
+            agents.insert(transit.actor.into(), requester);
         }
-        let (_, world) = normalized_materials(state);
+
         let world_id = MaterialLedgerId::world();
-        let mut ledgers = BTreeMap::from([(world_id.clone(), world)]);
-        if from_ledger != &world_id {
-            ledgers.insert(
-                from_ledger.clone(),
-                state
-                    .material_ledgers
-                    .get(from_ledger)
-                    .cloned()
-                    .unwrap_or_default(),
-            );
+        let mut ledgers =
+            BTreeMap::from([(world_id.clone(), normalized_world_materials(state).clone())]);
+        let source_ledger = ledgers.entry(transit.from.clone()).or_insert_with(|| {
+            state
+                .material_ledgers
+                .get(transit.from)
+                .cloned()
+                .unwrap_or_default()
+        });
+        if let Some(balance) = plan.source {
+            material_replay::write_material_balance(source_ledger, transit.kind, balance);
         }
-        if !reserved {
-            remove_material_balance_for_ledger(&mut ledgers, from_ledger, kind, *amount)
-                .map_err(|reason| invalid(format!("material transit reserve failed: {reason}")))?;
-        }
-        let materials = ledgers.get(&world_id).cloned().unwrap_or_default();
         Ok(Self {
             event: event.clone(),
+            materials: ledgers[&world_id].clone(),
             ledgers,
-            materials,
-            pending: Some((
-                *job_id,
-                Some(MaterialTransitJobState {
-                    job_id: *job_id,
-                    requester_agent_id: requester_agent_id.clone(),
-                    from_ledger: from_ledger.clone(),
-                    to_ledger: to_ledger.clone(),
-                    kind: kind.clone(),
-                    amount: *amount,
-                    distance_km: *distance_km,
-                    loss_bps: *loss_bps,
-                    priority: *priority,
-                    route_id: route_id.clone(),
-                    path_id: path_id.clone(),
-                    route_ids: route_ids.clone(),
-                    tariff_electricity_total: *tariff_electricity_total,
-                    reroute_count: *reroute_count,
-                    ready_at: *ready_at,
-                }),
-            )),
+            pending: Some((transit.job_id, Some(transit.pending()))),
             route_updates,
             completed_route_ids: BTreeSet::new(),
             path: None,
