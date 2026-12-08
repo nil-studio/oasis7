@@ -1440,11 +1440,14 @@ def _scan_function_body(body_tokens, rule):
 # this registry at root-call granularity, never at Action variant granularity.
 _RUNTIME_SEED_NAMES = frozenset({
     'trusted_runtime_envelope_seed_v1', 'read_runtime_envelope_in_frame_v1',
+    'runtime_envelope_strict_impl_v1',
 })
 _RUNTIME_SEED_REFERENCES = {
     'crates/oasis7_client_api/src/consensus_action_wire.rs': (
+        (None, 'mod runtime_envelope_strict_impl_v1;'),
+        (None, 'pub use runtime_envelope_strict_impl_v1::decode_strict_runtime_envelope_v1;'),
         (None, '''pub mod trusted_runtime_envelope_seed_v1 {
-            pub use super::strict::read_runtime_envelope_in_frame_v1;
+            pub use super::runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1;
         }'''),
     ),
     'crates/oasis7_client_api/src/consensus_action_wire_strict.rs': (
