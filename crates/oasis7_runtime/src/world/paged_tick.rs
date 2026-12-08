@@ -209,6 +209,44 @@ where
             .with_io(|tx, _, _, ctx| tx.contribute(|_| ctx.contribute(f)))
     }
 
+    fn prepare_organization_with_latest_actors(
+        &self,
+        event: &DomainEvent,
+        loans: &[organization::OrganizationInputLoan<'_>],
+        maximum: usize,
+    ) -> Result<organization::OrganizationPreparation, PagedActionError> {
+        self.contribute(|ctx| {
+            self.organization.prepare_with_sources(
+                event, self.clock.time(), Some(&self.agents), loans, maximum, ctx,
+            )
+        })
+    }
+
+    /// The FIFO driver calls this immediately after accepting a release. The
+    /// loan reads the native installed key even when the event used an alias.
+    fn organization_release_loan<'read>(
+        &'read self,
+        event: &DomainEvent,
+        position: usize,
+    ) -> Result<Option<organization::OrganizationInputLoan<'read>>, PagedActionError> {
+        let DomainEvent::AgentClaimReleaseRequested { target_agent_id, .. } = event else {
+            return Ok(None);
+        };
+        self.contribute(|ctx| {
+            let Some((key, claim)) = self.claims.accepted_release(target_agent_id, ctx)? else {
+                return Err(PagedActionError::Invalid("tick organization accepted release source"));
+            };
+            Ok(Some(organization::OrganizationInputLoan::activity(
+                position,
+                oasis7_world_state::world_rules::OrganizationActivityStage::AgentClaim {
+                    key,
+                    row: Some(claim),
+                },
+                ctx,
+            )?))
+        })
+    }
+
     fn next_front(&self, maximum: usize) -> Result<Option<FrontData>, PagedActionError> {
         self.control
             .with_control(|tx, source, sink, ctx| {
