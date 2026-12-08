@@ -9,7 +9,7 @@ use oasis7_formal_protocol::{
     native_environment,
 };
 pub mod fixtures {
-    oasis7_formal_fixture_source::define_fixtures!();
+    oasis7_formal_fixture_source::define_fixtures!(crate);
 }
 
 #[cfg(test)]

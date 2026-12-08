@@ -4,11 +4,13 @@
 pub const FROZEN_GEN_RUNTIME_HISTORY_V1: &[u8; 492] =
     include_bytes!("../tests/fixtures/runtime_history/gen.bin");
 
+// The caller explicitly supplies its protocol module owner; the source crate
+// has no protocol dependency and must not resolve these paths against itself.
 #[macro_export]
 macro_rules! define_fixtures {
-    () => {
-use crate::controlled_authority::formal::*;
-use crate::controlled_authority::replicated_protocol::{ArtifactRole, EndpointRole};
+    ($owner:ident) => {
+use $owner::controlled_authority::formal::*;
+use $owner::controlled_authority::replicated_protocol::{ArtifactRole, EndpointRole};
 use ed25519_dalek::{Signer, SigningKey};
 use std::collections::BTreeMap;
 
@@ -422,7 +424,7 @@ pub fn recovery_fixture_with_profile(
         } else {
             fencing::SealedTailKindV1::Prepared
         },
-        request: Some(crate::controlled_authority::LocalRequestIdentity {
+        request: Some($owner::controlled_authority::LocalRequestIdentity {
             verified_subject: "writer".into(),
             operation_domain: "formal-execution".into(),
             nonce_scope: "world".into(),
@@ -440,7 +442,7 @@ pub fn recovery_fixture_with_profile(
         primary_receipt_digest: None,
         replica_receipt_digest: None,
     };
-    let head = crate::controlled_authority::replicated_protocol::HeadAnchor {
+    let head = $owner::controlled_authority::replicated_protocol::HeadAnchor {
         position: 1,
         decision_hash: cut.head().record_id,
         qualified: true,
@@ -603,15 +605,15 @@ pub mod incremental {
 //! Shared cryptographic IWS fixture for protocol and actual storage consumers.
 //! No deployment, full material closure or durable-domain evidence is implied.
 use super as fixture;
-use crate::controlled_authority::formal::{incremental::*, *};
-use crate::controlled_authority::replicated_protocol::ArtifactRole;
-use crate::incremental_execution::{ExecutionFactKindV1, ExecutionFactRefV1, RootSetV1};
-use crate::incremental_history::{
+use $owner::controlled_authority::formal::{incremental::*, *};
+use $owner::controlled_authority::replicated_protocol::ArtifactRole;
+use $owner::incremental_execution::{ExecutionFactKindV1, ExecutionFactRefV1, RootSetV1};
+use $owner::incremental_history::{
     CatalogRootV1, GenesisConfigV1, HeaderPreparation, PreparedHistoryV1,
 };
 use oasis7_proto::memory_budget::{MemoryBudget, ReservedValue};
 pub struct Empty;
-impl crate::incremental_state::MerkleNodeReader for Empty {
+impl $owner::incremental_state::MerkleNodeReader for Empty {
     type Node = Vec<u8>;
     fn read_node(&self, _: &str, _: usize) -> Result<Option<Vec<u8>>, String> {
         Err("unexpected nonempty fixture page".into())
@@ -669,7 +671,7 @@ pub fn genesis_config(native: [u8; 32]) -> GenesisConfigV1 {
 }
 pub fn setup_with_state(
     memory: MemoryBudget,
-    state: [crate::incremental_state::StateRootV1; 6],
+    state: [$owner::incremental_state::StateRootV1; 6],
 ) -> Setup {
     setup_with_roots(memory, [4; 32], None, Some(state))
 }
@@ -687,7 +689,7 @@ pub struct FixtureExecutionArtifactRefsV1 {
 pub fn setup_with_config_and_state(
     memory: MemoryBudget,
     config: GenesisConfigV1,
-    state: [crate::incremental_state::StateRootV1; 6],
+    state: [$owner::incremental_state::StateRootV1; 6],
     refs: FixtureExecutionArtifactRefsV1,
 ) -> Setup {
     setup_with_config_roots(
@@ -703,7 +705,7 @@ pub fn setup_with_config_and_state(
 pub fn setup_with_config_state_and_facts(
     memory: MemoryBudget,
     config: GenesisConfigV1,
-    state: [crate::incremental_state::StateRootV1; 6],
+    state: [$owner::incremental_state::StateRootV1; 6],
     refs: FixtureExecutionArtifactRefsV1,
     extra_genesis_facts: &[ExecutionFactRefV1],
 ) -> Setup {
@@ -719,7 +721,7 @@ fn setup_with_roots(
     memory: MemoryBudget,
     native: [u8; 32],
     refs: Option<[[u8; 32]; 4]>,
-    state_roots: Option<[crate::incremental_state::StateRootV1; 6]>,
+    state_roots: Option<[$owner::incremental_state::StateRootV1; 6]>,
 ) -> Setup {
     setup_with_config_roots(memory, genesis_config(native), refs, state_roots)
 }
@@ -727,7 +729,7 @@ fn setup_with_config_roots(
     memory: MemoryBudget,
     config: GenesisConfigV1,
     refs: Option<[[u8; 32]; 4]>,
-    state_roots: Option<[crate::incremental_state::StateRootV1; 6]>,
+    state_roots: Option<[$owner::incremental_state::StateRootV1; 6]>,
 ) -> Setup {
     setup_with_config_roots_and_facts(memory, config, refs, state_roots, &[])
 }
@@ -735,7 +737,7 @@ fn setup_with_config_roots_and_facts(
     memory: MemoryBudget,
     config: GenesisConfigV1,
     refs: Option<[[u8; 32]; 4]>,
-    state_roots: Option<[crate::incremental_state::StateRootV1; 6]>,
+    state_roots: Option<[$owner::incremental_state::StateRootV1; 6]>,
     extra_genesis_facts: &[ExecutionFactRefV1],
 ) -> Setup {
     let (mut certificate, _, legacy, _) = fixture::initial();
@@ -804,7 +806,7 @@ fn setup_with_config_roots_and_facts(
     let fact_count = extra_genesis_facts
         .len()
         .checked_add(1)
-        .filter(|count| *count <= crate::incremental_execution::EXECUTION_MAX_FACTS)
+        .filter(|count| *count <= $owner::incremental_execution::EXECUTION_MAX_FACTS)
         .expect("fixture GEN fact limit");
     assert!(
         extra_genesis_facts
@@ -914,7 +916,7 @@ pub fn core_objects(
     history: &PreparedHistoryV1,
 ) -> (
     CoreOriginals,
-    ReservedValue<crate::incremental_history::CatalogDeltaV1>,
+    ReservedValue<$owner::incremental_history::CatalogDeltaV1>,
 ) {
     use oasis7_proto::memory_budget::MemoryClass;
     let mut workspace = s.memory.reserve(128 * 1024, MemoryClass::Ordinary).unwrap();
@@ -956,10 +958,10 @@ pub fn core_objects(
 
 /// Tiny original byte fixture. These executable bytes are never run.
 pub fn native_fixture() -> (
-    crate::native_environment::NativeExecutionEnvironmentV1,
+    $owner::native_environment::NativeExecutionEnvironmentV1,
     Vec<Vec<u8>>,
 ) {
-    use crate::native_environment::*;
+    use $owner::native_environment::*;
     let raw = vec![b"native-executable".to_vec(), b"native-build".to_vec()];
     let components = raw
         .iter()
