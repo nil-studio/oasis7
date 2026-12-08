@@ -91,7 +91,9 @@ fn instance_lane_accepts_only_three_literal_bodies_and_exact_action_cause() {
 #[test]
 fn actual_instance_append_gates_metadata_pool_domain_before_callbacks() {
     use crate::world::World;
-    use crate::world::paged_actions::tests::{bootstrap, limits, pages, parent, quota, work};
+    use crate::world::paged_actions::tests::{
+        bootstrap, limits, owner_world, pages, parent, quota, work,
+    };
     use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
     use oasis7_proto::memory_budget::MemoryBudget;
     use oasis7_world_state::control_page_cbor::ControlPageContext;
@@ -117,7 +119,7 @@ fn actual_instance_append_gates_metadata_pool_domain_before_callbacks() {
         let mut sink = p.clone();
         let io =
             IndexedCommandControl::new(&mut tx, &p, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
-        let mut stage = TrustedCommandStage::new_indexed(&owner.state().world, &io).unwrap();
+        let mut stage = TrustedCommandStage::new_indexed(owner_world(&owner), &io).unwrap();
         let cause = CausedBy::Action(7);
         let meta = stage.current_event_metadata(Some(&cause));
         let mut source = WorldEvent {
