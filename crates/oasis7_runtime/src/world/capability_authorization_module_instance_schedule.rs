@@ -2,10 +2,12 @@
 //! mutation; this is not the final durable/zero-allocation installation seam.
 use super::*;
 use crate::world::module_tick_runtime::{
-    MODULE_SCHEDULE_RECORD_MISSING, prepare_module_instance_schedule_with,
+    MODULE_SCHEDULE_RECORD_MISSING, module_has_tick_subscription_with_work,
+    prepare_module_instance_schedule_with,
 };
 use crate::world::paged_actions::PagedActionError;
 use crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView;
+use crate::world::paged_actions::commands::authorization::tick::module_read_view::paid_module_record_key;
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -36,6 +38,81 @@ fn lookup<C: FnMut() -> bool>(
             .ok_or(PagedActionError::Invalid("instance schedule lookup"))? as u64,
     )?;
     Ok(())
+}
+
+fn prepare_schedule_entry<C: FnMut() -> bool>(
+    stage: &TrustedCommandStage<'_>,
+    key: &str,
+    next: Option<u64>,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<PreparedModuleInstanceSchedule> {
+    lookup(stage.module_tick_schedule.len(), key, ctx)?;
+    let old = stage.module_tick_schedule.get_key_value(key);
+    let mut key_bytes = 0usize;
+    let n = stage.module_tick_schedule.len();
+    ctx.charge_work(n as u64 * 2 + 1, 0)?;
+    for id in stage.module_tick_schedule.keys() {
+        ctx.charge_work(1, size_of::<String>() as u64)?;
+        key_bytes = add(key_bytes, id.capacity())?;
+    }
+    let count = if old.is_some() {
+        n
+    } else if next.is_some() {
+        add(n, 1)?
+    } else {
+        n
+    };
+    let count = if old.is_some() && next.is_none() {
+        count - 1
+    } else {
+        count
+    };
+    if let Some((id, _)) = old {
+        if next.is_none() {
+            key_bytes = key_bytes
+                .checked_sub(id.capacity())
+                .ok_or(PagedActionError::Invalid("schedule old key"))?;
+        }
+        ctx.charge_work(1, id.capacity() as u64)?;
+    } else if next.is_some() {
+        key_bytes = add(key_bytes, key.len())?;
+    }
+    // Admit future lookup/insert/delete plus old/new key destruction. Source
+    // assertion get and eventual insert/remove are distinct private searches.
+    lookup(add(n, 1)?, key, ctx)?;
+    lookup(add(n, 1)?, key, ctx)?;
+    ctx.charge_work(
+        4,
+        add(
+            add(size_of::<PreparedModuleInstanceSchedule>(), key.len())?,
+            tree(add(n, 1)?)?,
+        )? as u64,
+    )?;
+    let retained = add(tree(count.max(1))?, key_bytes)?;
+    let temporary = add(size_of::<PreparedModuleInstanceSchedule>(), key.len())?;
+    if add(retained, temporary)? > maximum {
+        return Err(PagedActionError::Invalid("instance schedule maximum"));
+    }
+    let replacement = ctx
+        .memory_budget()
+        .reserve(retained, MemoryClass::Ordinary)?;
+    let temporary = ctx
+        .memory_budget()
+        .reserve(temporary, MemoryClass::Ordinary)?;
+    let owned = key.to_owned();
+    Ok(PreparedModuleInstanceSchedule {
+        key: Some(owned),
+        next,
+        stage: stage as *const _ as usize,
+        event_id: stage.next_event_id,
+        event_era: stage.next_event_id_era,
+        time: stage.now,
+        count: n,
+        previous: old.map(|(_, v)| *v),
+        replacement,
+        _temporary: temporary,
+    })
 }
 pub(in crate::world) struct PreparedModuleInstanceSchedule {
     key: Option<String>,
@@ -124,23 +201,14 @@ impl TrustedCommandStage<'_> {
                         self.now,
                         |module, version, _| {
                             let mut ctx = loan.borrow_mut();
-                            let length = add(add(module.len(), 1)?, version.len())?;
-                            let peak = length
-                                .max(8)
-                                .checked_mul(3)
-                                .ok_or(PagedActionError::Invalid("schedule record key"))?;
-                            ctx.charge_work(8, peak as u64)?;
-                            let _key_fee = ctx
-                                .memory_budget()
-                                .reserve(add(size_of::<String>(), peak)?, MemoryClass::Ordinary)?;
-                            let key = crate::ModuleRegistry::record_key(module, version);
-                            if let Some(record) = modules.record(&key, &mut **ctx)? {
+                            let key = paid_module_record_key(module, version, maximum, &mut ctx)?;
+                            if let Some(record) = modules.record(key.as_str(), &mut **ctx)? {
                                 Ok(&record.manifest)
                             } else {
                                 Err(construct_module_business_error(
                                     ModuleBusinessErrorParts::ModuleChangeInvalid {
                                         prefix: MODULE_SCHEDULE_RECORD_MISSING,
-                                        value: &key,
+                                        value: key.as_str(),
                                     },
                                     &mut ctx,
                                 )?
@@ -153,73 +221,81 @@ impl TrustedCommandStage<'_> {
                     let Some((key, next)) = selected else {
                         return Ok(None);
                     };
-                    lookup(self.module_tick_schedule.len(), key, ctx)?;
-                    let old = self.module_tick_schedule.get_key_value(key);
-                    let mut key_bytes = 0usize;
-                    let n = self.module_tick_schedule.len();
-                    ctx.charge_work(n as u64 * 2 + 1, 0)?;
-                    for id in self.module_tick_schedule.keys() {
-                        ctx.charge_work(1, size_of::<String>() as u64)?;
-                        key_bytes = add(key_bytes, id.capacity())?;
+                    prepare_schedule_entry(self, key, next, maximum, ctx).map(Some)
+                })
+            })
+        })
+    }
+
+    /// The original registry ModuleEvent updates its module-id schedule from
+    /// the latest record's Tick subscription. This shares the exact same
+    /// Stage map reservation/install primitive as lifecycle instance events.
+    pub(in crate::world) fn prepare_indexed_module_event_schedule<R, W, C>(
+        &self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        modules: ModuleReadView<'_>,
+        event: &crate::ModuleEvent,
+        maximum: usize,
+    ) -> Result<Option<PreparedModuleInstanceSchedule>>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        use crate::ModuleEventKind;
+        use oasis7_world_state::control_page_cbor::ModuleBusinessErrorParts;
+
+        self.check_indexed_control(io)?;
+        io.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.contribute(|ctx| {
+                    ctx.qualify_owned_control_allocations()?;
+                    let fees = self
+                        .indexed_seed_fees
+                        .as_ref()
+                        .ok_or(PagedActionError::Invalid("instance schedule funding"))?;
+                    if !fees.schedule.uses_budget(ctx.memory_budget()) {
+                        return Err(PagedActionError::Invalid("instance schedule pool"));
                     }
-                    let count = if old.is_some() {
-                        n
-                    } else if next.is_some() {
-                        add(n, 1)?
-                    } else {
-                        n
-                    };
-                    let count = if old.is_some() && next.is_none() {
-                        count - 1
-                    } else {
-                        count
-                    };
-                    if let Some((id, _)) = old {
-                        if next.is_none() {
-                            key_bytes = key_bytes
-                                .checked_sub(id.capacity())
-                                .ok_or(PagedActionError::Invalid("schedule old key"))?;
+                    let selected = match &event.kind {
+                        ModuleEventKind::RegisterModule { .. }
+                        | ModuleEventKind::UpgradeModule { .. } => return Ok(None),
+                        ModuleEventKind::DeactivateModule { module_id, .. } => {
+                            Some((module_id.as_str(), None))
                         }
-                        ctx.charge_work(1, id.capacity() as u64)?;
-                    } else if next.is_some() {
-                        key_bytes = add(key_bytes, key.len())?;
-                    }
-                    // Admit future lookup/insert/delete plus old/new key destruction.
-                    // Source assertion get and the eventual insert/remove
-                    // perform separate future searches in this private map.
-                    lookup(add(n, 1)?, key, ctx)?;
-                    lookup(add(n, 1)?, key, ctx)?;
-                    ctx.charge_work(
-                        4,
-                        add(
-                            add(size_of::<PreparedModuleInstanceSchedule>(), key.len())?,
-                            tree(add(n, 1)?)?,
-                        )? as u64,
-                    )?;
-                    let retained = add(tree(count.max(1))?, key_bytes)?;
-                    let temporary = add(size_of::<PreparedModuleInstanceSchedule>(), key.len())?;
-                    if add(retained, temporary)? > maximum {
-                        return Err(PagedActionError::Invalid("instance schedule maximum"));
-                    }
-                    let replacement = ctx
-                        .memory_budget()
-                        .reserve(retained, MemoryClass::Ordinary)?;
-                    let temporary = ctx
-                        .memory_budget()
-                        .reserve(temporary, MemoryClass::Ordinary)?;
-                    let owned = key.to_owned();
-                    Ok(Some(PreparedModuleInstanceSchedule {
-                        key: Some(owned),
-                        next,
-                        stage: self as *const _ as usize,
-                        event_id: self.next_event_id,
-                        event_era: self.next_event_id_era,
-                        time: self.now,
-                        count: n,
-                        previous: old.map(|(_, v)| *v),
-                        replacement,
-                        _temporary: temporary,
-                    }))
+                        ModuleEventKind::ActivateModule {
+                            module_id, version, ..
+                        } => {
+                            let record_key = paid_module_record_key(
+                                module_id,
+                                version,
+                                maximum,
+                                ctx,
+                            )?;
+                            let Some(record) = modules.record(record_key.as_str(), ctx)? else {
+                                return Err(oasis7_world_state::control_page_cbor::construct_module_business_error(
+                                    ModuleBusinessErrorParts::ModuleChangeInvalid {
+                                        prefix: "module record missing ",
+                                        value: record_key.as_str(),
+                                    },
+                                    ctx,
+                                )?.into_fatal());
+                            };
+                            let mut work = |visits, bytes| {
+                                ctx.charge_work(visits, bytes)
+                                    .map_err(PagedActionError::from)
+                            };
+                            let scheduled = module_has_tick_subscription_with_work(
+                                &record.manifest,
+                                &mut work,
+                            )?;
+                            Some((module_id.as_str(), scheduled.then_some(self.now)))
+                        }
+                    };
+                    let Some((key, next)) = selected else {
+                        return Ok(None);
+                    };
+                    prepare_schedule_entry(self, key, next, maximum, ctx).map(Some)
                 })
             })
         })

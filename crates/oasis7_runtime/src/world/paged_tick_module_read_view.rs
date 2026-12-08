@@ -4,7 +4,7 @@ use super::super::read_view::{LatestMapFee, latest};
 use super::super::{Admitted, Update};
 use crate::world::{World, paged_actions::PagedActionError};
 use oasis7_agent_api::world_action::ModuleInstallTarget;
-use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use oasis7_wasm_abi::ModuleRecord;
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, OwnedTickModuleAdmissionFreeze, OwnedTickModuleInstallTarget,
@@ -12,6 +12,37 @@ use oasis7_world_state::control_page_cbor::{
 };
 use oasis7_world_state::state::{ModuleAdmissionFreeze, ModuleInstanceState};
 use std::{collections::BTreeMap, sync::Arc};
+
+pub(in crate::world) fn paid_module_record_key<C: FnMut() -> bool>(
+    module_id: &str,
+    version: &str,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<ReservedValue<String>, PagedActionError> {
+    let length = module_id
+        .len()
+        .checked_add(1)
+        .and_then(|n| n.checked_add(version.len()))
+        .ok_or(PagedActionError::Invalid("module record key size"))?;
+    let bytes = std::mem::size_of::<String>()
+        .checked_add(length)
+        .ok_or(PagedActionError::Invalid("module record key size"))?;
+    if bytes > maximum {
+        return Err(PagedActionError::Invalid("module record key maximum"));
+    }
+    ctx.charge_work(3, length as u64)?;
+    let fee = ctx
+        .memory_budget()
+        .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)?;
+    let mut key = String::with_capacity(length);
+    key.push_str(module_id);
+    key.push('@');
+    key.push_str(version);
+    if key.capacity() != length {
+        return Err(PagedActionError::Invalid("module record key capacity"));
+    }
+    Ok(fee.retain(key))
+}
 #[path = "paged_tick_module_read_map.rs"]
 mod map;
 #[path = "paged_tick_module_projection.rs"]
@@ -25,6 +56,7 @@ type Targets = BTreeMap<String, Update<Option<OwnedTickModuleInstallTarget>>>;
 type Text = BTreeMap<String, Update<Option<String>>>;
 type Blobs = BTreeMap<String, Update<Option<Vec<u8>>>>;
 type Freezes = BTreeMap<String, Update<Option<OwnedTickModuleAdmissionFreeze>>>;
+type Members = BTreeMap<String, Update<Option<()>>>;
 
 pub(super) struct ModuleRows<'a> {
     base: &'a World,
@@ -35,9 +67,11 @@ pub(super) struct ModuleRows<'a> {
     artifacts: Blobs,
     owners: Text,
     freezes: Freezes,
+    module_artifacts: Members,
+    cache_invalidations: Members,
     next_instance_id: u64,
     // Actual maps and their values die before node funding.
-    structures: [LatestMapFee; 7],
+    structures: [LatestMapFee; 9],
     memory: MemoryBudget,
 }
 /// Borrow the actual storage carrier; a shared base Arc can be reused without
@@ -312,6 +346,26 @@ impl<'a> ModuleReadView<'a> {
         self.check(budget)?;
         self.owners().get(key, budget, no_extra_fee)
     }
+
+    /// Membership in the runtime's module artifact hash set. The byte cache
+    /// remains a separate source and is intentionally not used as fallback.
+    pub(in crate::world) fn has_module_artifact<Q: ReadBudget>(
+        self,
+        hash: &str,
+        budget: &mut Q,
+    ) -> Result<bool, Q::Error> {
+        self.check(budget)?;
+        if let Some(rows) = self.rows() {
+            nodes(&rows.structures[7], budget)?;
+            lookup(rows.module_artifacts.len(), hash, budget)?;
+            if let Some(row) = rows.module_artifacts.get(hash) {
+                row_fees(row, budget)?;
+                return Ok(row.value.is_some());
+            }
+        }
+        lookup(self.world().module_artifacts.len(), hash, budget)?;
+        Ok(self.world().module_artifacts.contains(hash))
+    }
     pub(in crate::world) fn admission_freeze<Q: ReadBudget>(
         self,
         key: &str,
@@ -437,9 +491,9 @@ impl<'a> ModuleRows<'a> {
     ) -> Result<Self, PagedActionError> {
         ctx.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
-            // Seven empty maps and seven funding slots are constructed here;
+            // Nine empty maps and nine funding slots are constructed here;
             // the original counter, base reference and pool handle are copied.
-            ctx.charge_work(1 + 7 * 7, std::mem::size_of::<Self>() as u64)?;
+            ctx.charge_work(1 + 9 * 7, std::mem::size_of::<Self>() as u64)?;
             Ok(Self {
                 base,
                 records: BTreeMap::new(),
@@ -449,6 +503,8 @@ impl<'a> ModuleRows<'a> {
                 artifacts: BTreeMap::new(),
                 owners: BTreeMap::new(),
                 freezes: BTreeMap::new(),
+                module_artifacts: BTreeMap::new(),
+                cache_invalidations: BTreeMap::new(),
                 next_instance_id: base.state.next_module_instance_id,
                 structures: std::array::from_fn(|_| LatestMapFee::default()),
                 memory: ctx.memory_budget().clone(),
@@ -680,6 +736,64 @@ impl ModuleRows<'_> {
             latest(&mut self.artifacts, &mut self.structures[4], update, ctx)
         })
     }
+
+    /// Add one original ModuleEvent artifact hash to the sparse membership
+    /// overlay. Register/Upgrade never remove membership from this set.
+    pub(super) fn contribute_module_artifact_hash<C: FnMut() -> bool>(
+        &mut self,
+        hash: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        ctx.contribute(|ctx| {
+            self.check(ctx)?;
+            if self.view().has_module_artifact(hash, ctx)? {
+                return Ok(());
+            }
+            contribute_member(
+                &mut self.module_artifacts,
+                &mut self.structures[7],
+                hash,
+                ctx,
+            )
+        })
+    }
+
+    /// Retain the exact prepared-subscription cache invalidation keys emitted
+    /// by Register/Upgrade. The final carrier applies these after the full
+    /// candidate is ready; it never touches the wasm module byte cache.
+    pub(super) fn contribute_cache_invalidation<C: FnMut() -> bool>(
+        &mut self,
+        record_key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        ctx.contribute(|ctx| {
+            self.check(ctx)?;
+            contribute_member(
+                &mut self.cache_invalidations,
+                &mut self.structures[8],
+                record_key,
+                ctx,
+            )
+        })
+    }
+}
+
+fn contribute_member<C: FnMut() -> bool>(
+    map: &mut Members,
+    nodes: &mut LatestMapFee,
+    key: &str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<(), PagedActionError> {
+    super::agents::pay_lookup(map.len(), key, ctx)?;
+    if let Some((physical, old)) = map.get_key_value(key) {
+        check_replaced_keys(physical, old, ctx)?;
+        if old.value.is_some() {
+            ctx.charge_work(1, std::mem::size_of::<()>() as u64)?;
+        }
+    }
+    let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+    let update = Update::new(key, Admitted::new(Some(()), marker), ctx)?;
+    latest(map, nodes, update, ctx)
 }
 fn check_replaced_keys<V, C: FnMut() -> bool>(
     physical: &String,

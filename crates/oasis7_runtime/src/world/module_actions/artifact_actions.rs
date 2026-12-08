@@ -104,7 +104,7 @@ impl World {
         fee_kind: ResourceKind,
         fee_amount: i64,
     ) -> Result<bool, WorldError> {
-        if fee_amount <= 0 {
+        if super::module_fee_affordable(fee_amount, 0) {
             return Ok(true);
         }
         let available = self
@@ -113,7 +113,7 @@ impl World {
             .get(agent_id)
             .map(|cell| cell.state.resources.get(fee_kind))
             .unwrap_or(0);
-        if available < fee_amount {
+        if !super::module_fee_affordable(fee_amount, available) {
             self.append_event(
                 WorldEventBody::Domain(DomainEvent::ActionRejected {
                     action_id,

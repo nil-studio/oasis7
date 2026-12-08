@@ -606,6 +606,67 @@ where
 // The module action uses its original single-kind fee policy. Only the
 // concrete private resource-patch transport is shared with runtime charging.
 impl<'world> TrustedCommandStage<'world> {
+    /// Resolve the current payer stock without constructing the fee update.
+    /// This is the original install/upgrade pre-proposal affordability phase;
+    /// the actual debit and treasury patch still occur at the lifecycle tail.
+    pub(in crate::world) fn current_module_action_fee_stock<'a, R, W, C>(
+        &'a self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        agent_id: &str,
+        base: Option<&'a ResourceStock>,
+    ) -> Result<Option<&'a ResourceStock>, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.check_indexed_control(io)?;
+        io.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.contribute(|ctx| {
+                    ctx.qualify_owned_control_allocations()?;
+                    ctx.charge_work(
+                        2,
+                        (size_of::<ResourceStock>()
+                            + size_of::<BTreeMap<String, crate::state::CommandAgentResourceUpdate>>())
+                            as u64,
+                    )?;
+                    if !self
+                        .indexed_seed_fees
+                        .as_ref()
+                        .is_some_and(|fees| fees.resources.uses_budget(ctx.memory_budget()))
+                        || !self
+                            .indexed_allocations
+                            .as_ref()
+                            .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
+                    {
+                        return Err(PagedActionError::Invalid(
+                            "module action fee resource pool",
+                        ));
+                    }
+                    let count = self.agent_resource_updates.len();
+                    let height = (usize::BITS - count.max(1).leading_zeros()) as usize;
+                    let probes = (height + 2)
+                        .checked_mul(12)
+                        .ok_or(PagedActionError::Invalid(
+                            "module action fee stock lookup",
+                        ))?;
+                    let bytes = probes
+                        .checked_mul(agent_id.len())
+                        .and_then(|n| n.checked_mul(2))
+                        .ok_or(PagedActionError::Invalid(
+                            "module action fee stock lookup",
+                        ))?;
+                    ctx.charge_work(probes as u64, bytes as u64)?;
+                    Ok(self
+                        .agent_resource_updates
+                        .get(agent_id)
+                        .map_or(base, |patch| Some(&patch.resources)))
+                })
+            })
+        })
+    }
+
     pub(in crate::world) fn append_indexed_module_instance_with_fee<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,

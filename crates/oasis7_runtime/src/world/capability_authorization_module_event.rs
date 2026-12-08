@@ -56,6 +56,8 @@ fn is_module_event(body: &WorldEventBody) -> bool {
 
 enum EventDomain {
     Module,
+    GovernedModule,
+    ModuleGovernance,
     Rule(u64),
     ActionOverride(u64),
     ActionOutcome(u64),
@@ -73,6 +75,23 @@ impl EventDomain {
                     && matches!(&event.body, WorldEventBody::ManifestUpdated(_))
             }
             Self::Module => event.caused_by.is_none() && is_module_event(&event.body),
+            Self::GovernedModule => {
+                event.caused_by.is_none()
+                    && matches!(&event.body, WorldEventBody::ModuleEvent(_))
+            }
+            Self::ModuleGovernance => {
+                event.caused_by.is_none()
+                    && matches!(
+                        &event.body,
+                        WorldEventBody::Governance(
+                            crate::GovernanceEvent::Proposed { .. }
+                                | crate::GovernanceEvent::ShadowReport { .. }
+                                | crate::GovernanceEvent::Approved { .. }
+                                | crate::GovernanceEvent::Queued { .. }
+                                | crate::GovernanceEvent::Applied { .. }
+                        )
+                    )
+            }
             Self::Rule(action_id) => {
                 event.caused_by == Some(crate::CausedBy::Action(*action_id))
                     && matches!(&event.body, WorldEventBody::RuleDecisionRecorded(record)
@@ -228,6 +247,54 @@ impl TrustedCommandStage<'_> {
             }
             Ok(())
         })
+    }
+
+    /// Consume one original governed ModuleEvent after its corresponding
+    /// sparse registry/artifact/schedule effects have been prepared. This is
+    /// deliberately separate from the ordinary module-call suffix domain.
+    pub(in crate::world) fn append_indexed_governed_module_event_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+        precheck: impl FnOnce(&Self, &crate::WorldEvent) -> Result<(), PagedActionError>,
+        apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_indexed_event_in_domain(
+            io,
+            event,
+            EventDomain::GovernedModule,
+            precheck,
+            apply,
+        )
+    }
+
+    /// Store only the five cause-free proposal transitions used by the
+    /// governed module lifecycle. The full tick producer supplies the actual
+    /// proposal fields and performs all authority/Rule checks.
+    pub(in crate::world) fn append_indexed_module_governance_event_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+        precheck: impl FnOnce(&Self, &crate::WorldEvent) -> Result<(), PagedActionError>,
+        apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_indexed_event_in_domain(
+            io,
+            event,
+            EventDomain::ModuleGovernance,
+            precheck,
+            apply,
+        )
     }
 
     /// Consume the original action-caused Rule audit after the entire route.

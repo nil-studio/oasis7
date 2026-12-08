@@ -23,6 +23,10 @@ pub(super) struct PreparedProposalUpdate {
 }
 
 impl PreparedProposalUpdate {
+    pub(super) fn proposal_id(&self) -> crate::ProposalId {
+        self.id
+    }
+
     pub(super) fn contribute<C: FnMut() -> bool>(
         self,
         rows: &mut GovernanceRows<'_>,
@@ -69,56 +73,81 @@ pub(super) fn prepare<'a, C: FnMut() -> bool>(
             .ok_or(PagedActionError::Invalid(
                 "proposal transition event domain",
             ))?;
-        let (next, era) = rows.proposal_allocator(ctx)?;
-        // Proposed replaces any same-key value without reading it in Hot.
-        let previous = if matches!(input, ProposalTransitionInput::Proposed { .. }) {
-            None
-        } else {
-            rows.proposal(input.proposal_id(), ctx)?
-        };
-        let plan =
-            match plan_proposal_transition(input, previous, next, era, |phase| charge(phase, ctx))?
-            {
-                Ok(plan) => plan,
-                Err(failure) => return Ok(Err(failure)),
-            };
-        let fields = plan.fields;
-        let status = match fields.status {
-            ProposalStatusView::Proposed => ProposalStatusParts::Proposed,
-            ProposalStatusView::Shadowed { manifest_hash } => {
-                ProposalStatusParts::Shadowed { manifest_hash }
-            }
-            ProposalStatusView::Approved {
-                manifest_hash,
-                approver,
-            } => ProposalStatusParts::Approved {
-                manifest_hash,
-                approver,
-            },
-            ProposalStatusView::Rejected { reason } => ProposalStatusParts::Rejected { reason },
-            ProposalStatusView::Applied { manifest_hash } => {
-                ProposalStatusParts::Applied { manifest_hash }
-            }
-        };
-        let proposal = ctx.construct_tick_proposal(
-            ProposalParts {
-                id: fields.id,
-                author: fields.author,
-                base_manifest_hash: fields.base_manifest_hash,
-                manifest: ManifestParts::borrow_fields(fields.manifest),
-                patch: fields.patch,
-                queued_at_tick: &fields.queued_at_tick,
-                not_before_tick: &fields.not_before_tick,
-                activate_epoch: &fields.activate_epoch,
-                timelock_ticks: fields.timelock_ticks,
-                status,
-            },
-            maximum,
-        )?;
-        Ok(Ok(PreparedProposalUpdate {
-            id: input.proposal_id(),
-            proposal,
-            allocator: plan.allocator_update(),
-        }))
+        prepare_inner(rows, input, maximum, ctx)
     })
+}
+
+/// Prepare one transition from the same borrowed plan used by event-backed
+/// reducers. The module lifecycle action already owns its concrete input
+/// manifest and allocator event fields, so it can consume this narrow shared
+/// reducer without manufacturing an intermediate owned `GovernanceEvent`.
+pub(super) fn prepare_input<'a, C: FnMut() -> bool>(
+    rows: &GovernanceRows<'_>,
+    input: ProposalTransitionInput<'a>,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Result<PreparedProposalUpdate, ProposalTransitionFailure<'a>>, PagedActionError> {
+    ctx.contribute(|ctx| {
+        ctx.qualify_owned_control_allocations()?;
+        prepare_inner(rows, input, maximum, ctx)
+    })
+}
+
+fn prepare_inner<'a, C: FnMut() -> bool>(
+    rows: &GovernanceRows<'_>,
+    input: ProposalTransitionInput<'a>,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Result<PreparedProposalUpdate, ProposalTransitionFailure<'a>>, PagedActionError> {
+    let (next, era) = rows.proposal_allocator(ctx)?;
+    // Proposed replaces any same-key value without reading it in Hot.
+    let previous = if matches!(input, ProposalTransitionInput::Proposed { .. }) {
+        None
+    } else {
+        rows.proposal(input.proposal_id(), ctx)?
+    };
+    let plan = match plan_proposal_transition(input, previous, next, era, |phase| {
+        charge(phase, ctx)
+    })? {
+        Ok(plan) => plan,
+        Err(failure) => return Ok(Err(failure)),
+    };
+    let fields = plan.fields;
+    let status = match fields.status {
+        ProposalStatusView::Proposed => ProposalStatusParts::Proposed,
+        ProposalStatusView::Shadowed { manifest_hash } => {
+            ProposalStatusParts::Shadowed { manifest_hash }
+        }
+        ProposalStatusView::Approved {
+            manifest_hash,
+            approver,
+        } => ProposalStatusParts::Approved {
+            manifest_hash,
+            approver,
+        },
+        ProposalStatusView::Rejected { reason } => ProposalStatusParts::Rejected { reason },
+        ProposalStatusView::Applied { manifest_hash } => {
+            ProposalStatusParts::Applied { manifest_hash }
+        }
+    };
+    let proposal = ctx.construct_tick_proposal(
+        ProposalParts {
+            id: fields.id,
+            author: fields.author,
+            base_manifest_hash: fields.base_manifest_hash,
+            manifest: ManifestParts::borrow_fields(fields.manifest),
+            patch: fields.patch,
+            queued_at_tick: &fields.queued_at_tick,
+            not_before_tick: &fields.not_before_tick,
+            activate_epoch: &fields.activate_epoch,
+            timelock_ticks: fields.timelock_ticks,
+            status,
+        },
+        maximum,
+    )?;
+    Ok(Ok(PreparedProposalUpdate {
+        id: input.proposal_id(),
+        proposal,
+        allocator: plan.allocator_update(),
+    }))
 }

@@ -26,3 +26,9 @@ const MODULE_DESTROY_FEE_AMOUNT: i64 = 1;
 const MODULE_RELEASE_DEFAULT_REQUIRED_ROLES: &[&str] = &["security", "economy", "runtime"];
 const MODULE_RELEASE_PROFILE_CHANGE_LIMIT: usize = 50;
 const MODULE_RELEASE_ATTESTATION_LIMIT: usize = 128;
+
+/// Shared scalar decision for the original pre-proposal module fee check.
+/// The caller owns the ordered source lookup and rejection event.
+pub(super) const fn module_fee_affordable(fee_amount: i64, available: i64) -> bool {
+    fee_amount <= 0 || available >= fee_amount
+}
