@@ -822,3 +822,9 @@ fn verify_derives_replays_lexical_route_contracts_after_audit_cache_warmup() {
     assert_eq!(warmed.contracts(), fresh.contracts());
     assert_eq!(warmed.digest(), fresh.digest());
 }
+
+#[path = "bounded_debug_tests.rs"]
+mod bounded_debug_tests;
+
+#[path = "key_source_tests.rs"]
+mod key_source_tests;
