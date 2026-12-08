@@ -32,8 +32,14 @@ mod expand_actions;
 mod factories;
 #[path = "paged_tick_factory_depreciation.rs"]
 mod factory_depreciation;
+#[path = "paged_tick_governance.rs"]
+mod governance;
+#[path = "paged_tick_governance_rows.rs"]
+mod governance_rows;
 #[path = "paged_tick_materials.rs"]
 mod materials;
+#[path = "paged_tick_proposal_prepare.rs"]
+mod proposal_prepare;
 
 struct FrontData {
     original: ReservedValue<ActionEnvelope>,
@@ -57,6 +63,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     agents: agents::AgentRows<'frame>,
     factories: factories::FactoryRows<'frame>,
     materials: materials::MaterialRows<'frame>,
+    governance: governance_rows::GovernanceRows<'frame>,
     _fee: MemoryReservation,
 }
 
@@ -71,7 +78,7 @@ where
         control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
     ) -> Result<Self, PagedActionError> {
         let state = owner.state();
-        let (clock, fee) = control.with_io(|tx, source, _, ctx| {
+        let (clock, governance, fee) = control.with_io(|tx, source, _, ctx| {
             tx.contribute(|tx| {
                 ctx.contribute(|ctx| {
                     ctx.qualify_owned_control_allocations()?;
@@ -110,7 +117,12 @@ where
                     let fee = ctx
                         .memory_budget()
                         .reserve(size_of::<Self>(), MemoryClass::Ordinary)?;
-                    Ok((TickClockDelta::ordinary_after(state.world.state.time), fee))
+                    let governance = governance_rows::GovernanceRows::new(&state.world, ctx)?;
+                    Ok((
+                        TickClockDelta::ordinary_after(state.world.state.time),
+                        governance,
+                        fee,
+                    ))
                 })
             })
         })?;
@@ -120,6 +132,7 @@ where
             agents: agents::AgentRows::new(&state.world),
             factories: factories::FactoryRows::new(&state.world, &state.memory),
             materials: materials::MaterialRows::new(&state.world.state, &state.memory),
+            governance,
             _fee: fee,
         })
     }
