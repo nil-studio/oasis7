@@ -826,11 +826,18 @@ class SelectionPart5(unittest.TestCase):
         pin_path = 'scripts/ci-rustls-0.23.46-originals.json'
         consumer = 'crates/oasis7_world_service/Cargo.toml'
         archived = {
-            'Cargo.toml': '[package]\nname="rustls"\nversion="0.23.46"\n',
+            'Cargo.toml': ('[package]\nname="rustls"\nversion="0.23.46"\n'
+                           '[features]\nstd=[]\nring=[]\ntls12=[]\nhidden=[]\n'),
             'Cargo.lock': 'version = 4\n',
             'build.rs': 'fn main() {}\n',
-            'src/lib.rs': 'mod patched;\n',
-            'src/patched.rs': 'pub fn anchored() {}\n',
+            'src/lib.rs': '#![no_std]\nmod patched;\n#[cfg(test)]\n#[macro_use]\nmod test_macros;\n',
+            'src/patched.rs': ('pub fn anchored() {}\n'
+                               'pub fn gated_alternative() {\n'
+                               '    #[cfg(feature = "hidden")]\n'
+                               '    if true {} else {}\n}\n'),
+            'src/test_macros.rs': (
+                'macro_rules! test_for_each_provider {\n'
+                '    ($($tt:tt)+) => { #[cfg(feature = "ring")] mod ring { $($tt)+ } };\n}\n'),
         }
         archive_hash = '48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf'
 
@@ -901,19 +908,62 @@ class SelectionPart5(unittest.TestCase):
         plan = selector.select(config, policy, good, profile='pr-fast')
         self.assertTrue({'rust_baseline', 'oasis7_required'}.issubset(plan['groups']))
 
-        self.write(f'{directory}/src/patched.rs', 'pub fn local() {}\n')
-        self.write(f'{directory}/upstream-source-sha256.json', json.dumps({
-            'crate': 'rustls', 'version': '0.23.46', 'crate_archive_sha256': archive_hash,
-            'unchanged_files_sha256': hashes({name: data for name, data in archived.items()
-                                              if name != 'src/patched.rs'}),
-        }))
-        self.write(f'{directory}/local-patch-sha256.json', json.dumps(hashes({
-            'src/patched.rs': 'pub fn local() {}\n',
-        })))
+        def write_local_patch(data):
+            self.write(f'{directory}/src/patched.rs', data)
+            self.write(f'{directory}/upstream-source-sha256.json', json.dumps({
+                'crate': 'rustls', 'version': '0.23.46', 'crate_archive_sha256': archive_hash,
+                'unchanged_files_sha256': hashes({name: contents for name, contents in archived.items()
+                                                  if name != 'src/patched.rs'}),
+            }))
+            self.write(f'{directory}/local-patch-sha256.json', json.dumps(hashes({
+                'src/patched.rs': data,
+            })))
+
+        write_local_patch('pub fn local() {}\n')
         patched = self.commit()
-        self.assertEqual(bootstrap(patched), {f'{directory}/build.rs', f'{directory}/src/lib.rs'})
+        self.assertEqual(bootstrap(patched), {f'{directory}/build.rs', f'{directory}/src/lib.rs',
+                                              f'{directory}/src/test_macros.rs'})
         self.assertEqual(selector.patched_vendor_bootstrap_sources(
             good, patched, [f'{directory}/src/patched.rs'], policy_ref=policy, scoped_rustls=True), set())
+
+        with self.subTest(case='ordinary test route through the pinned provider macro'):
+            self.git('reset', '--hard', good)
+            write_local_patch(archived['src/patched.rs'] + (
+                '#[cfg(test)]\n#[macro_rules_attribute::apply(test_for_each_provider)]\n'
+                'mod tests { #[test] fn covered() {} }\n'
+            ))
+            selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='a disabled cfg ancestor still blocks the patched arm'):
+            self.git('reset', '--hard', good)
+            write_local_patch(archived['src/patched.rs'].replace(
+                'else {}', 'else { #[cfg(feature = "ring")] { let _ = 1; } }'))
+            with self.assertRaisesRegex(selector.TestPolicyError, 'lacks a proven execution tuple'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='even a body-only patch needs the trusted harness'):
+            self.git('reset', '--hard', good)
+            self.write('scripts/ci-tests.sh', policy_driver)
+            write_local_patch(archived['src/patched.rs'] + 'pub fn compiled_body() {}\n')
+            with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='a production-only change requires the explicit compile tuple'):
+            self.git('reset', '--hard', good)
+            write_local_patch(archived['src/patched.rs'] + (
+                '#[cfg(all(not(test), feature = "ring"))]\npub fn production() {}\n'
+                '#[cfg(all(not(test), not(feature = "ring")))]\npub fn fallback() {}\n'
+            ))
+            with self.assertRaisesRegex(selector.TestPolicyError, 'lacks a proven execution tuple'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+            checks = (
+                '      run_cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+                '--no-default-features --features std,ring --lib\n'
+                '      run_cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+                '--no-default-features --lib\n'
+            )
+            self.write('scripts/ci-tests.sh', driver.replace('    )\n  fi\n', checks + '    )\n  fi\n'))
+            selector.select(config, good, self.commit(), profile='pr-fast')
 
         for case, mutate, reason in (
             ('root override',
@@ -953,7 +1003,7 @@ class SelectionPart5(unittest.TestCase):
                     bootstrap(self.commit())
 
         self.git('reset', '--hard', good)
-        rewritten = dict(archived, **{'src/lib.rs': 'mod patched;\n// replacement\n'})
+        rewritten = {**archived, 'src/lib.rs': archived['src/lib.rs'] + '// replacement\n'}
         write_candidate(rewritten)
         # A candidate cannot update its declared archive inventory and treat
         # newly authored bytes as upstream even if both amounts match.
