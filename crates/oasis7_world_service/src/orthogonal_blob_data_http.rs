@@ -22,6 +22,41 @@ const HISTORY: usize = 64;
 const ACK_BYTES: usize = 64 * 1024;
 /// Includes all fixed history metadata; each active IO phase remains <=512KiB.
 pub const HTTP_DATA_ADMISSION_BYTES: usize = read::HTTP_ADMISSION_BYTES;
+struct ReplyBody<'a, T> {
+    output: &'a T,
+    #[cfg(target_os = "linux")]
+    bytes: oasis7_transport_storage::Buffer<u8>,
+    #[cfg(not(target_os = "linux"))]
+    bytes: Vec<u8>,
+}
+impl<T: Transport> io::Write for ReplyBody<'_, T> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        if bytes.len() > MAX_DATA_REPLY - self.bytes.len() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        self.output.remaining()?;
+        #[cfg(target_os = "linux")]
+        self.bytes
+            .try_extend_from_slice(bytes, |_, _| self.output.remaining().map(|_| ()))
+            .map_err(reply_storage_error)?;
+        #[cfg(not(target_os = "linux"))]
+        self.bytes.extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn reply_storage_error(cause: oasis7_transport_storage::Error<io::Error>) -> io::Error {
+    match cause {
+        oasis7_transport_storage::Error::Work(error) => error,
+        _ => io::ErrorKind::WouldBlock.into(),
+    }
+}
+
 type Key = ([u8; 32], u32, u64);
 enum Phase {
     Pending(UploadPermit),
@@ -548,20 +583,48 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         tick: u64,
         result: StorageResult,
     ) -> io::Result<()> {
-        let _workspace = self
+        let workspace = self
             .get
             .provider
-            .reserve_transport(ACK_BYTES)
+            .reserve_transport_ordinary(ACK_BYTES)
             .map_err(|_| io::ErrorKind::WouldBlock)?;
+        #[cfg(target_os = "linux")]
+        let mut workspace = workspace;
+        #[cfg(not(target_os = "linux"))]
+        let _workspace = workspace;
         output.remaining()?;
         let secret = zeroize::Zeroizing::new(hex::encode(self.get.signer.to_bytes()));
         let signed = expected
             .sign(tick, result, &secret)
             .map_err(io::Error::other)?;
-        let bytes = serde_json::to_vec(&signed).map_err(io::Error::other)?;
-        if bytes.len() > MAX_DATA_REPLY {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
+        #[cfg(target_os = "linux")]
+        let bytes = {
+            use oasis7_transport_storage::{Account, Buffer};
+            let credit = workspace
+                .split(MAX_DATA_REPLY + Account::prepaid_control_bytes())
+                .map_err(|_| io::ErrorKind::WouldBlock)?;
+            let account = self
+                .get
+                .provider
+                .transport_account(credit, |_, _| output.remaining().map(|_| ()))
+                .map_err(reply_storage_error)?;
+            let mut bytes = Buffer::from_account(account);
+            bytes
+                .try_reserve_exact(MAX_DATA_REPLY, |_, _| output.remaining().map(|_| ()))
+                .map_err(reply_storage_error)?;
+            bytes
+        };
+        #[cfg(not(target_os = "linux"))]
+        let bytes = Vec::with_capacity(MAX_DATA_REPLY);
+        let mut body = ReplyBody { output, bytes };
+        serde_json::to_writer(&mut body, &signed).map_err(|error| {
+            if error.io_error_kind() == Some(io::ErrorKind::InvalidData) {
+                io::ErrorKind::InvalidData.into()
+            } else {
+                io::Error::other(error)
+            }
+        })?;
+        let bytes = body.bytes;
         output.remaining()?;
         *started = true;
         read::finish_output(output, |output| {
@@ -570,7 +633,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 "HTTP/1.1 200 OK\r\n{cors}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                 bytes.len()
             )?;
-            output.write_all(&bytes)
+            output.write_all(bytes.as_slice())
         })
     }
 }
@@ -615,4 +678,44 @@ fn preflight(head: &Head<'_>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod reply_body_tests {
+    use super::*;
+    use oasis7_proto::memory_budget::MemoryBudget;
+    use oasis7_transport_storage::{Account, Buffer};
+    use std::{io::Write, net::TcpListener};
+
+    #[test]
+    fn acknowledgment_writer_uses_only_its_paid_backing_and_refuses_overflow() {
+        let total = MAX_DATA_REPLY + Account::prepaid_control_bytes();
+        let memory = MemoryBudget::new(total, 0).unwrap();
+        let work = |_, _| Ok::<(), std::convert::Infallible>(());
+        let account = Account::prepaid(&memory, total, work).unwrap();
+        let mut bytes = Buffer::from_account(account);
+        bytes.try_reserve_exact(MAX_DATA_REPLY, work).unwrap();
+        assert!(memory.reserve_ordinary(1).is_err());
+
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let _client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut peer, _) = listener.accept().unwrap();
+        let output = Timed {
+            socket: &mut peer,
+            deadline: Instant::now() + Duration::from_secs(2),
+        };
+        let mut writer = ReplyBody {
+            output: &output,
+            bytes,
+        };
+        writer.write_all(&[b'x'; MAX_DATA_REPLY]).unwrap();
+        assert_eq!(
+            writer.write(b"x").unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(writer.bytes.as_slice(), &[b'x'; MAX_DATA_REPLY]);
+        assert_eq!(memory.used(), total);
+        drop(writer);
+        assert_eq!(memory.used(), 0);
+    }
 }

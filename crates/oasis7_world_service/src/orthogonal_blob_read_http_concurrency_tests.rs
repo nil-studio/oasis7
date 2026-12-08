@@ -102,7 +102,7 @@ fn constructor_and_upload_saturation_share_the_actual_parent_and_slots() {
         )
     };
     let bytes = 8 * 1024 * 1024 + HTTP_ADMISSION_BYTES - 1;
-    let held = f.provider.reserve_transport(bytes).unwrap();
+    let held = f.provider.reserve_transport_ordinary(bytes).unwrap();
     assert!(create(hex::encode(signer.verifying_key().to_bytes())).is_err());
     assert_eq!(f.budget.used(), baseline + bytes);
     drop(held);

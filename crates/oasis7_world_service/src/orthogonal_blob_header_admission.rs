@@ -33,7 +33,7 @@ impl HeaderPool {
                     .map_err(|_| "HTTP header credit")?;
                 *slot = Some(
                     provider
-                        .transport_account(source)
+                        .transport_account(source, |_, _| Ok::<(), std::convert::Infallible>(()))
                         .map_err(|_| "HTTP header account")?,
                 );
             }

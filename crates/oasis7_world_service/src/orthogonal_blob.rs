@@ -5,7 +5,7 @@ use crate::orthogonal_auth::{AuthorizedBlob, AuthorizedBlobRead, WorldAuthority}
 use oasis7_cas::{LocalCasStore, bao_stream::BaoVerifiedStreamWriter, verified_retention::*};
 use oasis7_client_api::world_service::WorldIdentity;
 use oasis7_proto::{
-    memory_budget::{MemoryBudget, MemoryReservation},
+    memory_budget::{MemoryBudget, OrdinaryReservation},
     orthogonal_intent::{BlobKind, BlobRef, BlobRefList, world_wire_id},
 };
 use read_sink::{CallbackSink, CheckedSink};
@@ -108,17 +108,7 @@ pub struct BlobUpload<'a> {
     permit: UploadPermit,
 }
 impl BlobProvider {
-    pub(crate) fn reserve_transport(&self, bytes: usize) -> Result<MemoryReservation> {
-        self.transfers
-            .0
-            .budget
-            .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
-            .map_err(|_| RetentionError::Backpressure.into())
-    }
-    pub(crate) fn reserve_transport_ordinary(
-        &self,
-        bytes: usize,
-    ) -> Result<oasis7_proto::memory_budget::OrdinaryReservation> {
+    pub(crate) fn reserve_transport_ordinary(&self, bytes: usize) -> Result<OrdinaryReservation> {
         self.transfers
             .0
             .budget
@@ -126,19 +116,16 @@ impl BlobProvider {
             .map_err(|_| RetentionError::Backpressure.into())
     }
     #[cfg(target_os = "linux")]
-    pub(crate) fn transport_account(
+    pub(crate) fn transport_account<E>(
         &self,
-        credit: oasis7_proto::memory_budget::OrdinaryReservation,
-    ) -> std::result::Result<
-        oasis7_transport_storage::Account,
-        oasis7_transport_storage::Error<std::convert::Infallible>,
-    > {
-        // Startup has a fixed eight-control allocation bound, not an
-        // attacker-selected allocation loop or an arbitrary Work exemption.
+        credit: OrdinaryReservation,
+        work: impl FnMut(u64, u64) -> std::result::Result<(), E>,
+    ) -> std::result::Result<oasis7_transport_storage::Account, oasis7_transport_storage::Error<E>>
+    {
         oasis7_transport_storage::Account::from_ordinary_credit(
             &self.transfers.0.budget,
             credit,
-            |_, _| Ok(()),
+            work,
         )
     }
     pub fn create_new(
