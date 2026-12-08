@@ -4,6 +4,7 @@ from __future__ import annotations
 import ast
 import hashlib
 import json
+import posixpath
 import re
 import unicodedata
 
@@ -544,3 +545,637 @@ def index_rust_lexical_scopes(tokens: list[tuple[str, str, int]], closing: dict[
         "declaration_start": declaration_start, "direct_declaration": direct_declaration,
         "stable_functions": stable_functions, "macro_ranges": macro_ranges, "macro_openings": macro_openings,
     }
+
+
+_CFG_IDENTIFIERS = ("cfg", "cfg_attr", "cfg_select", "cfg_if", "cfg_match")
+
+
+def _is_plain_cfg_test_tokens(attr_tokens: list[tuple[str, str, int]]) -> bool:
+    norm = [(k, v.removeprefix("r#") if k == "identifier" else v) for k, v, _ in attr_tokens]
+    return norm == [("identifier", "cfg"), ("delim", "("), ("identifier", "test"), ("delim", ")")]
+
+
+def _attr_mentions_cfg(attr_tokens: list[tuple[str, str, int]]) -> bool:
+    return any(k == "identifier" and v.removeprefix("r#") in _CFG_IDENTIFIERS for k, v, _ in attr_tokens)
+
+
+def _find_item_body_brace(
+    tokens: list[tuple[str, str, int]],
+    closing: dict[int, int],
+    start_idx: int,
+) -> int | None:
+    """Locate the body '{' of a fn/impl/trait/struct/enum/union/mod header, skipping const-generic '{...}'."""
+    n = len(tokens)
+    cur = start_idx
+    angle_depth = 0
+    while cur < n:
+        val = tokens[cur][1]
+        if val in ("(", "[") and cur in closing:
+            cur = closing[cur] + 1
+            continue
+        if val == "<":
+            angle_depth += 1
+            cur += 1
+            continue
+        if val == ">" and angle_depth > 0 and not (cur > 0 and tokens[cur - 1][1] in ("-", "=")):
+            angle_depth -= 1
+            cur += 1
+            continue
+        if val == "{" and cur in closing:
+            end_b = closing[cur]
+            if angle_depth > 0 or (end_b + 1 < n and tokens[end_b + 1][1] in (">", "where", "+", ":", ",")):
+                cur = end_b + 1
+                continue
+            return cur
+        if val == ";" and angle_depth == 0:
+            return None
+        if val in (")", "]", "}"):
+            return None
+        cur += 1
+    return None
+
+
+def _collect_item_container_and_fn_braces(
+    tokens: list[tuple[str, str, int]],
+    closing: dict[int, int],
+) -> tuple[set[int], set[int]]:
+    """Return (item_container_braces, fn_body_braces) for mod/impl/trait/extern blocks and fn bodies."""
+    n = len(tokens)
+    item_containers: set[int] = set()
+    fn_bodies: set[int] = set()
+    i = 0
+    while i < n:
+        kind, val, _ = tokens[i]
+        ident = val.removeprefix("r#") if kind == "identifier" else ""
+        if ident == "mod" and i + 2 < n and tokens[i + 1][0] == "identifier" and tokens[i + 2][1] == "{" and (i + 2) in closing:
+            item_containers.add(i + 2)
+            i += 3
+            continue
+        if ident in ("impl", "trait"):
+            b = _find_item_body_brace(tokens, closing, i + 1)
+            if b is not None:
+                item_containers.add(b)
+            i += 1
+            continue
+        if ident == "extern":
+            nxt = i + 2 if (i + 1 < n and tokens[i + 1][0] == "string") else i + 1
+            if nxt < n and tokens[nxt][1] == "{" and nxt in closing:
+                item_containers.add(nxt)
+            i += 1
+            continue
+        if ident == "fn" and i + 1 < n and tokens[i + 1][0] == "identifier":
+            b = _find_item_body_brace(tokens, closing, i + 2)
+            if b is not None:
+                fn_bodies.add(b)
+            i += 2
+            continue
+        i += 1
+    return item_containers, fn_bodies
+
+
+def _attached_attr_scope_end(
+    tokens: list[tuple[str, str, int]],
+    closing: dict[int, int],
+    attr_hash_idx: int,
+    end_bracket: int,
+    ancestors_of,
+    item_container_braces: set[int],
+) -> int:
+    n = len(tokens)
+    ancs = ancestors_of(attr_hash_idx)
+    min_end = end_bracket
+    non_item_ancs = [b for b in ancs if b not in item_container_braces and b in closing]
+    if non_item_ancs:
+        min_end = max(min_end, max(closing[b] for b in non_item_ancs))
+    cur = end_bracket + 1
+    while cur + 1 < n and tokens[cur][1] == "#" and (cur + 1) in closing and tokens[cur + 1][1] == "[":
+        cur = closing[cur + 1] + 1
+    if cur >= n:
+        return max(min_end, max(0, n - 1))
+    if tokens[cur][1] == "{" and cur in closing:
+        return max(min_end, closing[cur])
+    kw_idx = cur
+    while kw_idx < n:
+        val = tokens[kw_idx][1]
+        if val == "pub":
+            kw_idx += 1
+            if kw_idx < n and tokens[kw_idx][1] == "(" and kw_idx in closing:
+                kw_idx = closing[kw_idx] + 1
+        elif val in ("async", "unsafe", "default"):
+            kw_idx += 1
+        elif val == "const" and kw_idx + 1 < n and tokens[kw_idx + 1][1] in ("fn", "unsafe", "async", "extern"):
+            kw_idx += 1
+        elif val == "extern":
+            if kw_idx + 1 < n and tokens[kw_idx + 1][1] == "crate":
+                kw_idx += 1
+                break
+            kw_idx += 2 if (kw_idx + 1 < n and tokens[kw_idx + 1][0] == "string") else 1
+        else:
+            break
+    if kw_idx < n and tokens[kw_idx][1] == "{" and kw_idx in closing:
+        return max(min_end, closing[kw_idx])
+    lead_kw = tokens[kw_idx][1].removeprefix("r#") if kw_idx < n and tokens[kw_idx][0] == "identifier" else ""
+    if lead_kw in ("let", "const", "static", "type", "use", "crate"):
+        scan = kw_idx + 1
+        while scan < n:
+            if scan in closing:
+                scan = closing[scan] + 1
+                continue
+            if tokens[scan][1] == ";":
+                return max(min_end, scan)
+            if tokens[scan][1] in (")", "]", "}"):
+                return max(min_end, end_bracket, scan - 1)
+            scan += 1
+        return max(min_end, n - 1)
+    if lead_kw in ("fn", "struct", "enum", "union", "trait", "impl", "mod"):
+        scan = kw_idx + 1
+        angle_depth = 0
+        while scan < n:
+            val = tokens[scan][1]
+            if val in ("(", "[") and scan in closing:
+                scan = closing[scan] + 1
+                continue
+            if val == "<":
+                angle_depth += 1
+                scan += 1
+                continue
+            if val == ">" and angle_depth > 0 and not (scan > 0 and tokens[scan - 1][1] in ("-", "=")):
+                angle_depth -= 1
+                scan += 1
+                continue
+            if val == "{" and scan in closing:
+                end_b = closing[scan]
+                if angle_depth > 0 or (end_b + 1 < n and tokens[end_b + 1][1] in (">", "where", "+", ":", ",")):
+                    scan = end_b + 1
+                    continue
+                return max(min_end, end_b)
+            if val == ";" and angle_depth == 0:
+                return max(min_end, scan)
+            if val in (")", "]", "}"):
+                return max(min_end, end_bracket, scan - 1)
+            scan += 1
+        return max(min_end, n - 1)
+    scan = kw_idx
+    while scan < n:
+        val = tokens[scan][1]
+        if val in ("(", "[") and scan in closing:
+            scan = closing[scan] + 1
+            continue
+        if val == "{" and scan in closing:
+            end_b = closing[scan]
+            if end_b + 1 < n and tokens[end_b + 1][1] == ";":
+                return max(min_end, end_b + 1)
+            return max(min_end, end_b)
+        if val == ";":
+            return max(min_end, scan)
+        if val in (")", "]", "}"):
+            return max(min_end, end_bracket, scan - 1)
+        scan += 1
+    return max(min_end, n - 1)
+
+
+def _span_clean_of_non_test_cfg(
+    tokens: list[tuple[str, str, int]],
+    closing: dict[int, int],
+    c_start: int,
+    c_end: int,
+) -> bool:
+    n = len(tokens)
+    ancestors_of = make_bracket_ancestor_lookup(tokens, closing)
+    item_container_braces, fn_body_braces = _collect_item_container_and_fn_braces(tokens, closing)
+    reverse_closing = {end_idx: open_idx for open_idx, end_idx in closing.items()}
+
+    # 1. Inspect changed token slice directly for non-#[cfg(test)] cfg*, include*!, or macro definitions.
+    idx = c_start
+    while idx < c_end:
+        kind, val, _ = tokens[idx]
+        ident = val.removeprefix("r#") if kind == "identifier" else ""
+        if ident in ("include", "include_str", "include_bytes") and idx + 1 < n and tokens[idx + 1][1] == "!":
+            return False
+        if ident in ("macro_rules", "macro"):
+            return False
+        if ident in _CFG_IDENTIFIERS:
+            if not (
+                ident == "cfg"
+                and idx >= 2
+                and tokens[idx - 2][1] == "#"
+                and tokens[idx - 1][1] == "["
+                and (idx - 1) in closing
+                and idx - 2 >= c_start
+                and closing[idx - 1] < c_end
+                and _is_plain_cfg_test_tokens(tokens[idx : closing[idx - 1]])
+            ):
+                return False
+        idx += 1
+
+    # 2. Check all attributes in the file for inner #![cfg...] or outer #[cfg...] enclosing the edit.
+    for h, (_, val, _) in enumerate(tokens):
+        if val != "#":
+            continue
+        is_inner = h + 2 < n and tokens[h + 1][1] == "!" and tokens[h + 2][1] == "["
+        open_b = (h + 2) if is_inner else (h + 1 if h + 1 < n and tokens[h + 1][1] == "[" else -1)
+        if open_b not in closing:
+            continue
+        end_b = closing[open_b]
+        inner = tokens[open_b + 1 : end_b]
+        if not _attr_mentions_cfg(inner):
+            continue
+        if is_inner:
+            if not _is_plain_cfg_test_tokens(inner):
+                return False
+            continue
+        if _is_plain_cfg_test_tokens(inner):
+            continue
+        scope_end = _attached_attr_scope_end(tokens, closing, h, end_b, ancestors_of, item_container_braces)
+        if c_start == c_end:
+            if h < c_start <= scope_end:
+                return False
+        else:
+            if max(h, c_start) <= min(scope_end, c_end - 1):
+                return False
+
+    # 3. Reject edits overlapping declarative macro definitions, include*!/cfg*! macros,
+    #    macro invocations containing attributes, or item-scope macro invocations outside fn bodies.
+    for tok_i, (kind, val, _) in enumerate(tokens):
+        if kind == "identifier" and val == "macro":
+            m_end = tok_i
+            while m_end < n:
+                if m_end in closing and tokens[m_end][1] == "{":
+                    m_end = closing[m_end]
+                    break
+                if m_end in closing:
+                    m_end = closing[m_end] + 1
+                    continue
+                if tokens[m_end][1] == ";":
+                    break
+                m_end += 1
+            overlaps = (tok_i < c_start <= m_end) if c_start == c_end else (max(tok_i, c_start) <= min(m_end, c_end - 1))
+            if overlaps:
+                return False
+
+    for op, stop in closing.items():
+        if op > 0 and tokens[op - 1][1] == "!":
+            bang_idx = op - 1
+        elif op > 1 and tokens[op - 2][1] == "!" and tokens[op - 1][0] == "identifier":
+            bang_idx = op - 2
+        else:
+            continue
+        m_name = tokens[bang_idx - 1][1].removeprefix("r#") if bang_idx > 0 and tokens[bang_idx - 1][0] == "identifier" else ""
+        path_start = bang_idx - 1 if m_name else bang_idx
+        while path_start >= 2 and tokens[path_start - 1][1] == "::" and tokens[path_start - 2][0] == "identifier":
+            path_start -= 2
+        if path_start >= 1 and tokens[path_start - 1][1] == "::":
+            path_start -= 1
+        m_start = path_start
+        while m_start >= 2 and tokens[m_start - 1][1] == "]" and (m_start - 1) in reverse_closing:
+            attr_open = reverse_closing[m_start - 1]
+            if attr_open >= 1 and tokens[attr_open - 1][1] == "#":
+                m_start = attr_open - 1
+            else:
+                break
+        m_end = stop + 1 if (stop + 1 < n and tokens[stop + 1][1] == ";") else stop
+        overlaps = (m_start < c_start <= m_end) if c_start == c_end else (max(m_start, c_start) <= min(m_end, c_end - 1))
+        if not overlaps:
+            continue
+        in_fn_body = any(b in fn_body_braces for b in ancestors_of(bang_idx))
+        has_inner_hash = any(tv == "#" for _, tv, _ in tokens[op + 1 : stop])
+        if (
+            not in_fn_body
+            or has_inner_hash
+            or m_name in ("macro_rules", "include", "include_str", "include_bytes", *_CFG_IDENTIFIERS)
+            or _attr_mentions_cfg(tokens[m_start : m_end + 1])
+        ):
+            return False
+    return True
+
+
+def is_unconditional_test_only_rust_diff(before_text: str, after_text: str) -> bool:
+    """Return True iff the Rust diff neither modifies nor sits inside non-#[cfg(test)] gates."""
+    try:
+        scan_rust_source_inputs(before_text, return_tokens=True)
+        scan_rust_source_inputs(after_text, return_tokens=True)
+    except ValueError:
+        return False
+    b_toks, b_closing = tokenize_rust_source(before_text)
+    a_toks, a_closing = tokenize_rust_source(after_text)
+    if sum(1 for _, v, _ in b_toks if v in "([{") != len(b_closing):
+        return False
+    if sum(1 for _, v, _ in a_toks if v in "([{") != len(a_closing):
+        return False
+    b_pairs = [(k, v) for k, v, _ in b_toks]
+    a_pairs = [(k, v) for k, v, _ in a_toks]
+    b_len, a_len = len(b_pairs), len(a_pairs)
+    prefix = 0
+    min_len = min(b_len, a_len)
+    while prefix < min_len and b_pairs[prefix] == a_pairs[prefix]:
+        prefix += 1
+    suffix = 0
+    while (
+        suffix < (b_len - prefix)
+        and suffix < (a_len - prefix)
+        and b_pairs[b_len - 1 - suffix] == a_pairs[a_len - 1 - suffix]
+    ):
+        suffix += 1
+    b_end = b_len - suffix
+    a_end = a_len - suffix
+    return (
+        _span_clean_of_non_test_cfg(b_toks, b_closing, prefix, b_end)
+        and _span_clean_of_non_test_cfg(a_toks, a_closing, prefix, a_end)
+    )
+
+
+def _join_pkg_rel(pkg_dir: str, sub: str) -> str:
+    return posixpath.normpath(posixpath.join(pkg_dir, sub) if pkg_dir else sub)
+
+
+def _collect_package_target_roots(
+    pkg_dir: str,
+    pkg_sources: dict[str, str],
+    manifest: dict,
+) -> tuple[set[str], set[str]]:
+    """Return (unconditional_test_compiled_roots, gated_or_non_test_roots) for a Cargo package manifest."""
+    uncond: set[str] = set()
+    gated: set[str] = set()
+    pkg_tbl = manifest.get("package") if isinstance(manifest.get("package"), dict) else {}
+    pkg_name = pkg_tbl.get("name") if isinstance(pkg_tbl.get("name"), str) else ""
+
+    if isinstance(manifest.get("lib"), dict):
+        lib_tbl = manifest["lib"]
+        lib_path = _join_pkg_rel(pkg_dir, lib_tbl.get("path", "src/lib.rs"))
+        if lib_path in pkg_sources:
+            lib_gated = (
+                bool(lib_tbl.get("required-features"))
+                or not lib_tbl.get("test", True)
+                or not lib_tbl.get("harness", True)
+            )
+            (gated if lib_gated else uncond).add(lib_path)
+    elif pkg_tbl.get("autolib", True):
+        default_lib = _join_pkg_rel(pkg_dir, "src/lib.rs")
+        if default_lib in pkg_sources:
+            uncond.add(default_lib)
+
+    target_specs = (
+        ("bin", "autobins", "src/bin", True, True),
+        ("test", "autotests", "tests", False, True),
+        ("example", "autoexamples", "examples", False, False),
+        ("bench", "autobenches", "benches", False, False),
+    )
+    for key, auto_key, subdir, allow_src_main, compiled_by_tests in target_specs:
+        explicit_paths: set[str] = set()
+        explicit_names: set[str] = set()
+        entries = manifest.get(key)
+        if isinstance(entries, list):
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                t_name = entry.get("name")
+                if isinstance(t_name, str) and t_name:
+                    explicit_names.add(t_name)
+                raw_path = entry.get("path")
+                if isinstance(raw_path, str) and raw_path:
+                    resolved = _join_pkg_rel(pkg_dir, raw_path)
+                elif isinstance(t_name, str) and t_name:
+                    cand_a = _join_pkg_rel(pkg_dir, f"{subdir}/{t_name}.rs")
+                    cand_b = _join_pkg_rel(pkg_dir, f"{subdir}/{t_name}/main.rs")
+                    cand_main = _join_pkg_rel(pkg_dir, "src/main.rs")
+                    if cand_a in pkg_sources:
+                        resolved = cand_a
+                    elif cand_b in pkg_sources:
+                        resolved = cand_b
+                    elif allow_src_main and (not pkg_name or t_name == pkg_name) and cand_main in pkg_sources:
+                        resolved = cand_main
+                    else:
+                        continue
+                else:
+                    continue
+                if resolved in pkg_sources:
+                    explicit_paths.add(resolved)
+                    entry_gated = (
+                        not compiled_by_tests
+                        or bool(entry.get("required-features"))
+                        or not entry.get("test", True)
+                        or not entry.get("harness", True)
+                    )
+                    (gated if entry_gated else uncond).add(resolved)
+        if pkg_tbl.get(auto_key, True):
+            if allow_src_main:
+                src_main = _join_pkg_rel(pkg_dir, "src/main.rs")
+                if (
+                    src_main in pkg_sources
+                    and src_main not in explicit_paths
+                    and (not pkg_name or pkg_name not in explicit_names)
+                ):
+                    (uncond if compiled_by_tests else gated).add(src_main)
+            sub_prefix = _join_pkg_rel(pkg_dir, subdir) + "/"
+            for candidate in pkg_sources:
+                if not candidate.startswith(sub_prefix) or candidate in explicit_paths:
+                    continue
+                rest = candidate[len(sub_prefix) :]
+                parts = rest.split("/")
+                if len(parts) == 1 and parts[0].endswith(".rs"):
+                    stem = parts[0][:-3]
+                elif len(parts) == 2 and parts[1] == "main.rs":
+                    stem = parts[0]
+                else:
+                    continue
+                if not stem or stem.startswith(".") or stem in explicit_names:
+                    continue
+                (uncond if compiled_by_tests else gated).add(candidate)
+    uncond -= gated
+    return uncond, gated
+
+
+def package_rust_path_is_unconditional_or_cfg_test(
+    rel_path: str,
+    pkg_dir: str,
+    pkg_sources: dict[str, str],
+    manifest: dict,
+) -> bool:
+    """Verify rel_path reaches an unconditional --tests target root via only unconditional/#[cfg(test)] mod mounts."""
+    if (
+        not isinstance(rel_path, str)
+        or not rel_path.endswith(".rs")
+        or rel_path == "build.rs"
+        or rel_path.endswith("/build.rs")
+        or rel_path not in pkg_sources
+        or not isinstance(manifest, dict)
+    ):
+        return False
+    pkg_tbl = manifest.get("package") if isinstance(manifest.get("package"), dict) else {}
+    custom_build = pkg_tbl.get("build")
+    if isinstance(custom_build, str) and custom_build and _join_pkg_rel(pkg_dir, custom_build) == rel_path:
+        return False
+
+    uncond_roots, gated_roots = _collect_package_target_roots(pkg_dir, pkg_sources, manifest)
+    if rel_path in gated_roots or not uncond_roots:
+        return False
+    all_roots = uncond_roots | gated_roots
+
+    incoming: dict[str, list[tuple[str, bool]]] = {}
+
+    for parent_path, parent_text in pkg_sources.items():
+        try:
+            scan_rust_source_inputs(parent_text, return_tokens=True)
+        except ValueError:
+            return False
+        toks, closing = tokenize_rust_source(parent_text)
+        n = len(toks)
+        if sum(1 for _, v, _ in toks if v in "([{") != len(closing):
+            return False
+        ancestors_of = make_bracket_ancestor_lookup(toks, closing)
+
+        # Reject package-wide conditional #[cfg_attr(..., path = ...)] redirects, non-#[cfg(test)]
+        # inner #![cfg...] attributes on rel_path, and non-literal non-OUT_DIR include!(...) calls.
+        for idx, (kind, val, _) in enumerate(toks):
+            if val == "#":
+                is_inner = idx + 2 < n and toks[idx + 1][1] == "!" and toks[idx + 2][1] == "["
+                open_b = (idx + 2) if is_inner else (idx + 1 if idx + 1 < n and toks[idx + 1][1] == "[" else -1)
+                if open_b in closing:
+                    inner = toks[open_b + 1 : closing[open_b]]
+                    if inner and inner[0][0] == "identifier" and inner[0][1].removeprefix("r#") == "cfg_attr":
+                        if any(t[0] == "identifier" and t[1].removeprefix("r#") == "path" for t in inner[1:]):
+                            return False
+                    if is_inner and parent_path == rel_path:
+                        if _attr_mentions_cfg(inner) and not _is_plain_cfg_test_tokens(inner):
+                            return False
+            if (
+                kind == "identifier"
+                and val.removeprefix("r#") == "include"
+                and idx + 2 < n
+                and toks[idx + 1][1] == "!"
+                and (idx + 2) in closing
+            ):
+                inc_inner = toks[idx + 3 : closing[idx + 2]]
+                if len(inc_inner) == 1 and inc_inner[0][0] == "string":
+                    lit = _unquote_rust_string(inc_inner[0][1])
+                    if lit is None:
+                        return False
+                    inc_target = posixpath.normpath(posixpath.join(posixpath.dirname(parent_path), lit))
+                    incoming.setdefault(inc_target, []).append((parent_path, False))
+                elif _extract_out_dir_concat(inc_inner) is None:
+                    return False
+
+        # Collect inline modules and external mod mounts with full bracket-ancestry validation.
+        inline_mod_by_brace: dict[int, tuple[str, bool]] = {}
+        pending_attrs: list[list[tuple[str, str, int]]] = []
+        i = 0
+        while i < n:
+            kind, val, _ = toks[i]
+            if val == "#":
+                is_inner = i + 2 < n and toks[i + 1][1] == "!" and toks[i + 2][1] == "["
+                open_b = (i + 2) if is_inner else (i + 1 if i + 1 < n and toks[i + 1][1] == "[" else -1)
+                if open_b in closing:
+                    if not is_inner:
+                        pending_attrs.append(toks[open_b + 1 : closing[open_b]])
+                    i = closing[open_b] + 1
+                    continue
+            if val in ("pub", "unsafe", "default"):
+                if val == "pub" and i + 1 < n and toks[i + 1][1] == "(" and (i + 1) in closing:
+                    i = closing[i + 1] + 1
+                else:
+                    i += 1
+                continue
+            if kind == "identifier" and val == "mod" and i + 2 < n and toks[i + 1][0] == "identifier":
+                mod_name = toks[i + 1][1].removeprefix("r#")
+                delim = toks[i + 2][1]
+                attrs_here = pending_attrs
+                pending_attrs = []
+                enclosing_delims = ancestors_of(i)
+                if delim == "{" and (i + 2) in closing:
+                    if any(bool(a) and a[0][1].removeprefix("r#") == "path" for a in attrs_here):
+                        return False
+                    ancestors_ok = all(b in inline_mod_by_brace and inline_mod_by_brace[b][1] for b in enclosing_delims)
+                    own_attrs_ok = not any(
+                        _attr_mentions_cfg(a) and not _is_plain_cfg_test_tokens(a) for a in attrs_here
+                    )
+                    inline_mod_by_brace[i + 2] = (mod_name, ancestors_ok and own_attrs_ok)
+                    i += 3
+                    continue
+                if delim == ";":
+                    inline_names = tuple(
+                        inline_mod_by_brace[b][0]
+                        for b in reversed(enclosing_delims)
+                        if b in inline_mod_by_brace
+                    )
+                    edge_safe = all(
+                        b in inline_mod_by_brace and inline_mod_by_brace[b][1] for b in enclosing_delims
+                    )
+                    path_attrs = [a for a in attrs_here if a and a[0][1].removeprefix("r#") == "path"]
+                    for a in attrs_here:
+                        if _attr_mentions_cfg(a) and not _is_plain_cfg_test_tokens(a):
+                            edge_safe = False
+                    if path_attrs:
+                        lit = (
+                            _unquote_rust_string(path_attrs[0][2][1])
+                            if len(path_attrs) == 1
+                            and len(path_attrs[0]) == 3
+                            and path_attrs[0][1][1] == "="
+                            and path_attrs[0][2][0] == "string"
+                            else None
+                        )
+                        if lit is None:
+                            return False
+                        if not inline_names:
+                            resolved = posixpath.normpath(posixpath.join(posixpath.dirname(parent_path), lit))
+                            targets = [resolved] if resolved in pkg_sources else []
+                            edge_safe &= len(targets) == 1
+                        else:
+                            edge_safe = False
+                            base_dirs = {
+                                posixpath.dirname(parent_path),
+                                parent_path.removesuffix(".rs"),
+                            }
+                            targets = [
+                                c
+                                for bd in base_dirs
+                                for c in (posixpath.normpath(posixpath.join(bd, *inline_names, lit)),)
+                                if c in pkg_sources
+                            ]
+                    else:
+                        is_root_or_mod = parent_path in all_roots or posixpath.basename(parent_path) in (
+                            "lib.rs",
+                            "main.rs",
+                            "mod.rs",
+                        )
+                        base_dir = (
+                            posixpath.dirname(parent_path)
+                            if is_root_or_mod
+                            else parent_path.removesuffix(".rs")
+                        )
+                        prefix = posixpath.join(base_dir, *inline_names, mod_name)
+                        targets = [c for c in (prefix + ".rs", prefix + "/mod.rs") if c in pkg_sources]
+                        edge_safe &= len(targets) == 1
+                        if mod_name == "mod" and any(t == prefix + ".rs" for t in targets):
+                            edge_safe = False
+                    for t in targets:
+                        incoming.setdefault(t, []).append((parent_path, edge_safe))
+                    i += 3
+                    continue
+            pending_attrs = []
+            i += 1
+
+    memo: dict[str, bool] = {}
+
+    def reaches_unconditional_root(cur: str, visiting: frozenset[str]) -> bool:
+        if cur in memo:
+            return memo[cur]
+        if cur in visiting or cur in gated_roots or cur not in pkg_sources:
+            return False
+        cur_text = pkg_sources[cur]
+        cur_toks, cur_closing = tokenize_rust_source(cur_text)
+        for idx, (_, val, _) in enumerate(cur_toks):
+            if val == "#" and idx + 2 < len(cur_toks) and cur_toks[idx + 1][1] == "!" and (idx + 2) in cur_closing:
+                inner = cur_toks[idx + 3 : cur_closing[idx + 2]]
+                if _attr_mentions_cfg(inner) and not _is_plain_cfg_test_tokens(inner):
+                    memo[cur] = False
+                    return False
+        refs = incoming.get(cur, [])
+        if not refs:
+            ok = cur in uncond_roots
+            memo[cur] = ok
+            return ok
+        ok = all(edge_ok and reaches_unconditional_root(parent, visiting | {cur}) for parent, edge_ok in refs)
+        memo[cur] = ok
+        return ok
+
+    return reaches_unconditional_root(rel_path, frozenset())
