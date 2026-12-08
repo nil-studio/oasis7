@@ -66,6 +66,8 @@ mod cognition_gpd;
 mod cognition_orchestration;
 mod cognition_persistence;
 mod cognition_persistence_validation;
+mod economic_contract_admission;
+mod economic_contract_settlement;
 mod economy;
 mod economy_product_validation;
 mod factory_build_admission;
