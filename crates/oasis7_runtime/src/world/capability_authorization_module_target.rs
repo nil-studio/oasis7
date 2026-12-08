@@ -25,10 +25,12 @@ use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue}
 use oasis7_wasm_abi::{
     ModuleCallErrorCode, ModuleEffectIntent, ModuleManifest, ModuleOutput, ModuleRegistry,
 };
+#[cfg(test)]
+use oasis7_world_state::control_page_cbor::ControlPageContext;
 use oasis7_world_state::control_page_cbor::{
-    ControlPageContext, EffectIntentParts, ModuleCallFailureParts, ModuleEmitEventParts,
-    ModuleStateUpdateParts, OwnedTickEffectIntent, OwnedTickModuleManifest, PaidModuleOutput,
-    TickEventMeta, WorldEventBodyParts,
+    EffectIntentParts, ModuleCallFailureParts, ModuleEmitEventParts, ModuleStateUpdateParts,
+    OwnedTickEffectIntent, OwnedTickModuleManifest, PaidModuleOutput, TickEventMeta,
+    WorldEventBodyParts,
 };
 use std::{collections::BTreeMap, mem::size_of};
 

@@ -1,6 +1,5 @@
 use super::super::module_read_view::ModuleRows;
 use super::*;
-use crate::world::capability_authorization_command_stage::ModuleBusinessFailureView;
 use crate::world::paged_actions::tests::{quota, work};
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_proto::memory_budget::MemoryBudget;

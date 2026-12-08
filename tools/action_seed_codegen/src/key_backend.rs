@@ -64,7 +64,7 @@ for name,selected in [('serde_json',['src/ser.rs']),('serde_core',['src/ser/impl
     for path in selected:
         if path not in files: raise RuntimeError('missing key backend file')
         record += [path,hashlib.sha256(files[path]).hexdigest()]
-    print('\t'.join(record))
+    print(json.dumps(record))
 "#;
 fn python() -> Result<&'static str, String> {
     for executable in [
@@ -106,9 +106,12 @@ pub(super) fn qualify(root: &Path, model: &mut Model) -> Result<(), String> {
         return Err("locked key backend resolver inventory".into());
     }
     for (line, name) in lines.into_iter().zip(["serde_json", "serde_core"]) {
-        if line.split('\t').next() != Some(name) {
+        let record = serde_json::from_str::<Vec<String>>(line)
+            .map_err(|e| format!("locked key backend resolver record: {e}"))?;
+        if record.first().map(String::as_str) != Some(name) {
             return Err("locked key backend resolver identity".into());
         }
+        let line = record.join("\t");
         model.semantics.insert(
             format!("key_backend.{name}"),
             format!("key-tuple-string-backend-v2;{line}"),

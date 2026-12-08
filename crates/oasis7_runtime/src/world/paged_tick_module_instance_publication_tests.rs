@@ -151,7 +151,7 @@ macro_rules! frame_fixture {
 #[test]
 fn actual_lifecycle_publication_matches_hot_fields_fees_mailbox_schedule_and_full_root() {
     frame_fixture!(source_world(); memory,p,owner,ctx,tx,sink,control,frame);
-    let original = oasis7_agent_api::to_canonical_cbor(&owner.state().world.state).unwrap();
+    let original = oasis7_world_state::util::to_canonical_cbor(&owner.state().world.state).unwrap();
     let roots = owner.roots().clone();
     let mut hot = owner.state().world.clone();
     hot.state.time = frame.clock.time();
@@ -267,7 +267,7 @@ fn actual_lifecycle_publication_matches_hot_fields_fees_mailbox_schedule_and_ful
         }
         assert_eq!(owner.roots(), &roots);
         assert_eq!(
-            oasis7_agent_api::to_canonical_cbor(&owner.state().world.state).unwrap(),
+            oasis7_world_state::util::to_canonical_cbor(&owner.state().world.state).unwrap(),
             original
         );
     }
@@ -297,7 +297,7 @@ fn module_instance_fee_and_native_precheck_failures_restore_stage_without_owner_
                 .insert(ResourceKind::Data, 0);
         }
         frame_fixture!(source; memory,p,owner,ctx,tx,sink,control,frame);
-        let original = oasis7_agent_api::to_canonical_cbor(&owner.state().world.state).unwrap();
+        let original = oasis7_world_state::util::to_canonical_cbor(&owner.state().world.state).unwrap();
         let roots = owner.roots().clone();
         let stage = frame.commands.stage.as_ref().unwrap();
         let id = stage.current_event_metadata(None).id;
@@ -338,7 +338,7 @@ fn module_instance_fee_and_native_precheck_failures_restore_stage_without_owner_
         });
         assert_eq!(owner.roots(), &roots);
         assert_eq!(
-            oasis7_agent_api::to_canonical_cbor(&owner.state().world.state).unwrap(),
+            oasis7_world_state::util::to_canonical_cbor(&owner.state().world.state).unwrap(),
             original
         );
         drop(error);

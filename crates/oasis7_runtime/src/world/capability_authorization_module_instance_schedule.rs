@@ -149,7 +149,6 @@ impl TrustedCommandStage<'_> {
                         },
                         &mut work,
                     )?;
-                    drop(work);
                     let ctx = loan.into_inner();
                     let Some((key, next)) = selected else {
                         return Ok(None);

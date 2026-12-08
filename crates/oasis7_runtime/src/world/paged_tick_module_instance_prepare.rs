@@ -18,11 +18,7 @@ use oasis7_world_state::state::{
         ModuleInstancePlanFailure, ModuleInstancePlanView, ModuleInstanceRequest,
     },
 };
-use std::{
-    cell::RefCell,
-    fmt::{self, Write as _},
-    mem::size_of,
-};
+use std::{cell::RefCell, fmt, mem::size_of};
 
 type Result<T> = std::result::Result<T, PagedActionError>;
 
@@ -213,29 +209,27 @@ pub(super) fn prepare_module_instance<'event, 'state, C: FnMut() -> bool>(
             .ok_or(PagedActionError::Invalid("module instance lifecycle event"))?;
         let next_instance_id = modules.next_instance_id(ctx)?;
         let ctx = RefCell::new(ctx);
-        let plan_result = request
-            .prepare_plan(
-                now,
-                next_instance_id,
-                |instance_id, lookup_work| {
-                    let memory = {
-                        let mut ctx = ctx.borrow_mut();
-                        ctx.charge_work(1, 0)?;
-                        ctx.memory_budget().clone()
-                    };
-                    let mut budget = InstanceLookupBudget {
-                        work: lookup_work,
-                        memory,
-                    };
-                    modules.instance(instance_id, &mut budget)
-                },
-                |visits, bytes| {
-                    ctx.borrow_mut()
-                        .charge_work(visits, bytes)
-                        .map_err(PagedActionError::from)
-                },
-            )
-            .map_err(PagedActionError::from)?;
+        let plan_result = request.prepare_plan(
+            now,
+            next_instance_id,
+            |instance_id, lookup_work| {
+                let memory = {
+                    let mut ctx = ctx.borrow_mut();
+                    ctx.charge_work(1, 0)?;
+                    ctx.memory_budget().clone()
+                };
+                let mut budget = InstanceLookupBudget {
+                    work: lookup_work,
+                    memory,
+                };
+                modules.instance(instance_id, &mut budget)
+            },
+            |visits, bytes| {
+                ctx.borrow_mut()
+                    .charge_work(visits, bytes)
+                    .map_err(PagedActionError::from)
+            },
+        )?;
         let plan = match plan_result {
             Ok(plan) => plan,
             Err(failure) => {
