@@ -713,14 +713,9 @@ impl CommonState {
         }
 
         for m in fragments {
-            let em = self
+            written += self
                 .record_layer
-                .encrypt_outgoing(m)
-                .encode();
-
-            let len = em.len();
-            outgoing_tls[written..written + len].copy_from_slice(&em);
-            written += len;
+                .encrypt_outgoing_to(m, &mut outgoing_tls[written..]);
         }
 
         written
