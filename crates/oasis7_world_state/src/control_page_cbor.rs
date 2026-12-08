@@ -654,3 +654,4 @@ pub use module_output_wire::PaidModuleOutput;
 
 #[path = "typed_owned_graph/mod.rs"]
 mod typed_owned_graph;
+pub use typed_owned_graph::{OwnedTickAction, OwnedTickDomainEvent, OwnedTickEnvelope};

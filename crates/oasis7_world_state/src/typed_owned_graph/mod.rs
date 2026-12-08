@@ -1,11 +1,13 @@
 //! Borrowed graph measurement for pre-admission accounting.
-// dark: #8599. The generated graph and Runtime consumers are connected in later slices.
+// dark: #8599. Runtime consumers are connected in later slices.
 use super::{ControlPageContext, ControlPageError, Result};
 use std::{
     collections::{BTreeMap, BTreeSet},
     mem::size_of,
 };
 
+mod cloning;
+pub use cloning::{OwnedTickAction, OwnedTickDomainEvent, OwnedTickEnvelope};
 mod primitives;
 
 fn overflow() -> ControlPageError {
@@ -44,6 +46,101 @@ fn children<const RETAINED: bool, T: Graph, C: FnMut() -> bool>(
 ) -> Result<usize> {
     value.children::<RETAINED, C>(work, depth)
 }
+macro_rules! measure_fields {
+    ($walk:ident, $depth:ident, $($field:ident: $ty:ty,)*) => {{
+        let bytes = 0;
+        $(
+            let bytes = add(bytes, children::<RETAINED, $ty, C>($field, $walk, add($depth, 1)?)?)?;
+        )*
+        Ok(bytes)
+    }};
+}
+
+macro_rules! owned_struct {
+    ($($ty:ident)::+, {$($field:ident: $ft:ty,)*}) => {
+        impl Graph for $($ty)::+ {
+            fn children<const RETAINED: bool, C: FnMut() -> bool>(
+                &self, walk: &mut Work<'_, '_, C>, depth: usize,
+            ) -> Result<usize> {
+                walk.visit(depth)?;
+                let Self { $($field,)* } = self;
+                measure_fields!(walk, depth, $($field: $ft,)*)
+            }
+        }
+    };
+    ($($ty:ident)::+, ($($field:ident: $ft:ty,)*)) => {
+        impl Graph for $($ty)::+ {
+            fn children<const RETAINED: bool, C: FnMut() -> bool>(
+                &self, walk: &mut Work<'_, '_, C>, depth: usize,
+            ) -> Result<usize> {
+                walk.visit(depth)?;
+                let Self($($field,)*) = self;
+                measure_fields!(walk, depth, $($field: $ft,)*)
+            }
+        }
+    };
+    ($($ty:ident)::+,) => {
+        impl Graph for $($ty)::+ {
+            fn children<const RETAINED: bool, C: FnMut() -> bool>(
+                &self, walk: &mut Work<'_, '_, C>, depth: usize,
+            ) -> Result<usize> {
+                let Self = self;
+                walk.visit(depth)?;
+                Ok(0)
+            }
+        }
+    };
+}
+
+macro_rules! owned_generic_struct {
+    ($($ty:ident)::+, $t:ident, {$($field:ident: $ft:ty,)*}) => {
+        impl<$t: Graph> Graph for $($ty)::+<$t> {
+            fn children<const RETAINED: bool, C: FnMut() -> bool>(
+                &self, walk: &mut Work<'_, '_, C>, depth: usize,
+            ) -> Result<usize> {
+                walk.visit(depth)?;
+                let Self { $($field,)* } = self;
+                measure_fields!(walk, depth, $($field: $ft,)*)
+            }
+        }
+    };
+}
+
+macro_rules! owned_enum {
+    ($($ty:ident)::+, {$(
+        $variant:ident $({$($field:ident: $ft:ty,)*})? $(($($tuple:ident: $tt:ty,)*))?,
+    )*}) => {
+        impl Graph for $($ty)::+ {
+            fn children<const RETAINED: bool, C: FnMut() -> bool>(
+                &self, walk: &mut Work<'_, '_, C>, depth: usize,
+            ) -> Result<usize> {
+                walk.visit(depth)?;
+                match self {
+                    $(
+                        Self::$variant $({$($field,)*})? $(($($tuple,)*))? => {
+                            measure_fields!(walk, depth, $($($field: $ft,)*)? $($($tuple: $tt,)*)?)
+                        }
+                    )*
+                }
+            }
+        }
+    };
+}
+
+// dark: #8599. The generator's full index replaces these declarations when Parts land.
+#[path = "generated/types_000.rs"]
+mod types_000;
+#[path = "generated/types_001.rs"]
+mod types_001;
+#[path = "generated/types_002.rs"]
+mod types_002;
+#[path = "generated/types_003.rs"]
+mod types_003;
+#[path = "generated/types_004.rs"]
+mod types_004;
+#[path = "generated/types_005.rs"]
+mod types_005;
+
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     /// Measure dynamic allocations for cloning an already-owned JSON value.
     /// This debits work without reserving memory or constructing a clone.
@@ -68,6 +165,3 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod generated_shape_tests;
