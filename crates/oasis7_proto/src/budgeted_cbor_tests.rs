@@ -477,3 +477,117 @@ fn root_pool_rejection_retains_real_admission_details_and_visits_are_read_only()
     );
     assert_eq!(memory.used(), 0);
 }
+
+// B3 #8337: characterize the existing boundary before choosing network
+// admission or typed construction policy. This is a test-only representative
+// owner, not an alternative production schema or decoder.
+#[derive(Debug, PartialEq, Eq, serde::Deserialize, Serialize)]
+struct NetworkShapeWitness {
+    v: u64,
+}
+
+fn network_shape_witness(
+    frame: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+) -> DecodeResult<NetworkShapeWitness> {
+    let [v] = frame.fields(span, ["v"], None, 0)?;
+    Ok(NetworkShapeWitness {
+        v: frame.integer(v.ok_or_else(invalid)?, 1)?,
+    })
+}
+
+#[test]
+fn legacy_struct_shapes_do_not_grant_strict_original_admission() {
+    let pool = MemoryBudget::new(1 << 20, 0).unwrap();
+    let expected = NetworkShapeWitness { v: 1 };
+    // Hand-written wire bytes, not roundtrips through the parser under test.
+    for (name, bytes, error) in [
+        ("canonical", &b"\xa1\x61v\x01"[..], None),
+        (
+            "nonminimal_integer",
+            &b"\xa1\x61v\x18\x01"[..],
+            Some(DecodeError::Verify),
+        ),
+        (
+            "indefinite_map",
+            &b"\xbf\x61v\x01\xff"[..],
+            Some(DecodeError::Invalid),
+        ),
+        (
+            "chunked_key",
+            &b"\xa1\x7f\x60\x61v\xff\x01"[..],
+            Some(DecodeError::Invalid),
+        ),
+        (
+            "unknown_duplicate",
+            &b"\xa3\x61v\x01\x61x\x02\x61x\x03"[..],
+            Some(DecodeError::Invalid),
+        ),
+        (
+            "positional_struct",
+            &b"\x81\x01"[..],
+            Some(DecodeError::Invalid),
+        ),
+        (
+            "self_described",
+            &b"\xd9\xd9\xf7\xa1\x61v\x01"[..],
+            Some(DecodeError::Invalid),
+        ),
+    ] {
+        assert_eq!(
+            serde_cbor::from_slice::<NetworkShapeWitness>(bytes).unwrap(),
+            expected,
+            "{name}"
+        );
+        let raw = pool.reserve(bytes.len(), MemoryClass::Ordinary).unwrap();
+        let mut allowance = work(1024, 1024);
+        let result = decode_budgeted_cbor_root(
+            bytes,
+            &pool,
+            &mut allowance,
+            &mut || false,
+            size_of::<NetworkShapeWitness>(),
+            network_shape_witness,
+        );
+        match error {
+            None => {
+                let paid = result.unwrap();
+                assert_eq!(paid.value(), &expected, "{name}");
+                assert!(paid.uses_budget(&pool), "{name}");
+            }
+            Some(error) => assert!(matches!(result, Err(actual) if actual == error), "{name}"),
+        }
+        assert_eq!(pool.used(), bytes.len(), "{name}");
+        assert!(allowance.visits_remaining < 1024, "{name}");
+        drop(raw);
+        assert_eq!(pool.used(), 0, "{name}");
+    }
+}
+
+#[test]
+fn legacy_value_probe_and_typed_owner_differ_on_duplicate_recognized_keys() {
+    let duplicate = b"\xa2\x61v\x01\x61v\x02";
+    let value: serde_cbor::Value = serde_cbor::from_slice(duplicate).unwrap();
+    let serde_cbor::Value::Map(fields) = value else {
+        panic!("expected map");
+    };
+    assert_eq!(
+        fields.get(&serde_cbor::Value::Text("v".into())),
+        Some(&serde_cbor::Value::Integer(2))
+    );
+    assert!(serde_cbor::from_slice::<NetworkShapeWitness>(duplicate).is_err());
+
+    let pool = MemoryBudget::new(1 << 20, 0).unwrap();
+    assert!(matches!(
+        decode_budgeted_cbor_root(
+            duplicate,
+            &pool,
+            &mut work(1024, 1024),
+            &mut || false,
+            size_of::<NetworkShapeWitness>(),
+            network_shape_witness,
+        ),
+        Err(DecodeError::Invalid)
+    ));
+    assert_eq!(pool.used(), 0);
+}
