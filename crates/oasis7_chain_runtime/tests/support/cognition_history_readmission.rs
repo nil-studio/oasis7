@@ -176,7 +176,8 @@ pub(super) fn run(mut frame: Frame<'_, '_>) -> OrdinaryFixtureProofs {
     // touching a body. Each copied proof remains bound to its exact field/root.
     if let CognitionHistoryCurrentSourceV1::Enabled(proof) = current.current() {
         let mut present = 0;
-        for field in oasis7_world_state::incremental_cognition_json::CognitionJsonFieldV1::ALL {
+        for field in oasis7_world_incremental::incremental_cognition_json::CognitionJsonFieldV1::ALL
+        {
             if let Some(entry) = proof
                 .json_entry(field, &frame.roots.digest().unwrap())
                 .unwrap()

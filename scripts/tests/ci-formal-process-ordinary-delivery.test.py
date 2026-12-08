@@ -1275,6 +1275,116 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                 self.assertCountEqual(covered_rt, rt_cases)
                 self.assertEqual(len(covered_rt), len(set(covered_rt)))
 
+    def test_v2_delivery_prunes_unused_companions_and_routes_single_consumer_executables_to_owner_shard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            troot = Path(tmp)
+            pkg_dir = troot / 'crates' / 'oasis7_chain_runtime'
+            (pkg_dir / 'tests' / 'suites').mkdir(parents=True)
+            (pkg_dir / 'Cargo.toml').write_text(
+                '[package]\nname = "oasis7_chain_runtime"\nversion = "0.1.0"\n',
+                encoding='utf-8',
+            )
+            (pkg_dir / 'tests' / 'host_api.rs').write_text(
+                '#[path = "suites/sub.rs"]\nmod sub;\n',
+                encoding='utf-8',
+            )
+            (pkg_dir / 'tests' / 'suites' / 'sub.rs').write_text(
+                '#[test]\nfn spawns_cli() { let _ = env!("CARGO_BIN_EXE_oasis7_chain_runtime"); }\n',
+                encoding='utf-8',
+            )
+            (pkg_dir / 'tests' / 'cognition.rs').write_text(
+                '#[test]\nfn pure_lib_test() {}\n',
+                encoding='utf-8',
+            )
+            cfg = json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8'))
+            snapshot_min = sorted(artifacts.load_ordinary_viewer_snapshot_minimum_cases())
+            owners = ('native-0', 'native-1', 'native-2', 'native-3')
+            plan = {
+                'fast_plan_version': 1, 'execution_profile': 'pr-fast', 'scope': 'targeted',
+                'ordinary_artifact_partition_version': 2, 'ordinary_artifact_delivery_version': 2,
+                'ordinary_controls_in_rust_baseline_version': 1, 'ordinary_universal_sharding_version': 1,
+                'ordinary_clippy_group': 'rust_baseline', 'ordinary_wasm_group': 'rust_baseline',
+                'ordinary_partitions': list(owners),
+                'groups': ['baseline', 'rust_baseline', 'oasis7_required'],
+                'oasis7_required_packages': ['oasis7_chain_runtime'],
+                'oasis7_required_wasm_packages': [], 'test_policy_changed': False,
+                'fast_plan_exceptions': [], 'formal_suites': [],
+                'ordinary_harness_costs': cfg['ordinary_harness_costs'],
+            }
+            binaries = {
+                'viewer': {
+                    'test': False, 'ordinary': False, 'path': 'bin/viewer', 'sha256': 'c' * 64,
+                    'libraries': [], 'tests': [], 'ignored_tests': [],
+                },
+                'runtime-tests': {
+                    'package': 'oasis7_chain_runtime', 'target': 'oasis7_chain_runtime', 'target_kind': ['lib'],
+                    'variant': 'required', 'ordinary': True, 'test': True, 'default_features': True,
+                    'features': ['test_tier_required'], 'path': 'bin/runtime-tests', 'sha256': 'a' * 64,
+                    'libraries': [], 'tests': [f'ch_{i}' for i in range(8)] + snapshot_min, 'ignored_tests': [],
+                },
+                'required-test-oasis7_chain_runtime-test-host_api': {
+                    'package': 'oasis7_chain_runtime', 'target': 'host_api', 'target_kind': ['test'],
+                    'variant': 'required', 'ordinary': True, 'test': True, 'default_features': True,
+                    'features': ['test_tier_required'], 'path': 'bin/host_api', 'sha256': 'b' * 64,
+                    'libraries': [], 'tests': ['sub::spawns_cli'], 'ignored_tests': [],
+                    'cwd': 'crates/oasis7_chain_runtime',
+                },
+                'required-test-oasis7_chain_runtime-test-cognition': {
+                    'package': 'oasis7_chain_runtime', 'target': 'cognition', 'target_kind': ['test'],
+                    'variant': 'required', 'ordinary': True, 'test': True, 'default_features': True,
+                    'features': ['test_tier_required'], 'path': 'bin/cognition', 'sha256': 'd' * 64,
+                    'libraries': [], 'tests': ['pure_lib_test'], 'ignored_tests': [],
+                    'cwd': 'crates/oasis7_chain_runtime',
+                },
+                'required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime': {
+                    'package': 'oasis7_chain_runtime', 'target': 'oasis7_chain_runtime', 'target_kind': ['bin'],
+                    'variant': 'required', 'ordinary': False, 'test': False, 'path': 'bin/chain-bin',
+                    'sha256': 'e' * 64, 'libraries': [], 'tests': [], 'ignored_tests': [],
+                    'cwd': 'crates/oasis7_chain_runtime',
+                },
+                'required-executable-oasis7_chain_runtime-bin-oasis7_viewer_demo': {
+                    'package': 'oasis7_chain_runtime', 'target': 'oasis7_viewer_demo', 'target_kind': ['bin'],
+                    'variant': 'required', 'ordinary': False, 'test': False, 'path': 'bin/viewer-demo',
+                    'sha256': 'f' * 64, 'libraries': [], 'tests': [], 'ignored_tests': [],
+                    'cwd': 'crates/oasis7_chain_runtime',
+                },
+            }
+            with patch.object(artifacts, 'ROOT', troot), \
+                 patch.object(artifacts, 'snapshot_regressions', return_value=()):
+                artifacts.annotate_ordinary_companion_executables(binaries)
+                self.assertEqual(
+                    binaries['required-test-oasis7_chain_runtime-test-host_api']['cargo_bin_exe_deps'],
+                    ['oasis7_chain_runtime'],
+                )
+                self.assertEqual(
+                    binaries['required-test-oasis7_chain_runtime-test-cognition']['cargo_bin_exe_deps'],
+                    [],
+                )
+                self.assertTrue(
+                    binaries['required-executable-oasis7_chain_runtime-bin-oasis7_viewer_demo'].get('unused_companion_executable'),
+                )
+                self.assertFalse(
+                    binaries['required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime'].get('unused_companion_executable', False),
+                )
+                manifest = {
+                    'scope': 'ordinary', 'selection': {'suite': 'ordinary'},
+                    'execution_plan': plan, 'libraries': {}, 'binaries': binaries,
+                }
+                closure = artifacts.dependency_closure(manifest, {}, 'ordinary')
+                self.assertNotIn('required-executable-oasis7_chain_runtime-bin-oasis7_viewer_demo', closure)
+                self.assertIn('required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime', closure)
+                manifest['included_binaries'] = sorted(closure)
+                layout, _ = artifacts.ordinary_delivery_layout(manifest, plan)
+                self.assertNotIn('required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime', layout['common'])
+                host_owner = next(
+                    o for o in owners
+                    if 'required-test-oasis7_chain_runtime-test-host_api' in layout[o]
+                )
+                self.assertIn('required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime', layout[host_owner])
+                for other in owners:
+                    if other != host_owner:
+                        self.assertNotIn('required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime', layout[other])
+
 
 if __name__ == '__main__':
     unittest.main()

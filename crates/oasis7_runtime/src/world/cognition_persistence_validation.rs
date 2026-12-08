@@ -5,7 +5,7 @@ use crate::cognition_recovery::{
     WorldCommitRecordV1, WorldRootViewV1, cognition_digest_v1, response_artifact_digest,
 };
 use crate::error::WorldError;
-use oasis7_world_state::incremental_cognition_history_lifecycle::{
+use oasis7_world_incremental::incremental_cognition_history_lifecycle::{
     COGNITION_LIFECYCLE_KEY_FIELDS_V1, CognitionLifecycleErrorV1,
     CognitionLifecycleStateV1 as LifecycleState, advance_cognition_lifecycle_v1,
     is_cognition_lifecycle_kind_v1,

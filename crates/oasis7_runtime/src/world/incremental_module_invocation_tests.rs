@@ -4,7 +4,7 @@ use crate::world::incremental_module_invocation::*;
 use oasis7_formal_protocol::{
     incremental_execution::*, incremental_material::*, incremental_state::*, incremental_value::*,
 };
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_field_member::*, incremental_field_overlay::*, incremental_field_read::*,
     incremental_json_records::*, incremental_runtime_artifact_config::*,
     incremental_runtime_artifact_content::*,
@@ -190,7 +190,7 @@ fn writer<'a>(
     values: &'a mut Values,
     memory: &'a MemoryBudget,
     io: &'a mut ValueIoBudget,
-    keys: &'a mut oasis7_world_state::incremental_semantic_key::SemanticKeyBudget,
+    keys: &'a mut oasis7_world_incremental::incremental_semantic_key::SemanticKeyBudget,
 ) -> MemberRecordWriteContext<'a, Values, impl FnMut() -> bool> {
     MemberRecordWriteContext {
         sink: values,
@@ -205,8 +205,8 @@ fn writer<'a>(
         cancelled: || false,
     }
 }
-fn keys() -> oasis7_world_state::incremental_semantic_key::SemanticKeyBudget {
-    oasis7_world_state::incremental_semantic_key::SemanticKeyBudget {
+fn keys() -> oasis7_world_incremental::incremental_semantic_key::SemanticKeyBudget {
+    oasis7_world_incremental::incremental_semantic_key::SemanticKeyBudget {
         bytes_remaining: 64 << 20,
     }
 }
@@ -311,7 +311,7 @@ fn root_invocation_matches_old_world_selection_and_real_original_without_world_c
             &mut emit,
         )
         .unwrap();
-    oasis7_world_state::incremental_installed_module_targets::prepare_installed_module_targets_genesis_v1(
+    oasis7_world_incremental::incremental_installed_module_targets::prepare_installed_module_targets_genesis_v1(
         &world.state,&mut writer(&mut values,&memory,&mut quota(),&mut keys()),&mut 100,&mut emit).unwrap();
     for ns in [
         Ns::Business,

@@ -1123,6 +1123,361 @@ class OrdinaryTargetBuildPolicy(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(checker.InspectionError):
                 self.inspect(v4 | bad)
 
+    def test_artifact_mode_v5_accepts_standalone_support_reader_and_rejects_misuse(self):
+        self.write(
+            'Cargo.toml',
+            '[workspace]\nresolver="2"\nmembers=["root","middle","forbidden","other","tools/action_seed_codegen"]\n'
+            '[workspace.dependencies]\nrenamed={package="forbidden",path="forbidden"}\n',
+        )
+        self.write(
+            'other/Cargo.toml',
+            '[package]\nname="oasis7_viewer_runtime"\nversion="0.1.0"\nedition="2024"\n'
+            '[dependencies]\nruntime={package="oasis7_runtime",path="../middle"}\n',
+        )
+        self.write('other/src/lib.rs', '')
+        self.write(
+            'tools/action_seed_codegen/Cargo.toml',
+            '[package]\nname="action_seed_codegen"\nversion="0.1.0"\nedition="2024"\n',
+        )
+        self.write('tools/action_seed_codegen/src/lib.rs', 'pub fn codegen_check() -> bool { true }\n')
+        scope_policy = {
+            'architecture_artifact_build_policy_version': 1,
+            'oasis7_required_packages': ['oasis7_runtime', 'oasis7_chain_runtime', 'oasis7_viewer_runtime'],
+            'oasis7_required_wasm_packages': ['oasis7_viewer_runtime'],
+            'workspace_support_profiles': ['action_seed_codegen'],
+            'package_groups': {
+                'root': ['node', 'workspace_support'],
+                'action_seed_codegen': ['workspace_support'],
+            },
+        }
+        self.write('scripts/ci-required-scope.json', json.dumps(scope_policy))
+        self.command('git', 'add', 'scripts/ci-required-scope.json', 'tools/action_seed_codegen')
+        self.commit()
+        base_sha = self.sha
+
+        self.write('middle/src/lib.rs', 'pub fn changed_ordinary() -> u8 { 2 }\n')
+        self.write('root/src/lib.rs', 'compile_error!("upper consumer deferred in v5");\n')
+        self.commit()
+
+        v5 = dict(
+            fast_plan_version=1,
+            execution_profile='pr-fast',
+            scope='targeted',
+            ordinary_artifact_partition_version=2,
+            ordinary_artifact_delivery_version=2,
+            ordinary_controls_in_rust_baseline_version=1,
+            ordinary_clippy_group='rust_baseline',
+            ordinary_wasm_group='rust_baseline',
+            ordinary_partitions=['native-0', 'native-1', 'native-2', 'native-3'],
+            groups=['baseline', 'rust_baseline', 'oasis7_required', 'node', 'workspace_support'],
+            workspace_support_profiles=['action_seed_codegen'],
+            affected_packages=['action_seed_codegen', 'oasis7_runtime', 'oasis7_viewer_runtime', 'root'],
+            source_sha=self.sha,
+            tested_sha=self.sha,
+            policy_sha=base_sha,
+            test_policy_changed=False,
+            fast_plan_exceptions=[],
+            formal_suites=[],
+            risk_test_inventory_version=1,
+            ordinary_risk_targets=[dict(
+                package='oasis7_runtime',
+                target_kind='test',
+                target_name='incremental_full_scales',
+                default_features=True,
+                features=['test_tier_full'],
+                cases=['scale_case'],
+            )],
+            oasis7_required_wasm_packages=['oasis7_viewer_runtime'],
+            oasis7_required_packages=['oasis7_runtime', 'oasis7_chain_runtime', 'oasis7_viewer_runtime'],
+            architecture=dict(
+                version=1,
+                mode='targeted',
+                packages=['action_seed_codegen', 'oasis7_runtime'],
+                base=base_sha,
+                source=self.sha,
+                tested=self.sha,
+                build_policy_version=5,
+                build_policy='ordinary-targets',
+                consumer_groups={
+                    'node': ['root'],
+                    'workspace_support': ['action_seed_codegen', 'root'],
+                },
+            ),
+        )
+        report = self.inspect(v5)
+        self.assertEqual(report['evidence']['selection']['build_policy'], 'ordinary-targets')
+        self.assertEqual(report['evidence']['selection']['test_profile_tiering'], 'complete')
+        self.assertEqual(report['timings']['graph_profiles'], 5)
+        self.assertEqual(report['timings']['build_profiles'], 0)
+        self.assertEqual(report['timings']['deferred_build_profiles'], 5)
+        self.assertEqual(self.cli(v5).returncode, 0)
+
+        for bad in (
+            {'workspace_support_profiles': []},
+            {
+                'groups': ['baseline', 'rust_baseline', 'oasis7_required', 'node'],
+                'architecture': dict(v5['architecture'], consumer_groups={'node': ['root']}),
+            },
+            {
+                'architecture': dict(
+                    v5['architecture'],
+                    consumer_groups={'node': ['action_seed_codegen'], 'workspace_support': ['action_seed_codegen']},
+                ),
+            },
+            {
+                'architecture': dict(
+                    v5['architecture'],
+                    test_profile_tiering_version=1,
+                    test_profile_tiering='defer-full-tests',
+                ),
+            },
+            {
+                'groups': [*v5['groups'], 'scenario_regression'],
+                'architecture': dict(
+                    v5['architecture'],
+                    consumer_groups=v5['architecture']['consumer_groups'] | {'scenario_regression': ['root']},
+                ),
+            },
+        ):
+            with self.subTest(bad=bad), self.assertRaises(checker.InspectionError):
+                self.inspect(v5 | bad)
+
+        retired_v5 = v5 | {'architecture': dict(v5['architecture'], registry_retirement_version=1)}
+        retired_v5_report = self.inspect(retired_v5)
+        self.assertEqual(retired_v5_report['evidence']['selection']['mode'], 'full')
+        self.assertEqual(retired_v5_report['timings']['deferred_build_profiles'], 0)
+        self.assertNotEqual(self.cli(retired_v5).returncode, 0)
+
+        # Reject if the inferred support reader is an architecture rule root.
+        root_rule = dict(
+            key='support-root',
+            upstream='owner.md#fixture',
+            roots=[dict(name='action_seed_codegen', source=None)],
+            forbidden=[dict(name='forbidden', source=None)],
+            kinds=['normal', 'build'],
+            declaration_kinds=['normal', 'build', 'dev'],
+            allows=[],
+            exceptions=[],
+            profiles=[dict(id='native', target='host', default_features=False, features=[], mode='production')],
+            required_profiles=['native'],
+        )
+        self.config['rules'].append(root_rule)
+        try:
+            with self.assertRaisesRegex(checker.InspectionError, 'standalone support coverage'):
+                self.inspect(v5)
+        finally:
+            self.config['rules'].pop()
+
+        # Reject if direct ordinary input itself is registered as a support profile in BASE policy.
+        support_ord_policy = dict(scope_policy, workspace_support_profiles=['action_seed_codegen', 'oasis7_runtime'])
+        self.write('scripts/ci-required-scope.json', json.dumps(support_ord_policy))
+        self.command('git', 'add', 'scripts/ci-required-scope.json')
+        self.commit()
+        bad_policy_plan = copy.deepcopy(v5)
+        bad_policy_plan.update(source_sha=self.sha, tested_sha=self.sha, policy_sha=self.sha)
+        bad_policy_plan['architecture'].update(base=self.sha, source=self.sha, tested=self.sha)
+        with self.assertRaisesRegex(checker.InspectionError, 'direct ordinary architecture input'):
+            self.inspect(bad_policy_plan)
+
+        # Restore policy, then reject if the inferred support package directory was directly modified.
+        self.write('scripts/ci-required-scope.json', json.dumps(scope_policy))
+        self.command('git', 'add', 'scripts/ci-required-scope.json')
+        self.commit()
+        clean_base = self.sha
+        self.write('tools/action_seed_codegen/src/lib.rs', 'pub fn codegen_check() -> bool { false }\n')
+        self.command('git', 'add', 'tools/action_seed_codegen')
+        self.commit()
+        edited_support_sha = self.sha
+        direct_edit_plan = copy.deepcopy(v5)
+        direct_edit_plan.update(source_sha=edited_support_sha, tested_sha=edited_support_sha, policy_sha=clean_base)
+        direct_edit_plan['architecture'].update(base=clean_base, source=edited_support_sha, tested=edited_support_sha)
+        with self.assertRaisesRegex(checker.InspectionError, 'direct package directory changes'):
+            self.inspect(direct_edit_plan)
+
+        # Advancing architecture.base to source_sha cannot bypass policy_sha ancestry check.
+        tampered_base_plan = copy.deepcopy(direct_edit_plan)
+        tampered_base_plan['architecture']['base'] = edited_support_sha
+        with self.assertRaisesRegex(checker.InspectionError, 'ancestry mismatch'):
+            self.inspect(tampered_base_plan)
+
+        # Rolling architecture.base back to an older ancestor cannot hide a revert since policy_sha.
+        self.write('tools/action_seed_codegen/src/lib.rs', 'pub fn codegen_check() -> bool { true }\n')
+        self.command('git', 'add', 'tools/action_seed_codegen')
+        self.commit()
+        reverted_sha = self.sha
+        revert_hide_plan = copy.deepcopy(v5)
+        revert_hide_plan.update(source_sha=reverted_sha, tested_sha=reverted_sha, policy_sha=edited_support_sha)
+        revert_hide_plan['architecture'].update(base=clean_base, source=reverted_sha, tested=reverted_sha)
+        with self.assertRaisesRegex(checker.InspectionError, 'direct package directory changes'):
+            self.inspect(revert_hide_plan)
+
+        # Legitimate 2-parent PR merge commit succeeds when main (not the PR) edited action_seed_codegen after fork.
+        fork_base = self.sha
+        self.write('middle/src/lib.rs', 'pub fn changed_ordinary() -> u8 { 99 }\n')
+        self.commit()
+        pr_source = self.sha
+        self.command('git', 'checkout', '-q', fork_base)
+        self.write('tools/action_seed_codegen/src/lib.rs', 'pub fn main_only_change() -> bool { true }\n')
+        self.command('git', 'add', 'tools/action_seed_codegen')
+        self.commit()
+        main_target = self.sha
+        self.command(
+            'git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture',
+            'merge', '--no-ff', '-qm', 'simulated GitHub PR merge', pr_source,
+        )
+        self.sha = self.command('git', 'rev-parse', 'HEAD').strip()
+        pr_merge_plan = copy.deepcopy(v5)
+        pr_merge_plan.update(source_sha=pr_source, tested_sha=self.sha, policy_sha=main_target)
+        pr_merge_plan['architecture'].update(base=main_target, source=pr_source, tested=self.sha)
+        with patch.dict(os.environ, SOURCE_SHA=pr_source):
+            merge_report = checker.inspect(self.root, self.config, plan=pr_merge_plan)
+        self.assertEqual(merge_report['timings']['build_profiles'], 0)
+        self.assertEqual(merge_report['timings']['deferred_build_profiles'], 5)
+
+        # Reject if the inferred support reader has any reverse Cargo consumer (with clean support directory).
+        clean_after_merge = self.sha
+        self.package(
+            'root',
+            self.consumer_manifest.replace(
+                '[dependencies]\n',
+                '[dependencies]\naction_seed_codegen={path="../tools/action_seed_codegen"}\n',
+                1,
+            ),
+        )
+        self.commit()
+        consumer_plan = copy.deepcopy(v5)
+        consumer_plan.update(source_sha=self.sha, tested_sha=self.sha, policy_sha=clean_after_merge)
+        consumer_plan['architecture'].update(base=clean_after_merge, source=self.sha, tested=self.sha)
+        with self.assertRaisesRegex(checker.InspectionError, 'reverse consumers'):
+            self.inspect(consumer_plan)
+
+    def test_profile_tiering_defers_only_full_and_non_input_test_support_builds(self):
+        self.package(
+            'root',
+            '[dependencies]\nruntime={package="oasis7_runtime",path="../middle"}\n'
+            '[features]\ndefault=[]\nfull=[]\ntest_tier_required=[]\ntest_tier_full=["test_tier_required"]\n'
+            'test-support=[]\n',
+        )
+        self.rule['profiles'] = [
+            dict(id='native', target='host', default_features=False, features=[], mode='production'),
+            dict(id='full_prod', target='host', default_features=True, features=['full'], mode='production'),
+            dict(id='test_required', target='host', default_features=False, features=['test_tier_required'], mode='test'),
+            dict(id='test_full', target='host', default_features=True, features=['test_tier_full'], mode='test'),
+            dict(id='test_support', target='host', default_features=False, features=['test-support'], mode='test'),
+        ]
+        self.rule['required_profiles'] = [p['id'] for p in self.rule['profiles']]
+        self.write(
+            'root/src/lib.rs',
+            'pub fn prod_ok() -> u8 { 1 }\n'
+            '#[cfg(all(test, feature = "test_tier_full"))] compile_error!("deferred full test sentinel");\n'
+            '#[cfg(all(test, feature = "test-support"))] compile_error!("conditional test-support sentinel");\n',
+        )
+        self.write('scripts/ci-required-scope.json', json.dumps({
+            'architecture_artifact_build_policy_version': 1,
+            'ordinary_artifact_partition_version': 2,
+            'ordinary_controls_in_rust_baseline_version': 1,
+            'oasis7_required_packages': ['oasis7_runtime'],
+        }))
+        self.command('git', 'add', 'scripts/ci-required-scope.json')
+        self.commit()
+
+        plan = dict(
+            fast_plan_version=1,
+            execution_profile='pr-fast',
+            scope='targeted',
+            groups=['baseline', 'rust_baseline', 'workspace_support'],
+            workspace_support_profiles=['oasis7_runtime'],
+            affected_packages=['oasis7_runtime', 'root'],
+            oasis7_required_packages=[],
+            oasis7_required_wasm_packages=[],
+            source_sha=self.sha,
+            tested_sha=self.sha,
+            policy_sha=self.sha,
+            test_policy_changed=False,
+            fast_plan_exceptions=[],
+            formal_suites=[],
+            architecture=dict(
+                version=1,
+                mode='targeted',
+                packages=['oasis7_runtime'],
+                base=self.sha,
+                source=self.sha,
+                tested=self.sha,
+                test_profile_tiering_version=1,
+                test_profile_tiering='defer-full-tests',
+            ),
+        )
+        # Non-input downstream root: production + test_required compile; test_full and test_support defer.
+        report = self.inspect(plan)
+        self.assertEqual(report['evidence']['selection']['build_policy'], 'profile-matrix')
+        self.assertEqual(report['evidence']['selection']['test_profile_tiering'], 'defer-full-tests')
+        self.assertEqual(report['timings']['graph_profiles'], 5)
+        self.assertEqual(report['timings']['build_profiles'], 3)
+        self.assertEqual(report['timings']['deferred_build_profiles'], 2)
+        builds = {row['profile']['id']: row for row in report['results'] if row.get('view') == 'build'}
+        self.assertEqual(builds['native']['status'], 'pass')
+        self.assertEqual(builds['full_prod']['status'], 'pass')
+        self.assertEqual(builds['test_required']['status'], 'pass')
+        self.assertEqual(builds['test_full']['status'], 'deferred_to_full')
+        self.assertEqual(builds['test_support']['status'], 'deferred_to_full')
+        self.assertEqual(builds['test_full']['build_policy'], 'defer-full-tests')
+        self.assertEqual(self.cli(plan).returncode, 0)
+
+        # Direct input root: test_support on root MUST compile and catch its compile_error!, while test_full defers.
+        direct_root_plan = copy.deepcopy(plan)
+        direct_root_plan['architecture']['packages'] = ['root']
+        direct_fail = self.inspect(direct_root_plan)
+        self.assertTrue(any(
+            row['status'] == 'inspection_error' and 'conditional test-support sentinel' in row['reason']
+            for row in direct_fail['results']
+        ))
+        self.write(
+            'root/src/lib.rs',
+            'pub fn prod_ok() -> u8 { 1 }\n'
+            '#[cfg(all(test, feature = "test_tier_full"))] compile_error!("deferred full test sentinel");\n',
+        )
+        self.commit()
+        for target_plan in (plan, direct_root_plan):
+            target_plan.update(source_sha=self.sha, tested_sha=self.sha, policy_sha=self.sha)
+            target_plan['architecture'].update(base=self.sha, source=self.sha, tested=self.sha)
+        direct_ok = self.inspect(direct_root_plan)
+        self.assertEqual(direct_ok['timings']['build_profiles'], 4)
+        self.assertEqual(direct_ok['timings']['deferred_build_profiles'], 1)
+        direct_builds = {row['profile']['id']: row for row in direct_ok['results'] if row.get('view') == 'build'}
+        self.assertEqual(direct_builds['test_support']['status'], 'pass')
+        self.assertEqual(direct_builds['test_full']['status'], 'deferred_to_full')
+
+        # Unknown future integer version and incompatible registry_retirement_version fall back to full matrix.
+        for fallback_arch in (
+            dict(plan['architecture'], test_profile_tiering_version=2),
+            dict(plan['architecture'], registry_retirement_version=1),
+        ):
+            fallback = self.inspect(plan | {'architecture': fallback_arch})
+            self.assertEqual(fallback['evidence']['selection']['test_profile_tiering'], 'complete')
+            self.assertEqual(fallback['timings']['deferred_build_profiles'], 0)
+            self.assertTrue(any(
+                row['status'] == 'inspection_error' and 'deferred full test sentinel' in row['reason']
+                for row in fallback['results']
+            ))
+
+        # Fail-closed validation on tampered / incompatible plans.
+        for bad in (
+            {'test_policy_changed': True},
+            {'fast_plan_exceptions': ['manifest changed']},
+            {'formal_suites': ['world-history']},
+            {'scope': 'full'},
+            {'execution_profile': 'periodic-full'},
+            {'groups': ['baseline']},
+            {'architecture': {k: v for k, v in plan['architecture'].items() if k != 'test_profile_tiering_version'}},
+            {'architecture': dict(plan['architecture'], test_profile_tiering_version=True)},
+            {'architecture': dict(plan['architecture'], test_profile_tiering='ordinary-targets')},
+            {'architecture': dict(plan['architecture'], build_policy='ordinary-targets')},
+            {'architecture': dict(plan['architecture'], packages=[])},
+        ):
+            with self.subTest(bad=bad), self.assertRaises(checker.InspectionError):
+                self.inspect(plan | bad)
+
+
     def test_deduplicates_only_exact_covered_builds_and_preserves_non_default_cfg_rs_only_changes(self):
         # Simulate a .rs-only edit in non-default cfg branches (without touching Cargo.toml)
         # where ordinary_targets is False (e.g., scope='full' or test_policy_changed=True).
@@ -1221,6 +1576,87 @@ class OrdinaryTargetBuildPolicy(unittest.TestCase):
         failing_profiles = {row['profile']['id'] for row in failing['results'] if row['status'] == 'inspection_error'}
         self.assertIn('lightweight', failing_profiles)
         self.assertIn('test_tier_full', failing_profiles)
+
+    def test_defers_full_tier_profile_build_only_on_clean_targeted_fast_plans(self):
+        self.write(
+            'middle/Cargo.toml',
+            '[package]\nname="oasis7_runtime"\nversion="0.1.0"\nedition="2024"\n'
+            '[features]\ndefault=["wasmtime"]\nwasmtime=[]\ntest_tier_required=[]\ntest_tier_full=[]\n'
+            '[dependencies]\n',
+        )
+        self.write(
+            'middle/src/lib.rs',
+            '#[cfg(not(feature = "wasmtime"))]\npub fn non_default_cfg() -> u8 { 1 }\n'
+            '#[cfg(feature = "wasmtime")]\npub fn default_cfg() -> u8 { 1 }\n'
+            '#[cfg(all(feature = "test_tier_full", not(feature = "test_tier_required")))]\n'
+            'pub fn full_only_cfg() -> u8 { 1 }\n',
+        )
+        self.write('scripts/ci-required-scope.json',
+                   json.dumps({'oasis7_required_packages': ['oasis7_runtime', 'oasis7_chain_runtime']}))
+        self.command('git', 'add', 'scripts/ci-required-scope.json')
+        self.rule['roots'] = [dict(name='oasis7_runtime', source=None)]
+        self.rule['profiles'] = [
+            dict(id='native', target='host', default_features=True, features=[], mode='production'),
+            dict(id='lightweight', target='host', default_features=False, features=[], mode='production'),
+            dict(id='test_tier_required', target='host', default_features=True, features=['test_tier_required'], mode='test'),
+            dict(id='test_tier_full', target='host', default_features=True, features=['test_tier_full'], mode='test'),
+        ]
+        self.rule['required_profiles'] = ['native', 'lightweight', 'test_tier_required', 'test_tier_full']
+        self.commit()
+        targeted_plan = dict(
+            fast_plan_version=1,
+            execution_profile='pr-fast',
+            scope='targeted',
+            ordinary_artifact_partition_version=2,
+            ordinary_artifact_delivery_version=2,
+            ordinary_controls_in_rust_baseline_version=1,
+            ordinary_clippy_group='rust_baseline',
+            ordinary_wasm_group='rust_baseline',
+            ordinary_partitions=['native-0', 'native-1', 'native-2', 'native-3'],
+            groups=['baseline', 'rust_baseline', 'oasis7_required'],
+            affected_packages=['oasis7_runtime'],
+            oasis7_required_packages=['oasis7_runtime', 'oasis7_chain_runtime'],
+            oasis7_required_wasm_packages=[],
+            source_sha=self.sha,
+            tested_sha=self.sha,
+            policy_sha=self.sha,
+            test_policy_changed=False,
+            fast_plan_exceptions=[],
+            formal_suites=[],
+            architecture=dict(
+                version=1,
+                mode='targeted',
+                packages=['oasis7_runtime'],
+                base=self.sha,
+                source=self.sha,
+                tested=self.sha,
+            ),
+        )
+        report = self.inspect(targeted_plan)
+        self.assertEqual(report['evidence']['selection']['build_policy'], 'profile-matrix')
+        by_build = {row['profile']['id']: row for row in report['results'] if row.get('view') == 'build'}
+        by_graph = {row['profile']['id']: row for row in report['results'] if row.get('view') == 'closure'}
+        self.assertEqual(by_graph['test_tier_full']['status'], 'pass')
+        self.assertEqual(by_build['test_tier_required']['status'], 'covered_by_same_run')
+        self.assertEqual(by_build['test_tier_full']['status'], 'deferred_to_full')
+        self.assertEqual(by_build['test_tier_full']['build_policy'], 'full-tier-profile-deferred')
+        self.assertEqual(by_build['lightweight']['status'], 'pass')
+        self.assertEqual(by_build['native']['status'], 'pass')
+        self.assertEqual(report['timings']['deduplicated_build_profiles'], 1)
+        self.assertEqual(report['timings']['deferred_build_profiles'], 1)
+        self.assertEqual(report['timings']['build_profiles'], 2)
+        self.assertEqual(self.cli(targeted_plan).returncode, 0)
+
+        for override in (
+            dict(fast_plan_exceptions=['workspace member Cargo manifest/lockfile changed; keep full profile checks']),
+            dict(test_policy_changed=True),
+            dict(execution_profile='candidate-full'),
+        ):
+            with self.subTest(override=override):
+                fallback_report = self.inspect(dict(targeted_plan, **override))
+                fallback_build = {row['profile']['id']: row for row in fallback_report['results'] if row.get('view') == 'build'}
+                self.assertEqual(fallback_build['test_tier_full']['status'], 'pass')
+                self.assertEqual(fallback_report['timings']['deferred_build_profiles'], 0)
 
 
 
@@ -1737,6 +2173,93 @@ class CommittedWorkspaceFeaturePolicy(unittest.TestCase):
                 violations = [r for r in report['results'] if r['status'] == 'violation']
                 self.assertTrue(violations, f'expected violation for [{section}] oasis7_protected_bft')
 
+    def test_world_incremental_and_projection_enforce_bidirectional_isolation(self):
+        real_rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))['rules']
+        state_rule = next(r for r in real_rules if r['key'] == 'world-state')
+        proj_rule = next(r for r in real_rules if r['key'] == 'world-projection-incremental-isolation')
+        inc_rule = next(r for r in real_rules if r['key'] == 'world-incremental-isolation')
+        distfs_prod_rule = next(r for r in real_rules if r['key'] == 'world-incremental-distfs-production-isolation')
+        self.assertTrue({'oasis7_world_incremental', 'oasis7_distfs'}.issubset({f['name'] for f in state_rule['forbidden']}))
+        self.assertIn('oasis7_world_incremental', {f['name'] for f in proj_rule['forbidden']})
+        self.assertIn('oasis7_runtime', {f['name'] for f in inc_rule['forbidden']})
+        self.assertIn('oasis7_distfs', {f['name'] for f in distfs_prod_rule['forbidden']})
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            members = [
+                'oasis7_world_state', 'oasis7_world_incremental', 'oasis7_world_projection',
+                'oasis7_distfs', 'oasis7_runtime',
+            ]
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nmembers = [' + ', '.join(f'"crates/{m}"' for m in members) + ']\nresolver = "2"\n',
+                encoding='utf-8',
+            )
+            for name in members:
+                (root / f'crates/{name}/src').mkdir(parents=True)
+                (root / f'crates/{name}/src/lib.rs').write_text('', encoding='utf-8')
+            state_base = '[package]\nname = "oasis7_world_state"\nversion = "0.1.0"\nedition = "2024"\n[features]\ntest_tier_full = []\ntest-support = []\n'
+            inc_base = (
+                '[package]\nname = "oasis7_world_incremental"\nversion = "0.1.0"\nedition = "2024"\n'
+                '[dependencies]\noasis7_world_state = { path = "../oasis7_world_state" }\n'
+                '[features]\ntest_tier_full = []\ntest-support = []\n'
+                '[target.\'cfg(not(target_arch = "wasm32"))\'.dev-dependencies]\n'
+                'oasis7_distfs = { path = "../oasis7_distfs" }\n'
+            )
+            proj_base = (
+                '[package]\nname = "oasis7_world_projection"\nversion = "0.1.0"\nedition = "2024"\n'
+                '[dependencies]\noasis7_world_state = { path = "../oasis7_world_state" }\n'
+            )
+            for name, content in (
+                ('oasis7_world_state', state_base),
+                ('oasis7_world_incremental', inc_base),
+                ('oasis7_world_projection', proj_base),
+                ('oasis7_distfs', '[package]\nname = "oasis7_distfs"\nversion = "0.1.0"\nedition = "2024"\n'),
+                ('oasis7_runtime', '[package]\nname = "oasis7_runtime"\nversion = "0.1.0"\nedition = "2024"\n'),
+            ):
+                (root / f'crates/{name}/Cargo.toml').write_text(content, encoding='utf-8')
+            for rel, anchor in (
+                ('doc/world-runtime/design.md', '状态与服务投影的编译边界'),
+                ('doc/engineering/rust-governance/rust-engineering-contracts.design.md', 'compile-topology-governance'),
+            ):
+                up = root / rel
+                up.parent.mkdir(parents=True, exist_ok=True)
+                up.write_text(f'<a id="{anchor}"></a>\n', encoding='utf-8')
+            config = {'revision': 1, 'rules': [state_rule, proj_rule, inc_rule, distfs_prod_rule]}
+            checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+            checker.run(root, ['git', 'init', '-q'])
+            checker.run(root, ['git', 'add', '.'])
+            checker.run(root, ['git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture', 'commit', '-qm', 'init'])
+            report = checker.inspect(root, config, builds=False)
+            self.assertEqual([r for r in report['results'] if r['status'] in ('violation', 'inspection_error')], [], report)
+            # Negative 1: oasis7_world_state reverse edge to oasis7_world_incremental or oasis7_distfs (including dev) fails.
+            for dep in ('oasis7_world_incremental', 'oasis7_distfs'):
+                (root / 'crates/oasis7_world_state/Cargo.toml').write_text(
+                    state_base + f'[dev-dependencies]\n{dep} = {{ path = "../{dep}" }}\n', encoding='utf-8',
+                )
+                checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+                self.assertTrue([r for r in checker.inspect(root, config, builds=False)['results'] if r['status'] == 'violation'])
+            (root / 'crates/oasis7_world_state/Cargo.toml').write_text(state_base, encoding='utf-8')
+            # Negative 2: oasis7_world_projection depending on oasis7_world_incremental (even in dev) fails.
+            (root / 'crates/oasis7_world_projection/Cargo.toml').write_text(
+                proj_base + '[dev-dependencies]\noasis7_world_incremental = { path = "../oasis7_world_incremental" }\n',
+                encoding='utf-8',
+            )
+            checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+            self.assertTrue([r for r in checker.inspect(root, config, builds=False)['results'] if r['status'] == 'violation'])
+            (root / 'crates/oasis7_world_projection/Cargo.toml').write_text(proj_base, encoding='utf-8')
+            # Negative 3: oasis7_world_incremental normal/build edge to oasis7_distfs or reverse edge to oasis7_runtime fails.
+            for extra in (
+                '[dependencies]\noasis7_distfs = { path = "../oasis7_distfs" }\n',
+                '[dev-dependencies]\noasis7_runtime = { path = "../oasis7_runtime" }\n',
+            ):
+                hdr, rest = inc_base.split('[dependencies]\n', 1)
+                (root / 'crates/oasis7_world_incremental/Cargo.toml').write_text(
+                    hdr + '[dependencies]\n' + (extra.removeprefix('[dependencies]\n') if extra.startswith('[dependencies]') else '') + rest
+                    + (extra if extra.startswith('[dev-dependencies]') else ''),
+                    encoding='utf-8',
+                )
+                checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
+                self.assertTrue([r for r in checker.inspect(root, config, builds=False)['results'] if r['status'] == 'violation'])
+
 
 class FormalFixtureProductionIsolationTests(unittest.TestCase):
     def test_native_optional_fixture_is_test_only_and_production_paths_fail_closed(self):
@@ -1750,6 +2273,8 @@ class FormalFixtureProductionIsolationTests(unittest.TestCase):
         })
         self.assertEqual(rules[0]['declaration_kinds'], ['normal', 'build'])
         self.assertEqual(rules[1]['declaration_kinds'], [])
+        self.assertEqual({r['name'] for r in rules[1]['roots']},
+                         {'oasis7_world_state', 'oasis7_world_incremental'})
         self.assertEqual({(p['target'], p['default_features']) for p in rules[1]['profiles']},
                          {('host', True), ('host', False), ('wasm32-unknown-unknown', True),
                           ('wasm32-unknown-unknown', False)})
@@ -1760,7 +2285,7 @@ class FormalFixtureProductionIsolationTests(unittest.TestCase):
         rules[0]['roots'] = [r for r in rules[0]['roots'] if r['name'] == 'oasis7_formal_protocol']
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            members = ('oasis7_formal_protocol', 'oasis7_world_state',
+            members = ('oasis7_formal_protocol', 'oasis7_world_state', 'oasis7_world_incremental',
                        'oasis7_formal_fixture_source', 'oasis7_formal_fixture_support')
             (root / 'Cargo.toml').write_text(
                 '[workspace]\nresolver = "2"\nmembers = ' + json.dumps(list(members)) + '\n')
@@ -1773,14 +2298,16 @@ class FormalFixtureProductionIsolationTests(unittest.TestCase):
             upstream.parent.mkdir(parents=True)
             upstream.write_text('<a id="formal-fixture-production-isolation"></a>\n')
             formal = root / 'oasis7_formal_protocol/Cargo.toml'
-            world = root / 'oasis7_world_state/Cargo.toml'
-            formal_base, world_base = formal.read_text(), world.read_text()
+            worlds = [root / name / 'Cargo.toml' for name in ('oasis7_world_state', 'oasis7_world_incremental')]
+            formal_base = formal.read_text()
+            world_bases = {world: world.read_text() for world in worlds}
             edge = 'oasis7_formal_fixture_source = { path = "../oasis7_formal_fixture_source" }\n'
             optional = ('[target.\'cfg(not(target_arch = "wasm32"))\'.dependencies]\n'
                         'oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support", optional = true }\n')
             features = '[features]\ntest-support = ["dep:oasis7_formal_fixture_support"]\n'
             formal.write_text(formal_base + '[dev-dependencies]\n' + edge)
-            world.write_text(world_base + optional + features)
+            for world, world_base in world_bases.items():
+                world.write_text(world_base + optional + features)
             checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
             checker.run(root, ['git', 'init', '-q'])
             checker.run(root, ['git', 'add', '.'])
@@ -1795,10 +2322,14 @@ class FormalFixtureProductionIsolationTests(unittest.TestCase):
             formal.write_text(formal_base + '[dependencies]\n' + edge)
             self.assertTrue(any(r['view'] == 'declaration' for r in violations()))
             formal.write_text(formal_base + '[dev-dependencies]\n' + edge)
-            world.write_text(world_base + optional + features + 'default = ["test-support"]\n')
-            self.assertTrue(any(r['view'] == 'closure' for r in violations()))
-            world.write_text(world_base + optional.replace(', optional = true', '') + '[features]\n')
-            self.assertTrue(any(r['view'] == 'closure' for r in violations()))
+            for world, world_base in world_bases.items():
+                with self.subTest(owner=world.parent.name):
+                    world.write_text(world_base + optional + features + 'default = ["test-support"]\n')
+                    self.assertTrue(any(r['view'] == 'closure' for r in violations()))
+                    world.write_text(world_base + optional.replace(', optional = true', '') + '[features]\n')
+                    self.assertTrue(any(r['view'] == 'closure' for r in violations()))
+                    world.write_text(world_base + optional + features)
+                    self.assertEqual(violations(), [])
 
 
 class SourceRuleTests(unittest.TestCase):

@@ -542,6 +542,8 @@ pub fn mark(name: &str) {
                         f'Path({str(compiler_called)!r}).touch()\nraise SystemExit(91)\n')
                     executable.chmod(0o755)
                 with patch.dict(os.environ, FIXTURE_RECORDS=str(records), PATH=str(tools) + os.pathsep + os.environ['PATH']):
+                    restored_across_owners = set()
+                    parent = None
                     for owner in owners:
                         for helper in helpers:
                             helper.unlink(missing_ok=True)
@@ -549,7 +551,14 @@ pub fn mark(name: &str) {
                         artifacts.unpack_ordinary_delivery(archives / 'common.tar.gz', archives / (owner + '.tar.gz'),
                                                            destination, selected, owner)
                         parent, _ = artifacts.load(destination, 'ordinary', plan=selected, ordinary_artifact_partition=owner)
-                        self.assertTrue(all(helper.is_file() for helper in helpers))
+                        layout, _ = artifacts.ordinary_delivery_layout(parent, selected)
+                        expected_helpers = {
+                            Path(parent['binaries'][name]['original_executable'])
+                            for name in (set(layout['common']) | set(layout[owner]))
+                            if not parent['binaries'][name]['test']
+                        }
+                        self.assertEqual({helper for helper in helpers if helper.is_file()}, expected_helpers)
+                        restored_across_owners.update(expected_helpers)
                         entries = artifacts.ordinary_artifact_entries(parent, selected, owner)
                         if selected.get('test_policy_changed') is True:
                             self.assertTrue(entries, 'each admitted policy partition must actually execute')
@@ -558,6 +567,12 @@ pub fn mark(name: &str) {
                         elif entries:
                             artifacts.execute(destination, 'ordinary', root / (owner + '.jsonl'),
                                               plan=selected, ordinary_partition=owner)
+                    included_helpers = {
+                        Path(parent['binaries'][name]['original_executable'])
+                        for name in parent['included_binaries']
+                        if not parent['binaries'][name]['test']
+                    }
+                    self.assertEqual(restored_across_owners, included_helpers)
                     if selected['ordinary_artifact_partition_version'] == 2:
                         with ThreadPoolExecutor(max_workers=4) as pool:
                             futures = [pool.submit(artifacts.execute, root / owner, 'ordinary',

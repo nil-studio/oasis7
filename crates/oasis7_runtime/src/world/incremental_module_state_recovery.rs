@@ -12,7 +12,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueIoBudget, ValueNodeReader, ValueReadContext, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
-use oasis7_world_state::incremental_module_fields::ModuleStateKeyV1;
+use oasis7_world_incremental::incremental_module_fields::ModuleStateKeyV1;
 use std::cell::RefCell;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -14,7 +14,7 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueNodeWriter, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
-use oasis7_world_state::incremental_module_instance_fields::{
+use oasis7_world_incremental::incremental_module_instance_fields::{
     ModuleInstallTargetRefV1 as T, ModuleInstanceFieldV1 as F, ModuleInstanceKeyV1,
     ModuleInstanceScalarRefV1 as S,
 };

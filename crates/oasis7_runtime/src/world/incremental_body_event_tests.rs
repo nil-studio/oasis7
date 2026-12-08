@@ -151,7 +151,7 @@ fn seed(
     }
     let body = &world.state.agents["alice"];
     super::super::incremental_body::write_body_value(
-        &oasis7_world_state::incremental_agent_body::AgentBodyValueV1 {
+        &oasis7_world_incremental::incremental_agent_body::AgentBodyValueV1 {
             body_view: body.state.body_view.clone(),
             last_active: body.last_active,
         },

@@ -2,7 +2,7 @@ use super::*;
 use oasis7_formal_protocol::incremental_value::{ValueIoBudget, ValueTreeError};
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use oasis7_wasm_abi::CanonicalCborWorkV1;
-use oasis7_world_state::incremental_domain_event_proof::{
+use oasis7_world_incremental::incremental_domain_event_proof::{
     DomainEventProofRequestV1, test_support::provenance, verify_domain_event_occurrence_v1,
 };
 use oasis7_world_state::{AgentCell, AgentState, DomainEvent, WorldEvent, WorldEventBody};
@@ -65,7 +65,7 @@ fn verified_genesis_uses_original_domain_witness_and_rejects_same_length_substit
         let mut calls = 0;
         let mut mailbox_emitted = 0;
         let mailbox_key =
-            oasis7_world_state::incremental_event_fields::MailboxKeyV1::new("alice", Some(0))
+            oasis7_world_incremental::incremental_event_fields::MailboxKeyV1::new("alice", Some(0))
                 .unwrap();
         let result = world.write_iws_agent_genesis_fields_verified(
             "alice",

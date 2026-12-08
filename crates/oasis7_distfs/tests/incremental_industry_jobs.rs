@@ -7,10 +7,11 @@ use oasis7_formal_protocol::{
     incremental_value::*,
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
-use oasis7_world_state::{
-    MaterialLedgerId, MaterialTransitPriority, WorldState, incremental_field_member::*,
-    incremental_field_overlay::*, incremental_field_read::*, incremental_industry_jobs::*,
+use oasis7_world_incremental::{
+    incremental_field_member::*, incremental_field_overlay::*, incremental_field_read::*,
+    incremental_industry_jobs::*,
 };
+use oasis7_world_state::{MaterialLedgerId, MaterialTransitPriority, WorldState};
 use serde_json::json;
 #[path = "support/incremental_industry_fixture.rs"]
 mod fixture;

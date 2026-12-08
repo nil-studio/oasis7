@@ -15,7 +15,7 @@ use oasis7_formal_protocol::{
     incremental_record_root::RecordRootRefV1,
     incremental_state::StateNamespaceV1,
 };
-use oasis7_world_state::{
+use oasis7_world_incremental::{
     incremental_cognition_control_overlay::{CognitionControlValueV1, change_cognition_control_v1},
     incremental_cognition_fields::CognitionControlFieldV1,
     incremental_cognition_history_cbor::*,
@@ -365,7 +365,7 @@ pub(super) fn append_two_events(
  }).unwrap();
     read.root = sealed.record.before.state_root(StateNamespaceV1::Allocator);
     let after_current =
-        oasis7_world_state::incremental_cognition_family::accept_cognition_current_transition_v1(
+        oasis7_world_incremental::incremental_cognition_family::accept_cognition_current_transition_v1(
             &current,
             &TransitionVerifier {
                 parent: &verification_parent,
@@ -377,10 +377,10 @@ pub(super) fn append_two_events(
             },
             &sealed.record,
             &mut read,
-            &mut oasis7_world_state::incremental_json_records::JsonScalarChangeWorkV1 {
+            &mut oasis7_world_incremental::incremental_json_records::JsonScalarChangeWorkV1 {
                 paths_remaining: 2,
                 max_pending_pairs: 0,
-                json: oasis7_world_state::incremental_json_records::JsonReadWorkV1 {
+                json: oasis7_world_incremental::incremental_json_records::JsonReadWorkV1 {
                     cells_remaining: 0,
                     json_nodes_remaining: 0,
                     max_depth: 8,

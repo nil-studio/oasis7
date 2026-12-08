@@ -10,8 +10,8 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use oasis7_wasm_abi::CanonicalCborWorkV1;
-use oasis7_world_state::incremental_cognition_history::*;
-use oasis7_world_state::{
+use oasis7_world_incremental::incremental_cognition_history::*;
+use oasis7_world_incremental::{
     incremental_field_member::*, incremental_field_read::WorldFieldReadContextV1,
 };
 use std::{

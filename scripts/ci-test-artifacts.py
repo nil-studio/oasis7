@@ -3118,6 +3118,8 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
         binaries[logical]['tests'] = tests
         binaries[logical]['ignored_tests'] = ignored_tests
         binaries[logical]['test_list_sha256'] = hashlib.sha256(json.dumps(tests).encode()).hexdigest()
+    if scope == 'ordinary':
+        annotate_ordinary_companion_executables(binaries)
     config = formal_configuration()
     component = scope in BUILD_COMPONENTS
     manifest['suites'] = resolve_suites(config, binaries) if scope != 'ordinary' and not component else {}
@@ -3667,13 +3669,127 @@ def selected_entries(manifest, config, suite=None, shard=None):
     return [dict(entry, suite=suite) for entry in manifest['suites'][suite]]
 
 
+def _scan_rust_test_cargo_bin_exe_deps(root_rs):
+    visited, used, uncertain = set(), set(), False
+    base_dir = root_rs.resolve().parent
+    stack = [root_rs.resolve()]
+    while stack:
+        path = stack.pop()
+        if path in visited:
+            continue
+        if not path.is_file():
+            uncertain = True
+            continue
+        visited.add(path)
+        text = path.read_text(encoding='utf-8', errors='replace')
+        for match in re.finditer(r'CARGO_BIN_EXE_([A-Za-z0-9_-]+)', text):
+            used.add(match.group(1))
+        if 'CARGO_BIN_EXE_' in re.sub(r'CARGO_BIN_EXE_[A-Za-z0-9_-]+', '', text):
+            uncertain = True
+        if re.search(r'\binclude!\s*\((?!\s*"[^"]+"\s*\))', text):
+            uncertain = True
+        for inc in re.finditer(r'\binclude!\s*\(\s*"([^"]+)"\s*\)', text):
+            stack.append((path.parent / inc.group(1)).resolve())
+        covered_mod_ends = set()
+        for pmatch in re.finditer(
+                r'#\[path\s*=\s*"([^"]+)"\s*\](?:\s*#\[[^\]]*\])*\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([A-Za-z0-9_]+)\s*;',
+                text):
+            rel = pmatch.group(1)
+            covered_mod_ends.add(pmatch.end())
+            cands = (path.parent / rel, path.with_suffix('') / rel, base_dir / rel)
+            hits = [c.resolve() for c in cands if c.is_file()]
+            if not hits:
+                uncertain = True
+            else:
+                stack.extend(hits)
+        for mmatch in re.finditer(r'\bmod\s+([A-Za-z0-9_]+)\s*;', text):
+            if mmatch.end() in covered_mod_ends:
+                continue
+            mname = mmatch.group(1)
+            stem_dir = path.with_suffix('')
+            cands = (
+                path.parent / f'{mname}.rs', path.parent / mname / 'mod.rs',
+                stem_dir / f'{mname}.rs', stem_dir / mname / 'mod.rs',
+                base_dir / f'{mname}.rs', base_dir / mname / 'mod.rs',
+            )
+            hits = [c.resolve() for c in cands if c.is_file()]
+            if not hits:
+                uncertain = True
+            else:
+                stack.extend(hits)
+    return used, uncertain
+
+
+def annotate_ordinary_companion_executables(binaries):
+    """Record per-integration-test CARGO_BIN_EXE_* usage and mark unreferenced companion [[bin]]s."""
+    companions_by_pkg, tests_by_pkg = {}, {}
+    for logical, entry in binaries.items():
+        pkg = entry.get('package')
+        if not isinstance(pkg, str) or not pkg:
+            continue
+        if (logical.startswith('required-executable-')
+                and logical != _WASM_WORKER_LOGICAL
+                and not entry.get('test')):
+            companions_by_pkg.setdefault(pkg, []).append((logical, entry))
+        elif (entry.get('ordinary') and entry.get('test')
+                and entry.get('target_kind') == ['test']
+                and (set(entry.get('tests', ())) - set(entry.get('ignored_tests', ())))):
+            tests_by_pkg.setdefault(pkg, []).append((logical, entry))
+    for pkg, companions in companions_by_pkg.items():
+        cwd_rel = companions[0][1].get('cwd')
+        if not isinstance(cwd_rel, str):
+            continue
+        pkg_dir = ROOT / cwd_rel
+        manifest_path = pkg_dir / 'Cargo.toml'
+        if not manifest_path.is_file():
+            continue
+        try:
+            manifest_data = tomllib.loads(manifest_path.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        explicit_paths = {
+            t['name']: pkg_dir / t['path']
+            for t in manifest_data.get('test', ())
+            if isinstance(t, dict) and isinstance(t.get('name'), str) and isinstance(t.get('path'), str)
+        }
+        comp_names = {entry.get('target') for _, entry in companions if isinstance(entry.get('target'), str)}
+        pkg_used = set()
+        pkg_uncertain = False
+        for _, t_entry in tests_by_pkg.get(pkg, ()):
+            tname = t_entry.get('target')
+            if not isinstance(tname, str):
+                pkg_uncertain = True
+                continue
+            root_rs = explicit_paths.get(tname)
+            if root_rs is None:
+                for cand in (pkg_dir / 'tests' / f'{tname}.rs', pkg_dir / 'tests' / tname / 'main.rs'):
+                    if cand.is_file():
+                        root_rs = cand
+                        break
+            if root_rs is None or not root_rs.is_file():
+                pkg_uncertain = True
+                continue
+            used, uncertain = _scan_rust_test_cargo_bin_exe_deps(root_rs)
+            if uncertain:
+                pkg_uncertain = True
+                t_entry['cargo_bin_exe_deps'] = sorted(comp_names)
+            else:
+                deps = sorted(comp_names & used)
+                t_entry['cargo_bin_exe_deps'] = deps
+                pkg_used.update(deps)
+        if not pkg_uncertain:
+            for _, comp_entry in companions:
+                if comp_entry.get('target') not in pkg_used:
+                    comp_entry['unused_companion_executable'] = True
+
+
 def dependency_closure(manifest, config, suite=None, shard=None):
     binaries = manifest['binaries']
     if suite == 'ordinary':
         required = {name for name, binary in binaries.items()
                     if (binary.get('ordinary') and set(binary['tests']) - set(binary['ignored_tests']))
                     or name in ('viewer', 'snapshot-tests', 'viewer-snapshot-tests', 'default-production-viewer')
-                    or name.startswith('required-executable-')}
+                    or (name.startswith('required-executable-') and not binary.get('unused_companion_executable'))}
         for owner, _ in snapshot_regressions(manifest):
             if owner not in required:
                 raise ValueError('missing default-feature snapshot harness: ' + owner)
@@ -4001,7 +4117,38 @@ def ordinary_delivery_layout(manifest, plan, diagnostic=False):
 
         if coverage(entries) != coverage(ordinary_entries(manifest)):
             raise ValueError('ordinary delivery does not cover the complete case inventory')
-    layout = {'common': sorted((included - set(ownership)) | shared),
+    unowned = sorted(included - set(ownership))
+    if version == 1:
+        common_companions = set(unowned)
+    else:
+        common_companions = set()
+        for name in unowned:
+            entry = manifest['binaries'][name]
+            if name == _WASM_WORKER_LOGICAL:
+                consumers = {
+                    owner for owner in owners
+                    if any(runtime_worker_harness(manifest['binaries'][b]) for b in layout[owner])
+                }
+            elif name.startswith('required-executable-') and isinstance(entry.get('package'), str):
+                pkg, target_bin = entry['package'], entry.get('target')
+                consumers = set()
+                for owner in owners:
+                    for b in layout[owner]:
+                        b_entry = manifest['binaries'][b]
+                        if b_entry.get('package') == pkg and b_entry.get('target_kind') == ['test']:
+                            deps = b_entry.get('cargo_bin_exe_deps')
+                            if not isinstance(deps, list) or target_bin in deps:
+                                consumers.add(owner)
+            else:
+                consumers = set(owners)
+            if len(consumers) == 1:
+                layout[next(iter(consumers))].add(name)
+            elif len(consumers) == 0 and name.startswith('required-executable-') and isinstance(entry.get('package'), str):
+                lightest = min(owners, key=lambda o: (sum(manifest['binaries'][b].get('bytes', 0) for b in layout[o]), o))
+                layout[lightest].add(name)
+            else:
+                common_companions.add(name)
+    layout = {'common': sorted(common_companions | shared),
               **{owner: sorted(names - shared) for owner, names in layout.items()}}
     files, paths = {owner: {} for owner in layout}, set()
     for owner, names in layout.items():

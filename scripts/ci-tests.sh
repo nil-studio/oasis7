@@ -997,8 +997,14 @@ def _load_requires_full_json_features_path():
     def _fallback(path):
         if not isinstance(path, str) or not path or any(0xDC80 <= ord(ch) <= 0xDCFF for ch in path):
             return True
-        normalized = path.replace('\\', '/').lstrip('./')
-        if not normalized:
+        normalized = path.replace('\\', '/')
+        if normalized.startswith('/') or '//' in normalized:
+            return True
+        while normalized.startswith('./'):
+            normalized = normalized[2:]
+        normalized = normalized.rstrip('/')
+        if (not normalized or normalized in ('.', '..')
+                or '/./' in f'/{normalized}/' or '/../' in f'/{normalized}/'):
             return True
         if normalized in _JSON_FEATURES_EXACT_PATHS or normalized in _JSON_FEATURES_LOCAL_MANIFESTS:
             return True
@@ -1789,6 +1795,195 @@ run_oasis7_viewer_software_safe_feedback_contract_tests() {
   fi
 }
 
+resolve_oasis7_viewer_js_tiers() {
+  if [[ "${tier:-required}" != required || "${OASIS7_FORCE_FULL_VIEWER_TIER:-0}" == 1 ]]; then
+    printf 'full|full||\n'
+    return 0
+  fi
+  if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
+    if [[ "${OASIS7_LOCAL_ALLOW_REQUIRED_VIEWER_TIER:-0}" != 1 ]]; then
+      printf 'full|full||\n'
+      return 0
+    fi
+  elif [[ "${GITHUB_ACTIONS:-}" != true || "${CI_SCOPE:-}" != targeted ]]; then
+    printf 'full|full||\n'
+    return 0
+  fi
+  local resolved
+  if ! resolved="$("${OASIS7_VIEWER_TIER_PYTHON:-python3}" - "$driver_dir" "$repo_root" <<'PY_VIEWER_TIER'
+import importlib.util
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+driver_dir = Path(sys.argv[1]).resolve()
+git_root = Path(sys.argv[2]).resolve()
+FULL = 'full|full||'
+sha_re = re.compile(r'^[0-9a-fA-F]{40}$')
+
+
+def valid_oid(val):
+    return isinstance(val, str) and bool(sha_re.fullmatch(val)) and val != '0' * 40
+
+
+def git_out(args):
+    return subprocess.check_output(
+        ['git', '-C', str(git_root), '-c', 'core.quotePath=false', *args],
+        stderr=subprocess.DEVNULL,
+    )
+
+
+def is_ancestor(older, newer):
+    return subprocess.run(
+        ['git', '-C', str(git_root), 'merge-base', '--is-ancestor', older, newer],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    ).returncode == 0
+
+
+try:
+    runner_env = os.environ.get('OASIS7_LOCAL_CHECK_COMMAND_RUNNER', '')
+    helper = Path(runner_env) if runner_env else (driver_dir / 'ci-local-check-command.py')
+    if not helper.is_file():
+        print(FULL)
+        raise SystemExit(0)
+    spec = importlib.util.spec_from_file_location('viewer_tier_helper', helper)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    local_check = os.environ.get('OASIS7_LOCAL_CHECK') == '1'
+    base_ref = os.environ.get('OASIS7_PRODUCT_DOC_BASE', '').strip().lower()
+    head_ref = os.environ.get('OASIS7_PRODUCT_DOC_HEAD', '').strip().lower()
+    if not (valid_oid(base_ref) and valid_oid(head_ref)):
+        print(FULL)
+        raise SystemExit(0)
+
+    changed = set()
+    if local_check:
+        if os.environ.get('OASIS7_LOCAL_ALLOW_REQUIRED_VIEWER_TIER') != '1':
+            print(FULL)
+            raise SystemExit(0)
+        if not is_ancestor(base_ref, head_ref):
+            print(FULL)
+            raise SystemExit(0)
+        git_queries = (
+            ['diff', '--name-only', '--no-renames', '-z', base_ref, head_ref, '--'],
+            ['diff', '--name-only', '--no-renames', '--cached', '-z', head_ref, '--'],
+            ['diff', '--name-only', '--no-renames', '-z', '--'],
+            ['ls-files', '--others', '--exclude-standard', '-z'],
+        )
+    else:
+        if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('CI_SCOPE') != 'targeted':
+            print(FULL)
+            raise SystemExit(0)
+        actual_head = git_out(['rev-parse', '--verify', 'HEAD^{commit}']).decode('utf-8', errors='replace').strip().lower()
+        if actual_head != head_ref:
+            print(FULL)
+            raise SystemExit(0)
+        event_name = os.environ.get('GITHUB_EVENT_NAME', '')
+        event_path = os.environ.get('GITHUB_EVENT_PATH', '')
+        if not event_path or not Path(event_path).is_file():
+            print(FULL)
+            raise SystemExit(0)
+        event = json.loads(Path(event_path).read_text(encoding='utf-8'))
+        if not isinstance(event, dict):
+            print(FULL)
+            raise SystemExit(0)
+        if event_name == 'pull_request':
+            pr = event.get('pull_request')
+            if not isinstance(pr, dict) or not isinstance(pr.get('head'), dict) or not isinstance(pr.get('base'), dict):
+                print(FULL)
+                raise SystemExit(0)
+            pr_base = str(pr['base'].get('sha', '')).lower()
+            source_ref = str(pr['head'].get('sha', '')).lower()
+            if not (valid_oid(pr_base) and valid_oid(source_ref)):
+                print(FULL)
+                raise SystemExit(0)
+            parents = git_out(['show', '-s', '--format=%P', head_ref]).decode('utf-8', errors='replace').lower().split()
+            if len(parents) != 2 or parents[1] != source_ref:
+                print(FULL)
+                raise SystemExit(0)
+            target_ref = parents[0]
+            if not (is_ancestor(base_ref, target_ref) and is_ancestor(pr_base, target_ref)):
+                print(FULL)
+                raise SystemExit(0)
+            bases = git_out(['merge-base', '--all', target_ref, source_ref]).decode('utf-8', errors='replace').lower().split()
+            if len(bases) != 1 or not valid_oid(bases[0]):
+                print(FULL)
+                raise SystemExit(0)
+            source_base = bases[0]
+            git_queries = (
+                ['diff', '--name-only', '--no-renames', '-z', source_base, source_ref, '--'],
+                ['diff', '--name-only', '--no-renames', '-z', target_ref, head_ref, '--'],
+            )
+        elif event_name == 'push':
+            before_ref = str(event.get('before', '')).lower()
+            after_ref = str(event.get('after', '')).lower()
+            if not (valid_oid(before_ref) and valid_oid(after_ref)) or after_ref != head_ref:
+                print(FULL)
+                raise SystemExit(0)
+            if not (is_ancestor(base_ref, before_ref) and is_ancestor(base_ref, head_ref)):
+                print(FULL)
+                raise SystemExit(0)
+            git_queries = (
+                ['diff', '--name-only', '--no-renames', '-z', base_ref, head_ref, '--'],
+            )
+        else:
+            print(FULL)
+            raise SystemExit(0)
+
+    for query in git_queries:
+        raw_out = git_out(query)
+        for entry in raw_out.split(b'\0'):
+            if entry:
+                changed.add(entry.decode('utf-8', errors='surrogateescape'))
+    if not changed:
+        print(FULL)
+        raise SystemExit(0)
+    raw_policy_changed = (
+        os.environ.get('OASIS7_CI_TEST_POLICY_CHANGED')
+        if 'OASIS7_CI_TEST_POLICY_CHANGED' in os.environ
+        else os.environ.get('CI_TEST_POLICY_CHANGED', '')
+    ).strip().lower()
+    if raw_policy_changed in ('1', 'true'):
+        test_policy_changed = True
+    elif raw_policy_changed in ('0', 'false'):
+        test_policy_changed = False
+    elif raw_policy_changed != '':
+        print(FULL)
+        raise SystemExit(0)
+    elif not local_check and any(p.replace('\\', '/').endswith('.rs') for p in changed):
+        # Under scope=targeted, plan-rust-required-scope.py can set
+        # test_policy_changed=true on .rs #[test]/#[ignore]/target changes
+        # without exporting selection.json to viewer-js-required. Fail closed.
+        test_policy_changed = True
+    else:
+        test_policy_changed = False
+    tiers = mod.resolve_viewer_js_tiers(
+        {'scope': 'targeted', 'test_policy_changed': test_policy_changed, 'execution_profile': 'pr-fast'},
+        changed,
+    )
+    print(f"{tiers['orthogonal']}|{tiers['bfr']}|{mod.REQUIRED_VIEWER_BFR_CASES_CSV}|{mod.REQUIRED_VIEWER_BFR_VIEWPORTS_CSV}")
+except Exception:
+    print(FULL)
+PY_VIEWER_TIER
+)"; then
+    printf 'full|full||\n'
+    return 0
+  fi
+  case "$resolved" in
+    full\|full\|*|full\|required\|*|deferred\|full\|*|deferred\|required\|*)
+      printf '%s\n' "$resolved"
+      ;;
+    *)
+      printf 'full|full||\n'
+      ;;
+  esac
+}
+
 run_oasis7_viewer_software_safe_build() {
   if [[ "${1:-}" == --with-ui ]]; then
     run_oasis7_viewer_software_safe_build_with_ui
@@ -1833,9 +2028,15 @@ with tempfile.TemporaryDirectory(prefix='oasis7-viewer-checks-') as temporary:
 if not result['passed']:
     raise SystemExit(1)
 PY_VIEWER_PARALLEL
-  run env -u RUSTC_WRAPPER cargo build --locked -p oasis7_browser_game_client --example orthogonal_browser_fixture --example orthogonal_session_fixture
-  run env -u RUSTC_WRAPPER cargo build --locked -p oasis7_world_service --no-default-features --example orthogonal_browser_blob_fixture
-  run node --test --test-reporter=tap crates/oasis7_viewer/scripts/browser-orthogonal-outbox.test.mjs crates/oasis7_viewer/scripts/browser-orthogonal-sender.test.mjs crates/oasis7_viewer/scripts/browser-orthogonal-session.test.mjs crates/oasis7_viewer/scripts/browser-orthogonal-blob.test.mjs
+  local orthogonal_tier _unused_bfr _unused_cases _unused_viewports
+  IFS='|' read -r orthogonal_tier _unused_bfr _unused_cases _unused_viewports <<< "$(resolve_oasis7_viewer_js_tiers)"
+  if [[ "$orthogonal_tier" == deferred ]]; then
+    echo "+ viewer_js_required: deferring orthogonal native fixture builds and browser-orthogonal suites to full CI"
+  else
+    run env -u RUSTC_WRAPPER cargo build --locked -p oasis7_browser_game_client --example orthogonal_browser_fixture --example orthogonal_session_fixture
+    run env -u RUSTC_WRAPPER cargo build --locked -p oasis7_world_service --no-default-features --example orthogonal_browser_blob_fixture
+    run node --test --test-reporter=tap crates/oasis7_viewer/scripts/browser-orthogonal-outbox.test.mjs crates/oasis7_viewer/scripts/browser-orthogonal-sender.test.mjs crates/oasis7_viewer/scripts/browser-orthogonal-session.test.mjs crates/oasis7_viewer/scripts/browser-orthogonal-blob.test.mjs
+  fi
 }
 
 run_pixel_world_bridge_lib_tests() {
@@ -1847,13 +2048,19 @@ run_pixel_world_bridge_wasm_check() {
 }
 
 run_oasis7_viewer_browser_functional_regression() {
+  local _unused_orth bfr_tier bfr_cases bfr_viewports
+  local -a bfr_tier_args=()
+  IFS='|' read -r _unused_orth bfr_tier bfr_cases bfr_viewports <<< "$(resolve_oasis7_viewer_js_tiers)"
+  if [[ "$bfr_tier" == required && -n "$bfr_cases" && -n "$bfr_viewports" ]]; then
+    bfr_tier_args=(--cases "$bfr_cases" --viewports "$bfr_viewports")
+  fi
   if [[ "${OASIS7_LOCAL_CHECK:-0}" == 1 ]]; then
     # The production bundle belongs to the completed real build above. Build
     # only its test-mode counterpart and let every browser consumer reuse it.
     run npm --prefix crates/oasis7_viewer run build:viewer:bundle -- --mode visual-test
-    run node crates/oasis7_viewer/scripts/browser-functional-regression.mjs --skip-build
+    run node crates/oasis7_viewer/scripts/browser-functional-regression.mjs --skip-build "${bfr_tier_args[@]}"
   else
-    AGENT_BROWSER_BIN="${AGENT_BROWSER_BIN:-agent-browser}" run node crates/oasis7_viewer/scripts/browser-functional-regression.mjs
+    AGENT_BROWSER_BIN="${AGENT_BROWSER_BIN:-agent-browser}" run node crates/oasis7_viewer/scripts/browser-functional-regression.mjs "${bfr_tier_args[@]}"
   fi
 }
 
@@ -2079,6 +2286,7 @@ run_full_support_tier_tests() {
 }
 
 run_full_required_superset() {
+  local -x OASIS7_FORCE_FULL_VIEWER_TIER=1
   run bash ./scripts/tests/testnet-packages-macos-arm64-contract.test.sh
   run_required_gate_checks
   run_all_required_gate_capability_contract_tests

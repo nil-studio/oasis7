@@ -8,14 +8,14 @@ use oasis7_formal_protocol::{
     incremental_state::{MerkleNodeReader, StateNamespaceV1},
     incremental_value::{ValueNodeWriter, ValueTreeError},
 };
-use oasis7_world_state::incremental_agent_body::{AgentBodyKeyV1, AgentBodyValueV1};
+use oasis7_world_incremental::incremental_agent_body::{AgentBodyKeyV1, AgentBodyValueV1};
 
-pub(super) use oasis7_world_state::incremental_agent_mutation::write_field_bytes;
-pub use oasis7_world_state::incremental_agent_mutation::{
+pub(super) use oasis7_world_incremental::incremental_agent_mutation::write_field_bytes;
+pub use oasis7_world_incremental::incremental_agent_mutation::{
     BodyMutationContext, BodyMutationError, write_body_value,
 };
 
-pub(super) use oasis7_world_state::incremental_agent_mutation::DiscardValueNodesV1 as Discard;
+pub(super) use oasis7_world_incremental::incremental_agent_mutation::DiscardValueNodesV1 as Discard;
 
 impl World {
     /// Validate using the existing reducer and contribute one body subfield.

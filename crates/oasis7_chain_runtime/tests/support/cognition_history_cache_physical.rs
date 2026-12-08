@@ -1,5 +1,5 @@
 use super::*;
-use oasis7_world_state::incremental_cognition_history_hash_outboard::*;
+use oasis7_world_incremental::incremental_cognition_history_hash_outboard::*;
 fn work() -> CognitionHeadHashWorkV1 {
     CognitionHeadHashWorkV1 {
         input_bytes_remaining: 128 << 20,

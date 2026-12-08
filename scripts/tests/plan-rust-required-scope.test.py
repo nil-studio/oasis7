@@ -562,7 +562,7 @@ class Selection(unittest.TestCase):
 
     def test_native_package_partition_capability_keeps_the_full_parent_and_old_fallback(self):
         self.assertEqual(selector.ORDINARY_PARTITION_PACKAGES,
-                         frozenset(('oasis7_runtime', 'oasis7_world_state')))
+                         frozenset(('oasis7_runtime', 'oasis7_world_incremental', 'oasis7_world_state')))
         config = self.component_config()
         config['ordinary_partition_version'] = 1
         config['ordinary_fast_targets']['consumer-lib'] = dict(
@@ -732,11 +732,11 @@ class Selection(unittest.TestCase):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         expected = selector.distfs_clippy_targets(config)
         legacy = copy.deepcopy(config)
-        for key in ('world-state-lib', 'world-reducers'):
+        for key in ('world-incremental-lib',):
             self.assertEqual(config['ordinary_fast_targets'][key]['features'], [])
             legacy['ordinary_fast_targets'][key]['features'] = ['test_tier_required']
         self.assertEqual(selector.distfs_clippy_targets(legacy), expected)
-        for key, features in (('runtime-lib', []), ('world-state-lib', ['test_tier_full'])):
+        for key, features in (('runtime-lib', []), ('world-incremental-lib', ['test_tier_full'])):
             invalid = copy.deepcopy(config)
             invalid['ordinary_fast_targets'][key]['features'] = features
             with self.assertRaises(ValueError):
@@ -746,8 +746,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(selector.distfs_clippy_targets(json.loads((HERE / 'ci-required-scope.json').read_text())), frozenset((
             ('oasis7_runtime', 'lib', 'oasis7_runtime'),
             ('oasis7_runtime', 'test', 'pr_fast_incremental'),
-            ('oasis7_world_state', 'lib', 'oasis7_world_state'),
-            ('oasis7_world_state', 'test', 'pr_fast_reducers'))))
+            ('oasis7_world_incremental', 'lib', 'oasis7_world_incremental'))))
         config, base, head = self.native_consumer_fixture()
         config.update(ordinary_partition_version=1, distfs_clippy_contract_version=1,
                       distfs_clippy_target_keys=['consumer-lib', 'core-lib'])

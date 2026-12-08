@@ -618,6 +618,7 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
             ("artifact-v2", True, False,
              {"oasis7_chain_runtime": "runtime-tests",
               "oasis7_runtime": "required-test-oasis7_runtime-lib-oasis7_runtime",
+              "oasis7_world_incremental": "required-test-oasis7_world_incremental-lib-oasis7_world_incremental",
               "oasis7_world_state": "required-test-oasis7_world_state-lib-oasis7_world_state"},
              ["provider_preview_wasm"], ["native-0", "native-1"]),
         )
@@ -651,7 +652,7 @@ class ExecutorContractAndAstRatchetTests(unittest.TestCase):
             (inline_pair["mode"], inline_pair["candidate_container_eligible"], inline_pair["partitions"], inline_pair["delegated_clippy"]),
             ("inline", True, ["oasis7_runtime", "oasis7_world_state"], [
                 "oasis7_runtime:lib:oasis7_runtime", "oasis7_runtime:test:pr_fast_incremental",
-                "oasis7_world_state:lib:oasis7_world_state", "oasis7_world_state:test:pr_fast_reducers",
+                "oasis7_world_incremental:lib:oasis7_world_incremental",
             ]),
         )
         rt_policy = planner.materialize_execution_contracts(cfg, {

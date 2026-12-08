@@ -462,7 +462,7 @@ fn signed_modes(modes: impl IntoIterator<Item = u8>) {
             let absence = if mode >= 4 {
                 None
             } else {
-                Some(oasis7_world_state::incremental_cognition_absence::qualify_cognition_current_absence_v1(&roots, &mut WorldFieldReadContextV1 { root: roots.state_root(StateNamespaceV1::Artifacts), state: &state, values: ValueReadContext { source: &values, memory: &memory, class: MemoryClass::Recovery, io: &mut absence_io }, key_work: &mut keys, semantic_bytes: 256, record_bytes: 4096, take_state_error: || state.take_read_error().map(state_error), cancelled: || false }, &mut oasis7_formal_protocol::incremental_state::StateScanBudget { nodes_remaining: 1024, read_bytes_remaining: 1 << 20, leaves_remaining: 128 }, &mut 128).unwrap())
+                Some(oasis7_world_incremental::incremental_cognition_absence::qualify_cognition_current_absence_v1(&roots, &mut WorldFieldReadContextV1 { root: roots.state_root(StateNamespaceV1::Artifacts), state: &state, values: ValueReadContext { source: &values, memory: &memory, class: MemoryClass::Recovery, io: &mut absence_io }, key_work: &mut keys, semantic_bytes: 256, record_bytes: 4096, take_state_error: || state.take_read_error().map(state_error), cancelled: || false }, &mut oasis7_formal_protocol::incremental_state::StateScanBudget { nodes_remaining: 1024, read_bytes_remaining: 1 << 20, leaves_remaining: 128 }, &mut 128).unwrap())
             };
             let mut cold_core = core_budget();
             let mut cold_facts = self::facts();
@@ -516,7 +516,7 @@ fn signed_modes(modes: impl IntoIterator<Item = u8>) {
             assert_eq!(selected.manifest().roots, roots.digest().unwrap());
             let mut recovery_index = None;
             if mode >= 4 {
-                use oasis7_world_state::incremental_cognition_history_cbor::*;
+                use oasis7_world_incremental::incremental_cognition_history_cbor::*;
                 let index = selected
                     .manifest()
                     .index_ref(CognitionHistoryFieldV1::Responses);

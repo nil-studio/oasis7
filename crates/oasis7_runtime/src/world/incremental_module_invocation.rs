@@ -12,8 +12,8 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueReadContext, ValueTreeError},
 };
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
-use oasis7_world_state::{
-    ModuleRegistry,
+use oasis7_world_state::ModuleRegistry;
+use oasis7_world_incremental::{
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
     incremental_field_read::WorldFieldReadContextV1,
     incremental_installed_module_targets::{

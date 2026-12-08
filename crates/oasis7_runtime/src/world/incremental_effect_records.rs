@@ -6,8 +6,8 @@ use oasis7_formal_protocol::{
     incremental_value::{ValueNodeReader, ValueTreeError},
 };
 use oasis7_proto::memory_budget::ReservedValue;
-use oasis7_world_state::incremental_field_member::{MemberRecordError, MemberRecordWriteContext};
-use oasis7_world_state::incremental_runtime_effect_records::{
+use oasis7_world_incremental::incremental_field_member::{MemberRecordError, MemberRecordWriteContext};
+use oasis7_world_incremental::incremental_runtime_effect_records::{
     RuntimeEffectRecordsRefV1, RuntimeEffectRecordsWorkV1,
     prepare_runtime_effect_records_genesis_v1,
 };
