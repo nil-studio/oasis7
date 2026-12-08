@@ -157,12 +157,9 @@ fn v3_malformed_governance_does_not_consume_the_next_valid_nonce() {
     ] {
         let mut wire: serde_json::Value = serde_cbor::from_slice(&good.payload_cbor).unwrap();
         wire["auth"]["data"][field] = value;
-        let bad = NodeConsensusAction::from_payload(
-            1,
-            "queued-node",
-            serde_cbor::to_vec(&wire).unwrap(),
-        )
-        .unwrap();
+        let bad =
+            NodeConsensusAction::from_payload(1, "queued-node", serde_cbor::to_vec(&wire).unwrap())
+                .unwrap();
         let mut pending = vec![bad, good.clone()];
         let bytes = AtomicUsize::new(pending.iter().map(|a| a.payload_cbor.len()).sum());
         assert_eq!(
