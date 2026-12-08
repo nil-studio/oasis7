@@ -249,19 +249,19 @@ fn ordered_numeric_insert_requires_exact_node_budget_before_allocator_update() {
         let mut inspect = context(&memory, &mut inspect_io);
         let base = World::new();
         let mut rows = GovernanceRows::new(&base, &mut ctx).unwrap();
+        let fixture_bytes = memory.used();
         let event = proposed(30);
         let prepared = proposal_prepare::prepare(&rows, &event, 1 << 20, &mut ctx)
             .unwrap()
             .unwrap();
-        let graph_bytes = memory.used();
         let filler = memory
-            .reserve(LIMIT - graph_bytes - available, MemoryClass::Ordinary)
+            .reserve(LIMIT - memory.used() - available, MemoryClass::Ordinary)
             .unwrap();
         let result = prepared.contribute(&mut rows, &mut ctx);
         if available < node_bytes {
             assert!(result.is_err());
             assert!(ctx.is_poisoned());
-            assert_eq!(memory.used(), filler.bytes());
+            assert_eq!(memory.used(), fixture_bytes + filler.bytes());
             assert!(rows.proposal(30, &mut inspect).unwrap().is_none());
             assert_eq!(
                 rows.proposal_allocator(&mut inspect).unwrap(),
@@ -275,7 +275,7 @@ fn ordered_numeric_insert_requires_exact_node_budget_before_allocator_update() {
         }
         drop(filler);
         drop(rows);
-        assert_eq!(memory.used(), 0);
+        assert_eq!(memory.used(), fixture_bytes);
     }
 }
 
@@ -292,28 +292,30 @@ fn latest_proposal_and_incoming_owner_reject_foreign_pools() {
     let mut foreign_ctx = context(&foreign_memory, &mut foreign_io);
     let mut rows = GovernanceRows::new(&base, &mut ctx).unwrap();
     let foreign_rows = GovernanceRows::new(&base, &mut foreign_ctx).unwrap();
+    let foreign_fixture_bytes = foreign_memory.used();
     let event = proposed(6);
     let prepared = proposal_prepare::prepare(&foreign_rows, &event, 1 << 20, &mut foreign_ctx)
         .unwrap()
         .unwrap();
-    assert!(foreign_memory.used() > 0);
+    assert!(foreign_memory.used() > foreign_fixture_bytes);
     assert!(matches!(
         prepared.contribute(&mut rows, &mut ctx),
         Err(PagedActionError::Invalid("tick proposal incoming pool"))
     ));
-    assert_eq!(foreign_memory.used(), 0);
+    assert_eq!(foreign_memory.used(), foreign_fixture_bytes);
     assert!(matches!(
         rows.proposal(6, &mut foreign_ctx),
         Err(PagedActionError::Invalid("tick proposal source pool"))
     ));
     let mut local_io = quota();
     let mut local = context(&memory, &mut local_io);
+    let local_fixture_bytes = memory.used();
     assert!(rows.proposal(6, &mut local).unwrap().is_none());
     assert_eq!(
         rows.proposal_allocator(&mut local).unwrap(),
         (base.next_proposal_id, base.next_proposal_id_era)
     );
-    assert_eq!(memory.used(), 0);
+    assert_eq!(memory.used(), local_fixture_bytes);
 }
 
 #[test]
@@ -326,10 +328,6 @@ fn cancellation_at_last_poll_refunds_graph_and_nodes_before_mutation() {
         let mut setup_io = quota();
         let mut setup = context(&memory, &mut setup_io);
         let mut rows = GovernanceRows::new(&base, &mut setup).unwrap();
-        let event = proposed(31);
-        let prepared = proposal_prepare::prepare(&rows, &event, 1 << 20, &mut setup)
-            .unwrap()
-            .unwrap();
         let polls = Cell::new(0);
         let mut io = quota();
         let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || {
@@ -337,6 +335,11 @@ fn cancellation_at_last_poll_refunds_graph_and_nodes_before_mutation() {
             cancel_at == Some(polls.get())
         })
         .unwrap();
+        let fixture_bytes = memory.used();
+        let event = proposed(31);
+        let prepared = proposal_prepare::prepare(&rows, &event, 1 << 20, &mut setup)
+            .unwrap()
+            .unwrap();
         let result = prepared.contribute(&mut rows, &mut ctx);
         if cancel_at.is_some() {
             assert!(result.is_err());
@@ -346,12 +349,14 @@ fn cancellation_at_last_poll_refunds_graph_and_nodes_before_mutation() {
                 rows.proposal_allocator(&mut setup).unwrap(),
                 (base.next_proposal_id, base.next_proposal_id_era)
             );
-            assert_eq!(memory.used(), 0);
+            assert_eq!(memory.used(), fixture_bytes);
         } else {
             result.unwrap();
             assert!(rows.proposal(31, &mut setup).unwrap().is_some());
             assert_eq!(rows.proposal_allocator(&mut setup).unwrap().0, 32);
         }
+        drop(rows);
+        assert_eq!(memory.used(), fixture_bytes);
         polls.get()
     };
     let final_poll = insert(None);
