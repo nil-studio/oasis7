@@ -1,9 +1,7 @@
 //! Actual Native wire buffers, original parser, real sockets and parent budget.
 //! This does not qualify a TLS record/crypto peak.
 use super::*;
-use crate::orthogonal_blob_read_http::{
-    BlobMethod, HeaderScope, Timed, get_request, parse_head, read_head,
-};
+use crate::orthogonal_blob_read_http::{BlobMethod, Cors, HeaderScope, Timed, get_request, read_head};
 #[test]
 fn eight_actual_slots_fund_wire_and_decoded_headers_from_the_same_credit() {
     let f = Storage::with_extra(Fixture::new(), HTTP_ADMISSION_BYTES);
@@ -32,13 +30,13 @@ fn eight_actual_slots_fund_wire_and_decoded_headers_from_the_same_credit() {
             socket: &mut peer,
             deadline: Instant::now() + Duration::from_secs(2),
         };
-        let buffer = read_head(&mut input, &slot).unwrap();
-        assert_eq!(&*buffer, wire.as_slice());
-        let mut cors = String::new();
-        let head = parse_head(&buffer, &server.origins, &mut cors, true).unwrap();
+        let buffer = read_head(&mut input, &slot, &server.origins).unwrap();
+        assert_eq!(buffer.bytes(), wire.as_slice());
+        let mut cors = Cors::default();
+        let head = buffer.parse(&mut cors, true).unwrap();
         assert_eq!(head.method, BlobMethod::Options);
         assert_eq!(
-            cors,
+            cors.to_string(),
             "Access-Control-Allow-Origin: https://viewer.example\r\nVary: Origin\r\n"
         );
         let request = get_request(head, &slot, &input).unwrap();
@@ -96,8 +94,8 @@ fn native_header_read_leaves_the_body_from_the_same_write() {
         socket: &mut peer,
         deadline: Instant::now() + Duration::from_secs(2),
     };
-    let buffer = read_head(&mut input, &slot).unwrap();
-    assert_eq!(&*buffer, head);
+    let buffer = read_head(&mut input, &slot, &server.origins).unwrap();
+    assert_eq!(buffer.bytes(), head);
     let mut actual = [0; 6];
     input.read_exact(&mut actual).unwrap();
     assert_eq!(&actual, body);

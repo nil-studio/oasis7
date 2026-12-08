@@ -18,6 +18,8 @@ pub(crate) mod compact_fields;
 mod head_fields;
 #[path = "orthogonal_blob_head_hex.rs"]
 mod head_hex;
+#[path = "orthogonal_blob_head_semantics.rs"]
+pub(crate) mod head_semantics;
 #[path = "orthogonal_blob_header_admission.rs"]
 mod header_admission;
 #[path = "orthogonal_blob_header_framing.rs"]
@@ -28,11 +30,11 @@ mod origin_match;
 mod request_line;
 use head_fields::HeadFields;
 use head_hex::HexField;
+use head_semantics::HeadScan;
 use header_admission::HeaderPool;
 pub(crate) use header_admission::{Admission, HeaderBytes};
-use header_framing::{HEADER_LIMIT, HeaderFraming, HeaderProgress};
-use origin_match::{MAX_ORIGINS, OriginMatch};
-use request_line::RequestLine;
+use header_framing::{HEADER_LIMIT, HeaderProgress};
+use origin_match::MAX_ORIGINS;
 pub(crate) use request_line::{BlobMethod, BlobRoute};
 
 const HEADER_CHARGE: usize = 24 * 1024;
@@ -281,18 +283,35 @@ pub(crate) fn read_presign_bytes(
     carrier.read_exact(&mut bytes).map_err(|_| 408_u16)?;
     Ok(bytes)
 }
-pub(crate) fn read_head(
+pub(crate) struct WireHead<'o> {
+    bytes: HeaderBytes,
+    scan: HeadScan<'o>,
+}
+
+impl<'o> WireHead<'o> {
+    pub(crate) fn parse(&self, cors: &mut Cors<'o>, data: bool) -> Result<Head<'_>> {
+        parse_head_with_origin(&self.bytes, &self.scan, data, |origin| cors.0 = origin)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+}
+
+pub(crate) fn read_head<'o>(
     input: &mut impl Transport,
     scope: &HeaderScope<'_>,
-) -> Result<HeaderBytes> {
+    origins: &'o [String],
+) -> Result<WireHead<'o>> {
     let admission = scope.admission.as_ref().ok_or(503_u16)?;
     let mut bytes = admission
         .bytes(HEADER_LIMIT, |_, _| input.remaining().map(|_| ()))
         .map_err(transport_storage_status)?;
-    let mut framing = HeaderFraming::new();
+    let mut scan = HeadScan::new(origins);
     loop {
         // The current Read contract cannot return bytes to the transport.
-        // Future record carriers can send the full slice to HeaderFraming.
+        // Future record carriers can send the full slice to HeadScan.
         let mut byte = [0];
         input.read_exact(&mut byte).map_err(|e| {
             if matches!(
@@ -307,9 +326,9 @@ pub(crate) fn read_head(
         bytes
             .push(byte[0], |_, _| input.remaining().map(|_| ()))
             .map_err(transport_storage_status)?;
-        match framing.feed(&byte).1 {
+        match scan.feed(&byte).1 {
             HeaderProgress::Incomplete => {}
-            HeaderProgress::Complete => return Ok(bytes),
+            HeaderProgress::Complete => return Ok(WireHead { bytes, scan }),
             HeaderProgress::InvalidUtf8 => return Err(400),
             HeaderProgress::TooLarge => return Err(413),
         }
@@ -319,27 +338,6 @@ pub(crate) struct Head<'a> {
     pub(crate) method: BlobMethod,
     pub(crate) route: BlobRoute,
     pub(crate) fields: HeadFields<'a>,
-}
-// Kept separate from request/field validation: the original complete Origin
-// pass has higher business-error priority than either of those later phases.
-fn visit_origin_line<'o>(
-    line: &str,
-    origins: &'o [String],
-    origin: &mut Option<&'o str>,
-) -> Result<()> {
-    if let Some((name, value)) = line.split_once(':')
-        && name.trim().eq_ignore_ascii_case("origin")
-    {
-        if name != name.trim() || origin.is_some() {
-            return Err(400);
-        }
-        let value = value.strip_prefix(' ').unwrap_or(value);
-        let mut candidate = OriginMatch::new(origins);
-        candidate.feed(value.as_bytes());
-        let allowed = candidate.finish().ok_or(403_u16)?;
-        *origin = Some(allowed);
-    }
-    Ok(())
 }
 fn field_parts(line: &str) -> Result<(&str, &str)> {
     let (name, value) = line.split_once(':').ok_or(400_u16)?;
@@ -360,48 +358,45 @@ pub(crate) fn parse_head<'a>(
     cors: &mut String,
     data: bool,
 ) -> Result<Head<'a>> {
-    parse_head_with_origin(bytes, origins, data, |origin| {
+    let scan = scan_test_head(bytes, origins)?;
+    parse_head_with_origin(bytes, &scan, data, |origin| {
         if let Some(origin) = origin {
             *cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
         }
     })
 }
+#[cfg(test)]
 pub(crate) fn parse_borrowed_head<'a, 'o>(
     bytes: &'a [u8],
     origins: &'o [String],
     cors: &mut Cors<'o>,
     data: bool,
 ) -> Result<Head<'a>> {
-    parse_head_with_origin(bytes, origins, data, |origin| cors.0 = origin)
+    let scan = scan_test_head(bytes, origins)?;
+    parse_head_with_origin(bytes, &scan, data, |origin| cors.0 = origin)
+}
+#[cfg(test)]
+fn scan_test_head<'o>(bytes: &[u8], origins: &'o [String]) -> Result<HeadScan<'o>> {
+    let mut scan = HeadScan::new(origins);
+    let (consumed, progress) = scan.feed(bytes);
+    if progress == HeaderProgress::Complete && consumed != bytes.len() {
+        return Err(400);
+    }
+    Ok(scan)
 }
 fn parse_head_with_origin<'a, 'o>(
     bytes: &'a [u8],
-    origins: &'o [String],
+    scan: &HeadScan<'o>,
     data: bool,
     accept_origin: impl FnOnce(Option<&'o str>),
 ) -> Result<Head<'a>> {
+    let (method, route) = scan.finish(data, accept_origin)?;
+    // The completed scan already checked UTF-8. Borrow the safe string view
+    // for the existing field pass.
     let text = std::str::from_utf8(bytes.strip_suffix(b"\r\n\r\n").ok_or(400_u16)?)
         .map_err(|_| 400_u16)?;
-    let mut origin = None;
-    for line in text.split("\r\n").skip(1) {
-        visit_origin_line(line, origins, &mut origin)?;
-    }
-    accept_origin(origin);
-    let mut lines = text.split("\r\n");
-    let mut request = RequestLine::new();
-    request.feed(lines.next().ok_or(400_u16)?.as_bytes());
-    let (method, route) = request.finish()?;
-    // Preserve the legacy GET entry's path/method rejection precedence.
-    if !data {
-        if !matches!(route, BlobRoute::Read(_)) {
-            return Err(404);
-        }
-        if !matches!(method, BlobMethod::Get | BlobMethod::Options) {
-            return Err(405);
-        }
-    }
     let mut fields = HeadFields::new();
-    for line in lines {
+    for line in text.split("\r\n").skip(1) {
         let (name, value) = field_parts(line)?;
         if fields
             .insert_native(name, value.strip_prefix(' ').unwrap_or(value), data)
@@ -491,8 +486,8 @@ fn request<'o>(
     cors: &mut Cors<'o>,
     scope: &HeaderScope<'_>,
 ) -> Result<Request> {
-    let bytes = read_head(input, scope)?;
-    let head = parse_borrowed_head(&bytes, origins, cors, false)?;
+    let bytes = read_head(input, scope, origins)?;
+    let head = bytes.parse(cors, false)?;
     get_request(head, scope, input)
 }
 pub(crate) fn no_extra(input: &mut impl Transport) -> Result<()> {

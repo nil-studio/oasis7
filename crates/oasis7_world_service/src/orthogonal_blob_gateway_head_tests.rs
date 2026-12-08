@@ -163,6 +163,111 @@ fn head_first_cause_and_cors_match_the_frozen_native_contract() {
     );
     assert!(cors.is_empty());
 }
+
+fn assert_split_head_matches(
+    head: &[u8],
+    origins: &[String],
+    data: bool,
+    splits: impl IntoIterator<Item = usize>,
+) {
+    let mut expected_cors = String::new();
+    let expected = legacy_parse_head(head, origins, &mut expected_cors, data);
+    let body = b"\xff\r\n\r\nbody";
+    let mut wire = head.to_vec();
+    wire.extend_from_slice(body);
+    for split in splits {
+        let mut scan = HeadScan::new(origins);
+        let (first, _) = scan.feed(&wire[..split]);
+        let (last, progress) = scan.feed(&wire[split..]);
+        assert_eq!(first + last, head.len(), "split {split}");
+        assert_eq!(&wire[first + last..], body);
+        assert_eq!(
+            progress,
+            if std::str::from_utf8(head).is_ok() {
+                HeaderProgress::Complete
+            } else {
+                HeaderProgress::InvalidUtf8
+            },
+            "split {split}"
+        );
+        let mut cors = Cors::default();
+        let actual = parse_head_with_origin(head, &scan, data, |origin| cors.0 = origin);
+        assert_eq!(
+            actual.as_ref().err(),
+            expected.as_ref().err(),
+            "split {split}, head {:?}",
+            String::from_utf8_lossy(head),
+        );
+        assert_eq!(cors.to_string(), expected_cors, "split {split}");
+        if let Some(origin) = cors.0 {
+            assert!(origins.iter().any(|allowed| std::ptr::eq(origin, allowed.as_str())));
+        }
+        if let (Ok(actual), Ok(expected)) = (&actual, &expected) {
+            assert_eq!(
+                actual.method,
+                match expected.method {
+                    "GET" => BlobMethod::Get,
+                    "POST" => BlobMethod::Post,
+                    "OPTIONS" => BlobMethod::Options,
+                    _ => BlobMethod::Other,
+                },
+            );
+            if let Some(cid) = expected.path.strip_prefix("/v1/blobs/") {
+                let mut bytes = [0; 32];
+                hex::decode_to_slice(cid, &mut bytes).unwrap();
+                assert_eq!(actual.route, BlobRoute::Read(bytes));
+            }
+        }
+    }
+}
+
+#[test]
+fn streamed_origin_and_request_line_match_the_frozen_parser_at_every_split() {
+    let origins = ["https://viewer.example".to_owned()];
+    let get = format!("GET /v1/blobs/{} HTTP/1.1", "ab".repeat(32));
+    let other = format!("UNOWNED /v1/blobs/{} HTTP/1.1", "ab".repeat(32));
+    for (first, fields, data) in [
+        (get.as_str(), "\u{2003}OrIgIn: https://viewer.example", true),
+        (get.as_str(), "oRiGiN\u{00a0}: https://viewer.example", true),
+        (get.as_str(), "Or\u{2003}igin: https://viewer.example\r\nOrigin: https://evil.example", true),
+        (get.as_str(), "\u{200b}Origin: https://viewer.example\r\nOrigin: https://evil.example", true),
+        (get.as_str(), "origin:  https://viewer.example", false),
+        (get.as_str(), "oRiGiN:https://viewer.example", false),
+        (get.as_str(), "Origin: https://evil.example\r\nOrigin: https://viewer.example", true),
+        (get.as_str(), "Origin: https://viewer.example\r\norigin: https://evil.example", true),
+        (get.as_str(), "X-Test: a\rb\r\nOrigin: https://viewer.example", true),
+        (get.as_str(), "Origin: https://viewer.example\r\nContent-Type: x\r\nContent-Type: y", false),
+        (get.as_str(), "Origin: https://viewer.example\r\nContent-Type: x\r\nContent-Type: y", true),
+        ("GET /bad HTTP/1.1", "Broken\r\nOrigin: https://viewer.example", false),
+        (other.as_str(), "Broken\r\nOrigin: https://viewer.example", false),
+        ("BROKEN", "Origin: https://evil.example\r\nBroken", true),
+    ] {
+        let head = format!("{first}\r\nHost: x\r\n{fields}\r\n\r\n");
+        assert_split_head_matches(head.as_bytes(), &origins, data, 0..=head.len() + 4);
+    }
+
+    let mut invalid = format!("{get}\r\nHost: x\r\nOrigin: https://evil.example\r\nX-Test: ").into_bytes();
+    invalid.extend_from_slice(b"\xe2\x82\r\n\r\n");
+    assert_split_head_matches(&invalid, &origins, true, 0..=invalid.len() + 4);
+}
+
+#[test]
+fn streamed_origin_does_not_need_to_retain_a_long_ignored_field() {
+    let origins = ["https://viewer.example".to_owned()];
+    let first = format!("GET /v1/blobs/{} HTTP/1.1\r\nHost: x\r\nX-", "00".repeat(32));
+    let suffix = "\r\nOrigin: https://viewer.example\r\n\r\n";
+    let name = "n".repeat(8192);
+    let value = "v".repeat(HEADER_LIMIT - first.len() - name.len() - suffix.len() - 2);
+    let head = format!("{first}{name}: {value}{suffix}");
+    assert_eq!(head.len(), HEADER_LIMIT);
+    assert_split_head_matches(
+        head.as_bytes(),
+        &origins,
+        false,
+        [0, first.len(), first.len() + name.len(), head.len() - suffix.len() + 1, head.len() - 2, head.len(), head.len() + 1],
+    );
+}
+
 #[test]
 fn known_fields_and_long_ignored_values_keep_original_native_meaning() {
     let origins = vec!["https://viewer.example".to_owned()];

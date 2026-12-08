@@ -359,8 +359,8 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             return Err(503);
         }
         self.cleanup()?;
-        let bytes = read::read_head(output, header)?;
-        let head = read::parse_borrowed_head(&bytes, &self.get.origins, cors, true)?;
+        let bytes = read::read_head(output, header, &self.get.origins)?;
+        let head = bytes.parse(cors, true)?;
         if !matches!(head.route, BlobRoute::Presign | BlobRoute::Upload) {
             let request = read::get_request(head, header, output)?;
             drop(bytes);
