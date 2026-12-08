@@ -28,6 +28,7 @@ pub(in crate::world) enum ModuleCallFailureForTarget<V, F> {
     Vm(V),
     Fatal(F),
 }
+#[derive(Debug)]
 pub(in crate::world) enum ModulePreparationFailure<B, F> {
     Business(B),
     Fatal(F),

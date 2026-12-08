@@ -495,3 +495,172 @@ fn staged_raw_custody_credit_deposits_and_case_revisions_match_hot() {
         serde_cbor::to_vec(&expected).unwrap()
     );
 }
+
+#[test]
+fn accepted_actor_registration_lends_live_authority_and_mailbox_destination() {
+    use super::super::agents::AgentRows;
+    let mut world = setup();
+    let enabled = enable(&world);
+    world
+        .state
+        .governance_proposals
+        .insert("approval".into(), approved(&enabled));
+    world.state.agents.remove(ACTOR).unwrap();
+
+    let pool = MemoryBudget::new(CAP, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&pool, &mut io, work(), CAP as u64, || false).unwrap();
+    let mut actors = AgentRows::new(&world);
+    actors
+        .contribute_registration(ACTOR, GeoPos::new(0, 0, 0), 1, CAP, &mut ctx)
+        .unwrap();
+    let earlier = DomainEvent::ActionAccepted {
+        action_id: 9,
+        action_kind: "earlier-action".into(),
+        actor_id: ACTOR.into(),
+        eta_ticks: 0,
+        notes: Vec::new(),
+    };
+    assert!(
+        actors
+            .append_mailbox_data(ACTOR, &earlier, CAP, &mut ctx)
+            .unwrap()
+    );
+    let mut organization = OrganizationRows::new(&world, fence(1), &mut ctx).unwrap();
+    assert_rejected(
+        organization.prepare(&enabled, 4, CAP, &mut ctx).unwrap(),
+        "actor_not_found",
+    );
+    let prepared = changed(
+        organization
+            .prepare_with_actor_rows(&enabled, 4, Some(&actors), CAP, &mut ctx)
+            .unwrap(),
+    );
+    organization.accept(prepared, CAP, &mut ctx).unwrap();
+    assert!(!world.state.agents.contains_key(ACTOR));
+
+    let mut registered = None;
+    actors
+        .visit_organization_actors(&mut ctx, |key, row| {
+            assert_eq!(key, ACTOR);
+            registered = Some(row.clone());
+            Ok(())
+        })
+        .unwrap();
+    drop(actors);
+    let sealed = organization.seal(CAP, &mut ctx).unwrap();
+    world.state.agents.insert(ACTOR.into(), registered.unwrap());
+    world.state.route_domain_event(&earlier);
+    let mut expected = world.state.clone();
+    hot(&mut expected, &enabled, 4);
+    let mut published = pool.reserve(0, MemoryClass::Ordinary).unwrap();
+    sealed
+        .install(&mut world, fence(1), &mut published)
+        .unwrap();
+    assert_eq!(
+        world.state.agents[ACTOR].mailbox.iter().collect::<Vec<_>>(),
+        vec![&earlier, &enabled]
+    );
+    assert_eq!(
+        serde_cbor::to_vec(&world.state).unwrap(),
+        serde_cbor::to_vec(&expected).unwrap()
+    );
+}
+
+#[test]
+fn missing_accepted_actor_generation_rejects_before_any_commit() {
+    use super::super::agents::AgentRows;
+    let mut world = setup();
+    let enabled = enable(&world);
+    world
+        .state
+        .governance_proposals
+        .insert("approval".into(), approved(&enabled));
+    world.state.agents.remove(ACTOR).unwrap();
+    let old = serde_cbor::to_vec(&world.state).unwrap();
+
+    let pool = MemoryBudget::new(CAP, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&pool, &mut io, work(), CAP as u64, || false).unwrap();
+    let mut actors = AgentRows::new(&world);
+    actors
+        .contribute_registration(ACTOR, GeoPos::new(0, 0, 0), 1, CAP, &mut ctx)
+        .unwrap();
+    let mut organization = OrganizationRows::new(&world, fence(1), &mut ctx).unwrap();
+    let prepared = changed(
+        organization
+            .prepare_with_actor_rows(&enabled, 4, Some(&actors), CAP, &mut ctx)
+            .unwrap(),
+    );
+    organization.accept(prepared, CAP, &mut ctx).unwrap();
+    drop(actors);
+    let sealed = organization.seal(CAP, &mut ctx).unwrap();
+    let mut published = pool.reserve(0, MemoryClass::Ordinary).unwrap();
+    assert!(matches!(
+        sealed.install(&mut world, fence(1), &mut published),
+        Err(PagedActionError::Execution(ExecutionError::ParentConflict))
+    ));
+    assert_eq!(published.bytes(), 0);
+    assert_eq!(serde_cbor::to_vec(&world.state).unwrap(), old);
+}
+
+#[test]
+fn transient_rule_receipt_uses_accepted_position_and_pool() {
+    let mut world = setup();
+    let enabled = enable(&world);
+    world
+        .state
+        .governance_proposals
+        .insert("approval".into(), approved(&enabled));
+    let pool = MemoryBudget::new(CAP, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&pool, &mut io, work(), CAP as u64, || false).unwrap();
+    let mut organization = OrganizationRows::new(&world, fence(1), &mut ctx).unwrap();
+    let before = organization.input_position();
+    let prepared = changed(organization.prepare(&enabled, 4, CAP, &mut ctx).unwrap());
+    organization.accept(prepared, CAP, &mut ctx).unwrap();
+    let after = organization.input_position();
+
+    let key = oasis7_world_state::world_rules::request_key(ACTOR, "enable");
+    let receipt = WorldRuleReceiptV1 {
+        request_id: "enable".into(),
+        actor_id: ACTOR.into(),
+        command: WorldRuleCommandV1::OrganizationContinuity {
+            command: Command::FinalizeAvailabilityUnknown {
+                organization_id: ORG.into(),
+                through_world_tick: 9,
+            },
+        },
+        committed_at: 4,
+        result_id: ORG.into(),
+    };
+    let activity = OrganizationActivityStage::RuleReceipt {
+        key: &key,
+        row: &receipt,
+    };
+    let earlier = OrganizationInputLoan::activity(before, activity, &mut ctx).unwrap();
+    let later = OrganizationInputLoan::activity(after, activity, &mut ctx).unwrap();
+    assert!(matches!(
+        organization
+            .prepare_with_sources(&enabled, 4, None, &[earlier], CAP, &mut ctx)
+            .unwrap(),
+        OrganizationPreparation::Replay
+    ));
+    assert_rejected(
+        organization
+            .prepare_with_sources(&enabled, 4, None, &[later], CAP, &mut ctx)
+            .unwrap(),
+        "request_content_conflict",
+    );
+    let foreign = MemoryBudget::new(CAP, 0).unwrap();
+    let mut foreign_io = quota();
+    let mut foreign_ctx =
+        ControlPageContext::new(&foreign, &mut foreign_io, work(), CAP as u64, || false).unwrap();
+    let wrong = OrganizationInputLoan::activity(after, activity, &mut foreign_ctx).unwrap();
+    assert!(matches!(
+        organization.prepare_with_sources(&enabled, 4, None, &[wrong], CAP, &mut ctx),
+        Err(PagedActionError::Invalid(_))
+    ));
+    assert_eq!(organization.input_position(), after);
+    assert!(world.state.agents[ACTOR].mailbox.is_empty());
+}

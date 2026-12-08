@@ -45,6 +45,7 @@ pub(in crate::world) mod module_raw;
 #[path = "paged_command_visual.rs"]
 mod indexed_visual;
 pub use indexed_sandbox::PaidCommandWorkerFailure;
+pub(in crate::world) use indexed_sandbox::raw::PaidRawModuleFailure;
 #[cfg(test)]
 pub(in crate::world) use indexed_sandbox::run_raw_call;
 #[cfg(test)]
