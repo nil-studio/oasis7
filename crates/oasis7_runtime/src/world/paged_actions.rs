@@ -35,6 +35,18 @@ fn snapshot_authorization_view(snapshot: &oasis7_world_state::snapshot::Snapshot
         effect_receipt_links: &snapshot.capability_effect_receipt_links,
     }
 }
+#[cfg(test)]
+#[path = "paid_rule_worker_tests.rs"]
+mod rule_worker_tests;
+
+#[cfg(test)]
+#[path = "paid_rule_preparation_tests.rs"]
+mod rule_preparation_tests;
+
+#[cfg(test)]
+#[path = "paid_rule_action_tests.rs"]
+mod rule_action_tests;
+
 #[derive(Debug)]
 pub enum PagedActionError {
     Page(ControlPageError),
@@ -44,6 +56,7 @@ pub enum PagedActionError {
     Unsupported(&'static str),
     Effects(PagedEffectFailure),
     Worker(crate::world::capability_authorization_command_stage::PaidCommandWorkerFailure),
+    RuleWorker(super::paid_rule_worker::PaidRuleWorkerFailure),
 }
 impl From<ControlPageError> for PagedActionError {
     fn from(e: ControlPageError) -> Self {

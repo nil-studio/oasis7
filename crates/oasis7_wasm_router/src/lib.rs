@@ -1,14 +1,27 @@
 pub mod bounded;
 mod filtering;
 mod metrics;
+mod preparation;
+mod preparation_profile;
+
+pub use preparation_profile::{
+    PREPARE_PROFILE_FINGERPRINT, PreparePhaseAllocation, ProfileError, prepare_phase_allocation,
+};
+
+pub use preparation::{
+    OwnedPreparedSubscriptions, OwnedRouterDiagnostic, PreparationHooks, PreparationResult, PrepareFailure,
+    PrepareLayout, RegexPreparationFailure, RouterWork, prepare_subscriptions_with_hooks,
+    prepared_module_subscribes_to_action_with_hooks,
+    prepared_module_subscribes_to_event_with_hooks,
+};
 
 pub use bounded::{BoundedRouterErrorV1, RouterWorkV1, pre_action_matches_serialized_bounded_v1};
 
 #[cfg(test)]
 use filtering::ruleset_matches;
 use filtering::{
-    parsed_subscription_filters_types::*, prepared_subscription_filters_match,
-    subscription_filters_match, subscription_match, validate_rule_shape,
+    parsed_subscription_filters_types::*, subscription_filters_match, subscription_match,
+    validate_rule_shape,
 };
 pub use filtering::{validate_subscription_filters, validate_subscription_stage};
 pub use metrics::WasmRouterMetricsSnapshot;
@@ -53,151 +66,54 @@ fn cached_regex(pattern: &str) -> Result<Arc<regex::Regex>, regex::Error> {
 }
 
 #[derive(Debug, Clone)]
-pub struct PreparedSubscription {
+pub struct PreparedSubscription<R = Arc<regex::Regex>> {
     resolved_stage: ModuleSubscriptionStage,
     event_kinds: Vec<String>,
     action_kinds: Vec<String>,
-    filters: Option<PreparedSubscriptionFilters>,
+    filters: Option<PreparedSubscriptionFilters<R>>,
 }
 
 #[derive(Debug, Clone)]
-struct PreparedSubscriptionFilters {
-    event: Option<PreparedRuleSet>,
-    action: Option<PreparedRuleSet>,
+struct PreparedSubscriptionFilters<R = Arc<regex::Regex>> {
+    event: Option<PreparedRuleSet<R>>,
+    action: Option<PreparedRuleSet<R>>,
 }
 
 #[derive(Debug, Clone)]
-enum PreparedRuleSet {
-    List(Vec<PreparedMatchRule>),
-    Group(PreparedRuleGroup),
+enum PreparedRuleSet<R = Arc<regex::Regex>> {
+    List(Vec<PreparedMatchRule<R>>),
+    Group(PreparedRuleGroup<R>),
 }
 
 #[derive(Debug, Clone)]
-struct PreparedRuleGroup {
-    all: Vec<PreparedMatchRule>,
-    any: Vec<PreparedMatchRule>,
+struct PreparedRuleGroup<R = Arc<regex::Regex>> {
+    all: Vec<PreparedMatchRule<R>>,
+    any: Vec<PreparedMatchRule<R>>,
 }
 
 #[derive(Debug, Clone)]
-struct PreparedMatchRule {
+struct PreparedMatchRule<R = Arc<regex::Regex>> {
     path: String,
-    operator: PreparedMatchOperator,
+    operator: PreparedMatchOperator<R>,
 }
 
 #[derive(Debug, Clone)]
-enum PreparedMatchOperator {
+enum PreparedMatchOperator<R = Arc<regex::Regex>> {
     Eq(JsonValue),
     Ne(JsonValue),
     Gt(f64),
     Gte(f64),
     Lt(f64),
     Lte(f64),
-    Re(Arc<regex::Regex>),
+    Re(R),
 }
 
 pub fn prepare_subscriptions(
     subscriptions: &[ModuleSubscription],
     module_id: &str,
 ) -> Result<Arc<[PreparedSubscription]>, String> {
-    let started = Instant::now();
-    let prepared = subscriptions
-        .iter()
-        .map(|subscription| prepare_subscription(subscription, module_id))
-        .collect::<Result<Vec<_>, _>>();
-    metrics::observe_wasm_router_prepare(elapsed_ms(started));
-    let prepared = prepared?;
-    Ok(Arc::from(prepared))
-}
-
-fn prepare_subscription(
-    subscription: &ModuleSubscription,
-    module_id: &str,
-) -> Result<PreparedSubscription, String> {
-    validate_subscription_stage(subscription, module_id)?;
-    let filters = prepare_subscription_filters(&subscription.filters, module_id)?;
-    Ok(PreparedSubscription {
-        resolved_stage: subscription.resolved_stage(),
-        event_kinds: subscription.event_kinds.clone(),
-        action_kinds: subscription.action_kinds.clone(),
-        filters,
-    })
-}
-
-fn prepare_subscription_filters(
-    filters: &Option<JsonValue>,
-    module_id: &str,
-) -> Result<Option<PreparedSubscriptionFilters>, String> {
-    let Some(filters_value) = filters else {
-        return Ok(None);
-    };
-    if filters_value.is_null() {
-        return Ok(None);
-    }
-    let parsed = parsed_subscription_filters(filters_value)
-        .map_err(|err| format!("module {module_id} subscription filters invalid: {err}"))?;
-    let event = parsed
-        .event
-        .as_ref()
-        .map(|ruleset| prepare_ruleset(ruleset, module_id))
-        .transpose()?;
-    let action = parsed
-        .action
-        .as_ref()
-        .map(|ruleset| prepare_ruleset(ruleset, module_id))
-        .transpose()?;
-    Ok(Some(PreparedSubscriptionFilters { event, action }))
-}
-
-fn prepare_ruleset(ruleset: &RuleSet, module_id: &str) -> Result<PreparedRuleSet, String> {
-    match ruleset {
-        RuleSet::List(rules) => Ok(PreparedRuleSet::List(
-            rules
-                .iter()
-                .map(|rule| prepare_rule(rule, module_id))
-                .collect::<Result<_, _>>()?,
-        )),
-        RuleSet::Group(group) => Ok(PreparedRuleSet::Group(PreparedRuleGroup {
-            all: group
-                .all
-                .iter()
-                .map(|rule| prepare_rule(rule, module_id))
-                .collect::<Result<_, _>>()?,
-            any: group
-                .any
-                .iter()
-                .map(|rule| prepare_rule(rule, module_id))
-                .collect::<Result<_, _>>()?,
-        })),
-    }
-}
-
-fn prepare_rule(rule: &MatchRule, module_id: &str) -> Result<PreparedMatchRule, String> {
-    validate_rule_shape(rule, module_id)?;
-    let operator = if let Some(expected) = &rule.eq {
-        PreparedMatchOperator::Eq(expected.clone())
-    } else if let Some(expected) = &rule.ne {
-        PreparedMatchOperator::Ne(expected.clone())
-    } else if let Some(threshold) = rule.gt {
-        PreparedMatchOperator::Gt(threshold)
-    } else if let Some(threshold) = rule.gte {
-        PreparedMatchOperator::Gte(threshold)
-    } else if let Some(threshold) = rule.lt {
-        PreparedMatchOperator::Lt(threshold)
-    } else if let Some(threshold) = rule.lte {
-        PreparedMatchOperator::Lte(threshold)
-    } else if let Some(pattern) = &rule.re {
-        PreparedMatchOperator::Re(cached_regex(pattern).map_err(|err| {
-            format!("module {module_id} subscription filter regex invalid: {err}")
-        })?)
-    } else {
-        return Err(format!(
-            "module {module_id} subscription filter must specify exactly one operator"
-        ));
-    };
-    Ok(PreparedMatchRule {
-        path: rule.path.clone(),
-        operator,
-    })
+    let owned = preparation::prepare_legacy(subscriptions, module_id)?;
+    Ok(Arc::from(owned))
 }
 
 pub fn module_subscribes_to_event(
@@ -223,21 +139,7 @@ pub fn prepared_module_subscribes_to_event(
     event_kind: &str,
     event_value: &JsonValue,
 ) -> bool {
-    let started = Instant::now();
-    let matched = subscriptions.iter().any(|subscription| {
-        subscription.resolved_stage == ModuleSubscriptionStage::PostEvent
-            && subscription
-                .event_kinds
-                .iter()
-                .any(|pattern| subscription_match(pattern, event_kind))
-            && prepared_subscription_filters_match(
-                subscription.filters.as_ref(),
-                FilterKind::Event,
-                event_value,
-            )
-    });
-    metrics::observe_wasm_router_match(elapsed_ms(started), true, false);
-    matched
+    preparation::match_legacy_event(subscriptions, event_kind, event_value)
 }
 
 pub fn module_subscribes_to_action(
@@ -265,21 +167,7 @@ pub fn prepared_module_subscribes_to_action(
     action_kind: &str,
     action_value: &JsonValue,
 ) -> bool {
-    let started = Instant::now();
-    let matched = subscriptions.iter().any(|subscription| {
-        subscription.resolved_stage == stage
-            && subscription
-                .action_kinds
-                .iter()
-                .any(|pattern| subscription_match(pattern, action_kind))
-            && prepared_subscription_filters_match(
-                subscription.filters.as_ref(),
-                FilterKind::Action,
-                action_value,
-            )
-    });
-    metrics::observe_wasm_router_match(elapsed_ms(started), true, false);
-    matched
+    preparation::match_legacy_action(subscriptions, stage, action_kind, action_value)
 }
 
 fn elapsed_ms(started: Instant) -> u64 {

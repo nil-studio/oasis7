@@ -47,6 +47,8 @@
 
 新增窄 runtime hooks 在真实源扫描、指针操作、等值/数值/组匹配、分配和正则调用前收费；原 derive/parsed filters 语法继续共用，不能手写第二字段表。解析目的图、诊断和临时峰须由同源模型或明确受审闭域在构造前准入，成功后才收口保费 owner。连续 Work/cancel 来自同一 Runtime context，跨 manifest 不重置；provider 调用期间不持 context/RefCell loan。正则的进程边界及原错误文本见[执行器设计](../wasm/wasm-executor.design.md#paid-regex-diagnostics)。现有 bounded matcher 的普通 bool 差分不证明上述错误相位等价。
 
+同源分配模型须覆盖已启用 Serde feature 的实际反序列化分支。`raw_value` 可使 `eq`/`ne` 中的首键 `$serde_json::private::RawValue` 字符串再次解析为 JSON，不能用外层 Value 的节点数与深度代替展开后的工作量、深度和目的图。计量预扫描使用相同版本的解析器，在每层解析前准入临时 scratch，并在读取与递归前扣除连续 Work/depth；它不生成替代路由值，也不提前外显语法错误。原订阅解析仍决定业务错误及其顺序，预扫描只提前传播资源或控制失败。支持的 feature 组合与 scratch 上界须经过现有分配资格检查，不能由布局兼容推断解析分配兼容。
+
 验证须包括早坏 regex/晚坏 shape 及其反向组合、不匹配 stage/kind 的非法配置、null/缺失/pointer/group/UTF-8 regex、完整 JSON 元数据、跨 manifest 连续预算，以及低资源/取消和源 owner 释放后的诊断生命周期。完整 phase 完成全部 invocation 后才解析 Rule 输出和追加决策审计；本专题不授予 actor、执行或提交资格。
 
 ## 5. 设计演进计划

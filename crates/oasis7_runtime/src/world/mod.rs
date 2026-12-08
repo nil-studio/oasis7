@@ -1086,5 +1086,15 @@ mod incremental_scheduler_controls;
 mod incremental_module_instance_tests;
 
 mod paged_actions;
-pub use paged_actions::{PagedMixedRequest, PagedMixedLimits, PagedMixedOutcome, PreparedPagedMixed, ReadyPagedMixed};
-pub use paged_actions::{PagedReplayLimits, PreparedPagedReplay, ReadyPagedReplay, PagedActionWorld, PagedCommandLimits, PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall, PagedActionSnapshot, PagedActionRequest, PagedActionOutcome, PreparedPagedActions, ReadyPagedActionInstall, PagedActionError, PagedEffectFailure, PagedEffectRequest, PagedEffectOutcome, PreparedPagedEffects, ReadyPagedEffectInstall};
+mod paid_rule_preparation;
+pub(crate) mod paid_rule_worker;
+pub use paged_actions::{
+    PagedActionError, PagedActionOutcome, PagedActionRequest, PagedActionSnapshot,
+    PagedActionWorld, PagedCommandLimits, PagedCommandRequest, PagedEffectFailure,
+    PagedEffectOutcome, PagedEffectRequest, PagedRawCommandRequest, PagedReplayLimits,
+    PreparedPagedActions, PreparedPagedCommand, PreparedPagedEffects, PreparedPagedReplay,
+    ReadyPagedActionInstall, ReadyPagedCommandInstall, ReadyPagedEffectInstall, ReadyPagedReplay,
+};
+pub use paged_actions::{
+    PagedMixedLimits, PagedMixedOutcome, PagedMixedRequest, PreparedPagedMixed, ReadyPagedMixed,
+};
