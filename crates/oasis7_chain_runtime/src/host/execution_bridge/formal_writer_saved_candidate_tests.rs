@@ -3,9 +3,8 @@ use super::*;
 
 #[test]
 fn recovery_commit_adapter_uses_original_authority_from_successor_anchor() {
-    use oasis7_formal_protocol::controlled_authority::formal::{
-        InitialActivationTrustV1, test_fixtures as protocol_fixtures,
-    };
+    use oasis7_formal_fixture_support::fixtures as protocol_fixtures;
+    use oasis7_formal_protocol::controlled_authority::formal::InitialActivationTrustV1;
 
     let (certificate, _, initial_proof, _) = protocol_fixtures::initial();
     let trust = InitialActivationTrustV1 {
