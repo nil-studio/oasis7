@@ -9,7 +9,7 @@ impl Serialize for WorldState {
         serialize_world_state(
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, None, None, serializer,
+            None, None, None, None, serializer,
         )
     }
 }
@@ -30,6 +30,13 @@ impl Serialize for WorldStateProjection<'_> {
                     "tick module field keys must be strictly ordered",
                 ));
             }
+        }
+        if let Some(replay) = self.tick_material_replay.as_ref()
+            && (self.industry_overlay.is_some() || !replay.matches_routes(self.state))
+        {
+            return Err(serde::ser::Error::custom(
+                "invalid tick material replay projection",
+            ));
         }
         if let Some(tick) = self.tick_overlay.as_ref()
             && (!tick.agents.windows(2).all(|pair| pair[0].id < pair[1].id)
@@ -124,6 +131,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.industry_history_overlay,
             self.tick_overlay.as_ref(),
             self.tick_module_fields.as_ref(),
+            self.tick_material_replay.as_ref(),
             serializer,
         )
     }
