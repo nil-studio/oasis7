@@ -1,7 +1,4 @@
-use super::super::apply_domain_event_industry_helpers::{
-    aggregate_recipe_material_stacks, validate_recipe_material_stacks,
-    validate_recipe_output_capacity,
-};
+use super::super::apply_domain_event_industry_helpers::validate_recipe_output_capacity;
 use super::*;
 use crate::AgentActivityV1;
 
@@ -111,314 +108,102 @@ impl PreparedRecipeLifecycle {
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
-        let DomainEvent::RecipeStarted {
-            emergency_power_obligation,
-            committed_recipe_origin,
-            job_id,
-            requester_agent_id,
-            factory_id,
-            recipe_id,
-            accepted_batches,
-            consume,
-            produce,
-            byproducts,
-            power_required,
-            power_owner_agent_id,
-            duration_ticks,
-            consume_ledger,
-            output_ledger,
-            bottleneck_tags,
-            market_quotes,
-            logistics_route_ids,
-            logistics_path_ids,
-            ready_at,
-        } = event
-        else {
-            unreachable!()
+        use super::super::logistics_path_authority::HotRecipeSource;
+        use super::recipe_start::{
+            RecipeStart, plan_recipe_inputs, plan_recipe_start, start_activity, start_production,
         };
-        if committed_recipe_origin
-            .as_ref()
-            .is_some_and(|origin| !origin.matches_recipe(requester_agent_id, factory_id, recipe_id))
-        {
-            return Err(invalid("recipe start committed origin mismatch"));
-        }
-        if state.pending_recipe_jobs.contains_key(job_id) {
-            return Err(invalid(format!(
-                "recipe start job is already pending: job_id={job_id}"
-            )));
-        }
-        if state.settled_recipe_job_ids.contains(job_id) {
-            return Err(invalid(format!(
-                "recipe start job identity is already settled: job_id={job_id}"
-            )));
-        }
-        if state.retired_factory_ids.contains(factory_id) {
-            return Err(invalid(format!(
-                "recipe scheduled for retired factory: factory_id={factory_id}"
-            )));
-        }
-        let mut factory =
-            state.factories.get(factory_id).cloned().ok_or_else(|| {
-                invalid(format!("recipe factory not found: factory_id={factory_id}"))
-            })?;
-        let power_owner = power_owner_agent_id.as_deref().ok_or_else(|| {
-            invalid(format!(
-                "recipe power owner is missing: job_id={job_id} factory_id={factory_id}"
-            ))
-        })?;
-        if power_owner != factory.builder_agent_id || power_owner != requester_agent_id {
-            return Err(invalid(format!(
-                "recipe power owner mismatch: job_id={job_id} payer={power_owner} requester={requester_agent_id} builder={} ",
-                factory.builder_agent_id
-            )));
-        }
-        let mut agent = state.agents.get(power_owner).cloned().ok_or_else(|| {
-            invalid(format!(
-                "recipe power owner agent not found: job_id={job_id} payer={power_owner}"
-            ))
-        })?;
-        if factory.builder_agent_id != *requester_agent_id {
-            return Err(invalid(format!(
-                "recipe requester is not factory builder: factory_id={factory_id} requester={requester_agent_id} builder={}",
-                factory.builder_agent_id
-            )));
-        }
-        if factory.spec.recipe_slots == 0 {
-            return Err(invalid(format!(
-                "recipe factory has no execution slots: factory_id={factory_id}"
-            )));
-        }
-        let pending_count = state
-            .pending_recipe_jobs
-            .values()
-            .filter(|job| job.factory_id == *factory_id)
-            .count();
-        if pending_count >= usize::from(factory.spec.recipe_slots)
-            || usize::from(factory.production.active_jobs) >= usize::from(factory.spec.recipe_slots)
-        {
-            return Err(invalid(format!(
-                "recipe factory has no free execution slot: factory_id={factory_id} active_jobs={} pending_jobs={} recipe_slots={}",
-                factory.production.active_jobs, pending_count, factory.spec.recipe_slots
-            )));
-        }
-        let expected_output = if *consume_ledger == MaterialLedgerId::world() {
-            MaterialLedgerId::world()
-        } else if *consume_ledger == factory.input_ledger {
-            factory.output_ledger.clone()
-        } else {
-            return Err(invalid(format!(
-                "recipe consume ledger does not match factory input or world fallback: factory_id={factory_id} consume_ledger={consume_ledger} input_ledger={}",
-                factory.input_ledger
-            )));
-        };
-        if *output_ledger != expected_output {
-            return Err(invalid(format!(
-                "recipe output ledger does not match committed factory route: factory_id={factory_id} output_ledger={output_ledger} expected={expected_output}"
-            )));
-        }
-        if *accepted_batches == 0 {
-            return Err(invalid(format!(
-                "recipe accepted_batches must be positive: job_id={job_id}"
-            )));
-        }
-        if *duration_ticks == 0 || *ready_at <= now {
-            return Err(invalid(format!(
-                "recipe timing commitment is invalid: job_id={job_id} duration_ticks={duration_ticks} ready_at={ready_at} now={now}"
-            )));
-        }
-        validate_recipe_material_stacks("consume", consume)
-            .map_err(|r| invalid(format!("recipe consume stack invalid: {r}")))?;
-        validate_recipe_material_stacks("produce", produce)
-            .map_err(|r| invalid(format!("recipe produce stack invalid: {r}")))?;
-        validate_recipe_material_stacks("byproduct", byproducts)
-            .map_err(|r| invalid(format!("recipe byproduct stack invalid: {r}")))?;
-        let required = aggregate_recipe_material_stacks(consume)
-            .map_err(|r| invalid(format!("recipe consume aggregation failed: {r}")))?;
-        let allocations = state
-            .allocate_recipe_path_amounts(
-                consume_ledger,
-                logistics_route_ids,
-                logistics_path_ids,
-                consume,
-            )
-            .map_err(|r| invalid(format!("recipe logistics path authority failed: {r}")))?;
-        let (mut materials, world) = normalized_materials(state);
-        let world_id = MaterialLedgerId::world();
-        for (kind, amount) in required {
-            let available = (if consume_ledger == &world_id {
-                Some(&world)
+
+        let input = RecipeStart::from_event(event).expect("recipe start dispatch");
+        let mut source = HotRecipeSource(state);
+        let (facts, electricity, prepared_rules) =
+            if let Some(obligation) = input.emergency_power_obligation {
+                let facts = plan_recipe_inputs(input, now, &mut source)
+                    .map_err(|error| invalid(error.to_string()))?;
+                let rules = prepare_emergency_recipe_start(state, input, obligation, now)?;
+                (facts, None, Some(rules))
             } else {
-                state.material_ledgers.get(consume_ledger)
-            })
-            .and_then(|ledger| ledger.get(&kind))
-            .copied()
-            .unwrap_or(0);
-            if available < amount {
-                return Err(invalid(format!(
-                    "recipe consume failed: insufficient material {kind}: requested={amount} available={available}"
-                )));
-            }
-        }
-        if *power_required < 0 {
-            return Err(invalid(format!(
-                "recipe power_required must be non-negative: job_id={job_id} power_required={power_required}"
-            )));
-        }
-        let prepared_rules = if let Some(obligation) = emergency_power_obligation {
-            let canonical = crate::builtin_recipe_plan(recipe_id, *accepted_batches)
-                .ok_or_else(|| invalid("unsupported_essential_recipe"))?;
-            if crate::state::apply_domain_event_industry_helpers::recipe_consume_with_maintenance(
-                state,
-                &canonical.consume,
-                &canonical.produce,
-            ) != *consume
-                || canonical.power_required != *power_required
-                || canonical.produce != *produce
-                || canonical.byproducts != *byproducts
-                || *duration_ticks < canonical.duration_ticks
-                || *ready_at < now.saturating_add(u64::from(canonical.duration_ticks))
-            {
-                return Err(invalid("essential_recipe_plan_mismatch"));
-            }
-            let mut rules = state
-                .world_rules
-                .clone()
-                .ok_or_else(|| invalid("resource_blocked"))?;
-            let service = rules
-                .emergency_supply
-                .services
-                .get(obligation)
-                .ok_or_else(|| invalid("need_source_unverifiable"))?;
-            if factory.site_location_id.as_ref() != Some(&service.location_id)
-                || state
-                    .agent_location_authorities
-                    .get(requester_agent_id)
-                    .is_none_or(|l| !l.active || l.location_id != service.location_id)
-            {
-                return Err(invalid("essential_recipe_location_mismatch"));
-            }
-            rules.emergency_supply = rules.emergency_supply.prepare_consumption_for_world(
-                state,
-                requester_agent_id,
-                obligation,
-                recipe_id,
-                now,
-                *power_required,
-            )?;
-            Some(rules)
-        } else {
-            let available = agent.state.resources.get(ResourceKind::Electricity);
-            if available < *power_required {
-                return Err(invalid("insufficient electricity"));
-            }
-            None
-        };
+                let plan = plan_recipe_start(input, now, &mut source)
+                    .map_err(|error| invalid(error.to_string()))?;
+                let electricity = plan.electricity;
+                (plan.into_inputs(), Some(electricity), None)
+            };
+        let payer = facts.payer;
+        let mut factory = state.factories[input.factory_id].clone();
+        let mut agent = state.agents[payer].clone();
+        let (mut materials, world) = normalized_materials(state);
+        let world_id = MaterialLedgerId::World;
         let mut ledgers = BTreeMap::from([(world_id.clone(), world)]);
-        if consume_ledger != &world_id {
-            ledgers.insert(
-                consume_ledger.clone(),
-                state
-                    .material_ledgers
-                    .get(consume_ledger)
-                    .cloned()
-                    .unwrap_or_default(),
-            );
+        let balances = if *input.consume_ledger == world_id {
+            ledgers.get_mut(&world_id).expect("normalized World ledger")
+        } else {
+            ledgers
+                .entry(input.consume_ledger.clone())
+                .or_insert_with(|| {
+                    state
+                        .material_ledgers
+                        .get(input.consume_ledger)
+                        .cloned()
+                        .unwrap_or_default()
+                })
+        };
+        for (&kind, &amount) in &facts.materials {
+            if amount == 0 {
+                balances.remove(kind);
+            } else {
+                balances.insert(kind.to_owned(), amount);
+            }
         }
-        for stack in consume {
-            remove_material_balance_for_ledger(
-                &mut ledgers,
-                consume_ledger,
-                &stack.kind,
-                stack.amount,
-            )
-            .map_err(|r| invalid(format!("recipe consume failed: {r}")))?;
+        if *input.consume_ledger == world_id {
+            materials = balances.clone();
         }
-        if consume_ledger == &world_id {
-            materials = ledgers[&world_id].clone();
-        }
-        if emergency_power_obligation.is_none() {
+        if let Some(electricity) = electricity {
             agent
                 .state
                 .resources
-                .remove(ResourceKind::Electricity, *power_required)
-                .map_err(|r| {
-                    invalid(format!(
-                        "recipe power consume failed for payer {power_owner}: {r:?}"
-                    ))
-                })?;
+                .set(ResourceKind::Electricity, electricity)
+                .expect("recipe power already checked");
         }
-        let mut paths = BTreeMap::new();
-        for (path_id, amount) in allocations {
-            let mut path = state.completed_logistics_paths[&path_id].clone();
-            path.remaining_recipe_amount = path
-                .remaining_recipe_amount
-                .checked_sub(amount)
-                .expect("path allocation prevalidated");
-            paths.insert(path_id, path);
-        }
-        factory.production.active_jobs = factory.production.active_jobs.saturating_add(1);
-        factory.production.current_job_id = Some(*job_id);
-        factory.production.current_recipe_id = Some(recipe_id.clone());
-        factory.production.last_started_at = Some(now);
-        factory.production.status = FactoryProductionStatus::Running;
-        agent.activity = Some(AgentActivityV1::executing(
-            "recipe",
-            *job_id,
-            factory_id.clone(),
-            now,
-        ));
-        agent.last_active = now;
+        let paths = facts
+            .paths
+            .remaining_amounts()
+            .map(|(path_id, remaining)| {
+                let mut path = state.completed_logistics_paths[path_id].clone();
+                path.remaining_recipe_amount = remaining;
+                (path_id.to_owned(), path)
+            })
+            .collect();
+        start_production(&mut factory.production, input, facts.active_jobs, now);
+        start_activity(&mut agent, input, now);
         let mut progress = state.industry_progress.clone();
-        for quote in market_quotes {
+        for quote in input.market_quotes {
             progress
                 .latest_market_quotes
                 .insert(quote.kind.clone(), quote.clone());
         }
-        let emergency_power_world_binding = if emergency_power_obligation.is_some() {
-            Some(
-                prepared_rules
-                    .as_ref()
-                    .and_then(|rules| rules.emergency_supply.world_id.clone())
+        let emergency_power_world_binding = prepared_rules
+            .as_ref()
+            .map(|rules| {
+                rules
+                    .emergency_supply
+                    .world_id
+                    .clone()
                     .filter(|binding| !binding.is_empty())
-                    .ok_or_else(|| invalid("essential_recipe_world_binding_missing"))?,
-            )
-        } else {
-            None
-        };
+                    .ok_or_else(|| invalid("essential_recipe_world_binding_missing"))
+            })
+            .transpose()?;
         Ok(Self {
             world_rules: prepared_rules,
             event: event.clone(),
             pending: Some((
-                *job_id,
-                Some(RecipeJobState {
-                    industrial_root_ref: None,
-                    emergency_power_world_binding,
-                    committed_recipe_origin: committed_recipe_origin.clone(),
-                    job_id: *job_id,
-                    requester_agent_id: requester_agent_id.clone(),
-                    factory_id: factory_id.clone(),
-                    recipe_id: recipe_id.clone(),
-                    accepted_batches: *accepted_batches,
-                    consume: consume.clone(),
-                    produce: produce.clone(),
-                    byproducts: byproducts.clone(),
-                    power_required: *power_required,
-                    power_owner_agent_id: Some(power_owner.to_string()),
-                    duration_ticks: *duration_ticks,
-                    consume_ledger: consume_ledger.clone(),
-                    output_ledger: output_ledger.clone(),
-                    bottleneck_tags: bottleneck_tags.clone(),
-                    logistics_route_ids: logistics_route_ids.clone(),
-                    logistics_path_ids: logistics_path_ids.clone(),
-                    ready_at: *ready_at,
-                }),
+                input.job_id,
+                Some(input.pending(payer, emergency_power_world_binding)),
             )),
             settled_id: None,
-            factory: Some((factory_id.clone(), factory)),
+            factory: Some((input.factory_id.into(), factory)),
             ledgers,
             materials,
             paths,
-            agent: Some((requester_agent_id.clone(), agent)),
+            agent: Some((input.requester.into(), agent)),
             progress: Some(progress),
             failure_disposition: None,
             settlement_order: None,
@@ -1080,4 +865,53 @@ fn refresh_progress(
         progress.stage = next;
         progress.stage_updated_at = now;
     }
+}
+
+fn prepare_emergency_recipe_start(
+    state: &WorldState,
+    input: super::recipe_start::RecipeStart<'_>,
+    obligation: &str,
+    now: WorldTime,
+) -> Result<crate::world_rules::WorldRulesStateV1, WorldError> {
+    let canonical = crate::builtin_recipe_plan(input.recipe_id, input.accepted_batches)
+        .ok_or_else(|| invalid("unsupported_essential_recipe"))?;
+    if crate::state::apply_domain_event_industry_helpers::recipe_consume_with_maintenance(
+        state,
+        &canonical.consume,
+        &canonical.produce,
+    ) != *input.consume
+        || canonical.power_required != input.power_required
+        || canonical.produce != *input.produce
+        || canonical.byproducts != *input.byproducts
+        || input.duration_ticks < canonical.duration_ticks
+        || input.ready_at < now.saturating_add(u64::from(canonical.duration_ticks))
+    {
+        return Err(invalid("essential_recipe_plan_mismatch"));
+    }
+    let mut rules = state
+        .world_rules
+        .clone()
+        .ok_or_else(|| invalid("resource_blocked"))?;
+    let service = rules
+        .emergency_supply
+        .services
+        .get(obligation)
+        .ok_or_else(|| invalid("need_source_unverifiable"))?;
+    if state.factories[input.factory_id].site_location_id.as_ref() != Some(&service.location_id)
+        || state
+            .agent_location_authorities
+            .get(input.requester)
+            .is_none_or(|loc| !loc.active || loc.location_id != service.location_id)
+    {
+        return Err(invalid("essential_recipe_location_mismatch"));
+    }
+    rules.emergency_supply = rules.emergency_supply.prepare_consumption_for_world(
+        state,
+        input.requester,
+        obligation,
+        input.recipe_id,
+        now,
+        input.power_required,
+    )?;
+    Ok(rules)
 }

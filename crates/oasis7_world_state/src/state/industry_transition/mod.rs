@@ -8,6 +8,7 @@ mod logistics_topology;
 mod material_transfer;
 mod material_transit;
 mod recipe_lifecycle;
+pub mod recipe_start;
 
 pub fn factory_has_canonical_stable_line(factory: &FactoryState) -> bool {
     factory.production.same_recipe_repeat_count >= 3
