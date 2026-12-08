@@ -355,7 +355,7 @@ impl ExpectClientHello {
         let tls12_enabled = self
             .config
             .supports_version(ProtocolVersion::TLSv1_2, cx.common.protocol)
-            && !self.previous_hello.is_some();
+            && self.previous_hello.is_none();
 
         // Are we doing TLS1.3?
         let version = if let Some(versions) = &client_hello.supported_versions {
@@ -778,6 +778,8 @@ pub(super) fn process_client_hello<'m>(
     Ok((client_hello, sig_schemes.to_owned()))
 }
 
+// Keep the retry transcript inline, including its built-in Ring hash state.
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum HandshakeHashOrBuffer {
     Buffer(HandshakeHashBuffer),
     Hash(HandshakeHash),

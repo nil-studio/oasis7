@@ -183,32 +183,37 @@ pub(crate) fn retain_compatible_sigschemes(
     common_suites: impl Iterator<Item = SupportedCipherSuite>,
 ) {
     #[cfg(feature = "tls12")]
-    let mut algorithms = [false; 256];
-
-    for suite in common_suites {
-        match suite {
-            SupportedCipherSuite::Tls13(_) => return,
-            #[cfg(feature = "tls12")]
-            SupportedCipherSuite::Tls12(suite) => {
-                for algorithm in suite
-                    .sign
-                    .iter()
-                    .filter_map(SignatureScheme::algorithm)
-                {
-                    algorithms[usize::from(u8::from(algorithm))] = true;
+    {
+        let mut algorithms = [false; 256];
+        for suite in common_suites {
+            match suite {
+                SupportedCipherSuite::Tls13(_) => return,
+                SupportedCipherSuite::Tls12(suite) => {
+                    for algorithm in suite
+                        .sign
+                        .iter()
+                        .filter_map(SignatureScheme::algorithm)
+                    {
+                        algorithms[usize::from(u8::from(algorithm))] = true;
+                    }
                 }
             }
         }
+
+        offered.retain(|scheme| {
+            scheme
+                .algorithm()
+                .is_some_and(|algorithm| algorithms[usize::from(u8::from(algorithm))])
+        });
     }
 
-    #[cfg(feature = "tls12")]
-    offered.retain(|scheme| {
-        scheme
-            .algorithm()
-            .is_some_and(|algorithm| algorithms[usize::from(u8::from(algorithm))])
-    });
     #[cfg(not(feature = "tls12"))]
-    offered.clear();
+    {
+        let mut common_suites = common_suites;
+        if common_suites.next().is_none() {
+            offered.clear();
+        }
+    }
 }
 
 /// Secrets for transmitting/receiving data over a TLS session.

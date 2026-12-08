@@ -9,6 +9,8 @@ use crate::msgs::enums::HashAlgorithm;
 use crate::msgs::handshake::HandshakeMessagePayload;
 use crate::msgs::message::{Message, MessagePayload};
 
+// Ring's full digest state lives in the transcript to avoid a second allocation.
+#[allow(clippy::large_enum_variant)]
 enum TranscriptContext {
     #[cfg(feature = "ring")]
     Ring(::ring::digest::Context),

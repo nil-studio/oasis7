@@ -33,7 +33,8 @@ pub(crate) fn inline_transcript_hash(
     use ring_like::digest;
 
     // Compare the provider's data address, independent of vtable duplication.
-    let address = (provider as *const dyn crate::crypto::hash::Hash).cast::<()>();
+    let provider_ptr: *const dyn crate::crypto::hash::Hash = provider;
+    let address = provider_ptr.cast::<()>();
     let algorithm = if address == core::ptr::addr_of!(hash::SHA256).cast::<()>() {
         &digest::SHA256
     } else if address == core::ptr::addr_of!(hash::SHA384).cast::<()>() {
