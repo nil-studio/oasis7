@@ -24,14 +24,14 @@ use super::World;
 use super::body::{
     PreparedBodyAttributesUpdate, evaluate_expand_body_interface, validate_body_kernel_view,
 };
-use super::logistics::{
-    MATERIAL_TRANSFER_MAX_DISTANCE_KM, MATERIAL_TRANSFER_MAX_INFLIGHT,
-    material_transit_loss_bps_for_kind, material_transit_priority_for_kind, material_transit_ticks,
-};
+use super::logistics::{MATERIAL_TRANSFER_MAX_DISTANCE_KM, material_transit_loss_bps_for_kind};
 use crate::main_token::{
     MAIN_TOKEN_BPS_DENOMINATOR, MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
     MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD, main_token_account_id_from_node_public_key,
     validate_main_token_config_bounds,
+};
+pub(in crate::world) use action_to_event_economy::product_validation_result::{
+    ProductReject, ProductResult,
 };
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_geometry::space_distance_cm;

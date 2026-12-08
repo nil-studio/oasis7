@@ -973,7 +973,7 @@ elif [[ "$op" == "test" ]]; then
   if [[ "$mode" == "failed" ]]; then exit 19; fi
   if [[ "$mode" == "unknown" ]]; then printf 'finished without case evidence\n'; exit 0; fi
   count=1
-  if [[ " $* " == *" --doc "* && " $* " == *" -p oasis7_proto "* ]]; then count=5; fi
+  if [[ " $* " == *" --doc "* && " $* " == *" -p oasis7_proto "* ]]; then count=6; fi
   [[ "$mode" != "zero" ]] || count=0
   ignored=0; [[ "$mode" != "skipped" ]] || ignored=1
   printf 'running %d tests\n' "$count"
@@ -1024,7 +1024,7 @@ fi
         self.assertEqual([args[args.index('-p') + 1] for args in self.recorded_calls()
                           if args[0] == 'test'], ['oasis7_proto', 'oasis7_proto', 'oasis7_signer_protocol'])
         self.assertEqual(result['status'], 'passed')
-        self.assertEqual(result['groups'][0]['tests_executed'], 7)
+        self.assertEqual(result['groups'][0]['tests_executed'], 8)
         self.assertEqual(len(result['groups'][0]['commands']), 4)
 
     def test_action_codegen_requires_the_serial_feature_driver_and_its_complete_receipts(self):
@@ -1129,7 +1129,7 @@ fi
         group = result['groups'][0]
         self.assertEqual(result['status'], 'passed')
         self.assertEqual(group['profiles'], list(profiles))
-        self.assertEqual(group['tests_executed'], 18)
+        self.assertEqual(group['tests_executed'], 19)
         self.assertEqual(len(group['commands']), 19)
         self.assertIn('--support-plan-file', group['argv'])
         self.assertNotIn('--plan', group['argv'])
@@ -1164,17 +1164,18 @@ fi
         self.assertFalse(entry.support_complete([lib, retired], profiles))
         self.assertFalse(entry.support_complete([retired], profiles))
 
-    def test_proto_frame_requires_exact_five_doctest_receipt(self):
+    def test_proto_requires_exact_six_doctest_receipts(self):
         lib = dict(argv=['env', '-u', 'RUSTC_WRAPPER', 'cargo', 'test',
                          '--locked', '-p', 'oasis7_proto', '--lib'],
                    status='passed', tests_expected=1, tests_executed=1)
         doc = dict(argv=['env', '-u', 'RUSTC_WRAPPER', 'cargo', 'test',
                          '-p', 'oasis7_proto', '--locked', '--doc'],
-                   status='passed', tests_expected=5, tests_executed=5)
+                   status='passed', tests_expected=6, tests_executed=6)
         profiles = ['oasis7_proto']
         self.assertTrue(entry.support_complete([lib, doc], profiles))
         for records in ([lib], [doc, lib], [lib, doc, doc],
-                        [lib, dict(doc, tests_executed=4)],
+                        [lib, dict(doc, tests_executed=5)],
+                        [lib, dict(doc, tests_expected=7, tests_executed=7)],
                         [lib, dict(doc, tests_expected=0, tests_executed=0)],
                         [lib, dict(doc, status='failed')],
                         [lib, dict(doc, argv=doc['argv'] + ['--', '--skip', 'case'])]):

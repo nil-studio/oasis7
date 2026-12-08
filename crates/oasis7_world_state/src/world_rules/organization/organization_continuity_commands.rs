@@ -72,14 +72,15 @@ pub fn apply_continuity_command(
         | Command::AdvancePhase { .. }
         | Command::PublishNotice { .. }
         | Command::SubmitSuccessor { .. }
-        | Command::CommitHandoff { .. } => {
+        | Command::CommitHandoff { .. }
+        | Command::SubmitRemedy { .. }
+        | Command::ResolveRemedy { .. } => {
             cases::apply_hot_case(state, rules, continuity, actor, key, outer, now)
         }
-        Command::SubmitRemedy { .. }
-        | Command::ResolveRemedy { .. }
-        | Command::AdvanceDisposition { .. }
-        | Command::SettleEstateAsset { .. } => remedy_commands::apply_continuity_remedy_command(
-            state, rules, continuity, actor, key, command, now, ledgers,
-        ),
+        Command::AdvanceDisposition { .. } | Command::SettleEstateAsset { .. } => {
+            remedy_commands::apply_continuity_remedy_command(
+                state, rules, continuity, actor, key, command, now, ledgers,
+            )
+        }
     }
 }

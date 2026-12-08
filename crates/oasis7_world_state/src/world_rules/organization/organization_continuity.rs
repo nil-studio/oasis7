@@ -51,7 +51,8 @@ pub use activity_close::{
 mod cases;
 pub use cases::{
     OrganizationCaseChange, OrganizationCaseDelta, OrganizationHandoffChange,
-    OrganizationNoticeChange, OrganizationPhaseChange, OrganizationSuccessorChange,
+    OrganizationNoticeChange, OrganizationPhaseChange, OrganizationReclaimChange,
+    OrganizationRemedyChange, OrganizationRemedyResolution, OrganizationSuccessorChange,
     OwnedOrganizationCaseDelta,
 };
 

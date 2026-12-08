@@ -6,7 +6,7 @@
 use super::{ControlPageContext, PagedActionError};
 use crate::DomainEvent;
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
-use oasis7_world_state::control_page_cbor::OwnedTickDomainEvent;
+use oasis7_world_state::control_page_cbor::PreparedTickMailboxEvent;
 use std::{collections::VecDeque, mem::size_of};
 
 type Result<T> = std::result::Result<T, PagedActionError>;
@@ -88,13 +88,13 @@ impl MailboxDelta {
         Ok(())
     }
     fn event_capacity<C: FnMut() -> bool>(
-        &mut self,
+        &self,
         required: usize,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<()> {
+    ) -> Result<Option<(VecDeque<DomainEvent>, MemoryReservation)>> {
         if required <= self.values.capacity() {
-            return Ok(());
+            return Ok(None);
         }
         let capacity = capacity(required)?;
         let bytes = mul(capacity, size_of::<DomainEvent>())?;
@@ -106,24 +106,21 @@ impl MailboxDelta {
             )?)?,
         )?;
         let fee = reserve(bytes, maximum, ctx)?;
-        let mut replacement = VecDeque::with_capacity(capacity);
+        let replacement = VecDeque::with_capacity(capacity);
         if replacement.capacity() != capacity {
             return Err(PagedActionError::Invalid("tick mailbox event capacity"));
         }
-        replacement.append(&mut self.values);
-        drop(std::mem::replace(&mut self.values, replacement));
-        // Only the old queue buffer has died. Its event graph fees are intact.
-        drop(std::mem::replace(&mut self.event_backing, fee));
-        Ok(())
+        Ok(Some((replacement, fee)))
     }
+
     fn ledger_capacity<C: FnMut() -> bool>(
-        &mut self,
+        &self,
         required: usize,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<()> {
+    ) -> Result<Option<(Vec<MemoryReservation>, MemoryReservation)>> {
         if required <= self.graph_fees.capacity() {
-            return Ok(());
+            return Ok(None);
         }
         let capacity = capacity(required)?;
         let bytes = mul(capacity, size_of::<MemoryReservation>())?;
@@ -135,39 +132,58 @@ impl MailboxDelta {
             )?)?,
         )?;
         let fee = reserve(bytes, maximum, ctx)?;
-        let mut replacement = Vec::with_capacity(capacity);
+        let replacement = Vec::with_capacity(capacity);
         if replacement.capacity() != capacity {
             return Err(PagedActionError::Invalid("tick mailbox ledger capacity"));
         }
-        replacement.append(&mut self.graph_fees);
-        drop(std::mem::replace(&mut self.graph_fees, replacement));
-        drop(std::mem::replace(&mut self.ledger_backing, fee));
-        Ok(())
+        Ok(Some((replacement, fee)))
     }
-    /// Called only during the real pre-P candidate. The source graph is copied
-    /// by the existing same-Model visitor; the sole WS move then consumes its
-    /// opaque owner into these two already-funded physical buffers.
-    pub(super) fn append<C: FnMut() -> bool>(
-        &mut self,
+
+    pub(super) fn prepare_append<C: FnMut() -> bool>(
+        &self,
         source: &DomainEvent,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<()> {
+    ) -> Result<PreparedMailboxAppend> {
         ctx.contribute(|ctx| {
             self.check(ctx)?;
-            let owned: OwnedTickDomainEvent = ctx.clone_tick_domain_event_graph(source, maximum)?;
+            let owned = ctx.clone_tick_domain_event_graph(source, maximum)?;
             let required = add(self.values.len(), 1)?;
-            self.event_capacity(required, maximum, ctx)?;
-            self.ledger_capacity(required, maximum, ctx)?;
-            owned.append_into_preallocated(
-                &mut self.values,
-                &mut self.graph_fees,
-                &self.event_backing,
-                &self.ledger_backing,
-                ctx,
-            )?;
-            Ok(())
+            let events = self.event_capacity(required, maximum, ctx)?;
+            let ledger = self.ledger_capacity(required, maximum, ctx)?;
+            Ok(PreparedMailboxAppend {
+                events,
+                ledger,
+                event: owned.prepare_mailbox_install(ctx)?,
+            })
         })
+    }
+}
+
+pub(super) struct PreparedMailboxAppend {
+    events: Option<(VecDeque<DomainEvent>, MemoryReservation)>,
+    ledger: Option<(Vec<MemoryReservation>, MemoryReservation)>,
+    event: PreparedTickMailboxEvent,
+}
+
+impl PreparedMailboxAppend {
+    pub(super) fn apply(self, target: &mut MailboxDelta) {
+        if let Some((mut replacement, fee)) = self.events {
+            replacement.append(&mut target.values);
+            drop(std::mem::replace(&mut target.values, replacement));
+            drop(std::mem::replace(&mut target.event_backing, fee));
+        }
+        if let Some((mut replacement, fee)) = self.ledger {
+            replacement.append(&mut target.graph_fees);
+            drop(std::mem::replace(&mut target.graph_fees, replacement));
+            drop(std::mem::replace(&mut target.ledger_backing, fee));
+        }
+        self.event.install(
+            &mut target.values,
+            &mut target.graph_fees,
+            &target.event_backing,
+            &target.ledger_backing,
+        );
     }
 }
 

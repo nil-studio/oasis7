@@ -1,5 +1,5 @@
 //! Funded, detached native factory construction in the ordinary Tick.
-use super::agents::{AgentRows, PreparedBuildActor, pay_lookup};
+use super::agents::{AgentRows, PreparedBuildActor};
 use super::factories::FactoryRows;
 use super::materials::{MaterialRows, PreparedBuildMaterials};
 use super::{FrontData, TickFrame};
@@ -149,6 +149,13 @@ impl<C: FnMut() -> bool> PaidBuildAdmissionRead<C> for BuildRead<'_, '_> {
     fn builder_exists(&self, builder: &str, ctx: &mut ControlPageContext<'_, C>) -> Result<bool> {
         self.agents.build_actor_exists(builder, ctx)
     }
+    fn factory_retired(
+        &self,
+        factory_id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        self.factories.service_retired(factory_id, ctx)
+    }
     fn factory_occupied(
         &self,
         factory_id: &str,
@@ -240,8 +247,7 @@ impl<C: FnMut() -> bool> FactoryBuildStartSource for BuildReplayRead<'_, '_, '_,
         self.latest.builder_exists(id, self.ctx)
     }
     fn retired_factory(&mut self, id: &str) -> Result<bool> {
-        pay_lookup(self.state.retired_factory_ids.len(), id, self.ctx)?;
-        Ok(self.state.retired_factory_ids.contains(id))
+        self.latest.factories.service_retired(id, self.ctx)
     }
     fn active_or_pending_factory(&mut self, id: &str) -> Result<bool> {
         self.latest.factory_occupied(id, self.ctx)
@@ -285,9 +291,10 @@ fn prepare_writes<C: FnMut() -> bool>(
             return Err(paid_build_replay_error(reason, maximum, ctx)?);
         }
     };
-    let materials = latest.materials.prepare_build_materials(
+    let materials = latest.materials.prepare_ledger_writes(
         input.consume_ledger,
         || plan.material_updates(),
+        false,
         maximum,
         ctx,
     )?;
@@ -350,14 +357,8 @@ where
                         site: site_id,
                         spec,
                     };
-                    let event = prepare_paid_build_admission(
-                        state,
-                        now,
-                        request,
-                        &latest,
-                        maximum,
-                        ctx,
-                    )?;
+                    let event =
+                        prepare_paid_build_admission(state, now, request, &latest, maximum, ctx)?;
                     let writes = match FactoryBuildStart::from_event(event.value()) {
                         Some(input) => {
                             Some(prepare_writes(input, now, state, &latest, maximum, ctx)?)
@@ -385,4 +386,4 @@ where
 
 #[cfg(test)]
 #[path = "paged_tick_build_factory_tests.rs"]
-mod tests;
+pub(super) mod tests;

@@ -1,7 +1,6 @@
-use super::super::logistics::{
-    logistics_route_id, normalize_logistics_route_kind, resolve_logistics_transfer_path,
-};
+use super::super::logistics::{logistics_route_id, normalize_logistics_route_kind};
 use super::*;
+use crate::world::material_transfer_admission::{TransferRequest, transfer_hot};
 
 #[path = "action_to_event_core_main_token.rs"]
 mod action_to_event_core_main_token;
@@ -22,18 +21,6 @@ pub(in crate::world) fn registration_plan(exists: bool) -> RegistrationPlan {
 }
 
 impl World {
-    pub(super) fn select_material_consume_ledger_with_world_fallback(
-        &self,
-        preferred_ledger: MaterialLedgerId,
-        consume: &[MaterialStack],
-    ) -> MaterialLedgerId {
-        if self.has_materials_in_ledger(&preferred_ledger, consume) {
-            preferred_ledger
-        } else {
-            MaterialLedgerId::world()
-        }
-    }
-
     fn ensure_restricted_starter_claim_admin(&self, issuer_account_id: &str) -> Result<(), String> {
         let registry = self
             .governance_main_token_controller_registry()
@@ -558,183 +545,10 @@ impl World {
                     revoke_reason.as_str(),
                 ),
             )),
-            Action::TransferMaterial {
-                requester_agent_id,
-                from_ledger,
-                to_ledger,
-                kind,
-                amount,
-                distance_km,
-                priority,
-                route_id,
-                route_ids,
-                auto_reroute,
-            } => {
-                if !self.state.agents.contains_key(requester_agent_id) {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::AgentNotFound {
-                            agent_id: requester_agent_id.clone(),
-                        },
-                    }));
-                }
-                if from_ledger == to_ledger {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec!["from_ledger and to_ledger cannot be the same".to_string()],
-                        },
-                    }));
-                }
-                if kind.trim().is_empty() {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec!["material kind cannot be empty".to_string()],
-                        },
-                    }));
-                }
-                if *amount <= 0 {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::InvalidAmount { amount: *amount },
-                    }));
-                }
-                if *distance_km < 0 {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec!["distance_km must be >= 0".to_string()],
-                        },
-                    }));
-                }
-                if *distance_km > MATERIAL_TRANSFER_MAX_DISTANCE_KM {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::MaterialTransferDistanceExceeded {
-                            distance_km: *distance_km,
-                            max_distance_km: MATERIAL_TRANSFER_MAX_DISTANCE_KM,
-                        },
-                    }));
-                }
-                // Empty route bindings retain legacy direct semantics. The
-                // graph planner is shared with transfer quotes and is opt-in
-                // via an explicit route/path binding or auto_reroute.
-                let path_plan = match resolve_logistics_transfer_path(
-                    self,
-                    from_ledger,
-                    to_ledger,
-                    kind.as_str(),
-                    *amount,
-                    *distance_km,
-                    *priority,
-                    route_id.as_deref(),
-                    route_ids.as_slice(),
-                    *auto_reroute,
-                ) {
-                    Ok(plan) => plan,
-                    Err(reason) => {
-                        return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                            action_id,
-                            reason,
-                        }));
-                    }
-                };
-                let material_kind = path_plan.effective_kind.as_str();
-                let available = self.ledger_material_balance(from_ledger, material_kind);
-                if available < *amount {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::InsufficientMaterial {
-                            material_kind: material_kind.to_string(),
-                            requested: *amount,
-                            available,
-                        },
-                    }));
-                }
-                let priority = priority
-                    .as_ref()
-                    .copied()
-                    .or(path_plan.route_priority)
-                    .unwrap_or_else(|| material_transit_priority_for_kind(self, material_kind));
-                let event_kind = path_plan.effective_kind;
-                let loss_bps = material_transit_loss_bps_for_kind(self, event_kind.as_str());
-                let effective_distance_km = path_plan.effective_distance_km;
-                let selected_route_ids = path_plan.route_ids;
-                let path_id = path_plan.path_id;
-                let tariff_electricity_total = path_plan.tariff_electricity_total;
-                let reroute_count = path_plan.reroute_count;
-                let event_route_id = if route_ids.is_empty() {
-                    route_id.clone()
-                } else {
-                    None
-                };
-                if tariff_electricity_total > 0 {
-                    let electricity = self
-                        .state
-                        .agents
-                        .get(requester_agent_id)
-                        .map(|cell| cell.state.resources.get(ResourceKind::Electricity))
-                        .unwrap_or_default();
-                    if electricity < tariff_electricity_total {
-                        return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                            action_id,
-                            reason: RejectReason::InsufficientResource {
-                                agent_id: requester_agent_id.clone(),
-                                kind: ResourceKind::Electricity,
-                                requested: tariff_electricity_total,
-                                available: electricity,
-                            },
-                        }));
-                    }
-                }
-
-                if effective_distance_km == 0 && path_id.is_none() {
-                    return Ok(WorldEventBody::Domain(DomainEvent::MaterialTransferred {
-                        transfer_id: Some(action_id),
-                        requester_agent_id: requester_agent_id.clone(),
-                        from_ledger: from_ledger.clone(),
-                        to_ledger: to_ledger.clone(),
-                        kind: event_kind.clone(),
-                        amount: *amount,
-                        distance_km: effective_distance_km,
-                        priority,
-                        route_id: event_route_id,
-                    }));
-                }
-
-                if self.state.pending_material_transits.len() >= MATERIAL_TRANSFER_MAX_INFLIGHT {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::MaterialTransitCapacityExceeded {
-                            in_flight: self.state.pending_material_transits.len(),
-                            max_in_flight: MATERIAL_TRANSFER_MAX_INFLIGHT,
-                        },
-                    }));
-                }
-
-                let transit_ticks =
-                    material_transit_ticks(effective_distance_km).max(u64::from(path_id.is_some()));
-                let ready_at = self.state.time.saturating_add(transit_ticks);
-                Ok(WorldEventBody::Domain(
-                    DomainEvent::MaterialTransitStarted {
-                        job_id: action_id,
-                        requester_agent_id: requester_agent_id.clone(),
-                        from_ledger: from_ledger.clone(),
-                        to_ledger: to_ledger.clone(),
-                        kind: event_kind,
-                        amount: *amount,
-                        distance_km: effective_distance_km,
-                        loss_bps,
-                        ready_at,
-                        priority,
-                        route_id: event_route_id,
-                        path_id,
-                        route_ids: selected_route_ids,
-                        tariff_electricity_total,
-                        reroute_count,
-                    },
-                ))
+            Action::TransferMaterial { .. } => {
+                let request = TransferRequest::from_action(action_id, action)
+                    .expect("matched TransferMaterial");
+                Ok(WorldEventBody::Domain(transfer_hot(self, request)))
             }
             Action::RegisterLogisticsRoute {
                 requester_agent_id,
