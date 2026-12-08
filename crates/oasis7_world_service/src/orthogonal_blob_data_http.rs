@@ -328,7 +328,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         let bytes = read::read_head(output, header)?;
         let head = read::parse_borrowed_head(&bytes, &self.get.origins, cors, true)?;
         if head.path != PRESIGN_PATH && head.path != UPLOAD_PATH {
-            let request = read::get_request(head)?;
+            let request = read::get_request(head, header, output)?;
             drop(bytes);
             return self
                 .get
@@ -354,19 +354,24 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         }
         let upload = head.path == UPLOAD_PATH;
         let length = content_length(&head)?;
-        let certificate = read::lower_hex(
+        let slot = admission.as_ref().ok_or(503_u16)?;
+        let certificate = read::decode_header_hex(
             head.fields
                 .get("x-oasis7-session-certificate")
                 .ok_or(400_u16)?,
             256,
+            slot,
+            output,
         )?;
         oasis7_proto::orthogonal_intent::SessionDelegationCert::decode(&certificate)
             .map_err(|_| 400_u16)?;
-        let mut raw = if upload {
-            read::lower_hex(
+        let raw = if upload {
+            Some(read::decode_header_hex(
                 head.fields.get("x-oasis7-signed-request").ok_or(400_u16)?,
                 4096,
-            )?
+                slot,
+                output,
+            )?)
         } else {
             if length > 4096 {
                 return Err(413);
@@ -377,7 +382,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             {
                 return Err(400);
             }
-            Vec::with_capacity(length as usize)
+            None
         };
         let expected_type = if upload {
             "application/octet-stream"
@@ -399,11 +404,14 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         };
         drop(head);
         drop(bytes);
-        if !upload {
-            raw.resize(length as usize, 0);
-            output.read_exact(&mut raw).map_err(|_| 408_u16)?;
-            read::no_extra(output)?;
-        }
+        let raw = match raw {
+            Some(raw) => raw,
+            None => {
+                let raw = read::read_presign_bytes(length as usize, slot, output)?;
+                read::no_extra(output)?;
+                raw
+            }
+        };
         let authority = self
             .get
             .current

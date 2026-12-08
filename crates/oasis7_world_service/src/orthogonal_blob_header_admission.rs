@@ -1,14 +1,14 @@
 //! Actual eight startup-credit owners; no per-connection budget is created.
 #[cfg(target_os = "linux")]
 use super::HEADER_CHARGE;
-use super::{HEADER_LIMIT, Result};
+use super::Result;
 use crate::orthogonal_blob::BlobProvider;
 use oasis7_proto::memory_budget::OrdinaryReservation;
 #[cfg(target_os = "linux")]
 use oasis7_transport_storage::{Account, Buffer};
 use std::{
     io,
-    ops::Deref,
+    ops::{Deref, DerefMut},
     sync::atomic::{AtomicUsize, Ordering},
 };
 
@@ -78,34 +78,35 @@ impl Drop for Admission<'_> {
     }
 }
 impl Admission<'_> {
-    pub(super) fn wire(
+    pub(super) fn bytes(
         &self,
+        capacity: usize,
         mut work: impl FnMut(u64, u64) -> io::Result<()>,
-    ) -> std::result::Result<WireBuffer, oasis7_transport_storage::Error<io::Error>> {
+    ) -> std::result::Result<HeaderBytes, oasis7_transport_storage::Error<io::Error>> {
         #[cfg(target_os = "linux")]
         {
             let account =
                 self.pool.accounts[self.bit.trailing_zeros() as usize].try_clone(&mut work)?;
             let mut buffer = Buffer::from_account(account);
-            buffer.try_reserve_exact(HEADER_LIMIT, work)?;
-            Ok(WireBuffer::Physical(buffer))
+            buffer.try_reserve_exact(capacity, work)?;
+            Ok(HeaderBytes::Physical(buffer))
         }
         #[cfg(not(target_os = "linux"))]
         {
             // Preserve the old Native path. Darwin std Mutex storage is not
             // qualified by the Linux inline-control profile.
-            work(1, HEADER_LIMIT as u64).map_err(oasis7_transport_storage::Error::Work)?;
-            Ok(WireBuffer::Legacy(Vec::with_capacity(HEADER_LIMIT)))
+            work(1, capacity as u64).map_err(oasis7_transport_storage::Error::Work)?;
+            Ok(HeaderBytes::Legacy(Vec::with_capacity(capacity)))
         }
     }
 }
-pub(crate) enum WireBuffer {
+pub(crate) enum HeaderBytes {
     #[cfg(target_os = "linux")]
     Physical(Buffer<u8>),
     #[cfg(not(target_os = "linux"))]
     Legacy(Vec<u8>),
 }
-impl Deref for WireBuffer {
+impl Deref for HeaderBytes {
     type Target = [u8];
     fn deref(&self) -> &[u8] {
         match self {
@@ -116,7 +117,17 @@ impl Deref for WireBuffer {
         }
     }
 }
-impl WireBuffer {
+impl DerefMut for HeaderBytes {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Physical(buffer) => buffer.as_mut_slice(),
+            #[cfg(not(target_os = "linux"))]
+            Self::Legacy(buffer) => buffer,
+        }
+    }
+}
+impl HeaderBytes {
     pub(super) fn push(
         &mut self,
         byte: u8,

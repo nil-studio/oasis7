@@ -1,15 +1,21 @@
 //! Actual Native wire buffers, original parser, real sockets and parent budget.
 //! This does not qualify a TLS record/crypto peak.
 use super::*;
-use crate::orthogonal_blob_read_http::{HeaderScope, Timed, parse_head, read_head};
+use crate::orthogonal_blob_read_http::{HeaderScope, Timed, get_request, parse_head, read_head};
 #[test]
-fn eight_actual_slots_hold_full_wire_headers_and_reuse_only_released_backing_credit() {
+fn eight_actual_slots_fund_wire_and_decoded_headers_from_the_same_credit() {
     let f = Storage::with_extra(Fixture::new(), HTTP_ADMISSION_BYTES);
     let signer = SigningKey::from_bytes(&[61; 32]);
     let server = http(&f, &f.current, &signer);
     let baseline = f.budget.used();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let mut wire = b"GET /not-a-blob HTTP/1.1\r\nHost: localhost\r\nOrigin: https://viewer.example\r\nX-Ignored: ".to_vec();
+    let raw_hex = "ab".repeat(4096);
+    let certificate_hex = "cd".repeat(256);
+    let cid = "00".repeat(32);
+    let mut wire = format!(
+        "OPTIONS /v1/blobs/{cid} HTTP/1.1\r\nHost: localhost\r\nOrigin: https://viewer.example\r\nAccess-Control-Request-Method: GET\r\nX-Oasis7-Signed-Request: {raw_hex}\r\nX-Oasis7-Session-Certificate: {certificate_hex}\r\nX-Ignored: "
+    )
+    .into_bytes();
     wire.resize(16384 - 4, b'x');
     wire.extend_from_slice(b"\r\n\r\n");
     let mut slots = Vec::new();
@@ -28,13 +34,25 @@ fn eight_actual_slots_hold_full_wire_headers_and_reuse_only_released_backing_cre
         assert_eq!(&*buffer, wire.as_slice());
         let mut cors = String::new();
         let head = parse_head(&buffer, &server.origins, &mut cors, true).unwrap();
-        assert_eq!(head.method, "GET");
+        assert_eq!(head.method, "OPTIONS");
         assert_eq!(
             cors,
             "Access-Control-Allow-Origin: https://viewer.example\r\nVary: Origin\r\n"
         );
-        drop(head);
-        buffers.push(buffer);
+        let request = get_request(head, &slot, &input).unwrap();
+        assert_eq!(&*request.raw, &[0xab; 4096]);
+        assert_eq!(&*request.certificate, &[0xcd; 256]);
+        #[cfg(target_os = "linux")]
+        {
+            let admission = slot.admission.as_ref().unwrap();
+            assert!(matches!(
+                crate::orthogonal_blob_read_http::decode_header_hex(
+                    &raw_hex, 4096, admission, &input
+                ),
+                Err(503)
+            ));
+        }
+        buffers.push((request, buffer));
         slots.push(slot);
         assert_eq!(f.budget.used(), baseline);
     }

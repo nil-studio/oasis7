@@ -42,7 +42,11 @@ fn legacy_parse_head<'a>(
     // Preserve the legacy GET entry's path/method rejection precedence.
     if !data {
         let cid = path.strip_prefix("/v1/blobs/").ok_or(404_u16)?;
-        if cid.len() != 64 || lower_hex(cid, 32).is_err() {
+        if cid.len() != 64
+            || !cid
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
             return Err(404);
         }
         if method != "GET" && method != "OPTIONS" {

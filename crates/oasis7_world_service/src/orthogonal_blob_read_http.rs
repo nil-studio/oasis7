@@ -23,8 +23,8 @@ mod head_hex;
 mod header_admission;
 use head_fields::HeadFields;
 use head_hex::HexField;
-pub(crate) use header_admission::Admission;
-use header_admission::{HeaderPool, WireBuffer};
+use header_admission::HeaderPool;
+pub(crate) use header_admission::{Admission, HeaderBytes};
 
 const HEADER_LIMIT: usize = 16384;
 const HEADER_CHARGE: usize = 24 * 1024;
@@ -203,32 +203,56 @@ impl HeaderScope<'_> {
 }
 pub(crate) struct Request {
     pub(crate) path: String,
-    pub(crate) raw: Vec<u8>,
-    pub(crate) certificate: Vec<u8>,
+    pub(crate) raw: HeaderBytes,
+    pub(crate) certificate: HeaderBytes,
     pub(crate) options: bool,
 }
-pub(crate) fn lower_hex(value: &str, limit: usize) -> Result<Vec<u8>> {
-    // Preserve validation before the original Vec allocation. The incremental
-    // collector uses this identical decoder but writes directly to paid bytes.
+pub(crate) fn decode_header_hex(
+    value: &str,
+    limit: usize,
+    admission: &Admission<'_>,
+    carrier: &impl Transport,
+) -> Result<HeaderBytes> {
+    // Length and syntax keep their existing precedence before storage admission.
     let length = HexField::validate(value.as_bytes(), limit)?;
-    let mut bytes = Vec::with_capacity(length);
+    let mut bytes = admission
+        .bytes(length, |_, _| carrier.remaining().map(|_| ()))
+        .map_err(header_storage_status)?;
     let mut decoder = HexField::new(limit);
     for byte in value.bytes() {
-        match decoder.feed(byte, |byte| {
-            bytes.push(byte);
-            Ok::<(), std::convert::Infallible>(())
-        }) {
-            Ok(()) => {}
-            Err(never) => match never {},
-        }
+        decoder.feed(byte, |byte| {
+            bytes
+                .push(byte, |_, _| carrier.remaining().map(|_| ()))
+                .map_err(header_storage_status)
+        })?;
     }
     decoder.finish()?;
     Ok(bytes)
 }
-pub(crate) fn read_head(input: &mut impl Transport, scope: &HeaderScope<'_>) -> Result<WireBuffer> {
+pub(crate) fn read_presign_bytes(
+    length: usize,
+    admission: &Admission<'_>,
+    carrier: &mut impl Transport,
+) -> Result<HeaderBytes> {
+    let mut bytes = admission
+        .bytes(length, |_, _| carrier.remaining().map(|_| ()))
+        .map_err(header_storage_status)?;
+    // Initialize the already-admitted backing so Read never sees uninitialized bytes.
+    for _ in 0..length {
+        bytes
+            .push(0, |_, _| carrier.remaining().map(|_| ()))
+            .map_err(header_storage_status)?;
+    }
+    carrier.read_exact(&mut bytes).map_err(|_| 408_u16)?;
+    Ok(bytes)
+}
+pub(crate) fn read_head(
+    input: &mut impl Transport,
+    scope: &HeaderScope<'_>,
+) -> Result<HeaderBytes> {
     let admission = scope.admission.as_ref().ok_or(503_u16)?;
     let mut bytes = admission
-        .wire(|_, _| input.remaining().map(|_| ()))
+        .bytes(HEADER_LIMIT, |_, _| input.remaining().map(|_| ()))
         .map_err(header_storage_status)?;
     while !bytes.ends_with(b"\r\n\r\n") {
         if bytes.len() == HEADER_LIMIT {
@@ -334,7 +358,7 @@ fn parse_head_with_origin<'a, 'o>(
     // Preserve the legacy GET entry's path/method rejection precedence.
     if !data {
         let cid = path.strip_prefix("/v1/blobs/").ok_or(404_u16)?;
-        if cid.len() != 64 || lower_hex(cid, 32).is_err() {
+        if cid.len() != 64 || HexField::validate(cid.as_bytes(), 32).is_err() {
             return Err(404);
         }
         if method != "GET" && method != "OPTIONS" {
@@ -365,14 +389,19 @@ fn parse_head_with_origin<'a, 'o>(
         fields,
     })
 }
-pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
+pub(crate) fn get_request(
+    head: Head<'_>,
+    scope: &HeaderScope<'_>,
+    carrier: &impl Transport,
+) -> Result<Request> {
+    let admission = scope.admission.as_ref().ok_or(503_u16)?;
     let Head {
         method,
         path,
         fields,
     } = head;
     let cid = path.strip_prefix("/v1/blobs/").ok_or(404_u16)?;
-    if cid.len() != 64 || lower_hex(cid, 32).is_err() {
+    if cid.len() != 64 || HexField::validate(cid.as_bytes(), 32).is_err() {
         return Err(404);
     }
     let options = method == "OPTIONS";
@@ -395,16 +424,24 @@ pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
             }
         }
     }
-    let raw = fields
-        .get("x-oasis7-signed-request")
-        .map(|v| lower_hex(v, 4096))
-        .transpose()?
-        .unwrap_or_default();
-    let certificate = fields
-        .get("x-oasis7-session-certificate")
-        .map(|v| lower_hex(v, 256))
-        .transpose()?
-        .unwrap_or_default();
+    let raw = decode_header_hex(
+        fields
+            .get("x-oasis7-signed-request")
+            .copied()
+            .unwrap_or_default(),
+        4096,
+        admission,
+        carrier,
+    )?;
+    let certificate = decode_header_hex(
+        fields
+            .get("x-oasis7-session-certificate")
+            .copied()
+            .unwrap_or_default(),
+        256,
+        admission,
+        carrier,
+    )?;
     if !options && (raw.is_empty() || SessionDelegationCert::decode(&certificate).is_err()) {
         return Err(400);
     }
@@ -421,12 +458,9 @@ fn request<'o>(
     cors: &mut Cors<'o>,
     scope: &HeaderScope<'_>,
 ) -> Result<Request> {
-    get_request(parse_borrowed_head(
-        &read_head(input, scope)?,
-        origins,
-        cors,
-        false,
-    )?)
+    let bytes = read_head(input, scope)?;
+    let head = parse_borrowed_head(&bytes, origins, cors, false)?;
+    get_request(head, scope, input)
 }
 pub(crate) fn no_extra(input: &mut impl Transport) -> Result<()> {
     input.reject_extra()
