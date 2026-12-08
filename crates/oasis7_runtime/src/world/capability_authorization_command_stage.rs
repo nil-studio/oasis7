@@ -47,15 +47,13 @@ mod indexed_visual;
 pub use indexed_sandbox::PaidCommandWorkerFailure;
 pub(in crate::world) use indexed_sandbox::raw::PaidRawModuleFailure;
 #[cfg(test)]
-pub(in crate::world) use indexed_sandbox::run_raw_call;
-#[cfg(test)]
 pub(in crate::world) use indexed_sandbox::raw::{PaidRawModuleOutcome, run_ordinary_raw_call};
+#[cfg(test)]
+pub(in crate::world) use indexed_sandbox::run_raw_call;
 pub(super) use indexed_sandbox::{IndexedCommandInput, IndexedCommandSandbox, RawCommandWorker};
 pub(in crate::world) use indexed_visual::{
     PaidVisualTarget, admit_visual_target, apply_paid_visual_event,
 };
-
-const MODULE_RUNTIME_FEE_BYTES_PER_UNIT: u64 = 1_024;
 
 // dark: #8600
 #[allow(dead_code)]
@@ -69,25 +67,21 @@ pub(super) use module_call_ports::{
 
 // dark: #8600
 #[allow(dead_code)]
-// dark: #8600
-#[allow(dead_code)]
 #[path = "capability_authorization_module_rule_input.rs"]
 pub(in crate::world) mod module_rule_input;
 
+// dark: #8600
+#[allow(dead_code)]
 #[path = "capability_authorization_module_event.rs"]
 mod module_event;
 
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_module_charge.rs"]
+mod module_charge;
+
 #[path = "capability_authorization_module_hot_target.rs"]
 mod module_hot_target;
-
-fn metering_units(bytes: u64) -> i64 {
-    if bytes == 0 {
-        return 0;
-    }
-    let units = bytes.saturating_add(MODULE_RUNTIME_FEE_BYTES_PER_UNIT - 1)
-        / MODULE_RUNTIME_FEE_BYTES_PER_UNIT;
-    i64::try_from(units).unwrap_or(i64::MAX)
-}
 
 pub(super) struct PreparedCapabilityAuthorizationProjection {
     pub(super) capability_grants_v2: BTreeMap<String, JsonValue>,
@@ -157,6 +151,7 @@ pub(super) struct TrustedCommandStage<'a> {
     indexed_seed_fees: Option<indexed_memory::CommandSeedFees>,
     indexed_event_fee: Option<oasis7_proto::memory_budget::MemoryReservation>,
     indexed_visual_extent: usize,
+    indexed_resource_patch_bytes: usize,
 }
 
 impl<'a> TrustedCommandStage<'a> {
@@ -184,6 +179,7 @@ impl<'a> TrustedCommandStage<'a> {
             indexed_seed_fees: None,
             indexed_event_fee: None,
             indexed_visual_extent: base.state.module_visual_entities.len(),
+            indexed_resource_patch_bytes: 0,
         })
     }
 
@@ -696,26 +692,14 @@ impl<'a> TrustedCommandStage<'a> {
             .module_artifact_owners
             .get(manifest.wasm_hash.as_str())
             .filter(|owner| self.base.state.agents.contains_key(owner.as_str()))
-            .cloned()
         else {
             return Ok(());
         };
 
-        let effect_count = i64::try_from(output.effects.len()).unwrap_or(i64::MAX);
-        let emit_count = i64::try_from(output.emits.len()).unwrap_or(i64::MAX);
-        let has_new_state = i64::from(output.new_state.is_some());
-        let compute_fee_amount = metering_units(input_bytes)
-            .saturating_add(metering_units(output.output_bytes))
-            .saturating_add(effect_count.saturating_mul(2))
-            .saturating_add(emit_count);
-        let electricity_fee_amount = 1_i64
-            .saturating_add(effect_count)
-            .saturating_add(emit_count)
-            .saturating_add(has_new_state);
         let (available_compute, available_electricity) = self
             .agent_updates
-            .get(&payer_agent_id)
-            .or_else(|| self.base.state.agents.get(&payer_agent_id))
+            .get(payer_agent_id)
+            .or_else(|| self.base.state.agents.get(payer_agent_id))
             .map(|cell| {
                 (
                     cell.state.resources.get(ResourceKind::Data),
@@ -723,36 +707,36 @@ impl<'a> TrustedCommandStage<'a> {
                 )
             })
             .unwrap_or((0, 0));
-        if available_compute < compute_fee_amount || available_electricity < electricity_fee_amount
-        {
-            return Err(ModuleCallFailure {
-                module_id: module_id.to_string(),
-                trace_id: trace_id.to_string(),
-                code: ModuleCallErrorCode::PolicyDenied,
-                detail: format!(
-                    "module runtime fee insufficient payer={} data {}/{} electricity {}/{}",
-                    payer_agent_id,
-                    available_compute,
-                    compute_fee_amount,
-                    available_electricity,
-                    electricity_fee_amount
-                ),
-            });
-        }
+        use module_charge::{RuntimeChargeDecision, RuntimeChargePayer, plan_runtime_charge};
+        let plan = match plan_runtime_charge(
+            Some(RuntimeChargePayer {
+                id: payer_agent_id,
+                compute: available_compute,
+                electricity: available_electricity,
+            }),
+            input_bytes,
+            output,
+        ) {
+            RuntimeChargeDecision::Skip => return Ok(()),
+            RuntimeChargeDecision::Insufficient(plan) => {
+                return Err(plan.legacy_insufficient(module_id, trace_id));
+            }
+            RuntimeChargeDecision::Charge(plan) => plan,
+        };
 
         self.append_event(WorldEventBody::ModuleRuntimeCharged(
             ModuleRuntimeChargeEvent {
                 module_id: module_id.to_string(),
                 trace_id: trace_id.to_string(),
-                payer_agent_id,
+                payer_agent_id: plan.payer.id.to_owned(),
                 compute_fee_kind: ResourceKind::Data,
-                compute_fee_amount,
+                compute_fee_amount: plan.compute,
                 electricity_fee_kind: ResourceKind::Electricity,
-                electricity_fee_amount,
-                input_bytes,
-                output_bytes: output.output_bytes,
-                effect_count: u32::try_from(output.effects.len()).unwrap_or(u32::MAX),
-                emit_count: u32::try_from(output.emits.len()).unwrap_or(u32::MAX),
+                electricity_fee_amount: plan.electricity,
+                input_bytes: plan.input_bytes,
+                output_bytes: plan.output_bytes,
+                effect_count: plan.effect_count,
+                emit_count: plan.emit_count,
             },
         ))
         .map_err(|err| ModuleCallFailure {
