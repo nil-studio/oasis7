@@ -637,3 +637,53 @@ fn funded_case_checks_ownership_refunds_and_replay_priority() {
     );
     reject(&mut ctx, read, &another, 6, "organization_manifest_drift");
 }
+
+#[test]
+fn loaded_orphan_notice_rejects_content_then_missing_registration_without_changes() {
+    let mut base = setup();
+    let open = voluntary(VoluntaryKind::Dissolution, &base);
+    approve(&mut base, &open);
+    hot_install(&mut base, &open, 5);
+    continuity_mut(&mut base)
+        .registrations
+        .remove("org")
+        .unwrap();
+    let key = request_key("owner", "voluntary");
+    let mut snapshot =
+        crate::codec::snapshot_from_json(include_bytes!("../../../fixtures/snapshot.json"))
+            .unwrap();
+    snapshot.state = base;
+
+    let original_json = crate::codec::snapshot_json(&snapshot).unwrap();
+    let original_cbor = crate::codec::snapshot_cbor(&snapshot).unwrap();
+    for loaded in [
+        crate::codec::snapshot_from_json(&original_json).unwrap(),
+        crate::codec::snapshot_from_cbor(&original_cbor).unwrap(),
+    ] {
+        let row = &continuity(&loaded.state).cases[&key];
+        let wrong = notice(&key, row, BTreeSet::new());
+        let valid = notice(&key, row, BTreeSet::from(["owner".into(), "member".into()]));
+        let pool = MemoryBudget::new(LIMIT, 0).unwrap();
+        let mut quota = io();
+        let mut ctx =
+            ControlPageContext::new(&pool, &mut quota, work(), 1 << 20, || false).unwrap();
+        let read = OrganizationAvailabilityRead::from_world(&loaded.state);
+        for (event, reason) in [
+            (
+                &wrong,
+                "organization_notice_content_incomplete_or_untrusted",
+            ),
+            (&valid, "organization_registration_missing"),
+        ] {
+            reject(&mut ctx, read, event, 6, reason);
+            assert!(
+                matches!(PreparedWorldRule::prepare(&loaded.state, event, 6),
+                Err(WorldError::ResourceBalanceInvalid { reason: observed }) if observed == reason)
+            );
+        }
+        drop(ctx);
+        assert_eq!(pool.used(), 0);
+        assert_eq!(crate::codec::snapshot_json(&loaded).unwrap(), original_json);
+        assert_eq!(crate::codec::snapshot_cbor(&loaded).unwrap(), original_cbor);
+    }
+}

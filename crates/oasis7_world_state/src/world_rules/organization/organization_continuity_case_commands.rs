@@ -316,19 +316,16 @@ fn advance(
             }
         }
         Protection => {
-            if !case
+            if case
                 .candidate_window_starts_at_clock
-                .is_some_and(|start| clock >= start)
+                .is_none_or(|start| clock < start)
             {
                 return Err(invalid("organization_protection_window_pending").into());
             }
             CandidateCollection
         }
         CandidateCollection => {
-            if !case
-                .protection_ends_at_clock
-                .is_some_and(|end| clock >= end)
-            {
+            if case.protection_ends_at_clock.is_none_or(|end| clock < end) {
                 return Err(invalid("organization_candidate_window_pending").into());
             }
             Protected
