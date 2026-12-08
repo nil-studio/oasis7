@@ -65,8 +65,8 @@ impl<'a> AgentRead<'a> {
     }
 
     pub(super) fn last_active(&self) -> u64 {
-        if let Some(fields) = self.construction {
-            return fields.last_active;
+        if let Some(activity) = self.construction.and_then(|fields| fields.last_active) {
+            return activity;
         }
         self.body.map_or_else(
             || {
@@ -584,7 +584,8 @@ impl PreparedAgentMailbox {
 #[derive(Clone, Copy)]
 struct BuildActorFields {
     electricity: Option<i64>,
-    last_active: u64,
+    data: Option<i64>,
+    last_active: Option<u64>,
 }
 
 pub(super) struct PreparedBuildActor {
@@ -632,16 +633,26 @@ impl AgentRows<'_> {
         id: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<i64, PagedActionError> {
-        if let Some(electricity) = self
-            .build_fields(id, ctx)?
-            .and_then(|fields| fields.electricity)
-        {
-            return Ok(electricity);
+        Ok(self.latest_actor_stock(id, ResourceKind::Electricity, ctx)?.unwrap_or_default())
+    }
+
+    pub(super) fn latest_actor_stock<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        kind: ResourceKind,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<i64>, PagedActionError> {
+        let Some(stock) = self.resources(id, ctx)? else {
+            return Ok(None);
+        };
+        if let Some(value) = self.build_fields(id, ctx)?.and_then(|fields| match kind {
+            ResourceKind::Electricity => fields.electricity,
+            ResourceKind::Data => fields.data,
+        }) {
+            return Ok(Some(value));
         }
         ctx.charge_work(4, 2 * std::mem::size_of::<(ResourceKind, i64)>() as u64)?;
-        Ok(self
-            .resources(id, ctx)?
-            .map_or(0, |stock| stock.get(ResourceKind::Electricity)))
+        Ok(Some(stock.get(kind)))
     }
 
     pub(super) fn prepare_build_actor<C: FnMut() -> bool>(
@@ -651,14 +662,35 @@ impl AgentRows<'_> {
         last_active: u64,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedBuildActor, PagedActionError> {
-        let previous = self.build_fields(builder, ctx)?;
-        let fields = BuildActorFields {
-            electricity: electricity.or_else(|| previous.and_then(|fields| fields.electricity)),
-            last_active,
+        self.prepare_actor_stock(
+            builder,
+            electricity.map(|value| (ResourceKind::Electricity, value)),
+            Some(last_active),
+            ctx,
+        )
+    }
+
+    pub(super) fn prepare_actor_stock<C: FnMut() -> bool>(
+        &self,
+        actor: &str,
+        resource: Option<(ResourceKind, i64)>,
+        activity: Option<u64>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedBuildActor, PagedActionError> {
+        let previous = self.build_fields(actor, ctx)?;
+        let mut fields = BuildActorFields {
+            electricity: previous.and_then(|fields| fields.electricity),
+            data: previous.and_then(|fields| fields.data),
+            last_active: activity.or_else(|| previous.and_then(|fields| fields.last_active)),
         };
+        match resource {
+            Some((ResourceKind::Electricity, value)) => fields.electricity = Some(value),
+            Some((ResourceKind::Data, value)) => fields.data = Some(value),
+            None => {}
+        }
         // Both final remove and insert are paid before the acceptance gate.
-        pay_lookup(self.construction.len() + 1, builder, ctx)?;
-        pay_lookup(self.construction.len() + 1, builder, ctx)?;
+        pay_lookup(self.construction.len() + 1, actor, ctx)?;
+        pay_lookup(self.construction.len() + 1, actor, ctx)?;
         let count = self
             .construction
             .len()
@@ -670,7 +702,7 @@ impl AgentRows<'_> {
             ctx,
         )?;
         let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
-        let update = Update::new(builder, Admitted::new(fields, marker), ctx)?;
+        let update = Update::new(actor, Admitted::new(fields, marker), ctx)?;
         Ok(PreparedBuildActor { update, growth })
     }
 }
