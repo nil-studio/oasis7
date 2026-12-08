@@ -19,9 +19,9 @@ fn claim(id: &str) -> AgentClaimState {
         "claim_owner_id": OWNER,
         "slot_index": 1,
         "upkeep_per_epoch": 10,
-        "upkeep_paid_through_epoch": 9,
+        "upkeep_paid_through_epoch": 0,
         "grace_epochs": 3,
-        "idle_warning_epochs": 5,
+        "idle_warning_epochs": 1,
         "forced_idle_reclaim_epochs": 20
     }))
     .unwrap()
@@ -29,15 +29,13 @@ fn claim(id: &str) -> AgentClaimState {
 
 fn fixture(liquid: u64) -> World {
     let mut world = World::new();
-    world.state.time = 9;
-    world.state.agent_claim_last_processed_epoch = 9;
     world
         .set_governance_execution_policy(GovernanceExecutionPolicy {
             epoch_length_ticks: 1,
             ..Default::default()
         })
         .unwrap();
-    for (actor, last_active) in [(OWNER, 7), (FIRST, 2), (SECOND, 9)] {
+    for (actor, last_active) in [(OWNER, 0), (FIRST, 0), (SECOND, 1)] {
         world.state.agents.insert(
             actor.into(),
             AgentCell::new(AgentState::new(actor, GeoPos::new(0, 0, 0)), last_active),
@@ -80,7 +78,7 @@ fn paid_upkeep_then_idle_warning_and_next_unfunded_claim_match_hot_in_one_tick()
         || false,
         |frame, _| {
             let epoch = frame.claim_due_epoch();
-            assert_eq!(epoch, 10);
+            assert_eq!(epoch, 1);
             hot.state.time = frame.clock.time();
             let actual = hot.process_agent_claim_epochs().unwrap();
             let accepted = frame
@@ -143,7 +141,7 @@ fn paid_upkeep_then_idle_warning_and_next_unfunded_claim_match_hot_in_one_tick()
                         frame.starter_claims.treasury(ECOSYSTEM, ctx)?,
                         hot.state.main_token_treasury_balances[ECOSYSTEM]
                     );
-                    assert_eq!(frame.agents.read(OWNER, ctx)?.unwrap().last_active(), 7);
+                    assert_eq!(frame.agents.read(OWNER, ctx)?.unwrap().last_active(), 0);
                     let (compatibility, world) = frame.materials.projection(ctx)?.unwrap();
                     assert_eq!(compatibility, &hot.state.materials);
                     assert_eq!(
@@ -170,7 +168,7 @@ fn raw_alias_followup_replays_the_same_unmodified_raw_event_key_as_hot() {
     }
     world.state.agents.insert(
         REPLAY.into(),
-        AgentCell::new(AgentState::new(REPLAY, GeoPos::new(0, 0, 0)), 2),
+        AgentCell::new(AgentState::new(REPLAY, GeoPos::new(0, 0, 0)), 0),
     );
     let mut recorded = world.clone();
     let mut hot = world.clone();
@@ -210,8 +208,8 @@ fn raw_alias_followup_replays_the_same_unmodified_raw_event_key_as_hot() {
                     assert_eq!(key, PUBLISH);
                     assert_eq!(row, &recorded.state.agent_claims[PUBLISH]);
                     // Follow-up replays raw REPLAY, replacing the earlier upkeep row.
-                    assert_eq!(row.upkeep_paid_through_epoch, 9);
-                    assert_eq!(row.idle_warning_emitted_at_epoch, Some(10));
+                    assert_eq!(row.upkeep_paid_through_epoch, 0);
+                    assert_eq!(row.idle_warning_emitted_at_epoch, Some(1));
                     assert_eq!(
                         frame
                             .starter_claims
@@ -235,7 +233,7 @@ fn funded_upkeep_before_ready_terminal_meets_no_gate_and_leaves_no_partial_effec
         .agent_claims
         .get_mut(FIRST)
         .unwrap()
-        .release_ready_at_epoch = Some(10);
+        .release_ready_at_epoch = Some(1);
     let mut hot = world.clone();
     with_frame(
         world,
@@ -262,7 +260,7 @@ fn funded_upkeep_before_ready_terminal_meets_no_gate_and_leaves_no_partial_effec
             frame
                 .contribute(|ctx| {
                     assert!(frame.claims.accepted_raw(FIRST, ctx)?.is_none());
-                    assert_eq!(frame.claims.last_epoch(ctx)?, 9);
+                    assert_eq!(frame.claims.last_epoch(ctx)?, 0);
                     assert!(frame.starter_claims.accepted_account(OWNER, ctx)?.is_none());
                     assert!(frame.materials.projection(ctx)?.is_none());
                     Ok(())
@@ -298,7 +296,7 @@ fn latest_target_activity_suppresses_warning_but_not_funded_upkeep() {
                         frame.agents.read(FIRST, ctx)?.unwrap().last_active(),
                         frame.clock.time()
                     );
-                    assert_eq!(frame.agents.read(OWNER, ctx)?.unwrap().last_active(), 7);
+                    assert_eq!(frame.agents.read(OWNER, ctx)?.unwrap().last_active(), 0);
                     Ok(())
                 })
                 .unwrap();
@@ -310,8 +308,8 @@ fn latest_target_activity_suppresses_warning_but_not_funded_upkeep() {
 fn unpaid_upkeep_holds_in_existing_grace_before_ready_release() {
     let mut world = fixture(0);
     let claim = world.state.agent_claims.get_mut(FIRST).unwrap();
-    claim.release_ready_at_epoch = Some(9);
-    claim.grace_deadline_epoch = Some(10);
+    claim.release_ready_at_epoch = Some(0);
+    claim.grace_deadline_epoch = Some(1);
     let mut hot = world.clone();
     with_frame(
         world,
@@ -359,7 +357,7 @@ fn exact_budget_and_final_cancellation_discard_both_due_bodies_and_money() {
                 frame
                     .contribute(|ctx| {
                         assert!(frame.claims.accepted_raw(FIRST, ctx)?.is_none());
-                        assert_eq!(frame.claims.last_epoch(ctx)?, 9);
+                        assert_eq!(frame.claims.last_epoch(ctx)?, 0);
                         assert!(frame.starter_claims.accepted_account(OWNER, ctx)?.is_none());
                         assert!(frame.materials.projection(ctx)?.is_none());
                         Ok(())
