@@ -92,28 +92,6 @@ pub fn controller_binding_for(
     })
 }
 
-/// Returns false when any current member cannot be resolved or shares the
-/// counterparty's player or root controller. Membership is read from the live
-/// alliance, so joining after source registration invalidates externality.
-pub fn counterparty_is_external_to_current_members(
-    state: &WorldState,
-    organization_id: &str,
-    counterparty_agent_id: &str,
-) -> bool {
-    let Some(alliance) = state.alliances.get(organization_id) else {
-        return false;
-    };
-    let Ok(counterparty) = controller_binding_for(state, counterparty_agent_id) else {
-        return false;
-    };
-    alliance.members.iter().all(|member| {
-        controller_binding_for(state, member).is_ok_and(|binding| {
-            binding.player_id != counterparty.player_id
-                && binding.root_agent_id != counterparty.root_agent_id
-        })
-    })
-}
-
 pub fn controller_binding_matches(
     state: &WorldState,
     registration: &OrganizationRegistrationV1,
@@ -224,18 +202,6 @@ fn ensure_unique_ids<'a>(ids: impl Iterator<Item = &'a str>) -> Result<(), World
         }
     }
     Ok(())
-}
-
-pub fn require_continuity_governance(
-    state: &WorldState,
-    actor: &str,
-    proposal_key: &str,
-    command: &Command,
-) -> Result<(), WorldError> {
-    let outer = WorldRuleCommandV1::OrganizationContinuity {
-        command: command.clone(),
-    };
-    require_governance(state, actor, proposal_key, &outer)
 }
 
 /// Every availability channel and interval is independently bound by this preimage.
@@ -393,26 +359,6 @@ pub fn new_case(
     })
 }
 
-pub fn checked_v1_case(
-    state: &OrganizationContinuityStateV1,
-    case_id: &str,
-    expected_revision: u64,
-) -> Result<OrganizationContinuityCaseV1, WorldError> {
-    let case = state
-        .cases
-        .get(case_id)
-        .ok_or_else(|| invalid("organization_continuity_case_missing"))?;
-    if case.revision != expected_revision
-        || matches!(
-            case.phase,
-            OrganizationContinuityPhaseV1::Resolved | OrganizationContinuityPhaseV1::Cancelled
-        )
-    {
-        return Err(invalid("organization_continuity_case_stale_or_terminal"));
-    }
-    Ok(case.clone())
-}
-
 pub fn activity_clock(
     continuity: &OrganizationContinuityStateV1,
     organization_id: &str,
@@ -508,103 +454,6 @@ pub fn command_kind(command: &Command) -> &'static str {
 
 pub fn short_id(value: &str) -> String {
     crate::util::sha256_hex(value.as_bytes())[..16].to_owned()
-}
-
-pub fn has_pending_remedy(
-    case: &OrganizationContinuityCaseV1,
-    scope_refs: &BTreeSet<String>,
-) -> bool {
-    case.remedies.values().any(|remedy| {
-        remedy.outcome.is_none()
-            && (remedy
-                .scope_refs
-                .contains(&format!("case:{}", case.case_id))
-                || !remedy.scope_refs.is_disjoint(scope_refs))
-    })
-}
-
-pub fn scope_quarantined(
-    case: &OrganizationContinuityCaseV1,
-    scope_refs: &BTreeSet<String>,
-) -> bool {
-    case.quarantined_scope_refs
-        .contains(&format!("case:{}", case.case_id))
-        || !case.quarantined_scope_refs.is_disjoint(scope_refs)
-}
-
-pub fn has_pending_remedy_in_organization(
-    continuity: &OrganizationContinuityStateV1,
-    organization_id: &str,
-    scope_refs: &BTreeSet<String>,
-) -> bool {
-    continuity.cases.values().any(|case| {
-        case.organization_id == organization_id
-            && case.remedies.values().any(|remedy| {
-                if remedy.outcome.is_some() {
-                    return false;
-                }
-                if !remedy.scope_refs.is_disjoint(scope_refs) {
-                    return true;
-                }
-                remedy
-                    .scope_refs
-                    .contains(&format!("case:{}", case.case_id))
-                    && !case.manifest_asset_refs.is_disjoint(scope_refs)
-            })
-    })
-}
-
-pub fn scope_quarantined_in_organization(
-    continuity: &OrganizationContinuityStateV1,
-    organization_id: &str,
-    scope_refs: &BTreeSet<String>,
-) -> bool {
-    continuity.cases.values().any(|case| {
-        case.organization_id == organization_id
-            && (case
-                .quarantined_scope_refs
-                .iter()
-                .any(|scope| scope_refs.contains(scope))
-                || case
-                    .quarantined_scope_refs
-                    .contains(&format!("case:{}", case.case_id))
-                    && !case.manifest_asset_refs.is_disjoint(scope_refs))
-    })
-}
-
-pub fn candidate_still_qualified(
-    state: &WorldState,
-    continuity: &OrganizationContinuityStateV1,
-    registration: &OrganizationRegistrationV1,
-    case: &OrganizationContinuityCaseV1,
-    candidate: &OrganizationSuccessorCandidateV1,
-    clock: u64,
-) -> bool {
-    cases::hot_candidate_still_qualified(state, continuity, registration, case, candidate, clock)
-}
-
-pub fn credit_material(
-    state: &WorldState,
-    ledgers: &mut BTreeMap<MaterialLedgerId, BTreeMap<String, i64>>,
-    ledger_id: &MaterialLedgerId,
-    material: &str,
-    amount: i64,
-) -> Result<(), WorldError> {
-    if amount < 0 {
-        return Err(invalid("organization_negative_credit"));
-    }
-    let values = ledgers.entry(ledger_id.clone()).or_insert_with(|| {
-        state
-            .material_ledgers
-            .get(ledger_id)
-            .cloned()
-            .unwrap_or_default()
-    });
-    let balance = values.entry(material.to_owned()).or_default();
-    *balance = balance
-        .checked_add(amount)
-        .ok_or_else(|| invalid("organization_material_overflow"))?;
-    Ok(())
 }
 
 /// Resolve the organization addressed by an organization-level or case command.

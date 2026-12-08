@@ -1,0 +1,325 @@
+//! Sparse recipe writes owned by the latest private Tick candidate.
+use super::super::{Admitted, ControlPageContext, PagedActionError, Update};
+use super::{agents::pay_lookup, build_factory::MapGrowth};
+use crate::{ActionId, AgentActivityV1, MaterialMarketQuote, WorldState, WorldTime};
+use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
+use oasis7_world_state::state::{
+    RecipeJobState, industry_transition::recipe_start::RecipeStartPlan,
+};
+use std::collections::BTreeMap;
+
+type Result<T> = std::result::Result<T, PagedActionError>;
+
+pub(super) fn invalid() -> PagedActionError {
+    PagedActionError::Invalid("tick recipe candidate")
+}
+
+pub(super) fn pay_id_lookup<C: FnMut() -> bool>(
+    count: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    let visits = 12 * (u64::from(count.max(1).ilog2()) + 1);
+    ctx.charge_work(visits, visits.saturating_mul(size_of::<ActionId>() as u64))?;
+    Ok(())
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RecipeProduction {
+    pub(super) job_id: ActionId,
+    pub(super) active_jobs: u16,
+    pub(super) started_at: WorldTime,
+}
+
+struct StringRows<T> {
+    values: BTreeMap<String, Update<T>>,
+    nodes: Option<MemoryReservation>,
+}
+
+impl<T> Default for StringRows<T> {
+    fn default() -> Self {
+        Self {
+            values: BTreeMap::new(),
+            nodes: None,
+        }
+    }
+}
+
+impl<T> StringRows<T> {
+    fn get<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&T>> {
+        pay_lookup(self.values.len(), id, ctx)?;
+        let previous = self.values.get(id);
+        if previous.is_some_and(|row| {
+            !row.fee.uses_budget(ctx.memory_budget())
+                || !row._key_fee.uses_budget(ctx.memory_budget())
+        }) {
+            return Err(invalid());
+        }
+        Ok(previous.map(|row| &row.value))
+    }
+
+    fn prepare<'id, D, I, C>(
+        &self,
+        changes: impl Fn() -> I,
+        mut value: impl FnMut(D, &mut ControlPageContext<'_, C>) -> Result<Admitted<T>>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedStringRows<T>>
+    where
+        I: Iterator<Item = (&'id str, D)>,
+        C: FnMut() -> bool,
+    {
+        let mut capacity = self.values.len();
+        let mut count = 0_usize;
+        let mut key_bytes = 0_usize;
+        for (id, _) in changes() {
+            count = count.checked_add(1).ok_or_else(invalid)?;
+            key_bytes = key_bytes.checked_add(id.len()).ok_or_else(invalid)?;
+            capacity = capacity
+                .checked_add(usize::from(self.get(id, ctx)?.is_none()))
+                .ok_or_else(invalid)?;
+        }
+        let inline = count
+            .checked_mul(size_of::<Update<T>>())
+            .ok_or_else(invalid)?;
+        if inline.checked_add(key_bytes).ok_or_else(invalid)? > maximum {
+            return Err(invalid());
+        }
+        ctx.charge_work(count as u64, inline as u64)?;
+        let scratch = ctx.memory_budget().reserve(inline, MemoryClass::Ordinary)?;
+        let growth =
+            MapGrowth::prepare::<String, Update<T>, _>(capacity, self.nodes.as_ref(), ctx)?;
+        let mut writes = Vec::with_capacity(count);
+        for (id, data) in changes() {
+            pay_lookup(capacity, id, ctx)?;
+            pay_lookup(capacity, id, ctx)?;
+            writes.push(Update::new(id, value(data, ctx)?, ctx)?);
+        }
+        Ok(PreparedStringRows {
+            writes,
+            growth,
+            _scratch: scratch,
+        })
+    }
+}
+
+struct PreparedStringRows<T> {
+    writes: Vec<Update<T>>,
+    growth: MapGrowth,
+    _scratch: MemoryReservation,
+}
+
+impl<T> PreparedStringRows<T> {
+    fn apply(self, rows: &mut StringRows<T>) {
+        self.growth.apply(&mut rows.nodes);
+        for mut write in self.writes {
+            drop(rows.values.remove_entry(&write.key));
+            let id = std::mem::take(&mut write.key);
+            rows.values.insert(id, write);
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct RecipeRows {
+    pending: BTreeMap<ActionId, ReservedValue<RecipeJobState>>,
+    pending_nodes: Option<MemoryReservation>,
+    productions: StringRows<RecipeProduction>,
+    activities: StringRows<AgentActivityV1>,
+    paths: StringRows<i64>,
+    quotes: StringRows<MaterialMarketQuote>,
+}
+
+impl RecipeRows {
+    pub(super) fn pending<C: FnMut() -> bool>(
+        &self,
+        id: ActionId,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&RecipeJobState>> {
+        pay_id_lookup(self.pending.len(), ctx)?;
+        let row = self.pending.get(&id);
+        if row.is_some_and(|row| !row.uses_budget(ctx.memory_budget())) {
+            return Err(invalid());
+        }
+        Ok(row.map(|row| &**row))
+    }
+
+    pub(super) fn pending_len(&self) -> usize {
+        self.pending.len()
+    }
+
+    pub(super) fn pending_jobs(&self) -> impl Iterator<Item = &RecipeJobState> {
+        self.pending.values().map(|row| &**row)
+    }
+
+    pub(super) fn pending_count<C: FnMut() -> bool>(
+        &self,
+        state: &WorldState,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<usize> {
+        let mut count = 0_usize;
+        for job in self
+            .pending
+            .values()
+            .map(|row| &**row)
+            .chain(state.pending_recipe_jobs.values())
+        {
+            ctx.charge_work(1, job.factory_id.len().saturating_add(id.len()) as u64)?;
+            count = count
+                .checked_add(usize::from(job.factory_id == id))
+                .ok_or_else(invalid)?;
+        }
+        Ok(count)
+    }
+
+    pub(super) fn production<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<RecipeProduction>> {
+        Ok(self.productions.get(id, ctx)?.copied())
+    }
+
+    pub(super) fn activity<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&AgentActivityV1>> {
+        self.activities.get(id, ctx)
+    }
+
+    pub(super) fn remaining<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        previous: i64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<i64> {
+        Ok(self.paths.get(id, ctx)?.copied().unwrap_or(previous))
+    }
+
+    pub(super) fn quote<C: FnMut() -> bool>(
+        &self,
+        kind: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&MaterialMarketQuote>> {
+        self.quotes.get(kind, ctx)
+    }
+
+    pub(super) fn prepare<C: FnMut() -> bool>(
+        &self,
+        plan: &RecipeStartPlan<'_, MemoryReservation>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedRecipeRows> {
+        let event = plan.request;
+        let count = self.pending.len().checked_add(1).ok_or_else(invalid)?;
+        pay_id_lookup(count, ctx)?;
+        let growth = MapGrowth::prepare::<ActionId, ReservedValue<RecipeJobState>, _>(
+            count,
+            self.pending_nodes.as_ref(),
+            ctx,
+        )?;
+        let pending = ctx.construct_tick_recipe_start_job(plan, maximum)?;
+        let productions = self.productions.prepare(
+            || std::iter::once((event.factory_id, ())),
+            |(), ctx| {
+                Ok(Admitted::new(
+                    RecipeProduction {
+                        job_id: event.job_id,
+                        active_jobs: plan.active_jobs,
+                        started_at: plan.started_at,
+                    },
+                    ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?,
+                ))
+            },
+            maximum,
+            ctx,
+        )?;
+        let activities = self.activities.prepare(
+            || std::iter::once((event.requester, ())),
+            |(), ctx| {
+                let bytes = event
+                    .factory_id
+                    .len()
+                    .checked_add("recipe".len())
+                    .ok_or_else(invalid)?;
+                if bytes > maximum {
+                    return Err(invalid());
+                }
+                ctx.charge_work(1, bytes as u64)?;
+                let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+                Ok(Admitted::new(
+                    AgentActivityV1::executing(
+                        "recipe",
+                        event.job_id,
+                        event.factory_id,
+                        plan.started_at,
+                    ),
+                    fee,
+                ))
+            },
+            maximum,
+            ctx,
+        )?;
+        let paths = self.paths.prepare(
+            || plan.path_updates(),
+            |amount, ctx| {
+                Ok(Admitted::new(
+                    amount,
+                    ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?,
+                ))
+            },
+            maximum,
+            ctx,
+        )?;
+        let quotes = self.quotes.prepare(
+            || {
+                event
+                    .market_quotes
+                    .iter()
+                    .map(|quote| (quote.kind.as_str(), quote))
+            },
+            |quote, ctx| {
+                ctx.charge_work(1, quote.kind.len() as u64)?;
+                let fee = ctx
+                    .memory_budget()
+                    .reserve(quote.kind.len(), MemoryClass::Ordinary)?;
+                Ok(Admitted::new(quote.clone(), fee))
+            },
+            maximum,
+            ctx,
+        )?;
+        Ok(PreparedRecipeRows {
+            pending,
+            growth,
+            productions,
+            activities,
+            paths,
+            quotes,
+        })
+    }
+}
+
+pub(super) struct PreparedRecipeRows {
+    pending: ReservedValue<RecipeJobState>,
+    growth: MapGrowth,
+    productions: PreparedStringRows<RecipeProduction>,
+    activities: PreparedStringRows<AgentActivityV1>,
+    paths: PreparedStringRows<i64>,
+    quotes: PreparedStringRows<MaterialMarketQuote>,
+}
+
+impl PreparedRecipeRows {
+    pub(super) fn apply(self, target: &mut RecipeRows) {
+        self.growth.apply(&mut target.pending_nodes);
+        target.pending.insert(self.pending.job_id, self.pending);
+        self.productions.apply(&mut target.productions);
+        self.activities.apply(&mut target.activities);
+        self.paths.apply(&mut target.paths);
+        self.quotes.apply(&mut target.quotes);
+    }
+}

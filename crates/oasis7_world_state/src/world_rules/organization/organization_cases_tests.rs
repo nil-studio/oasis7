@@ -13,6 +13,21 @@ const LIMIT: usize = 1 << 24;
 
 pub(super) fn install_case(world: &mut WorldState, delta: OrganizationCaseDelta) {
     let rules = world.world_rules.as_mut().unwrap();
+    if let OrganizationCaseChange::Custody(change) = &delta.change {
+        if change.update_deposit {
+            let deposit = rules
+                .organization_estate
+                .get_mut(&change.asset_key)
+                .unwrap();
+            deposit.disposed = true;
+            deposit.effect_receipt = Some(change.consumed_effect.clone());
+        }
+        world
+            .material_ledgers
+            .entry(change.credit.ledger.clone())
+            .or_default()
+            .insert(change.credit.material.clone(), change.credit.balance);
+    }
     delta
         .change
         .install(&mut rules.organization_continuity, delta.case_key);
