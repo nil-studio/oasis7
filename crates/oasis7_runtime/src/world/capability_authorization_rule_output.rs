@@ -316,7 +316,7 @@ mod tests {
             let pages = pages(&memory);
             let mut initial = World::new();
             initial.state.time = 19;
-            let owner = owner(initial, &pages);
+            let owner = owner(initial.clone(), &pages);
             let mut budget = quota();
             let mut ctx =
                 ControlPageContext::new(&memory, &mut budget, work(), 1_000_000, || false).unwrap();
@@ -332,7 +332,7 @@ mod tests {
             let backend =
                 IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 1 << 20)
                     .unwrap();
-            let mut stage = TrustedCommandStage::new_indexed(&base, &backend).unwrap();
+            let mut stage = TrustedCommandStage::new_indexed(&initial, &backend).unwrap();
             let payload = match case {
                 1 => json!({"action_id": 8, "verdict":"allow"}),
                 3 => json!({"action_id":7,"verdict":19}),
