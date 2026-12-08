@@ -56,6 +56,7 @@ fn tick_body_fields_match_cloned_agent_cell_json_and_cbor_oracles() {
         pos: source.state.pos,
         last_active: source.last_active,
         resources: &source.state.resources,
+        resource_edits: Default::default(),
         body_view: &candidate_body_view,
         body_state: &candidate_body_state,
         mailbox: &source.mailbox,
