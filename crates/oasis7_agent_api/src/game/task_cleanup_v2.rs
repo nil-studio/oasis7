@@ -105,6 +105,114 @@ impl GameTaskRevokeAndCloseV2 {
         Ok(())
     }
 }
+/// Admit work for the existing Cleanup V2 shape scans before validation.
+/// Exhaustive patterns keep the field-work contract at its type owner.
+/// This does not validate shape, signatures, or grant authority.
+pub fn task_cleanup_plan_work<E>(
+    p: &GameTaskRevokeAndCloseV2,
+    work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+) -> Result<(), E> {
+    work(1, 0)?;
+    let GameTaskRevokeAndCloseV2 {
+        api_revision: _,
+        client_operation_id,
+        custody_account_id,
+        termination_plan_digest,
+        permitted_branches,
+        signer_public_key,
+        signer_generation: _,
+        signer_nonce: _,
+        revoke_generation: _,
+        revoke_nonce: _,
+        cleanup_until_ms: _,
+    } = p;
+    let GameTaskCloseConditionsV2 {
+        exact_initial_active,
+        own_stop_intent,
+    } = permitted_branches;
+    task_cleanup_fence_work(exact_initial_active, work)?;
+    for text in [
+        client_operation_id,
+        custody_account_id,
+        termination_plan_digest,
+        signer_public_key,
+    ] {
+        work(1, text.len() as u64)?;
+    }
+    if let Some(intent) = own_stop_intent {
+        let GameOwnStopIntentV2 {
+            operation_id,
+            intent_digest,
+        } = intent;
+        work(1, operation_id.len() as u64)?;
+        work(1, intent_digest.len() as u64)?;
+    }
+    Ok(())
+}
+/// Admit work for the existing fence shape scans or full fence comparisons.
+/// The callback owns the budget, cancellation and error policy.
+pub fn task_cleanup_fence_work<E>(
+    f: &GameTaskFenceV1,
+    work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+) -> Result<(), E> {
+    use super::{GameExecutorBindingV1, GameGoalReferenceV1};
+    work(1, 0)?;
+    let GameTaskFenceV1 {
+        world_id,
+        genesis_digest,
+        branch_id,
+        reorg_epoch: _,
+        agent_id,
+        owner_binding,
+        owner_generation: _,
+        owner_public_key,
+        task_id,
+        task_revision: _,
+        task_status: _,
+        latest_goal_revision: _,
+        active_goal_revision: _,
+        active_goal_reference,
+        executor_epoch: _,
+        executor_binding,
+    } = f;
+    for text in [
+        world_id,
+        genesis_digest,
+        branch_id,
+        agent_id,
+        owner_binding,
+        owner_public_key,
+        task_id,
+    ] {
+        work(1, text.len() as u64)?;
+    }
+    if let Some(reference) = active_goal_reference {
+        let GameGoalReferenceV1 {
+            goal_revision: _,
+            goal_ref,
+            prepare_operation_id,
+            publish_operation_id,
+            activation_committed_height: _,
+        } = reference;
+        work(1, 0)?;
+        for text in [goal_ref, prepare_operation_id, publish_operation_id] {
+            work(1, text.len() as u64)?;
+        }
+    }
+    if let Some(binding) = executor_binding {
+        let GameExecutorBindingV1 {
+            executor_id,
+            executor_public_key,
+            delegation_generation: _,
+            executor_epoch: _,
+        } = binding;
+        work(1, 0)?;
+        for text in [executor_id, executor_public_key] {
+            work(1, text.len() as u64)?;
+        }
+    }
+    Ok(())
+}
 /// Explicit terminal fact, not a boolean or a legacy Suspended/None projection.
 /// A future Runtime reducer must retain authenticated Closed facts permanently.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
