@@ -7,10 +7,15 @@ use std::{
 };
 use syn::{Fields, GenericArgument, Item, PathArguments, Type};
 mod bindings;
+mod bounded_debug;
 mod emitter;
 mod fixtures;
+mod industrial_profile;
+mod key_backend;
 mod model_fields;
+mod owned_graph;
 mod prepare_profile;
+mod registration;
 mod rule_json;
 mod shared_bridge;
 mod shared_seed;
@@ -250,6 +255,7 @@ struct Model {
     manual_defaults: BTreeSet<String>,
     manual_order: BTreeSet<String>,
     manual_drop: BTreeSet<String>,
+    manual_clone: BTreeSet<String>,
     graph: bindings::Graph,
 }
 fn collect_aliases(items: &[Item], aliases: &mut Vec<(String, String)>) -> Result<(), String> {
@@ -354,6 +360,20 @@ impl Model {
         Self::load_uncached(root)
     }
 
+    fn load_for_owned_graph(root: &Path) -> Result<Self, String> {
+        let mut model = Self::load(root)?;
+        for path in [
+            "crates/oasis7_world_state/src/agent_claims.rs",
+            "crates/oasis7_world_state/src/state/module_admission_freeze.rs",
+            "crates/oasis7_world_state/src/world_rules/industrial.rs",
+        ] {
+            let relative = Path::new(path);
+            let source = std::fs::read_to_string(root.join(relative)).map_err(|e| e.to_string())?;
+            model.absorb_model_file(relative, extract_model_file(relative, &source)?)?;
+        }
+        Ok(model)
+    }
+
     fn load_uncached(root: &Path) -> Result<Self, String> {
         let mut paths = Vec::new();
         for p in [
@@ -413,50 +433,64 @@ impl Model {
             manual_defaults: BTreeSet::new(),
             manual_order: BTreeSet::new(),
             manual_drop: BTreeSet::new(),
+            manual_clone: BTreeSet::new(),
             graph: bindings::Graph::load(root)?,
         };
         for p in paths {
             let rel = p.strip_prefix(root).unwrap().to_owned();
             let source = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
             let extracted = extract_model_file(&rel, &source)?;
-            for (name, target) in extracted.aliases {
-                if out
-                    .aliases
-                    .insert(name.clone(), target.clone())
-                    .is_some_and(|old| old != target)
-                {
-                    return Err(format!("ambiguous primitive alias {name}"));
-                }
-            }
-            for (n, decl) in extracted.types {
-                if out.types.insert(n.clone(), (rel.clone(), decl)).is_some() {
-                    return Err(format!("ambiguous public type {n}"));
-                }
-            }
-            for (name, expr) in extracted.defaults {
-                out.defaults.insert((rel.clone(), name), expr);
-            }
-            out.manual_defaults.extend(extracted.manual_defaults);
-            out.manual_order.extend(extracted.manual_order);
-            out.manual_drop.extend(extracted.manual_drop);
-            for (entries, semantic_item) in extracted.item_semantics {
-                let semantic_count = out.semantics.len();
-                for (key, value) in entries {
-                    out.semantics.insert(key, value);
-                }
-                if out.semantics.len() != semantic_count {
-                    out.graph.pin_semantic_item(&rel, &semantic_item)?;
-                }
-            }
+            out.absorb_model_file(&rel, extracted)?;
         }
         Ok(out)
+    }
+    fn absorb_model_file(
+        &mut self,
+        rel: &Path,
+        extracted: ExtractedModelFile,
+    ) -> Result<(), String> {
+        for (name, target) in extracted.aliases {
+            if self
+                .aliases
+                .insert(name.clone(), target.clone())
+                .is_some_and(|old| old != target)
+            {
+                return Err(format!("ambiguous primitive alias {name}"));
+            }
+        }
+        for (n, decl) in extracted.types {
+            if self
+                .types
+                .insert(n.clone(), (rel.to_owned(), decl))
+                .is_some()
+            {
+                return Err(format!("ambiguous public type {n}"));
+            }
+        }
+        for (name, expr) in extracted.defaults {
+            self.defaults.insert((rel.to_owned(), name), expr);
+        }
+        self.manual_defaults.extend(extracted.manual_defaults);
+        self.manual_order.extend(extracted.manual_order);
+        self.manual_drop.extend(extracted.manual_drop);
+        self.manual_clone.extend(extracted.manual_clone);
+        for (entries, semantic_item) in extracted.item_semantics {
+            let semantic_count = self.semantics.len();
+            for (key, value) in entries {
+                self.semantics.insert(key, value);
+            }
+            if self.semantics.len() != semantic_count {
+                self.graph.pin_semantic_item(rel, &semantic_item)?;
+            }
+        }
+        Ok(())
     }
     fn name(&self, n: &str) -> Result<String, String> {
         Ok(match n {
             "Vec" | "Option" | "Box" | "String" | "bool" | "u8" | "u16" | "u32" | "u64"
             | "usize" | "i8" | "i16" | "i32" | "i64" | "f32" | "f64" => n.into(),
             "T" => "T".into(),
-            "BTreeMap" | "BTreeSet" => format!("std::collections::{n}"),
+            "BTreeMap" | "BTreeSet" | "VecDeque" => format!("std::collections::{n}"),
             "Value" => "serde_json::Value".into(),
             "PatchPath" | "JsonValue" | "ProposalId" | "WorldTime" | "WorldEventId"
             | "ActionId" | "LocationId" => self
@@ -481,7 +515,12 @@ impl Model {
                     format!("crate::effect::{n}")
                 } else if p == "crates/oasis7_world_state/src/capability_authorization.rs" {
                     format!("crate::capability_authorization::{n}")
-                } else if p == "crates/oasis7_world_state/src/state/industry_state.rs" {
+                } else if [
+                    "crates/oasis7_world_state/src/state/industry_state.rs",
+                    "crates/oasis7_world_state/src/state/module_admission_freeze.rs",
+                ]
+                .contains(&p)
+                {
                     format!("crate::state::{n}")
                 } else if let Some(file) = p.strip_prefix("crates/oasis7_world_state/src/") {
                     let module = file
@@ -504,6 +543,12 @@ impl Model {
                     || p == "crates/oasis7_agent_api/src/game.rs"
                 {
                     format!("oasis7_agent_api::game::{n}")
+                } else if p == "crates/oasis7_domain_types/src/world_entity.rs" {
+                    format!("oasis7_agent_api::world_entity::{n}")
+                } else if p == "crates/oasis7_domain_types/src/world_resource.rs"
+                    && n == "ResourceStock"
+                {
+                    format!("oasis7_agent_api::world_resource::{n}")
                 } else if p.starts_with("crates/oasis7_agent_api/")
                     || p.starts_with("crates/oasis7_domain_types/")
                 {
@@ -677,6 +722,9 @@ fn run() -> Result<(), String> {
                 "--inspect-graph",
                 "--inspect-wire-contracts",
                 "--inspect-wire-graph",
+                "--inspect-registration-contracts",
+                "--owned-graph",
+                "--industrial-profile",
                 "--rule-json",
             ]
             .contains(&a.as_str())
@@ -688,6 +736,22 @@ fn run() -> Result<(), String> {
         .find(|a| !a.starts_with("--"))
         .map(PathBuf::from)
         .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+    // dark: #8599. The storage generators are opt-in until their outputs land.
+    if let Some(mode) = args
+        .iter()
+        .find(|arg| matches!(arg.as_str(), "--owned-graph" | "--industrial-profile"))
+    {
+        return owned_graph::run(&root, &args, mode);
+    }
+    if args.iter().any(|a| a == "--inspect-registration-contracts") {
+        if args
+            .iter()
+            .any(|a| a.starts_with("--") && a != "--inspect-registration-contracts")
+        {
+            return Err("registration inspection cannot combine generator modes".into());
+        }
+        return registration::inspect(&root);
+    }
     if args.iter().any(|a| a == "--rule-json") {
         return rule_json::produce(&root, args.iter().any(|a| a == "--check"));
     }
@@ -832,6 +896,7 @@ struct ExtractedModelFile {
     manual_defaults: BTreeSet<String>,
     manual_order: BTreeSet<String>,
     manual_drop: BTreeSet<String>,
+    manual_clone: BTreeSet<String>,
 }
 
 #[cfg(not(test))]
@@ -872,6 +937,7 @@ fn extract_model_file_uncached(rel: &Path, source: &str) -> Result<ExtractedMode
     let mut manual_defaults = BTreeSet::new();
     let mut manual_order = BTreeSet::new();
     let mut manual_drop = BTreeSet::new();
+    let mut manual_clone = BTreeSet::new();
     let semantic_family = if rel
         .starts_with("crates/oasis7_world_state/src/events/domain_event/behavior")
         || rel == Path::new("crates/oasis7_world_state/src/events/domain_event/behavior.rs")
@@ -984,6 +1050,19 @@ fn extract_model_file_uncached(rel: &Path, source: &str) -> Result<ExtractedMode
             Item::Impl(i) => {
                 if let Type::Path(t) = &*i.self_ty {
                     let n = t.path.segments.last().unwrap().ident.to_string();
+                    let clone_trait = i.trait_.as_ref().is_some_and(|(_, path, _)| {
+                        path.segments
+                            .last()
+                            .is_some_and(|segment| segment.ident == "Clone")
+                    });
+                    let clone_method = i.trait_.is_none()
+                        && i.items.iter().any(|item| {
+                            matches!(item, syn::ImplItem::Fn(method)
+                            if method.sig.ident == "clone" || method.sig.ident == "clone_from")
+                        });
+                    if clone_trait || clone_method {
+                        manual_clone.insert(n.clone());
+                    }
                     if i.trait_.is_none()
                         && [
                             "MaterialStack",
@@ -1102,6 +1181,7 @@ fn extract_model_file_uncached(rel: &Path, source: &str) -> Result<ExtractedMode
         manual_defaults,
         manual_order,
         manual_drop,
+        manual_clone,
     })
 }
 

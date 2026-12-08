@@ -870,6 +870,14 @@ impl Audit<'_> {
         let Some(actual) = self.resolve_path(trait_path)? else {
             return Ok(());
         };
+        if self.graph.bounded_debug_types.borrow().contains(&id)
+            && matches!(&actual, Target::Builtin(path) if path == "std::fmt::Debug" || path == "core::fmt::Debug")
+        {
+            return Err(format!(
+                "bounded Debug forbids manual implementation: {}",
+                id.name
+            ));
+        }
         let role = match &actual {
             Target::Builtin(path) => path.rsplit("::").next().unwrap().to_owned(),
             Target::External(package, path) if package == "serde" && path.len() <= 2 => {
