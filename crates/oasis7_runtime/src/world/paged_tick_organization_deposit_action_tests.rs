@@ -15,8 +15,7 @@ const LIMITS: DepositActionLimits = DepositActionLimits { event_bytes: CAP, delt
 const ORG: &str = "estates";
 
 fn setup(state: WorldState, actor: &str, amount: i64) -> World {
-    let mut world = World::new();
-    world.state = state;
+    let mut world = World::new_with_state(state);
     world.state.time = 37;
     world.governance_execution_policy.epoch_length_ticks = 6;
     world.chain_resource_manifest.world_id = "native-deposit-world".into();
