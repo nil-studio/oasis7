@@ -2,6 +2,7 @@ use super::*;
 use serde::Serialize;
 use serde::ser::{SerializeMap, SerializeStruct};
 
+pub mod factory_build_start;
 mod factory_lifecycle;
 mod logistics_topology;
 mod material_transfer;
@@ -621,13 +622,15 @@ fn touched_agent(state: &WorldState, id: &str, now: WorldTime) -> Option<(String
         (id.into(), c)
     })
 }
-fn normalized_materials(state: &WorldState) -> (BTreeMap<String, i64>, BTreeMap<String, i64>) {
-    let world = state
+fn normalized_world_materials(state: &WorldState) -> &BTreeMap<String, i64> {
+    state
         .material_ledgers
-        .get(&MaterialLedgerId::world())
-        .filter(|v| !v.is_empty())
-        .cloned()
-        .unwrap_or_else(|| state.materials.clone());
+        .get(&MaterialLedgerId::World)
+        .filter(|balances| !balances.is_empty())
+        .unwrap_or(&state.materials)
+}
+fn normalized_materials(state: &WorldState) -> (BTreeMap<String, i64>, BTreeMap<String, i64>) {
+    let world = normalized_world_materials(state).clone();
     (world.clone(), world)
 }
 fn invalid(reason: impl Into<String>) -> WorldError {

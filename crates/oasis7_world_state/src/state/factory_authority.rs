@@ -4,37 +4,104 @@ pub fn canonical_factory_profile_matches_spec(
     profile: &FactoryProfileV1,
     spec: &FactoryModuleSpec,
 ) -> Result<(), String> {
-    let normalize = |tags: &[String]| {
-        tags.iter()
-            .map(|tag| tag.trim().to_ascii_lowercase())
-            .filter(|tag| !tag.is_empty())
-            .collect::<BTreeSet<_>>()
-    };
-    if profile.factory_id != spec.factory_id {
-        return Err(format!(
-            "modern factory build canonical profile identity mismatch: profile={} spec={}",
-            profile.factory_id, spec.factory_id
-        ));
+    canonical_factory_profile_scalar_mismatch(profile, spec)
+        .or_else(|| canonical_factory_profile_tags_mismatch(profile, spec))
+        .map_or(Ok(()), |reason| Err(reason.to_string()))
+}
+
+pub(super) enum FactoryProfileMismatch<'a> {
+    Identity {
+        profile: &'a str,
+        spec: &'a str,
+    },
+    Tier {
+        factory_id: &'a str,
+        profile: u32,
+        spec: u32,
+    },
+    RecipeSlots {
+        factory_id: &'a str,
+        profile: u32,
+        spec: u32,
+    },
+    Tags(&'a str),
+}
+
+impl std::fmt::Display for FactoryProfileMismatch<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Identity { profile, spec } => write!(
+                f,
+                "modern factory build canonical profile identity mismatch: profile={profile} spec={spec}"
+            ),
+            Self::Tier {
+                factory_id,
+                profile,
+                spec,
+            } => write!(
+                f,
+                "modern factory build canonical profile tier mismatch: factory_id={factory_id} profile={profile} spec={spec}"
+            ),
+            Self::RecipeSlots {
+                factory_id,
+                profile,
+                spec,
+            } => write!(
+                f,
+                "modern factory build canonical profile recipe_slots mismatch: factory_id={factory_id} profile={profile} spec={spec}"
+            ),
+            Self::Tags(id) => write!(
+                f,
+                "modern factory build canonical profile tags mismatch: factory_id={id}"
+            ),
+        }
+    }
+}
+
+pub(super) fn canonical_factory_profile_scalar_mismatch<'a>(
+    profile: &'a FactoryProfileV1,
+    spec: &'a FactoryModuleSpec,
+) -> Option<FactoryProfileMismatch<'a>> {
+    let factory_id = &spec.factory_id;
+    if profile.factory_id != *factory_id {
+        return Some(FactoryProfileMismatch::Identity {
+            profile: &profile.factory_id,
+            spec: factory_id,
+        });
     }
     if profile.tier != spec.tier {
-        return Err(format!(
-            "modern factory build canonical profile tier mismatch: factory_id={} profile={} spec={}",
-            spec.factory_id, profile.tier, spec.tier
-        ));
+        return Some(FactoryProfileMismatch::Tier {
+            factory_id,
+            profile: profile.tier.into(),
+            spec: spec.tier.into(),
+        });
     }
     if profile.recipe_slots != spec.recipe_slots {
-        return Err(format!(
-            "modern factory build canonical profile recipe_slots mismatch: factory_id={} profile={} spec={}",
-            spec.factory_id, profile.recipe_slots, spec.recipe_slots
-        ));
+        return Some(FactoryProfileMismatch::RecipeSlots {
+            factory_id,
+            profile: profile.recipe_slots.into(),
+            spec: spec.recipe_slots.into(),
+        });
     }
-    if normalize(&profile.tags) != normalize(&spec.tags) {
-        return Err(format!(
-            "modern factory build canonical profile tags mismatch: factory_id={}",
-            spec.factory_id
-        ));
-    }
-    Ok(())
+    None
+}
+
+pub(super) fn canonical_factory_profile_tags_mismatch<'a>(
+    profile: &FactoryProfileV1,
+    spec: &'a FactoryModuleSpec,
+) -> Option<FactoryProfileMismatch<'a>> {
+    let normalize = |tags: &[String]| {
+        let mut normalized = BTreeSet::new();
+        for tag in tags {
+            let trimmed = tag.trim();
+            if !trimmed.is_empty() {
+                normalized.insert(trimmed.to_ascii_lowercase());
+            }
+        }
+        normalized
+    };
+    (normalize(&profile.tags) != normalize(&spec.tags))
+        .then_some(FactoryProfileMismatch::Tags(&spec.factory_id))
 }
 
 fn require_nonempty(value: &str, field: &str) -> Result<(), WorldError> {
