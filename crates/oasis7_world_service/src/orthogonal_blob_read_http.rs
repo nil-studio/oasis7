@@ -8,7 +8,6 @@ use oasis7_client_api::{
 use oasis7_proto::{memory_budget::MemoryReservation, orthogonal_intent::SessionDelegationCert};
 use serde::Deserialize;
 use std::{
-    collections::HashMap,
     io::{self, Read, Write},
     net::{Shutdown, TcpStream},
     time::{Duration, Instant},
@@ -16,10 +15,13 @@ use std::{
 
 #[path = "orthogonal_blob_compact_fields.rs"]
 pub(crate) mod compact_fields;
+#[path = "orthogonal_blob_head_fields.rs"]
+mod head_fields;
 #[path = "orthogonal_blob_head_hex.rs"]
 mod head_hex;
 #[path = "orthogonal_blob_header_admission.rs"]
 mod header_admission;
+use head_fields::HeadFields;
 use head_hex::HexField;
 pub(crate) use header_admission::Admission;
 use header_admission::{HeaderPool, WireBuffer};
@@ -166,14 +168,27 @@ pub(crate) struct HeaderScope<'a> {
     pub(crate) admission: Option<Admission<'a>>,
 }
 /// Response text is destroyed before its associated header slot is retired.
+#[derive(Default)]
+pub(crate) struct Cors<'a>(Option<&'a str>);
+impl std::fmt::Display for Cors<'_> {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(origin) = self.0 {
+            write!(
+                out,
+                "Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n"
+            )?;
+        }
+        Ok(())
+    }
+}
 pub(crate) struct HeaderResponse<'a> {
-    pub(crate) cors: String,
+    pub(crate) cors: Cors<'a>,
     pub(crate) scope: HeaderScope<'a>,
 }
 impl HeaderResponse<'_> {
     pub(crate) fn new() -> Self {
         Self {
-            cors: String::new(),
+            cors: Cors::default(),
             scope: HeaderScope::new(),
         }
     }
@@ -239,14 +254,14 @@ pub(crate) fn read_head(input: &mut impl Transport, scope: &HeaderScope<'_>) -> 
 pub(crate) struct Head<'a> {
     pub(crate) method: &'a str,
     pub(crate) path: &'a str,
-    pub(crate) fields: HashMap<&'static str, &'a str>,
+    pub(crate) fields: HeadFields<'a>,
 }
 // Kept separate from request/field validation: the original complete Origin
 // pass has higher business-error priority than either of those later phases.
-fn visit_origin_line<'a>(
-    line: &'a str,
-    origins: &[String],
-    origin: &mut Option<&'a str>,
+fn visit_origin_line<'o>(
+    line: &str,
+    origins: &'o [String],
+    origin: &mut Option<&'o str>,
 ) -> Result<()> {
     if let Some((name, value)) = line.split_once(':')
         && name.trim().eq_ignore_ascii_case("origin")
@@ -255,10 +270,11 @@ fn visit_origin_line<'a>(
             return Err(400);
         }
         let value = value.strip_prefix(' ').unwrap_or(value);
-        if !origins.iter().any(|allowed| allowed == value) {
-            return Err(403);
-        }
-        *origin = Some(value);
+        let allowed = origins
+            .iter()
+            .find(|allowed| *allowed == value)
+            .ok_or(403_u16)?;
+        *origin = Some(allowed);
     }
     Ok(())
 }
@@ -274,11 +290,32 @@ fn field_parts(line: &str) -> Result<(&str, &str)> {
     }
     Ok((name, value))
 }
+#[cfg(test)]
 pub(crate) fn parse_head<'a>(
     bytes: &'a [u8],
     origins: &[String],
     cors: &mut String,
     data: bool,
+) -> Result<Head<'a>> {
+    parse_head_with_origin(bytes, origins, data, |origin| {
+        if let Some(origin) = origin {
+            *cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
+        }
+    })
+}
+pub(crate) fn parse_borrowed_head<'a, 'o>(
+    bytes: &'a [u8],
+    origins: &'o [String],
+    cors: &mut Cors<'o>,
+    data: bool,
+) -> Result<Head<'a>> {
+    parse_head_with_origin(bytes, origins, data, |origin| cors.0 = origin)
+}
+fn parse_head_with_origin<'a, 'o>(
+    bytes: &'a [u8],
+    origins: &'o [String],
+    data: bool,
+    accept_origin: impl FnOnce(Option<&'o str>),
 ) -> Result<Head<'a>> {
     let text = std::str::from_utf8(bytes.strip_suffix(b"\r\n\r\n").ok_or(400_u16)?)
         .map_err(|_| 400_u16)?;
@@ -286,9 +323,7 @@ pub(crate) fn parse_head<'a>(
     for line in text.split("\r\n").skip(1) {
         visit_origin_line(line, origins, &mut origin)?;
     }
-    if let Some(origin) = origin {
-        *cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
-    }
+    accept_origin(origin);
     let mut lines = text.split("\r\n");
     let mut first = lines.next().ok_or(400_u16)?.split(' ');
     let method = first.next().ok_or(400_u16)?;
@@ -306,27 +341,12 @@ pub(crate) fn parse_head<'a>(
             return Err(405);
         }
     }
-    let known = [
-        "host",
-        "content-length",
-        "transfer-encoding",
-        "content-encoding",
-        "origin",
-        "x-oasis7-signed-request",
-        "x-oasis7-session-certificate",
-        "x-oasis7-upload-token",
-        "access-control-request-method",
-        "access-control-request-headers",
-        "content-type",
-    ];
-    let mut fields = HashMap::new();
+    let mut fields = HeadFields::new();
     for line in lines {
         let (name, value) = field_parts(line)?;
-        if let Some(name) = known.iter().find(|known| name.eq_ignore_ascii_case(known))
-            && (data || *name != "content-type")
-            && fields
-                .insert(*name, value.strip_prefix(' ').unwrap_or(value))
-                .is_some()
+        if fields
+            .insert_native(name, value.strip_prefix(' ').unwrap_or(value), data)
+            .is_some()
         {
             return Err(400);
         }
@@ -395,13 +415,18 @@ pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
         options,
     })
 }
-fn request(
+fn request<'o>(
     input: &mut impl Transport,
-    origins: &[String],
-    cors: &mut String,
+    origins: &'o [String],
+    cors: &mut Cors<'o>,
     scope: &HeaderScope<'_>,
 ) -> Result<Request> {
-    get_request(parse_head(&read_head(input, scope)?, origins, cors, false)?)
+    get_request(parse_borrowed_head(
+        &read_head(input, scope)?,
+        origins,
+        cors,
+        false,
+    )?)
 }
 pub(crate) fn no_extra(input: &mut impl Transport) -> Result<()> {
     input.reject_extra()
@@ -538,7 +563,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         &'s self,
         output: &mut impl Transport,
         started: &mut bool,
-        cors: &mut String,
+        cors: &mut Cors<'s>,
         header: &mut HeaderScope<'s>,
     ) -> Result<()> {
         header.admission = Some(self.admit()?);
@@ -549,7 +574,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         &self,
         output: &mut impl Transport,
         started: &mut bool,
-        cors: &mut String,
+        cors: &mut Cors<'_>,
         request: Request,
         header: &mut HeaderScope<'_>,
         retain_tail: bool,
@@ -616,15 +641,15 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
     }
 }
 
-struct HttpReadSink<'a, 's, T: Transport> {
+struct HttpReadSink<'a, 's, 'o, T: Transport> {
     output: &'a mut T,
     started: &'a mut bool,
-    cors: &'a mut String,
+    cors: &'a mut Cors<'o>,
     metadata: Option<String>,
     admission: &'a mut Option<Admission<'s>>,
     terminal_error: &'a mut Option<io::Error>,
 }
-impl<T: Transport> crate::orthogonal_blob::ReadTransportSink for HttpReadSink<'_, '_, T> {
+impl<T: Transport> crate::orthogonal_blob::ReadTransportSink for HttpReadSink<'_, '_, '_, T> {
     fn begin_phase(
         &mut self,
         phase: &mut oasis7_cas::verified_retention::OrdinaryPhase,
@@ -657,7 +682,7 @@ impl<T: Transport> crate::orthogonal_blob::ReadTransportSink for HttpReadSink<'_
         }
         finish_output(self.output, |output| output.write_all(b"0\r\n\r\n"))?;
         drop(self.admission.take());
-        *self.cors = String::new();
+        self.cors.0 = None;
         Ok(())
     }
     fn failed(&mut self, failure: crate::orthogonal_blob::ReadFailure<'_>) {

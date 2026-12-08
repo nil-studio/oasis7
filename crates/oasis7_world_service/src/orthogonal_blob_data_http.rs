@@ -315,7 +315,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         &'s self,
         output: &mut impl Transport,
         started: &mut bool,
-        cors: &mut String,
+        cors: &mut read::Cors<'s>,
         header: &mut read::HeaderScope<'s>,
     ) -> Result<()> {
         // Lazy expiry also precedes GET/OPTIONS, so stale pending tickets cannot deny a new flow.
@@ -326,7 +326,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         }
         self.cleanup()?;
         let bytes = read::read_head(output, header)?;
-        let head = read::parse_head(&bytes, &self.get.origins, cors, true)?;
+        let head = read::parse_borrowed_head(&bytes, &self.get.origins, cors, true)?;
         if head.path != PRESIGN_PATH && head.path != UPLOAD_PATH {
             let request = read::get_request(head)?;
             drop(bytes);
@@ -524,7 +524,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         &self,
         output: &mut impl Transport,
         started: &mut bool,
-        cors: &str,
+        cors: &read::Cors<'_>,
         expected: &ExpectedStorageReply,
         tick: u64,
         result: StorageResult,

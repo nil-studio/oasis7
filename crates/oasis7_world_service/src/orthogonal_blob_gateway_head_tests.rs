@@ -1,5 +1,6 @@
 //! Frozen pre-gateway parser oracle: preserve global UTF8/Origin precedence.
 use super::*;
+use std::collections::HashMap;
 struct LegacyHead<'a> {
     method: &'a str,
     path: &'a str,
@@ -172,7 +173,21 @@ fn known_fields_and_long_ignored_values_keep_original_native_meaning() {
         let mut old_cors = String::new();
         let old = legacy_parse_head(wire.as_bytes(), &origins, &mut old_cors, data).unwrap();
         assert_eq!((head.method, head.path), (old.method, old.path));
-        assert_eq!(head.fields, old.fields);
+        for key in [
+            "host",
+            "content-length",
+            "transfer-encoding",
+            "content-encoding",
+            "origin",
+            "x-oasis7-signed-request",
+            "x-oasis7-session-certificate",
+            "x-oasis7-upload-token",
+            "access-control-request-method",
+            "access-control-request-headers",
+            "content-type",
+        ] {
+            assert_eq!(head.fields.get(key), old.fields.get(key));
+        }
         assert_eq!(cors, old_cors);
     }
 }
