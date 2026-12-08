@@ -1572,7 +1572,7 @@ class OrdinaryTargetBuildPolicy(unittest.TestCase):
         self.assertIn('lightweight', failing_profiles)
         self.assertIn('test_tier_full', failing_profiles)
 
-    def test_defers_full_tier_profile_build_only_on_clean_targeted_fast_plans(self):
+    def test_full_tier_deferral_requires_known_versioned_contract(self):
         self.write(
             'middle/Cargo.toml',
             '[package]\nname="oasis7_runtime"\nversion="0.1.0"\nedition="2024"\n'
@@ -1587,7 +1587,10 @@ class OrdinaryTargetBuildPolicy(unittest.TestCase):
             'pub fn full_only_cfg() -> u8 { 1 }\n',
         )
         self.write('scripts/ci-required-scope.json',
-                   json.dumps({'oasis7_required_packages': ['oasis7_runtime', 'oasis7_chain_runtime']}))
+                   json.dumps({'oasis7_required_packages': ['oasis7_runtime', 'oasis7_chain_runtime'],
+                               'architecture_artifact_build_policy_version': 1,
+                               'ordinary_artifact_partition_version': 2,
+                               'ordinary_controls_in_rust_baseline_version': 1}))
         self.command('git', 'add', 'scripts/ci-required-scope.json')
         self.rule['roots'] = [dict(name='oasis7_runtime', source=None)]
         self.rule['profiles'] = [
@@ -1625,6 +1628,8 @@ class OrdinaryTargetBuildPolicy(unittest.TestCase):
                 base=self.sha,
                 source=self.sha,
                 tested=self.sha,
+                test_profile_tiering_version=1,
+                test_profile_tiering='defer-full-tests',
             ),
         )
         report = self.inspect(targeted_plan)
@@ -1634,7 +1639,7 @@ class OrdinaryTargetBuildPolicy(unittest.TestCase):
         self.assertEqual(by_graph['test_tier_full']['status'], 'pass')
         self.assertEqual(by_build['test_tier_required']['status'], 'covered_by_same_run')
         self.assertEqual(by_build['test_tier_full']['status'], 'deferred_to_full')
-        self.assertEqual(by_build['test_tier_full']['build_policy'], 'full-tier-profile-deferred')
+        self.assertEqual(by_build['test_tier_full']['build_policy'], 'defer-full-tests')
         self.assertEqual(by_build['lightweight']['status'], 'pass')
         self.assertEqual(by_build['native']['status'], 'pass')
         self.assertEqual(report['timings']['deduplicated_build_profiles'], 1)
@@ -1642,16 +1647,32 @@ class OrdinaryTargetBuildPolicy(unittest.TestCase):
         self.assertEqual(report['timings']['build_profiles'], 2)
         self.assertEqual(self.cli(targeted_plan).returncode, 0)
 
-        for override in (
-            dict(fast_plan_exceptions=['workspace member Cargo manifest/lockfile changed; keep full profile checks']),
-            dict(test_policy_changed=True),
-            dict(execution_profile='candidate-full'),
-        ):
-            with self.subTest(override=override):
-                fallback_report = self.inspect(dict(targeted_plan, **override))
-                fallback_build = {row['profile']['id']: row for row in fallback_report['results'] if row.get('view') == 'build'}
-                self.assertEqual(fallback_build['test_tier_full']['status'], 'pass')
-                self.assertEqual(fallback_report['timings']['deferred_build_profiles'], 0)
+        # Older plans and unknown future tiering versions cannot borrow the
+        # removed unversioned full-tier exemption, even when ordinary groups
+        # and same-run build identities otherwise qualify.
+        for version in (None, 2):
+            with self.subTest(version=version):
+                fallback = copy.deepcopy(targeted_plan)
+                if version is None:
+                    fallback['architecture'].pop('test_profile_tiering_version')
+                    fallback['architecture'].pop('test_profile_tiering')
+                else:
+                    fallback['architecture']['test_profile_tiering_version'] = version
+                report = self.inspect(fallback)
+                builds = {row['profile']['id']: row for row in report['results']
+                          if row.get('view') == 'build'}
+                self.assertEqual(builds['test_tier_full']['status'], 'pass')
+                self.assertEqual(report['timings']['deferred_build_profiles'], 0)
+                self.assertEqual(report['evidence']['selection']['test_profile_tiering'], 'complete')
+
+        # Full-tier feature names on a production profile never authorize
+        # test deferral, even under the supported version.
+        self.rule['profiles'][-1]['mode'] = 'production'
+        production = self.inspect(targeted_plan)
+        builds = {row['profile']['id']: row for row in production['results']
+                  if row.get('view') == 'build'}
+        self.assertEqual(builds['test_tier_full']['status'], 'pass')
+        self.assertEqual(production['timings']['deferred_build_profiles'], 0)
 
 
 
