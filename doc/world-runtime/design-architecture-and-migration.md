@@ -852,7 +852,7 @@ flowchart TB
 | `oasis7_proto`、`oasis7_wasm_abi`、`oasis7_domain_types` | 预检、MemoryBudget、canonical stream/compare、领域纯类型 | Proto 提供业务无关的受控 frame/游标，WASM ABI 保有 canonical codec，原类型 owner 提供同源纯校验/default hook |
 | `oasis7_client_api` | 共用网络信封语法，但仍有整包 Value | native 完整共享 Action seed、实际需要的布局/元数据和借用 grammar；不拥有 WorldState 持久信封，不依赖 WorldState/Runtime |
 | `oasis7_world_state` | 已合入 [控制页原件 DATA reader](runtime/incremental-world-state-storage.design.md#iws-action-original-reader)，局部递归生成 | 保留本地 ActionEnvelope、CommittedRecipeOrigin、页/slot/root/IO 与保费 raw owner；同帧组合共享 seed；不恢复逐 Action 持久 leaf，不授予执行/GC 权力 |
-| `oasis7_world_service` | 现行普通 Serde 网络 adapter | 真实请求使用共享 seed 与自身 DTO/信封，保留 [网络协议边界](design.md#des-runtime-orthogonal-wire-v2)、版本、签名、资源、错误和历史兼容合同 |
+| `oasis7_world_service` | 现行普通 Serde 网络 adapter | 真实请求使用共享 seed 与自身 DTO/信封，遵循 [网络协议边界](design.md#des-runtime-orthogonal-wire-v2) 的严格 canonical 准入及版本、签名、资源和错误合同，不兼容旧网络编码 |
 | `oasis7_runtime` | ordinary 与 module tick 有不同编排，原 staged transaction 已有权威边界 | 内部类型化领域命令/已验证上下文，复用原 prepare/install/commit；业务 handler 不另建权威；[模块订阅](module/module-subscription-filters.design.md#des-filter-001) 与 [Guest ABI](wasm/wasm-sdk.design.md#sdk-wire-owner) 不变 |
 
 实际编译依赖沿现有 WorldState(native)→Client API→Agent API/Proto/WASM ABI，WorldService 复用 Client API；不引入反向业务依赖或为解决 orphan rule 搬迁持久信封。共享层不反向了解状态记录、服务 DTO 或执行资格。架构环与 PR 白名单按[现行切片规范](../engineering/workflow/pr-slicing-and-circuit-breaker.md)独立核对，不能由 Cargo 边合法性推导任意跨环同片修改。
@@ -866,7 +866,7 @@ Rule 模块的原选择、订阅验证及[过滤拒绝次序](module/module-subs
 - 选定 Proto 私有字段/构造的 `DecodeFrame` + 无捕获函数指针根构造，Client API 使用私有 seed trait 或本地 seed 类型处理孤儿规则；不把 Proto trait 交给下游任意实现外部类型。根入口借用 caller 同一 MemoryBudget、连续 Work 与取消，不另建预算池；WorldState 保留自己的 operation/IO/poison 与本地信封组合。
 - 根 frame 先建立，逐次分配前预留并同池累加 reservation；中间 typed child 仅在受审根构造链内构造，全部校验成功后整棵值一次 retain 为 `ReservedValue<T>`。原 raw、部分 typed、索引与 compare scratch 实际重叠时累计收费；Err、取消、panic unwind 时先析构值再返费。具体可见性、签名及可信根集合须经跨 crate 编译和反例确认后才可成为共享接口。
 - 无捕获 `fn` 只消除局部捕获外部容器的直接逃逸，不证明任意安全 Rust 回调无全局副作用、`mem::forget`、clone/内部可变性或通过 verify/cancel 转移对象。公开普通消费入口仅返回保费 owner；封闭构造/验证调用链须限制和审查，verify 只读无未计费复制或缓存，取消仅提供检查能力。不公开任意 T/closure 生产扩展、裸 child 脱离 frame、unchecked unreserve 或通用 into_inner；无法证明组合安全则收窄具体 owner 根函数并复审，不改走移动持久信封的方案。
-- 物理 root/range/hash、IO 与资格检查仍在原 owner；借用 CBOR span 预检、tag/data（含 data-first）、typed 构造、适用 canonical/协议校验后才返回 DATA。资源耗尽/取消为 fatal，不能降级成格式失败触发不计费重试；未知 schema/custom/目标资格 fail closed。[存储严格合同](runtime/incremental-world-state-storage.design.md#iws-action-original-reader) 和 [网络兼容合同](design.md#des-runtime-orthogonal-wire-v2) 各自保持，不一概强制网络 canonical。
+- 物理 root/range/hash、IO 与资格检查仍在原 owner；借用 CBOR span 预检、tag/data（含 data-first）、typed 构造、适用 canonical/协议校验后才返回 DATA。资源耗尽/取消为 fatal，不能降级成格式失败触发不计费重试；未知 schema/custom/目标资格 fail closed。[存储严格合同](runtime/incremental-world-state-storage.design.md#iws-action-original-reader) 保持不变；[网络准入合同](design.md#des-runtime-orthogonal-wire-v2) 同样要求精确 typed canonical CBOR。共享现有受控根，不新增兼容 scanner 或 compare bypass；实际 producer 与完整 typed consumer 联合验收后才切流，保留历史已签名/已提交原件身份，不用忽略 side DTO 的投影比较完整原件。
 - 预算只覆盖受管理内存分配和已规定的 Work/IO，非 allocator 元数据、栈、TLS/内核或全进程 RSS。具体容量/容器与工具链资格见[控制页 reader 合同](runtime/incremental-world-state-storage.design.md#iws-action-original-reader)；共享 native 资格不能推断 wasm32 资格。
 
 **多根组合与收费归属（target）**：共享的是类型闭包和受控构造基元，而不是所有持久根或一个跨层提交 owner。WorldState 当前四种根使用同一局部 typed reader；另外的 Grant JSON 与 ModuleOutput wire profile 保持各自 grammar 和资格，不随 Action 闭包搬迁。

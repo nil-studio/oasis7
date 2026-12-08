@@ -5985,6 +5985,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_formal_fixture_source"
+version = "0.1.0"
+
+[[package]]
+name = "oasis7_formal_fixture_support"
+version = "0.1.0"
+dependencies = [
+ "oasis7_formal_protocol",
+]
+
+[[package]]
 name = "oasis7_formal_protocol"
 version = "0.1.0"
 dependencies = [

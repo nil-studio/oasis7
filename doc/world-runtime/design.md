@@ -199,6 +199,14 @@ World 的会话权威视图从当前注册表读取原证书、epoch、key、sco
    - 每隔 `K` 个 Tick（默认 `1,000` Ticks），Tick 主线程调用 `snapshot_view()` 在 `< 1 ms` 内切出只读 `SnapshotView` 与 `DedupTable` 克隆，交由后台低优先级线程拆分为 `256 KiB` 内容寻址块写入 `oasis7_cas`。
    - 全部块刷盘后，生成 `CheckpointManifest { tick, leader_epoch, state_root, dedup_table_cid, world_chunk_cids, module_store_cid, wal_next_offset }`，通过 `write tmp -> fsync -> atomic rename` 原子覆盖 `LATEST_CHECKPOINT`，并异步清理早于保留策略水位的旧 WAL 段。历史完整事件与账单明细按 `10,000` Ticks 区间独立归档为只读分段，绝不驻留热状态树。
 
+#### 现行 Chain Host 文件发布耐久边界（#7865）
+
+现行 `oasis7_chain_runtime::host::runtime_file_io::write_bytes_atomic` 被执行桥状态、检查点 manifest 与 `checkpoints/latest.json` 的生产写入共同消费。此路径不是新的 Stage S1 `CommandWal`/Host，也不将桥状态缓存当作提交权威。Unix 的成功返回要求临时文件完整写入并 `sync_all`，同父目录 rename 后同步实际父目录及其所有祖先；调用者先创建的检查点层级也必须包含在该 namespace 屏障内。文件同步失败不替换原目的；rename 后的任何同步失败是发布状态未知，必须向上传播，不能回滚可见新原件、当成未发生或在该函数内盲重试。检查点调用链只有收到成功后才能继续后续退休动作。
+
+Windows 保留原合法可写路径与标准 rename 接受域，增加实际文件 `sync_all`；本路径不因此获得 Unix 目录 fsync 或掉电 namespace 证明，也不假借 `PrivateDirectory` 资格。将来需要这种更强前提的消费者必须持有独立、真实的 namespace 能力，不可仅凭此函数的 `Ok(())` 授予 Stage S1 检查点退休或 GC 权限。未支持目录同步的 Unix 文件系统以实际错误拒绝确认，不伪造成功。
+
+进程中断验收通过真实检查点 publisher、原 CAS Snapshot/Journal、Host writer lock 与新 PID 原件重建消费该路径；覆盖临时文件写完、文件同步、rename、namespace 同步及成功返回后五个窗口，并验证第二写者被拒。该验收只证明受测进程故障边界，不把 `SIGKILL` 结果冒充断电实验或物理设备遵守同步的证明。实际 Stage S1 WAL/guard、Host ledger、完整混合 E、ACK 和 CheckpointWorker 的验收仍由 #7865/#7990 承接。
+
 <a id="des-runtime-trusted-ack-anchor-v1"></a>
 #### 4.2.1 可信 ACK 边界与分段 guard
 仅LATEST检查点tick不能证明最新ACK；旧WAL原语的外部floor参数测试不证明生产来源。生产恢复必须读取同world完整身份、同已发布inventory及当前segment所绑定的持久guard，缺失/撕裂/不匹配不默认0、不枚举目录猜head、不退回较旧guard。此设计依赖已验证的平台文件/目录durability及独占writer合同；不声称抵抗把全部已同步介质一致回滚的设备失约。新segment元数据显式版本化，既有32B O7W1帧不改，旧无guard原语只可在显式可信floor模式使用，不作为新生产profile自动兼容。
@@ -588,7 +596,9 @@ admission 前验证 target world 身份，receipt 与 parent/history/result 保�
 
 **与 Action 共享解码的关系**（目标）：公共 Stage S1 `IntentEnvelope`、共识/服务网络 payload envelope 与 WorldState 持久 `ActionEnvelope` 为不同 owner/身份/签名契约，不合并成一个通用信封。[共享 Action seed](design-architecture-and-migration.md#runtime-action-schema-and-execution) 只在各入口适用的受控类型解码中复用。意图原件仍硬限整包≤4096B、最多8 BlobRef，大资产带外 CAS，网关按本节早拒；模块、传输和父 MemoryBudget 及当前授权不变。历史控制页原件的逻辑长度不受公共意图 4KiB 或物理块长截断。
 
-WorldService / Client API 的共识 payload 目标以一次完整预检及借用顶层 map span 判定版本/origin/信封形态，不创建整包 `serde_cbor::Value`。保留合法 legacy bare Action、V1/V2、Auth、cleanup 和上层具体 DTO 的原协议分支；V2 origin 必须与 ScheduleRecipe 绑定，null/错误绑定及已识别非法新信封不得降级。预算耗尽、取消、IO 或资格失败为 fatal，不得当普通格式拒绝再尝试未计费 decoder。SnapshotView 严格 canonical；现行普通网络 `serde_cbor::to_vec` V1/V2/legacy 不无条件增加 canonical equality，cleanup_v2 继续要求精确 typed canonical。新 bounded grammar 对 indefinite、重复键、未知字段 fail closed；切换前独立盘点现行接受集合，真实兼容冲突按协议 owner 显式决策/版本化或保留独立旧入口，不在新受控入口接无预算 fallback。该目标需要真实生产 WorldService 请求、旧新 bytes/签名差分及同池连续预算反例，现行两入口差分不表示已经共享生产 decoder 或已完成 Stage S1 默认 Host 准入。
+WorldService / Client API 的共识 payload 目标仅接受当前类型 owner 定义的精确 typed canonical CBOR（#8337、#8285 用户裁定：不兼容旧网络编码格式）。复用既有 strict preflight、Proto 受控根及共享 Action seed；不建立宽松 L0 scanner、canonical bypass、整包 `serde_cbor::Value` 或未计费 fallback。合法 V1/V2、Auth、cleanup 和上层具体 DTO 的业务、权限与签名合同不因编码收敛而改变；V2 origin 必须与 ScheduleRecipe 绑定，null/错误绑定及已识别非法信封不得降级。旧 bare Action 等历史协议形态仅在核实真实当前生产者/消费者与 owner 合同后决定是否退役，不为宽松编码保留独立生产 decoder。所有适用网络入口执行精确 canonical 校验，拒绝非最短编码、indefinite、重复键、未知字段、非 schema 形态及尾随数据；预算耗尽、取消、IO 或资格失败为 fatal，不得重试。SnapshotView 的严格存储原件合同不变。
+
+切流前，真实网络 producer（含当前 `encode_consensus_action_payload` 的普通 `serde_cbor::to_vec`）须与 consumer 同步收敛至既有 canonical encoder，并核对 Node 等其他入口；不得静默重编码已签名、已提交或历史存储原件及其 hash/identity。完整 typed DTO 归原 owner，忽略 side payload 的 projection 不可作为完整原件 canonical 比较或执行准入。用现行合法请求、独立 ABI/签名/Guest oracle、旧格式拒绝、同池 raw/typed/compare/IO/取消反例及真实 producer→consumer 验证切流；仅 oracle/单端成功不证明生产路径已切换。Stage S1 原权威与资源边界不变。
 
 正式正交控制请求沿既有 `SignedReadRequest` 与 `world_service::signing_bytes(route, request)` 的 canonical CBOR签名像。Authority/Presign/Resume 的nonce在JSON中必须为规范十进制字符串（拒绝数字、负号、前导零及u64溢出），在非human-readable canonical CBOR中保持原u64整数，不能把response的字符串编码无意替换现有请求签名像。该新请求wire未从旧donor发布；双序列化必须用固定MAX nonce签名像与跨语言BigInt/Ed25519向量验证。request outer与inner均有限、拒绝重复及未知字段，strict Ed25519验签拒绝弱key；master authority查询要求签名key精确等于actor，session控制要求真实注册表的epoch/key/完整证书摘要/scope/quota与Host durable tick。服务响应复用既有7992的完整world/genesis/service/route及exact raw signed HTTP request bytes绑定；presign数据结果由完整HTTP消费者定义并签名，不从DedupSlot制造历史proof或扩充既有response放松校验。
 
