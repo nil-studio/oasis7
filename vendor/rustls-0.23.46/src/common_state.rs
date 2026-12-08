@@ -1,5 +1,6 @@
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::ops::Range;
 
 use pki_types::CertificateDer;
 
@@ -12,6 +13,7 @@ use crate::log::{debug, error, warn};
 use crate::msgs::alert::AlertMessagePayload;
 use crate::msgs::base::Payload;
 use crate::msgs::codec::Codec;
+use crate::msgs::deframer::buffers::Locator;
 use crate::msgs::enums::{AlertLevel, KeyUpdateRequest};
 use crate::msgs::fragmenter::MessageFragmenter;
 use crate::msgs::handshake::{CertificateChain, HandshakeMessagePayload, ProtocolName};
@@ -199,6 +201,7 @@ impl CommonState {
         mut state: Box<dyn State<Data>>,
         data: &mut Data,
         sendable_plaintext: Option<&mut ChunkVecBuffer>,
+        borrowed_plaintext: Option<&mut BorrowedPlaintext>,
     ) -> Result<Box<dyn State<Data>>, Error> {
         // For TLS1.2, outside of the handshake, send rejection alerts for
         // renegotiation requests.  These can occur any time.
@@ -219,6 +222,7 @@ impl CommonState {
             common: self,
             data,
             sendable_plaintext,
+            borrowed_plaintext,
         };
         match state.handle(&mut cx, msg) {
             Ok(next) => {
@@ -955,6 +959,26 @@ pub(crate) struct Context<'a, Data> {
     /// Buffered plaintext. This is `Some` if any plaintext was written during handshake and `None`
     /// otherwise.
     pub(crate) sendable_plaintext: Option<&'a mut ChunkVecBuffer>,
+    pub(crate) borrowed_plaintext: Option<&'a mut BorrowedPlaintext>,
+}
+
+impl<Data> Context<'_, Data> {
+    pub(crate) fn receive_tls13_server_plaintext(&mut self, bytes: Payload<'_>) {
+        match (self.borrowed_plaintext.as_deref_mut(), bytes) {
+            (Some(plaintext), Payload::Borrowed(bytes)) if plaintext.input.fully_contains(bytes) => {
+                self.common.temper_counters.received_app_data();
+                if !bytes.is_empty() {
+                    plaintext.record = Some(plaintext.input.locate(bytes));
+                }
+            }
+            (_, bytes) => self.common.take_received_plaintext(bytes),
+        }
+    }
+}
+
+pub(crate) struct BorrowedPlaintext {
+    pub(crate) input: Locator,
+    pub(crate) record: Option<Range<usize>>,
 }
 
 /// Side of the connection.
