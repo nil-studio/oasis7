@@ -71,6 +71,7 @@ fn source() -> World {
         .push_back(DomainEvent::AgentRegistered {
             agent_id: REQUESTER.into(),
             pos: GeoPos::new(0, 0, 0),
+            registration_contract_version: 0,
         });
     world
 }
@@ -112,7 +113,6 @@ fn product_summary_quality_and_mailbox_match_real_hot_publication() {
         |frame, _| {
             let now = frame.clock.time();
             hot.state.time = now;
-            let base = frame.agents.projection_base();
             for (index, (kind, count)) in [("ore", 2), ("ore", 2), ("plate", 3)]
                 .into_iter()
                 .enumerate()
@@ -132,6 +132,7 @@ fn product_summary_quality_and_mailbox_match_real_hot_publication() {
                 hot.append_event(expected, None).unwrap();
                 frame
                     .contribute(|ctx| {
+                        let base = frame.agents.projection_base();
                         let actual = frame.products.latest(&base.state, ctx)?.unwrap();
                         assert_eq!(actual.product_id, kind);
                         let resources = BTreeMap::new();

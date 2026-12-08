@@ -258,20 +258,23 @@ impl<'a> AgentRows<'a> {
             }
             pay_lookup(self.mailboxes.len(), id, ctx)?;
             let old = self.mailboxes.get(id);
-            let change = if let Some(old) = old {
-                if !old.fee.uses_budget(ctx.memory_budget())
+            if old.is_some_and(|old| {
+                !old.fee.uses_budget(ctx.memory_budget())
                     || !old._key_fee.uses_budget(ctx.memory_budget())
-                {
-                    return Err(PagedActionError::Invalid(
-                        "tick existing mailbox owner pool",
-                    ));
-                }
-                MailboxChange::Append(old.value.prepare_append(event, maximum, ctx)?)
-            } else {
-                let mut delta = MailboxDelta::new(maximum, ctx)?;
-                delta.prepare_append(event, maximum, ctx)?.apply(&mut delta);
-                MailboxChange::Create(delta)
-            };
+            }) {
+                return Err(PagedActionError::Invalid(
+                    "tick existing mailbox owner pool",
+                ));
+            }
+            let fresh = old
+                .is_none()
+                .then(|| MailboxDelta::new(maximum, ctx))
+                .transpose()?;
+            let target = old
+                .map(|old| &old.value)
+                .or(fresh.as_ref())
+                .expect("existing or fresh mailbox");
+            let append = target.prepare_append(event, maximum, ctx)?;
             let count = self
                 .mailboxes
                 .len()
@@ -284,8 +287,12 @@ impl<'a> AgentRows<'a> {
                 ctx,
             )?;
             let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
-            let update = Update::new(id, Admitted::new(change, marker), ctx)?;
-            Ok(Some(PreparedAgentMailbox { update, growth }))
+            let update = Update::new(id, Admitted::new(append, marker), ctx)?;
+            Ok(Some(PreparedAgentMailbox {
+                update,
+                fresh,
+                growth,
+            }))
         })
     }
 
@@ -538,13 +545,9 @@ impl AgentRows<'_> {
     }
 }
 
-enum MailboxChange {
-    Create(MailboxDelta),
-    Append(PreparedMailboxAppend),
-}
-
 pub(super) struct PreparedAgentMailbox {
-    update: Update<MailboxChange>,
+    update: Update<PreparedMailboxAppend>,
+    fresh: Option<MailboxDelta>,
     growth: MapGrowth,
 }
 
@@ -553,29 +556,27 @@ impl PreparedAgentMailbox {
         self.growth.apply(&mut rows.mailbox_structure);
         let Update {
             key,
-            value,
+            value: prepared,
             fee,
             _key_fee,
         } = self.update;
-        match value {
-            MailboxChange::Create(value) => {
-                rows.mailboxes.insert(
-                    key,
-                    Update {
-                        key: String::new(),
-                        value,
-                        fee,
-                        _key_fee,
-                    },
-                );
-            }
-            MailboxChange::Append(prepared) => {
-                let target = rows
-                    .mailboxes
-                    .get_mut(&key)
-                    .expect("previously read mailbox");
-                prepared.apply(&mut target.value);
-            }
+        if let Some(mut value) = self.fresh {
+            prepared.apply(&mut value);
+            rows.mailboxes.insert(
+                key,
+                Update {
+                    key: String::new(),
+                    value,
+                    fee,
+                    _key_fee,
+                },
+            );
+        } else {
+            let target = rows
+                .mailboxes
+                .get_mut(&key)
+                .expect("previously read mailbox");
+            prepared.apply(&mut target.value);
         }
     }
 }
