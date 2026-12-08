@@ -241,12 +241,8 @@ fn pending_proposal_handoff_keeps_aggregate_reservation_until_payload_drop() {
 
 #[test]
 fn pending_merge_keeps_first_original_allocation_and_refunds_duplicate() {
-    let first = NodeConsensusAction::from_payload(
-        1,
-        "player".to_string(),
-        vec![0x11; 16],
-    )
-    .expect("first");
+    let first =
+        NodeConsensusAction::from_payload(1, "player".to_string(), vec![0x11; 16]).expect("first");
     let duplicate = first.clone();
     let payload = first.payload_cbor.as_ptr();
     let hash = first.payload_hash.as_ptr();
