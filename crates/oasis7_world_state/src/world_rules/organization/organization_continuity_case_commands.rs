@@ -207,7 +207,12 @@ fn checked_case<'a>(
     let case = facts
         .get_case(key, meter)?
         .ok_or_else(|| invalid("organization_continuity_case_missing"))?;
-    if case.revision != expected_revision || case.phase == OrganizationContinuityPhaseV1::Resolved {
+    if case.revision != expected_revision
+        || matches!(
+            case.phase,
+            OrganizationContinuityPhaseV1::Resolved | OrganizationContinuityPhaseV1::Cancelled
+        )
+    {
         return Err(invalid("organization_continuity_case_stale_or_terminal").into());
     }
     Ok(case)

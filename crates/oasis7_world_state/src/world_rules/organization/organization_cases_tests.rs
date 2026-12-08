@@ -447,11 +447,13 @@ fn ordered_settlement_cancels_aliased_notice_before_its_deadline() {
         unreachable!()
     };
     *actor_id = "external".into();
-    continuity_mut(&mut base)
+    let registration = continuity_mut(&mut base)
         .registrations
         .get_mut("org")
-        .unwrap()
-        .activity_evidence_complete_through_world_tick = 8;
+        .unwrap();
+    registration.activity_evidence_complete_through_world_tick = 7;
+    registration.activity_close_cursor_world_tick = 7;
+    registration.activity_evidence_paused_reason = None;
     let resume = OrganizationActivityReceiptV1 {
         source_ref: "qualifying-resume".into(),
         world_tick: 8,
@@ -465,6 +467,11 @@ fn ordered_settlement_cancels_aliased_notice_before_its_deadline() {
         .entry("org".into())
         .or_default()
         .insert("authoritative-receipt-key".into(), resume.clone());
+    assert!(matches!(PreparedWorldRule::prepare(&expected, &event, 8),
+        Err(WorldError::ResourceBalanceInvalid { reason })
+            if reason == "organization_notice_window_pending"));
+    let close_event = close(&expected, 8, 10);
+    hot_install(&mut expected, &close_event, 8);
     hot_install(&mut expected, &event, 8);
 
     let pool = MemoryBudget::new(LIMIT, 0).unwrap();
@@ -505,14 +512,31 @@ fn ordered_settlement_cancels_aliased_notice_before_its_deadline() {
         8,
         "organization_continuity_case_stale_or_terminal",
     );
+    reject(
+        &mut ctx,
+        read,
+        &event,
+        8,
+        "organization_notice_window_pending",
+    );
+    let covered = ctx
+        .prepare_organization_activity_close(read, &close_event, 8, LIMIT)
+        .unwrap()
+        .unwrap();
+    let covered_stages = [
+        settled[0],
+        settled[1],
+        OrganizationActivityStage::Close(covered.change()),
+    ];
     let cancellation = ctx
-        .prepare_organization_case(read, &event, 8, LIMIT)
+        .prepare_organization_case(read.with_staged_activity(&covered_stages), &event, 8, LIMIT)
         .unwrap()
         .unwrap();
     assert_eq!(cancellation.change().receipt.1.result_id, alias);
     let after = [
-        settled[0],
-        settled[1],
+        covered_stages[0],
+        covered_stages[1],
+        covered_stages[2],
         OrganizationActivityStage::Case(cancellation.change()),
     ];
     reject(
@@ -520,7 +544,7 @@ fn ordered_settlement_cancels_aliased_notice_before_its_deadline() {
         read.with_staged_activity(&after),
         &advance(alias, 3),
         8,
-        "organization_phase_not_advanceable",
+        "organization_continuity_case_stale_or_terminal",
     );
     let mut fee = pool.reserve(0, MemoryClass::Ordinary).unwrap();
     install_case(&mut base, paid_notice.transfer_into(&mut fee).unwrap());
@@ -529,6 +553,7 @@ fn ordered_settlement_cancels_aliased_notice_before_its_deadline() {
         .entry("org".into())
         .or_default()
         .insert("authoritative-receipt-key".into(), resume);
+    install_close(&mut base, covered.transfer_into(&mut fee).unwrap());
     install_case(&mut base, cancellation.transfer_into(&mut fee).unwrap());
     let case = &continuity(&base).cases[alias];
     assert_eq!(case.case_id, embedded);
@@ -544,6 +569,29 @@ fn ordered_settlement_cancels_aliased_notice_before_its_deadline() {
         ]
     );
     assert_bytes(&base, &expected);
+
+    let mut bad_notice = notice(alias, &continuity(&base).cases[alias], BTreeSet::new());
+    let DomainEvent::WorldRuleCommitted { request_id, .. } = &mut bad_notice else {
+        unreachable!()
+    };
+    *request_id = "notice-terminal".into();
+    continuity_mut(&mut base)
+        .registrations
+        .get_mut("org")
+        .unwrap()
+        .manifest_root = "drift".into();
+    for event in [&advance(alias, 3), &bad_notice] {
+        let reason = "organization_continuity_case_stale_or_terminal";
+        reject(
+            &mut ctx,
+            OrganizationAvailabilityRead::from_world(&base),
+            event,
+            8,
+            reason,
+        );
+        assert!(matches!(PreparedWorldRule::prepare(&base, event, 8),
+            Err(WorldError::ResourceBalanceInvalid { reason: observed }) if observed == reason));
+    }
 }
 
 #[test]
