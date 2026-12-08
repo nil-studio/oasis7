@@ -77,6 +77,11 @@ mod module_event;
 
 // dark: #8600
 #[allow(dead_code)]
+#[path = "capability_authorization_module_instance_schedule.rs"]
+pub(in crate::world) mod module_instance_schedule;
+
+// dark: #8600
+#[allow(dead_code)]
 #[path = "capability_authorization_module_charge.rs"]
 mod module_charge;
 
