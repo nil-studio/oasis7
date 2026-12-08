@@ -1,0 +1,479 @@
+//! Latest gameplay voting rows and one detached, paid Tick contribution.
+use super::super::{Admitted, Update};
+use super::{
+    FrontData, TickFrame,
+    agents::{AgentRows, PreparedBuildActor, pay_lookup},
+    build_factory::MapGrowth,
+};
+use crate::world::{
+    effect_event_stage::StageError,
+    gameplay_vote_admission::{PaidVoteAdmissionRows, VoteRequest, prepare_vote_admission},
+    paged_actions::PagedActionError,
+    paid_diagnostic,
+};
+use crate::{
+    Action, DomainEvent, GovernanceProposalState, GovernanceVoteBallotState, WorldError, WorldState,
+};
+use oasis7_formal_protocol::{
+    incremental_state::MerkleNodeReader,
+    incremental_value::{ValueNodeReader, ValueNodeWriter},
+};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
+use oasis7_world_state::{
+    control_page_cbor::{ControlPageContext, OwnedTickDomainEvent},
+    world::governance_vote_transition::{
+        VoteReplayError, VoteReplayInput, VoteReplayPlan, VoteReplayRead, plan_vote_replay,
+    },
+};
+use std::{
+    collections::{BTreeMap, btree_map::Entry},
+    mem::size_of,
+};
+
+type Result<T> = std::result::Result<T, PagedActionError>;
+
+fn invalid() -> PagedActionError {
+    PagedActionError::Invalid("tick Gameplay vote capacity or source pool")
+}
+
+/// Latest proposal produced by the same private ordinary frame. The later
+/// open/finalize stage keeps the graph and supplies a funded borrowed view.
+/// A row from a different pool cannot become authorization for a vote.
+pub(super) struct GameplayProposalEvidence<'a> {
+    pub(super) outer_key: &'a str,
+    pub(super) proposal: &'a GovernanceProposalState,
+}
+
+struct ProposalVotes {
+    ballots: BTreeMap<String, Update<GovernanceVoteBallotState>>,
+    tallies: BTreeMap<String, Update<Option<u64>>>,
+    total_weight: u64,
+    updated_at: u64,
+    ballot_nodes: Option<MemoryReservation>,
+    tally_nodes: Option<MemoryReservation>,
+    _outer_key: MemoryReservation,
+}
+
+impl ProposalVotes {
+    fn new(key: MemoryReservation) -> Self {
+        Self {
+            ballots: BTreeMap::new(),
+            tallies: BTreeMap::new(),
+            total_weight: 0,
+            updated_at: 0,
+            ballot_nodes: None,
+            tally_nodes: None,
+            _outer_key: key,
+        }
+    }
+}
+
+pub(super) struct GameplayVoteRows<'a> {
+    base: &'a WorldState,
+    rows: BTreeMap<String, ProposalVotes>,
+    nodes: Option<MemoryReservation>,
+    pool: MemoryBudget,
+}
+
+impl<'a> GameplayVoteRows<'a> {
+    pub(super) fn new(base: &'a WorldState, pool: &MemoryBudget) -> Self {
+        Self {
+            base,
+            rows: BTreeMap::new(),
+            nodes: None,
+            pool: pool.clone(),
+        }
+    }
+
+    fn row<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&ProposalVotes>> {
+        ctx.qualify_owned_control_allocations()?;
+        if !self.pool.same_pool(ctx.memory_budget())
+            || self
+                .nodes
+                .as_ref()
+                .is_some_and(|fee| !fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(invalid());
+        }
+        pay_lookup(self.rows.len(), key, ctx)?;
+        let row = self.rows.get(key);
+        if row.is_some_and(|row| !row._outer_key.uses_budget(ctx.memory_budget())) {
+            return Err(invalid());
+        }
+        Ok(row)
+    }
+
+    fn prepare<C: FnMut() -> bool>(
+        &self,
+        input: VoteReplayInput<'_>,
+        plan: VoteReplayPlan<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedGameplayVote> {
+        let previous_row = self.row(input.proposal_key, ctx)?;
+        let outer_count = self
+            .rows
+            .len()
+            .checked_add(usize::from(previous_row.is_none()))
+            .ok_or_else(invalid)?;
+        pay_lookup(outer_count, input.proposal_key, ctx)?;
+        ctx.charge_work(1, input.proposal_key.len() as u64)?;
+        let outer_fee = ctx
+            .memory_budget()
+            .reserve(input.proposal_key.len(), MemoryClass::Ordinary)?;
+        let outer_growth =
+            MapGrowth::prepare::<String, ProposalVotes, _>(outer_count, self.nodes.as_ref(), ctx)?;
+        let ballot_count = previous_row.map_or(0, |row| row.ballots.len());
+        let add_ballot = match previous_row {
+            Some(row) => {
+                pay_lookup(ballot_count, input.voter, ctx)?;
+                !row.ballots.contains_key(input.voter)
+            }
+            None => true,
+        };
+        let ballot_count = ballot_count
+            .checked_add(usize::from(add_ballot))
+            .ok_or_else(invalid)?;
+        let ballot_growth = MapGrowth::prepare::<String, Update<GovernanceVoteBallotState>, _>(
+            ballot_count,
+            previous_row.and_then(|row| row.ballot_nodes.as_ref()),
+            ctx,
+        )?;
+        pay_lookup(ballot_count, input.voter, ctx)?;
+        pay_lookup(ballot_count, input.voter, ctx)?;
+        ctx.charge_work(1, plan.option.len() as u64)?;
+        let ballot_fee = ctx
+            .memory_budget()
+            .reserve(plan.option.len(), MemoryClass::Ordinary)?;
+        let ballot = Update::new(
+            input.voter,
+            Admitted::new(
+                GovernanceVoteBallotState {
+                    option: plan.option.into(),
+                    weight: plan.weight,
+                    voted_at: plan.updated_at,
+                },
+                ballot_fee,
+            ),
+            ctx,
+        )?;
+
+        let mut tally_count = previous_row.map_or(0, |row| row.tallies.len());
+        for option in [
+            Some(plan.option),
+            plan.previous_tally.map(|change| change.option),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            pay_lookup(tally_count, option, ctx)?;
+            let new_key = previous_row.is_none_or(|row| !row.tallies.contains_key(option));
+            tally_count = tally_count
+                .checked_add(usize::from(new_key))
+                .ok_or_else(invalid)?;
+        }
+        let tally_growth = MapGrowth::prepare::<String, Update<Option<u64>>, _>(
+            tally_count,
+            previous_row.and_then(|row| row.tally_nodes.as_ref()),
+            ctx,
+        )?;
+        let mut tally = |option: &str, amount| {
+            pay_lookup(tally_count, option, ctx)?;
+            pay_lookup(tally_count, option, ctx)?;
+            let fee = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+            Update::new(option, Admitted::new(amount, fee), ctx)
+        };
+        let next_tally = tally(plan.option, Some(plan.tally))?;
+        let old_tally = plan
+            .previous_tally
+            .map(|change| tally(change.option, change.amount))
+            .transpose()?;
+
+        Ok(PreparedGameplayVote {
+            proposal_key: input.proposal_key.to_owned(),
+            ballot,
+            next_tally,
+            old_tally,
+            total_weight: plan.total_weight,
+            updated_at: plan.updated_at,
+            ballot_growth,
+            tally_growth,
+            outer_growth,
+            outer_fee,
+        })
+    }
+}
+
+struct PreparedGameplayVote {
+    proposal_key: String,
+    ballot: Update<GovernanceVoteBallotState>,
+    next_tally: Update<Option<u64>>,
+    old_tally: Option<Update<Option<u64>>>,
+    total_weight: u64,
+    updated_at: u64,
+    ballot_growth: MapGrowth,
+    tally_growth: MapGrowth,
+    outer_growth: MapGrowth,
+    outer_fee: MemoryReservation,
+}
+
+impl PreparedGameplayVote {
+    fn apply(self, latest: &mut GameplayVoteRows<'_>) {
+        fn replace<V>(rows: &mut BTreeMap<String, Update<V>>, mut update: Update<V>) {
+            drop(rows.remove_entry(&update.key));
+            let key = std::mem::take(&mut update.key);
+            rows.insert(key, update);
+        }
+
+        self.outer_growth.apply(&mut latest.nodes);
+        let current = match latest.rows.entry(self.proposal_key) {
+            Entry::Vacant(entry) => entry.insert(ProposalVotes::new(self.outer_fee)),
+            Entry::Occupied(entry) => {
+                drop(self.outer_fee);
+                entry.into_mut()
+            }
+        };
+        self.ballot_growth.apply(&mut current.ballot_nodes);
+        self.tally_growth.apply(&mut current.tally_nodes);
+        replace(&mut current.ballots, self.ballot);
+        if let Some(old) = self.old_tally {
+            replace(&mut current.tallies, old);
+        }
+        replace(&mut current.tallies, self.next_tally);
+        current.total_weight = self.total_weight;
+        current.updated_at = self.updated_at;
+    }
+}
+
+struct VoteRead<'row, 'world> {
+    agents: &'row AgentRows<'world>,
+    votes: &'row GameplayVoteRows<'world>,
+    proposal: Option<&'row ReservedValue<GameplayProposalEvidence<'row>>>,
+}
+
+impl<'row> PaidVoteAdmissionRows<'row> for VoteRead<'row, '_> {
+    fn has_voter<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        self.agents.build_actor_exists(id, ctx)
+    }
+
+    fn proposal<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&'row GovernanceProposalState>> {
+        if let Some(hint) = self.proposal {
+            ctx.charge_work(
+                1,
+                (hint.outer_key.len() as u64).saturating_add(key.len() as u64),
+            )?;
+            if !hint.uses_budget(ctx.memory_budget()) {
+                return Err(invalid());
+            }
+            if hint.outer_key == key {
+                return Ok(Some(hint.proposal));
+            }
+        }
+        let source = &self.votes.base.governance_proposals;
+        pay_lookup(source.len(), key, ctx)?;
+        Ok(source.get(key))
+    }
+}
+
+struct ReplayRead<'row, 'world, 'c, 'ctx, C> {
+    latest: &'row VoteRead<'row, 'world>,
+    ctx: &'c mut ControlPageContext<'ctx, C>,
+}
+
+fn update_value<'a, V, C: FnMut() -> bool>(
+    update: &'a Update<V>,
+    ctx: &ControlPageContext<'_, C>,
+) -> Result<&'a V> {
+    if !update.fee.uses_budget(ctx.memory_budget())
+        || !update._key_fee.uses_budget(ctx.memory_budget())
+    {
+        return Err(invalid());
+    }
+    Ok(&update.value)
+}
+
+impl<'row, C: FnMut() -> bool> VoteReplayRead<'row> for ReplayRead<'row, '_, '_, '_, C> {
+    type Error = PagedActionError;
+
+    fn charge_work(&mut self, visits: u64, bytes: u64) -> Result<()> {
+        self.ctx.charge_work(visits, bytes)?;
+        Ok(())
+    }
+
+    fn voter_exists(&mut self, voter: &str) -> Result<bool> {
+        self.latest.has_voter(voter, self.ctx)
+    }
+
+    fn proposal(&mut self, key: &str) -> Result<Option<&'row GovernanceProposalState>> {
+        self.latest.proposal(key, self.ctx)
+    }
+
+    fn ballot(
+        &mut self,
+        proposal: &str,
+        voter: &str,
+    ) -> Result<Option<&'row GovernanceVoteBallotState>> {
+        if let Some(latest) = self.latest.votes.row(proposal, self.ctx)? {
+            pay_lookup(latest.ballots.len(), voter, self.ctx)?;
+            if let Some(value) = latest.ballots.get(voter) {
+                return Ok(Some(update_value(value, self.ctx)?));
+            }
+        }
+        let base = &self.latest.votes.base.governance_votes;
+        pay_lookup(base.len(), proposal, self.ctx)?;
+        let Some(row) = base.get(proposal) else {
+            return Ok(None);
+        };
+        pay_lookup(row.votes_by_agent.len(), voter, self.ctx)?;
+        Ok(row.votes_by_agent.get(voter))
+    }
+
+    fn tally(&mut self, proposal: &str, option: &str) -> Result<Option<u64>> {
+        if let Some(latest) = self.latest.votes.row(proposal, self.ctx)? {
+            pay_lookup(latest.tallies.len(), option, self.ctx)?;
+            if let Some(update) = latest.tallies.get(option) {
+                return Ok(*update_value(update, self.ctx)?);
+            }
+        }
+        let base = &self.latest.votes.base.governance_votes;
+        pay_lookup(base.len(), proposal, self.ctx)?;
+        let Some(row) = base.get(proposal) else {
+            return Ok(None);
+        };
+        pay_lookup(row.tallies.len(), option, self.ctx)?;
+        Ok(row.tallies.get(option).copied())
+    }
+
+    fn total_weight(&mut self, proposal: &str) -> Result<u64> {
+        self.ctx.charge_work(1, size_of::<u64>() as u64)?;
+        if let Some(latest) = self.latest.votes.row(proposal, self.ctx)? {
+            return Ok(latest.total_weight);
+        }
+        let base = &self.latest.votes.base.governance_votes;
+        pay_lookup(base.len(), proposal, self.ctx)?;
+        Ok(base.get(proposal).map_or(0, |row| row.total_weight))
+    }
+}
+
+impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    // dark: #8600
+    pub(super) fn contribute_gameplay_vote(
+        &mut self,
+        front: &FrontData,
+        proposal: Option<ReservedValue<GameplayProposalEvidence<'_>>>,
+        maximum: usize,
+        admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<OwnedTickDomainEvent>> {
+        let now = self.clock.time();
+        let latest = VoteRead {
+            agents: &self.agents,
+            votes: &self.gameplay_votes,
+            proposal: proposal.as_ref(),
+        };
+        let staged = self.control.with_io(|transaction, _, _, ctx| {
+            transaction.contribute(|_| {
+                ctx.contribute(|ctx| {
+                    ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
+                    if !front.original.uses_budget(ctx.memory_budget()) {
+                        return Err(invalid());
+                    }
+                    let Action::CastGovernanceVote {
+                        voter_agent_id,
+                        proposal_key,
+                        option,
+                        weight,
+                    } = &front.original.action
+                    else {
+                        return Ok(None);
+                    };
+                    let request = VoteRequest {
+                        action_id: front.original.id,
+                        voter: voter_agent_id,
+                        proposal_key,
+                        option,
+                        weight: *weight,
+                    };
+                    let event = prepare_vote_admission(&latest, request, now, maximum, ctx)?;
+                    let writes = prepare_vote_writes(&latest, &event, now, maximum, ctx)?;
+                    Ok(admit(&event, ctx)?.then_some((event, writes)))
+                })
+            })
+        })?;
+        let Some((event, writes)) = staged else {
+            return Ok(None);
+        };
+        if let Some((vote, activity)) = writes {
+            vote.apply(&mut self.gameplay_votes);
+            activity.apply(&mut self.agents);
+        }
+        Ok(Some(event))
+    }
+}
+
+fn prepare_vote_writes<C: FnMut() -> bool>(
+    latest: &VoteRead<'_, '_>,
+    event: &OwnedTickDomainEvent,
+    now: u64,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<(PreparedGameplayVote, PreparedBuildActor)>> {
+    let input = match event.value() {
+        DomainEvent::GovernanceVoteCast {
+            voter_agent_id,
+            proposal_key,
+            option,
+            weight,
+        } => VoteReplayInput {
+            voter: voter_agent_id,
+            proposal_key,
+            option,
+            weight: *weight,
+            now,
+        },
+        DomainEvent::ActionRejected { .. } => return Ok(None),
+        _ => return Err(PagedActionError::Invalid("tick Gameplay vote outcome")),
+    };
+    let plan = match plan_vote_replay(&mut ReplayRead { latest, ctx }, input) {
+        Ok(plan) => plan,
+        Err(VoteReplayError::Read(error)) => return Err(error),
+        Err(VoteReplayError::Rejected(reason)) => {
+            let (reason, fee) = paid_diagnostic::prepare(
+                format_args!("{reason}"),
+                size_of::<WorldError>(),
+                maximum,
+                "tick Gameplay vote replay diagnostic",
+                ctx,
+            )?;
+            return Err(StageError::PaidWorld {
+                error: WorldError::ResourceBalanceInvalid { reason },
+                _fee: fee,
+            }
+            .into());
+        }
+    };
+    let votes = latest.votes.prepare(input, plan, ctx)?;
+    let activity = latest
+        .agents
+        .prepare_build_actor(input.voter, None, now, ctx)?;
+    Ok(Some((votes, activity)))
+}
+
+#[cfg(test)]
+#[path = "paged_tick_gameplay_votes_tests.rs"]
+mod tests;

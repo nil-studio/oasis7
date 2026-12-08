@@ -98,7 +98,9 @@ pub use logistics_path_authority::{
     LogisticsPathAuthorityV1, RecipePathError, RecipePathPlan, RecipePathRejection,
     RecipePathSource, plan_recipe_path_amounts,
 };
-pub use projection::{BodyOverlay, TickModuleStateFields, WorldStateProjection};
+pub use projection::{
+    BodyOverlay, TickMaterialReplayFields, TickModuleStateFields, WorldStateProjection,
+};
 pub use tick_projection::{TickAgentFields, TickFactoryFields, TickStateOverlay};
 
 pub use self::industry_state::{

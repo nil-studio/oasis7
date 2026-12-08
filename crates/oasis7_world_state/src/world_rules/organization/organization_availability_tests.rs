@@ -70,6 +70,16 @@ fn set_up() -> WorldState {
 }
 
 fn recorded(world: &mut WorldState, from: u64, through: u64) -> DomainEvent {
+    recorded_with_channels(world, from, through, (true, false, true))
+}
+
+pub(in super::super) fn recorded_with_channels(
+    world: &mut WorldState,
+    from: u64,
+    through: u64,
+    channels: (bool, bool, bool),
+) -> DomainEvent {
+    let (world_writes_available, notice_available, remedy_available) = channels;
     let registration = &world
         .world_rules
         .as_ref()
@@ -82,13 +92,13 @@ fn recorded(world: &mut WorldState, from: u64, through: u64) -> DomainEvent {
         "world",
         &registration.registration_receipt,
         "org",
-        "charter",
+        &registration.charter_hash,
         "world",
         from,
         through,
-        true,
-        false,
-        true,
+        world_writes_available,
+        notice_available,
+        remedy_available,
     ))
     .unwrap();
     let key = SigningKey::from_bytes(&[42; 32]);
@@ -135,19 +145,25 @@ fn recorded(world: &mut WorldState, from: u64, through: u64) -> DomainEvent {
             hex::encode(signature.to_bytes())
         ),
     );
-    event(
+    let mut recorded = event(
         1,
         "rec",
         Command::RecordAvailability {
             organization_id: "org".into(),
             from_world_tick: from,
             through_world_tick: through,
-            world_writes_available: true,
-            notice_available: false,
-            remedy_available: true,
+            world_writes_available,
+            notice_available,
+            remedy_available,
             certificate,
         },
-    )
+    );
+    if world.agents.contains_key("owner")
+        && let DomainEvent::WorldRuleCommitted { actor_id, .. } = &mut recorded
+    {
+        *actor_id = "owner".into();
+    }
+    recorded
 }
 
 fn finalize(action_id: u64, through: u64) -> DomainEvent {
@@ -161,7 +177,10 @@ fn finalize(action_id: u64, through: u64) -> DomainEvent {
     )
 }
 
-fn install_fixture(delta: OrganizationAvailabilityDelta, target: &mut WorldState) {
+pub(in super::super) fn install_fixture(
+    delta: OrganizationAvailabilityDelta,
+    target: &mut WorldState,
+) {
     let rules = target.world_rules.as_mut().unwrap();
     apply_availability_change(
         &mut rules.organization_continuity,

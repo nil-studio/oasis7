@@ -8,7 +8,7 @@ use registration::tests::{
 
 const LIMIT: usize = 1 << 24;
 
-fn setup() -> WorldState {
+pub(in super::super) fn setup() -> WorldState {
     let mut base = fixture();
     let enable = enable(&base);
     approve(&mut base, &enable);
@@ -16,25 +16,27 @@ fn setup() -> WorldState {
     base
 }
 
-fn registered(base: &WorldState) -> &OrganizationRegistrationV1 {
+pub(in super::super) fn registered(base: &WorldState) -> &OrganizationRegistrationV1 {
     &continuity(base).registrations["org"]
 }
 
-fn continuity(base: &WorldState) -> &OrganizationContinuityStateV1 {
+pub(in super::super) fn continuity(base: &WorldState) -> &OrganizationContinuityStateV1 {
     &base.world_rules.as_ref().unwrap().organization_continuity
 }
 
-fn continuity_mut(base: &mut WorldState) -> &mut OrganizationContinuityStateV1 {
+pub(in super::super) fn continuity_mut(
+    base: &mut WorldState,
+) -> &mut OrganizationContinuityStateV1 {
     &mut base.world_rules.as_mut().unwrap().organization_continuity
 }
 
-fn start_source(base: &mut WorldState, id: &str, now: u64) {
+pub(in super::super) fn start_source(base: &mut WorldState, id: &str, now: u64) {
     let source = register(base, id);
     approve(base, &source);
     hot_install(base, &source, now);
 }
 
-fn close(base: &WorldState, now: u64, evidence: u64) -> DomainEvent {
+pub(in super::super) fn close(base: &WorldState, now: u64, evidence: u64) -> DomainEvent {
     let row = registered(base);
     let catalogue = activity_catalog_root(row).unwrap();
     let fingerprint = crate::util::hash_json(&("journal-fixture", evidence)).unwrap();
@@ -84,11 +86,14 @@ fn close_command_mut(event: &mut DomainEvent) -> &mut Command {
     command
 }
 
-fn install_close(world: &mut WorldState, delta: OrganizationActivityCloseDelta) {
+pub(in super::super) fn install_close(
+    world: &mut WorldState,
+    delta: OrganizationActivityCloseDelta,
+) {
     delta.install(continuity_mut(world));
 }
 
-fn assert_bytes(actual: &WorldState, expected: &WorldState) {
+pub(in super::super) fn assert_bytes(actual: &WorldState, expected: &WorldState) {
     assert_eq!(
         serde_json::to_vec(actual).unwrap(),
         serde_json::to_vec(expected).unwrap()
