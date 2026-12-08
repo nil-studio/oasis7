@@ -9,6 +9,8 @@ use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use registration::Funding;
 use std::mem::size_of;
 
+#[path = "organization_estate_replay.rs"]
+mod estate;
 #[path = "organization_case_facts.rs"]
 mod facts;
 #[path = "organization_continuity_handoff_commands.rs"]
@@ -23,7 +25,6 @@ mod remedy_facts;
 mod successor_facts;
 use facts::CaseFacts;
 pub(super) use facts::{CaseView, for_each_case, has_open_case};
-pub(super) use handoff::hot_candidate_still_qualified;
 
 #[derive(Debug)]
 pub enum OrganizationCaseChange {
@@ -34,6 +35,38 @@ pub enum OrganizationCaseChange {
     Handoff(OrganizationHandoffChange),
     Remedy(OrganizationRemedyChange),
     Resolution(OrganizationRemedyResolution),
+    Disposition(OrganizationDispositionChange),
+    Custody(Box<OrganizationCustodyChange>),
+}
+
+#[derive(Debug)]
+pub struct OrganizationDispositionChange {
+    pub stage: OrganizationDispositionStageV1,
+    /// Set only when entering Disposition from the initial stage.
+    pub started_at_clock: Option<u64>,
+    pub revision: u64,
+    pub stage_receipt: String,
+}
+
+#[derive(Debug)]
+pub struct OrganizationCustodyChange {
+    pub asset_key: String,
+    pub asset: OrganizationManifestAssetV1,
+    /// A deposit at the authoritative asset key receives the disposal flag
+    /// and this effect receipt. Its other fields are retained.
+    pub update_deposit: bool,
+    pub credit: OrganizationCustodyCredit,
+    pub consumed_effect: String,
+    pub revision: u64,
+    pub stage_receipt: String,
+}
+
+#[derive(Debug)]
+pub struct OrganizationCustodyCredit {
+    pub ledger: MaterialLedgerId,
+    pub material: String,
+    /// Absolute raw balance. An explicit zero is kept on installation.
+    pub balance: i64,
 }
 
 #[derive(Debug)]
@@ -251,6 +284,31 @@ impl OrganizationCaseChange {
                     .get_mut(&key)
                     .expect("validated remedy resolution case"),
             ),
+            Self::Disposition(change) => {
+                let row = continuity
+                    .cases
+                    .get_mut(&key)
+                    .expect("validated disposition case");
+                row.disposition_stage = change.stage;
+                if let Some(clock) = change.started_at_clock {
+                    row.phase = OrganizationContinuityPhaseV1::Disposition;
+                    row.disposition_started_at_clock = Some(clock);
+                }
+                row.revision = change.revision;
+                row.stage_receipts.push(change.stage_receipt);
+            }
+            Self::Custody(change) => {
+                let row = continuity
+                    .cases
+                    .get_mut(&key)
+                    .expect("validated custody case");
+                row.revision = change.revision;
+                row.stage_receipts.push(change.stage_receipt);
+                continuity
+                    .consumed_effects
+                    .insert(change.consumed_effect, change.asset_key.clone());
+                continuity.assets.insert(change.asset_key, change.asset);
+            }
         }
     }
 }
@@ -278,14 +336,19 @@ impl<'a> CaseRequest<'a> {
             | Command::SubmitSuccessor { case_id, .. }
             | Command::CommitHandoff { case_id, .. }
             | Command::SubmitRemedy { case_id, .. }
-            | Command::ResolveRemedy { case_id, .. } => case_id,
+            | Command::ResolveRemedy { case_id, .. }
+            | Command::AdvanceDisposition { case_id, .. }
+            | Command::SettleEstateAsset { case_id, .. } => case_id,
             _ => self.key,
         }
     }
 
     fn result_id(self) -> &'a str {
         match self.subject() {
-            Command::AdvancePhase { case_id, .. } => case_id,
+            Command::AdvancePhase { case_id, .. } | Command::AdvanceDisposition { case_id, .. } => {
+                case_id
+            }
+            Command::SettleEstateAsset { asset_ref, .. } => asset_ref,
             Command::SubmitSuccessor { candidate_id, .. }
             | Command::CommitHandoff { candidate_id, .. } => candidate_id,
             Command::SubmitRemedy { request_id, .. }
@@ -322,6 +385,8 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                         | Command::CommitHandoff { .. }
                         | Command::SubmitRemedy { .. }
                         | Command::ResolveRemedy { .. }
+                        | Command::AdvanceDisposition { .. }
+                        | Command::SettleEstateAsset { .. }
                 )
             }) else {
                 return Ok(Err(
@@ -355,7 +420,9 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                     | Command::SubmitSuccessor { case_id, .. }
                     | Command::CommitHandoff { case_id, .. }
                     | Command::SubmitRemedy { case_id, .. }
-                    | Command::ResolveRemedy { case_id, .. } => facts
+                    | Command::ResolveRemedy { case_id, .. }
+                    | Command::AdvanceDisposition { case_id, .. }
+                    | Command::SettleEstateAsset { case_id, .. } => facts
                         .get_case(case_id, &mut meter)?
                         .map(|case| case.row.organization_id.as_str()),
                     _ => unreachable!("filtered organization case command"),
@@ -367,7 +434,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                     command: input.command,
                     now,
                 };
-                let change = reducer::select(facts, request, &mut meter, &mut funding)?;
+                let change = reducer::select(facts, request, None, &mut meter, &mut funding)?;
                 Ok(Some((key, change)))
             })();
             let (key, change) = match prepared {
@@ -438,14 +505,16 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn apply_hot_case(
     state: &WorldState,
-    rules: &WorldRulesStateV1,
+    rules: &mut WorldRulesStateV1,
     continuity: &mut OrganizationContinuityStateV1,
     actor: &str,
     key: &str,
     command: &WorldRuleCommandV1,
     now: u64,
+    ledgers: &mut BTreeMap<MaterialLedgerId, BTreeMap<String, i64>>,
 ) -> Result<String, WorldError> {
     let request = CaseRequest {
         actor,
@@ -460,6 +529,7 @@ pub(super) fn apply_hot_case(
             manifest_rules: state.world_rules.as_ref(),
         },
         request,
+        Some(ledgers),
         &mut Meter {
             work: &mut |_, _| Ok(()),
             memory: None,
@@ -470,6 +540,27 @@ pub(super) fn apply_hot_case(
         Failure::Rule(error) => error,
         Failure::Control(_) => unreachable!("unmetered organization case"),
     })?;
+    if let OrganizationCaseChange::Custody(delta) = &change {
+        let credit = &delta.credit;
+        ledgers
+            .entry(credit.ledger.clone())
+            .or_insert_with(|| {
+                state
+                    .material_ledgers
+                    .get(&credit.ledger)
+                    .cloned()
+                    .unwrap_or_default()
+            })
+            .insert(credit.material.clone(), credit.balance);
+        if delta.update_deposit {
+            let deposit = rules
+                .organization_estate
+                .get_mut(&delta.asset_key)
+                .expect("validated estate deposit");
+            deposit.disposed = true;
+            deposit.effect_receipt = delta.asset.effect_receipt.clone();
+        }
+    }
     change.install(continuity, request.case_key().to_owned());
     Ok(request.result_id().to_owned())
 }
@@ -485,3 +576,7 @@ mod successor_tests;
 #[cfg(test)]
 #[path = "organization_remedy_tests.rs"]
 mod remedy_tests;
+
+#[cfg(test)]
+#[path = "organization_estate_tests.rs"]
+mod estate_tests;

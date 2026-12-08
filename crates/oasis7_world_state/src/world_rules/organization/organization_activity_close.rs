@@ -29,6 +29,11 @@ pub enum OrganizationActivityStage<'a> {
         key: &'a str,
         row: &'a OrganizationManifestAssetV1,
     },
+    /// Presence of a deposit created at this key by an earlier accepted effect.
+    // dark: #8600
+    EstateDeposit {
+        key: &'a str,
+    },
     /// A previously accepted order at its authoritative outer key.
     IndustrialOrder {
         key: &'a str,
