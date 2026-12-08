@@ -497,11 +497,19 @@ fn require_governance(
         .governance_proposals
         .get(proposal_key)
         .ok_or_else(|| invalid("governance_proposal_missing"))?;
+    require_governance_binding(p, actor, command)
+}
+
+fn require_governance_binding(
+    proposal: &crate::GovernanceProposalState,
+    actor: &str,
+    command: &WorldRuleCommandV1,
+) -> Result<(), WorldError> {
     let binding = oasis7_agent_api::world_action::world_rule_proposal_description(command)
         .map_err(|_| invalid("invalid_governance_binding"))?;
-    if p.proposer_agent_id != actor
-        || p.status != crate::GovernanceProposalStatus::Passed
-        || p.description != binding
+    if proposal.proposer_agent_id != actor
+        || proposal.status != crate::GovernanceProposalStatus::Passed
+        || proposal.description != binding
     {
         return Err(invalid("bound_governance_approval_required"));
     }

@@ -92,7 +92,7 @@ def workspace_support_timeout_cases(job):
     assert match, 'support budget must declare its bounded expression'
     values = {}
     for execution, scope, changed in itertools.product(
-            ('image', 'host', 'signer-image', 'signer-context-image', 'signer-protocol-image'),
+            ('image', 'image-rest', 'image-action-seed', 'host', 'signer-image', 'signer-context-image', 'signer-protocol-image'),
             ('targeted', 'full', 'explicit-full', None), (True, False, None)):
         expr = match[1][3:-2].strip()
         for token, value in {
@@ -107,7 +107,7 @@ def workspace_support_timeout_cases(job):
         assert all(isinstance(n, (ast.Expression, ast.BoolOp, ast.And, ast.Or,
                                   ast.Compare, ast.Eq, ast.NotEq, ast.Constant)) for n in ast.walk(tree))
         actual = eval(compile(tree, '<support-timeout>', 'eval'), {'__builtins__': {}}, {})
-        expected = 60 if execution == 'image' and (scope in ('full', 'explicit-full') or changed is True) else 35
+        expected = 60 if execution in ('image', 'image-rest') and (scope in ('full', 'explicit-full') or changed is True) else 35
         assert type(actual) is int and actual == expected, (execution, scope, changed, actual)
         values[(execution, scope, changed)] = actual
     return values

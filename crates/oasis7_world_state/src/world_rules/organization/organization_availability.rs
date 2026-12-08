@@ -17,9 +17,11 @@ use std::mem::size_of;
 /// than its embedded world-rule state.
 #[derive(Clone, Copy)]
 pub struct OrganizationAvailabilityRead<'a> {
-    world: &'a WorldState,
-    rules: Option<&'a WorldRulesStateV1>,
+    pub(super) world: &'a WorldState,
+    pub(super) rules: Option<&'a WorldRulesStateV1>,
     staged: &'a [&'a OrganizationAvailabilityDelta],
+    pub(super) registrations: &'a [&'a OrganizationRegistrationDelta],
+    proposals: &'a [(&'a str, &'a crate::GovernanceProposalState)],
 }
 
 impl<'a> OrganizationAvailabilityRead<'a> {
@@ -32,6 +34,8 @@ impl<'a> OrganizationAvailabilityRead<'a> {
             world,
             rules,
             staged: &[],
+            registrations: &[],
+            proposals: &[],
         }
     }
 
@@ -40,6 +44,60 @@ impl<'a> OrganizationAvailabilityRead<'a> {
     pub fn with_staged(mut self, staged: &'a [&'a OrganizationAvailabilityDelta]) -> Self {
         self.staged = staged;
         self
+    }
+
+    /// Include registration results accepted by the same candidate.
+    pub fn with_staged_registrations(
+        mut self,
+        registrations: &'a [&'a OrganizationRegistrationDelta],
+    ) -> Self {
+        self.registrations = registrations;
+        self
+    }
+
+    /// Borrow earlier authoritative governance rows in application order.
+    pub fn with_staged_governance(
+        mut self,
+        rows: &'a [(&'a str, &'a crate::GovernanceProposalState)],
+    ) -> Self {
+        self.proposals = rows;
+        self
+    }
+
+    pub(super) fn governance_proposal(
+        self,
+        key: &str,
+        meter: &mut Meter<'_>,
+    ) -> Result<Option<&'a crate::GovernanceProposalState>, ControlPageError> {
+        for &(candidate, proposal) in self.proposals.iter().rev() {
+            meter.charge(1, key.len())?;
+            if candidate == key {
+                return Ok(Some(proposal));
+            }
+        }
+        meter.lookup(self.world.governance_proposals.len(), key.len())?;
+        Ok(self.world.governance_proposals.get(key))
+    }
+
+    pub(super) fn registration(
+        self,
+        organization_id: &str,
+        meter: &mut Meter<'_>,
+    ) -> Result<Option<&'a OrganizationRegistrationV1>, ControlPageError> {
+        for delta in self.registrations.iter().rev() {
+            meter.charge(1, organization_id.len())?;
+            if let OrganizationRegistrationChange::Enable { registration, .. } = &delta.change
+                && delta.organization_id == organization_id
+            {
+                return Ok(Some(registration));
+            }
+        }
+        let Some(rules) = self.rules else {
+            return Ok(None);
+        };
+        let registrations = &rules.organization_continuity.registrations;
+        meter.lookup(registrations.len(), organization_id.len())?;
+        Ok(registrations.get(organization_id))
     }
 
     fn receipt(
@@ -53,6 +111,12 @@ impl<'a> OrganizationAvailabilityRead<'a> {
                 && candidate == key
             {
                 return Ok(Some(receipt));
+            }
+        }
+        for delta in self.registrations.iter().rev() {
+            meter.charge(1, key.len())?;
+            if delta.receipt.0 == key {
+                return Ok(Some(&delta.receipt.1));
             }
         }
         let Some(rules) = self.rules else {
@@ -78,7 +142,7 @@ impl<'a> OrganizationAvailabilityRead<'a> {
 
     fn last_interval(
         self,
-        continuity: &'a OrganizationContinuityStateV1,
+        continuity: Option<&'a OrganizationContinuityStateV1>,
         organization_id: &str,
         meter: &mut Meter<'_>,
     ) -> Result<Option<LastAvailability<'a>>, ControlPageError> {
@@ -97,6 +161,9 @@ impl<'a> OrganizationAvailabilityRead<'a> {
                 }
             }
         }
+        let Some(continuity) = continuity else {
+            return Ok(None);
+        };
         meter.lookup(continuity.availability.len(), organization_id.len())?;
         Ok(continuity
             .availability
@@ -195,17 +262,17 @@ pub(in crate::world_rules) fn apply_availability_change(
 }
 
 #[derive(Clone, Copy)]
-struct Event<'a> {
-    action_id: u64,
-    actor: &'a str,
-    request_id: &'a str,
-    world_binding: Option<&'a str>,
-    command: &'a WorldRuleCommandV1,
-    request: AvailabilityRequest<'a>,
+pub(super) struct Event<'a> {
+    pub(super) action_id: u64,
+    pub(super) actor: &'a str,
+    pub(super) request_id: &'a str,
+    pub(super) world_binding: Option<&'a str>,
+    pub(super) command: &'a WorldRuleCommandV1,
+    pub(super) inner: &'a Command,
 }
 
 impl<'a> Event<'a> {
-    fn read(event: &'a DomainEvent) -> Option<Self> {
+    pub(super) fn read(event: &'a DomainEvent) -> Option<Self> {
         let DomainEvent::WorldRuleCommitted {
             action_id,
             actor_id,
@@ -226,13 +293,14 @@ impl<'a> Event<'a> {
             request_id,
             world_binding: world_binding.as_deref(),
             command,
-            request: AvailabilityRequest::from_command(inner)?,
+            inner,
         })
     }
 }
 
 struct Plan<'a> {
     event: Event<'a>,
+    organization_id: &'a str,
     key: String,
     key_fee: Option<MemoryReservation>,
     now: u64,
@@ -263,7 +331,7 @@ impl Plan<'_> {
                 self.key.capacity(),
                 self.event.actor.len(),
                 self.event.request_id.len(),
-                self.event.request.organization_id().len(),
+                self.organization_id.len(),
                 command_bytes,
             ])?
         } else {
@@ -271,7 +339,7 @@ impl Plan<'_> {
         };
         checked_sum(&[
             size_of::<OrganizationAvailabilityDelta>(),
-            self.event.request.organization_id().len(),
+            self.organization_id.len(),
             self.selection.pause.map_or(0, str::len),
             interval_bytes,
             receipt_bytes,
@@ -284,7 +352,7 @@ impl Plan<'_> {
     }
 
     fn materialize(self) -> OrganizationAvailabilityDelta {
-        let organization_id = self.event.request.organization_id();
+        let organization_id = self.organization_id;
         let records_receipt = self.records_receipt();
         let receipt = records_receipt.then(|| {
             (
@@ -309,7 +377,7 @@ impl Plan<'_> {
     }
 }
 
-fn checked_sum(bytes: &[usize]) -> Result<usize, ControlPageError> {
+pub(super) fn checked_sum(bytes: &[usize]) -> Result<usize, ControlPageError> {
     bytes
         .iter()
         .copied()
@@ -335,7 +403,7 @@ fn scope_for_actor<'a>(
     Ok(None)
 }
 
-fn binding_matches(
+pub(super) fn binding_matches(
     read: OrganizationAvailabilityRead<'_>,
     binding: Option<&OrganizationControllerBindingV1>,
     actor: &str,
@@ -367,7 +435,7 @@ fn binding_matches(
 
 fn controller_matches(
     read: OrganizationAvailabilityRead<'_>,
-    continuity: &OrganizationContinuityStateV1,
+    continuity: Option<&OrganizationContinuityStateV1>,
     registration: &OrganizationRegistrationV1,
     actor: &str,
     meter: &mut Meter<'_>,
@@ -395,6 +463,9 @@ fn controller_matches(
     if !alliance.members.iter().any(|member| member == actor) {
         return Ok(false);
     }
+    let Some(continuity) = continuity else {
+        return Ok(false);
+    };
     meter.lookup(
         continuity.membership_history.len(),
         registration.organization_id.len(),
@@ -425,12 +496,16 @@ fn controller_matches(
     )
 }
 
-fn prepare<'a>(
-    read: OrganizationAvailabilityRead<'a>,
-    event: Event<'a>,
-    now: u64,
+pub(super) struct CommitKey {
+    pub(super) key: String,
+    pub(super) fee: Option<MemoryReservation>,
+}
+
+pub(super) fn prepare_commit(
+    read: OrganizationAvailabilityRead<'_>,
+    event: Event<'_>,
     meter: &mut Meter<'_>,
-) -> availability_work::Result<Option<Plan<'a>>> {
+) -> availability_work::Result<Option<CommitKey>> {
     let state = read.world;
     meter.charge(2, event.actor.len().saturating_add(event.request_id.len()))?;
     validate_id(event.actor)?;
@@ -448,7 +523,7 @@ fn prepare<'a>(
         if receipt.actor_id != event.actor
             || !matches!(&receipt.command,
                 WorldRuleCommandV1::OrganizationContinuity { command }
-                    if AvailabilityRequest::from_command(command).is_some())
+                    if std::mem::discriminant(command) == std::mem::discriminant(event.inner))
         {
             return Err(invalid("request_content_conflict").into());
         }
@@ -468,8 +543,25 @@ fn prepare<'a>(
     if measure_json_with_work_v1(event.command, meter.work)? > 65_536 {
         return Err(invalid("world_rule_command_too_large").into());
     }
-    // These two commands carry no governance proposal. The system-only
-    // observation exemption is preserved before the blocked actor rejection.
+    if let Some(proposal) = event.command.governance_proposal() {
+        if let Some(rules) = read.rules {
+            meter.lookup(rules.governance_effects.len(), proposal.len())?;
+            if rules.governance_effects.contains_key(proposal) {
+                return Err(invalid("governance_proposal_already_consumed").into());
+            }
+        }
+        for delta in read.registrations.iter().rev() {
+            meter.charge(1, proposal.len())?;
+            if delta
+                .governance_effect
+                .as_ref()
+                .is_some_and(|(id, _)| id == proposal)
+            {
+                return Err(invalid("governance_proposal_already_consumed").into());
+            }
+        }
+    }
+    // System observations preserve the blocked-actor exemption.
     let system = event.action_id == 0;
     let observation = event.command.is_runtime_observation();
     if !(system && observation) {
@@ -485,62 +577,82 @@ fn prepare<'a>(
     if observation && !system {
         return Err(invalid("runtime_observation_is_system_only").into());
     }
+    Ok(Some(CommitKey { key, fee: key_fee }))
+}
+
+pub(super) fn check_organization_binding(
+    read: OrganizationAvailabilityRead<'_>,
+    event: Event<'_>,
+    organization_id: &str,
+    meter: &mut Meter<'_>,
+) -> availability_work::Result<()> {
     let world_binding = event.world_binding.unwrap_or("");
     meter.charge(1, world_binding.len())?;
     if world_binding.trim().is_empty() {
         return Err(invalid("world_binding_required").into());
     }
-    let organization_id = event.request.organization_id();
+    if let Some(row) = read.registration(organization_id, meter)? {
+        meter.charge(1, world_binding.len())?;
+        if row.policy_version != ORGANIZATION_CONTINUITY_POLICY_VERSION_V1
+            || row.world_binding != world_binding
+        {
+            return Err(invalid("organization_world_binding_or_policy_changed").into());
+        }
+        let continuity = read.rules.map(|rules| &rules.organization_continuity);
+        if event.action_id != 0 && !controller_matches(read, continuity, row, event.actor, meter)? {
+            return Err(invalid("organization_actor_controller_binding_changed").into());
+        }
+    }
+    Ok(())
+}
+
+fn prepare<'a>(
+    read: OrganizationAvailabilityRead<'a>,
+    event: Event<'a>,
+    request: AvailabilityRequest<'a>,
+    now: u64,
+    meter: &mut Meter<'_>,
+) -> availability_work::Result<Option<Plan<'a>>> {
+    let Some(CommitKey { key, fee: key_fee }) = prepare_commit(read, event, meter)? else {
+        return Ok(None);
+    };
+    let organization_id = request.organization_id();
+    check_organization_binding(read, event, organization_id, meter)?;
     let continuity = read.rules.map(|rules| &rules.organization_continuity);
-    let (registration, last_accounted, accounted_last, target_last) =
-        if let Some(continuity) = continuity {
-            meter.lookup(continuity.registrations.len(), organization_id.len())?;
-            let registration = continuity.registrations.get(organization_id);
-            if let Some(row) = registration {
-                meter.charge(1, world_binding.len())?;
-                if row.policy_version != ORGANIZATION_CONTINUITY_POLICY_VERSION_V1
-                    || row.world_binding != world_binding
-                {
-                    return Err(invalid("organization_world_binding_or_policy_changed").into());
-                }
-                if !system && !controller_matches(read, continuity, row, event.actor, meter)? {
-                    return Err(invalid("organization_actor_controller_binding_changed").into());
-                }
-                meter.charge(1, organization_id.len())?;
-                let target_last = read.last_interval(continuity, organization_id, meter)?;
-                let accounted_last = if row.organization_id == organization_id {
-                    target_last
-                } else {
-                    read.last_interval(continuity, &row.organization_id, meter)?
-                };
-                (
-                    registration,
-                    read.last_accounted(organization_id, meter)?,
-                    accounted_last,
-                    target_last,
-                )
-            } else {
-                (None, None, None, None)
-            }
+    let registration = read.registration(organization_id, meter)?;
+    let (last_accounted, accounted_last, target_last) = if let Some(row) = registration {
+        meter.charge(1, organization_id.len())?;
+        let target_last = read.last_interval(continuity, organization_id, meter)?;
+        let accounted_last = if row.organization_id == organization_id {
+            target_last
         } else {
-            (None, None, None, None)
+            read.last_interval(continuity, &row.organization_id, meter)?
         };
+        (
+            read.last_accounted(organization_id, meter)?,
+            accounted_last,
+            target_last,
+        )
+    } else {
+        (None, None, None)
+    };
     let selection = select_availability(
         AvailabilityFacts {
-            state,
+            state: read.world,
             rules: read.rules,
             registration,
             last_accounted,
             accounted_last,
             target_last,
         },
-        event.request,
+        request,
         now,
-        world_binding,
+        event.world_binding.unwrap_or(""),
         meter,
     )?;
     Ok(Some(Plan {
         event,
+        organization_id,
         key,
         key_fee,
         now,
@@ -573,12 +685,14 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 work: &mut work,
                 memory: Some(&memory),
             };
-            let Some(input) = Event::read(event) else {
+            let Some((input, request)) = Event::read(event).and_then(|input| {
+                AvailabilityRequest::from_command(input.inner).map(|request| (input, request))
+            }) else {
                 return Ok(Err(
                     diagnostic.retain(invalid("unsupported organization availability event"))
                 ));
             };
-            let plan = match prepare(read, input, now, &mut meter) {
+            let plan = match prepare(read, input, request, now, &mut meter) {
                 Ok(plan) => plan,
                 Err(Failure::Rule(error)) => return Ok(Err(diagnostic.retain(error))),
                 Err(Failure::Control(error)) => return Err(error),
@@ -615,6 +729,7 @@ impl PreparedWorldRule {
         now: u64,
     ) -> Option<Result<Self, WorldError>> {
         let input = Event::read(event)?;
+        let request = AvailabilityRequest::from_command(input.inner)?;
         let mut work = |_, _| Ok(());
         let mut meter = Meter {
             work: &mut work,
@@ -623,6 +738,7 @@ impl PreparedWorldRule {
         let plan = match prepare(
             OrganizationAvailabilityRead::from_world(state),
             input,
+            request,
             now,
             &mut meter,
         ) {

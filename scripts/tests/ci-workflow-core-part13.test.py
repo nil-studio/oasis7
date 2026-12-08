@@ -304,13 +304,13 @@ class WorkflowCorePart13(unittest.TestCase):
                     self.assertEqual(projected.get('test_policy_changed'), plan.get('test_policy_changed'))
                     self.assertEqual('test_policy_changed' in projected, 'test_policy_changed' in plan)
                     self.assertEqual(invoke(projected, plan).returncode, 0)
-                    for lane in ('image', 'host', 'signer-image'):
+                    for lane in ('image', 'image-rest', 'image-action-seed', 'host', 'signer-image'):
                         values = {'matrix.execution': lane,
                                   'fromJSON(needs.select.outputs.plan).scope': projected['scope'],
                                   'fromJSON(needs.select.outputs.plan).test_policy_changed': projected.get('test_policy_changed'),
                                   'true': True}
                         actual = int(heavy) if effective_job_condition(condition, values, []) else int(ordinary)
-                        self.assertEqual(actual, 60 if lane == 'image' and policy is True else 35)
+                        self.assertEqual(actual, 60 if lane in ('image', 'image-rest') and policy is True else 35)
                     changed = dict(projected)
                     if policy == 'absent': changed['test_policy_changed'] = False
                     else: changed['test_policy_changed'] = not policy

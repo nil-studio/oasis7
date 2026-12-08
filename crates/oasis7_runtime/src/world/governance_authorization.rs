@@ -17,6 +17,33 @@ fn invalid(reason: impl Into<String>) -> WorldError {
     }
 }
 
+/// Share the original admission order without allocating an error or copying
+/// a proof. The qualification callback is evaluated only for a required proof.
+fn action_authorization_gate(
+    envelope: &ActionEnvelope,
+    is_qualified: impl FnOnce() -> bool,
+) -> Result<Option<&GovernanceAuthorizationV1>, &'static str> {
+    if !governance_validator_admission_auth_required(&envelope.action) {
+        if envelope.governance_authorization.is_some() {
+            return Err("governance proof attached to unsupported action");
+        }
+        return Ok(None);
+    }
+    let proof = envelope
+        .governance_authorization
+        .as_ref()
+        .ok_or("missing governance authorization")?;
+    if !is_qualified() {
+        return Err("governance execution requires a qualified formal successor");
+    }
+    Ok(Some(proof))
+}
+
+pub(super) enum GovernanceGateFailure {
+    Ordinary(&'static str),
+    Authorization(&'static str),
+}
+
 pub(super) fn policy_digest(
     registry: &GovernanceMainTokenControllerRegistry,
 ) -> Result<String, WorldError> {
@@ -36,6 +63,21 @@ struct AuthorizationParent {
 }
 
 impl World {
+    /// The same actual parent is checked for ordinary scope and authorization.
+    /// Ordinary scope excludes both sources of formal qualification, so this
+    /// cannot admit a signature or nonce publication through a caller flag.
+    pub(super) fn ordinary_action_governance_gate(
+        &self,
+        envelope: &ActionEnvelope,
+    ) -> Result<(), GovernanceGateFailure> {
+        if let Some(reason) = self.ordinary_step_rejection_reason() {
+            return Err(GovernanceGateFailure::Ordinary(reason));
+        }
+        action_authorization_gate(envelope, || self.governance_execution_is_qualified())
+            .map(|_| ())
+            .map_err(GovernanceGateFailure::Authorization)
+    }
+
     fn governance_authorization_parent(&self) -> Result<AuthorizationParent, WorldError> {
         let formal = self
             .formal_history_reader
@@ -129,22 +171,13 @@ impl World {
         &self,
         envelope: &ActionEnvelope,
     ) -> Result<(), WorldError> {
-        if !governance_validator_admission_auth_required(&envelope.action) {
-            if envelope.governance_authorization.is_some() {
-                return Err(invalid("governance proof attached to unsupported action"));
-            }
-            return Ok(());
+        if let Some(proof) =
+            action_authorization_gate(envelope, || self.governance_execution_is_qualified())
+                .map_err(invalid)?
+        {
+            self.verify_governance_proof(&envelope.action, proof)?;
         }
-        let proof = envelope
-            .governance_authorization
-            .as_ref()
-            .ok_or_else(|| invalid("missing governance authorization"))?;
-        if !self.governance_execution_is_qualified() {
-            return Err(invalid(
-                "governance execution requires a qualified formal successor",
-            ));
-        }
-        self.verify_governance_proof(&envelope.action, proof)
+        Ok(())
     }
 
     fn verify_governance_proof(
