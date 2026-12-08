@@ -708,7 +708,7 @@ def plan(args):
                                slot=(index + args.pr_number) % args.max_slots, build_mode='none',
                                queries='' if args.profile == 'default' else 'security-extended',
                                timeout_minutes=90 if language == 'rust' and args.profile == 'default' and args.event != 'pull_request'
-                               else (45 if language == 'rust' or args.profile == 'extended' else 20)))
+                               else (45 if language == 'rust' else 12)))
     return dict(schema='oasis7-codeql-plan/v1', status='disabled' if not enabled or (candidates and not selected) else ('selected' if selected else 'not_applicable'),
                 profile=args.profile, maintenance_scope=scope, identity=ids, policy=dict(path=str(args.policy), sha256=hashlib.sha256(raw).hexdigest()),
                 completeness=dict(complete=True, diff_paths=changed, manifest_inventory=manifests),
