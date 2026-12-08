@@ -196,9 +196,6 @@ impl PreparedMaterialNormalization<'_, '_> {
     }
 }
 
-/// One owner covers both canonical graphs. Existing native Hot graphs/outer
-/// structure have no invented reservation when these Options are None.
-
 #[cfg(test)]
 #[path = "paged_tick_materials_tests.rs"]
 mod tests;
