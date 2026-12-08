@@ -5,8 +5,39 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub(super) struct Owner {
+// A scope owns the kernel lock, not every descriptor inherited by a
+// concurrent fork. Release explicitly on the acquiring process's last drop.
+struct OwnerLock {
     file: File,
+    process: u32,
+}
+impl OwnerLock {
+    fn acquire(file: File) -> Result<Self> {
+        file.try_lock().map_err(|_| Error::Backpressure)?;
+        Ok(Self {
+            file,
+            process: std::process::id(),
+        })
+    }
+
+    fn check_process(&self) -> Result<()> {
+        if self.process != std::process::id() {
+            return Err(Error::RecoveryRequired);
+        }
+        Ok(())
+    }
+}
+impl Drop for OwnerLock {
+    fn drop(&mut self) {
+        // A fork child's cleanup cannot release the parent's shared lock.
+        if self.process == std::process::id() {
+            let _ = self.file.unlock();
+        }
+    }
+}
+
+pub(super) struct Owner {
+    lock: OwnerLock,
     binding: File,
     path: PathBuf,
     binding_path: PathBuf,
@@ -87,11 +118,10 @@ impl Owner {
                 Err(error) => return Err(storage(error)),
             }
         }
-        let file = open(&path, create, true)?;
-        file.try_lock().map_err(|_| Error::Backpressure)?;
-        let record = binding_record(&world, &named(&file, &path, 0)?);
+        let lock = OwnerLock::acquire(open(&path, create, true)?)?;
+        let record = binding_record(&world, &named(&lock.file, &path, 0)?);
         if create {
-            file.sync_all().map_err(storage)?;
+            lock.file.sync_all().map_err(storage)?;
             lease_store::sync_parent(&path)?;
         }
         let mut binding = open(&binding_path, create, create)?;
@@ -101,7 +131,7 @@ impl Owner {
             lease_store::sync_parent(&binding_path)?;
         }
         let owner = Self {
-            file,
+            lock,
             binding,
             path,
             binding_path,
@@ -111,7 +141,8 @@ impl Owner {
         Ok(owner)
     }
     pub(super) fn check(&self) -> Result<()> {
-        let expected = binding_record(&self.world, &named(&self.file, &self.path, 0)?);
+        self.lock.check_process()?;
+        let expected = binding_record(&self.world, &named(&self.lock.file, &self.path, 0)?);
         named(&self.binding, &self.binding_path, expected.len() as u64)?;
         let mut reader = &self.binding;
         reader.rewind().map_err(storage)?;
@@ -133,4 +164,56 @@ fn binding_record(world: &[u8; 16], identity: &[u8]) -> Vec<u8> {
         (b"O7C1", &identity[8..])
     };
     [magic, world.as_slice(), id].concat()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::verified_retention::tests::{Fixture, WORLD};
+
+    #[test]
+    fn owner_drop_releases_lock_even_with_inherited_descriptor() {
+        let mut f = Fixture::new();
+        // Both the live owner and a recovery attempt can afford their
+        // complete reservations, so rejection is from the real owner lock.
+        f.budget = MemoryBudget::new(32 << 20, 0).unwrap();
+        let scope = f.create().unwrap();
+        f.publish(&scope, 0);
+        let lock = &scope.core._owner.lock;
+        let inherited = lock.file.try_clone().unwrap();
+        let child = OwnerLock {
+            file: inherited.try_clone().unwrap(),
+            process: 0,
+        };
+        assert_eq!(child.check_process(), Err(Error::RecoveryRequired));
+        drop(child);
+        let recover = || {
+            VerifiedAssetScope::recover(
+                f.store.clone(),
+                &f.budget,
+                WORLD,
+                Some(Recovery {
+                    checkpoint: RetentionCheckpoint {
+                        commit_tick: 1,
+                        root_digest: [1; 32],
+                    },
+                    references: [],
+                }),
+                1,
+            )
+        };
+        assert!(matches!(recover(), Err(Error::Backpressure)));
+        assert_eq!(f.budget.used(), INDEX_BYTES);
+        drop(scope);
+        assert_eq!(f.budget.used(), 0);
+        // A duplicate descriptor models a concurrent fork prior to exec.
+        // It stays open across real recovery; no retry or timeout is needed.
+        let recovered = recover().unwrap();
+        assert_eq!(recovered.lock().unwrap().entries.len(), 1);
+        assert!(matches!(recover(), Err(Error::Backpressure)));
+        f.alive();
+        drop(inherited);
+        drop(recovered);
+        assert_eq!(f.budget.used(), 0);
+    }
 }
