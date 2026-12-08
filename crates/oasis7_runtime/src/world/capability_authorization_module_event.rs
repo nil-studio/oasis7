@@ -1,7 +1,7 @@
 //! Ownership transfer for ordinary module events in the private indexed stage.
 use super::{CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage};
 use crate::world::{effect_event_stage::StageError, paged_actions::PagedActionError};
-use crate::{ModuleRuntimeChargeEvent, World, WorldEventBody};
+use crate::{CausedBy, ModuleRuntimeChargeEvent, World, WorldEvent, WorldEventBody};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -40,12 +40,23 @@ where
     fatal(io, PagedActionError::Invalid(reason))
 }
 
+#[derive(Clone, Copy)]
 enum Domain {
     Ordinary,
     Charge,
+    ModuleInstance(u64),
 }
 
 impl Domain {
+    fn has_cause(self, event: &WorldEvent) -> bool {
+        match self {
+            Self::ModuleInstance(action_id) => {
+                event.caused_by == Some(CausedBy::Action(action_id))
+            }
+            Self::Ordinary | Self::Charge => event.caused_by.is_none(),
+        }
+    }
+
     fn accepts(self, body: &WorldEventBody) -> bool {
         match self {
             Self::Ordinary => matches!(
@@ -57,6 +68,14 @@ impl Domain {
                     | WorldEventBody::ModuleCallFailed(_)
             ),
             Self::Charge => matches!(body, WorldEventBody::ModuleRuntimeCharged(_)),
+            Self::ModuleInstance(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::ModuleInstalled { .. }
+                        | crate::DomainEvent::ModuleUpgraded { .. }
+                        | crate::DomainEvent::ModuleRollbackApplied { .. }
+                )
+            ),
         }
     }
 }
@@ -81,16 +100,22 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        self.append_owned_module_event(io, event, Domain::Ordinary, |stage, body| match body {
-            WorldEventBody::PolicyDecisionRecorded(_)
-            | WorldEventBody::ModuleStateUpdated(_)
-            | WorldEventBody::ModuleEmitted(_)
-            | WorldEventBody::EffectQueued(_) => {
-                stage.apply_event_effects(body).map_err(Into::into)
-            }
-            WorldEventBody::ModuleCallFailed(_) => Ok(()),
-            _ => Err(PagedActionError::Invalid("ordinary module event body")),
-        })
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::Ordinary,
+            |_, _| Ok(()),
+            |stage, body| match body {
+                WorldEventBody::PolicyDecisionRecorded(_)
+                | WorldEventBody::ModuleStateUpdated(_)
+                | WorldEventBody::ModuleEmitted(_)
+                | WorldEventBody::EffectQueued(_) => {
+                    stage.apply_event_effects(body).map_err(Into::into)
+                }
+                WorldEventBody::ModuleCallFailed(_) => Ok(()),
+                _ => Err(PagedActionError::Invalid("ordinary module event body")),
+            },
+        )
     }
 
     /// Consume a fee event only through its prepared latest-stock reducer.
@@ -105,14 +130,42 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        self.append_owned_module_event(io, event, Domain::Charge, |stage, body| {
-            let WorldEventBody::ModuleRuntimeCharged(charge) = body else {
-                return Err(PagedActionError::Invalid(
-                    "ordinary module charge event body",
-                ));
-            };
-            apply(stage, charge)
-        })
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::Charge,
+            |_, _| Ok(()),
+            |stage, body| {
+                let WorldEventBody::ModuleRuntimeCharged(charge) = body else {
+                    return Err(PagedActionError::Invalid(
+                        "ordinary module charge event body",
+                    ));
+                };
+                apply(stage, charge)
+            },
+        )
+    }
+
+    pub(super) fn append_indexed_module_instance_event_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        precheck: impl FnOnce(&Self, &WorldEvent) -> Result<(), PagedActionError>,
+        apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::ModuleInstance(action_id),
+            precheck,
+            apply,
+        )
     }
 
     fn append_owned_module_event<R, W, C>(
@@ -120,6 +173,7 @@ impl TrustedCommandStage<'_> {
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         event: OwnedTickEvent,
         domain: Domain,
+        precheck: impl FnOnce(&Self, &WorldEvent) -> Result<(), PagedActionError>,
         apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -155,11 +209,17 @@ impl TrustedCommandStage<'_> {
         let (expected_id, next_event_id, next_event_id_era) =
             World::preview_next_event_id(self.next_event_id, self.next_event_id_era);
         let value = event.value();
-        if value.id != expected_id || value.time != self.now || value.caused_by.is_some() {
+        if value.id != expected_id || value.time != self.now || !domain.has_cause(value) {
             return Err(invalid(io, "ordinary module event metadata mismatch"));
         }
         if !domain.accepts(&value.body) {
             return Err(invalid(io, "ordinary module event domain mismatch"));
+        }
+        if let Err(error) = precheck(self, value) {
+            let _ = io.with_control::<()>(|_, _, _, _| {
+                Err(ControlPageError::Invalid("private module event precheck"))
+            });
+            return Err(fatal(io, error));
         }
         if let Err(error) = self.ensure_indexed_event_capacity(1) {
             let _ = io.with_control::<()>(|_, _, _, _| {

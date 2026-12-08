@@ -73,7 +73,7 @@ mod module_event;
 // dark: #8600
 #[allow(dead_code)]
 #[path = "capability_authorization_module_charge.rs"]
-mod module_charge;
+pub(in crate::world) mod module_charge;
 
 #[path = "capability_authorization_module_hot_target.rs"]
 mod module_hot_target;
