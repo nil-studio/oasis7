@@ -414,6 +414,9 @@ class DependabotCoverageGuardTests(unittest.TestCase):
         **({
             '/vendor/rustls-0.23.46': 'archive-pinned Linux WorldService source; update checksum and provenance together',
         } if (ROOT / 'vendor/rustls-0.23.46/Cargo.toml').is_file() else {}),
+        **({
+            '/vendor/h2-0.4.15': 'archive-pinned Linux WorldService source; update checksum and provenance together',
+        } if (ROOT / 'vendor/h2-0.4.15/Cargo.toml').is_file() else {}),
     }
     EXCLUDED_DOCKER_DIRECTORIES = {
         '/docker/ci-base': 'UBUNTU_BASE ARG is workflow-supplied with no Dockerfile default',
