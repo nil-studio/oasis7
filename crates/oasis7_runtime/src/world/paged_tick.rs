@@ -1,4 +1,4 @@
-//! Private Actor data preparation for the ordinary paid Tick.
+//! Private data preparation for the ordinary paid Tick.
 use super::super::{PagedActionError, PagedActionWorld};
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
 use crate::world::effect_event_stage::StageError;
@@ -28,6 +28,12 @@ mod body_actions;
 mod core_actions;
 #[path = "paged_tick_expand_actions.rs"]
 mod expand_actions;
+#[path = "paged_tick_factories.rs"]
+mod factories;
+#[path = "paged_tick_factory_depreciation.rs"]
+mod factory_depreciation;
+#[path = "paged_tick_materials.rs"]
+mod materials;
 
 struct FrontData {
     original: ReservedValue<ActionEnvelope>,
@@ -49,6 +55,8 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
     clock: TickClockDelta,
     agents: agents::AgentRows<'frame>,
+    factories: factories::FactoryRows<'frame>,
+    materials: materials::MaterialRows<'frame>,
     _fee: MemoryReservation,
 }
 
@@ -110,6 +118,8 @@ where
             control,
             clock,
             agents: agents::AgentRows::new(&state.world),
+            factories: factories::FactoryRows::new(&state.world, &state.memory),
+            materials: materials::MaterialRows::new(&state.world.state, &state.memory),
             _fee: fee,
         })
     }
