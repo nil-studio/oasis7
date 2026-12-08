@@ -973,7 +973,7 @@ elif [[ "$op" == "test" ]]; then
   if [[ "$mode" == "failed" ]]; then exit 19; fi
   if [[ "$mode" == "unknown" ]]; then printf 'finished without case evidence\n'; exit 0; fi
   count=1
-  if [[ " $* " == *" --doc "* && " $* " == *" -p oasis7_proto "* ]]; then count=5; fi
+  if [[ " $* " == *" --doc "* && " $* " == *" -p oasis7_proto "* ]]; then count=6; fi
   [[ "$mode" != "zero" ]] || count=0
   ignored=0; [[ "$mode" != "skipped" ]] || ignored=1
   printf 'running %d tests\n' "$count"
@@ -1164,17 +1164,18 @@ fi
         self.assertFalse(entry.support_complete([lib, retired], profiles))
         self.assertFalse(entry.support_complete([retired], profiles))
 
-    def test_proto_frame_requires_exact_five_doctest_receipt(self):
+    def test_proto_requires_exact_six_doctest_receipts(self):
         lib = dict(argv=['env', '-u', 'RUSTC_WRAPPER', 'cargo', 'test',
                          '--locked', '-p', 'oasis7_proto', '--lib'],
                    status='passed', tests_expected=1, tests_executed=1)
         doc = dict(argv=['env', '-u', 'RUSTC_WRAPPER', 'cargo', 'test',
                          '-p', 'oasis7_proto', '--locked', '--doc'],
-                   status='passed', tests_expected=5, tests_executed=5)
+                   status='passed', tests_expected=6, tests_executed=6)
         profiles = ['oasis7_proto']
         self.assertTrue(entry.support_complete([lib, doc], profiles))
         for records in ([lib], [doc, lib], [lib, doc, doc],
-                        [lib, dict(doc, tests_executed=4)],
+                        [lib, dict(doc, tests_executed=5)],
+                        [lib, dict(doc, tests_expected=7, tests_executed=7)],
                         [lib, dict(doc, tests_expected=0, tests_executed=0)],
                         [lib, dict(doc, status='failed')],
                         [lib, dict(doc, argv=doc['argv'] + ['--', '--skip', 'case'])]):

@@ -1414,12 +1414,13 @@ run_selected_workspace_support
         # the hosted receipt validator separately from the dispatcher inventory.
         for summaries, expected in (
             ('running 1 test\ntest result: ok. 1 passed; 0 failed; 0 ignored;\n'
-             'running 4 tests\ntest result: ok. 4 passed; 0 failed; 0 ignored;\n', 0),
-            ('running 4 tests\ntest result: ok. 4 passed; 0 failed; 0 ignored;\n', 1),
-            ('running 5 tests\ntest result: ok. 4 passed; 0 failed; 1 ignored;\n', 1),
-            ('running 5 tests\ntest result: FAILED. 4 passed; 1 failed; 0 ignored;\n', 1),
-            ('running 5 tests\ntest result: ok. 5 passed; 0 failed; 0 ignored;\n', 0),
-            ('test result: ok. 5 passed; 0 failed; 0 ignored;\n', 1),
+             'running 5 tests\ntest result: ok. 5 passed; 0 failed; 0 ignored;\n', 0),
+            ('running 5 tests\ntest result: ok. 5 passed; 0 failed; 0 ignored;\n', 1),
+            ('running 6 tests\ntest result: ok. 5 passed; 0 failed; 1 ignored;\n', 1),
+            ('running 6 tests\ntest result: FAILED. 5 passed; 1 failed; 0 ignored;\n', 1),
+            ('running 6 tests\ntest result: ok. 6 passed; 0 failed; 0 ignored;\n', 0),
+            ('running 7 tests\ntest result: ok. 7 passed; 0 failed; 0 ignored;\n', 1),
+            ('test result: ok. 6 passed; 0 failed; 0 ignored;\n', 1),
         ):
             with self.subTest(summaries=summaries):
                 script = ('set -euo pipefail\nsource "$1"\n'
