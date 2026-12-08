@@ -231,8 +231,13 @@ class DistfsClippyHandoff(unittest.TestCase):
         for package, features in (('oasis7_runtime', []), ('oasis7_world_incremental', ['test_tier_full'])):
             invalid = copy.deepcopy(current)
             next(t for t in invalid['ordinary_fast_targets'] if t['package'] == package)['features'] = features
-            with self.assertRaises(ValueError):
-                artifacts.required_native_commands(invalid)
+            real_load = artifacts.load_distfs_clippy_targets
+            def without_runtime_featureless(scope_config=None, *, featureless_only=False):
+                loaded = real_load(scope_config, featureless_only=featureless_only)
+                return frozenset(t for t in loaded if t[0] != 'oasis7_runtime') if featureless_only else loaded
+            with patch.object(artifacts, 'load_distfs_clippy_targets', side_effect=without_runtime_featureless):
+                with self.assertRaises(ValueError):
+                    artifacts.required_native_commands(invalid)
 
     def test_registry_rejects_invalid_or_incomplete_target_keys(self):
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
@@ -325,7 +330,7 @@ class DistfsClippyHandoff(unittest.TestCase):
                        for missing in ('distfs_clippy_contract_version', 'distfs_clippy_group', 'fast_plan_version')]
         candidates += [selected | {'ordinary_fast_targets': selected['ordinary_fast_targets'][:-1]},
                        selected | {'ordinary_fast_targets': selected['ordinary_fast_targets'][:1] * 4}]
-        for changes in ({'features': []}, {'default_features': True}, {'target_name': 'unknown'},
+        for changes in ({'features': ['test_tier_full']}, {'default_features': True}, {'target_name': 'unknown'},
                         {'target_kind': []}, {'cases': []}):
             candidate = copy.deepcopy(selected)
             candidate['ordinary_fast_targets'][0].update(changes)
