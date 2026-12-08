@@ -292,22 +292,18 @@ fn strict_paid_cleanup_catalog_preserves_signed_request_and_rejects_old_packets(
         ));
         assert_eq!(memory.used(), baseline);
     }
+    // Keep the same raw/typed objects live. Fill the original pool until
+    // exactly the measured verification peak (or one byte less) is available.
     for limit in [peak - 1, peak] {
-        let pool = MemoryBudget::new(limit, 0).unwrap();
-        let retained = raw(&pool, &canonical);
-        let typed = decode_paid_cleanup_consensus_payload_v1(
-            &retained, &pool, &mut allowance(), &mut || false, 16 << 20,
-        ).unwrap();
-        let ConsensusActionPayloadBody::WorldCleanupV2 { request } = &typed.value().body else {
-            panic!("cleanup request");
-        };
-        let meter = CleanupMeter::new(pool.clone(), usize::MAX);
+        let pressure = memory
+            .reserve((16 << 20) - limit, MemoryClass::Ordinary)
+            .unwrap();
+        let meter = CleanupMeter::new(memory.clone(), usize::MAX);
         let result = request.verify_owner_signature_with_work_v1(&meter);
         assert_eq!(result.is_ok(), limit == peak);
         drop(result);
-        drop(typed);
-        drop(retained);
-        assert_eq!(pool.used(), 0);
+        drop(pressure);
+        assert_eq!(memory.used(), baseline);
     }
     assert!(paid.uses_budget(&memory));
     assert_eq!(
@@ -520,8 +516,12 @@ impl CleanupMeter {
 impl oasis7_wasm_abi::CanonicalCborAllocator for CleanupMeter {
     type Charge = oasis7_proto::memory_budget::MemoryReservation;
     fn reserve(&self, n: usize) -> Result<Self::Charge, oasis7_wasm_abi::CanonicalCborStreamError> {
-        let fee = self.pool.reserve(n, oasis7_proto::memory_budget::MemoryClass::Ordinary)
-            .map_err(|_| oasis7_wasm_abi::CanonicalCborStreamError::ResourceLimited("cleanup test memory"))?;
+        let fee = self
+            .pool
+            .reserve(n, oasis7_proto::memory_budget::MemoryClass::Ordinary)
+            .map_err(|_| {
+                oasis7_wasm_abi::CanonicalCborStreamError::ResourceLimited("cleanup test memory")
+            })?;
         self.peak.set(self.peak.get().max(self.pool.used()));
         Ok(fee)
     }
@@ -537,8 +537,12 @@ impl oasis7_wasm_abi::CanonicalCborAllocator for CleanupMeter {
 #[cfg(not(target_arch = "wasm32"))]
 impl oasis7_wasm_abi::CapabilityCanonicalWorkV1 for CleanupMeter {
     type Loan<'a> = std::cell::RefMut<'a, oasis7_wasm_abi::CanonicalCborWorkV1>;
-    fn is_metered(&self) -> bool { true }
-    fn loan_canonical_work(&self) -> Self::Loan<'_> { self.canonical.borrow_mut() }
+    fn is_metered(&self) -> bool {
+        true
+    }
+    fn loan_canonical_work(&self) -> Self::Loan<'_> {
+        self.canonical.borrow_mut()
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -556,7 +560,9 @@ fn cleanup_paid_verifier_preserves_shape_and_signature_refusals() {
         }
         let original = request.verify_owner_signature().unwrap_err();
         let source = CleanupMeter::new(pool.clone(), usize::MAX);
-        let error = request.verify_owner_signature_with_work_v1(&source).unwrap_err();
+        let error = request
+            .verify_owner_signature_with_work_v1(&source)
+            .unwrap_err();
         assert_eq!(error.to_string(), original);
         assert!(pool.used() > 0);
         drop(error);
