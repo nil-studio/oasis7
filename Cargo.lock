@@ -5948,6 +5948,7 @@ dependencies = [
  "hex",
  "libc",
  "oasis7_cas",
+ "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
  "oasis7_private_fs",
  "oasis7_proto",

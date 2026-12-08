@@ -31,7 +31,7 @@ polling = "3.11.0"
 polling = "3.11.0"
 
 [dev-dependencies]
-oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }
+oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 oasis7_world_state = { path = "../oasis7_world_state" }
 
 [features]

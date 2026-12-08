@@ -4,12 +4,12 @@ use crate::controlled_authority::formal::native_environment::{
     NativeEnvironmentRole, NativeExecutionEnvironmentV1,
 };
 use crate::controlled_authority::replicated_protocol::ArtifactObject;
+use oasis7_formal_fixture_support::fixtures::{h, initial, key, public};
 use oasis7_formal_protocol::controlled_authority::formal::{
     bounded_cbor_data::{CborDataLimitsV1, decode_closed_cbor_data_v1},
     bounded_context::{FormalBoundedContextV1 as Context, FormalBoundedWorkV1 as Work},
     context_wire,
     crypto::{bytes as original_bytes, hash as original_hash, verify as original_verify},
-    test_fixtures::{h, initial, key, public},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use std::borrow::Borrow;

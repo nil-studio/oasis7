@@ -1,9 +1,9 @@
 //! Real artifact producers/readers; no executable or policy is executed here.
 use super::*;
+use oasis7_formal_fixture_support::fixtures::incremental::{
+    genesis_config, native_fixture, setup_with_execution_artifacts,
+};
 use oasis7_formal_protocol::{
-    controlled_authority::formal::test_fixtures::incremental::{
-        genesis_config, native_fixture, setup_with_execution_artifacts,
-    },
     incremental_artifacts::*,
     incremental_material::{
         ExecutionArtifactBudget, ExecutionArtifactReadContext, OriginalArtifactBudget,

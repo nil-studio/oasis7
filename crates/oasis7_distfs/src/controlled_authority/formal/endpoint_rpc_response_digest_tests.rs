@@ -1,10 +1,10 @@
 use super::*;
 use crate::controlled_authority::replicated_protocol::{ArtifactObject, ClosedRecord, HeadAnchor};
+use oasis7_formal_fixture_support::fixtures::{h, initial};
 use oasis7_formal_protocol::controlled_authority::formal::{
     bounded_context::{FormalBoundedContextV1 as Context, FormalBoundedWorkV1 as Work},
     context_wire,
     crypto::{bytes as original_bytes, hash as original_hash},
-    test_fixtures::{h, initial},
 };
 use oasis7_proto::memory_budget::MemoryBudget;
 use std::mem::size_of;
