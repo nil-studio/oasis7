@@ -550,7 +550,10 @@ mod shard_tests {
         let previous_shared = action.difference(&local).cloned().collect::<BTreeSet<_>>();
         let shared = crate::shared_seed::types(&model).unwrap();
         let retained = all.difference(&shared).cloned().collect::<BTreeSet<_>>();
-        let moved = shared.difference(&previous_shared).cloned().collect::<BTreeSet<_>>();
+        let moved = shared
+            .difference(&previous_shared)
+            .cloned()
+            .collect::<BTreeSet<_>>();
         assert_eq!(
             moved,
             model
@@ -558,7 +561,7 @@ mod shard_tests {
                 .unwrap()
                 .into_iter()
                 .filter(|name| name != "DecimalU64" && !previous_shared.contains(name))
-                .collect()
+                .collect::<BTreeSet<_>>()
         );
         assert_eq!(moved.len(), 7);
         assert!(previous_shared.is_subset(&shared));
