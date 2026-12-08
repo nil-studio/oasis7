@@ -15,6 +15,10 @@ mod facts;
 mod handoff;
 #[path = "organization_continuity_case_commands.rs"]
 mod reducer;
+#[path = "organization_remedy_replay.rs"]
+mod remedy;
+#[path = "organization_remedy_facts.rs"]
+mod remedy_facts;
 #[path = "organization_successor_facts.rs"]
 mod successor_facts;
 use facts::CaseFacts;
@@ -28,6 +32,8 @@ pub enum OrganizationCaseChange {
     Advance(OrganizationPhaseChange),
     Successor(OrganizationSuccessorChange),
     Handoff(OrganizationHandoffChange),
+    Remedy(OrganizationRemedyChange),
+    Resolution(OrganizationRemedyResolution),
 }
 
 #[derive(Debug)]
@@ -67,6 +73,66 @@ pub struct OrganizationHandoffChange {
     pub expires_at_clock: u64,
     pub revision: u64,
     pub stage_receipt: String,
+}
+
+#[derive(Debug)]
+pub struct OrganizationRemedyChange {
+    pub request_key: String,
+    pub row: Box<OrganizationRemedyRequestV1>,
+    pub revision: u64,
+    pub stage_receipt: String,
+}
+
+#[derive(Debug)]
+pub struct OrganizationReclaimChange {
+    pub phase: OrganizationContinuityPhaseV1,
+    pub clears_handoff: bool,
+    pub unappoint: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct OrganizationRemedyResolution {
+    pub request_key: String,
+    pub outcome: RemedyOutcome,
+    pub supported_scope_refs: BTreeSet<String>,
+    pub quarantine_additions: BTreeSet<String>,
+    pub adjudication_ref: String,
+    pub reclaim: Option<OrganizationReclaimChange>,
+    pub revision: u64,
+    pub stage_receipt: String,
+    pub resolved_by: String,
+}
+
+impl OrganizationRemedyResolution {
+    fn install(self, row: &mut OrganizationContinuityCaseV1) {
+        row.quarantined_scope_refs.extend(self.quarantine_additions);
+        if let Some(reclaim) = self.reclaim {
+            row.phase = reclaim.phase;
+            if reclaim.clears_handoff {
+                row.handoff_scope_refs.clear();
+                row.handoff_candidate_id = None;
+                row.handoff_expires_at_clock = None;
+                if let Some(id) = reclaim.unappoint
+                    && let Some(candidate) = row.candidates.get_mut(&id)
+                {
+                    candidate.appointed = false;
+                }
+            } else {
+                row.handoff_scope_refs
+                    .retain(|item| !self.supported_scope_refs.contains(item));
+            }
+        }
+        let remedy = row
+            .remedies
+            .get_mut(&self.request_key)
+            .expect("validated remedy resolution");
+        remedy.outcome = Some(self.outcome);
+        remedy.supported_scope_refs = self.supported_scope_refs;
+        remedy.adjudication_ref = Some(self.adjudication_ref);
+        remedy.resolved_by = Some(self.resolved_by);
+        row.revision = self.revision;
+        row.stage_receipts.push(self.stage_receipt);
+    }
 }
 
 /// Owned sparse rows. Installation supplies the destination map and vector
@@ -170,6 +236,21 @@ impl OrganizationCaseChange {
                 row.revision = change.revision;
                 row.stage_receipts.push(change.stage_receipt);
             }
+            Self::Remedy(change) => {
+                let row = continuity
+                    .cases
+                    .get_mut(&key)
+                    .expect("validated remedy case");
+                row.remedies.insert(change.request_key, *change.row);
+                row.revision = change.revision;
+                row.stage_receipts.push(change.stage_receipt);
+            }
+            Self::Resolution(change) => change.install(
+                continuity
+                    .cases
+                    .get_mut(&key)
+                    .expect("validated remedy resolution case"),
+            ),
         }
     }
 }
@@ -195,7 +276,9 @@ impl<'a> CaseRequest<'a> {
             Command::AdvancePhase { case_id, .. }
             | Command::PublishNotice { case_id, .. }
             | Command::SubmitSuccessor { case_id, .. }
-            | Command::CommitHandoff { case_id, .. } => case_id,
+            | Command::CommitHandoff { case_id, .. }
+            | Command::SubmitRemedy { case_id, .. }
+            | Command::ResolveRemedy { case_id, .. } => case_id,
             _ => self.key,
         }
     }
@@ -205,6 +288,8 @@ impl<'a> CaseRequest<'a> {
             Command::AdvancePhase { case_id, .. } => case_id,
             Command::SubmitSuccessor { candidate_id, .. }
             | Command::CommitHandoff { candidate_id, .. } => candidate_id,
+            Command::SubmitRemedy { request_id, .. }
+            | Command::ResolveRemedy { request_id, .. } => request_id,
             _ => self.key,
         }
     }
@@ -235,6 +320,8 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                         | Command::PublishNotice { .. }
                         | Command::SubmitSuccessor { .. }
                         | Command::CommitHandoff { .. }
+                        | Command::SubmitRemedy { .. }
+                        | Command::ResolveRemedy { .. }
                 )
             }) else {
                 return Ok(Err(
@@ -266,7 +353,9 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                     Command::AdvancePhase { case_id, .. }
                     | Command::PublishNotice { case_id, .. }
                     | Command::SubmitSuccessor { case_id, .. }
-                    | Command::CommitHandoff { case_id, .. } => facts
+                    | Command::CommitHandoff { case_id, .. }
+                    | Command::SubmitRemedy { case_id, .. }
+                    | Command::ResolveRemedy { case_id, .. } => facts
                         .get_case(case_id, &mut meter)?
                         .map(|case| case.row.organization_id.as_str()),
                     _ => unreachable!("filtered organization case command"),
@@ -392,3 +481,7 @@ mod tests;
 #[cfg(test)]
 #[path = "organization_successor_tests.rs"]
 mod successor_tests;
+
+#[cfg(test)]
+#[path = "organization_remedy_tests.rs"]
+mod remedy_tests;

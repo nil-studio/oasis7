@@ -19,6 +19,11 @@ pub enum OrganizationActivityStage<'a> {
     Registration(&'a OrganizationRegistrationDelta),
     Close(&'a OrganizationActivityCloseDelta),
     Case(&'a OrganizationCaseDelta),
+    /// A receipt from another accepted world-rule effect at its storage key.
+    RuleReceipt {
+        key: &'a str,
+        row: &'a crate::world_rules::WorldRuleReceiptV1,
+    },
     /// An accepted update at the authoritative continuity asset map key.
     Asset {
         key: &'a str,

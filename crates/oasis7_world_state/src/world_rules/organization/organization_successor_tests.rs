@@ -7,9 +7,9 @@ use oasis7_proto::memory_budget::MemoryBudget;
 use registration::tests::{approve, attach_estate, enable, event, fixture, hot_install, io, work};
 use tests::install_case;
 
-const CASE: &str = "outer-case-key";
+pub(super) const CASE: &str = "outer-case-key";
 const MEMBER: &str = "member";
-const NOW: u64 = 12;
+pub(super) const NOW: u64 = 12;
 const LIMIT: usize = 1 << 24;
 
 fn delivered(order_id: &str) -> AgentIndustrialOrderV1 {
@@ -72,7 +72,7 @@ fn delivered(order_id: &str) -> AgentIndustrialOrderV1 {
     }
 }
 
-fn setup() -> WorldState {
+pub(super) fn setup() -> WorldState {
     let mut state = fixture();
     attach_estate(&mut state);
     let event = enable(&state);
@@ -124,7 +124,7 @@ fn setup() -> WorldState {
     state
 }
 
-fn submit(state: &WorldState) -> DomainEvent {
+pub(super) fn submit(state: &WorldState) -> DomainEvent {
     let mut event = event(
         1,
         "submit",
@@ -146,7 +146,7 @@ fn submit(state: &WorldState) -> DomainEvent {
     event
 }
 
-fn commit(state: &WorldState, candidate: &str) -> DomainEvent {
+pub(super) fn commit(state: &WorldState, candidate: &str) -> DomainEvent {
     event(
         2,
         "appoint",
@@ -160,7 +160,7 @@ fn commit(state: &WorldState, candidate: &str) -> DomainEvent {
     )
 }
 
-fn assert_rejected(
+pub(super) fn assert_rejected(
     ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     read: OrganizationAvailabilityRead<'_>,
     event: &DomainEvent,

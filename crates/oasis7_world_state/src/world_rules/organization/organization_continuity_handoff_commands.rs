@@ -157,7 +157,7 @@ pub(super) fn submit(
     let owner = current_owner(facts, candidate_id, meter)?
         .ok_or_else(|| invalid("organization_successor_controller_unavailable"))?;
     let mut candidate_count = 0_usize;
-    case.for_each_candidate(case_id, meter, |_, _| {
+    case.for_each_candidate_key(case_id, meter, |_, _, _| {
         candidate_count += 1;
         Ok(())
     })?;
@@ -307,7 +307,7 @@ fn next_candidate<'a>(
             still_qualified(facts, registration, case, candidate, clock, meter)?
                 && budget_ref_matches(&candidate.budget_ref, id, meter)?
                 && budget_matches(facts, id, &candidate.budget_snapshot, meter)? == Some(true)
-                && !pending_remedy(case.row, &candidate.scope_refs, false, meter)?
+                && !pending_remedy(case_id, case, &candidate.scope_refs, false, meter)?
                 && !organization_scope_blocked(
                     facts,
                     organization_id,
@@ -322,7 +322,7 @@ fn next_candidate<'a>(
                     quarantined,
                     meter,
                 )?
-                && !conflicted(case.row, id, &candidate.scope_refs, meter)?,
+                && !conflicted(case_id, case, id, &candidate.scope_refs, meter)?,
         )
     };
     for id in &registration.designated_successors {
@@ -332,7 +332,7 @@ fn next_candidate<'a>(
     }
     if let Some(notice) = case.notified_at_world_tick {
         let mut best = None;
-        case.for_each_candidate(case_id, meter, |candidate, meter| {
+        case.for_each_candidate_key(case_id, meter, |_, candidate, meter| {
             let id = &candidate.candidate_id;
             if !listed(registration, id, meter)?
                 && eligible(id, meter)?
@@ -379,7 +379,7 @@ pub(super) fn commit(
     case_manifest(facts, case, registration, meter)?;
     let organization_id = &case.row.organization_id;
     let (clock, _) = facts.clock(registration, organization_id, request.now, meter)?;
-    if !case.handoff_scope_refs.is_empty()
+    if case.any_handoff_scope(case_id, meter, |_, _| Ok(true))?
         && case
             .handoff_expires_at_clock
             .is_none_or(|expires| clock < expires)
@@ -396,11 +396,11 @@ pub(super) fn commit(
             | OrganizationContinuityPhaseV1::Protected
     ) || !subset(scope_refs, &candidate.scope_refs, meter)?
         || scope_refs.is_empty()
-        || quarantined(case.row, scope_refs, false, meter)?
-        || pending_remedy(case.row, scope_refs, false, meter)?
+        || quarantined(case_id, case, scope_refs, false, meter)?
+        || pending_remedy(case_id, case, scope_refs, false, meter)?
         || organization_scope_blocked(facts, organization_id, scope_refs, quarantined, meter)?
         || organization_scope_blocked(facts, organization_id, scope_refs, pending_remedy, meter)?
-        || conflicted(case.row, candidate_id, scope_refs, meter)?
+        || conflicted(case_id, case, candidate_id, scope_refs, meter)?
         || !budget_ref_matches(&candidate.budget_ref, candidate_id, meter)?
     {
         return Err(denied().into());

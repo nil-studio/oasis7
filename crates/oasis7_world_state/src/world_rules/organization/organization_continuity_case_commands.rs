@@ -492,6 +492,8 @@ pub(super) fn select(
         Command::PublishNotice { .. } => notice(facts, request, meter, funding),
         Command::SubmitSuccessor { .. } => handoff::submit(facts, request, meter, funding),
         Command::CommitHandoff { .. } => handoff::commit(facts, request, meter, funding),
+        Command::SubmitRemedy { .. } => remedy::submit(facts, request, meter, funding),
+        Command::ResolveRemedy { .. } => remedy::resolve(facts, request, meter, funding),
         _ => unreachable!("organization case selector"),
     }
 }
