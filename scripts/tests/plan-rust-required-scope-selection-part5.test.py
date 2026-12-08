@@ -866,6 +866,12 @@ class SelectionPart5(unittest.TestCase):
                          + qualification_entry + sourced_helper)
         self.write('scripts/ci-tests.sh', policy_driver)
         Path('scripts/ci-tests.sh').chmod(0o755)
+        normalizer = 'scripts/ci-rust-cache-toolchains.py'
+        self.write(normalizer, '# Trusted toolchain setup.\n')
+        self.write('.github/workflows/rust.yml', 'name: Trusted PR workflow\n')
+        self.write('.github/workflows/rust-full.yml', 'name: Trusted full workflow\n')
+        self.write('.github/actions/setup-linux-mold/setup.py', '# Trusted linker setup.\n')
+        self.write('.cargo/config.toml', '[alias]\n')
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         policy = self.commit()
         root_manifest = (f'[workspace]\nmembers=["crates/*"]\nexclude=["{directory}"]\n'
@@ -972,6 +978,20 @@ class SelectionPart5(unittest.TestCase):
             write_local_patch(archived['src/patched.rs'].replace('anchored() {}', 'anchored() { let _ = 1; }'))
             selector.select(config, good, self.commit(), profile='pr-fast')
 
+        for path in (
+            normalizer,
+            '.github/workflows/rust.yml',
+            '.github/actions/setup-linux-mold/setup.py',
+            '.cargo/config.toml',
+        ):
+            with self.subTest(case='follow-up cannot replace a prequalification input', path=path):
+                self.git('reset', '--hard', good)
+                previous = Path(path).read_text()
+                self.write(path, previous + '# Candidate change.\n')
+                write_local_patch(archived['src/patched.rs'] + 'pub fn compiled_body() {}\n')
+                with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
+                    selector.select(config, good, self.commit(), profile='pr-fast')
+
         with self.subTest(case='even a body-only patch needs the trusted harness'):
             self.git('reset', '--hard', good)
             self.write('scripts/ci-tests.sh', policy_driver)
@@ -1024,6 +1044,15 @@ class SelectionPart5(unittest.TestCase):
                                 '[package]\nname="other"\nversion="0.1.0"\n[dependencies]\n' +
                                 consumer_manifest.splitlines()[-1] + '\n'),
              'sole Linux WorldService path dependency'),
+            ('escaped second consumer',
+             lambda: self.write('crates/other/Cargo.toml',
+                                '[package]\nname="other"\nversion="0.1.0"\n[dependencies]\n' +
+                                consumer_manifest.splitlines()[-1].replace(
+                                    'rustls-0.23.46', r'rustls-\u0030.23.46') + '\n'),
+             'sole Linux WorldService path dependency'),
+            ('candidate cache setup before qualification',
+             lambda: self.write(normalizer, '# Candidate toolchain setup.\n'),
+             'baseline workflow inputs differ from trusted policy'),
             ('wrong driver profile',
              lambda: self.write('scripts/ci-tests.sh', driver.replace(' --lib', ' --lib --no-run')),
              'absent from the Linux Rust baseline driver'),

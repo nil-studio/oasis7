@@ -3868,6 +3868,16 @@ _HEX64_RE = re.compile(r'^[0-9a-f]{64}$')
 _SCOPED_RUSTLS = 'vendor/rustls-0.23.46'
 _SCOPED_RUSTLS_PIN = 'scripts/ci-rustls-0.23.46-originals.json'
 _SCOPED_RUSTLS_CRATE_SHA256 = '48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf'
+# The baseline jobs run these repository inputs before the pinned driver.
+_SCOPED_RUSTLS_WORKFLOW_INPUTS = (
+    '.github/workflows/rust.yml',
+    '.github/workflows/rust-full.yml',
+    '.github/actions/setup-linux-mold',
+    '.cargo',
+    'rust-toolchain',
+    'rust-toolchain.toml',
+    'scripts/ci-rust-cache-toolchains.py',
+)
 _SCOPED_RUSTLS_FIXTURES = 'scripts/ci-prepare-linux-gateway-rustls-fixtures.py'
 _SCOPED_RUSTLS_FIXTURES_SHA256 = '3ebf06994b4cdc20298c59a432d31a0bd869771ef586698ec58197603e99fce0'
 _SCOPED_RUSTLS_TARGET = 'cfg(target_os = "linux")'
@@ -4148,21 +4158,25 @@ def _scoped_rustls_consumer(source, root_manifest, policy_ref, *, repo=None):
                for name, spec in registry.items()):
             raise TestPolicyError('scoped Rustls cannot override the root registry package')
 
-    try:
-        hits = git('grep', '-zl', '-F', 'rustls-0.23.46', source, '--', 'Cargo.toml',
-                   ':(glob)**/Cargo.toml', repo=repo).split(b'\0')
-    except subprocess.CalledProcessError as error:
-        raise TestPolicyError('scoped Rustls requires a literal WorldService Cargo dependency') from error
+    # TOML may encode a path using Unicode escapes. Enumerate manifests by
+    # their committed paths and compare decoded dependencies, never raw text.
+    manifests = []
+    for record in git('ls-tree', '-r', '-z', source, repo=repo).split(b'\0'):
+        identity, _, raw_path = record.partition(b'\t')
+        if raw_path.rsplit(b'/', 1)[-1] != b'Cargo.toml':
+            continue
+        path = raw_path.decode('utf-8', 'surrogateescape')
+        mode, kind, oid = identity.split()
+        if kind != b'blob' or mode not in (b'100644', b'100755'):
+            raise TestPolicyError(f'non-regular scoped Rustls consumer manifest: {path}')
+        manifests.append((path, oid))
+    source_cache = GitSourceCache(repo=repo)
+    source_cache.load(oid for _, oid in manifests)
 
     matches = []
-    for hit in filter(None, hits):
-        _, _, raw_path = hit.partition(b':')
-        path = raw_path.decode('utf-8', 'surrogateescape')
-        manifest_raw = _git_regular_blob_bytes(source, path, repo=repo)
-        if manifest_raw is None:
-            raise TestPolicyError(f'non-regular scoped Rustls consumer manifest: {path}')
+    for path, oid in manifests:
         try:
-            manifest = tomllib.loads(manifest_raw.decode())
+            manifest = tomllib.loads(source_cache.blobs[oid].decode())
         except (ValueError, UnicodeError) as error:
             raise TestPolicyError(f'invalid scoped Rustls consumer manifest: {path}') from error
         tables = [(None, manifest), ('workspace', manifest.get('workspace', {}))]
@@ -4171,9 +4185,10 @@ def _scoped_rustls_consumer(source, root_manifest, policy_ref, *, repo=None):
             for kind in ('dependencies', 'dev-dependencies', 'build-dependencies'):
                 for name, spec in table.get(kind, {}).items():
                     dep_path = spec.get('path') if isinstance(spec, dict) else None
-                    if isinstance(dep_path, str) and posixpath.normpath(
-                        posixpath.join(posixpath.dirname(path), dep_path)
-                    ) == _SCOPED_RUSTLS:
+                    if not isinstance(dep_path, str):
+                        continue
+                    normalized = posixpath.normpath(posixpath.join(posixpath.dirname(path), dep_path))
+                    if normalized == _SCOPED_RUSTLS or spec.get('package', name) == 'rustls':
                         matches.append((path, manifest.get('package', {}).get('name'),
                                         target, kind, name, spec))
     if matches != [(consumer['manifest'], consumer['package'], _SCOPED_RUSTLS_TARGET,
@@ -4200,6 +4215,15 @@ def _driver_executes_scoped_rustls_tests(policy_ref, candidate_driver, *, produc
             and _driver_executes_vendor_manifest_tests(candidate_driver, _SCOPED_RUSTLS))
 
 
+def _scoped_rustls_workflow_inputs_match(policy_ref, source, *, repo=None):
+    # The tested checkout executes these inputs before invoking ci-tests.sh.
+    # Compare the complete entries, including subtree hashes and file modes.
+    args = ('--', *_SCOPED_RUSTLS_WORKFLOW_INPUTS)
+    return git('ls-tree', '-z', policy_ref, *args, repo=repo) == git(
+        'ls-tree', '-z', source, *args, repo=repo)
+
+
+
 def _scoped_rustls_fixtures_are_pinned(ref, *, repo=None):
     preparer = _git_regular_blob_bytes(ref, _SCOPED_RUSTLS_FIXTURES, repo=repo)
     return preparer is not None and hashlib.sha256(preparer).hexdigest() == _SCOPED_RUSTLS_FIXTURES_SHA256
@@ -4208,6 +4232,8 @@ def _scoped_rustls_fixtures_are_pinned(ref, *, repo=None):
 def _scoped_rustls_patch_profiles(base, policy_ref, source):
     """Return executed test/check tuples for an already-imported vendor crate."""
     if not (_scoped_rustls_fixtures_are_pinned(base) and _scoped_rustls_fixtures_are_pinned(source)):
+        return ()
+    if not _scoped_rustls_workflow_inputs_match(policy_ref, source):
         return ()
     driver = _git_regular_blob_bytes(source, 'scripts/ci-tests.sh')
     if not driver or not _driver_executes_scoped_rustls_tests(policy_ref, driver.decode()):
@@ -4436,6 +4462,8 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, sc
         if vendor_prefix == _SCOPED_RUSTLS:
             _scoped_rustls_pinned_sources(policy_ref or base, source, manifest_raw, prov,
                                          unchanged_map, patched_map, repo=repo)
+            if not _scoped_rustls_workflow_inputs_match(policy_ref or base, source, repo=repo):
+                raise TestPolicyError('scoped Rustls baseline workflow inputs differ from trusted policy')
             executes_tests = _driver_executes_scoped_rustls_tests(policy_ref or base, driver_text, repo=repo)
             if not executes_tests:
                 raise TestPolicyError('scoped Rustls tests are absent from the Linux Rust baseline driver')
