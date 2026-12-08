@@ -152,3 +152,73 @@ fn committed_recipe_origin_version_two_is_explicit_and_legacy_one_bytes_unchange
         .unwrap()
     );
 }
+
+#[test]
+fn canonical_producer_candidate_preserves_complete_typed_payloads() {
+    use crate::{
+        RequestCorrelation, RequestKey, SubmitIntentRequest, WorldIdentity, WorldServicePayloadV1,
+    };
+
+    let service = SubmitIntentRequest {
+        contract_version: 1,
+        correlation: RequestCorrelation {
+            key: RequestKey {
+                world: WorldIdentity {
+                    world_id: "canonical-producer-world".into(),
+                    genesis_digest: "22".repeat(32),
+                },
+                verified_subject: "subject".into(),
+                operation_domain: "producer-proof".into(),
+                nonce_scope: "producer-proof".into(),
+                request_id_or_nonce: "request".into(),
+            },
+            payload_digest: "33".repeat(32),
+        },
+        deadline_unix_ms: None,
+        signed_payload: WorldServicePayloadV1::GameplayJson(b"{}".to_vec()),
+    };
+    let envelopes = [
+        ConsensusActionPayloadEnvelope::from_runtime_action(runtime::Action::RegisterAgent {
+            agent_id: "agent".into(),
+            pos: oasis7_agent_api::world_action::GeoPos::new(0, 0, 0),
+        }),
+        ConsensusActionPayloadEnvelope::from_runtime_action(runtime::Action::WorldServiceIntent {
+            request: serde_json::to_value(&service).unwrap(),
+        }),
+        ConsensusActionPayloadEnvelope::from_simulator_action(
+            SimulatorAction::RegisterAgent {
+                agent_id: "agent".into(),
+                location_id: "location".into(),
+            },
+            ActionSubmitter::System,
+        ),
+        ConsensusActionPayloadEnvelope {
+            version: 1,
+            gameplay_submission_origin: None,
+            auth: None,
+            body: ConsensusActionPayloadBody::WorldServiceIntent { request: service },
+        },
+    ];
+    for envelope in envelopes {
+        let original = encode_consensus_action_payload(&envelope).unwrap();
+        let canonical = oasis7_wasm_abi::encode_canonical_cbor(&envelope).unwrap();
+        assert_ne!(original, canonical);
+        let decoded: ConsensusActionPayloadEnvelope = serde_cbor::from_slice(&canonical).unwrap();
+        assert_eq!(decoded, envelope);
+        assert_eq!(
+            decode_consensus_action_payload_envelope(&canonical).unwrap(),
+            envelope
+        );
+        assert_eq!(
+            oasis7_wasm_abi::encode_canonical_cbor(&decoded).unwrap(),
+            canonical
+        );
+        // A different wire representation must not silently replace an
+        // already-committed original, even when typed values match.
+        assert_ne!(blake3::hash(&original), blake3::hash(&canonical));
+        assert_eq!(
+            encode_consensus_action_payload(&envelope).unwrap(),
+            original
+        );
+    }
+}
