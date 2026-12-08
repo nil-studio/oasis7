@@ -29,8 +29,7 @@ pub(in super::super) fn borrowed_owner<'a>(
     meter: &mut Meter<'_>,
 ) -> Result<ResolvedAgentOwnerView<'a>> {
     let owner = read
-        .world
-        .resolved_agent_owner_view_with_rules(read.rules, id, &mut meter.work)?
+        .owner(read.rules, id, meter)?
         .ok_or_else(|| invalid("organization_controller_binding_unavailable"))?;
     let source_bytes = owner
         .source_id
@@ -131,10 +130,9 @@ fn validate_owners<'a>(
     // indexed membership. Admit their full scan and comparison work first.
     let height = (usize::BITS - count.max(1).leading_zeros()) as usize;
     for id in alliance.members.iter().chain(charter_ids.clone()) {
-        meter.lookup(read.world.agents.len(), id.len())?;
         meter.charge(48 * height, id.len().saturating_mul(48 * height))?;
     }
-    validate_charter_role_shape(read.world, alliance, charter)?;
+    validate_charter_role_shape(alliance, charter, |id| Ok(read.actor_present(id, meter)?))?;
     drop(role_shape_fee);
 
     let _roster_fee = meter.reserve(tree_bytes::<&str, ()>(count)?)?;
@@ -301,7 +299,7 @@ fn enable(
         governance_proposal_key,
         meter,
     )?;
-    let manifest = read_manifest(read.world, read.rules, organization_id, meter)?;
+    let manifest = read_manifest(read, read.rules, organization_id, meter)?;
     let asset_count = manifest.rows().len();
     if asset_count > MAX_ASSETS_PER_REGISTRATION {
         return Err(invalid("organization_manifest_over_limit").into());

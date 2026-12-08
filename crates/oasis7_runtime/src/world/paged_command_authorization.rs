@@ -9,7 +9,7 @@ mod indexed_input;
 #[path = "paged_command_input.rs"]
 pub(in crate::world) mod input;
 #[path = "paged_command_json.rs"]
-mod json;
+pub(in crate::world) mod json;
 #[path = "paged_mixed.rs"]
 pub(in crate::world) mod mixed;
 #[path = "paged_mixed_authorization.rs"]
@@ -31,7 +31,7 @@ mod recorded;
 // dark: #8600
 #[allow(dead_code)]
 #[path = "paged_tick.rs"]
-mod tick;
+pub(in crate::world) mod tick;
 use crate::world::World;
 use crate::world::paged_actions::effects::{PreparedAuditData, ReceiptAllocations};
 pub(in crate::world) use event_memory::{
