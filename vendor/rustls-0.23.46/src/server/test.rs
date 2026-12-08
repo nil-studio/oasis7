@@ -57,6 +57,7 @@ fn test_process_client_hello(hello: ClientHelloPayload) -> Result<(), Error> {
             common: &mut CommonState::new(Side::Server),
             data: &mut ServerConnectionData::default(),
             sendable_plaintext: None,
+            borrowed_plaintext: None,
         },
     )
     .map(|_| ())
@@ -87,6 +88,95 @@ mod tests {
     use crate::{
         CipherSuiteCommon, SupportedCipherSuite, Tls12CipherSuite, Tls13CipherSuite, version,
     };
+
+    #[test]
+    fn unbuffered_tls13_reads_authenticated_bytes_from_the_input_record() -> Result<(), Error> {
+        use std::io::Write;
+
+        use crate::server::UnbufferedServerConnection;
+        use crate::unbuffered::{ConnectionState, TLS_RECORD_HEADER_BYTES, record_wire_len};
+        use crate::{ClientConfig, ClientConnection, RootCertStore};
+
+        let provider = Arc::new(super::provider::default_provider());
+        let mut roots = RootCertStore::empty();
+        roots.add(server_cert()[1].clone()).unwrap();
+        let client_config = ClientConfig::builder_with_provider(provider.clone())
+            .with_protocol_versions(&[&version::TLS13])
+            .unwrap()
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        let mut server_config = ServerConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&version::TLS13])
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(server_cert(), server_key())
+            .unwrap();
+        server_config.send_tls13_tickets = 0;
+        let mut server = UnbufferedServerConnection::new(server_config.into()).unwrap();
+        let mut client =
+            ClientConnection::new(client_config.into(), "localhost".try_into().unwrap()).unwrap();
+
+        let mut inbound = Vec::new();
+        let mut outbound = Vec::new();
+        for _ in 0..16 {
+            if client.wants_write() {
+                client.write_tls(&mut inbound).unwrap();
+            }
+            let status = server.process_tls_records_borrowed(&mut inbound);
+            let discard = status.discard;
+            match status.state.unwrap() {
+                ConnectionState::EncodeTlsData(mut state) => {
+                    let offset = outbound.len();
+                    outbound.resize(offset + 32 * 1024, 0);
+                    let written = state.encode(&mut outbound[offset..]).unwrap();
+                    outbound.truncate(offset + written);
+                }
+                ConnectionState::TransmitTlsData(state) => {
+                    client.read_tls(&mut outbound.as_slice()).unwrap();
+                    client.process_new_packets().unwrap();
+                    outbound.clear();
+                    state.done();
+                }
+                ConnectionState::WriteTraffic(_) => {
+                    inbound.drain(..discard);
+                    break;
+                }
+                ConnectionState::BlockedHandshake => {}
+                _ => return Err(Error::HandshakeNotComplete),
+            }
+            inbound.drain(..discard);
+        }
+        ::core::assert!(!server.is_handshaking());
+        ::core::assert!(!client.is_handshaking());
+        ::core::assert!(inbound.is_empty());
+
+        let full_record = [0x5a; 16 * 1024];
+        let valid_records = [full_record.as_slice(), b"next".as_slice()];
+        for plaintext in valid_records.into_iter().chain([b"tampered".as_slice()]) {
+            client.writer().write_all(plaintext).unwrap();
+            client.write_tls(&mut inbound).unwrap();
+        }
+        let mut received = &mut inbound[..];
+        for plaintext in valid_records {
+            let record_size = record_wire_len(received).unwrap().unwrap();
+            let plaintext_start = received[TLS_RECORD_HEADER_BYTES..].as_ptr();
+            let status = server.process_tls_records_borrowed(received);
+            ::core::assert_eq!(status.discard, record_size);
+            let ConnectionState::BorrowedTraffic(record) = status.state.unwrap() else {
+                return Err(Error::General("expected borrowed application data".into()));
+            };
+            ::core::assert_eq!(record.payload, plaintext);
+            ::core::assert_eq!(record.payload.as_ptr(), plaintext_start);
+            ::core::assert_eq!(record.discard, 0);
+            received = &mut received[record_size..];
+        }
+        *received.last_mut().unwrap() ^= 1;
+        ::core::assert_eq!(
+            server.process_tls_records_borrowed(received).state.unwrap_err(),
+            Error::DecryptError,
+        );
+        Ok(())
+    }
 
     #[cfg(feature = "tls12")]
     #[test]
