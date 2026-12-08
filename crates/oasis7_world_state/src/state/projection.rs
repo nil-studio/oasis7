@@ -18,6 +18,7 @@ pub struct WorldStateProjection<'a> {
     world_rule_overlay: Option<&'a crate::world_rules::PreparedWorldRule>,
     body_overlay: Option<BodyOverlay>,
     command_overlay: Option<CommandStateOverlay<'a>>,
+    tick_overlay: Option<TickStateOverlay<'a>>,
     command_agent_resources: Option<&'a BTreeMap<String, CommandAgentResourceUpdate>>,
     module_visual_entities_overlay:
         Option<&'a BTreeMap<String, ModuleVisualEntity>>,
@@ -83,6 +84,7 @@ impl<'a> WorldStateProjection<'a> {
             world_rule_overlay: None,
             body_overlay: None,
             command_overlay: None,
+            tick_overlay: None,
             command_agent_resources: None,
             module_visual_entities_overlay: None,
             module_instance_overlay: None,
@@ -254,6 +256,11 @@ impl<'a> WorldStateProjection<'a> {
         updates: &'a BTreeMap<String, CommandAgentResourceUpdate>,
     ) -> Self {
         self.command_agent_resources = Some(updates);
+        self
+    }
+
+    pub fn with_tick_overlay(mut self, overlay: TickStateOverlay<'a>) -> Self {
+        self.tick_overlay = Some(overlay);
         self
     }
 

@@ -12,11 +12,15 @@ pub fn base_field_count(
         + usize::from(projection_has_freeze_field(state, module_instance_overlay))
 }
 
-pub fn serialize_prefix<S>(output: &mut S, state: &WorldState) -> Result<(), S::Error>
+pub fn serialize_prefix<S>(
+    output: &mut S,
+    state: &WorldState,
+    time: Option<u64>,
+) -> Result<(), S::Error>
 where
     S: SerializeStruct,
 {
-    output.serialize_field("time", &state.time)?;
+    output.serialize_field("time", &time.unwrap_or(state.time))?;
     if let Some(root) = state.retained_history_root.as_ref() {
         output.serialize_field("retained_history_root", root)?;
     }

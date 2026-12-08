@@ -17,6 +17,8 @@ pub use cloning::{OwnedTickAction, OwnedTickDomainEvent, OwnedTickEnvelope};
 pub use event_ownership::{OwnedTickEffectIntent, OwnedTickEvent, TickEventMeta};
 mod body_state;
 mod domain_event;
+mod drop_source;
+mod industrial;
 mod materials;
 mod module_input;
 mod module_manifest;

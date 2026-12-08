@@ -217,3 +217,42 @@ fn mailbox_real_pool_zero_n_minus_one_n_and_cancellation() {
         }
     }
 }
+
+#[test]
+fn preallocated_mailbox_keeps_graph_funding_after_context_drop() {
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 100_000, || false).unwrap();
+    let owned = ctx
+        .clone_tick_domain_event_graph(&source(), event_bytes())
+        .unwrap();
+    let event_backing = memory
+        .reserve(size_of::<DomainEvent>(), MemoryClass::Ordinary)
+        .unwrap();
+    let ledger_backing = memory
+        .reserve(size_of::<MemoryReservation>(), MemoryClass::Ordinary)
+        .unwrap();
+    let mut events = std::collections::VecDeque::with_capacity(1);
+    let mut fees = Vec::with_capacity(1);
+    owned
+        .append_into_preallocated(
+            &mut events,
+            &mut fees,
+            &event_backing,
+            &ledger_backing,
+            &mut ctx,
+        )
+        .unwrap();
+    assert_eq!(events.front(), Some(&source()));
+    drop(ctx);
+    assert_eq!(
+        memory.used(),
+        event_bytes() + event_backing.bytes() + ledger_backing.bytes()
+    );
+    drop(events);
+    drop(fees);
+    assert_eq!(
+        memory.used(),
+        event_backing.bytes() + ledger_backing.bytes()
+    );
+}
