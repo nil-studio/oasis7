@@ -811,6 +811,35 @@ class BuildAndBundles(unittest.TestCase):
                   ('required', ['test', '-p', launcher, '--tests', '--no-run'], [])]
         self.assertEqual(list(artifacts.isolate_ordinary_builds(narrow, configured)), narrow)
 
+    def test_policy_isolation_shadow_preserves_roots_and_explicit_features(self):
+        runtime = 'oasis7_runtime'
+        service = 'oasis7_world_service'
+        client = 'oasis7_client_api'
+        roots = [runtime, service, 'oasis7_chain_runtime']
+        flags = [runtime + '/test_tier_required', service + '/test_tier_full',
+                 service + '/wasmtime', roots[2] + '/test_tier_required']
+        args = ['test', *(arg for root in roots for arg in ('-p', root)),
+                '--tests', '--features', ','.join(flags), '--no-run']
+        variants = [('required', args, flags)]
+        plan = dict(scope='targeted', execution_profile='pr-fast', test_policy_changed=True)
+        with patch.object(artifacts, '_policy_expanded_packages',
+                          return_value=frozenset({client, service})):
+            shadow = artifacts.policy_isolation_shadow(variants, plan)
+            self.assertFalse(shadow['coverage_proven'])
+            self.assertEqual(shadow['policy_owners'], [service])
+            ordinary, supplement = shadow['proposed']
+            self.assertEqual(ordinary['variant'], 'required')
+            self.assertNotIn(service, ordinary['args'])
+            self.assertNotIn(service + '/test_tier_full', ordinary['features'])
+            self.assertEqual(supplement['variant'], 'required-isolated-' + service)
+            self.assertEqual(supplement['features'], flags[1:3])
+            self.assertEqual(variants, [('required', args, flags)])
+            self.assertIsNone(artifacts.policy_isolation_shadow(variants, plan | {'scope': 'full'}))
+            self.assertIsNone(artifacts.policy_isolation_shadow(variants, plan | {'test_policy_changed': False}))
+        for unknown in (None, frozenset(), frozenset(roots)):
+            with patch.object(artifacts, '_policy_expanded_packages', return_value=unknown):
+                self.assertIsNone(artifacts.policy_isolation_shadow(variants, plan))
+
     def test_formal_alias_requires_owning_package_and_exact_target_kind(self):
         classify = artifacts.artifact_logical_name
         for variant in ('required', 'formal-required'):

@@ -2352,6 +2352,44 @@ def isolate_ordinary_builds(variants, isolated_packages):
                          *options], selected
 
 
+def policy_isolation_shadow(variants, plan):
+    """Diagnostic only: isolate explicit policy-owner roots, never authorize omitted tests."""
+    if (not isinstance(plan, dict) or plan.get('scope') != 'targeted'
+            or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+            or plan.get('test_policy_changed') is not True):
+        return None
+    expanded = _policy_expanded_packages(plan)
+    if not expanded:
+        return None
+    required = [v for v in variants if v[0] == 'required']
+    if len(required) != 1:
+        return None
+    _, args, features = required[0]
+    roots = [args[i + 1] for i, arg in enumerate(args[:-1]) if arg == '-p']
+    if not roots or len(roots) != len(set(roots)) or any('/' not in f for f in features):
+        return None
+    owners = sorted(set(roots) & expanded)
+    if not owners or len(owners) == len(roots):
+        return None
+    if any(f.split('/', 1)[0] not in roots for f in features):
+        return None
+    if not any(f.endswith('/test_tier_full') for f in features):
+        return None
+    proposed = list(isolate_ordinary_builds(required, set(owners)))
+    # Check exact root and requested-feature conservation. Actual Cargo feature
+    # closure and test inventory equivalence are deliberately NOT inferred.
+    proposed_roots = [cmd[i + 1] for _, cmd, _ in proposed
+                      for i, arg in enumerate(cmd[:-1]) if arg == '-p']
+    proposed_features = [feature for _, _, flags in proposed for feature in flags]
+    if sorted(proposed_roots) != sorted(roots) or sorted(proposed_features) != sorted(features):
+        raise ValueError('policy isolation shadow lost a root or requested feature')
+    return dict(version=1, mode='shadow', policy_owners=owners,
+                original_roots=roots, original_features=features,
+                proposed=[dict(variant=name, args=cmd, features=flags)
+                          for name, cmd, flags in proposed],
+                coverage_proven=False)
+
+
 def batch_ordinary_viewer_build(variants):
     """Batch equivalent viewer/live executable build into the ordinary required build."""
     variants = list(variants)
@@ -2992,6 +3030,9 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                 else build_variants(scope, plan) if plan is not None else build_variants(scope))
     viewer_batched = False
     if scope == 'ordinary':
+        shadow = policy_isolation_shadow(variants, plan)
+        if shadow is not None:
+            print('ordinary_policy_isolation_shadow=' + json.dumps(shadow, sort_keys=True), flush=True)
         variants = list(isolate_ordinary_builds(variants, load_ordinary_artifact_isolated_packages()))
         previous_variant_count = len(variants)
         if production_binary_contract(plan) is None:
