@@ -76,13 +76,7 @@ fn exact_digest(value: &str) -> bool {
 impl GameTaskRevokeAndCloseV2 {
     /// Shape checks only, never signature, current, plan approval or HWM admission.
     pub fn validate(&self) -> Result<(), String> {
-        self.validate_shape().map_err(str::to_owned)
-    }
-
-    pub fn validate_shape(&self) -> Result<(), &'static str> {
-        self.permitted_branches
-            .exact_initial_active
-            .validate_shape()?;
+        self.permitted_branches.exact_initial_active.validate()?;
         if self.api_revision != 2
             || !bounded_identity(&self.client_operation_id)
             || !bounded_identity(&self.custody_account_id)
@@ -96,7 +90,7 @@ impl GameTaskRevokeAndCloseV2 {
             || self.revoke_nonce.0 <= self.signer_nonce.0
             || self.cleanup_until_ms.0 == 0
         {
-            return Err("invalid task cleanup v2 shape");
+            return Err("invalid task cleanup v2 shape".into());
         }
         if self
             .permitted_branches
@@ -106,7 +100,7 @@ impl GameTaskRevokeAndCloseV2 {
                 !bounded_identity(&intent.operation_id) || !exact_digest(&intent.intent_digest)
             })
         {
-            return Err("invalid own Stop intent v2 shape");
+            return Err("invalid own Stop intent v2 shape".into());
         }
         Ok(())
     }

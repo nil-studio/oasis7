@@ -19,12 +19,8 @@ pub struct TaskCleanupSubmitV2 {
 }
 impl TaskCleanupSubmitV2 {
     pub fn validate(&self) -> Result<(), String> {
-        self.validate_shape().map_err(str::to_owned)
-    }
-
-    fn validate_shape(&self) -> Result<(), &'static str> {
-        self.expected_world.validate().map_err(|e| e.0)?;
-        self.original.request.validate_shape()?;
+        self.expected_world.validate().map_err(|e| e.to_string())?;
+        self.original.request.validate()?;
         let f = &self
             .original
             .request
@@ -35,7 +31,7 @@ impl TaskCleanupSubmitV2 {
             || self.expected_world.genesis_digest != f.genesis_digest
             || self.original.subject_public_key != f.owner_public_key
         {
-            return Err("cleanup v2 world/Owner mismatch");
+            return Err("cleanup v2 world/Owner mismatch".into());
         }
         Ok(())
     }
@@ -97,11 +93,30 @@ impl TaskCleanupSubmitV2 {
                 .charge_work(1, right.len() as u64)
                 .map_err(Error::Work)?;
         }
-        if let Err(reason) = self.validate_shape() {
-            return Err(Error::Protocol(
-                super::service_protocol_refusal_with_work_v1(source, reason)?,
-            ));
+        // All existing shape validators return fixed literal messages, never
+        // formatted input. Admit their String and the returned refusal before
+        // invoking the original predicates. Keep their pinned AST unchanged.
+        const SHAPE_ERROR_BYTES: usize = 256;
+        let layout = std::mem::size_of::<Error<A::Charge>>()
+            .max(std::mem::size_of::<super::PaidServiceProtocolRefusalV1<A::Charge>>())
+            + SHAPE_ERROR_BYTES;
+        source.charge_work(1, layout as u64).map_err(Error::Work)?;
+        let fee = source.reserve(layout).map_err(Error::Work)?;
+        if let Err(reason) = self.validate() {
+            if reason.capacity() > SHAPE_ERROR_BYTES {
+                return Err(Error::Work(CanonicalCborStreamError::ResourceLimited(
+                    "cleanup shape refusal capacity",
+                )));
+            }
+            source
+                .charge_work(1, reason.len() as u64)
+                .map_err(Error::Work)?;
+            return Err(Error::Protocol(super::PaidServiceProtocolRefusalV1::owned(
+                reason,
+                Some(fee),
+            )));
         }
+        drop(fee);
         super::private_goal::verify_owner_signature_strict_with_work_v1(
             oasis7_agent_api::game::GAME_TASK_CLEANUP_DOMAIN_V2,
             &self.original.request,
