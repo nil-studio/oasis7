@@ -67,7 +67,10 @@ impl TaskCleanupSubmitV2 {
         // Reuse the exact owner-side work inventory for all plan validators.
         // World identity is a separate pair of trim scans; the binding
         // comparisons below must charge both original strings as well.
-        for text in [&self.expected_world.world_id, &self.expected_world.genesis_digest] {
+        for text in [
+            &self.expected_world.world_id,
+            &self.expected_world.genesis_digest,
+        ] {
             source.charge_work(1, text.len() as u64).map_err(Error::Work)?;
         }
         oasis7_agent_api::game::task_cleanup_plan_work(
@@ -75,7 +78,11 @@ impl TaskCleanupSubmitV2 {
             &mut |visits, bytes| source.charge_work(visits, bytes),
         )
         .map_err(Error::Work)?;
-        let fence = &self.original.request.permitted_branches.exact_initial_active;
+        let fence = &self
+            .original
+            .request
+            .permitted_branches
+            .exact_initial_active;
         for (left, right) in [
             (&self.expected_world.world_id, &fence.world_id),
             (&self.expected_world.genesis_digest, &fence.genesis_digest),
@@ -85,9 +92,9 @@ impl TaskCleanupSubmitV2 {
             source.charge_work(1, right.len() as u64).map_err(Error::Work)?;
         }
         if let Err(reason) = self.validate_shape() {
-            return Err(Error::Protocol(super::service_protocol_refusal_with_work_v1(
-                source, reason,
-            )?));
+            return Err(Error::Protocol(
+                super::service_protocol_refusal_with_work_v1(source, reason)?,
+            ));
         }
         super::private_goal::verify_owner_signature_strict_with_work_v1(
             oasis7_agent_api::game::GAME_TASK_CLEANUP_DOMAIN_V2,
