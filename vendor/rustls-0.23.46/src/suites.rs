@@ -179,14 +179,12 @@ impl fmt::Debug for SupportedCipherSuite {
 /// Return true if `sigscheme` is usable by any of the given suites.
 pub(crate) fn compatible_sigscheme_for_suites(
     sigscheme: SignatureScheme,
-    common_suites: &[SupportedCipherSuite],
+    mut common_suites: impl Iterator<Item = SupportedCipherSuite>,
 ) -> bool {
-    common_suites
-        .iter()
-        .any(|&suite| match sigscheme.algorithm() {
-            Some(sigalg) => suite.usable_for_signature_algorithm(sigalg),
-            None => suite.tls13().is_some(),
-        })
+    common_suites.any(|suite| match sigscheme.algorithm() {
+        Some(sigalg) => suite.usable_for_signature_algorithm(sigalg),
+        None => suite.tls13().is_some(),
+    })
 }
 
 /// Secrets for transmitting/receiving data over a TLS session.

@@ -410,11 +410,11 @@ impl ExpectClientHello {
                 client_hello
                     .cipher_suites
                     .contains(&scs.suite())
-            })
-            .collect::<Vec<_>>();
+            });
 
-        sig_schemes
-            .retain(|scheme| suites::compatible_sigscheme_for_suites(*scheme, &client_suites));
+        sig_schemes.retain(|scheme| {
+            suites::compatible_sigscheme_for_suites(*scheme, client_suites.clone())
+        });
 
         // We adhere to the TLS 1.2 RFC by not exposing this to the cert resolver if TLS version is 1.2
         let certificate_authorities = match version {
@@ -554,14 +554,12 @@ impl ExpectClientHello {
         client_groups: &[NamedGroup],
         client_suites: &[CipherSuite],
     ) -> Result<(SupportedCipherSuite, &'static dyn SupportedKxGroup), PeerIncompatible> {
-        // Determine which `KeyExchangeAlgorithm`s are theoretically possible, based
-        // on the offered and supported groups.
-        let mut ecdhe_possible = false;
-        let mut ffdhe_possible = false;
+        // A suite selects key exchange by algorithm. Keep only the first
+        // supported group of each algorithm and its position in the offer.
+        let mut first_ecdhe = None;
+        let mut first_ffdhe = None;
         let mut ffdhe_offered = false;
-        let mut supported_groups = Vec::with_capacity(client_groups.len());
-
-        for offered_group in client_groups {
+        for (position, offered_group) in client_groups.iter().enumerate() {
             let supported = self
                 .config
                 .provider
@@ -569,21 +567,23 @@ impl ExpectClientHello {
                 .iter()
                 .find(|skxg| {
                     skxg.usable_for_version(selected_version) && skxg.name() == *offered_group
-                });
+                })
+                .copied()
+                .map(|group| (position, group));
 
             match offered_group.key_exchange_algorithm() {
                 KeyExchangeAlgorithm::DHE => {
-                    ffdhe_possible |= supported.is_some();
+                    first_ffdhe = first_ffdhe.or(supported);
                     ffdhe_offered = true;
                 }
                 KeyExchangeAlgorithm::ECDHE => {
-                    ecdhe_possible |= supported.is_some();
+                    first_ecdhe = first_ecdhe.or(supported);
                 }
             }
-
-            supported_groups.push(supported);
         }
 
+        let ecdhe_possible = first_ecdhe.is_some();
+        let mut ffdhe_possible = first_ffdhe.is_some();
         let first_supported_dhe_kxg = if selected_version == ProtocolVersion::TLSv1_2 {
             // https://datatracker.ietf.org/doc/html/rfc7919#section-4 (paragraph 2)
             let first_supported_dhe_kxg = self
@@ -629,38 +629,39 @@ impl ExpectClientHello {
         let suite = if self.config.ignore_client_order {
             suitable_suites_iter.find(|suite| client_suites.contains(&suite.suite()))
         } else {
-            let suitable_suites = suitable_suites_iter.collect::<Vec<_>>();
-            client_suites
-                .iter()
-                .find_map(|client_suite| {
-                    suitable_suites
+            // Preserve the client's order, using provider order to break ties.
+            suitable_suites_iter
+                .filter_map(|suite| {
+                    client_suites
                         .iter()
-                        .find(|x| *client_suite == x.suite())
+                        .position(|offered| *offered == suite.suite())
+                        .map(|position| (position, suite))
                 })
-                .copied()
+                .min_by_key(|(position, _)| *position)
+                .map(|(_, suite)| suite)
         }
         .ok_or(PeerIncompatible::NoCipherSuitesInCommon)?;
 
         // Finally, choose a key exchange group that is compatible with the selected cipher
         // suite.
-        let maybe_skxg = supported_groups
-            .iter()
-            .find_map(|maybe_skxg| match maybe_skxg {
-                Some(skxg) => suite
-                    .usable_for_kx_algorithm(skxg.name().key_exchange_algorithm())
-                    .then_some(*skxg),
-                None => None,
-            });
+        let maybe_skxg = [first_ecdhe, first_ffdhe]
+            .into_iter()
+            .flatten()
+            .filter(|(_, group)| {
+                suite.usable_for_kx_algorithm(group.name().key_exchange_algorithm())
+            })
+            .min_by_key(|(position, _)| *position)
+            .map(|(_, group)| group);
 
         if selected_version == ProtocolVersion::TLSv1_3 {
             // This unwrap is structurally guaranteed by the early return for `!ffdhe_possible && !ecdhe_possible`
-            return Ok((*suite, *maybe_skxg.unwrap()));
+            return Ok((*suite, maybe_skxg.unwrap()));
         }
 
         // For TLS1.2, the server can unilaterally choose a DHE group if it has one and
         // there was no better option.
         match maybe_skxg {
-            Some(skxg) => Ok((*suite, *skxg)),
+            Some(skxg) => Ok((*suite, skxg)),
             None if suite.usable_for_kx_algorithm(KeyExchangeAlgorithm::DHE) => {
                 // If kx for the selected cipher suite is DHE and no DHE groups are specified in the extension,
                 // the server is free to choose DHE params, we choose the first DHE kx group of the provider.
@@ -782,4 +783,49 @@ pub(super) fn process_client_hello<'m>(
 pub(crate) enum HandshakeHashOrBuffer {
     Buffer(HandshakeHashBuffer),
     Hash(HandshakeHash),
+}
+
+#[cfg(test)]
+#[macro_rules_attribute::apply(test_for_each_provider)]
+mod tests {
+    use alloc::vec;
+
+    use super::*;
+    use crate::server::ResolvesServerCertUsingSni;
+
+    #[test]
+    fn suite_preference_preserves_client_group_order() {
+        use super::provider::cipher_suite::{TLS13_AES_128_GCM_SHA256, TLS13_AES_256_GCM_SHA384};
+
+        let provider = Arc::new(crate::crypto::CryptoProvider {
+            cipher_suites: vec![TLS13_AES_128_GCM_SHA256, TLS13_AES_256_GCM_SHA384],
+            ..super::provider::default_provider()
+        });
+        let mut config = ServerConfig::builder_with_provider(provider)
+            .with_protocol_versions(&[&crate::version::TLS13])
+            .unwrap()
+            .with_no_client_auth()
+            .with_cert_resolver(Arc::new(ResolvesServerCertUsingSni::new()));
+        let client_groups = [NamedGroup::secp384r1, NamedGroup::secp256r1];
+        let client_suites = [
+            TLS13_AES_256_GCM_SHA384.suite(),
+            TLS13_AES_128_GCM_SHA256.suite(),
+        ];
+        for (ignore_client_order, expected) in [(false, client_suites[0]), (true, client_suites[1])]
+        {
+            config.ignore_client_order = ignore_client_order;
+            let state = ExpectClientHello::new(Arc::new(config.clone()), Default::default());
+            let (suite, group) = state
+                .choose_suite_and_kx_group(
+                    ProtocolVersion::TLSv1_3,
+                    SignatureAlgorithm::RSA,
+                    Protocol::Tcp,
+                    &client_groups,
+                    &client_suites,
+                )
+                .unwrap();
+            assert_eq!(suite.suite(), expected);
+            assert_eq!(group.name(), client_groups[0]);
+        }
+    }
 }
