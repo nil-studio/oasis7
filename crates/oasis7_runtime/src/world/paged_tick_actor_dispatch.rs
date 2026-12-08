@@ -187,7 +187,7 @@ where
         let event = control.with_io(|tx, _, _, ctx| {
             tx.contribute(|_| {
                 ctx.wrap_tick_domain_event(meta, prepared.body, maximum)
-                    .map_err(Into::into)
+                    .map_err(PagedActionError::from)
             })
         })?;
         let id = if rejected {
@@ -202,7 +202,7 @@ where
                         ctx.contribute(|ctx| {
                             let normalized = materials.prepare_normalization(maximum, ctx)?;
                             apply_actor(agents, body, expansion, now, maximum, ctx)?;
-                            Ok(normalized)
+                            Ok::<_, PagedActionError>(normalized)
                         })
                     })
                 })?;
