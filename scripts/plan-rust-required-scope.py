@@ -4539,7 +4539,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                         no_default_compile_packages=(), production_binary=None,
                         production_proof_paths=None, default_production_binary=None,
                         default_production_proof_paths=None, default_lib_compile_packages=(),
-                        scoped_rustls_policy_ref=None):
+                        scoped_rustls_policy_ref=None, previous_source_inputs=None,
+                        scoped_rustls_removed_profiles=None):
     """Detect selection-affecting edits without executing candidate Rust.
 
     Full-feature execution preserves a required->full move. Semantic retirement
@@ -5120,8 +5121,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
     sources = source_inputs.get('sources', {})
     directories = source_inputs.get('directories', {})
     rustls_root = f'{_SCOPED_RUSTLS}/src/lib.rs'
-    scoped_rustls_profiles = ()
-    if (scoped_rustls_policy_ref and rustls_root in sources
+    scoped_rustls_profiles = scoped_rustls_removed_profiles or ()
+    if (scoped_rustls_removed_profiles is None and scoped_rustls_policy_ref and rustls_root in sources
             and directories.get('rustls') == _SCOPED_RUSTLS
             and any(path.startswith(_SCOPED_RUSTLS + '/src/') for path in rust_paths)):
         scoped_rustls_profiles = _scoped_rustls_patch_profiles(base, scoped_rustls_policy_ref, source)
@@ -5445,18 +5446,15 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                      if gate == attribute and recipient == owner]
         return scoped_rustls_positions_prove(path, positions, attribute, owner, test_only=test_only)
 
-    def scoped_rustls_body_proves(path, before, after):
+    def scoped_rustls_body_proves(path, before, after, *, original=False):
         previous, current = [tuple((kind, value) for kind, value, _ in info[7])
                              for info in (before, after)]
-        positions = set()
-        for change, _, _, start, end in SequenceMatcher(None, previous, current).get_opcodes():
-            if change == 'equal':
-                continue
-            if start == end:
-                positions.update(index for index in (start - 1, start) if 0 <= index < len(current))
-            else:
-                positions.update(range(start, end))
-        return not positions or scoped_rustls_positions_prove(path, [(i, i) for i in sorted(positions)])
+        positions = []
+        for change, old_start, old_end, start, end in SequenceMatcher(None, previous, current).get_opcodes():
+            if change != 'equal':
+                interval = range(old_start, old_end) if original else range(start, end)
+                positions.extend((index, index) for index in interval)
+        return not positions or scoped_rustls_positions_prove(path, positions)
 
     def scoped_rustls_positions_prove(path, positions, attribute=None, owner=None, *, test_only=False):
         if (not scoped_rustls_source(path)
@@ -5523,8 +5521,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             local = {gate for gate, _ in lexical_attributes(info, position)}
             if attribute is not None:
                 local.add(attribute)
-            for gate, _, existing, target, inner in info[12]:
-                if not inner and existing < index and target <= position <= outer_gate_end(existing):
+            for gate, _, existing, _, inner in info[12]:
+                if not inner and existing <= min(index, position) and position <= outer_gate_end(existing):
                     local.add(gate)
             if provider_gate in local and not checked_provider:
                 # The exact upstream macro is pinned by the profile contract.
@@ -6363,6 +6361,22 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                     return False
                 witnessed |= all(values)
         return witnessed
+
+    if scoped_rustls_removed_profiles is not None:
+        for path in rust_paths:
+            before, after = source_at(source, path), source_at(base, path)
+            if before != after and not scoped_rustls_body_proves(
+                    path, attributes(before, True), attributes(after, True), original=True):
+                raise TestPolicyError('removed scoped Rustls code lacks a proven original execution tuple: ' + path)
+        return [], False, []
+
+    if scoped_rustls_profiles:
+        scoped_paths = [path for path in rust_paths if scoped_rustls_source(path)]
+        # The trusted candidate commands remain the same, but removed code
+        # must use the original source tree and its own module mounting graph.
+        changed_test_policy(source, base, scoped_paths, {}, (), {},
+                            source_inputs=previous_source_inputs,
+                            scoped_rustls_removed_profiles=scoped_rustls_profiles)
 
     if unit_test_sources is not None and unit_test_targets:
         cargo_roots = all_cargo_target_roots(sources, directories, source_inputs.get('manifests', {}))
@@ -7683,6 +7697,7 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             default_production_proof_paths=default_production_proof_paths,
             scoped_rustls_policy_ref=(policy_ref or base
                                       if {'rust_baseline', 'oasis7_required'}.issubset(chosen) else None),
+            previous_source_inputs=(source_inputs or {}).get(resolve_commit(before), {}),
             # Only registered independent groups with complete default lib
             # tests AND production Clippy supply this proof.
             default_lib_compile_packages={

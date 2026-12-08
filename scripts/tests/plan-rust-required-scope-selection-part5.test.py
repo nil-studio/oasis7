@@ -838,8 +838,11 @@ class SelectionPart5(unittest.TestCase):
             'build.rs': 'fn main() {}\n',
             'src/lib.rs': '#![no_std]\nmod patched;\n#[cfg(test)]\n#[macro_use]\nmod test_macros;\n',
             'src/patched.rs': ('pub fn anchored() {}\n'
+                               'pub fn covered_removal() {}\n'
                                '#[cfg(feature = "hidden")]\n'
                                'pub fn hidden() -> u8 { 1 }\n'
+                               '#[cfg(feature = "hidden")]\n'
+                               'pub fn hidden_caller() -> u8 { hidden() }\n'
                                'pub fn gated_alternative() {\n'
                                '    #[cfg(feature = "hidden")]\n'
                                '    if true {} else {}\n}\n'),
@@ -973,9 +976,18 @@ class SelectionPart5(unittest.TestCase):
         with self.subTest(case='an unchanged cfg still governs source edits in its body'):
             self.git('reset', '--hard', good)
             write_local_patch(archived['src/patched.rs'].replace('u8 { 1 }', 'u8 { 2 }'))
-            with self.assertRaisesRegex(selector.TestPolicyError, 'scoped Rustls body lacks a proven execution tuple'):
+            with self.assertRaisesRegex(selector.TestPolicyError, 'scoped Rustls .*lacks a proven.* execution tuple'):
                 selector.select(config, good, self.commit(), profile='pr-fast')
             write_local_patch(archived['src/patched.rs'].replace('anchored() {}', 'anchored() { let _ = 1; }'))
+            selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='deletions use original ownership and cfg'):
+            self.git('reset', '--hard', good)
+            write_local_patch(archived['src/patched.rs'].replace(
+                '#[cfg(feature = "hidden")]\npub fn hidden() -> u8 { 1 }\n', ''))
+            with self.assertRaisesRegex(selector.TestPolicyError, 'removed scoped Rustls code lacks a proven original execution tuple'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+            write_local_patch(archived['src/patched.rs'].replace('pub fn covered_removal() {}\n', ''))
             selector.select(config, good, self.commit(), profile='pr-fast')
 
         for path in (
