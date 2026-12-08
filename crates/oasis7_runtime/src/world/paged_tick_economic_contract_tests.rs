@@ -629,10 +629,13 @@ fn funded_atomic_settlement_publishes_the_real_bound_receipt_or_integrity_pause(
                     assert_eq!(receipt, &continuity.activity_receipts[ORG][key]);
                     assert_eq!(receipt.world_tick, now);
                 }
-                assert_eq!(
-                    frame.materials.ledger(&MaterialLedgerId::World, ctx)?,
-                    hot.state.material_ledgers.get(&MaterialLedgerId::World),
-                );
+                let (compatibility, world) = frame
+                    .materials
+                    .projection(ctx)?
+                    .expect("normalized accepted World");
+                assert_eq!(compatibility, &hot.state.materials);
+                assert_eq!(Some(world), hot.state.material_ledgers.get(&MaterialLedgerId::World));
+                assert_eq!(frame.materials.raw_balance(&MaterialLedgerId::World, "legacy-copper", ctx)?, 4);
                 Ok(())
             }).unwrap();
         });
