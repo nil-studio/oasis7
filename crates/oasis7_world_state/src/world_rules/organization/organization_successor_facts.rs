@@ -328,7 +328,7 @@ pub(super) fn member_qualified(
         && notice_clock.saturating_sub(joined_clock) >= ORGANIZATION_CANDIDATE_TICKS_V1)
 }
 
-pub(super) fn staged_amount(
+pub(in super::super) fn staged_amount(
     read: OrganizationAvailabilityRead<'_>,
     id: &MaterialLedgerId,
     candidate: &str,
@@ -342,6 +342,12 @@ pub(super) fn staged_amount(
                 meter.lookup(balances.len(), kind.len())?;
                 if let Some(&amount) = balances.get(kind) {
                     return Ok(Some((position, amount)));
+                }
+            }
+            OrganizationActivityStage::Deposit(delta) if &delta.debit.ledger == id => {
+                meter.charge(1, kind.len())?;
+                if delta.debit.material == kind {
+                    return Ok(Some((position, delta.debit.balance)));
                 }
             }
             OrganizationActivityStage::Case(delta) => {
@@ -413,6 +419,10 @@ pub(super) fn positive_budget(
                 for (kind, &amount) in *balances {
                     consider(kind, amount, meter)?;
                 }
+            }
+            OrganizationActivityStage::Deposit(delta) if delta.debit.ledger == id => {
+                present = true;
+                consider(&delta.debit.material, delta.debit.balance, meter)?;
             }
             OrganizationActivityStage::Case(delta) => {
                 if let OrganizationCaseChange::Custody(change) = &delta.change

@@ -58,6 +58,9 @@ pub enum OrganizationActivityStage<'a> {
         key: &'a str,
         value: Option<u64>,
     },
+    /// The actual accepted WorldRule deposit and all of its sparse effects.
+    // dark: #8600
+    Deposit(&'a OrganizationDepositDelta),
     /// Full immutable source of an earlier accepted deposit.
     // dark: #8600
     EstateDepositSource {

@@ -10,6 +10,7 @@ type Result<T> = availability_work::Result<T>;
 #[derive(Clone, Copy)]
 struct OpenPlan<'a> {
     registration: &'a OrganizationRegistrationV1,
+    manifest: deposit::ManifestView<'a>,
     organization_id: &'a str,
     origin: OrganizationCaseOriginV1,
     activity_receipt: Option<&'a str>,
@@ -22,7 +23,7 @@ fn paid_open(
     meter: &mut Meter<'_>,
     funding: &mut Funding,
 ) -> Result<OrganizationCaseChange> {
-    let refs = &plan.registration.manifest_asset_refs;
+    let refs = plan.manifest.refs;
     funding.add(
         meter,
         checked_sum(&[
@@ -30,7 +31,7 @@ fn paid_open(
             request.key.len(),
             plan.organization_id.len(),
             plan.registration.registration_receipt.len(),
-            plan.registration.manifest_root.len(),
+            plan.manifest.root.len(),
             plan.activity_receipt.map_or(0, str::len),
             request.key.len(),
             size_of::<String>(),
@@ -40,15 +41,18 @@ fn paid_open(
     for id in refs {
         funding.add(meter, id.len())?;
     }
-    Ok(OrganizationCaseChange::Open(Box::new(new_case(
-        request.key,
-        plan.organization_id,
-        plan.registration,
-        plan.origin,
-        plan.activity_receipt.map(str::to_owned),
-        request.now,
-        plan.clock,
-    )?)))
+    Ok(OrganizationCaseChange::Open(Box::new(
+        new_case_with_manifest(
+            request.key,
+            plan.organization_id,
+            &plan.registration.registration_receipt,
+            plan.manifest,
+            plan.origin,
+            plan.activity_receipt.map(str::to_owned),
+            request.now,
+            plan.clock,
+        ),
+    )))
 }
 
 fn dormant(
@@ -72,12 +76,12 @@ fn dormant(
     if !facts.has_evidence(registration, organization_id, request.now, meter)? {
         return Err(invalid("organization_activity_evidence_unavailable").into());
     }
-    facts.manifest(registration, meter)?;
+    let manifest = facts.manifest(organization_id, registration, meter)?;
     no_open_case(facts, organization_id, meter)?;
     meter.charge(1, expected_manifest_root.len())?;
     // The original re-read used the same immutable manifest. The root above
     // already matched the registration before the open-case guard.
-    if registration.manifest_root != *expected_manifest_root {
+    if manifest.root != expected_manifest_root {
         return Err(invalid("organization_manifest_root_stale").into());
     }
     let latest = facts.activity(registration, organization_id, None, meter)?;
@@ -113,6 +117,7 @@ fn dormant(
     paid_open(
         OpenPlan {
             registration,
+            manifest,
             organization_id,
             origin: OrganizationCaseOriginV1::Dormancy,
             activity_receipt: latest.map(|row| row.source_ref.as_str()),
@@ -150,7 +155,7 @@ fn voluntary(
         .read
         .registration_with_base(facts.continuity, organization_id, meter)?
         .ok_or_else(|| invalid("organization_continuity_not_enabled"))?;
-    facts.manifest(registration, meter)?;
+    let manifest = facts.manifest(organization_id, registration, meter)?;
     meter.charge(1, expected_charter_hash.len())?;
     let invalid_founder = || invalid("organization_founder_or_charter_confirmation_required");
     if registration.charter_hash != *expected_charter_hash
@@ -187,6 +192,7 @@ fn voluntary(
     paid_open(
         OpenPlan {
             registration,
+            manifest,
             organization_id,
             origin,
             activity_receipt: None,
@@ -252,14 +258,10 @@ pub(super) fn case_manifest(
     registration: &OrganizationRegistrationV1,
     meter: &mut Meter<'_>,
 ) -> Result<()> {
-    facts.manifest(registration, meter)?;
-    meter.charge(1, registration.manifest_root.len())?;
-    if registration.manifest_root != case.row.manifest_root
-        || !set_equal(
-            &registration.manifest_asset_refs,
-            &case.row.manifest_asset_refs,
-            meter,
-        )?
+    let manifest = facts.manifest(&case.row.organization_id, registration, meter)?;
+    meter.charge(1, manifest.root.len())?;
+    if manifest.root != case.row.manifest_root
+        || !set_equal(manifest.refs, &case.row.manifest_asset_refs, meter)?
     {
         return Err(invalid("organization_case_manifest_drift").into());
     }
