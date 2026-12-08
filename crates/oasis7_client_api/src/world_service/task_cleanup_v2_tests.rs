@@ -403,14 +403,9 @@ fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
         let bytes = encode_canonical_cbor(envelope).unwrap();
         let charged = raw(&pool, &bytes);
         let mut allowance = work();
-        let paid = decode_paid_native_catalog_v1(
-            &charged,
-            &pool,
-            &mut allowance,
-            &mut || false,
-            16 << 20,
-        )
-        .unwrap();
+        let paid =
+            decode_paid_native_catalog_v1(&charged, &pool, &mut allowance, &mut || false, 16 << 20)
+                .unwrap();
         assert_eq!(paid.value(), envelope);
         assert!(paid.uses_budget(&pool));
         let charged_total = paid.reserved_bytes();
@@ -423,24 +418,12 @@ fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
         let mut short = work();
         short.bytes_remaining -= allowance.bytes_remaining + 1;
         assert!(matches!(
-            decode_paid_native_catalog_v1(
-                &charged,
-                &pool,
-                &mut short,
-                &mut || false,
-                16 << 20,
-            ),
+            decode_paid_native_catalog_v1(&charged, &pool, &mut short, &mut || false, 16 << 20,),
             Err(DecodeError::Work)
         ));
         assert_eq!(pool.used(), charged.reserved_bytes());
         assert!(matches!(
-            decode_paid_native_catalog_v1(
-                &charged,
-                &pool,
-                &mut work(),
-                &mut || true,
-                16 << 20,
-            ),
+            decode_paid_native_catalog_v1(&charged, &pool, &mut work(), &mut || true, 16 << 20,),
             Err(DecodeError::Cancelled)
         ));
         assert_eq!(pool.used(), charged.reserved_bytes());
@@ -448,10 +431,8 @@ fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
         assert_eq!(pool.used(), 0);
     }
 
-    let simulator = CleanupPayloadEnvelopeV1::from_simulator_action(
-        IgnoredSidePayloadV1,
-        IgnoredSidePayloadV1,
-    );
+    let simulator =
+        CleanupPayloadEnvelopeV1::from_simulator_action(IgnoredSidePayloadV1, IgnoredSidePayloadV1);
     let mut malformed_cleanup = serde_json::to_value(&cleanup).unwrap();
     malformed_cleanup["body"]["data"]["request"]["original"]["request"]["signer_nonce"] =
         serde_json::json!("01");
@@ -465,13 +446,7 @@ fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
     ] {
         let charged = raw(&pool, &bytes);
         assert!(matches!(
-            decode_paid_native_catalog_v1(
-                &charged,
-                &pool,
-                &mut work(),
-                &mut || false,
-                16 << 20,
-            ),
+            decode_paid_native_catalog_v1(&charged, &pool, &mut work(), &mut || false, 16 << 20,),
             Err(DecodeError::Invalid | DecodeError::Verify)
         ));
         assert_eq!(pool.used(), charged.reserved_bytes());
