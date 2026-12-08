@@ -244,13 +244,11 @@ impl<'a, C: FnMut() -> bool> ServiceRead<'a> for ServiceView<'a, '_, '_, '_, C> 
         }))
     }
     fn active_jobs(&mut self, id: &str) -> Result<usize> {
-        let mut count = 0;
-        for job in self.factories.base.state.pending_recipe_jobs.values() {
-            self.ctx.charge_work(1, id.len() as u64)?;
-            count += usize::from(job.factory_id == id);
-        }
-        Ok(count)
+        self.factories
+            .recipes
+            .pending_count(&self.factories.base.state, id, self.ctx)
     }
+
     fn reserved(&mut self, id: &str) -> Result<bool> {
         use crate::world_rules::AgentIndustrialPhaseV1::{Producing, ProductionBlocked, Reserved};
         self.ctx.charge_work(1, 0)?;

@@ -105,6 +105,21 @@ impl<'a> TransitRows<'a> {
         Ok(())
     }
 
+    pub(super) fn completed_route<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        self.qualify(ctx)?;
+        pay_lookup(self.completed_routes.len(), id, ctx)?;
+        if self.completed_routes.contains(id) {
+            return Ok(true);
+        }
+        let committed = &self.base.completed_logistics_route_ids;
+        pay_lookup(committed.len(), id, ctx)?;
+        Ok(committed.contains(id))
+    }
+
     pub(super) fn projection<'row, C: FnMut() -> bool>(
         &'row self,
         materials: &'row MaterialRows<'_>,
