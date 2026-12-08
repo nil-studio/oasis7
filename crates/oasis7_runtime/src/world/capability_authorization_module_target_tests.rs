@@ -2,9 +2,7 @@
 //! adapter but never launch a worker; the suffix bank starts from paid wire DATA.
 use super::super::module_call_ports::execute_module_call_for_target_with_trace;
 use super::*;
-use crate::world::capability_authorization_command_stage::{
-    ModuleTraceOwner, ModuleVmFailureView, execute_module_call_for_target,
-};
+use crate::world::capability_authorization_command_stage::{ModuleTraceOwner, ModuleVmFailureView};
 use crate::world::module_runtime::process_module_output_for_target;
 use crate::world::paged_actions::{
     PagedActionWorld,
@@ -78,7 +76,7 @@ fn actual_paid_target_missing_raw_matches_hot_and_publishes_failure_exactly_once
     let original = World::new();
     let manifest = manifest();
     let mut hot = original.clone();
-    let hot_result = execute_module_call_for_target(
+    let hot_result = execute_module_call_for_target_with_trace(
         &mut hot,
         "instance",
         "state-key",
