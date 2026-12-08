@@ -1186,7 +1186,6 @@ fn extract_model_file_uncached(rel: &Path, source: &str) -> Result<ExtractedMode
         manual_clone,
     })
 }
-
 fn main() {
     if let Err(e) = run() {
         eprintln!("action-seed-codegen: {e}");
@@ -1196,6 +1195,5 @@ fn main() {
 
 #[cfg(test)]
 mod effect_tests;
-
 #[cfg(test)]
 mod method_scope_tests;
