@@ -279,19 +279,27 @@ fn deposit_reserves_rows_before_ownership_or_returns_all_payment() {
     let pool = MemoryBudget::new(LIMIT, 0).unwrap();
     let mut quota = io();
     let mut ctx = ControlPageContext::new(&pool, &mut quota, work(), 1 << 20, || false).unwrap();
+    let baseline = pool.used();
     let accepted = ctx
         .prepare_organization_deposit(read, &event, 5, LIMIT)
         .unwrap()
         .unwrap();
     let exact = accepted.reserved_owned_bytes();
-    assert_eq!(pool.used(), exact);
+    assert_eq!(pool.used(), baseline + exact);
     drop(accepted);
-    assert_eq!(pool.used(), 0);
+    assert_eq!(pool.used(), baseline);
     assert!(matches!(
         ctx.prepare_organization_deposit(read, &event, 5, exact - 1),
         Err(OrganizationAvailabilityError::Control(_))
     ));
+    assert_eq!(pool.used(), baseline);
+    assert!(ctx.is_poisoned());
+    drop(ctx);
     assert_eq!(pool.used(), 0);
+
+    let mut quota = io();
+    let mut ctx = ControlPageContext::new(&pool, &mut quota, work(), 1 << 20, || false).unwrap();
+    let baseline = pool.used();
     let accepted = ctx
         .prepare_organization_deposit(read, &event, 5, exact)
         .unwrap()
@@ -299,8 +307,9 @@ fn deposit_reserves_rows_before_ownership_or_returns_all_payment() {
     let foreign = MemoryBudget::new(LIMIT, 0).unwrap();
     let mut foreign_fee = foreign.reserve(0, MemoryClass::Ordinary).unwrap();
     assert!(accepted.transfer_into(&mut foreign_fee).is_err());
-    assert_eq!(pool.used(), 0);
+    assert_eq!(pool.used(), baseline);
     drop(ctx);
+    assert_eq!(pool.used(), 0);
 
     let mut budget = io();
     let mut remaining = 40;
@@ -309,10 +318,13 @@ fn deposit_reserves_rows_before_ownership_or_returns_all_payment() {
         remaining == 0
     };
     let mut ctx = ControlPageContext::new(&pool, &mut budget, work(), 1 << 20, cancel).unwrap();
+    let baseline = pool.used();
     assert!(matches!(
         ctx.prepare_organization_deposit(read, &event, 5, LIMIT),
         Err(OrganizationAvailabilityError::Control(_))
     ));
+    assert_eq!(pool.used(), baseline);
+    drop(ctx);
     assert_eq!(pool.used(), 0);
     assert_eq!(
         world.material_ledgers[&MaterialLedgerId::agent("member")]["ore"],
