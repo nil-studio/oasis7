@@ -1,5 +1,7 @@
 //! Allocation-free definite-CBOR structural accounting. This is not a typed
 //! decoder or a heap bound: closed schema owners must supply proven layouts.
+
+pub(crate) const CBOR_DEPTH_CEILING: usize = 64;
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CborShapeV1 {
     pub values: u64,
@@ -55,7 +57,7 @@ pub fn preflight_definite_cbor_v1(
             Ok(&self.bytes[start..end])
         }
         fn value(&mut self, depth: usize) -> Result<(), Error> {
-            if depth > self.work.max_depth.min(64) {
+            if depth > self.work.max_depth.min(CBOR_DEPTH_CEILING) {
                 return Err(Error::ResourceLimited);
             }
             self.shape.max_depth = self.shape.max_depth.max(depth);

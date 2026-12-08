@@ -477,3 +477,184 @@ fn root_pool_rejection_retains_real_admission_details_and_visits_are_read_only()
     );
     assert_eq!(memory.used(), 0);
 }
+
+#[derive(Debug, PartialEq, Serialize)]
+struct WrappedInteger(u64);
+
+type OptionalInteger = Option<WrappedInteger>;
+
+fn build_wrapped_integer(
+    frame: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+) -> DecodeResult<OptionalInteger> {
+    Ok(Some(WrappedInteger(frame.integer(span, 0)?)))
+}
+
+#[test]
+fn transparent_wrappers_verify_at_zero_wire_depth_and_keep_exact_charges() {
+    const SIZE: usize = size_of::<OptionalInteger>();
+    const PEAK: usize = SIZE + 3 * COMPARE_BYTES;
+    let memory = MemoryBudget::new(PEAK, 0).unwrap();
+    let verify = |pool: &MemoryBudget, allowance: &mut CanonicalCborWorkV1| {
+        decode_budgeted_cbor_root(
+            &[1],
+            pool,
+            allowance,
+            &mut || false,
+            SIZE,
+            build_wrapped_integer,
+        )
+    };
+    let mut allowance = work(1024, 1024);
+    allowance.max_depth = 0;
+    let paid = verify(&memory, &mut allowance).unwrap();
+    assert_eq!(paid.value(), &Some(WrappedInteger(1)));
+    assert_eq!(paid.reserved_bytes(), SIZE);
+    assert_eq!(memory.used(), SIZE);
+    drop(paid);
+    let bytes = 1024 - allowance.bytes_remaining;
+    let visits = 1024 - allowance.visits_remaining;
+    assert_eq!(bytes, 3);
+
+    for (b, v) in [(bytes - 1, visits), (bytes, visits - 1), (bytes, visits)] {
+        let mut allowance = work(b, v);
+        allowance.max_depth = 0;
+        let result = verify(&memory, &mut allowance);
+        if b == bytes && v == visits {
+            assert!(result.is_ok());
+            assert_eq!(
+                (allowance.bytes_remaining, allowance.visits_remaining),
+                (0, 0)
+            );
+        } else {
+            assert!(matches!(result, Err(DecodeError::Work)));
+        }
+        assert_eq!(allowance.max_depth, 0);
+        drop(result);
+        assert_eq!(memory.used(), 0);
+    }
+    let short = MemoryBudget::new(PEAK - 1, 0).unwrap();
+    let mut allowance = work(bytes, visits);
+    allowance.max_depth = 0;
+    assert!(matches!(
+        verify(&short, &mut allowance),
+        Err(DecodeError::CompareResource)
+    ));
+    assert_eq!(allowance.max_depth, 0);
+    assert_eq!(short.used(), 0);
+}
+
+#[test]
+fn private_verify_limit_cannot_relax_preflight_or_typed_wire_depth_on_retry() {
+    let memory = MemoryBudget::new(4096, 0).unwrap();
+    let mut allowance = work(1024, 1024);
+    allowance.max_depth = 0;
+    allowance.max_map_keys = 0;
+    allowance.max_key_bytes = 0;
+    let maximum = size_of::<OptionalInteger>();
+    for (bytes, expected) in [
+        (&[0x18, 1][..], DecodeError::Verify),
+        (&[0x81, 1][..], DecodeError::Work),
+    ] {
+        let result = decode_budgeted_cbor_root(
+            bytes,
+            &memory,
+            &mut allowance,
+            &mut || false,
+            maximum,
+            build_wrapped_integer,
+        );
+        assert!(matches!(result, Err(error) if error == expected));
+        assert_eq!(
+            (
+                allowance.max_depth,
+                allowance.max_map_keys,
+                allowance.max_key_bytes
+            ),
+            (0, 0, 0)
+        );
+        assert_eq!(memory.used(), 0);
+    }
+    let result = decode_budgeted_cbor_root(
+        &[1],
+        &memory,
+        &mut allowance,
+        &mut || false,
+        maximum,
+        |frame, span| Ok(Some(WrappedInteger(frame.integer(span, 1)?))),
+    );
+    assert!(matches!(result, Err(DecodeError::Work)));
+    assert_eq!(memory.used(), 0);
+
+    let paid = decode_budgeted_cbor_root(
+        &[1],
+        &memory,
+        &mut allowance,
+        &mut || false,
+        maximum,
+        build_wrapped_integer,
+    )
+    .unwrap();
+    assert_eq!(paid.value(), &Some(WrappedInteger(1)));
+    assert_eq!(allowance.max_depth, 0);
+}
+
+struct NestedInteger {
+    value: u64,
+    wrappers: usize,
+}
+
+impl Serialize for NestedInteger {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if self.wrappers == 0 {
+            return serializer.serialize_u64(self.value);
+        }
+        serializer.serialize_newtype_struct(
+            "NestedInteger",
+            &Self {
+                value: self.value,
+                wrappers: self.wrappers - 1,
+            },
+        )
+    }
+}
+
+fn build_nested_integer<const WRAPPERS: usize>(
+    frame: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+) -> DecodeResult<NestedInteger> {
+    Ok(NestedInteger {
+        value: frame.integer(span, 0)?,
+        wrappers: WRAPPERS,
+    })
+}
+
+#[test]
+fn verification_retains_hard_serde_frame_ceiling() {
+    let memory = MemoryBudget::new(64 << 10, 0).unwrap();
+    let mut allowance = work(1024, 1024);
+    allowance.max_depth = usize::MAX;
+    let maximum = size_of::<NestedInteger>();
+    let paid = decode_budgeted_cbor_root(
+        &[1],
+        &memory,
+        &mut allowance,
+        &mut || false,
+        maximum,
+        build_nested_integer::<63>,
+    )
+    .unwrap();
+    assert_eq!(paid.value().value, 1);
+    drop(paid);
+    let result = decode_budgeted_cbor_root(
+        &[1],
+        &memory,
+        &mut allowance,
+        &mut || false,
+        maximum,
+        build_nested_integer::<64>,
+    );
+    assert!(matches!(result, Err(DecodeError::Work)));
+    assert_eq!(allowance.max_depth, usize::MAX);
+    assert_eq!(memory.used(), 0);
+}
