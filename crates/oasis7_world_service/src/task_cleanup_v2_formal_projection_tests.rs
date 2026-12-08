@@ -109,10 +109,11 @@ fn cleanup_v2_actual_closed_world_preserves_versioned_formal_publication() {
 fn signed_cleanup_v2_requires_synchronized_canonical_cutover() {
     use crate::consensus_action_payload::{
         ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope,
-        decode_consensus_action_payload_envelope,
+        decode_consensus_action_payload_envelope, encode_paid_canonical_consensus_payload_v1,
     };
     use oasis7_client_api::world_service::{WorldIdentity, task_cleanup_v2::TaskCleanupSubmitV2};
-    use oasis7_wasm_abi::encode_canonical_cbor;
+    use oasis7_proto::memory_budget::MemoryBudget;
+    use oasis7_wasm_abi::{CanonicalCborWorkV1, encode_canonical_cbor};
 
     let (_, original, _) = formal_fixture::fixture();
     let fence = &original.request.permitted_branches.exact_initial_active;
@@ -140,12 +141,30 @@ fn signed_cleanup_v2_requires_synchronized_canonical_cutover() {
         envelope
     );
 
-    let canonical = encode_canonical_cbor(&envelope).unwrap();
-    assert_ne!(old, canonical);
-    assert_ne!(blake3::hash(&old), blake3::hash(&canonical));
-    let decoded: ConsensusActionPayloadEnvelope = serde_cbor::from_slice(&canonical).unwrap();
+    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    let mut work = CanonicalCborWorkV1 {
+        visits_remaining: 1_000_000,
+        bytes_remaining: 16 << 20,
+        max_depth: 64,
+        max_map_keys: 256,
+        max_key_bytes: 4096,
+    };
+    let paid = encode_paid_canonical_consensus_payload_v1(
+        &envelope,
+        &memory,
+        &mut work,
+        &mut || false,
+        16 << 20,
+    )
+    .unwrap();
+    let canonical = paid.as_slice();
+    assert_eq!(canonical, encode_canonical_cbor(&envelope).unwrap().as_slice());
+    assert_eq!(memory.used(), paid.reserved_bytes());
+    assert_ne!(old.as_slice(), canonical);
+    assert_ne!(blake3::hash(&old), blake3::hash(canonical));
+    let decoded: ConsensusActionPayloadEnvelope = serde_cbor::from_slice(canonical).unwrap();
     assert_eq!(decoded, envelope);
-    assert_eq!(encode_canonical_cbor(&decoded).unwrap(), canonical);
+    assert_eq!(encode_canonical_cbor(&decoded).unwrap().as_slice(), canonical);
     let ConsensusActionPayloadBody::WorldCleanupV2 { request: decoded } = decoded.body else {
         panic!("expected full cleanup request");
     };
@@ -156,9 +175,11 @@ fn signed_cleanup_v2_requires_synchronized_canonical_cutover() {
     // The current production decoder compares the exact legacy encoder
     // bytes for this signed catalog. Typed equivalence alone is not enough
     // to switch either producer or consumer independently.
-    assert!(decode_consensus_action_payload_envelope(&canonical).is_err());
+    assert!(decode_consensus_action_payload_envelope(canonical).is_err());
     assert_eq!(
         crate::correlation::encode_cleanup_consensus_v2(&request).unwrap(),
         old
     );
+    drop(paid);
+    assert_eq!(memory.used(), 0);
 }
