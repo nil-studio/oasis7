@@ -234,6 +234,7 @@ fn borrowed_recipe_start_matches_actual_hot_job_paths_and_projection() {
     )
     .unwrap();
     prepared.install(&mut hot);
+    hot.route_domain_event(&event);
     assert_eq!(projected, serde_json::to_value(&hot).unwrap());
     with_paid(
         &base,
