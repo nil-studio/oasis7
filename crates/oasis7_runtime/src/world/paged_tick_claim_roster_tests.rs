@@ -118,8 +118,16 @@ fn with_owned_frame<T>(
     let control =
         IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
     let unframed = memory.used();
+    let owner_metadata = owner.metadata();
+    let owner_epoch = owner.state().world.state.agent_claim_last_processed_epoch;
     let frame = TickFrame::begin(&owner, &control).unwrap();
-    run(frame, &memory, unframed)
+    let result = run(frame, &memory, unframed);
+    assert_eq!(owner.metadata(), owner_metadata);
+    assert_eq!(
+        owner.state().world.state.agent_claim_last_processed_epoch,
+        owner_epoch
+    );
+    result
 }
 
 #[test]
