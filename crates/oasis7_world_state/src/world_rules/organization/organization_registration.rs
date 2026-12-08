@@ -10,7 +10,9 @@ use std::mem::size_of;
 
 #[path = "organization_registration_reducer.rs"]
 mod reducer;
-pub(super) use reducer::{borrowed_owner, counterparty_external, select_registration};
+pub(super) use reducer::{
+    borrowed_owner, check_approval, counterparty_external, select_registration,
+};
 
 #[derive(Debug)]
 pub struct OrganizationRegistrationMember {
@@ -227,7 +229,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 let Some(key) = prepare_commit(read, input, &mut meter)? else {
                     return Ok(None);
                 };
-                check_organization_binding(read, input, organization_id, &mut meter)?;
+                check_organization_binding(read, input, Some(organization_id), &mut meter)?;
                 let change = select_registration(
                     read,
                     reducer::RegistrationRequest {

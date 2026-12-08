@@ -47,6 +47,13 @@ pub use activity_close::{
     OwnedOrganizationActivityCloseDelta,
 };
 
+#[path = "organization_cases.rs"]
+mod cases;
+pub use cases::{
+    OrganizationCaseChange, OrganizationCaseDelta, OrganizationNoticeChange,
+    OrganizationPhaseChange, OwnedOrganizationCaseDelta,
+};
+
 #[path = "organization_continuity_types.rs"]
 mod types;
 pub use types::*;
@@ -681,25 +688,38 @@ impl OrganizationContinuityStateV1 {
             .get(organization_id)
             .into_iter()
             .flatten()
-            .filter(|interval| {
-                interval.evidence_status == OrganizationAvailabilityEvidenceStatusV1::Certified
-                    && interval.world_binding == registration.world_binding
-                    && interval.registration_receipt == registration.registration_receipt
-                    && interval.world_writes_available
-                    && interval.notice_available
-                    && interval.remedy_available
-                    && interval.from_world_tick <= world_tick
-                    && interval.through_world_tick >= registration.enabled_at_world_tick
-            })
-            .map(|interval| {
-                let start = interval
-                    .from_world_tick
-                    .max(registration.enabled_at_world_tick.saturating_add(1));
-                let end = interval.through_world_tick.min(world_tick);
-                end.saturating_sub(start).saturating_add(1)
-            })
+            .filter_map(|interval| interval_clock_contribution(registration, interval, world_tick))
             .sum()
     }
+}
+
+fn certified_for_registration(
+    registration: &OrganizationRegistrationV1,
+    interval: &OrganizationAvailabilityIntervalV1,
+) -> bool {
+    interval.evidence_status == OrganizationAvailabilityEvidenceStatusV1::Certified
+        && interval.world_binding == registration.world_binding
+        && interval.registration_receipt == registration.registration_receipt
+        && interval.world_writes_available
+        && interval.notice_available
+        && interval.remedy_available
+}
+
+fn interval_clock_contribution(
+    registration: &OrganizationRegistrationV1,
+    interval: &OrganizationAvailabilityIntervalV1,
+    world_tick: u64,
+) -> Option<u64> {
+    (certified_for_registration(registration, interval)
+        && interval.from_world_tick <= world_tick
+        && interval.through_world_tick >= registration.enabled_at_world_tick)
+        .then(|| {
+            let start = interval
+                .from_world_tick
+                .max(registration.enabled_at_world_tick.saturating_add(1));
+            let end = interval.through_world_tick.min(world_tick);
+            end.saturating_sub(start).saturating_add(1)
+        })
 }
 
 impl PreparedWorldRule {
@@ -710,7 +730,7 @@ impl PreparedWorldRule {
         state: &WorldState,
         actor: &str,
         key: &str,
-        command: &Command,
+        command: &WorldRuleCommandV1,
         now: u64,
         world_binding: &str,
         is_system_event: bool,

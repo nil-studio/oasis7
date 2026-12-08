@@ -9,6 +9,7 @@ type Result<T> = availability_work::Result<T>;
 pub(in super::super) struct ActivityWatermark<'a> {
     pub(in super::super) observation_started: Option<u64>,
     pub(in super::super) pause: Option<&'a str>,
+    pub(in super::super) complete_through: u64,
     pub(super) close_cursor: u64,
     pub(super) close_hash: Option<&'a str>,
     pub(super) last_event_id: Option<u64>,
@@ -25,6 +26,7 @@ impl<'a> ActivityWatermark<'a> {
             if let Some(start) = start_observation {
                 self.observation_started = Some(*start);
                 self.close_cursor = start.saturating_sub(1);
+                self.complete_through = self.close_cursor;
                 self.close_hash = None;
                 self.last_event_id = None;
             }
@@ -45,6 +47,7 @@ pub(in super::super) fn activity_watermark<'a>(
         observation_started: registration.activity_observation_started_at_world_tick,
         pause: registration.activity_evidence_paused_reason.as_deref(),
         close_cursor: registration.activity_close_cursor_world_tick,
+        complete_through: registration.activity_evidence_complete_through_world_tick,
         close_hash: registration.activity_close_hash.as_deref(),
         last_event_id: registration.activity_last_closed_event_id,
     };
@@ -69,6 +72,9 @@ pub(in super::super) fn activity_watermark<'a>(
                     .or(current.observation_started);
                 current.pause = watermark.paused_reason.as_deref();
                 current.close_cursor = watermark.close_cursor;
+                current.complete_through = watermark
+                    .complete_through
+                    .unwrap_or(current.complete_through);
                 current.close_hash = Some(&watermark.close_hash);
                 current.last_event_id = Some(watermark.last_event_id);
             }
@@ -112,7 +118,7 @@ pub(super) struct Catalogue<'a> {
     _fee: Option<MemoryReservation>,
 }
 
-pub(super) fn catalogue_size(
+pub(in super::super) fn catalogue_size(
     read: OrganizationAvailabilityRead<'_>,
     registration: &OrganizationRegistrationV1,
     organization_id: &str,
@@ -286,41 +292,6 @@ pub(super) fn catalogue_integrity(
     Ok(true)
 }
 
-fn eligible_case(
-    read: OrganizationAvailabilityRead<'_>,
-    key: &str,
-    case: &OrganizationContinuityCaseV1,
-    organization_id: &str,
-    meter: &mut Meter<'_>,
-) -> Result<bool> {
-    meter.charge(2, organization_id.len())?;
-    if case.organization_id != organization_id
-        || case.origin != OrganizationCaseOriginV1::Dormancy
-        || matches!(
-            case.phase,
-            OrganizationContinuityPhaseV1::Resolved | OrganizationContinuityPhaseV1::Cancelled
-        )
-    {
-        return Ok(false);
-    }
-    for stage in read.activity.iter().rev() {
-        meter.charge(1, organization_id.len())?;
-        if let OrganizationActivityStage::Close(prior) = stage
-            && prior.organization_id == organization_id
-        {
-            meter.lookup(prior.cancellations.len(), key.len())?;
-            if prior
-                .cancellations
-                .binary_search_by(|item| item.case_key.as_str().cmp(key))
-                .is_ok()
-            {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(true)
-}
-
 pub(super) fn prepare_cancellations(
     read: OrganizationAvailabilityRead<'_>,
     continuity: Option<&OrganizationContinuityStateV1>,
@@ -329,46 +300,58 @@ pub(super) fn prepare_cancellations(
     meter: &mut Meter<'_>,
     funding: &mut Funding,
 ) -> Result<Vec<OrganizationActivityCaseCancellation>> {
-    let Some(continuity) = continuity else {
-        return Ok(Vec::new());
+    let eligible = |case: cases::CaseView<'_>, meter: &mut Meter<'_>| -> Result<bool> {
+        meter.charge(2, request.organization_id.len())?;
+        Ok(case.row.organization_id == request.organization_id
+            && case.row.origin == OrganizationCaseOriginV1::Dormancy
+            && !matches!(
+                case.phase,
+                OrganizationContinuityPhaseV1::Resolved | OrganizationContinuityPhaseV1::Cancelled
+            ))
     };
     let mut count = 0;
-    meter.scan(continuity.cases.len())?;
-    for (key, case) in &continuity.cases {
-        if eligible_case(read, key, case, request.organization_id, meter)? {
+    cases::for_each_case(read, continuity, meter, |_, case, meter| {
+        if eligible(case, meter)? {
             count += 1;
         }
-    }
-    let mut changes = funding.list(meter, count)?;
+        Ok(false)
+    })?;
+    let mut changes: Vec<OrganizationActivityCaseCancellation> = funding.list(meter, count)?;
     let receipt_len = checked_sum(&[prefix.len(), request.close_hash.len()])?;
-    meter.scan(continuity.cases.len())?;
-    for (key, case) in &continuity.cases {
-        if !eligible_case(read, key, case, request.organization_id, meter)? {
-            continue;
+    cases::for_each_case(read, continuity, meter, |key, case, meter| {
+        if eligible(case, meter)? {
+            let needs_receipt = !case.has_stage_receipt(key, prefix, request.close_hash, meter)?;
+            funding.add(
+                meter,
+                checked_sum(&[key.len(), if needs_receipt { receipt_len } else { 0 }])?,
+            )?;
+            let append_receipt = needs_receipt.then(|| {
+                let mut receipt = String::with_capacity(receipt_len);
+                receipt.push_str(prefix);
+                receipt.push_str(request.close_hash);
+                receipt
+            });
+            // Staged-only keys can precede persisted keys. Keep the output
+            // ordered by storage key and pay before shifting the owned rows.
+            meter.lookup(changes.len(), key.len())?;
+            let index = changes
+                .binary_search_by(|item| item.case_key.as_str().cmp(key))
+                .expect_err("each case storage key is visited once");
+            let moved = changes.len() - index;
+            meter.charge(
+                moved,
+                moved.saturating_mul(size_of::<OrganizationActivityCaseCancellation>()),
+            )?;
+            changes.insert(
+                index,
+                OrganizationActivityCaseCancellation {
+                    case_key: key.to_owned(),
+                    revision: case.revision.saturating_add(1),
+                    append_receipt,
+                },
+            );
         }
-        let mut needs_receipt = true;
-        for prior in &case.stage_receipts {
-            meter.charge(1, receipt_len)?;
-            if prior.strip_prefix(prefix) == Some(request.close_hash) {
-                needs_receipt = false;
-                break;
-            }
-        }
-        funding.add(
-            meter,
-            checked_sum(&[key.len(), if needs_receipt { receipt_len } else { 0 }])?,
-        )?;
-        let append_receipt = needs_receipt.then(|| {
-            let mut receipt = String::with_capacity(receipt_len);
-            receipt.push_str(prefix);
-            receipt.push_str(request.close_hash);
-            receipt
-        });
-        changes.push(OrganizationActivityCaseCancellation {
-            case_key: key.clone(),
-            revision: case.revision.saturating_add(1),
-            append_receipt,
-        });
-    }
+        Ok(false)
+    })?;
     Ok(changes)
 }
