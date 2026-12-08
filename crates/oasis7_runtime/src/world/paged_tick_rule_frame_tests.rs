@@ -73,7 +73,6 @@ fn native_rule_frame_reuses_one_stage_and_its_event_prefix_without_touching_owne
     let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
     let prefix = || TickRulePrefix {
         treasury: &treasury,
-        latest_manifest: None,
         read_reducer_state: &no_reducer,
     };
     let outcome = frame
@@ -156,4 +155,104 @@ fn native_rule_frame_reuses_one_stage_and_its_event_prefix_without_touching_owne
     ));
     assert!(control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
     assert_eq!(owner.roots(), &before);
+}
+
+#[test]
+fn governed_manifest_updates_feed_the_actual_next_rule_route() {
+    use crate::world::paged_actions::tests::owner_world;
+    use oasis7_world_state::manifest::Manifest;
+
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let owner = owner(World::new(), &pages);
+    let before = owner.roots().clone();
+    let mut io_budget = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut io_budget, work(), 1_000_000, || false).unwrap();
+    let mut tx =
+        ExecutionTransaction::begin(parent(before.clone()), [8; 32], &pages, &memory, limits())
+            .unwrap();
+    let mut sink = pages.clone();
+    let control = crate::world::capability_authorization_command_stage::IndexedCommandControl::new(
+        &mut tx,
+        &pages,
+        &mut sink,
+        &mut ctx,
+        8192,
+        1 << 20,
+    )
+    .unwrap();
+    let mut frame = TickFrame::begin(&owner, &control).unwrap();
+    let base = owner_world(&owner);
+    let mut hot = base.clone();
+    hot.state.time = frame.clock.time();
+    let treasury = &base.state.resources;
+    let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+    let prefix = || TickRulePrefix {
+        treasury,
+        read_reducer_state: &no_reducer,
+    };
+    frame
+        .with_ordinary_module_stage(prefix(), |_, input| {
+            assert_eq!(input.modules.world_manifest, base.manifest());
+            Ok::<_, PagedActionError>(())
+        })
+        .unwrap();
+
+    for version in [101, 102] {
+        let manifest = Manifest {
+            version,
+            content: serde_json::json!({"latest": version, "values": ["data", "power"]}),
+        };
+        let update = ManifestUpdate {
+            manifest_hash: oasis7_world_state::util::hash_json(&manifest).unwrap(),
+            manifest,
+        };
+        let expected = hot
+            .append_event(crate::WorldEventBody::ManifestUpdated(update.clone()), None)
+            .unwrap();
+        assert_eq!(
+            frame.publish_governed_manifest(&update, 1 << 20).unwrap(),
+            expected
+        );
+        frame
+            .with_ordinary_module_stage(prefix(), |_, input| {
+                assert_eq!(input.modules.world_manifest, hot.manifest());
+                assert_eq!(input.modules.world_manifest, &update.manifest);
+                Ok::<_, PagedActionError>(())
+            })
+            .unwrap();
+    }
+    let stage = frame.commands.stage.as_ref().unwrap();
+    assert_eq!(
+        stage.indexed_lifecycle_fields_for_test().2,
+        hot.journal.events.as_slice()
+    );
+    assert_eq!(owner.roots(), &before);
+    assert_ne!(base.manifest(), hot.manifest());
+
+    let manifest = Manifest {
+        version: 103,
+        content: serde_json::json!({"too_large": ["some manifest content"]}),
+    };
+    let update = ManifestUpdate {
+        manifest,
+        manifest_hash: "fixture".into(),
+    };
+    assert!(frame.publish_governed_manifest(&update, 1).is_err());
+    let stage = frame.commands.stage.as_ref().unwrap();
+    assert_eq!(stage.private_event_count(), 2);
+    assert_ne!(base.manifest().version, 103);
+    control.with_io(|tx, _, _, ctx| {
+        assert!(ctx.is_poisoned());
+        assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());
+    });
+    drop(frame);
+    drop(control);
+    drop(tx);
+    drop(ctx);
+    drop(owner);
+    drop(sink);
+    drop(pages);
+    assert_eq!(memory.used(), 0);
 }

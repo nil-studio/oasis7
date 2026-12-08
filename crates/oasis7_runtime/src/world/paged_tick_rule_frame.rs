@@ -17,14 +17,16 @@ use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
-use oasis7_world_state::control_page_cbor::{OwnedTickEnvelope, OwnedTickWorldManifest};
+use oasis7_world_state::{
+    control_page_cbor::{ManifestUpdateParts, OwnedTickEnvelope, WorldEventBodyParts},
+    manifest::ManifestUpdate,
+};
 use std::collections::BTreeMap;
 
 /// Inputs from the enclosing Tick before this module route. The command
 /// Stage shadows them with its own newly appended effects.
 pub(super) struct TickRulePrefix<'a, C> {
     pub(super) treasury: &'a BTreeMap<ResourceKind, i64>,
-    pub(super) latest_manifest: Option<&'a OwnedTickWorldManifest>,
     pub(super) read_reducer_state: &'a ReadReducerState<'a, C>,
 }
 
@@ -34,6 +36,41 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    pub(super) fn publish_governed_manifest(
+        &mut self,
+        update: &ManifestUpdate,
+        maximum: usize,
+    ) -> Result<u64, PagedActionError> {
+        self.ensure_tick_journal_stage()?;
+        let control = self.control;
+        let stage = self
+            .commands
+            .stage
+            .as_mut()
+            .expect("admitted manifest Stage");
+        let event = control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.construct_tick_event_parts(
+                    stage.module_event_metadata(),
+                    WorldEventBodyParts::ManifestUpdated(ManifestUpdateParts::borrow_fields(
+                        update,
+                    )),
+                    maximum,
+                )
+                .map_err(PagedActionError::from)
+            })
+        })?;
+        let governance = &mut self.governance;
+        stage.append_indexed_governed_manifest_using(control, event, |manifest| {
+            control.with_io(|tx, _, _, ctx| {
+                tx.contribute(|_| {
+                    let manifest = ctx.clone_tick_world_manifest_graph(manifest, maximum)?;
+                    governance.contribute_manifest(manifest, ctx)
+                })
+            })
+        })
+    }
+
     fn checked_rule_action<'data>(
         &self,
         front: &'data FrontData,
@@ -66,23 +103,10 @@ where
     where
         E: From<PagedActionError>,
     {
-        let base = self.base;
-        let manifest = self.contribute(|ctx| {
-            ctx.charge_work(1, 0)?;
-            if prefix
-                .latest_manifest
-                .is_some_and(|value| !value.uses_budget(ctx.memory_budget()))
-            {
-                return Err(PagedActionError::Invalid(
-                    "private Rule latest manifest pool",
-                ));
-            }
-            Ok(prefix
-                .latest_manifest
-                .map_or(&base.manifest, OwnedTickWorldManifest::value))
-        })?;
         self.ensure_tick_journal_stage()?;
         let control = self.control;
+        let manifest =
+            control.with_io(|tx, _, _, ctx| tx.contribute(|_| self.governance.manifest(ctx)))?;
         let agents = &self.agents;
         let read_stock = |id: &str| {
             control.with_io(|tx, _, _, ctx| tx.contribute(|_| agents.resources(id, ctx)))

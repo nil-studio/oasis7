@@ -56,6 +56,7 @@ enum Domain {
     StageS1Authority(u64),
     GovernedRegistry,
     GovernedProposal,
+    GovernedManifest,
 }
 
 impl Domain {
@@ -71,7 +72,8 @@ impl Domain {
             | Self::OrganizationActivityClose
             | Self::StageS1Authority(_)
             | Self::GovernedRegistry
-            | Self::GovernedProposal => event.caused_by.is_none(),
+            | Self::GovernedProposal
+            | Self::GovernedManifest => event.caused_by.is_none(),
         }
     }
 
@@ -88,6 +90,7 @@ impl Domain {
             Self::Charge => matches!(body, WorldEventBody::ModuleRuntimeCharged(_)),
             Self::OrganizationActivityClose => organization_close_predecessor(body).is_some(),
             Self::GovernedRegistry => matches!(body, WorldEventBody::ModuleEvent(_)),
+            Self::GovernedManifest => matches!(body, WorldEventBody::ManifestUpdated(_)),
             Self::GovernedProposal => matches!(
                 body,
                 WorldEventBody::Governance(
@@ -424,6 +427,31 @@ impl TrustedCommandStage<'_> {
             Domain::GovernedProposal,
             |_, _| Ok(()),
             |_, _| install(),
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_governed_manifest_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+        install: impl FnOnce(&oasis7_world_state::manifest::Manifest) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::GovernedManifest,
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::ManifestUpdated(update) = body else {
+                    return Err(PagedActionError::Invalid("governed manifest event body"));
+                };
+                install(&update.manifest)
+            },
         )
     }
 
