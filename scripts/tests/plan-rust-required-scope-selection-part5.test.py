@@ -838,6 +838,8 @@ class SelectionPart5(unittest.TestCase):
             'build.rs': 'fn main() {}\n',
             'src/lib.rs': '#![no_std]\nmod patched;\n#[cfg(test)]\n#[macro_use]\nmod test_macros;\n',
             'src/patched.rs': ('pub fn anchored() {}\n'
+                               '#[cfg(feature = "hidden")]\n'
+                               'pub fn hidden() -> u8 { 1 }\n'
                                'pub fn gated_alternative() {\n'
                                '    #[cfg(feature = "hidden")]\n'
                                '    if true {} else {}\n}\n'),
@@ -946,6 +948,14 @@ class SelectionPart5(unittest.TestCase):
                 'else {}', 'else { #[cfg(feature = "ring")] { let _ = 1; } }'))
             with self.assertRaisesRegex(selector.TestPolicyError, 'lacks a proven execution tuple'):
                 selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='an unchanged cfg still governs source edits in its body'):
+            self.git('reset', '--hard', good)
+            write_local_patch(archived['src/patched.rs'].replace('u8 { 1 }', 'u8 { 2 }'))
+            with self.assertRaisesRegex(selector.TestPolicyError, 'scoped Rustls body lacks a proven execution tuple'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+            write_local_patch(archived['src/patched.rs'].replace('anchored() {}', 'anchored() { let _ = 1; }'))
+            selector.select(config, good, self.commit(), profile='pr-fast')
 
         with self.subTest(case='even a body-only patch needs the trusted harness'):
             self.git('reset', '--hard', good)

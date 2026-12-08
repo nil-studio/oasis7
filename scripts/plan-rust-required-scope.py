@@ -3,6 +3,7 @@
 import argparse
 from bisect import bisect_right
 from contextvars import ContextVar
+from difflib import SequenceMatcher
 import fnmatch
 import hashlib
 import importlib.util
@@ -5355,6 +5356,26 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         return compilation_owner_cache[key]
 
     def scoped_rustls_gate_proves(path, attribute, owner, *, test_only=False):
+        info = parsed(path, True)
+        positions = [(index, index if inner else target)
+                     for gate, recipient, index, target, inner in info[12]
+                     if gate == attribute and recipient == owner]
+        return scoped_rustls_positions_prove(path, positions, attribute, owner, test_only=test_only)
+
+    def scoped_rustls_body_proves(path, before, after):
+        previous, current = [tuple((kind, value) for kind, value, _ in info[7])
+                             for info in (before, after)]
+        positions = set()
+        for change, _, _, start, end in SequenceMatcher(None, previous, current).get_opcodes():
+            if change == 'equal':
+                continue
+            if start == end:
+                positions.update(index for index in (start - 1, start) if 0 <= index < len(current))
+            else:
+                positions.update(range(start, end))
+        return not positions or scoped_rustls_positions_prove(path, [(i, i) for i in sorted(positions)])
+
+    def scoped_rustls_positions_prove(path, positions, attribute=None, owner=None, *, test_only=False):
         if (not scoped_rustls_source(path)
                 or path in source_inputs.get('symlink_sources', ())
                 or 'rustls' in source_inputs.get('unresolved_includes', ())
@@ -5370,9 +5391,31 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         ancestors = bracket_ancestors_of(tokens, closing)
         lex = _lexical_engine.index_rust_lexical_scopes(tokens, closing, ancestors)
         closed = source_inputs['manifests']['rustls']['features']
-        positions = [(index, index if inner else target)
-                     for gate, recipient, index, target, inner in info[12]
-                     if gate == attribute and recipient == owner]
+        gate_ends = {}
+
+        def outer_gate_end(existing):
+            if existing in gate_ends:
+                return gate_ends[existing]
+            start = closing[existing + 1] + 1
+            while start + 1 in closing and tokens[start][1] == '#':
+                start = closing[start + 1] + 1
+            cursor = start
+            while cursor < len(tokens):
+                value = tokens[cursor][1]
+                if value in (';', '}'):
+                    break
+                if value == '{' and cursor in closing:
+                    end = closing[cursor]
+                    following = tokens[end + 1][1] if end + 1 < len(tokens) else ''
+                    if tokens[start][1] != 'let' and following not in {
+                        'else', '{', '(', '[', '.', '?', '+', '-', '*', '/', '%', '^', '&', '|',
+                        '<', '>', '=', ':', 'as', 'in', 'where',
+                    }:
+                        cursor = end
+                        break
+                cursor = closing[cursor] + 1 if cursor in closing else cursor + 1
+            gate_ends[existing] = cursor
+            return cursor
 
         provider_gate = ('macro_rules_attribute', ':', ':', 'apply', '(', 'test_for_each_provider', ')')
         def allows(gate, test_build, features):
@@ -5384,40 +5427,23 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 return gate_value(gate, True, features, test_build=test_build,
                                   closed_features=closed) is True
             return (scoped_rustls_builtin(path, gate) or conditional_metadata(gate)
-                    or ordinary_attribute(gate, True) or builtin_attribute(gate, ('inline', 'derive')))
+                    or ordinary_attribute(gate, True)
+                    or builtin_attribute(gate, ('inline', 'derive', 'non_exhaustive', 'must_use', 'repr')))
 
+        checked_provider = False
+        proven_gate_sets = {}
         for index, position in positions:
-            if any(opening in lex['macro_openings'] for opening in ancestors(index)):
+            if attribute is not None and any(opening in lex['macro_openings'] for opening in ancestors(index)):
                 return False
             if test_only and (owner[0] != 'fn' or items.get(position) != owner or owner not in context):
                 return False
-            local = {gate for gate, _ in lexical_attributes(info, position)} | {attribute}
+            local = {gate for gate, _ in lexical_attributes(info, position)}
+            if attribute is not None:
+                local.add(attribute)
             for gate, _, existing, target, inner in info[12]:
-                if not inner and existing < index and target <= position:
-                    # Hide neither a conditional containing function nor an
-                    # opaque gated statement. Keep gated initializers and all
-                    # else arms inside their declaration until it ends.
-                    start = closing[existing + 1] + 1
-                    while start + 1 in closing and tokens[start][1] == '#':
-                        start = closing[start + 1] + 1
-                    cursor = start
-                    while cursor < len(tokens):
-                        value = tokens[cursor][1]
-                        if value in (';', '}'):
-                            break
-                        if value == '{' and cursor in closing:
-                            end = closing[cursor]
-                            if end >= index:
-                                local.add(gate)
-                                break
-                            following = tokens[end + 1][1] if end + 1 < len(tokens) else ''
-                            if tokens[start][1] != 'let' and following not in {
-                                'else', '{', '(', '[', '.', '?', '+', '-', '*', '/', '%', '^', '&', '|',
-                                '<', '>', '=', ':', 'as', 'in', 'where',
-                            }:
-                                break
-                        cursor = closing[cursor] + 1 if cursor in closing else cursor + 1
-            if provider_gate in local:
+                if not inner and existing < index and target <= position <= outer_gate_end(existing):
+                    local.add(gate)
+            if provider_gate in local and not checked_provider:
                 # The exact upstream macro is pinned by the profile contract.
                 # No scoped source may refer to its name outside the approved
                 # application or redefine/import it under the same name.
@@ -5427,10 +5453,15 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                        if other.startswith(_SCOPED_RUSTLS + '/src/')
                        and other != f'{_SCOPED_RUSTLS}/src/test_macros.rs'):
                     return False
-            if not any((not test_only or test_build)
-                       and any(all(allows(gate, test_build, features) for gate in (*local, *gates))
-                               for gates, _, _, _ in routes)
-                       for test_build, features in scoped_rustls_profiles):
+                checked_provider = True
+            gate_set = frozenset(local)
+            if gate_set not in proven_gate_sets:
+                proven_gate_sets[gate_set] = any(
+                    (not test_only or test_build)
+                    and any(all(allows(gate, test_build, features) for gate in (*local, *gates))
+                            for gates, _, _, _ in routes)
+                    for test_build, features in scoped_rustls_profiles)
+            if not proven_gate_sets[gate_set]:
                 return False
         return bool(positions)
 
@@ -6355,6 +6386,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         new_cases = new_test_owners - old_test_owners
         scoped_rustls = scoped_rustls_source(path)
         if scoped_rustls:
+            if not scoped_rustls_body_proves(path, before, after):
+                raise TestPolicyError('scoped Rustls body lacks a proven execution tuple: ' + path)
             added_attrs.update((attribute, owner) for attribute, owner in after_attrs - before_attrs
                                if attribute[0] in ('cfg', 'cfg_attr'))
             for case in new_cases:
