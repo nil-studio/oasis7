@@ -12,6 +12,13 @@ use commands::availability_commands::{
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
 use std::mem::size_of;
 
+#[path = "organization_latest_inputs.rs"]
+mod latest_inputs;
+pub use latest_inputs::OrganizationActorFiles;
+#[cfg(test)]
+#[path = "organization_latest_input_tests.rs"]
+mod latest_input_tests;
+
 /// Borrowed latest world-rule data. The retained world supplies unchanged
 /// actor, ownership and validator facts; the rules view can be more recent
 /// than its embedded world-rule state.
@@ -515,33 +522,13 @@ pub(super) fn checked_sum(bytes: &[usize]) -> Result<usize, ControlPageError> {
         .ok_or_else(allocation_limit)
 }
 
-fn scope_for_actor<'a>(
-    rules: Option<&'a WorldRulesStateV1>,
-    actor: &str,
-    meter: &mut Meter<'_>,
-) -> Result<Option<Option<&'a str>>, ControlPageError> {
-    let Some(rules) = rules else {
-        return Ok(None);
-    };
-    meter.scan(rules.agent_orders.len())?;
-    for order in rules.agent_orders.values() {
-        meter.charge(1, actor.len())?;
-        if order.target_agent_id == actor {
-            return Ok(Some(order.quote.world_binding.as_deref()));
-        }
-    }
-    Ok(None)
-}
-
 pub(super) fn binding_matches(
     read: OrganizationAvailabilityRead<'_>,
     binding: Option<&OrganizationControllerBindingV1>,
     actor: &str,
     meter: &mut Meter<'_>,
 ) -> Result<bool, ControlPageError> {
-    let actual =
-        read.world
-            .resolved_agent_owner_view_with_rules(read.rules, actor, &mut meter.work)?;
+    let actual = read.owner(read.rules, actor, meter)?;
     if let Some((binding, actual)) = binding.zip(actual) {
         meter.charge(
             1,
@@ -668,8 +655,7 @@ pub(super) fn prepare_commit(
     meter.charge(2, event.actor.len().saturating_add(event.request_id.len()))?;
     validate_id(event.actor)?;
     validate_id(event.request_id)?;
-    meter.lookup(state.agents.len(), event.actor.len())?;
-    if !state.agents.contains_key(event.actor) {
+    if !read.actor_present(event.actor, meter)? {
         return Err(invalid("actor_not_found").into());
     }
     // Stable request key is the fixed 5-byte prefix and 64 hexadecimal bytes.
@@ -693,7 +679,7 @@ pub(super) fn prepare_commit(
         }
         return Ok(None);
     }
-    let scope = scope_for_actor(read.rules, event.actor, meter)?;
+    let scope = read.scope_for_actor(event.actor, meter)?;
     meter.charge(1, event.world_binding.map_or(0, str::len))?;
     if scope.is_some_and(|binding| binding != event.world_binding) {
         return Err(invalid("manufactured_actor_world_binding_mismatch").into());
@@ -819,7 +805,7 @@ fn prepare<'a>(
     };
     let selection = select_availability(
         AvailabilityFacts {
-            state: read.world,
+            read,
             rules: read.rules,
             registration,
             last_accounted,

@@ -275,8 +275,7 @@ pub(super) fn requester_affected(
     kind: RemedyKind,
     meter: &mut Meter<'_>,
 ) -> Result<bool> {
-    meter.lookup(facts.read.world.agents.len(), actor.len())?;
-    if !facts.read.world.agents.contains_key(actor) {
+    if !facts.read.actor_present(actor, meter)? {
         return Ok(false);
     }
     let organization = &case.row.organization_id;

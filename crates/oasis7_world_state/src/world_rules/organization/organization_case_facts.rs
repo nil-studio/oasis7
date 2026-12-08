@@ -141,7 +141,7 @@ impl<'a> CaseFacts<'a> {
         meter: &mut Meter<'_>,
     ) -> Result<()> {
         let (current, _fee) = availability_manifest_root(
-            self.read.world,
+            self.read,
             self.manifest_rules,
             &registration.organization_id,
             meter,

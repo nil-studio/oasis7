@@ -24,9 +24,9 @@ mod availability;
 mod availability_manifest;
 use availability::apply_availability_change;
 pub use availability::{
-    OrganizationAvailabilityChange, OrganizationAvailabilityDelta, OrganizationAvailabilityError,
-    OrganizationAvailabilityIntervalChange, OrganizationAvailabilityRead,
-    OwnedOrganizationAvailabilityDelta,
+    OrganizationActorFiles, OrganizationAvailabilityChange, OrganizationAvailabilityDelta,
+    OrganizationAvailabilityError, OrganizationAvailabilityIntervalChange,
+    OrganizationAvailabilityRead, OwnedOrganizationAvailabilityDelta,
 };
 use availability_manifest::availability_manifest_root;
 

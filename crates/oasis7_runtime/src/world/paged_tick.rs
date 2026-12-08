@@ -28,6 +28,8 @@ mod body_actions;
 mod build_factory;
 #[path = "paged_tick_claim_acquisition.rs"]
 mod claim_acquisition;
+#[path = "paged_tick_claims.rs"]
+mod claims;
 #[path = "paged_tick_core_actions.rs"]
 mod core_actions;
 #[path = "paged_tick_economic_contracts.rs"]
@@ -92,6 +94,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     governance: governance_rows::GovernanceRows<'frame>,
     contracts: economic_contracts::ContractRows<'frame>,
     modules: module_read_view::ModuleRows<'frame>,
+    claims: claims::ClaimRows<'frame>,
     _fee: MemoryReservation,
 }
 
@@ -172,6 +175,7 @@ where
             governance,
             contracts: economic_contracts::ContractRows::new(&state.world.state, &state.memory),
             modules,
+            claims: claims::ClaimRows::new(&state.world.state, &state.memory),
             _fee: fee,
         })
     }
