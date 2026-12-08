@@ -417,6 +417,44 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             )
         })
     }
+
+    /// Measure an already-funded Rule decision, conservatively including empty
+    /// trees that may retain previously allocated backing.
+    pub fn tick_rule_decision_retained_allocation(
+        &mut self,
+        source: &crate::rules::RuleDecision,
+    ) -> Result<usize> {
+        self.measure_tick_rule_decision(source, 0, false)
+    }
+
+    /// The paid Rule reader never clears a tree during construction. Empty
+    /// trees have no backing, but Strings and Vecs keep their actual capacity.
+    pub(crate) fn tick_rule_decision_fresh_allocation(
+        &mut self,
+        source: &crate::rules::RuleDecision,
+        depth: usize,
+    ) -> Result<usize> {
+        self.measure_tick_rule_decision(source, depth, true)
+    }
+
+    fn measure_tick_rule_decision(
+        &mut self,
+        source: &crate::rules::RuleDecision,
+        depth: usize,
+        fresh_empty_trees: bool,
+    ) -> Result<usize> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let mut work = Work {
+                ctx,
+                fresh_empty_trees,
+            };
+            add(
+                size_of::<crate::rules::RuleDecision>(),
+                children::<true, _, _>(source, &mut work, depth)?,
+            )
+        })
+    }
 }
 
 #[cfg(test)]

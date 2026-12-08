@@ -6,12 +6,14 @@ use serde::Serialize;
 
 use crate::{
     MainTokenActionAuthProof, MainTokenActionAuthScheme, MainTokenActionParticipantSignature,
-    MainTokenTransfer, VerifiedMainTokenActionAuth,
+    VerifiedMainTokenActionAuth,
+    signing::{
+        MainTokenTransferSigningData, build_transfer_signing_payload_borrowed,
+        sign_transfer_borrowed, verify_transfer_borrowed,
+    },
 };
 
 const MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION: u8 = 1;
-const MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V1_PREFIX: &str = "octransferauth:v1:";
-const MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX: &str = "octransferauth:v2:";
 const MAIN_TOKEN_CLAIM_AUTH_SIGNATURE_V1_PREFIX: &str = "occlaimauth:v1:";
 const MAIN_TOKEN_GENESIS_AUTH_SIGNATURE_V1_PREFIX: &str = "ocgenesisauth:v1:";
 const MAIN_TOKEN_TREASURY_AUTH_SIGNATURE_V1_PREFIX: &str = "octreasuryauth:v1:";
@@ -97,46 +99,6 @@ struct UpdateRestrictedStarterClaimAdminRegistrySigningData<'a> {
 
 pub use oasis7_agent_api::world_action::main_token_action_auth_required;
 
-fn main_token_transfer_from_runtime_action(action: &runtime::Action) -> Option<MainTokenTransfer> {
-    let runtime::Action::TransferMainToken {
-        from_account_id,
-        to_account_id,
-        amount,
-        nonce,
-        asset_id,
-        memo,
-        chain_id,
-        network_id,
-        tx_version,
-        tx_type,
-        valid_until_unix_ms,
-        max_fee,
-        fee_asset_id,
-        application_payload_hash,
-        client_request_id,
-    } = action
-    else {
-        return None;
-    };
-    Some(MainTokenTransfer {
-        from_account_id: from_account_id.clone(),
-        to_account_id: to_account_id.clone(),
-        amount: *amount,
-        nonce: *nonce,
-        asset_id: asset_id.clone(),
-        memo: memo.clone(),
-        chain_id: chain_id.clone(),
-        network_id: network_id.clone(),
-        tx_version: *tx_version,
-        tx_type: tx_type.clone(),
-        valid_until_unix_ms: *valid_until_unix_ms,
-        max_fee: *max_fee,
-        fee_asset_id: fee_asset_id.clone(),
-        application_payload_hash: application_payload_hash.clone(),
-        client_request_id: client_request_id.clone(),
-    })
-}
-
 fn map_client_signing_error(error: crate::ClientSigningError) -> MainTokenActionAuthError {
     match error {
         crate::ClientSigningError::InvalidRequest(message) => {
@@ -188,15 +150,15 @@ pub fn sign_main_token_runtime_action_auth(
     signer_private_key_hex: &str,
 ) -> Result<MainTokenActionAuthProof, MainTokenActionAuthError> {
     ensure_main_token_action_supported(action)?;
-    if let Some(transfer) = main_token_transfer_from_runtime_action(action)
+    if let Some(transfer) = MainTokenTransferSigningData::from_runtime_action(action)
         && !is_legacy_noncanonical_transfer_signing_account(
             action,
             account_id,
             signer_public_key_hex,
         )
     {
-        return crate::sign_main_token_transfer(
-            &transfer,
+        return sign_transfer_borrowed(
+            transfer,
             account_id,
             signer_public_key_hex,
             signer_private_key_hex,
@@ -293,13 +255,12 @@ pub fn verify_main_token_runtime_action_auth(
     proof: &MainTokenActionAuthProof,
 ) -> Result<VerifiedMainTokenActionAuth, MainTokenActionAuthError> {
     ensure_main_token_action_supported(action)?;
-    if let Some(transfer) = main_token_transfer_from_runtime_action(action) {
+    if let Some(transfer) = MainTokenTransferSigningData::from_runtime_action(action) {
         // A1 owns the single-signer transfer proof. Threshold proofs remain
         // runtime-local because the client API deliberately does not model
         // participant signatures or threshold policy.
         if proof.scheme == MainTokenActionAuthScheme::Ed25519 {
-            return crate::verify_main_token_transfer_signature(&transfer, proof)
-                .map_err(map_client_signing_error);
+            return verify_transfer_borrowed(transfer, proof).map_err(map_client_signing_error);
         }
     }
     let account_id =
@@ -395,8 +356,8 @@ fn build_main_token_action_signing_payload(
     account_id: &str,
     public_key: &str,
 ) -> Result<Vec<u8>, MainTokenActionAuthError> {
-    if let Some(transfer) = main_token_transfer_from_runtime_action(action) {
-        return crate::build_main_token_transfer_signing_payload(&transfer, account_id, public_key)
+    if let Some(transfer) = MainTokenTransferSigningData::from_runtime_action(action) {
+        return build_transfer_signing_payload_borrowed(transfer, account_id, public_key)
             .map_err(map_client_signing_error);
     }
     let envelope = MainTokenActionSigningEnvelope {
@@ -612,30 +573,10 @@ fn main_token_action_signature_prefix(
     action: &runtime::Action,
 ) -> Result<&'static str, MainTokenActionAuthError> {
     match action {
-        runtime::Action::TransferMainToken {
-            asset_id,
-            memo,
-            chain_id,
-            network_id,
-            tx_version,
-            tx_type,
-            valid_until_unix_ms,
-            ..
-        } => {
-            let uses_v2_context = chain_id.is_some()
-                || network_id.is_some()
-                || tx_version.is_some()
-                || tx_type.is_some()
-                || valid_until_unix_ms.is_some()
-                || asset_id
-                    .as_deref()
-                    .is_some_and(|value| value != "main_token")
-                || memo.is_some();
-            if uses_v2_context {
-                Ok(MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX)
-            } else {
-                Ok(MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V1_PREFIX)
-            }
+        runtime::Action::TransferMainToken { .. } => {
+            Ok(MainTokenTransferSigningData::from_runtime_action(action)
+                .expect("matched transfer")
+                .signature_prefix())
         }
         runtime::Action::ClaimMainTokenVesting { .. } => {
             Ok(MAIN_TOKEN_CLAIM_AUTH_SIGNATURE_V1_PREFIX)

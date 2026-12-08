@@ -681,6 +681,7 @@ mod grant_json_reader;
 #[path = "module_output_wire.rs"]
 mod module_output_wire;
 pub use module_output_wire::PaidModuleOutput;
+pub(crate) use module_output_wire::{RuleJsonValueFailure, read_rule_json_value};
 
 #[path = "typed_owned_graph/mod.rs"]
 mod typed_owned_graph;
