@@ -935,14 +935,15 @@ fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
         client
             .set_read_timeout(Some(Duration::from_secs(4)))
             .unwrap();
-        let worker = scope.spawn(|| {
+        let written = &current.payload_written;
+        let worker = scope.spawn(move || {
             let (mut peer, _) = listener.accept().unwrap();
             let mut output = PayloadSocket {
                 inner: crate::orthogonal_blob_read_http::Timed {
                     socket: &mut peer,
                     deadline: std::time::Instant::now() + Duration::from_secs(2),
                 },
-                written: &current.payload_written,
+                written,
                 consecutive: 0,
             };
             http.serve_transport(&mut output)
