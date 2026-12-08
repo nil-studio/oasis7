@@ -3909,7 +3909,7 @@ _SCOPED_RUSTLS_UNIT_FEATURES = ('std', 'ring', 'tls12')
 _SCOPED_RUSTLS_RELEASE_FEATURES = ('std', 'ring')
 _SCOPED_RUSTLS_DEV_CHECK_FEATURES = (_SCOPED_RUSTLS_RELEASE_FEATURES, ())
 _SCOPED_RUSTLS_DRIVER = (
-    'if [[ "$tier" == required && "$group" == rust_baseline && "$(uname -s)" == Linux '
+    'if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux '
     '&& -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then\n'
     '  (\n'
     '    unset GITHUB_TOKEN GH_TOKEN\n'

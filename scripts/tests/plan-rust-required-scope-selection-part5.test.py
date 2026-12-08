@@ -915,7 +915,7 @@ class SelectionPart5(unittest.TestCase):
             '--no-default-features --features std,ring --lib\n'
         )
         qualification = (
-            'if [[ "$tier" == required && "$group" == rust_baseline && "$(uname -s)" == Linux '
+            'if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux '
             '&& -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then\n'
             '  (\n'
             '    unset GITHUB_TOKEN GH_TOKEN\n'
