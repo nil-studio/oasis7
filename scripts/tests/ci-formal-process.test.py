@@ -1421,8 +1421,7 @@ fi
             cargo = root / 'cargo'
             # This fixture checks plan validation and fetch failure propagation,
             # not whether a formatting preflight runs before dependency fetches.
-            cargo.write_text('#!/usr/bin/env bash\nprintf "cargo-sentinel:%s\\n" "$*"\n'
-                             'if [[ "$*" == "fmt --all -- --check" ]]; then exit 0; fi\nexit 73\n')
+            cargo.write_text('#!/usr/bin/env bash\nprintf "cargo-sentinel:%s\\n" "$*"\nexit 73\n')
             cargo.chmod(0o755)
             selected = InlineExecutionSelection().selection() | {
                 'source_sha': sha, 'tested_sha': sha, 'architecture': {'source': sha, 'tested': sha}}
@@ -1443,7 +1442,8 @@ fi
                                          '--plan', str(path), '--repo-root', str(artifacts.ROOT)],
                                         text=True, capture_output=True,
                                         env=dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
-                                                 SOURCE_SHA=sha, CI_VERBOSE='', OASIS7_CI_TEST_BUNDLE=''))
+                                                 SOURCE_SHA=sha, CI_VERBOSE='', OASIS7_CI_TEST_BUNDLE='',
+                                                 OASIS7_SKIP_RUSTFMT='1'))
                 with self.subTest(tier=tier, group=group, expected=diagnostic):
                     self.assertEqual(result.returncode, code, result.stdout + result.stderr)
                     self.assertIn(diagnostic, result.stdout + result.stderr)
@@ -1530,23 +1530,36 @@ if os.environ['FAILED'] == action:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             cargo = root / 'cargo'
-            cargo.write_text('#!/bin/sh\necho "cargo:$*"\nexit "$FMT_EXIT"\n')
+            cargo.write_text(
+                '#!/bin/sh\n'
+                'test -z "${RUSTC_WRAPPER+x}" || exit 56\n'
+                'case "$1" in\n'
+                '  metadata) echo \'{"workspace_members":["p"],"packages":[{"id":"p","name":"fixture"}]}\' ;;\n'
+                '  fmt) echo "cargo:$*"; exit "$FMT_EXIT" ;;\n'
+                '  *) exit 57 ;;\n'
+                'esac\n'
+            )
             cargo.chmod(0o755)
-            script = 'set -euo pipefail\ntier=required; required_plan=""\n'
-            script += 'run() { if [[ "$1" == env ]]; then "$@"; else echo "run:$*"; fi; }\n'
+            script = ('set -euo pipefail\ntier=required; required_plan=""\n'
+                      'ci_python="$1"; driver_dir="$2"; repo_root="$3"\n')
+            script += ('run() { if [[ "${3:-}" == */ci-workspace-rustfmt.py ]]; '
+                       'then "$@"; else echo "run:$*"; fi; }\n')
             script += 'run_cargo() { echo "fetch:$*"; }\n'
             for function in ('run_rustsec_advisory_check', 'run_oasis7_required_clippy_for_group',
                              'run_newapi_bridge_service_accounting_tests', 'run_standalone_tool_lockfiles_checks'):
                 script += function + '() { echo ' + function + '; }\n'
             script += 'run_rust_baseline() {\n' + body + '}\nrun_rust_baseline\n'
             for code in (0, 37):
-                result = subprocess.run(['bash', '-c', script], text=True, capture_output=True,
-                    env=dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'], FMT_EXIT=str(code)))
+                result = subprocess.run(['bash', '-c', script, 'fixture', sys.executable, str(HERE), str(root)],
+                    text=True, capture_output=True,
+                    env=dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'], FMT_EXIT=str(code),
+                             OASIS7_SKIP_RUSTFMT='0', RUSTC_WRAPPER='fixture-wrapper'))
                 self.assertEqual(result.returncode, code, result.stderr)
                 lines = result.stdout.splitlines()
-                self.assertEqual(lines[0], 'cargo:fmt --all -- --check')
+                fmt = f'cargo:fmt --manifest-path {root / "Cargo.toml"} --package fixture -- --check'
+                self.assertEqual(lines[0], fmt)
                 if code:
-                    self.assertEqual(lines, ['cargo:fmt --all -- --check'])
+                    self.assertEqual(lines, [fmt])
                 else:
                     self.assertEqual(lines[1], 'fetch:fetch --locked')
                     self.assertIn('cargo-dev-architecture.py', lines[2])

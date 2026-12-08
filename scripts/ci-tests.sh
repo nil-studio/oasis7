@@ -2445,7 +2445,7 @@ run_rust_baseline() {
       --plan "$required_plan" --phase baseline-checks) || return
   fi
   if [[ "${OASIS7_SKIP_RUSTFMT:-0}" != 1 ]]; then
-    run env -u RUSTC_WRAPPER cargo fmt --all -- --check
+    run "$ci_python" -I "$driver_dir/ci-workspace-rustfmt.py" --repo-root "$repo_root"
   fi
   # Explicit preparation for the locked offline architecture inspector. A
   # restored cache is optional and cannot stand in for dependency availability.
