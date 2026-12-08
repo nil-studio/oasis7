@@ -49,7 +49,7 @@ mod governance;
 #[path = "paged_tick_governance_rows.rs"]
 mod governance_rows;
 #[path = "paged_tick_manifest_hash.rs"]
-mod manifest_hash;
+pub(in crate::world) mod manifest_hash;
 #[path = "paged_tick_material_transit.rs"]
 mod material_transit;
 #[path = "paged_tick_materials.rs"]
