@@ -240,7 +240,7 @@ fn foreign_or_wrong_identity_final_action_poison_before_any_accepted_or_result()
         let mut sink = p.clone();
         let control =
             IndexedCommandControl::new(&mut tx, &p, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
-        let mut frame = TickFrame::begin(&owner, &control).unwrap_or_else(|_| panic!("begin"));
+        let frame = TickFrame::begin(&owner, &control).unwrap_or_else(|_| panic!("begin"));
         let front = frame.next_front(8 << 20).unwrap().unwrap();
         let foreign = MemoryBudget::new(32 << 20, 0).unwrap();
         let mut foreign_io = quota();
