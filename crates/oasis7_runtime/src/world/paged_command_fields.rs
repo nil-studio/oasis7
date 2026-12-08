@@ -310,6 +310,15 @@ fn hash_projection<C: FnMut() -> bool>(
     projection: &oasis7_world_state::state::WorldStateProjection<'_>,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<ReservedValue<String>, crate::world::effect_event_stage::StageError> {
+    hash_projection_with_configuration(&world.manifest, &world.policies, projection, ctx)
+}
+
+pub(in crate::world) fn hash_projection_with_configuration<C: FnMut() -> bool>(
+    manifest_source: &crate::Manifest,
+    policies: &crate::PolicySet,
+    projection: &oasis7_world_state::state::WorldStateProjection<'_>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<ReservedValue<String>, crate::world::effect_event_stage::StageError> {
     use crate::world::effect_event_stage::StageError;
     use oasis7_world_state::codec::StateRootProjection;
     use oasis7_world_state::util::{JsonHashWorkErrorV1, hash_json_with_work_v1};
@@ -336,8 +345,8 @@ fn hash_projection<C: FnMut() -> bool>(
             })?;
         Ok(fee.retain(value))
     }
-    let manifest = hash(&world.manifest, ctx)?;
-    let policy = hash(&world.policies, ctx)?;
+    let manifest = hash(manifest_source, ctx)?;
+    let policy = hash(policies, ctx)?;
     hash(
         &StateRootProjection {
             state: projection,

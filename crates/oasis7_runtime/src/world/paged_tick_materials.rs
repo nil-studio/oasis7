@@ -70,6 +70,14 @@ impl<'a> MaterialRows<'a> {
         std::ptr::eq(self.base_ledgers, &state.material_ledgers)
             && std::ptr::eq(self.base_compatibility, &state.materials)
     }
+    pub(super) fn uses_sparse_projection<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool> {
+        self.qualify(ctx)?;
+        Ok(self.sparse.normalized())
+    }
+
     pub(super) fn projection<C: FnMut() -> bool>(
         &self,
         ctx: &mut ControlPageContext<'_, C>,
