@@ -765,8 +765,11 @@ fn native_formal_sealed_index_transfer_preserves_old_context_and_rejects_second_
     // Simulate the external provider's signed custody/floor contract, then
     // obtain opaque evidence through the same verifier used in production.
     let resource_binding = fixture.provider.resource_binding().to_owned();
-    let signed_seal = oasis7_formal_protocol::controlled_authority::formal::test_fixtures::signed_epoch_seal_receipt(
-        receipt.body, &key(5), &key(3), resource_binding.clone(),
+    let signed_seal = oasis7_formal_fixture_support::fixtures::signed_epoch_seal_receipt(
+        receipt.body,
+        &key(5),
+        &key(3),
+        resource_binding.clone(),
     );
     let seal = fencing::verify_epoch_seal(
         &signed_seal,
@@ -826,10 +829,7 @@ fn native_formal_sealed_index_transfer_preserves_old_context_and_rejects_second_
     )
     .unwrap();
     let recovery =
-        oasis7_formal_protocol::controlled_authority::formal::test_fixtures::verified_recovery(
-            &intent,
-            &fixture.authority,
-        );
+        oasis7_formal_fixture_support::fixtures::verified_recovery(&intent, &fixture.authority);
     let successor = recovery.successor().clone();
     // Candidate import must reject a different cut before installing any state.
     let exact_cut = transfer.cut.clone();

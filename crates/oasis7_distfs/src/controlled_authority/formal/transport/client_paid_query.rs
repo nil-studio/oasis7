@@ -305,8 +305,7 @@ mod tests {
 
     #[test]
     fn paid_query_stops_before_connection_on_expiry_or_source_cancellation() {
-        let (_, authority, _, _) =
-            oasis7_formal_protocol::controlled_authority::formal::test_fixtures::initial();
+        let (_, authority, _, _) = oasis7_formal_fixture_support::fixtures::initial();
         let minimum = authority.definition().world.genesis_head().unwrap();
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -350,8 +349,7 @@ mod tests {
 
     #[test]
     fn paid_request_identities_preserve_validated_original_digests() {
-        let (_, authority, _, _) =
-            oasis7_formal_protocol::controlled_authority::formal::test_fixtures::initial();
+        let (_, authority, _, _) = oasis7_formal_fixture_support::fixtures::initial();
         let definition = authority.definition();
         let memory = MemoryBudget::new(1 << 20, 0).unwrap();
         let work = FormalArchiveReadWorkV1::new(100_000, 1 << 24).unwrap();

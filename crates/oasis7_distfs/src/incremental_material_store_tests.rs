@@ -1,11 +1,9 @@
 //! Actual object/page source for the original-protocol structural core check.
 //! No native execution closure, receipt or service readiness is asserted here.
 use super::*;
+use oasis7_formal_fixture_support::fixtures::incremental::{core_objects, setup};
 use oasis7_formal_protocol::{
-    controlled_authority::formal::{
-        self,
-        test_fixtures::incremental::{core_objects, setup},
-    },
+    controlled_authority::formal,
     incremental_material::{CoreBudget, CoreRequest, OriginalObjectReader, verify_commit_core},
 };
 

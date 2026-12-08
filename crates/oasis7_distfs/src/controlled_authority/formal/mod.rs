@@ -20,7 +20,7 @@ pub use recovery::*;
 pub use types::*;
 #[cfg(test)]
 mod tests {
-    pub(crate) use oasis7_formal_protocol::controlled_authority::formal::test_fixtures::{
+    pub(crate) use oasis7_formal_fixture_support::fixtures::{
         alternate_recovery_fixture, recovery_fixture,
     };
 }

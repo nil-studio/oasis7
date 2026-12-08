@@ -353,9 +353,11 @@ mod tests {
 
     #[test]
     fn original_qualified_cut_requires_the_independent_proof_pin() {
+        use oasis7_formal_fixture_support::fixtures::{
+            proof, recovery_fixture_with_profile, verified_recovery,
+        };
         use oasis7_formal_protocol::controlled_authority::formal::{
             FormalCompletionBranchV1, formal_qualified_proof_digest,
-            test_fixtures::{proof, recovery_fixture_with_profile, verified_recovery},
         };
 
         for branch in [
