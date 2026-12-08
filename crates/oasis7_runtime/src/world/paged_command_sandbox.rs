@@ -3,6 +3,9 @@
 //! actual children; this does not claim the provider's allocation peak.
 use super::*;
 use crate::world::effect_event_stage::StageError;
+use crate::world::paged_actions::commands::authorization::tick::module_read_view::{
+    ModuleArtifactSource, ModuleReadView, ReadBudget,
+};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -49,6 +52,379 @@ pub(super) struct PreparedSandboxInput {
     pub trace: String,
     pub bytes: ReservedValue<Vec<u8>>,
     _fee: MemoryReservation,
+}
+pub(super) struct PreparedIndexedModuleRequest<'stage> {
+    request: Option<oasis7_wasm_abi::ModuleCallRequest>,
+    _fee: Option<MemoryReservation>,
+    _stage: std::marker::PhantomData<&'stage ()>,
+}
+impl PreparedIndexedModuleRequest<'_> {
+    pub(super) fn request(&self) -> Option<&oasis7_wasm_abi::ModuleCallRequest> {
+        self.request.as_ref()
+    }
+}
+pub(super) struct IndexedModuleRequestInput<'a> {
+    pub(super) manifest: &'a ModuleManifest,
+    pub(super) module_id: &'a str,
+    pub(super) trace_id: &'a str,
+    pub(super) bytes: &'a [u8],
+}
+/// Fixed internal callers preserve their original cache semantics.
+#[derive(Clone, Copy)]
+pub(super) enum CacheRecency {
+    Preserve,
+    Refresh,
+}
+/// Concrete cache write set. A Factory candidate must own these same four
+/// fields independently before it can use this kernel; no Stage clone or
+/// mutation of a parent's cache is implied by constructing the field borrow.
+pub(super) struct ModuleRequestTarget<'a> {
+    pub(super) cache: &'a mut oasis7_wasm_abi::ModuleCache,
+    pub(super) additions: &'a mut Vec<ModuleArtifact>,
+    pub(super) cache_fee: &'a mut MemoryReservation,
+    pub(super) aggregate_fee: &'a mut MemoryReservation,
+}
+// This adapter preserves the original ControlPageError in the actual backend
+// first-cause slot; it never reclassifies a read failure as artifact absence.
+struct ArtifactBudget<'a, 'io, C> {
+    ctx: &'a mut ControlPageContext<'io, C>,
+}
+impl<C: FnMut() -> bool> ReadBudget for ArtifactBudget<'_, '_, C> {
+    type Error = ControlPageError;
+    fn work(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error> {
+        self.ctx.charge_work(visits, bytes)
+    }
+    fn invalid(&mut self, reason: &'static str) -> Self::Error {
+        ControlPageError::Invalid(reason)
+    }
+    fn check_fee(&mut self, fee: &MemoryReservation) -> Result<(), Self::Error> {
+        self.ctx.charge_work(1, 0)?;
+        if fee.uses_budget(self.ctx.memory_budget()) {
+            Ok(())
+        } else {
+            Err(ControlPageError::Invalid("raw artifact source fee pool"))
+        }
+    }
+    fn memory_budget(&self) -> Option<&oasis7_proto::memory_budget::MemoryBudget> {
+        Some(self.ctx.memory_budget())
+    }
+}
+fn read_artifact<'a, R, W, C>(
+    modules: ModuleReadView<'a>,
+    hash: &str,
+    io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+) -> Result<Option<ModuleArtifactSource<'a>>, WorldError>
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    io.record(
+        io.with_control(|_, _, _, ctx| modules.artifact_source(hash, &mut ArtifactBudget { ctx })),
+    )
+}
+pub(super) fn prepare_module_request<'cache, R, W, C>(
+    target: ModuleRequestTarget<'cache>,
+    io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    input: IndexedModuleRequestInput<'_>,
+    modules: ModuleReadView<'_>,
+    recency: CacheRecency,
+) -> Result<PreparedIndexedModuleRequest<'cache>, WorldError>
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    use oasis7_proto::memory_budget::requested_btree_bytes;
+    if matches!(recency, CacheRecency::Refresh) {
+        io.record(io.with_control(|_, _, _, ctx| {
+            ctx.charge_work(1, 0)?;
+            if !target.cache_fee.uses_budget(ctx.memory_budget())
+                || !target.aggregate_fee.uses_budget(ctx.memory_budget())
+            {
+                return Err(ControlPageError::Invalid(
+                    "ordinary module cache pools differ",
+                ));
+            }
+            Ok(())
+        }))?;
+    }
+
+    let manifest = input.manifest;
+    let hash = &manifest.wasm_hash;
+    let n = target
+        .cache
+        .len()
+        .checked_add(1)
+        .ok_or(WorldError::JournalMismatch)?;
+    let mut backing =
+        requested_btree_bytes::<String, ModuleArtifact>(n).ok_or(WorldError::JournalMismatch)?;
+    backing = add(
+        backing,
+        requested_btree_bytes::<String, u128>(n).ok_or(WorldError::JournalMismatch)?,
+    )?;
+    backing = add(
+        backing,
+        requested_btree_bytes::<u128, String>(n).ok_or(WorldError::JournalMismatch)?,
+    )?;
+    backing = add(
+        backing,
+        hash.len()
+            .checked_mul(5)
+            .ok_or(WorldError::JournalMismatch)?,
+    )?;
+    let height = usize::BITS as usize - n.leading_zeros() as usize;
+    let visits = (height + 2)
+        .checked_mul(72)
+        .ok_or(WorldError::JournalMismatch)?;
+    io.charge_work_at_depth(
+        visits as u64,
+        visits
+            .checked_mul(hash.len())
+            .and_then(|n| n.checked_mul(2))
+            .ok_or(WorldError::JournalMismatch)? as u64,
+        2,
+    )?;
+    // Ordinary repeated calls replace the cache owner credit rather than
+    // accumulating a full map credit on every hit. Keep the previous fee
+    // until the original touch/insert has physically retired old nodes.
+    let (previous_cache_fee, preloaded) = match recency {
+        CacheRecency::Preserve => {
+            let mut backing_fee = io.reserve_owned(backing)?;
+            target
+                .cache_fee
+                .merge(&mut backing_fee)
+                .map_err(|_| WorldError::JournalMismatch)?;
+            (None, None)
+        }
+        CacheRecency::Refresh => {
+            let probes = (height + 2)
+                .checked_mul(12)
+                .ok_or(WorldError::JournalMismatch)?;
+            io.charge_work_at_depth(
+                probes as u64,
+                probes
+                    .checked_mul(hash.len())
+                    .and_then(|n| n.checked_mul(2))
+                    .ok_or(WorldError::JournalMismatch)? as u64,
+                2,
+            )?;
+            let loaded = if target.cache.peek(hash).is_none() {
+                Some(read_artifact(modules, hash, io)?)
+            } else {
+                None
+            };
+            if matches!(loaded, Some(None)) {
+                // Neither cache nor request can change on this path.
+                // Do not reserve their hypothetical replacement graph.
+                return Ok(PreparedIndexedModuleRequest {
+                    request: None,
+                    _fee: None,
+                    _stage: std::marker::PhantomData,
+                });
+            }
+            let count = target.cache.len();
+            let iterator = count
+                .checked_mul(2)
+                .and_then(|n| n.checked_add(2 * height + 1))
+                .ok_or(WorldError::JournalMismatch)?;
+            io.charge_work_at_depth(iterator as u64, 0, 1)?;
+            for (key, artifact) in target.cache.iter() {
+                let text = key
+                    .len()
+                    .checked_mul(3)
+                    .and_then(|n| n.checked_add(artifact.wasm_hash.len()))
+                    .ok_or(WorldError::JournalMismatch)?;
+                io.charge_work_at_depth(2, text as u64, 2)?;
+                backing = add(
+                    backing,
+                    add(
+                        text,
+                        super::indexed_memory::artifact_backing_bytes(artifact.bytes.len())?,
+                    )?,
+                )?;
+            }
+            io.charge_work_at_depth(target.additions.len() as u64 + 1, 0, 1)?;
+            // Additions remain owners even after the cache evicts an Arc.
+            for artifact in target.additions.iter() {
+                io.charge_work_at_depth(1, 0, 2)?;
+                backing = add(
+                    backing,
+                    super::indexed_memory::artifact_backing_bytes(artifact.bytes.len())?,
+                )?;
+            }
+            if let Some(Some(bytes)) = loaded {
+                let retained = super::indexed_memory::artifact_backing_bytes(bytes.len())?;
+                backing = add(
+                    backing,
+                    retained.checked_mul(2).ok_or(WorldError::JournalMismatch)?,
+                )?;
+            }
+            let replacement = io.reserve_owned(backing)?;
+            let previous = std::mem::replace(target.cache_fee, replacement);
+            (Some(previous), loaded)
+        }
+    };
+    let mut request_bytes = add(
+        std::mem::size_of::<oasis7_wasm_abi::ModuleCallRequest>(),
+        input.bytes.len(),
+    )?;
+    for length in [
+        input.module_id.len(),
+        input.trace_id.len(),
+        hash.len()
+            .checked_mul(2)
+            .ok_or(WorldError::JournalMismatch)?,
+        manifest.kind.entrypoint().len(),
+    ] {
+        request_bytes = add(request_bytes, length)?;
+    }
+    // Preserve the old command's early reservation and error priority.
+    // Ordinary missing artifacts never allocate/copy a request input.
+    let mut request_fee = if matches!(recency, CacheRecency::Preserve) {
+        io.charge_work_at_depth(6, request_bytes as u64, 2)?;
+        Some(io.reserve_owned(request_bytes)?)
+    } else {
+        None
+    };
+    let cached = match recency {
+        CacheRecency::Preserve => target
+            .cache
+            .peek(hash)
+            .map(|artifact| Arc::clone(&artifact.bytes)),
+        CacheRecency::Refresh => target.cache.get(hash).map(|artifact| artifact.bytes),
+    };
+    let bytes = if let Some(bytes) = cached {
+        bytes
+    } else {
+        let bytes = if let Some(loaded) = preloaded {
+            loaded
+        } else {
+            read_artifact(modules, hash, io)?
+        };
+        let Some(bytes) = bytes else {
+            return Ok(PreparedIndexedModuleRequest {
+                request: None,
+                _fee: request_fee,
+                _stage: std::marker::PhantomData,
+            });
+        };
+        if matches!(recency, CacheRecency::Preserve) {
+            let retained = super::indexed_memory::artifact_backing_bytes(bytes.len())?;
+            let mut retained_fee = io.reserve_owned(retained)?;
+            target
+                .cache_fee
+                .merge(&mut retained_fee)
+                .map_err(|_| WorldError::JournalMismatch)?;
+        }
+        let additional = target
+            .additions
+            .len()
+            .checked_add(1)
+            .ok_or(WorldError::JournalMismatch)?;
+        let mut buffer_overlap = None;
+        if matches!(recency, CacheRecency::Preserve) {
+            let allocation = additional
+                .checked_mul(std::mem::size_of::<ModuleArtifact>())
+                .and_then(|n| n.checked_add(hash.len()))
+                .ok_or(WorldError::JournalMismatch)?;
+            io.charge_work_at_depth(additional as u64, allocation as u64, 2)?;
+            let mut fee = io.reserve_owned(allocation)?;
+            target
+                .aggregate_fee
+                .merge(&mut fee)
+                .map_err(|_| WorldError::JournalMismatch)?;
+            if target.additions.len() == target.additions.capacity() {
+                target.additions.reserve_exact(1);
+            }
+        } else {
+            let old_capacity = target.additions.capacity();
+            let grows = target.additions.len() == old_capacity;
+            let new_capacity = if grows { additional } else { old_capacity };
+            let retained_growth = new_capacity
+                .checked_sub(old_capacity)
+                .and_then(|n| n.checked_mul(std::mem::size_of::<ModuleArtifact>()))
+                .and_then(|n| n.checked_add(hash.len()))
+                .ok_or(WorldError::JournalMismatch)?;
+            let peak = if grows {
+                new_capacity
+                    .checked_mul(std::mem::size_of::<ModuleArtifact>())
+                    .and_then(|n| n.checked_add(hash.len()))
+                    .ok_or(WorldError::JournalMismatch)?
+            } else {
+                hash.len()
+            };
+            io.charge_work_at_depth(2, peak as u64, 2)?;
+            let mut fee = io.reserve_owned(peak)?;
+            let mut retained = fee
+                .split(retained_growth)
+                .map_err(|_| WorldError::JournalMismatch)?;
+            target
+                .aggregate_fee
+                .merge(&mut retained)
+                .map_err(|_| WorldError::JournalMismatch)?;
+            if grows {
+                target.additions.reserve_exact(1);
+                if target.additions.capacity() != new_capacity {
+                    io.record(io.with_control::<()>(|_, _, _, _| {
+                        Err(ControlPageError::Invalid(
+                            "ordinary cache additions capacity",
+                        ))
+                    }))?;
+                }
+            }
+            buffer_overlap = Some(fee);
+        }
+        // Source fees remain with the actual borrowed ModuleReadView owner.
+        // Pending Vec bytes become an Arc only here, after the cache backing
+        // reservation above covers its qualified header+payload layout.
+        let bytes = match bytes {
+            ModuleArtifactSource::Shared(bytes) => Arc::clone(bytes),
+            ModuleArtifactSource::Pending(bytes) => {
+                io.record(io.with_control(|_, _, _, ctx| {
+                    ctx.qualify_owned_control_allocations()?;
+                    let copied = bytes
+                        .len()
+                        .checked_add(2 * std::mem::size_of::<usize>())
+                        .ok_or(ControlPageError::Invalid("raw artifact Arc work"))?;
+                    ctx.charge_work(4, copied as u64)?;
+                    Ok(())
+                }))?;
+                // Rust 1.96 alloc/sync.rs: u8's TrivialClone specialization
+                // allocates one padded ArcInner slice and copy_nonoverlapping.
+                Arc::<[u8]>::from(bytes)
+            }
+        };
+        target.cache.insert(ModuleArtifact {
+            wasm_hash: hash.clone(),
+            bytes: Arc::clone(&bytes),
+        });
+        target.additions.push(ModuleArtifact {
+            wasm_hash: hash.clone(),
+            bytes: Arc::clone(&bytes),
+        });
+        drop(buffer_overlap); // the replaced Vec allocation is now gone
+        bytes
+    };
+    if request_fee.is_none() {
+        io.charge_work_at_depth(6, request_bytes as u64, 2)?;
+        request_fee = Some(io.reserve_owned(request_bytes)?);
+    }
+    let request = oasis7_wasm_abi::ModuleCallRequest {
+        module_id: input.module_id.to_owned(),
+        wasm_hash: hash.clone(),
+        trace_id: input.trace_id.to_owned(),
+        entrypoint: manifest.kind.entrypoint().to_owned(),
+        input: input.bytes.to_vec(),
+        limits: manifest.limits.clone(),
+        wasm_bytes: bytes,
+    };
+    drop(previous_cache_fee);
+    Ok(PreparedIndexedModuleRequest {
+        request: Some(request),
+        _fee: request_fee,
+        _stage: std::marker::PhantomData,
+    })
 }
 fn paid_deny(
     io: &dyn CommandEffectBackend,
@@ -465,6 +841,37 @@ impl TrustedCommandStage<'_> {
         }
         Ok(intent)
     }
+    pub(super) fn prepare_indexed_module_request<
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    >(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        input: IndexedModuleRequestInput<'_>,
+        modules: ModuleReadView<'_>,
+        recency: CacheRecency,
+    ) -> Result<PreparedIndexedModuleRequest<'_>, WorldError> {
+        prepare_module_request(
+            ModuleRequestTarget {
+                cache: &mut self.module_cache,
+                additions: &mut self.module_cache_additions,
+                cache_fee: &mut self
+                    .indexed_seed_fees
+                    .as_mut()
+                    .ok_or(WorldError::JournalMismatch)?
+                    .cache,
+                aggregate_fee: self
+                    .indexed_allocations
+                    .as_mut()
+                    .ok_or(WorldError::JournalMismatch)?,
+            },
+            io,
+            input,
+            modules,
+            recency,
+        )
+    }
     pub(super) fn call_indexed_module_raw<
         R: MerkleNodeReader + ValueNodeReader,
         W: ValueNodeWriter,
@@ -476,160 +883,50 @@ impl TrustedCommandStage<'_> {
         input: &PreparedSandboxInput,
         sandbox: IndexedCommandSandbox<'_>,
     ) -> Result<CommandSandboxOutput, StageError> {
-        use oasis7_proto::memory_budget::requested_btree_bytes;
-        let hash = &manifest.wasm_hash;
-        let n = self
-            .module_cache
-            .len()
-            .checked_add(1)
-            .ok_or(WorldError::JournalMismatch)?;
-        let mut backing = requested_btree_bytes::<String, ModuleArtifact>(n)
-            .ok_or(WorldError::JournalMismatch)?;
-        backing = add(
-            backing,
-            requested_btree_bytes::<String, u128>(n).ok_or(WorldError::JournalMismatch)?,
+        let base = self.base;
+        let prepared = self.prepare_indexed_module_request(
+            io,
+            IndexedModuleRequestInput {
+                manifest,
+                module_id: &manifest.module_id,
+                trace_id: &input.trace,
+                bytes: input.bytes.as_slice(),
+            },
+            ModuleReadView::base(base),
+            CacheRecency::Preserve,
         )?;
-        backing = add(
-            backing,
-            requested_btree_bytes::<u128, String>(n).ok_or(WorldError::JournalMismatch)?,
-        )?;
-        backing = add(
-            backing,
-            hash.len()
-                .checked_mul(5)
-                .ok_or(WorldError::JournalMismatch)?,
-        )?;
-        let height = usize::BITS as usize - n.leading_zeros() as usize;
-        let visits = (height + 2)
-            .checked_mul(72)
-            .ok_or(WorldError::JournalMismatch)?;
-        io.charge_work_at_depth(
-            visits as u64,
-            visits
-                .checked_mul(hash.len())
-                .and_then(|n| n.checked_mul(2))
-                .ok_or(WorldError::JournalMismatch)? as u64,
-            2,
-        )?;
-        let mut backing_fee = io.reserve_owned(backing)?;
-        self.indexed_seed_fees
-            .as_mut()
-            .ok_or(WorldError::JournalMismatch)?
-            .cache
-            .merge(&mut backing_fee)
-            .map_err(|_| WorldError::JournalMismatch)?;
-        let mut request_bytes = add(
-            std::mem::size_of::<oasis7_wasm_abi::ModuleCallRequest>(),
-            input.bytes.len(),
-        )?;
-        for length in [
-            manifest.module_id.len(),
-            input.trace.len(),
-            hash.len()
-                .checked_mul(2)
-                .ok_or(WorldError::JournalMismatch)?,
-            manifest.kind.entrypoint().len(),
-        ] {
-            request_bytes = add(request_bytes, length)?;
-        }
-        io.charge_work_at_depth(6, request_bytes as u64, 2)?;
-        // Declared before the request so its Strings/Vec and retained Arc are
-        // destroyed first on every sandbox success, error or unwind.
-        let _request_fee = io.reserve_owned(request_bytes)?;
-        let bytes = if let Some(artifact) = self.module_cache.peek(hash) {
-            artifact.bytes.clone()
-        } else {
-            let height = usize::BITS as usize
-                - self.base.module_artifact_bytes.len().max(1).leading_zeros() as usize;
-            let visits = (height + 2)
-                .checked_mul(12)
+        let Some(request) = prepared.request() else {
+            let hash = &manifest.wasm_hash;
+            use std::fmt::Write;
+            let inner_length = add("module artifact bytes missing ".len(), hash.len())?;
+            io.charge_work_at_depth(1, inner_length as u64, 1)?;
+            let _inner_fee = io.reserve_owned(add(inner_length, std::mem::size_of::<String>())?)?;
+            let mut inner = String::with_capacity(inner_length);
+            write!(&mut inner, "module artifact bytes missing {hash}").expect("String write");
+            // Rust Debug escaping needs at most six ASCII bytes for an
+            // input byte; all surrounding variant/field text is fixed.
+            let maximum = inner_length
+                .checked_mul(6)
+                .and_then(|n| n.checked_add(128))
                 .ok_or(WorldError::JournalMismatch)?;
-            io.charge_work_at_depth(
-                visits as u64,
-                visits
-                    .checked_mul(hash.len())
-                    .and_then(|n| n.checked_mul(2))
-                    .ok_or(WorldError::JournalMismatch)? as u64,
-                1,
-            )?;
-            let Some(bytes) = self.base.module_artifact_bytes.get(hash) else {
-                use std::fmt::Write;
-                let inner_length = add("module artifact bytes missing ".len(), hash.len())?;
-                io.charge_work_at_depth(1, inner_length as u64, 1)?;
-                let _inner_fee =
-                    io.reserve_owned(add(inner_length, std::mem::size_of::<String>())?)?;
-                let mut inner = String::with_capacity(inner_length);
-                write!(&mut inner, "module artifact bytes missing {hash}").expect("String write");
-                // Rust Debug escaping needs at most six ASCII bytes for an
-                // input byte; all surrounding variant/field text is fixed.
-                let maximum = inner_length
-                    .checked_mul(6)
-                    .and_then(|n| n.checked_add(128))
-                    .ok_or(WorldError::JournalMismatch)?;
-                io.charge_work_at_depth(1, maximum as u64, 1)?;
-                let fee = io.reserve_owned(add(maximum, std::mem::size_of::<WorldError>())?)?;
-                let mut reason = String::with_capacity(maximum);
-                write!(
-                    &mut reason,
-                    "sandbox: load module failed: ModuleChangeInvalid {{ reason: {inner:?} }}"
-                )
-                .expect("String write");
-                return Err(io
-                    .retain_world_error(super::super::capability_authorization::deny(reason), fee)
-                    .into());
-            };
-            let retained = super::indexed_memory::artifact_backing_bytes(bytes.len())?;
-            let mut retained_fee = io.reserve_owned(retained)?;
-            self.indexed_seed_fees
-                .as_mut()
-                .ok_or(WorldError::JournalMismatch)?
-                .cache
-                .merge(&mut retained_fee)
-                .map_err(|_| WorldError::JournalMismatch)?;
-            let additional = self
-                .module_cache_additions
-                .len()
-                .checked_add(1)
-                .ok_or(WorldError::JournalMismatch)?;
-            let allocation = additional
-                .checked_mul(std::mem::size_of::<ModuleArtifact>())
-                .and_then(|n| n.checked_add(hash.len()))
-                .ok_or(WorldError::JournalMismatch)?;
-            io.charge_work_at_depth(additional as u64, allocation as u64, 2)?;
-            let mut fee = io.reserve_owned(allocation)?;
-            self.indexed_allocations
-                .as_mut()
-                .ok_or(WorldError::JournalMismatch)?
-                .merge(&mut fee)
-                .map_err(|_| WorldError::JournalMismatch)?;
-            if self.module_cache_additions.len() == self.module_cache_additions.capacity() {
-                self.module_cache_additions.reserve_exact(1);
-            }
-            self.module_cache.insert(ModuleArtifact {
-                wasm_hash: hash.clone(),
-                bytes: Arc::clone(bytes),
-            });
-            self.module_cache_additions.push(ModuleArtifact {
-                wasm_hash: hash.clone(),
-                bytes: Arc::clone(bytes),
-            });
-            Arc::clone(bytes)
-        };
-        let request = oasis7_wasm_abi::ModuleCallRequest {
-            module_id: manifest.module_id.clone(),
-            wasm_hash: hash.clone(),
-            trace_id: input.trace.clone(),
-            entrypoint: manifest.kind.entrypoint().to_owned(),
-            input: input.bytes.to_vec(),
-            limits: manifest.limits.clone(),
-            wasm_bytes: bytes,
+            io.charge_work_at_depth(1, maximum as u64, 1)?;
+            let fee = io.reserve_owned(add(maximum, std::mem::size_of::<WorldError>())?)?;
+            let mut reason = String::with_capacity(maximum);
+            write!(
+                &mut reason,
+                "sandbox: load module failed: ModuleChangeInvalid {{ reason: {inner:?} }}"
+            )
+            .expect("String write");
+            return Err(io
+                .retain_world_error(super::super::capability_authorization::deny(reason), fee)
+                .into());
         };
         match sandbox {
-            IndexedCommandSandbox::Legacy(sandbox) => match sandbox.call(&request) {
+            IndexedCommandSandbox::Legacy(sandbox) => match sandbox.call(request) {
                 Ok(output) => Ok(CommandSandboxOutput::Legacy(output)),
                 Err(failure) => Err(paid_deny(io, "sandbox: ", &failure.detail)?.into()),
             },
-            IndexedCommandSandbox::Raw(worker) => raw::execute(io, &request, worker),
+            IndexedCommandSandbox::Raw(worker) => raw::execute(io, request, worker),
         }
     }
     pub(super) fn indexed_module_state(&self, module: &str) -> Option<&Vec<u8>> {
