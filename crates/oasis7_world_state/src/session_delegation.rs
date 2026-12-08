@@ -40,8 +40,19 @@ impl SessionDelegationRegistry {
     pub fn is_empty(&self) -> bool {
         self.rows.is_empty()
     }
+    /// Current row count is DATA for bounded lookup-work admission.
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
     pub fn row(&self, actor: [u8; 32]) -> Option<&SessionDelegationRow> {
-        self.rows.get(&hex::encode(actor))
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut key = [0u8; 64];
+        for (i, byte) in actor.iter().copied().enumerate() {
+            key[2 * i] = HEX[usize::from(byte >> 4)];
+            key[2 * i + 1] = HEX[usize::from(byte & 15)];
+        }
+        let key = std::str::from_utf8(&key).expect("fixed lowercase ASCII hex");
+        self.rows.get(key)
     }
     pub fn register(
         &mut self,

@@ -472,3 +472,6 @@ mod raw_command_worker_tests;
 #[cfg(test)]
 #[path = "paged_mixed_frame_tests.rs"]
 mod mixed_frame_tests;
+
+#[path = "paged_session_authority.rs"]
+mod session_authority;

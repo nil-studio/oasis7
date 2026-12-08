@@ -24,10 +24,10 @@ impl AssetLease<'_> {
                 .refs
                 .iter()
                 .any(|held| held.cid == item.cid && held.byte_len == item.byte_len)
-                || !state
+                || state
                     .entries
                     .get(&item.cid)
-                    .is_some_and(|entry| entry.byte_len == item.byte_len)
+                    .is_none_or(|entry| entry.byte_len != item.byte_len)
             {
                 return Err(Error::Invalid);
             }

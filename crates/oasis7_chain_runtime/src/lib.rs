@@ -31,3 +31,6 @@ mod stage_s1_host_ledger;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod stage_s1_cold_proof;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod stage_s1_intent_verification;
