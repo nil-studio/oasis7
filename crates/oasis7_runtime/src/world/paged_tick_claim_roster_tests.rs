@@ -27,7 +27,7 @@ fn raw_claim(target: &str) -> AgentClaimState {
         "claim_owner_id": OWNER,
         "slot_index": 1,
         "upkeep_per_epoch": 10,
-        "upkeep_paid_through_epoch": 9,
+        "upkeep_paid_through_epoch": 0,
         "grace_epochs": 2,
         "idle_warning_epochs": 30,
         "forced_idle_reclaim_epochs": 70
@@ -37,8 +37,6 @@ fn raw_claim(target: &str) -> AgentClaimState {
 
 fn fixture(grants_funded: bool) -> World {
     let mut world = World::new();
-    world.state.time = 9;
-    world.state.agent_claim_last_processed_epoch = 9;
     world
         .set_governance_execution_policy(GovernanceExecutionPolicy {
             epoch_length_ticks: 1,
@@ -48,7 +46,7 @@ fn fixture(grants_funded: bool) -> World {
     for actor in [OWNER, OTHER, TERMINAL, EXTRA] {
         world.state.agents.insert(
             actor.into(),
-            AgentCell::new(AgentState::new(actor, GeoPos::new(0, 0, 0)), 9),
+            AgentCell::new(AgentState::new(actor, GeoPos::new(0, 0, 0)), 0),
         );
     }
     world
@@ -60,7 +58,7 @@ fn fixture(grants_funded: bool) -> World {
         .agent_claims
         .insert(OTHER.into(), raw_claim(OTHER));
     let mut terminal = raw_claim(TERMINAL);
-    terminal.release_ready_at_epoch = Some(10);
+    terminal.release_ready_at_epoch = Some(1);
     terminal.locked_bond_amount = 20;
     terminal.claim_bond_locked_liquid_amount = 20;
     world.state.agent_claims.insert(TERMINAL.into(), terminal);
@@ -169,7 +167,7 @@ fn complete_roster_uses_native_raw_order_tombstone_reload_and_new_paid_row() {
                 Ok(true)
             })
             .unwrap();
-        assert_eq!(epochs, [(9, 10)]);
+        assert_eq!(epochs, [(0, 1)]);
         assert_eq!(
             events,
             actual
@@ -220,12 +218,12 @@ fn complete_roster_uses_native_raw_order_tombstone_reload_and_new_paid_row() {
 
 #[test]
 fn zero_event_epoch_publishes_marker_and_already_processed_epoch_calls_no_gate() {
-    for previous in [9, 10] {
+    for previous in [0, 1] {
         let mut world = fixture(false);
         world.state.agent_claim_last_processed_epoch = previous;
         for row in world.state.agent_claims.values_mut() {
             row.release_ready_at_epoch = None;
-            row.upkeep_paid_through_epoch = 10;
+            row.upkeep_paid_through_epoch = 1;
         }
         let mut hot = world.clone();
         with_owned_frame(world, |frame, _, _| {
@@ -245,9 +243,9 @@ fn zero_event_epoch_publishes_marker_and_already_processed_epoch_calls_no_gate()
                     Ok(true)
                 })
                 .unwrap();
-            assert_eq!(markers.len(), usize::from(previous == 9));
-            if previous == 9 {
-                assert_eq!(markers[0], (9, 10));
+            assert_eq!(markers.len(), usize::from(previous == 0));
+            if previous == 0 {
+                assert_eq!(markers[0], (0, 1));
             }
             frame
                 .contribute(|ctx| {
@@ -299,7 +297,7 @@ fn roster_exact_storage_accepts_every_key_and_one_short_fails_before_any_gate() 
         let mut world = fixture(false);
         for row in world.state.agent_claims.values_mut() {
             row.release_ready_at_epoch = None;
-            row.upkeep_paid_through_epoch = 10;
+            row.upkeep_paid_through_epoch = 1;
         }
         let exact = world
             .state
@@ -311,7 +309,7 @@ fn roster_exact_storage_accepts_every_key_and_one_short_fails_before_any_gate() 
             let mut reached = false;
             let result =
                 frame.contribute_claim_epochs(&[], exact - usize::from(short), |stage, _| {
-                    assert!(matches!(stage, ClaimRosterStage::Epoch { current: 10, .. }));
+                    assert!(matches!(stage, ClaimRosterStage::Epoch { current: 1, .. }));
                     reached = true;
                     Ok(true)
                 });
