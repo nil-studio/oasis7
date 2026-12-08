@@ -212,12 +212,13 @@ impl KeyScheduleHandshakeStart {
           "ech accept confirmation",
           transcript_ech_conf,8)
          */
+        let expander = ScheduleExpander::extract(
+            self.ks.suite.hkdf_provider,
+            None,
+            Some(client_hello_inner_random),
+        );
         hkdf_expand_label(
-            self.ks
-                .suite
-                .hkdf_provider
-                .extract_from_secret(None, client_hello_inner_random)
-                .as_ref(),
+            expander.as_ref(),
             SecretKind::ServerEchConfirmationSecret.to_bytes(),
             hs_hash.as_ref(),
         )
@@ -625,7 +626,7 @@ impl KeyScheduleResumption {
 }
 
 fn expand_secret(secret: &OkmBlock, hkdf: &'static dyn Hkdf, aead_key_len: usize) -> (AeadKey, Iv) {
-    let expander = hkdf.expander_for_okm(secret);
+    let expander = ScheduleExpander::for_okm(hkdf, secret);
 
     (
         hkdf_expand_label_aead_key(expander.as_ref(), aead_key_len, b"key", &[]),
@@ -633,20 +634,55 @@ fn expand_secret(secret: &OkmBlock, hkdf: &'static dyn Hkdf, aead_key_len: usize
     )
 }
 
+// Ring's PRK is carried directly by the key schedule and its derivation locals.
+#[allow(clippy::large_enum_variant)]
+enum ScheduleExpander {
+    Boxed(Box<dyn HkdfExpander>),
+    #[cfg(feature = "ring")]
+    Ring(crate::crypto::ring::tls13::RingHkdfExpander),
+}
+
+impl ScheduleExpander {
+    fn extract(provider: &dyn Hkdf, salt: Option<&[u8]>, secret: Option<&[u8]>) -> Self {
+        #[cfg(feature = "ring")]
+        if let Some(ring) = crate::crypto::ring::tls13::inline_hkdf(provider) {
+            return Self::Ring(ring.extract(salt, secret));
+        }
+        Self::Boxed(match secret {
+            Some(secret) => provider.extract_from_secret(salt, secret),
+            None => provider.extract_from_zero_ikm(salt),
+        })
+    }
+
+    fn for_okm(provider: &dyn Hkdf, okm: &OkmBlock) -> Self {
+        #[cfg(feature = "ring")]
+        if let Some(ring) = crate::crypto::ring::tls13::inline_hkdf(provider) {
+            return Self::Ring(ring.expander(okm));
+        }
+        Self::Boxed(provider.expander_for_okm(okm))
+    }
+
+    fn as_ref(&self) -> &dyn HkdfExpander {
+        match self {
+            Self::Boxed(expander) => expander.as_ref(),
+            #[cfg(feature = "ring")]
+            Self::Ring(expander) => expander,
+        }
+    }
+}
+
 /// This is the TLS1.3 key schedule.  It stores the current secret and
 /// the type of hash.  This isn't used directly; but only through the
 /// typestates.
 struct KeySchedule {
-    current: Box<dyn HkdfExpander>,
+    current: ScheduleExpander,
     inner: KeyScheduleSuite,
 }
 
 impl KeySchedule {
     fn new(suite: &'static Tls13CipherSuite, secret: &[u8]) -> Self {
         Self {
-            current: suite
-                .hkdf_provider
-                .extract_from_secret(None, secret),
+            current: ScheduleExpander::extract(suite.hkdf_provider, None, Some(secret)),
             inner: suite.into(),
         }
     }
@@ -654,9 +690,7 @@ impl KeySchedule {
     /// Creates a key schedule without a PSK.
     fn new_with_empty_secret(suite: &'static Tls13CipherSuite) -> Self {
         Self {
-            current: suite
-                .hkdf_provider
-                .extract_from_zero_ikm(None),
+            current: ScheduleExpander::extract(suite.hkdf_provider, None, None),
             inner: suite.into(),
         }
     }
@@ -668,19 +702,14 @@ impl KeySchedule {
     /// to zeros is used."
     fn input_empty(&mut self) {
         let salt = self.derive_for_empty_hash(SecretKind::DerivedSecret);
-        self.current = self
-            .suite
-            .hkdf_provider
-            .extract_from_zero_ikm(Some(salt.as_ref()));
+        self.current = ScheduleExpander::extract(self.suite.hkdf_provider, Some(salt.as_ref()), None);
     }
 
     /// Input the given secret.
     fn input_secret(&mut self, secret: &[u8]) {
         let salt = self.derive_for_empty_hash(SecretKind::DerivedSecret);
-        self.current = self
-            .suite
-            .hkdf_provider
-            .extract_from_secret(Some(salt.as_ref()), secret);
+        self.current =
+            ScheduleExpander::extract(self.suite.hkdf_provider, Some(salt.as_ref()), Some(secret));
     }
 
     /// Derive a secret of given `kind`, using current handshake hash `hs_hash`.
@@ -751,11 +780,12 @@ struct KeyScheduleSuite {
 }
 
 impl KeyScheduleSuite {
+    fn expander(&self, secret: &OkmBlock) -> ScheduleExpander {
+        ScheduleExpander::for_okm(self.suite.hkdf_provider, secret)
+    }
+
     fn set_encrypter(&self, secret: &OkmBlock, common: &mut CommonState) {
-        let expander = self
-            .suite
-            .hkdf_provider
-            .expander_for_okm(secret);
+        let expander = self.expander(secret);
         let key = derive_traffic_key(expander.as_ref(), self.suite.aead_alg);
         let iv = derive_traffic_iv(expander.as_ref());
 
@@ -774,10 +804,7 @@ impl KeyScheduleSuite {
     }
 
     fn derive_decrypter(&self, secret: &OkmBlock) -> Box<dyn MessageDecrypter> {
-        let expander = self
-            .suite
-            .hkdf_provider
-            .expander_for_okm(secret);
+        let expander = self.expander(secret);
         let key = derive_traffic_key(expander.as_ref(), self.suite.aead_alg);
         let iv = derive_traffic_iv(expander.as_ref());
         self.suite.aead_alg.decrypter(key, iv)
@@ -796,10 +823,7 @@ impl KeyScheduleSuite {
     ///
     /// See RFC 8446 section 4.4.4.
     fn sign_verify_data(&self, base_key: &OkmBlock, hs_hash: &hash::Output) -> hmac::Tag {
-        let expander = self
-            .suite
-            .hkdf_provider
-            .expander_for_okm(base_key);
+        let expander = self.expander(base_key);
         let hmac_key = hkdf_expand_label_block(expander.as_ref(), b"finished", &[]);
 
         self.suite
@@ -809,20 +833,14 @@ impl KeyScheduleSuite {
 
     /// Derive the next application traffic secret, returning it.
     fn derive_next(&self, base_key: &OkmBlock) -> OkmBlock {
-        let expander = self
-            .suite
-            .hkdf_provider
-            .expander_for_okm(base_key);
+        let expander = self.expander(base_key);
         hkdf_expand_label_block(expander.as_ref(), b"traffic upd", &[])
     }
 
     /// Derive the PSK to use given a resumption_master_secret and
     /// ticket_nonce.
     fn derive_ticket_psk(&self, rms: &OkmBlock, nonce: &[u8]) -> OkmBlock {
-        let expander = self
-            .suite
-            .hkdf_provider
-            .expander_for_okm(rms);
+        let expander = self.expander(rms);
         hkdf_expand_label_block(expander.as_ref(), b"resumption", nonce)
     }
 
@@ -840,10 +858,7 @@ impl KeyScheduleSuite {
                 .hash_provider
                 .hash(&[]);
 
-            let expander = self
-                .suite
-                .hkdf_provider
-                .expander_for_okm(current_exporter_secret);
+            let expander = self.expander(current_exporter_secret);
             hkdf_expand_label_block(expander.as_ref(), label, h_empty.as_ref())
         };
 
@@ -853,10 +868,7 @@ impl KeyScheduleSuite {
             .hash_provider
             .hash(context.unwrap_or(&[]));
 
-        let expander = self
-            .suite
-            .hkdf_provider
-            .expander_for_okm(&secret);
+        let expander = self.expander(&secret);
         hkdf_expand_label_slice(expander.as_ref(), b"exporter", h_context.as_ref(), out)
             .map_err(|_| Error::General("exporting too much".to_string()))
     }
@@ -949,10 +961,9 @@ pub(crate) fn server_ech_hrr_confirmation_secret(
       transcript_hrr_ech_conf,
       8)
      */
+    let expander = ScheduleExpander::extract(hkdf_provider, None, Some(client_hello_inner_random));
     hkdf_expand_label(
-        hkdf_provider
-            .extract_from_secret(None, client_hello_inner_random)
-            .as_ref(),
+        expander.as_ref(),
         SecretKind::ServerEchHrrConfirmationSecret.to_bytes(),
         hs_hash.as_ref(),
     )
@@ -1035,6 +1046,51 @@ impl SecretKind {
                 return None;
             }
         })
+    }
+}
+
+#[cfg(all(test, feature = "ring"))]
+#[test]
+fn stock_ring_hkdf_keeps_schedule_and_derivation_prks_inline() {
+    use crate::crypto::ring::hmac::{HMAC_SHA256, HMAC_SHA384};
+    use crate::crypto::ring::tls13::{TLS13_AES_128_GCM_SHA256, TLS13_AES_256_GCM_SHA384};
+    use crate::crypto::tls13::HkdfUsingHmac;
+
+    for (suite, hmac) in [
+        (TLS13_AES_128_GCM_SHA256, &HMAC_SHA256),
+        (TLS13_AES_256_GCM_SHA384, &HMAC_SHA384),
+    ] {
+        let suite = suite.tls13().unwrap();
+        let custom = HkdfUsingHmac(hmac);
+        let salts: [Option<&[u8]>; 2] = [None, Some(b"explicit salt")];
+        let inputs: [Option<&[u8]>; 3] = [None, Some(b""), Some(b"explicit input")];
+        for salt in salts {
+            for input in inputs {
+                let inline = ScheduleExpander::extract(suite.hkdf_provider, salt, input);
+                let boxed = ScheduleExpander::extract(&custom, salt, input);
+                assert!(matches!(&inline, ScheduleExpander::Ring(_)));
+                assert!(matches!(&boxed, ScheduleExpander::Boxed(_)));
+                assert_eq!(
+                    inline.as_ref().expand_block(&[b"label", b"context"]).as_ref(),
+                    boxed.as_ref().expand_block(&[b"label", b"context"]).as_ref(),
+                );
+            }
+        }
+
+        let mut schedule = KeySchedule::new_with_empty_secret(suite);
+        assert!(matches!(&schedule.current, ScheduleExpander::Ring(_)));
+        schedule.input_secret(b"handshake secret");
+        assert!(matches!(&schedule.current, ScheduleExpander::Ring(_)));
+        schedule.input_empty();
+        assert!(matches!(&schedule.current, ScheduleExpander::Ring(_)));
+        let traffic = schedule.derive_for_empty_hash(SecretKind::DerivedSecret);
+        assert!(matches!(schedule.expander(&traffic), ScheduleExpander::Ring(_)));
+        let boxed = ScheduleExpander::for_okm(&custom, &traffic);
+        assert!(matches!(&boxed, ScheduleExpander::Boxed(_)));
+        assert_eq!(
+            schedule.derive_next(&traffic).as_ref(),
+            hkdf_expand_label_block(boxed.as_ref(), b"traffic upd", &[]).as_ref(),
+        );
     }
 }
 

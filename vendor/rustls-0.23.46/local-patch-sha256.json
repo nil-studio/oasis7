@@ -5,7 +5,7 @@
   "src/conn/unbuffered.rs": "614987ee65bbcb0cbe39c350c0baeec2e404d6df588dde0ac216cca87c95d852",
   "src/crypto/cipher.rs": "16dbe29beea70757fffc96801e6d8903892c884f781171c1a38a384d07663470",
   "src/crypto/ring/mod.rs": "a219cfaa1778fa9f0a3db5b954e830f721a7c74d61ad6a246cff60039e8c0021",
-  "src/crypto/ring/tls13.rs": "34bd42da0715a727fa6b933d89607086bab01b81bb51927fa35e43e7cf261380",
+  "src/crypto/ring/tls13.rs": "e92e30822c4363e46595b061be82491f99e216d4784aa24cf6de34545b8a37d0",
   "src/hash_hs.rs": "659a0dbf1b50603c585c7f1ec450aadcf8e0b9439c11bb7203fc82644361badc",
   "src/lib.rs": "735137c07fcce2b9dc09bcef8f1e0ecc76630c9b7a4af1eb4d5d308d70e47bf3",
   "src/msgs/deframer/buffers.rs": "11eef4ca267127b578327964fb9e051e44418eb26f81b184f083edfd286d4449",
@@ -17,5 +17,6 @@
   "src/server/hs.rs": "c4148a1acd8695e1f0201d3d7231d54ef617270b08745445768e8d30acdb6dc7",
   "src/server/test.rs": "47d1954231c46b43b4aad08055bdc4b330a42d375c6345719d57ce9fa9373b68",
   "src/server/tls13.rs": "3abfe9bbb2c57b3a183bb011bfbc51b6cc755ee926c17a19cb2b2e4b5b29629f",
-  "src/suites.rs": "982c8a4f373377fa815c46ff4a7676f39325dc84fee1a1a5db5951b49c9984c5"
+  "src/suites.rs": "982c8a4f373377fa815c46ff4a7676f39325dc84fee1a1a5db5951b49c9984c5",
+  "src/tls13/key_schedule.rs": "fce3c63fd0bbc83a1ea55bd40d1cb523f2f867b5252fb75fc9e628374d3ab28c"
 }

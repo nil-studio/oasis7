@@ -16,6 +16,23 @@ use crate::msgs::message::{
 use crate::suites::{CipherSuiteCommon, ConnectionTrafficSecrets, SupportedCipherSuite};
 use crate::tls13::Tls13CipherSuite;
 
+static HKDF_SHA256_PROVIDER: RingHkdf = RingHkdf(hkdf::HKDF_SHA256, hmac::HMAC_SHA256);
+static HKDF_SHA384_PROVIDER: RingHkdf = RingHkdf(hkdf::HKDF_SHA384, hmac::HMAC_SHA384);
+
+/// Identify the exact built-in HKDF providers by data address, without relying
+/// on trait-object vtable addresses or the cipher suite's declared hash.
+pub(crate) fn inline_hkdf(provider: &dyn Hkdf) -> Option<&'static RingHkdf> {
+    let provider_ptr: *const dyn Hkdf = provider;
+    let address = provider_ptr.cast::<()>();
+    if address == core::ptr::addr_of!(HKDF_SHA256_PROVIDER).cast::<()>() {
+        Some(&HKDF_SHA256_PROVIDER)
+    } else if address == core::ptr::addr_of!(HKDF_SHA384_PROVIDER).cast::<()>() {
+        Some(&HKDF_SHA384_PROVIDER)
+    } else {
+        None
+    }
+}
+
 /// The TLS1.3 ciphersuite TLS_CHACHA20_POLY1305_SHA256
 pub static TLS13_CHACHA20_POLY1305_SHA256: SupportedCipherSuite =
     SupportedCipherSuite::Tls13(TLS13_CHACHA20_POLY1305_SHA256_INTERNAL);
@@ -27,7 +44,7 @@ pub(crate) static TLS13_CHACHA20_POLY1305_SHA256_INTERNAL: &Tls13CipherSuite = &
         // ref: <https://www.ietf.org/archive/id/draft-irtf-cfrg-aead-limits-08.html#section-5.2.1>
         confidentiality_limit: u64::MAX,
     },
-    hkdf_provider: &RingHkdf(hkdf::HKDF_SHA256, hmac::HMAC_SHA256),
+    hkdf_provider: &HKDF_SHA256_PROVIDER,
     aead_alg: &Chacha20Poly1305Aead(AeadAlgorithm(&aead::CHACHA20_POLY1305)),
     quic: Some(&super::quic::KeyBuilder {
         packet_alg: &aead::CHACHA20_POLY1305,
@@ -47,7 +64,7 @@ pub static TLS13_AES_256_GCM_SHA384: SupportedCipherSuite =
             hash_provider: &super::hash::SHA384,
             confidentiality_limit: 1 << 24,
         },
-        hkdf_provider: &RingHkdf(hkdf::HKDF_SHA384, hmac::HMAC_SHA384),
+        hkdf_provider: &HKDF_SHA384_PROVIDER,
         aead_alg: &Aes256GcmAead(AeadAlgorithm(&aead::AES_256_GCM)),
         quic: Some(&super::quic::KeyBuilder {
             packet_alg: &aead::AES_256_GCM,
@@ -69,7 +86,7 @@ pub(crate) static TLS13_AES_128_GCM_SHA256_INTERNAL: &Tls13CipherSuite = &Tls13C
         hash_provider: &super::hash::SHA256,
         confidentiality_limit: 1 << 24,
     },
-    hkdf_provider: &RingHkdf(hkdf::HKDF_SHA256, hmac::HMAC_SHA256),
+    hkdf_provider: &HKDF_SHA256_PROVIDER,
     aead_alg: &Aes128GcmAead(AeadAlgorithm(&aead::AES_128_GCM)),
     quic: Some(&super::quic::KeyBuilder {
         packet_alg: &aead::AES_128_GCM,
@@ -285,38 +302,37 @@ impl MessageDecrypter for Tls13MessageDecrypter {
     }
 }
 
-struct RingHkdf(hkdf::Algorithm, hmac::Algorithm);
+pub(crate) struct RingHkdf(hkdf::Algorithm, hmac::Algorithm);
+
+impl RingHkdf {
+    pub(crate) fn extract(&self, salt: Option<&[u8]>, ikm: Option<&[u8]>) -> RingHkdfExpander {
+        let zeroes = [0u8; OkmBlock::MAX_LEN];
+        let zeroes = &zeroes[..self.0.len()];
+        RingHkdfExpander {
+            alg: self.0,
+            prk: hkdf::Salt::new(self.0, salt.unwrap_or(zeroes)).extract(ikm.unwrap_or(zeroes)),
+        }
+    }
+
+    pub(crate) fn expander(&self, okm: &OkmBlock) -> RingHkdfExpander {
+        RingHkdfExpander {
+            alg: self.0,
+            prk: hkdf::Prk::new_less_safe(self.0, okm.as_ref()),
+        }
+    }
+}
 
 impl Hkdf for RingHkdf {
     fn extract_from_zero_ikm(&self, salt: Option<&[u8]>) -> Box<dyn HkdfExpander> {
-        let zeroes = [0u8; OkmBlock::MAX_LEN];
-        let salt = match salt {
-            Some(salt) => salt,
-            None => &zeroes[..self.0.len()],
-        };
-        Box::new(RingHkdfExpander {
-            alg: self.0,
-            prk: hkdf::Salt::new(self.0, salt).extract(&zeroes[..self.0.len()]),
-        })
+        Box::new(self.extract(salt, None))
     }
 
     fn extract_from_secret(&self, salt: Option<&[u8]>, secret: &[u8]) -> Box<dyn HkdfExpander> {
-        let zeroes = [0u8; OkmBlock::MAX_LEN];
-        let salt = match salt {
-            Some(salt) => salt,
-            None => &zeroes[..self.0.len()],
-        };
-        Box::new(RingHkdfExpander {
-            alg: self.0,
-            prk: hkdf::Salt::new(self.0, salt).extract(secret),
-        })
+        Box::new(self.extract(salt, Some(secret)))
     }
 
     fn expander_for_okm(&self, okm: &OkmBlock) -> Box<dyn HkdfExpander> {
-        Box::new(RingHkdfExpander {
-            alg: self.0,
-            prk: hkdf::Prk::new_less_safe(self.0, okm.as_ref()),
-        })
+        Box::new(self.expander(okm))
     }
 
     fn hmac_sign(&self, key: &OkmBlock, message: &[u8]) -> crypto::hmac::Tag {
@@ -328,7 +344,7 @@ impl Hkdf for RingHkdf {
     }
 }
 
-struct RingHkdfExpander {
+pub(crate) struct RingHkdfExpander {
     alg: hkdf::Algorithm,
     prk: hkdf::Prk,
 }
