@@ -651,3 +651,6 @@ mod grant_json_reader;
 #[path = "module_output_wire.rs"]
 mod module_output_wire;
 pub use module_output_wire::PaidModuleOutput;
+
+#[path = "typed_owned_graph/mod.rs"]
+mod typed_owned_graph;
