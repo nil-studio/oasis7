@@ -518,7 +518,7 @@ pub(super) fn decode_fixed_signing_hex<const N: usize>(
     label: &str,
 ) -> Result<[u8; N], String> {
     let invalid = |err| format!("decode {label} failed: {err}");
-    if raw.len() % 2 != 0 {
+    if !raw.len().is_multiple_of(2) {
         return Err(invalid(hex::FromHexError::OddLength));
     }
     let mut fixed = [0_u8; N];
