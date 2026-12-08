@@ -209,9 +209,9 @@ run_proto_frame_doc_command() {
       passed += $4
       summaries++
     }
-    END { exit !(summaries > 0 && !bad && declared == 5 && passed == 5) }
+    END { exit !(summaries > 0 && !bad && declared == 6 && passed == 6) }
   ' "$log"; then
-    echo "Proto frame rustdoc: expected five executed passing cases" >&2
+    echo "Proto rustdoc: expected six executed passing cases" >&2
     rm -f "$log"
     return 1
   fi
