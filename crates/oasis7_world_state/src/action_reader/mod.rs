@@ -107,6 +107,10 @@ macro_rules! field_value {
     };
 }
 #[cfg(test)]
+pub(super) fn each_world_event_body_fixture(f: impl FnMut(crate::world_event::WorldEventBody)) {
+    <crate::world_event::WorldEventBody as Fixture>::each(f);
+}
+#[cfg(test)]
 trait Fixture: Sized {
     fn fixture() -> Self;
     fn each(mut f: impl FnMut(Self)) {
