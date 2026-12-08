@@ -240,6 +240,33 @@ fn pending_proposal_handoff_keeps_aggregate_reservation_until_payload_drop() {
 }
 
 #[test]
+fn pending_merge_keeps_first_original_allocation_and_refunds_duplicate() {
+    let first =
+        NodeConsensusAction::from_payload(1, "player".to_string(), vec![0x11; 16]).expect("first");
+    let duplicate = first.clone();
+    let payload = first.payload_cbor.as_ptr();
+    let hash = first.payload_hash.as_ptr();
+    let player = first.submitter_player_id.as_ptr();
+    let mut pending = BTreeMap::new();
+    let queue_bytes = AtomicUsize::new(32);
+    merge_pending_consensus_actions_with_budget(
+        &mut pending,
+        vec![first, duplicate],
+        8,
+        &queue_bytes,
+        32,
+        true,
+    )
+    .expect("deduplicated merge");
+    let retained = &pending[&1];
+    assert_eq!(pending.len(), 1);
+    assert_eq!(retained.payload_cbor.as_ptr(), payload);
+    assert_eq!(retained.payload_hash.as_ptr(), hash);
+    assert_eq!(retained.submitter_player_id.as_ptr(), player);
+    assert_eq!(queue_bytes.load(Ordering::Acquire), 16);
+}
+
+#[test]
 fn pending_merge_conflict_rolls_back_map_and_reservation_atomically() {
     const ACTION_BYTES: usize = 16;
     let config = NodeConfig::new(

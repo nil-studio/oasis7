@@ -160,6 +160,22 @@ class MirrorPreparation(unittest.TestCase):
         self.assertEqual(preferred_hosts - original_hosts, {b'https://mirrors.edge.kernel.org/ubuntu/'})
         self.assertTrue(original_hosts < preferred_hosts)
 
+    def test_exact_hosted_aws_lists_keep_their_regional_fallback(self):
+        azure = b'http://azure.archive.ubuntu.com/ubuntu/'
+        for region in ('us-east-2', 'us-west-2'):
+            with self.subTest(region=region):
+                regional = f'http://{region}.ec2.archive.ubuntu.com/ubuntu/'.encode()
+                observed = RUNNER_MIRRORS.replace(azure, regional)
+                self.assertEqual(len(observed), 152)
+                self.mirrors.write_bytes(observed)
+                self.assertEqual(apt.prepare_runner_mirrors(self.mirrors), 'preferred_independent_https')
+                self.assertEqual(self.mirrors.read_bytes(), PREFERRED_MIRRORS.replace(azure, regional))
+                self.assertEqual(apt.prepare_runner_mirrors(self.mirrors), 'already_preferred')
+                custom = observed.replace(b'.ubuntu.com/', b'.ubuntu.com.example/')
+                self.mirrors.write_bytes(custom)
+                self.assertEqual(apt.prepare_runner_mirrors(self.mirrors), 'unchanged_unrecognized')
+                self.assertEqual(self.mirrors.read_bytes(), custom)
+
     def test_missing_custom_mixed_and_lookalike_sources_remain_unchanged(self):
         for content in (b'', RUNNER_MIRRORS[:-1], RUNNER_MIRRORS + b'https://custom.example/\n',
                         RUNNER_MIRRORS.replace(b'archive.ubuntu.com/', b'archive.ubuntu.com.attacker.example/'),

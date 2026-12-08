@@ -616,8 +616,13 @@ fn normalize_required_field(raw: &str, label: &str) -> Result<String, MainTokenA
 }
 
 fn normalize_public_key_field(raw: &str, label: &str) -> Result<String, MainTokenActionAuthError> {
-    let normalized = normalize_required_field(raw, label)?;
-    let bytes = decode_hex_array::<32>(normalized.as_str(), label)?;
+    let normalized = raw.trim();
+    if normalized.is_empty() {
+        return Err(MainTokenActionAuthError::InvalidRequest(format!(
+            "{label} is empty"
+        )));
+    }
+    let bytes = decode_hex_array::<32>(normalized, label)?;
     Ok(hex::encode(bytes))
 }
 
@@ -647,18 +652,8 @@ fn decode_hex_array<const N: usize>(
     raw: &str,
     label: &str,
 ) -> Result<[u8; N], MainTokenActionAuthError> {
-    let bytes = hex::decode(raw).map_err(|err| {
-        MainTokenActionAuthError::InvalidRequest(format!("decode {label} failed: {err}"))
-    })?;
-    if bytes.len() != N {
-        return Err(MainTokenActionAuthError::InvalidRequest(format!(
-            "{label} length mismatch: expected {N} bytes, got {}",
-            bytes.len()
-        )));
-    }
-    let mut fixed = [0_u8; N];
-    fixed.copy_from_slice(bytes.as_slice());
-    Ok(fixed)
+    crate::signing::decode_fixed_signing_hex(raw, label)
+        .map_err(MainTokenActionAuthError::InvalidRequest)
 }
 
 #[cfg(test)]
