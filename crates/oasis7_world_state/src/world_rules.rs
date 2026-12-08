@@ -12,6 +12,7 @@ pub use authority::verify_world_rule_authority;
 pub use ordinary_starter::*;
 
 pub mod industrial;
+pub mod industrial_claim_read;
 mod industrial_completion;
 pub mod industrial_work;
 pub mod industrial_work_admission;

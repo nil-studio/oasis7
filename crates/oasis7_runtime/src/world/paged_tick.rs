@@ -26,6 +26,8 @@ mod agents;
 mod body_actions;
 #[path = "paged_tick_build_factory.rs"]
 mod build_factory;
+#[path = "paged_tick_claim_acquisition.rs"]
+mod claim_acquisition;
 #[path = "paged_tick_core_actions.rs"]
 mod core_actions;
 #[path = "paged_tick_economic_contracts.rs"]
