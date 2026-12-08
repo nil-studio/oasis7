@@ -10,12 +10,13 @@ use crate::world::paged_actions::{
     PagedActionError, PagedActionWorld,
     tests::{Pages, bootstrap, limits, pages, parent, quota, work},
 };
-use crate::{Action, ActionEnvelope, GeoPos, ModuleStateUpdate, WorldEvent, WorldEventBody};
+use crate::{Action, ActionEnvelope, WorldEvent, WorldEventBody};
+use oasis7_agent_api::world_action::GeoPos;
 use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::{
     ModuleCallFailure, ModuleCallRequest, ModuleKind, ModuleLimits, ModuleManifest, ModuleOutput,
-    ModuleRecord, ModuleRegistry, ModuleRole, ModuleSandbox, ModuleSubscription,
+    ModuleRecord, ModuleRegistry, ModuleRole, ModuleSandbox, ModuleStateUpdate, ModuleSubscription,
     ModuleSubscriptionStage,
 };
 use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
@@ -197,7 +198,7 @@ fn empty_post_action_route_matches_hot_and_finishes_the_route() {
             },
             &mut worker(),
         )
-        .unwrap(),
+        .unwrap_or_else(|_| panic!("empty PostAction route must succeed")),
         expected
     );
     assert!(!control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
