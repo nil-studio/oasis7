@@ -11,9 +11,9 @@ pub(in crate::world) fn industrial_registration_rejection(
 
 use super::super::capability_authorization::CapabilityInvocationContext;
 use super::super::{
-    Action, ActionEnvelope, ActionId, CausedBy, CrisisStatus, DomainEvent, EconomicContractStatus,
-    EpochSettlementReport, GovernanceEvent, GovernanceIdentityPenaltyRecord,
-    GovernanceIdentityProfileState, GovernanceProposalStatus, MainTokenConfig, MainTokenFeeKind,
+    Action, ActionEnvelope, ActionId, CausedBy, CrisisStatus, DomainEvent, EpochSettlementReport,
+    GovernanceEvent, GovernanceIdentityPenaltyRecord, GovernanceIdentityProfileState,
+    GovernanceProposalStatus, MainTokenConfig, MainTokenFeeKind,
     MainTokenGenesisAllocationBucketState, MainTokenGenesisAllocationPlan,
     MainTokenNodePointsBridgeDistribution, MaterialLedgerId, MaterialStack, NodeRewardMintRecord,
     NodeSettlement, ProposalId, ProposalStatus, RejectReason, TickConsensusRecord, WorldError,
@@ -62,6 +62,7 @@ pub(super) mod action_to_event_economy;
 mod action_to_event_gameplay;
 mod action_to_event_gameplay_meta;
 mod action_to_event_policy_contract;
+pub(in crate::world) mod action_to_event_policy_contract_rejection;
 mod core_policy_root;
 mod main_token;
 pub(super) mod prepared_governance_events;

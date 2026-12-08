@@ -1,13 +1,15 @@
 //! Shared native decisions for ordinary economic contract actions.
 use super::World;
+pub(super) use super::event_processing::action_to_event_policy_contract_rejection::{
+    Denial, MAX_STAKE, Rule,
+};
 use crate::{
     Action, ActionId, DomainEvent, EconomicContractFulfillmentKind, EconomicContractState,
     EconomicContractStatus, RejectReason, WorldEventBody, WorldState, WorldTime,
 };
 use oasis7_agent_api::world_action::ResourceKind;
-use std::{convert::Infallible, fmt};
+use std::convert::Infallible;
 
-const MAX_STAKE: i64 = 10_000;
 const MAX_TAX_BPS: u16 = 10_000;
 const PAIR_COOLDOWN: u64 = 5;
 pub(super) const REWARD_WINDOW: u64 = 20;
@@ -116,56 +118,6 @@ pub(super) enum Decision<'a> {
     Reject(Denial<'a>),
 }
 
-pub(super) enum Denial<'a> {
-    MissingAgent(&'a str),
-    InvalidAmount(i64),
-    Insufficient {
-        agent: &'a str,
-        kind: ResourceKind,
-        requested: i64,
-        available: i64,
-    },
-    Rule(Rule<'a>),
-}
-
-pub(super) enum Rule<'a> {
-    Fixed(&'static str),
-    AlreadyExists(&'a str),
-    MissingContract(&'a str),
-    InvalidStake,
-    Quota(&'a str),
-    NotOpen(&'a str),
-    Accepter(&'a str),
-    Expired(WorldTime),
-    NotAccepted(&'a str),
-    PairCooldown(WorldTime),
-    DataGrant(&'a str, &'a str),
-}
-
-impl fmt::Display for Rule<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Fixed(text) => f.write_str(text),
-            Self::AlreadyExists(id) => write!(f, "economic contract already exists: {id}"),
-            Self::MissingContract(id) => write!(f, "economic contract not found: {id}"),
-            Self::InvalidStake => write!(f, "reputation_stake must be within 1..={MAX_STAKE}"),
-            Self::Quota(id) => write!(f, "economic contract quota exceeded for creator {id}"),
-            Self::NotOpen(id) => write!(f, "economic contract is not open: {id}"),
-            Self::Accepter(id) => write!(f, "contract accepter mismatch expected {id}"),
-            Self::Expired(at) => write!(f, "economic contract has expired at {at}"),
-            Self::NotAccepted(id) => write!(f, "economic contract status is not accepted: {id}"),
-            Self::PairCooldown(at) => write!(
-                f,
-                "economic contract settlement denied: pair cooldown active until tick {at}"
-            ),
-            Self::DataGrant(owner, grantee) => write!(
-                f,
-                "economic contract data settlement denied: missing access grant owner={owner} grantee={grantee}"
-            ),
-        }
-    }
-}
-
 impl<'a> From<Rule<'a>> for Decision<'a> {
     fn from(rule: Rule<'a>) -> Self {
         Self::Reject(Denial::Rule(rule))
@@ -228,11 +180,13 @@ fn open<'a, R: ContractRead<'a>>(
     Ok(Decision::Open(input))
 }
 
+type ContractLookup<'a> = Result<(&'a str, ContractView<'a>), Decision<'a>>;
+
 fn existing<'a, R: ContractRead<'a>>(
     agent: &'a str,
     id: &'a str,
     read: &mut R,
-) -> Result<Result<(&'a str, ContractView<'a>), Decision<'a>>, R::Error> {
+) -> Result<ContractLookup<'a>, R::Error> {
     if !read.agent_exists(agent)? {
         return Ok(Err(Decision::Reject(Denial::MissingAgent(agent))));
     }
