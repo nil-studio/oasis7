@@ -191,7 +191,7 @@ class WorkflowCorePart10(unittest.TestCase):
         fleet = JOBS['fleet-health']
         self.assertIn("matrix.os == 'ubuntu-24.04'", fleet)
         self.assertIn('options: --user 1001:1001 --init', fleet)
-        self.assertIn('timeout-minutes: 13', fleet)
+        self.assertIn('timeout-minutes: 8', fleet)
         self.assertNotIn('--pid=host', fleet)
         self.assertNotIn('ci-apt-install.py', fleet)
         self.assertIn("if: runner.os != 'Linux'", fleet)

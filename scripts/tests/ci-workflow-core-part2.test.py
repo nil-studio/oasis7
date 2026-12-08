@@ -317,7 +317,7 @@ class WorkflowCorePart2(unittest.TestCase):
                                          ORDINARY_ARTIFACT_CHECKOUT=str(translated)), capture_output=True).returncode, 0)
 
 
-        self.assertIn('timeout-minutes: 45', job)
+        self.assertIn('timeout-minutes: 55', job)
         self.assertIn('packages: read', job)
         self.assertNotIn('apt-install.py', job)
         self.assertNotIn('rustup toolchain install', job)
@@ -657,7 +657,7 @@ class WorkflowCorePart2(unittest.TestCase):
         fixture_job = fixture_match.group(0)
         self.assertIn("if: ${{ inputs.role == 'candidate' && inputs.defer_host_docker_wasm_fixtures == 'true' }}", fixture_job)
         self.assertIn('runs-on: ubuntu-24.04', fixture_job)
-        self.assertIn('timeout-minutes: 20', fixture_job)
+        self.assertIn('timeout-minutes: 10', fixture_job)
         self.assertIn('persist-credentials: false', fixture_job)
         self.assertIn('build-ordinary-wasm-fixtures', fixture_job)
         self.assertIn('name: ordinary-wasm-fixtures-${{ github.sha }}', fixture_job)

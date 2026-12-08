@@ -178,7 +178,7 @@ class WorkflowRouting(unittest.TestCase):
     def test_writer_keeps_original_budget_guard_and_one_image_family(self):
         text = (self.ROOT / '.github/workflows/rust-cache.yml').read_text()
         job = self.job(text, 'web-wasm-cache')
-        self.assertIn('timeout-minutes: 22\n', job)
+        self.assertIn('timeout-minutes: 15\n', job)
         if self.IMAGE not in job:
             self.assertNotIn('container:', job.split('    steps:', 1)[0])
             self.assertNotIn('release-web-image', job)

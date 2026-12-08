@@ -439,6 +439,7 @@ def _ordinary_cost_variants(variant, *, full_tier=False):
 
 ORDINARY_FAST_NATIVE_HARNESS_TIMEOUT_SECONDS = 600
 ORDINARY_MEDIUM_PARTITION_HARNESS_TIMEOUT_SECONDS = 1500
+FORMAL_PROCESS_HARNESS_TIMEOUT_SECONDS = 1500
 DEFAULT_HARNESS_TIMEOUT_SECONDS = 2400
 
 
@@ -5965,6 +5966,8 @@ def execute(bundle, suite, results, shard=None, plan=None, ordinary_partition=No
                 plan, ordinary_partition or manifest.get('ordinary_partition'), binary_meta
             )
             if suite == 'ordinary' and not shard
+            else FORMAL_PROCESS_HARNESS_TIMEOUT_SECONDS
+            if formal or shard
             else DEFAULT_HARNESS_TIMEOUT_SECONDS
         )
         job = dict(command=command, cwd=cwd, env=test_env, suite=logical_suite,

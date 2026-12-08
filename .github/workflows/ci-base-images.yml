@@ -27,7 +27,7 @@ jobs:
   build:
     if: (github.event_name == 'pull_request' && !github.event.pull_request.draft) || github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 25
     permissions:
       contents: read
       packages: read
@@ -92,7 +92,7 @@ jobs:
             bash ./scripts/ci-tests.sh required --group site_quality --repo-root /workspace
       - name: Run the existing node group in rust-build
         if: github.event_name == 'pull_request' && matrix.target == 'rust-build'
-        timeout-minutes: 35
+        timeout-minutes: 18
         run: |
           docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp --env CI_VERBOSE=1 \
             --mount "type=bind,source=$GITHUB_WORKSPACE,target=/workspace" --workdir /workspace \
@@ -100,7 +100,7 @@ jobs:
             bash ./scripts/ci-tests.sh required --group node --repo-root /workspace
       - name: Run the existing net group in rust-wasm-build
         if: github.event_name == 'pull_request' && matrix.target == 'rust-wasm-build'
-        timeout-minutes: 35
+        timeout-minutes: 18
         run: |
           docker run --rm --user "$(id -u):$(id -g)" --env HOME=/tmp --env CI_VERBOSE=1 \
             --env GITHUB_ACTIONS --env RUNNER_OS \

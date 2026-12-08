@@ -104,87 +104,102 @@ def effective_job_condition(condition, values, ancestor_results, *, cancelled=Fa
 
 
 class StablePrJobTimeoutContractTests(unittest.TestCase):
+    PACKAGING_WORKFLOWS = frozenset({
+        '.github/workflows/_reusable-package-web-dist.yml',
+        '.github/workflows/_reusable-package-native.yml',
+        '.github/workflows/testnet-packages.yml',
+        '.github/workflows/release-packages.yml',
+    })
+
     def test_stable_pr_jobs_declare_bounded_timeout_minutes(self):
         expected_limits = {
+            '.github/workflows/_reusable-rust-ordinary-builds.yml': {
+                'oasis7-test-build-candidate': 55,
+                'oasis7-wasm-fixtures-candidate': 10,
+                'oasis7-test-build-trusted': 55,
+            },
+            '.github/workflows/_reusable-rust-formal-debug-builds.yml': {
+                'formal-debug-build': 25,
+                'formal-debug-build-trusted': 25,
+            },
             '.github/workflows/rust-full.yml': {
                 'periodic-admission': 3,
                 'select': 5,
                 'baseline': 10,
                 'fast-preflight': 5,
-                'rust-baseline': 32,
-                'rust-architecture': 32,
+                'rust-baseline': 24,
+                'rust-architecture': 36,
                 'cache-bootstrap-maintenance': 5,
-                'formal-endpoint-build': 35,
-                'formal-endpoint-build-trusted': 35,
-                'formal-test-build': 20,
-                'formal-test-build-trusted': 20,
+                'oasis7-test-build-candidate': 55,
+                'oasis7-test-build-trusted': 55,
+                'formal-debug-build': 25,
+                'formal-debug-build-trusted': 25,
+                'formal-endpoint-build': 24,
+                'formal-endpoint-build-trusted': 24,
+                'formal-test-build': 12,
+                'formal-test-build-trusted': 12,
                 'cache-maintenance': 5,
-                'formal-process-tests': 45,
+                'oasis7-required': 50,
+                'formal-process-tests': 30,
                 'formal-process': 5,
                 'distfs': 16,
                 'node': 10,
                 'net': 10,
-                'viewer-js-required': 18,
+                'viewer-js-required': 20,
                 'workspace-support-other': 60,
-                'scenario-regression': 15,
-                'workflow-governance': 16,
-                'fleet-health': 13,
-                'full-regression-provider': 25,
+                'scenario-regression': 12,
+                'workflow-governance': 14,
+                'fleet-health': 8,
+                'full-regression-provider': 12,
                 'full-regression-builtins': 35,
                 'full-regression': 210,
-                'candidate-full-regression-provider': 25,
+                'candidate-full-regression-provider': 12,
                 'candidate-full-regression-builtins': 35,
                 'candidate-full-regression': 210,
                 'explicit-full-gate': 5,
             },
             '.github/workflows/rust.yml': {
                 'main-fast-admission': 3,
-                'fast-preflight': 5,
-                'cache-bootstrap-maintenance': 5,
-                'cache-maintenance': 5,
-                'formal-process': 5,
-                'required-gate': 5,
                 'select': 5,
                 'baseline': 10,
-                'codex-agent-config-validation': 5,
-                'macos-package-contract': 5,
-                'site-quality': 5,
-                'scenario-regression': 15,
-                'compile-metrics': 5,
-                'cargo-tooling-contracts': 5,
-                'windows-rollout': 7,
-                'fleet-health': 13,
-                'doc-checker-contracts': 10,
-                'workflow-governance': 16,
-                'consensus': 5,
-                'net': 10,
-                'node': 10,
-                'pixel-world-bridge': 5,
-                'distfs': 16,
-                'rust-baseline': 32,
+                'fast-preflight': 5,
+                'rust-baseline': 18,
                 'rust-architecture': 32,
-                'formal-endpoint-build': 35,
-                'formal-endpoint-build-trusted': 35,
-                'formal-test-build': 20,
-                'formal-test-build-trusted': 20,
-                'formal-process-tests': 45,
+                'cache-bootstrap-maintenance': 5,
+                'oasis7-test-build-candidate': 55,
+                'oasis7-test-build-trusted': 55,
+                'formal-debug-build': 25,
+                'formal-debug-build-trusted': 25,
+                'formal-endpoint-build': 24,
+                'formal-endpoint-build-trusted': 24,
+                'formal-test-build': 12,
+                'formal-test-build-trusted': 12,
+                'cache-maintenance': 5,
+                'oasis7-required': 50,
+                'formal-process-tests': 30,
+                'formal-process': 5,
+                'distfs': 16,
+                'node': 10,
+                'net': 10,
+                'viewer-js-required': 20,
                 'workspace-support-other': 60,
-                'windows-local-wal': 30,
+                'scenario-regression': 12,
+                'workflow-governance': 14,
+                'fleet-health': 8,
+                'windows-local-wal': 15,
                 'windows-client-libraries': 30,
-                'viewer-js-required': 18,
-                'viewer-performance-report': 15,
+                'required-gate': 5,
             },
             '.github/workflows/pr-boundary-gate.yml': {
                 'boundary-check': 3,
             },
             '.github/workflows/codeql.yml': {
                 'plan': 5,
+                'analyze': 90,
             },
             '.github/workflows/wasm-determinism-gate.yml': {
                 'plan-wasm-determinism-scope': 5,
-            },
-            '.github/workflows/command-center.yml': {
-                'desktop': 16,
+                'collect-wasm-summaries': 22,
             },
             '.github/workflows/daily-github-release.yml': {
                 'create-release': 5,
@@ -202,16 +217,13 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
             },
             '.github/workflows/hosted-login-linux-build.yml': {
                 'build-linux-x86-64': 30,
-                'build-viewer': 16,
+                'build-viewer': 25,
                 'assemble': 5,
                 'warm-linux-release-deps': 75,
             },
             '.github/workflows/ci-base-images.yml': {
-                'build': 40,
+                'build': 25,
                 'publish': 10,
-            },
-            '.github/workflows/native-cache-diagnostic.yml': {
-                'diagnose': 25,
             },
             '.github/workflows/storage-acceptance.yml': {
                 'diagnostics-probe-admission': 2,
@@ -223,42 +235,36 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'full-node-long': 360,
                 'summary': 5,
             },
-            '.github/workflows/wasm-darwin-docker-evidence.yml': {
-                'collect-darwin-docker-summaries': 90,
-                'verify-with-linux-summaries': 30,
-            },
             '.github/workflows/rust-cache.yml': {
-                'browser-archive-cache': 6,
-                'rust-image-native-cache': 20,
-                'rust-image-component-cache': 35,
-                'web-wasm-cache': 22,
+                'browser-archive-cache': 4,
+                'rust-image-native-cache': 16,
+                'rust-image-component-cache': 26,
+                'web-wasm-cache': 15,
+                'windows-qualification-cache': 18,
             },
         }
-        retiring = {
-            '.github/workflows/command-center.yml',
-            '.github/workflows/native-cache-diagnostic.yml',
-            '.github/workflows/wasm-darwin-docker-evidence.yml',
+        all_workflows = {
+            p.relative_to(ROOT).as_posix()
+            for p in (ROOT / '.github/workflows').iterdir()
+            if p.is_file() and p.suffix in ('.yml', '.yaml')
         }
-        retiring_rust_jobs = {
-            'command-center', 'consensus', 'viewer-performance-report', 'pixel-world-bridge',
-            'codex-agent-config-validation', 'compile-metrics', 'site-quality',
-            'doc-checker-contracts', 'cargo-tooling-contracts', 'windows-rollout',
-            'macos-package-contract',
-        }
+        self.assertEqual(
+            all_workflows - self.PACKAGING_WORKFLOWS,
+            set(expected_limits.keys()),
+            'Every non-packaging workflow must be registered in StablePrJobTimeoutContractTests',
+        )
         resolved_actuals = {}
         for rel_path, limits in expected_limits.items():
-            if rel_path in retiring and not (ROOT / rel_path).is_file():
-                continue
-            jobs = workflow_jobs((ROOT / rel_path).read_text())
+            wf_text = (ROOT / rel_path).read_text()
+            jobs = workflow_jobs(wf_text)
+            self.assertEqual(set(jobs.keys()), set(limits.keys()), rel_path)
             resolved_actuals[rel_path] = {}
             for job_name, max_minutes in limits.items():
-                if rel_path == '.github/workflows/rust.yml' and job_name in retiring_rust_jobs and job_name not in jobs:
-                    continue
                 with self.subTest(workflow=rel_path, job=job_name):
-                    self.assertIn(job_name, jobs)
                     uses_match = re.search(r'^    uses:\s*(\./\.github/workflows/_reusable-[^\s]+\.yml)\s*$', jobs[job_name], re.M)
                     if uses_match:
-                        self.assertTrue((ROOT / uses_match.group(1).removeprefix('./')).is_file())
+                        callee_rel = uses_match.group(1).removeprefix('./')
+                        self.assertTrue((ROOT / callee_rel).is_file())
                         continue
                     if job_name == 'workspace-support-other':
                         contexts = workspace_support_timeout_cases(jobs[job_name])
@@ -266,6 +272,28 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                         for step in re.findall(r'^        timeout-minutes:\s*(\d+)\s*$', jobs[job_name], re.M):
                             self.assertLess(int(step), min(contexts.values()))
                         resolved_actuals[rel_path][job_name] = contexts
+                        continue
+                    if job_name == 'oasis7-required':
+                        expr_match = re.search(r'^    timeout-minutes:\s*(\$\{\{.+?\}\})\s*$', jobs[job_name], re.M)
+                        self.assertIsNotNone(expr_match, f'{rel_path}:{job_name} must declare expression timeout-minutes')
+                        stripped_expr = re.sub(r"'[^']*'", "''", expr_match.group(1))
+                        branches = [int(v) for v in re.findall(r'\b(\d+)\b', stripped_expr)]
+                        self.assertGreaterEqual(len(branches), 2)
+                        self.assertGreater(min(branches), 0)
+                        self.assertLessEqual(max(branches), max_minutes)
+                        for step in re.findall(r'^        timeout-minutes:\s*(\d+)\s*$', jobs[job_name], re.M):
+                            self.assertLess(int(step), min(branches))
+                        resolved_actuals[rel_path][job_name] = max(branches)
+                        continue
+                    if rel_path == '.github/workflows/codeql.yml' and job_name == 'analyze':
+                        self.assertIn('    timeout-minutes: ${{ matrix.timeout_minutes }}\n', jobs[job_name])
+                        fn_block = wf_text.split('def timeout_minutes(language):\n', 1)[1].split('checkout =', 1)[0]
+                        branches = [int(v) for v in re.findall(r'\b(\d+)\b', fn_block)]
+                        self.assertEqual(sorted(branches), [12, 45, 90])
+                        self.assertLessEqual(max(branches), max_minutes)
+                        for step in re.findall(r'^        timeout-minutes:\s*(\d+)\s*$', jobs[job_name], re.M):
+                            self.assertLess(int(step), min(branches))
+                        resolved_actuals[rel_path][job_name] = max(branches)
                         continue
                     match = re.search(r'^    timeout-minutes:\s*(\d+)\s*$', jobs[job_name], re.M)
                     self.assertIsNotNone(match, f'{rel_path}:{job_name} must declare explicit timeout-minutes')
@@ -343,6 +371,7 @@ class ReleasePackagingJobTimeoutContractTests(unittest.TestCase):
                 'package-index': 5,
             },
         }
+        self.assertEqual(set(expected_limits.keys()), StablePrJobTimeoutContractTests.PACKAGING_WORKFLOWS)
         for rel_path, limits in expected_limits.items():
             jobs = workflow_jobs((ROOT / rel_path).read_text())
             self.assertEqual(set(jobs.keys()), set(limits.keys()), rel_path)
@@ -357,6 +386,9 @@ class ReleasePackagingJobTimeoutContractTests(unittest.TestCase):
                     actual = int(match.group(1))
                     self.assertGreater(actual, 0)
                     self.assertLessEqual(actual, max_minutes)
+                    for step_timeout in re.findall(r'^        timeout-minutes:\s*(\d+)\s*$', jobs[job_name], re.M):
+                        self.assertLess(int(step_timeout), actual,
+                                        f'{rel_path}:{job_name} step timeout must be strictly less than job timeout')
 
     def test_reusable_workflow_call_with_never_references_runner_context(self):
         for wf_path in sorted((ROOT / '.github/workflows').glob('*.yml')):

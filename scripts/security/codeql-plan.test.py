@@ -1297,7 +1297,7 @@ class PlannerTests(unittest.TestCase):
                 result = self.run_plan(event=event, profile=profile, full=True)
                 rows = {row['unit']: row for row in result['matrix']['include']}
                 self.assertEqual(rows['rust-repo']['timeout_minutes'], expected)
-                self.assertEqual(rows['python-repo']['timeout_minutes'], 45 if profile == 'extended' else 20)
+                self.assertEqual(rows['python-repo']['timeout_minutes'], 12)
         result = self.run_plan(full=True, batch_modes='{"rust-repo/default":"baseline"}')
         self.assertEqual(result['selected_units'], [])
 

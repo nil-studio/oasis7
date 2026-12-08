@@ -94,7 +94,7 @@ class WorkflowTests(unittest.TestCase):
                 self.assertEqual([row['unit'] for row in rows], expected)
                 self.assertEqual(outputs['profile'], 'extended' if schedule.startswith('43') else 'default')
                 for row in rows:
-                    expected_budget = 45 if schedule.startswith('43') else (90 if row['language'] == 'rust' else 20)
+                    expected_budget = (45 if schedule.startswith('43') else 90) if row['language'] == 'rust' else 12
                     self.assertEqual(row['timeout_minutes'], expected_budget)
         outputs, _ = self.plan(kind='workflow_dispatch')
         self.assertEqual(len(json.loads(outputs['matrix'])['include']), 4)
