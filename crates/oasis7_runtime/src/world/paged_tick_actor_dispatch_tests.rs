@@ -8,7 +8,7 @@ use crate::world::paged_actions::{
     tests::{Pages, bootstrap, limits, pages, parent, quota, work},
 };
 use crate::{ActionEnvelope, World};
-use oasis7_agent_api::world_action::GeoPos;
+use oasis7_agent_api::world_action::{BodyKernelView, GeoPos};
 use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
@@ -42,10 +42,17 @@ fn actual_actor_branch_preserves_original_accepted_and_latest_cross_family_resul
     let memory = MemoryBudget::new(512 << 20, 0).unwrap();
     let p = pages(&memory);
     let mut world = World::new();
-    world.state.agents.insert(
-        "actor".into(),
-        AgentCell::new(AgentState::new("actor", GeoPos::new(0, 0, 0)), 0),
-    );
+    let mut actor = AgentState::new("actor", GeoPos::new(0, 0, 0));
+    actor.body_view = BodyKernelView {
+        mass_kg: 100,
+        radius_cm: 10,
+        thrust_limit: 100,
+        cross_section_cm2: 100,
+    };
+    world
+        .state
+        .agents
+        .insert("actor".into(), AgentCell::new(actor, 0));
     world.state.materials.insert("compat".into(), 3);
     world.state.material_ledgers.clear();
     let view = world.state.agents["actor"].state.body_view.clone();
@@ -63,7 +70,7 @@ fn actual_actor_branch_preserves_original_accepted_and_latest_cross_family_resul
             to: GeoPos::new(4, 5, 6),
         },
         Action::EmitBodyAttributes {
-            agent_id: "new".into(),
+            agent_id: "actor".into(),
             view: view.clone(),
             reason: "latest".into(),
         },
@@ -187,6 +194,10 @@ fn actual_actor_branch_preserves_original_accepted_and_latest_cross_family_resul
         count += 1;
     }
     assert_eq!(count, 9);
+    assert!(hot.journal.events.iter().any(|event| matches!(
+        event.body,
+        crate::WorldEventBody::Domain(DomainEvent::BodyAttributesUpdated { .. })
+    )));
     assert!(hot.journal.events.iter().any(|event| matches!(
         event.body,
         crate::WorldEventBody::Domain(DomainEvent::ActionAccepted { .. })
