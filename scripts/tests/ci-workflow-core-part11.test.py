@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -667,7 +668,9 @@ print({m0!r})
         preflight = JOBS['fast-preflight']
         self.assertIn('needs: select', preflight)
         self.assertIn("github.event_name == 'pull_request'", preflight)
-        self.assertIn('cargo +"$RUST_TOOLCHAIN" fmt --all -- --check', preflight)
+        fmt = 'python3 -I ./scripts/ci-workspace-rustfmt.py --toolchain "$RUST_TOOLCHAIN"'
+        self.assertIn(fmt, preflight)
+        self.assertIn(fmt, workflow_jobs((ROOT / '.github/workflows/rust-full.yml').read_text())['fast-preflight'])
         self.assertNotIn('fast-preflight', JOBS['required-gate'].split('    steps:', 1)[0])
         self.assertEqual(
             re.search(r'^\s+image:\s*(\S+)\s*$', preflight, re.M).group(1),
@@ -834,6 +837,7 @@ print({m0!r})
         body = dict(re.findall(r'^(\w+)\(\) \{\n(.*?)^\}', driver, re.M | re.S))['run_rust_baseline']
         script = (
             'set -euo pipefail\ntier=required; required_plan=""\n'
+            'ci_python=python3; driver_dir=/fixture/scripts; repo_root=/fixture\n'
             'run() { printf "run:%s\\n" "$*"; }\n'
             'run_cargo() { printf "cargo:%s\\n" "$*"; }\n'
             'run_rustsec_advisory_check() { echo advisories; }\n'
@@ -852,13 +856,47 @@ print({m0!r})
             res = subprocess.run(['bash', '-c', script], text=True, capture_output=True, env=env, check=True)
             lines = res.stdout.splitlines()
             self.assertEqual(
-                'run:env -u RUSTC_WRAPPER cargo fmt --all -- --check' in lines,
+                'run:python3 -I /fixture/scripts/ci-workspace-rustfmt.py --repo-root /fixture' in lines,
                 expect_fmt,
                 (env_override, lines),
             )
             self.assertIn('cargo:fetch --locked', lines)
             self.assertIn('advisories', lines)
             self.assertIn('clippy', lines)
+
+    def test_workspace_format_covers_nondefault_members_and_ignores_excluded_path_dependencies(self):
+        toolchain = re.search(r'^  RUST_TOOLCHAIN: (\S+)$', RAW_WORKFLOW, re.M).group(1)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nmembers = ["first", "second"]\ndefault-members = ["first"]\n'
+                'exclude = ["external"]\nresolver = "2"\n'
+            )
+            for package in ('first', 'second', 'external'):
+                path = root / package
+                (path / 'src').mkdir(parents=True)
+                manifest = f'[package]\nname = "{package}"\nversion = "0.1.0"\nedition = "2021"\n'
+                if package == 'first':
+                    manifest += '[dependencies]\nexternal = { path = "../external" }\n'
+                (path / 'Cargo.toml').write_text(manifest)
+                (path / 'src/lib.rs').write_text('pub fn fixture() {}\n')
+            second = root / 'second/src/lib.rs'
+            excluded = root / 'external/src/lib.rs'
+            unformatted = 'pub fn fixture( ) { }\n'
+            second.write_text(unformatted)
+            excluded.write_text(unformatted)
+            subprocess.run(['cargo', f'+{toolchain}', 'generate-lockfile', '--offline'], cwd=root, check=True,
+                           capture_output=True)
+            command = [sys.executable, '-I', str(ROOT / 'scripts/ci-workspace-rustfmt.py'),
+                       '--repo-root', str(root), '--toolchain', toolchain]
+            first_check = subprocess.run(command, text=True, capture_output=True)
+            self.assertEqual(first_check.returncode, 1, first_check.stdout + first_check.stderr)
+            self.assertIn(str(second), first_check.stdout)
+            self.assertNotIn(str(excluded), first_check.stdout)
+            second.write_text('pub fn fixture() {}\n')
+            final_check = subprocess.run(command, text=True, capture_output=True)
+            self.assertEqual(final_check.returncode, 0, final_check.stdout + final_check.stderr)
+            self.assertEqual(excluded.read_text(), unformatted)
 
 
 if __name__ == '__main__':

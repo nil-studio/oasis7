@@ -1,4 +1,5 @@
 mod governance;
+mod tick_material_replay;
 mod tick_modules;
 use super::body_projection::AgentMapProjection;
 pub use super::body_projection::BodyOverlay;
@@ -13,6 +14,7 @@ use oasis7_agent_api::world_entity::ModuleVisualEntity;
 use serde::Serialize;
 use serde::ser::SerializeStruct;
 // dark: #8600 supplies selected native module maps.
+pub use tick_material_replay::TickMaterialReplayFields;
 pub use tick_modules::TickModuleStateFields;
 /// Borrowed typed overlays preserving canonical serialization.
 #[derive(Debug)]
@@ -23,6 +25,7 @@ pub struct WorldStateProjection<'a> {
     command_overlay: Option<CommandStateOverlay<'a>>,
     tick_overlay: Option<TickStateOverlay<'a>>,
     tick_module_fields: Option<TickModuleStateFields<'a>>,
+    tick_material_replay: Option<TickMaterialReplayFields<'a>>,
     command_agent_resources: Option<&'a BTreeMap<String, CommandAgentResourceUpdate>>,
     module_visual_entities_overlay:
         Option<&'a BTreeMap<String, ModuleVisualEntity>>,
@@ -90,6 +93,7 @@ impl<'a> WorldStateProjection<'a> {
             command_overlay: None,
             tick_overlay: None,
             tick_module_fields: None,
+            tick_material_replay: None,
             command_agent_resources: None,
             module_visual_entities_overlay: None,
             module_instance_overlay: None,
@@ -266,6 +270,12 @@ impl<'a> WorldStateProjection<'a> {
 
     pub fn with_tick_module_fields(mut self, fields: TickModuleStateFields<'a>) -> Self {
         self.tick_module_fields = Some(fields);
+        self
+    }
+
+    // dark: #8600
+    pub fn with_tick_material_replay(mut self, fields: TickMaterialReplayFields<'a>) -> Self {
+        self.tick_material_replay = Some(fields);
         self
     }
 

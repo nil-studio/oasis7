@@ -457,39 +457,6 @@ pub fn checked_v1_case_for_remedy_resolution(
     Ok(case.clone())
 }
 
-pub fn ensure_no_open_v1_case(
-    continuity: &OrganizationContinuityStateV1,
-    organization_id: &str,
-) -> Result<(), WorldError> {
-    if continuity.cases.values().any(|case| {
-        case.organization_id == organization_id
-            && !matches!(
-                case.phase,
-                OrganizationContinuityPhaseV1::Resolved | OrganizationContinuityPhaseV1::Cancelled
-            )
-    }) {
-        return Err(invalid("organization_continuity_case_already_open"));
-    }
-    Ok(())
-}
-
-pub fn latest_activity(
-    continuity: &OrganizationContinuityStateV1,
-    organization_id: &str,
-) -> Option<OrganizationActivityReceiptV1> {
-    let complete_through = continuity
-        .registrations
-        .get(organization_id)?
-        .activity_evidence_complete_through_world_tick;
-    continuity
-        .activity_receipts
-        .get(organization_id)?
-        .values()
-        .filter(|activity| activity.world_tick <= complete_through)
-        .max_by_key(|activity| (activity.world_tick, activity.source_ref.clone()))
-        .cloned()
-}
-
 pub fn activity_clock(
     continuity: &OrganizationContinuityStateV1,
     organization_id: &str,
@@ -551,21 +518,27 @@ pub fn expected_recipients(
     Ok(recipients)
 }
 
+pub(super) const NOTICE_ALLOWED_ACTIONS: &[&str] =
+    &["submit_successor", "submit_reclaim", "submit_appeal"];
+pub(super) const NOTICE_RESTRICTED_ACTIONS: &[&str] = &[
+    "new_long_term_obligation",
+    "asset_sale_or_encumbrance",
+    "residual_distribution",
+    "scope_expansion",
+];
+
 pub fn default_notice_allowed_actions() -> BTreeSet<String> {
-    BTreeSet::from([
-        "submit_successor".into(),
-        "submit_reclaim".into(),
-        "submit_appeal".into(),
-    ])
+    NOTICE_ALLOWED_ACTIONS
+        .iter()
+        .map(|action| (*action).to_owned())
+        .collect()
 }
 
 pub fn default_notice_restricted_actions() -> BTreeSet<String> {
-    BTreeSet::from([
-        "new_long_term_obligation".into(),
-        "asset_sale_or_encumbrance".into(),
-        "residual_distribution".into(),
-        "scope_expansion".into(),
-    ])
+    NOTICE_RESTRICTED_ACTIONS
+        .iter()
+        .map(|action| (*action).to_owned())
+        .collect()
 }
 
 pub fn command_kind(command: &Command) -> &'static str {
@@ -579,29 +552,6 @@ pub fn command_kind(command: &Command) -> &'static str {
 
 pub fn short_id(value: &str) -> String {
     crate::util::sha256_hex(value.as_bytes())[..16].to_owned()
-}
-
-pub fn actor_is_organization_holder(
-    state: &WorldState,
-    rules: &WorldRulesStateV1,
-    organization_id: &str,
-    actor: &str,
-) -> bool {
-    let Some(registration) = rules
-        .organization_continuity
-        .registrations
-        .get(organization_id)
-    else {
-        return false;
-    };
-    if actor == registration.founder_id {
-        return controller_binding_matches(state, registration, actor)
-            && state
-                .alliances
-                .get(organization_id)
-                .is_some_and(|alliance| alliance.members.iter().any(|member| member == actor));
-    }
-    member_controller_binding_matches(state, &rules.organization_continuity, registration, actor)
 }
 
 pub fn known_evidence_reference(

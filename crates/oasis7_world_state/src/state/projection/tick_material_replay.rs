@@ -1,0 +1,276 @@
+//! Borrowed Tick logistics and material rows in canonical native field order.
+use super::*;
+use serde::ser::{SerializeMap, SerializeSeq};
+
+type Amounts = BTreeMap<String, i64>;
+type Ledgers = BTreeMap<MaterialLedgerId, Amounts>;
+static EMPTY_AMOUNTS: Amounts = BTreeMap::new();
+
+/// The installer owns these latest rows. Material patches contain absolute
+/// balances, with zero removing a key. Every accepted replay normalizes
+/// World material compatibility. Supply its latest source before these edits.
+#[derive(Debug, Clone, Copy)]
+pub struct TickMaterialReplayFields<'a> {
+    pub normalized_world: &'a Amounts,
+    pub material_balances: &'a Ledgers,
+    pub route_reservations: &'a BTreeMap<String, i64>,
+    pub completed_routes: &'a BTreeSet<String>,
+    pub direct_receipts: &'a BTreeMap<ActionId, MaterialTransferReceiptV1>,
+    pub pending_transits: &'a BTreeMap<ActionId, MaterialTransitJobState>,
+}
+
+impl TickMaterialReplayFields<'_> {
+    pub(super) fn matches_routes(&self, state: &WorldState) -> bool {
+        self.route_reservations
+            .keys()
+            .all(|key| state.logistics_routes.contains_key(key))
+    }
+
+    pub(super) fn serialize_materials<S: SerializeStruct>(
+        &self,
+        state: &WorldState,
+        out: &mut S,
+    ) -> Result<(), S::Error> {
+        let world_amounts = PatchedAmounts {
+            base: self.normalized_world,
+            changes: self
+                .material_balances
+                .get(&MaterialLedgerId::World)
+                .unwrap_or(&EMPTY_AMOUNTS),
+        };
+        out.serialize_field("materials", &world_amounts)?;
+        out.serialize_field(
+            "material_ledgers",
+            &PatchedLedgers {
+                base: &state.material_ledgers,
+                changes: self.material_balances,
+                world_amounts,
+            },
+        )
+    }
+
+    pub(super) fn serialize_logistics<S: SerializeStruct>(
+        &self,
+        state: &WorldState,
+        out: &mut S,
+    ) -> Result<(), S::Error> {
+        out.serialize_field(
+            "logistics_routes",
+            &PatchedRoutes {
+                base: &state.logistics_routes,
+                reservations: self.route_reservations,
+            },
+        )?;
+        out.serialize_field(
+            "completed_logistics_route_ids",
+            &RoutesCompleted {
+                base: &state.completed_logistics_route_ids,
+                extra: self.completed_routes,
+            },
+        )?;
+        out.serialize_field(
+            "completed_logistics_paths",
+            &state.completed_logistics_paths,
+        )?;
+        out.serialize_field(
+            "settled_logistics_transit_ids",
+            &state.settled_logistics_transit_ids,
+        )?;
+        out.serialize_field(
+            "logistics_settlement_receipts",
+            &state.logistics_settlement_receipts,
+        )?;
+        out.serialize_field(
+            "direct_material_transfer_receipts",
+            &PatchedRows {
+                base: &state.direct_material_transfer_receipts,
+                changes: self.direct_receipts,
+            },
+        )
+    }
+
+    pub(super) fn serialize_pending<S: SerializeStruct>(
+        &self,
+        state: &WorldState,
+        out: &mut S,
+    ) -> Result<(), S::Error> {
+        out.serialize_field(
+            "pending_material_transits",
+            &PatchedRows {
+                base: &state.pending_material_transits,
+                changes: self.pending_transits,
+            },
+        )
+    }
+}
+
+/// Visit the union by native map order, including insertions before a base key.
+fn visit<K: Ord, V, T, E>(
+    base: &BTreeMap<K, V>,
+    changes: &BTreeMap<K, T>,
+    mut emit: impl FnMut(&K, Option<&V>, Option<&T>) -> Result<(), E>,
+) -> Result<(), E> {
+    let mut changes = changes.iter().peekable();
+    for (key, value) in base {
+        while let Some((before, update)) = changes.next_if(|(before, _)| *before < key) {
+            emit(before, None, Some(update))?;
+        }
+        let update = changes
+            .next_if(|(equal, _)| *equal == key)
+            .map(|(_, value)| value);
+        emit(key, Some(value), update)?;
+    }
+    for (key, value) in changes {
+        emit(key, None, Some(value))?;
+    }
+    Ok(())
+}
+
+struct PatchedRows<'a, K, V> {
+    base: &'a BTreeMap<K, V>,
+    changes: &'a BTreeMap<K, V>,
+}
+impl<K: Ord + Serialize, V: Serialize> Serialize for PatchedRows<'_, K, V> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let new_count = self
+            .changes
+            .keys()
+            .filter(|key| !self.base.contains_key(*key))
+            .count();
+        let mut output = serializer.serialize_map(Some(self.base.len() + new_count))?;
+        visit(self.base, self.changes, |key, base, update| {
+            output.serialize_entry(key, update.or(base).expect("union map entry"))
+        })?;
+        output.end()
+    }
+}
+
+struct PatchedAmounts<'a> {
+    base: &'a Amounts,
+    changes: &'a Amounts,
+}
+impl Serialize for PatchedAmounts<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let count = self.base.len()
+            + self
+                .changes
+                .iter()
+                .filter(|(key, value)| **value != 0 && !self.base.contains_key(*key))
+                .count()
+            - self
+                .changes
+                .iter()
+                .filter(|(key, value)| **value == 0 && self.base.contains_key(*key))
+                .count();
+        let mut output = serializer.serialize_map(Some(count))?;
+        visit(self.base, self.changes, |key, base, update| {
+            let value = match update {
+                Some(0) => None,
+                Some(value) => Some(value),
+                None => base,
+            };
+            if let Some(value) = value {
+                output.serialize_entry(key, value)?;
+            }
+            Ok(())
+        })?;
+        output.end()
+    }
+}
+
+struct PatchedLedgers<'a> {
+    base: &'a Ledgers,
+    changes: &'a Ledgers,
+    world_amounts: PatchedAmounts<'a>,
+}
+impl Serialize for PatchedLedgers<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let count = self.base.len()
+            + usize::from(!self.base.contains_key(&MaterialLedgerId::World))
+            + self
+                .changes
+                .keys()
+                .filter(|key| **key != MaterialLedgerId::World && !self.base.contains_key(*key))
+                .count();
+        let mut output = serializer.serialize_map(Some(count))?;
+        // The native enum orders World before the other ledger classes.
+        output.serialize_entry(&MaterialLedgerId::World, &self.world_amounts)?;
+        visit(self.base, self.changes, |key, base, changes| {
+            if key != &MaterialLedgerId::World {
+                output.serialize_entry(
+                    key,
+                    &PatchedAmounts {
+                        base: base.unwrap_or(&EMPTY_AMOUNTS),
+                        changes: changes.unwrap_or(&EMPTY_AMOUNTS),
+                    },
+                )?;
+            }
+            Ok(())
+        })?;
+        output.end()
+    }
+}
+
+struct PatchedRoutes<'a> {
+    base: &'a BTreeMap<String, LogisticsRouteV1>,
+    reservations: &'a BTreeMap<String, i64>,
+}
+impl Serialize for PatchedRoutes<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let mut output = serializer.serialize_map(Some(self.base.len()))?;
+        for (key, route) in self.base {
+            if let Some(&reserved_capacity_units) = self.reservations.get(key) {
+                output.serialize_entry(
+                    key,
+                    &RouteReservation {
+                        route_id: &route.route_id,
+                        from_ledger: &route.from_ledger,
+                        to_ledger: &route.to_ledger,
+                        kind: &route.kind,
+                        distance_km: route.distance_km,
+                        priority: route.priority,
+                        owner_agent_id: &route.owner_agent_id,
+                        available: route.available,
+                        capacity_units: route.capacity_units,
+                        reserved_capacity_units,
+                        tariff_electricity_per_unit: route.tariff_electricity_per_unit,
+                    },
+                )?;
+            } else {
+                output.serialize_entry(key, route)?;
+            }
+        }
+        output.end()
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename = "LogisticsRouteV1")]
+struct RouteReservation<'a> {
+    route_id: &'a str,
+    from_ledger: &'a MaterialLedgerId,
+    to_ledger: &'a MaterialLedgerId,
+    kind: &'a str,
+    distance_km: i64,
+    priority: MaterialTransitPriority,
+    owner_agent_id: &'a str,
+    available: bool,
+    capacity_units: i64,
+    reserved_capacity_units: i64,
+    tariff_electricity_per_unit: i64,
+}
+
+struct RoutesCompleted<'a> {
+    base: &'a BTreeSet<String>,
+    extra: &'a BTreeSet<String>,
+}
+impl Serialize for RoutesCompleted<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let count = self.base.len() + self.extra.difference(self.base).count();
+        let mut output = serializer.serialize_seq(Some(count))?;
+        for key in self.base.union(self.extra) {
+            output.serialize_element(key)?;
+        }
+        output.end()
+    }
+}

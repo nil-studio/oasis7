@@ -135,110 +135,18 @@ impl World {
                 proposal_key,
                 option,
                 weight,
-            } => {
-                if !self.state.agents.contains_key(voter_agent_id) {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
+            } => Ok(WorldEventBody::Domain(
+                crate::world::gameplay_vote_admission::vote_admission_hot(
+                    self,
+                    crate::world::gameplay_vote_admission::VoteRequest {
                         action_id,
-                        reason: RejectReason::AgentNotFound {
-                            agent_id: voter_agent_id.clone(),
-                        },
-                    }));
-                }
-                let proposal_key = proposal_key.trim();
-                if proposal_key.is_empty() {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec!["proposal_key cannot be empty".to_string()],
-                        },
-                    }));
-                }
-                let Some(proposal) = self.state.governance_proposals.get(proposal_key) else {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec![format!("governance proposal not found: {}", proposal_key)],
-                        },
-                    }));
-                };
-                if proposal.status != GovernanceProposalStatus::Open {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec![format!(
-                                "governance proposal is not open: {}",
-                                proposal_key
-                            )],
-                        },
-                    }));
-                }
-                if self.state.time > proposal.closes_at {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec![format!(
-                                "governance proposal has closed at {}",
-                                proposal.closes_at
-                            )],
-                        },
-                    }));
-                }
-                let option = option.trim();
-                if option.is_empty() {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec!["vote option cannot be empty".to_string()],
-                        },
-                    }));
-                }
-                if !proposal.options.iter().any(|candidate| candidate == option) {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec![format!(
-                                "vote option '{}' is not allowed for proposal {}",
-                                option, proposal_key
-                            )],
-                        },
-                    }));
-                }
-                if *weight == 0 {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec!["vote weight must be > 0".to_string()],
-                        },
-                    }));
-                }
-                if *weight > GOVERNANCE_MAX_VOTE_WEIGHT {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec![format!(
-                                "vote weight must be <= {GOVERNANCE_MAX_VOTE_WEIGHT}"
-                            )],
-                        },
-                    }));
-                }
-                if let Err(WorldError::ResourceBalanceInvalid { reason }) = self
-                    .state
-                    .governance_effective_vote_weight_for_agent(proposal, voter_agent_id, *weight)
-                {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec![reason],
-                        },
-                    }));
-                }
-                Ok(WorldEventBody::Domain(DomainEvent::GovernanceVoteCast {
-                    voter_agent_id: voter_agent_id.clone(),
-                    proposal_key: proposal_key.to_string(),
-                    option: option.to_string(),
-                    weight: *weight,
-                }))
-            }
+                        voter: voter_agent_id,
+                        proposal_key,
+                        option,
+                        weight: *weight,
+                    },
+                ),
+            )),
             Action::ResolveCrisis {
                 resolver_agent_id,
                 crisis_id,
