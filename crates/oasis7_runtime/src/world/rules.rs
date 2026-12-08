@@ -203,7 +203,7 @@ impl World {
     }
 }
 
-fn format_rule_merge_error(err: &RuleDecisionMergeError) -> String {
+pub(super) fn format_rule_merge_error(err: &RuleDecisionMergeError) -> String {
     match err {
         RuleDecisionMergeError::ActionIdMismatch { expected, got } => {
             format!("rule decision action_id mismatch expected {expected} got {got}")
