@@ -2,19 +2,19 @@
 //! No event IDs, event signatures, or second World are created here.
 use super::*;
 
-pub(super) struct Inputs<'a, I> {
-    pub(super) tick: u64,
-    pub(super) events: I,
-    pub(super) scan_events: usize,
-    pub(super) state_root: &'a str,
+pub(in crate::world) struct Inputs<'a, I> {
+    pub(in crate::world) tick: u64,
+    pub(in crate::world) events: I,
+    pub(in crate::world) scan_events: usize,
+    pub(in crate::world) state_root: &'a str,
 }
-pub(super) struct PaidConsensus {
+pub(in crate::world) struct PaidConsensus {
     value: TickConsensusRecord,
     fee: MemoryReservation,
 }
 impl PaidConsensus {
     // Only callers that have admitted both destination capacities may move it.
-    pub(super) fn replace_at(
+    pub(in crate::world) fn replace_at(
         self,
         values: &mut [TickConsensusRecord],
         fees: &mut [Option<MemoryReservation>],
@@ -25,7 +25,7 @@ impl PaidConsensus {
         drop(old);
         drop(old_fee);
     }
-    pub(super) fn append_into(
+    pub(in crate::world) fn append_into(
         self,
         values: &mut Vec<TickConsensusRecord>,
         fees: &mut Vec<Option<MemoryReservation>>,
@@ -40,7 +40,7 @@ fn latch(first: &std::cell::RefCell<Option<StageError>>, error: StageError) -> W
     }
     WorldError::JournalMismatch
 }
-pub(super) fn prepare<'a, I, C>(
+pub(in crate::world) fn prepare<'a, I, C>(
     world: &World,
     input: Inputs<'a, I>,
     memory: &MemoryBudget,
@@ -114,7 +114,11 @@ where
         candidate_fee
             .merge(&mut extra)
             .map_err(|error| latch(&failure, StageError::Invalid(error)))?;
-        let context = world.prepare_event_tick_context(&mut charge)?;
+        let context = if tick == world.state.time {
+            world.prepare_event_tick_context(&mut charge)?
+        } else {
+            world.prepare_event_tick_context_for_tick(tick, &mut charge)?
+        };
         let candidate = world.build_tick_consensus_record_from_event_refs(
             crate::world::tick_consensus::EventTickBlockInputs {
                 tick,
@@ -160,7 +164,7 @@ impl PaidConsensus {
     /// Adopt an existing baseline record by a fresh, fully admitted owned
     /// clone. The source's legacy spare capacity remains external input;
     /// qualified Vec/String clones allocate by len, not source capacity.
-    pub(super) fn clone_existing<C: FnMut() -> bool>(
+    pub(in crate::world) fn clone_existing<C: FnMut() -> bool>(
         record: &TickConsensusRecord,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> StageResult<Self> {
@@ -259,3 +263,77 @@ impl PaidConsensus {
         })
     }
 }
+
+/// An opaque full TC replacement. Only this producer can create its paid graph.
+pub(in crate::world) struct PaidTickConsensusPublication {
+    values: Vec<TickConsensusRecord>,
+    fees: Vec<Option<MemoryReservation>>,
+    capacity: MemoryReservation,
+}
+impl PaidTickConsensusPublication {
+    pub(in crate::world) fn install(self, world: &mut World, ledger: &mut EventStageAllocations) {
+        // Assignment destroys the old graphs/vectors before their fees return.
+        // The old shared tracking fee also covers journal slots: keep it until
+        // the existing unified publication replaces it. Replacing the single
+        // consensus_capacity each tick cannot accumulate old reservations.
+        world.tick_consensus_records = self.values;
+        ledger.consensus = self.fees;
+        ledger.consensus_capacity = Some(self.capacity);
+    }
+}
+pub(in crate::world) fn prepare_tick_publication<'a, I, C>(
+    world: &World,
+    input: Inputs<'a, I>,
+    memory: &MemoryBudget,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> StageResult<PaidTickConsensusPublication>
+where
+    I: Iterator<Item = &'a WorldEvent> + Clone,
+    C: FnMut() -> bool,
+{
+    ctx.contribute(|ctx| {
+        ctx.qualify_owned_control_allocations()?;
+        if !memory.same_pool(ctx.memory_budget()) {
+            return Err(StageError::Invalid("tick consensus publication pool"));
+        }
+        ctx.charge_work(world.tick_consensus_records.len() as u64, 0)?;
+        let replace = world
+            .tick_consensus_records
+            .iter()
+            .position(|record| record.block.header.tick == input.tick);
+        let len = add(
+            world.tick_consensus_records.len(),
+            usize::from(replace.is_none()),
+        )?;
+        let capacity = memory.reserve(
+            mul(
+                len,
+                size_of::<TickConsensusRecord>() + size_of::<Option<MemoryReservation>>(),
+            )?,
+            MemoryClass::Ordinary,
+        )?;
+        let mut values = Vec::with_capacity(len);
+        let mut fees = Vec::with_capacity(len);
+        if values.capacity() != len || fees.capacity() != len {
+            return Err(StageError::Invalid("tick consensus publication capacity"));
+        }
+        let candidate = prepare(world, input, memory, ctx)?;
+        for record in &world.tick_consensus_records {
+            PaidConsensus::clone_existing(record, ctx)?.append_into(&mut values, &mut fees);
+        }
+        if let Some(index) = replace {
+            candidate.replace_at(&mut values, &mut fees, index);
+        } else {
+            candidate.append_into(&mut values, &mut fees);
+        }
+        Ok(PaidTickConsensusPublication {
+            values,
+            fees,
+            capacity,
+        })
+    })
+}
+
+#[cfg(test)]
+#[path = "paged_tick_consensus_tests.rs"]
+mod tick_tests;

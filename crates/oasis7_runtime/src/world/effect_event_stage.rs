@@ -8,7 +8,7 @@ use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError
 use std::mem::size_of;
 
 #[path = "effect_event_consensus.rs"]
-mod consensus;
+pub(in crate::world) mod consensus;
 #[path = "effect_event_stage_owned.rs"]
 mod owned;
 pub(in crate::world) use owned::StageOwnedEvents;
