@@ -385,7 +385,7 @@ impl World {
     pub(crate) fn current_governance_epoch(&self) -> u64 {
         self.governance_epoch_for_time(self.state.time)
     }
-    fn governance_epoch_for_time(&self, time: u64) -> u64 {
+    pub(super) fn governance_epoch_for_time(&self, time: u64) -> u64 {
         let epoch_len = self.governance_execution_policy.epoch_length_ticks.max(1);
         time / epoch_len
     }
