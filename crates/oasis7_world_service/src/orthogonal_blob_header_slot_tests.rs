@@ -100,3 +100,90 @@ fn native_header_read_leaves_the_body_from_the_same_write() {
     input.read_exact(&mut actual).unwrap();
     assert_eq!(&actual, body);
 }
+
+#[test]
+fn signed_field_payload_keeps_late_syntax_ahead_of_sink_failure() {
+    use crate::orthogonal_blob_read_http::head_hex::HexPayload;
+
+    let f = Storage::with_extra(Fixture::new(), HTTP_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[61; 32]);
+    let server = http(&f, &f.current, &signer);
+    let slot = server.admit().unwrap();
+
+    for limit in [256, 4096] {
+        for (length, last, expected) in [
+            (limit * 2, b'b', 408),
+            (limit * 2, b'B', 400),
+            (limit * 2 - 1, b'b', 400),
+            (limit * 2 + 1, b'b', 413),
+            ((limit + 1) * 2, b'B', 413),
+        ] {
+            let mut candidate = HexPayload::new(limit, limit, &slot, |_, _| Ok(()));
+            for (index, byte) in std::iter::repeat_n(b'a', length - 1)
+                .chain([last])
+                .enumerate()
+            {
+                candidate.feed(byte, |_, _| {
+                    assert!(index <= 3, "a failed sink must never be called again");
+                    if index == 3 {
+                        return Err(io::ErrorKind::TimedOut.into());
+                    }
+                    Ok(())
+                });
+            }
+            assert!(matches!(candidate.finish(), Err(status) if status == expected));
+        }
+
+        let mut exact = HexPayload::new(limit, limit, &slot, |_, _| Ok(()));
+        for byte in std::iter::repeat_n(b'a', limit * 2) {
+            exact.feed(byte, |_, _| Ok(()));
+        }
+        let result = exact.finish().unwrap();
+        assert_eq!(result.len(), limit);
+        assert!(result.iter().all(|byte| *byte == 0xaa));
+
+        let mut fixed = HexPayload::new(limit, 1, &slot, |_, _| Ok(()));
+        for byte in b"aabb" {
+            fixed.feed(*byte, |_, _| Ok(()));
+        }
+        assert!(matches!(fixed.finish(), Err(503)));
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn signed_field_cancel_releases_the_actual_same_slot_backing() {
+    use crate::orthogonal_blob_read_http::head_hex::HexPayload;
+    use oasis7_transport_storage::Account;
+
+    let f = Storage::with_extra(Fixture::new(), HTTP_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[61; 32]);
+    let server = http(&f, &f.current, &signer);
+    let slot = server.admit().unwrap();
+    let baseline = f.budget.used();
+
+    for limit in [256, 4096] {
+        let probe = || {
+            let size = 24 * 1024 - Account::prepaid_control_bytes() - limit / 2;
+            HexPayload::new(size, size, &slot, |_, _| Ok(())).finish()
+        };
+        assert!(probe().is_ok());
+        let mut candidate = HexPayload::new(limit, limit, &slot, |_, _| Ok(()));
+        candidate.feed(b'a', |_, _| Ok(()));
+        candidate.feed(b'b', |_, _| Ok(()));
+        assert!(matches!(probe(), Err(503)));
+        drop(candidate);
+        assert!(probe().is_ok());
+
+        let mut candidate = HexPayload::new(limit, limit, &slot, |_, _| Ok(()));
+        candidate.feed(b'a', |_, _| Ok(()));
+        assert!(matches!(probe(), Err(503)));
+        candidate.feed(b'b', |_, _| Err(io::ErrorKind::TimedOut.into()));
+        assert!(probe().is_ok());
+        assert!(matches!(candidate.finish(), Err(408)));
+        assert_eq!(f.budget.used(), baseline);
+    }
+    drop(slot);
+    drop(server);
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+}

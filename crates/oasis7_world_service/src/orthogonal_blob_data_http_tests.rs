@@ -1109,3 +1109,39 @@ fn stored_ack_io_error_and_unwind_release_the_actual_tail_without_retracting_sto
 
 #[path = "orthogonal_blob_gateway_terminal_tests.rs"]
 mod gateway_terminal;
+
+#[test]
+fn native_routes_consume_signed_fields_in_their_original_order() {
+    let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[31; 32]);
+    let http = service(&f, &signer, Duration::from_secs(2));
+    let cid = "ab".repeat(32);
+    let raw = "ab".repeat(4096);
+    let cert = "cd".repeat(256);
+    let big_raw = format!("{raw}ab");
+    let big_cert = format!("{cert}cd");
+
+    for (raw, cert, status) in [
+        (raw.as_str(), cert.as_str(), 204),
+        (big_raw.as_str(), "B", 413),
+        (raw.as_str(), big_cert.as_str(), 413),
+        ("B", big_cert.as_str(), 400),
+    ] {
+        let wire = format!(
+            "OPTIONS /v1/blobs/{cid} HTTP/1.1\r\nHost: x\r\nOrigin: https://viewer.example\r\nAccess-Control-Request-Method: GET\r\nX-Oasis7-Signed-Request: {raw}\r\nX-Oasis7-Session-Certificate: {cert}\r\n\r\n"
+        );
+        let response = exchange(&http, wire.as_bytes());
+        assert!(response.starts_with(format!("HTTP/1.1 {status} ").as_bytes()));
+        assert!(String::from_utf8_lossy(&response).contains("Access-Control-Allow-Origin:"));
+    }
+
+    let options = format!(
+        "OPTIONS {UPLOAD_PATH} HTTP/1.1\r\nHost: x\r\nAccess-Control-Request-Method: POST\r\nX-Oasis7-Signed-Request: {big_raw}\r\nX-Oasis7-Session-Certificate: {big_cert}\r\n\r\n"
+    );
+    assert!(exchange(&http, options.as_bytes()).starts_with(b"HTTP/1.1 204 "));
+
+    let upload = format!(
+        "POST {UPLOAD_PATH} HTTP/1.1\r\nHost: x\r\nContent-Length: 1\r\nContent-Type: application/octet-stream\r\nX-Oasis7-Signed-Request: {big_raw}\r\nX-Oasis7-Session-Certificate: 00\r\n\r\nx"
+    );
+    assert!(exchange(&http, upload.as_bytes()).starts_with(b"HTTP/1.1 400 "));
+}

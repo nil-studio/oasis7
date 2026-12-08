@@ -17,7 +17,7 @@ pub(crate) mod compact_fields;
 #[path = "orthogonal_blob_head_fields.rs"]
 mod head_fields;
 #[path = "orthogonal_blob_head_hex.rs"]
-mod head_hex;
+pub(crate) mod head_hex;
 #[path = "orthogonal_blob_head_semantics.rs"]
 pub(crate) mod head_semantics;
 #[path = "orthogonal_blob_header_admission.rs"]
@@ -29,7 +29,7 @@ mod origin_match;
 #[path = "orthogonal_blob_request_line.rs"]
 mod request_line;
 use head_fields::HeadFields;
-use head_hex::HexField;
+use head_hex::{HexField, HexPayload};
 use head_semantics::HeadScan;
 use header_admission::HeaderPool;
 pub(crate) use header_admission::{Admission, HeaderBytes};
@@ -255,19 +255,13 @@ pub(crate) fn decode_header_hex(
 ) -> Result<HeaderBytes> {
     // Length and syntax keep their existing precedence before storage admission.
     let length = HexField::validate(value.as_bytes(), limit)?;
-    let mut bytes = admission
-        .bytes(length, |_, _| carrier.remaining().map(|_| ()))
-        .map_err(transport_storage_status)?;
-    let mut decoder = HexField::new(limit);
+    let mut payload = HexPayload::new(limit, length, admission, |_, _| {
+        carrier.remaining().map(|_| ())
+    });
     for byte in value.bytes() {
-        decoder.feed(byte, |byte| {
-            bytes
-                .push(byte, |_, _| carrier.remaining().map(|_| ()))
-                .map_err(transport_storage_status)
-        })?;
+        payload.feed(byte, |_, _| carrier.remaining().map(|_| ()));
     }
-    decoder.finish()?;
-    Ok(bytes)
+    payload.finish()
 }
 pub(crate) fn read_presign_bytes(
     length: usize,
