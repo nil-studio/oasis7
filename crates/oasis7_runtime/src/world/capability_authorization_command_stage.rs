@@ -67,6 +67,11 @@ pub(super) use module_call_ports::{
     ModuleTraceOwner, ModuleVmFailureView, PreparedPolicyCall, execute_module_call_for_target,
 };
 
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_module_event.rs"]
+mod module_event;
+
 #[path = "capability_authorization_module_hot_target.rs"]
 mod module_hot_target;
 
@@ -126,6 +131,7 @@ pub(crate) struct PreparedTrustedCommand {
 /// A command-local overlay over immutable canonical state.
 pub(super) struct TrustedCommandStage<'a> {
     base: &'a World,
+    now: WorldTime,
     base_head: Option<WorldPreparedBaseHead>,
     module_cache: oasis7_wasm_abi::ModuleCache,
     module_cache_additions: Vec<ModuleArtifact>,
@@ -152,6 +158,7 @@ impl<'a> TrustedCommandStage<'a> {
     pub(super) fn new(base: &'a World) -> Result<Self, WorldError> {
         Ok(Self {
             base,
+            now: base.state.time,
             base_head: Some(WorldPreparedBaseHead::capture(base)?),
             module_cache: base.module_cache.clone(),
             module_cache_additions: Vec::new(),
@@ -343,7 +350,7 @@ impl<'a> TrustedCommandStage<'a> {
     }
 
     pub(super) fn state_time_for_route(&self) -> WorldTime {
-        self.base.state.time
+        self.now
     }
 
     pub(super) fn journal_height_for_route(&self) -> u64 {
@@ -577,7 +584,22 @@ impl<'a> TrustedCommandStage<'a> {
         cause: Option<crate::CausedBy>,
     ) -> Result<u64, WorldError> {
         self.ensure_indexed_event_capacity(1)?;
-        match &body {
+        self.apply_event_effects(&body)?;
+        let (event_id, next_event_id, next_event_id_era) =
+            World::preview_next_event_id(self.next_event_id, self.next_event_id_era);
+        self.events.push(WorldEvent {
+            id: event_id,
+            time: self.now,
+            caused_by: cause,
+            body,
+        });
+        self.next_event_id = next_event_id;
+        self.next_event_id_era = next_event_id_era;
+        Ok(event_id)
+    }
+
+    fn apply_event_effects(&mut self, body: &WorldEventBody) -> Result<(), WorldError> {
+        match body {
             WorldEventBody::CapabilityAuthorization(
                 CapabilityAuthorizationEvent::CommandCommitted { .. }
                 | CapabilityAuthorizationEvent::InvocationContextInstalled { .. }
@@ -652,17 +674,7 @@ impl<'a> TrustedCommandStage<'a> {
                 ));
             }
         }
-        let (event_id, next_event_id, next_event_id_era) =
-            World::preview_next_event_id(self.next_event_id, self.next_event_id_era);
-        self.events.push(WorldEvent {
-            id: event_id,
-            time: self.base.state.time,
-            caused_by: cause,
-            body,
-        });
-        self.next_event_id = next_event_id;
-        self.next_event_id_era = next_event_id_era;
-        Ok(event_id)
+        Ok(())
     }
 
     pub(super) fn try_charge_module_runtime(

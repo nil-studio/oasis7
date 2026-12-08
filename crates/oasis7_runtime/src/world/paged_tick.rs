@@ -56,10 +56,15 @@ mod material_transit;
 mod materials;
 #[path = "paged_tick_module_failure.rs"]
 mod module_failure;
+#[path = "paged_tick_module_instance_prepare.rs"]
+mod module_instance_prepare;
 #[path = "paged_tick_module_read_view.rs"]
 pub(in crate::world) mod module_read_view;
 #[path = "paged_tick_module_selection.rs"]
 pub(in crate::world) mod module_selection;
+// dark: #8600
+#[path = "paged_tick_organization_deposit_action.rs"]
+mod organization_deposit_action;
 #[path = "paged_tick_policy_input.rs"]
 mod policy_input;
 #[path = "paged_tick_product_validation.rs"]

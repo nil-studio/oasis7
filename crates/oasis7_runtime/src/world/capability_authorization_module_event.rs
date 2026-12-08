@@ -1,0 +1,199 @@
+//! Ownership transfer for ordinary module events in the private indexed stage.
+use super::{CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage};
+use crate::world::{effect_event_stage::StageError, paged_actions::PagedActionError};
+use crate::{ModuleRuntimeChargeEvent, World, WorldEventBody};
+use oasis7_formal_protocol::{
+    incremental_state::MerkleNodeReader,
+    incremental_value::{ValueNodeReader, ValueNodeWriter},
+};
+use oasis7_world_state::control_page_cbor::{ControlPageError, OwnedTickEvent, TickEventMeta};
+
+fn fatal<R, W, C>(
+    io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    fallback: PagedActionError,
+) -> PagedActionError
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    if let Some((error, fee)) = io.take_owned_failure() {
+        return StageError::PaidWorld { error, _fee: fee }.into();
+    }
+    if let Some(error) = io.take_failure() {
+        return error.into();
+    }
+    fallback
+}
+
+fn invalid<R, W, C>(
+    io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    reason: &'static str,
+) -> PagedActionError
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    let failed = io.with_control::<()>(|_, _, _, _| Err(ControlPageError::Invalid(reason)));
+    let _ = io.record(failed);
+    fatal(io, PagedActionError::Invalid(reason))
+}
+
+enum Domain {
+    Ordinary,
+    Charge,
+}
+
+impl Domain {
+    fn accepts(self, body: &WorldEventBody) -> bool {
+        match self {
+            Self::Ordinary => matches!(
+                body,
+                WorldEventBody::PolicyDecisionRecorded(_)
+                    | WorldEventBody::ModuleStateUpdated(_)
+                    | WorldEventBody::ModuleEmitted(_)
+                    | WorldEventBody::EffectQueued(_)
+                    | WorldEventBody::ModuleCallFailed(_)
+            ),
+            Self::Charge => matches!(body, WorldEventBody::ModuleRuntimeCharged(_)),
+        }
+    }
+}
+
+impl TrustedCommandStage<'_> {
+    pub(in crate::world) fn module_event_metadata(&self) -> TickEventMeta<'static> {
+        let (id, _, _) = World::preview_next_event_id(self.next_event_id, self.next_event_id_era);
+        TickEventMeta {
+            id,
+            time: self.now,
+            caused_by: None,
+        }
+    }
+
+    pub(in crate::world) fn append_indexed_module_event<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(io, event, Domain::Ordinary, |stage, body| match body {
+            WorldEventBody::PolicyDecisionRecorded(_)
+            | WorldEventBody::ModuleStateUpdated(_)
+            | WorldEventBody::ModuleEmitted(_)
+            | WorldEventBody::EffectQueued(_) => {
+                stage.apply_event_effects(body).map_err(Into::into)
+            }
+            WorldEventBody::ModuleCallFailed(_) => Ok(()),
+            _ => Err(PagedActionError::Invalid("ordinary module event body")),
+        })
+    }
+
+    /// Consume a fee event only through its prepared latest-stock reducer.
+    pub(super) fn append_indexed_module_charge_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&mut Self, &ModuleRuntimeChargeEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(io, event, Domain::Charge, |stage, body| {
+            let WorldEventBody::ModuleRuntimeCharged(charge) = body else {
+                return Err(PagedActionError::Invalid(
+                    "ordinary module charge event body",
+                ));
+            };
+            apply(stage, charge)
+        })
+    }
+
+    fn append_owned_module_event<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+        domain: Domain,
+        apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let gate = io.with_control(|_, _, _, ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(1, 0)
+        });
+        if io.record(gate).is_err() {
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("ordinary module event control unavailable"),
+            ));
+        }
+        if !matches!(self.control, CommandControl::Indexed(actual)
+            if std::ptr::addr_eq(actual, io as &dyn CommandEffectBackend))
+        {
+            return Err(invalid(io, "ordinary module event Stage control mismatch"));
+        }
+        let same_pool = io.with_io(|_, _, _, ctx| {
+            event.uses_budget(ctx.memory_budget())
+                && self
+                    .indexed_allocations
+                    .as_ref()
+                    .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
+        });
+        if !same_pool {
+            return Err(invalid(io, "ordinary module event memory pool mismatch"));
+        }
+        let (expected_id, next_event_id, next_event_id_era) =
+            World::preview_next_event_id(self.next_event_id, self.next_event_id_era);
+        let value = event.value();
+        if value.id != expected_id || value.time != self.now || value.caused_by.is_some() {
+            return Err(invalid(io, "ordinary module event metadata mismatch"));
+        }
+        if !domain.accepts(&value.body) {
+            return Err(invalid(io, "ordinary module event domain mismatch"));
+        }
+        if let Err(error) = self.ensure_indexed_event_capacity(1) {
+            let _ = io.with_control::<()>(|_, _, _, _| {
+                Err(ControlPageError::Invalid("ordinary module event capacity"))
+            });
+            return Err(fatal(io, error.into()));
+        }
+        if let Err(error) = apply(self, &value.body) {
+            // Keep an existing paid cause while poisoning both actual owners.
+            let _ = io.with_control::<()>(|_, _, _, _| {
+                Err(ControlPageError::Invalid(
+                    "ordinary module event installation",
+                ))
+            });
+            return Err(fatal(io, error));
+        }
+        let Some(aggregate) = self.indexed_allocations.as_mut() else {
+            return Err(invalid(io, "ordinary module event aggregate fee"));
+        };
+        if let Err(error) = event.append_into(&mut self.events, aggregate) {
+            let failed = io.with_control::<()>(|_, _, _, _| Err(error));
+            let _ = io.record(failed);
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("ordinary module event append"),
+            ));
+        }
+
+        self.next_event_id = next_event_id;
+        self.next_event_id_era = next_event_id_era;
+        Ok(expected_id)
+    }
+}
+
+#[cfg(test)]
+#[path = "capability_authorization_module_event_tests.rs"]
+mod tests;

@@ -155,6 +155,14 @@ impl<'a> TrustedCommandStage<'a> {
         base: &'a World,
         backend: &'a dyn CommandEffectBackend,
     ) -> Result<Self> {
+        Self::new_indexed_at(base, base.state.time, backend)
+    }
+
+    pub(in crate::world) fn new_indexed_at(
+        base: &'a World,
+        now: crate::WorldTime,
+        backend: &'a dyn CommandEffectBackend,
+    ) -> Result<Self> {
         let CommandSeed {
             cache,
             visuals,
@@ -164,6 +172,7 @@ impl<'a> TrustedCommandStage<'a> {
         } = CommandSeed::new(base, backend)?;
         Ok(Self {
             base,
+            now,
             base_head: None,
             module_cache: cache,
             module_cache_additions: Vec::new(),
@@ -424,7 +433,7 @@ impl TrustedCommandStage<'_> {
             charge.payer_agent_id.clone(),
             super::super::super::state::CommandAgentResourceUpdate {
                 resources,
-                last_active: base.state.time,
+                last_active: self.now,
             },
         );
         self.add_resource_update(charge.compute_fee_kind, charge.compute_fee_amount);

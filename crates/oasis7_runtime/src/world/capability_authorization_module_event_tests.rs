@@ -1,0 +1,473 @@
+use super::*;
+use crate::agent_state::AgentState;
+use crate::world::World;
+use crate::world::capability_authorization_command_stage::{
+    IndexedCommandControl, TrustedCommandStage,
+};
+use crate::world::paged_actions::tests::{Pages, bootstrap, limits, pages, parent, quota, work};
+use crate::{
+    AgentCell, ModuleRuntimeChargeEvent, OriginKind, PolicyDecision, PolicyDecisionRecord,
+    WorldEvent, WorldEventBody,
+};
+use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
+use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
+use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleCallFailure, ModuleEmitEvent, ModuleStateUpdate};
+use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
+use serde_json::json;
+
+fn owner(world: World, pages: &Pages) -> crate::world::paged_actions::PagedActionWorld<Pages> {
+    let owner = bootstrap(world, pages);
+    let mut io = quota();
+    let mut ctx =
+        ControlPageContext::new(&pages.memory, &mut io, work(), 1_000_000, || false).unwrap();
+    owner
+        .bootstrap_effects(&mut pages.clone(), &mut ctx)
+        .map_err(|(_, error)| error)
+        .unwrap()
+}
+
+fn module_event(stage: &TrustedCommandStage<'_>, body: WorldEventBody) -> WorldEvent {
+    let meta = stage.module_event_metadata();
+    WorldEvent {
+        id: meta.id,
+        time: meta.time,
+        caused_by: None,
+        body,
+    }
+}
+
+fn append_body<R, W, C>(
+    stage: &mut TrustedCommandStage<'_>,
+    io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    body: WorldEventBody,
+) -> Result<u64, PagedActionError>
+where
+    R: oasis7_formal_protocol::incremental_state::MerkleNodeReader
+        + oasis7_formal_protocol::incremental_value::ValueNodeReader,
+    W: oasis7_formal_protocol::incremental_value::ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    let source = module_event(stage, body);
+    let owned = io.with_io(|_, _, _, ctx| ctx.clone_tick_event_graph(&source, 1 << 20))?;
+    if matches!(source.body, WorldEventBody::ModuleRuntimeCharged(_)) {
+        return stage.append_indexed_module_charge_using(io, owned, |stage, charge| {
+            stage
+                .apply_indexed_module_runtime_charge(charge)
+                .map_err(Into::into)
+        });
+    }
+    stage.append_indexed_module_event(io, owned)
+}
+
+#[test]
+fn owned_module_events_reuse_stage_reducers_and_advance_the_real_event_prefix() {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let mut world = World::new();
+    world.next_event_id = u64::MAX;
+    let mut payer = AgentCell::new(AgentState::new("payer", GeoPos::new(0, 0, 0)), 1);
+    payer.state.resources.amounts.insert(ResourceKind::Data, 20);
+    payer
+        .state
+        .resources
+        .amounts
+        .insert(ResourceKind::Electricity, 20);
+    world.state.agents.insert("payer".into(), payer);
+    let owner = owner(world.clone(), &pages);
+
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let mut tx = ExecutionTransaction::begin(
+        parent(owner.roots().clone()),
+        [8; 32],
+        &pages,
+        &memory,
+        limits(),
+    )
+    .unwrap();
+    let mut sink = pages.clone();
+    let backend =
+        IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 1 << 20).unwrap();
+    let mut stage = TrustedCommandStage::new_indexed_at(&world, 77, &backend).unwrap();
+
+    let state_id = append_body(
+        &mut stage,
+        &backend,
+        WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
+            module_id: "module".into(),
+            trace_id: "trace-state".into(),
+            state: vec![1, 2, 3],
+        }),
+    )
+    .unwrap();
+    let emit_id = append_body(
+        &mut stage,
+        &backend,
+        WorldEventBody::ModuleEmitted(ModuleEmitEvent {
+            module_id: "module".into(),
+            trace_id: "trace-emit".into(),
+            kind: "module_visual_entity_upserted".into(),
+            payload: json!({
+                "entity": {
+                    "entity_id": "visual-1",
+                    "module_id": "module",
+                    "kind": "sprite",
+                    "anchor": {
+                        "type": "absolute",
+                        "data": {"pos": {"x_cm": 0, "y_cm": 0, "z_cm": 0}}
+                    }
+                }
+            }),
+        }),
+    )
+    .unwrap();
+    let charge_id = append_body(
+        &mut stage,
+        &backend,
+        WorldEventBody::ModuleRuntimeCharged(ModuleRuntimeChargeEvent {
+            module_id: "module".into(),
+            trace_id: "trace-charge".into(),
+            payer_agent_id: "payer".into(),
+            compute_fee_kind: ResourceKind::Data,
+            compute_fee_amount: 2,
+            electricity_fee_kind: ResourceKind::Electricity,
+            electricity_fee_amount: 3,
+            input_bytes: 4,
+            output_bytes: 5,
+            effect_count: 0,
+            emit_count: 0,
+        }),
+    )
+    .unwrap();
+    let effect_id = append_body(
+        &mut stage,
+        &backend,
+        WorldEventBody::EffectQueued(crate::EffectIntent {
+            birth_era: None,
+            intent_id: "intent-1".into(),
+            kind: "render".into(),
+            params: json!({"sprite": "visual-1"}),
+            cap_ref: "visual".into(),
+            origin: crate::EffectOrigin::Module {
+                module_id: "module".into(),
+            },
+        }),
+    )
+    .unwrap();
+    let policy_id = append_body(
+        &mut stage,
+        &backend,
+        WorldEventBody::PolicyDecisionRecorded(PolicyDecisionRecord {
+            intent_id: "intent-1".into(),
+            decision: PolicyDecision::Allow,
+            effect_kind: "render".into(),
+            cap_ref: "visual".into(),
+            origin_kind: OriginKind::Module,
+        }),
+    )
+    .unwrap();
+
+    assert_eq!(
+        [state_id, emit_id, charge_id, effect_id, policy_id],
+        [u64::MAX, 1, 2, 3, 4]
+    );
+    assert_eq!(stage.next_event_id(), 5);
+    assert!(stage.events.iter().all(|event| event.time == 77));
+    assert!(stage.events.iter().all(|event| event.caused_by.is_none()));
+    assert_eq!(stage.module_states["module"].as_slice(), &[1, 2, 3]);
+    assert_eq!(stage.module_event_metadata().time, 77);
+    assert_ne!(world.state.time, 77);
+    assert!(world.state.module_states.is_empty());
+    assert!(stage.module_visual_entities.contains_key("visual-1"));
+    let resources = &stage.agent_resource_updates["payer"].resources;
+    assert_eq!(resources.get(ResourceKind::Data), 18);
+    assert_eq!(resources.get(ResourceKind::Electricity), 17);
+    assert!(backend.contains_identity("intent-1").unwrap());
+    assert!(!backend.has_failure());
+    assert!(!backend.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+
+    drop(stage);
+    drop(backend);
+    drop(tx);
+    drop(ctx);
+    drop(owner);
+    drop(sink);
+    drop(pages);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn ordinary_module_call_failures_are_owned_data_and_do_not_poison_control() {
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let world = World::new();
+    let owner = owner(world.clone(), &pages);
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let mut tx = ExecutionTransaction::begin(
+        parent(owner.roots().clone()),
+        [8; 32],
+        &pages,
+        &memory,
+        limits(),
+    )
+    .unwrap();
+    let mut sink = pages.clone();
+    let backend =
+        IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 1 << 20).unwrap();
+    let mut stage = TrustedCommandStage::new_indexed_at(&world, 77, &backend).unwrap();
+
+    for (index, (code, detail)) in [
+        (
+            ModuleCallErrorCode::PolicyDenied,
+            "runtime fee insufficient",
+        ),
+        (
+            ModuleCallErrorCode::Interrupted,
+            "module invocation cancelled",
+        ),
+        (ModuleCallErrorCode::Trap, "provider trapped"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = append_body(
+            &mut stage,
+            &backend,
+            WorldEventBody::ModuleCallFailed(ModuleCallFailure {
+                module_id: "module".into(),
+                trace_id: format!("trace-{index}"),
+                code,
+                detail: detail.into(),
+            }),
+        )
+        .unwrap();
+        assert_eq!(id, index as u64 + 1);
+        assert!(!backend.has_failure());
+        assert!(!backend.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+    }
+    assert_eq!(stage.events.len(), 3);
+    assert!(
+        stage
+            .events
+            .iter()
+            .all(|event| matches!(&event.body, WorldEventBody::ModuleCallFailed(_)))
+    );
+
+    drop(stage);
+    drop(backend);
+    drop(tx);
+    drop(ctx);
+    drop(owner);
+    drop(sink);
+    drop(pages);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn foreign_pool_event_is_rejected_before_stage_mutation_and_poisoned_as_typed_fatal() {
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let foreign_memory = MemoryBudget::new(8 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let world = World::new();
+    let owner = owner(world.clone(), &pages);
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let mut tx = ExecutionTransaction::begin(
+        parent(owner.roots().clone()),
+        [8; 32],
+        &pages,
+        &memory,
+        limits(),
+    )
+    .unwrap();
+    let mut sink = pages.clone();
+    let backend =
+        IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 1 << 20).unwrap();
+    let mut stage = TrustedCommandStage::new_indexed_at(&world, 77, &backend).unwrap();
+    let baseline = memory.used();
+    let expected_id = stage.next_event_id();
+    let source = module_event(
+        &stage,
+        WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
+            module_id: "foreign".into(),
+            trace_id: "foreign-trace".into(),
+            state: vec![9],
+        }),
+    );
+    let mut foreign_io = quota();
+    let mut foreign_ctx =
+        ControlPageContext::new(&foreign_memory, &mut foreign_io, work(), 1_000_000, || {
+            false
+        })
+        .unwrap();
+    let foreign_event = foreign_ctx
+        .clone_tick_event_graph(&source, 1 << 20)
+        .unwrap();
+    drop(foreign_ctx);
+    assert!(foreign_memory.used() > 0);
+
+    assert!(matches!(
+        stage.append_indexed_module_event(&backend, foreign_event),
+        Err(PagedActionError::Page(ControlPageError::Invalid(
+            "ordinary module event memory pool mismatch"
+        )))
+    ));
+    assert_eq!(stage.events.len(), 0);
+    assert_eq!(stage.next_event_id(), expected_id);
+    assert!(stage.module_states.is_empty());
+    assert_eq!(memory.used(), baseline);
+    assert_eq!(foreign_memory.used(), 0);
+    assert!(backend.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+    drop(stage);
+    assert!(matches!(
+        backend.finish(1, 0),
+        Err(ControlPageError::Poisoned)
+    ));
+    drop(tx);
+    drop(ctx);
+    drop(owner);
+    drop(sink);
+    drop(pages);
+    assert_eq!(memory.used(), 0);
+    assert_eq!(foreign_memory.used(), 0);
+}
+
+#[test]
+fn same_pool_event_still_requires_the_stages_actual_indexed_control() {
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let world = World::new();
+    let owner = owner(world.clone(), &pages);
+
+    let mut io_a = quota();
+    let mut ctx_a =
+        ControlPageContext::new(&memory, &mut io_a, work(), 1_000_000, || false).unwrap();
+    let mut tx_a = ExecutionTransaction::begin(
+        parent(owner.roots().clone()),
+        [8; 32],
+        &pages,
+        &memory,
+        limits(),
+    )
+    .unwrap();
+    let mut sink_a = pages.clone();
+    let backend_a =
+        IndexedCommandControl::new(&mut tx_a, &pages, &mut sink_a, &mut ctx_a, 8192, 1 << 20)
+            .unwrap();
+    let mut stage = TrustedCommandStage::new_indexed_at(&world, 77, &backend_a).unwrap();
+
+    let mut io_b = quota();
+    let mut ctx_b =
+        ControlPageContext::new(&memory, &mut io_b, work(), 1_000_000, || false).unwrap();
+    let mut tx_b = ExecutionTransaction::begin(
+        parent(owner.roots().clone()),
+        [8; 32],
+        &pages,
+        &memory,
+        limits(),
+    )
+    .unwrap();
+    let mut sink_b = pages.clone();
+    let backend_b =
+        IndexedCommandControl::new(&mut tx_b, &pages, &mut sink_b, &mut ctx_b, 8192, 1 << 20)
+            .unwrap();
+    let source = module_event(
+        &stage,
+        WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
+            module_id: "same-pool".into(),
+            trace_id: "trace".into(),
+            state: vec![7],
+        }),
+    );
+    let before_event = memory.used();
+    let event = backend_b
+        .with_io(|_, _, _, ctx| ctx.clone_tick_event_graph(&source, 1 << 20))
+        .unwrap();
+    assert!(event.uses_budget(&memory));
+    assert!(memory.used() > before_event);
+
+    assert!(matches!(
+        stage.append_indexed_module_event(&backend_b, event),
+        Err(PagedActionError::Page(ControlPageError::Invalid(
+            "ordinary module event Stage control mismatch"
+        )))
+    ));
+    assert!(stage.events.is_empty());
+    assert!(stage.module_states.is_empty());
+    assert!(backend_b.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+    assert!(!backend_a.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+    assert_eq!(memory.used(), before_event);
+
+    drop(stage);
+    assert!(matches!(
+        backend_b.finish(1, 0),
+        Err(ControlPageError::Poisoned)
+    ));
+    drop(backend_a);
+    drop(tx_a);
+    drop(ctx_a);
+    drop(sink_a);
+    drop(tx_b);
+    drop(ctx_b);
+    drop(owner);
+    drop(sink_b);
+    drop(pages);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn wrong_module_event_metadata_leaves_the_stage_prefix_unmodified() {
+    for (id, time, caused_by) in [
+        (2, 77, None),
+        (1, 76, None),
+        (1, 77, Some(crate::CausedBy::Action(8))),
+    ] {
+        let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+        let pages = pages(&memory);
+        let world = World::new();
+        let owner = owner(world.clone(), &pages);
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let mut tx = ExecutionTransaction::begin(
+            parent(owner.roots().clone()),
+            [8; 32],
+            &pages,
+            &memory,
+            limits(),
+        )
+        .unwrap();
+        let mut sink = pages.clone();
+        let backend =
+            IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 1 << 20)
+                .unwrap();
+        let mut stage = TrustedCommandStage::new_indexed_at(&world, 77, &backend).unwrap();
+        let source = WorldEvent {
+            id,
+            time,
+            caused_by,
+            body: WorldEventBody::ModuleStateUpdated(ModuleStateUpdate {
+                module_id: "ignored".into(),
+                trace_id: "trace".into(),
+                state: vec![4],
+            }),
+        };
+        let baseline = memory.used();
+        let event = backend
+            .with_io(|_, _, _, ctx| ctx.clone_tick_event_graph(&source, 1 << 20))
+            .unwrap();
+        assert!(matches!(
+            stage.append_indexed_module_event(&backend, event),
+            Err(PagedActionError::Page(ControlPageError::Invalid(
+                "ordinary module event metadata mismatch"
+            )))
+        ));
+        assert_eq!(stage.next_event_id(), 1);
+        assert_eq!(stage.events.capacity(), 0);
+        assert!(stage.module_states.is_empty());
+        assert_eq!(memory.used(), baseline);
+        assert!(backend.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+    }
+}
