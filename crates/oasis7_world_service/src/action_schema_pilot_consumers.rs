@@ -5,7 +5,9 @@ use crate::consensus_action_payload::{
     ConsensusActionPayloadEnvelope, decode_consensus_action_payload_envelope,
 };
 use oasis7_agent_api::world_action::Action;
-use oasis7_client_api::consensus_action_wire::ConsensusPayloadBodyViewV1;
+use oasis7_client_api::consensus_action_wire::{
+    ConsensusPayloadBodyViewV1, decode_strict_runtime_envelope_v1,
+};
 use oasis7_formal_protocol::incremental_execution::{
     AuthorityBinding, ExecutionParent, ExecutionTransaction, RootSetV1, TransactionLimits,
 };
@@ -269,6 +271,57 @@ fn verify_originals(records: &VecDeque<ActionEnvelope>) {
     assert_eq!(memory.used(), 0);
 }
 
+fn verify_strict_network(expected: &ConsensusActionPayloadEnvelope, bytes: &[u8]) {
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let fee = memory.reserve(bytes.len(), MemoryClass::Ordinary).unwrap();
+    let mut charged = Vec::new();
+    charged.try_reserve_exact(bytes.len()).unwrap();
+    assert_eq!(charged.capacity(), bytes.len());
+    charged.extend_from_slice(bytes);
+    let raw = fee.retain(charged);
+    let paid = decode_strict_runtime_envelope_v1(
+        raw.as_slice(),
+        &memory,
+        &mut work(),
+        &mut || false,
+        128 << 20,
+    )
+    .unwrap();
+    let actual = paid.value();
+    assert_eq!(actual.version, expected.version);
+    assert_eq!(
+        actual.gameplay_submission_origin,
+        expected.gameplay_submission_origin
+    );
+    assert_eq!(actual.auth, expected.auth);
+    assert_eq!(actual.body.runtime_action(), expected.body.runtime_action());
+    assert!(paid.uses_budget(&memory));
+    assert_eq!(memory.used(), raw.reserved_bytes() + paid.reserved_bytes());
+    drop(paid);
+    assert_eq!(memory.used(), raw.reserved_bytes());
+    drop(raw);
+    assert_eq!(memory.used(), 0);
+}
+
+fn reject_strict_network(bytes: &[u8]) {
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let raw = memory.reserve(bytes.len(), MemoryClass::Ordinary).unwrap();
+    assert!(matches!(
+        decode_strict_runtime_envelope_v1(
+            bytes,
+            &memory,
+            &mut work(),
+            &mut || false,
+            128 << 20
+        ),
+        Err(oasis7_proto::budgeted_cbor::DecodeError::Invalid
+            | oasis7_proto::budgeted_cbor::DecodeError::Verify)
+    ));
+    assert_eq!(memory.used(), bytes.len());
+    drop(raw);
+    assert_eq!(memory.used(), 0);
+}
+
 #[test]
 fn independent_legacy_corpus_matches_merged_snapshot_reader_and_world_service() {
     let mut actions = legacy_samples("action-all-variants-v1", 90);
@@ -287,10 +340,12 @@ fn independent_legacy_corpus_matches_merged_snapshot_reader_and_world_service() 
         let legacy = serde_cbor::to_vec(&action).unwrap();
         let decoded = decode_consensus_action_payload_envelope(&legacy).unwrap();
         assert_eq!(decoded.body.runtime_action(), Some(&action));
+        reject_strict_network(&legacy);
         let v1 = ConsensusActionPayloadEnvelope::from_runtime_action(action.clone());
         let bytes = encode_canonical_cbor(&v1).unwrap();
         let decoded = decode_consensus_action_payload_envelope(&bytes).unwrap();
         assert_eq!(decoded, v1);
+        verify_strict_network(&v1, &bytes);
         records.push_back(ActionEnvelope {
             id: records.len() as u64 + 1,
             action,
@@ -326,6 +381,7 @@ fn committed_recipe_origin_survives_merged_reader_and_v2_world_service() {
         decode_consensus_action_payload_envelope(&bytes).unwrap(),
         v2
     );
+    verify_strict_network(&v2, &bytes);
     let record = ActionEnvelope {
         id: 1,
         action,
@@ -350,6 +406,7 @@ fn committed_recipe_origin_survives_merged_reader_and_v2_world_service() {
         decode_consensus_action_payload_envelope(&encode_canonical_cbor(&invalid).unwrap())
             .is_err()
     );
+    reject_strict_network(&encode_canonical_cbor(&invalid).unwrap());
 }
 
 #[test]
@@ -454,6 +511,7 @@ fn frozen_valid_recipe_origin_matches_both_real_consumers() {
         decode_consensus_action_payload_envelope(&bytes).unwrap(),
         v2
     );
+    verify_strict_network(&v2, &bytes);
 
     // Structural matching is not authority. Bad hash shapes remain DATA
     // when read from a control page, but do not match the recipe contract.
@@ -474,5 +532,6 @@ fn frozen_valid_recipe_origin_matches_both_real_consumers() {
         decode_consensus_action_payload_envelope(&encode_canonical_cbor(&mismatched).unwrap())
             .is_err()
     );
+    reject_strict_network(&encode_canonical_cbor(&mismatched).unwrap());
     verify_originals(&VecDeque::from([record]));
 }
