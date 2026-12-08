@@ -69,7 +69,11 @@ impl AnchoredWriter {
                         previous_tick: header.base_tick,
                         data_start: PREFIX_LEN,
                         epochs: Some((
-                            if permit.maximum_epoch().is_some() {header.base_epoch.max(1)} else {header.base_epoch},
+                            if permit.maximum_epoch().is_some() {
+                                header.base_epoch.max(1)
+                            } else {
+                                header.base_epoch
+                            },
                             permit.maximum_epoch().unwrap_or(u64::MAX),
                         )),
                     },

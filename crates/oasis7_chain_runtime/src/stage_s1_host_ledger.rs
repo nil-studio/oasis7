@@ -161,7 +161,16 @@ impl HostLedger {
         writer.scan_committed(&memory, work, fence, |frame| {
             let paid = ctx
                 .decode_host_original(&frame.payload, maximum, build)
-                .map_err(io::Error::other)?;
+                .map_err(|error| {
+                    if matches!(
+                        &error,
+                        oasis7_world_state::control_page_cbor::ControlPageError::Invalid(_)
+                    ) {
+                        io::Error::new(io::ErrorKind::InvalidData, error)
+                    } else {
+                        io::Error::other(error)
+                    }
+                })?;
             let record = paid.value();
             if record.parent != previous || record.tick != frame.tick || record.epoch != frame.epoch
             {
@@ -299,3 +308,7 @@ impl PreparedHostLedger<'_> {
         *self.root = self.hash;
     }
 }
+
+#[cfg(all(test, unix))]
+#[path = "stage_s1_host_ledger_tests.rs"]
+mod tests;
