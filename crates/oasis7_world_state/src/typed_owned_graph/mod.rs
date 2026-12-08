@@ -398,6 +398,25 @@ mod generated;
 pub use generated::*;
 
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Dynamic children of the generated original command retained by the
+    /// sparse WorldRule receipt. The receipt itself owns the inline command.
+    pub(crate) fn world_rule_command_clone_bytes(
+        &mut self,
+        command: &oasis7_agent_api::world_action::WorldRuleCommandV1,
+    ) -> Result<usize> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            children::<false, _, _>(
+                command,
+                &mut Work {
+                    ctx,
+                    fresh_empty_trees: false,
+                },
+                0,
+            )
+        })
+    }
+
     /// Measure dynamic allocations for cloning an already-owned JSON value.
     /// This debits work without reserving memory or constructing a clone.
     pub fn tick_json_clone_allocation(

@@ -1,6 +1,7 @@
 //! Shared verification for world-rule facts certified by the live finality set.
 
-use crate::{WorldError, WorldState};
+use super::availability_work::{self, Meter, allocation_limit};
+use crate::{GovernanceFinalitySignerRegistry, WorldError, WorldState};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use oasis7_agent_api::world_action::GovernanceFinalityCertificate;
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,10 +15,94 @@ pub fn verify_world_rule_authority(
     consensus_height: u64,
     certificate: &GovernanceFinalityCertificate,
 ) -> Result<(), WorldError> {
-    let registry = state
-        .governance_finality_signer_registry
-        .as_ref()
-        .ok_or_else(|| invalid("world_rule_authority_registry_missing"))?;
+    verify_world_rule_authority_from_facts(
+        state.governance_finality_signer_registry.as_ref(),
+        &state.node_identity_bindings,
+        manifest_hash,
+        consensus_height,
+        certificate,
+    )
+}
+
+pub(super) fn verify_world_rule_authority_paid(
+    registry: Option<&GovernanceFinalitySignerRegistry>,
+    bindings: &BTreeMap<String, String>,
+    manifest_hash: &str,
+    consensus_height: u64,
+    certificate: &GovernanceFinalityCertificate,
+    meter: &mut Meter<'_>,
+) -> availability_work::Result<()> {
+    let Some(registry) = registry else {
+        return Err(invalid("world_rule_authority_registry_missing").into());
+    };
+    let signers = registry.signer_bindings.len();
+    let signatures = certificate.signatures.len();
+    meter.scan(signers)?;
+    meter.scan(signatures)?;
+    let mut source_bytes = 0usize;
+    for (node, key) in &registry.signer_bindings {
+        meter.lookup(bindings.len(), node.len())?;
+        meter.lookup(registry.validator_stakes.len(), node.len())?;
+        meter.charge(12, node.len().saturating_add(key.len()))?;
+        source_bytes = source_bytes
+            .checked_add(node.len())
+            .and_then(|bytes| bytes.checked_add(key.len()))
+            .ok_or_else(allocation_limit)?;
+    }
+    for (node, signature) in &certificate.signatures {
+        meter.lookup(bindings.len(), node.len())?;
+        meter.lookup(signers, node.len())?;
+        meter.lookup(registry.validator_stakes.len(), node.len())?;
+        // A signature can only reach Ed25519 after exact-size hex decoding.
+        meter.charge(512, node.len().saturating_add(signature.len()))?;
+        source_bytes = source_bytes
+            .checked_add(node.len())
+            .and_then(|bytes| bytes.checked_add(signature.len()))
+            .ok_or_else(allocation_limit)?;
+    }
+    source_bytes = [
+        manifest_hash.len(),
+        certificate.manifest_hash.len(),
+        certificate.stake_root.len(),
+        certificate.validator_set_hash.len(),
+    ]
+    .into_iter()
+    .try_fold(source_bytes, usize::checked_add)
+    .ok_or_else(allocation_limit)?;
+    meter.charge(1, source_bytes.saturating_mul(16))?;
+
+    // Both original temporary key sets can be live simultaneously. The
+    // remaining bound covers signer clones, both joined preimages, hex
+    // decode buffers, decimal fields and the largest signing payload.
+    use oasis7_proto::memory_budget::requested_btree_bytes;
+    let key_sets = requested_btree_bytes::<[u8; 32], ()>(signers)
+        .and_then(|a| requested_btree_bytes::<[u8; 32], ()>(signatures)?.checked_add(a))
+        .ok_or_else(allocation_limit)?;
+    let scratch_bytes = signers
+        .checked_mul(128)
+        .and_then(|bytes| bytes.checked_add(source_bytes.checked_mul(16)?))
+        .and_then(|bytes| bytes.checked_add(key_sets))
+        .and_then(|bytes| bytes.checked_add(512))
+        .ok_or_else(allocation_limit)?;
+    let _fee = meter.reserve(scratch_bytes)?;
+    verify_world_rule_authority_from_facts(
+        Some(registry),
+        bindings,
+        manifest_hash,
+        consensus_height,
+        certificate,
+    )
+    .map_err(Into::into)
+}
+
+fn verify_world_rule_authority_from_facts(
+    registry: Option<&GovernanceFinalitySignerRegistry>,
+    bindings: &BTreeMap<String, String>,
+    manifest_hash: &str,
+    consensus_height: u64,
+    certificate: &GovernanceFinalityCertificate,
+) -> Result<(), WorldError> {
+    let registry = registry.ok_or_else(|| invalid("world_rule_authority_registry_missing"))?;
     if registry.signer_bindings.is_empty()
         || registry.threshold == 0
         || usize::from(registry.threshold) > registry.signer_bindings.len()
@@ -51,7 +136,7 @@ pub fn verify_world_rule_authority(
         if !decoded_registry_keys.insert(public_key) {
             return Err(invalid("world_rule_authority_registry_duplicate_key"));
         }
-        if state.node_identity_bindings.get(node_id) != Some(encoded) {
+        if bindings.get(node_id) != Some(encoded) {
             return Err(invalid("world_rule_authority_signer_untrusted"));
         }
         let stake = registry
@@ -83,7 +168,7 @@ pub fn verify_world_rule_authority(
         let public_key_hex = registry
             .signer_bindings
             .get(node_id)
-            .filter(|key| state.node_identity_bindings.get(node_id) == Some(key))
+            .filter(|key| bindings.get(node_id) == Some(key))
             .ok_or_else(|| invalid("world_rule_authority_signer_untrusted"))?;
         let signature_hex = encoded_signature
             .strip_prefix(GovernanceFinalityCertificate::SIGNATURE_PREFIX_ED25519_V1)
