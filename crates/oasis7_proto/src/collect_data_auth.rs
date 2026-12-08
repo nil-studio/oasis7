@@ -84,20 +84,50 @@ pub fn verify_authorization(
     nonce: u64,
     signature: &str,
 ) -> Result<(), String> {
-    let mut phase =
-        crate::player_auth::work::Phase::new(&oasis7_wasm_abi::LegacyCapabilityCanonicalWorkV1)
-            .map_err(crate::player_auth::work::legacy_error)?;
-    verify_authorization_in_phase_v1(
-        operation,
-        electricity_cost,
-        data_amount,
-        player_id,
-        public_key,
-        nonce,
-        signature,
-        &mut phase,
+    verify_authorization_with_work_v1(
+        CollectDataAuthorizationV1 {
+            operation,
+            electricity_cost,
+            data_amount,
+            player_id,
+            public_key,
+            nonce,
+            signature,
+        },
+        &oasis7_wasm_abi::LegacyCapabilityCanonicalWorkV1,
     )
     .map_err(crate::player_auth::work::legacy_error)
+}
+
+/// Original signed fields of a Data collection request.
+#[derive(Clone, Copy, Debug)]
+pub struct CollectDataAuthorizationV1<'a> {
+    pub operation: &'a str,
+    pub electricity_cost: i64,
+    pub data_amount: i64,
+    pub player_id: &'a str,
+    pub public_key: &'a str,
+    pub nonce: u64,
+    pub signature: &'a str,
+}
+
+/// Verify the original signature with the caller's bounded work and memory
+/// source. The caller supplies authoritative ownership and replay checks.
+pub fn verify_authorization_with_work_v1<A: oasis7_wasm_abi::CapabilityCanonicalWorkV1>(
+    request: CollectDataAuthorizationV1<'_>,
+    source: &A,
+) -> Result<(), crate::player_auth::work::PlayerAuthWorkErrorV1<A::Charge>> {
+    let mut phase = crate::player_auth::work::Phase::new(source)?;
+    verify_authorization_in_phase_v1(
+        request.operation,
+        request.electricity_cost,
+        request.data_amount,
+        request.player_id,
+        request.public_key,
+        request.nonce,
+        request.signature,
+        &mut phase,
+    )
 }
 
 fn decode_hex_array<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], String> {
