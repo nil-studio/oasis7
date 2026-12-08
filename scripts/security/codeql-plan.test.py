@@ -486,6 +486,13 @@ class PlannerTests(unittest.TestCase):
 
     def test_fixed_quic_vendor_metadata_routes_to_rust(self):
         for path in ('vendor/snow-0.10.0/Cargo.toml.orig',
+                     'vendor/rustls-0.23.46/.cargo_vcs_info.json',
+                     'vendor/rustls-0.23.46/.clippy.toml',
+                     'vendor/rustls-0.23.46/Cargo.toml.orig',
+                     'vendor/rustls-0.23.46/LICENSE-APACHE',
+                     'vendor/rustls-0.23.46/LICENSE-ISC',
+                     'vendor/rustls-0.23.46/LICENSE-MIT',
+                     'vendor/rustls-0.23.46/README.md',
                      'vendor/snow-0.10.0/LICENSE-APACHE',
                      'vendor/snow-0.10.0/LICENSE-MIT',
                      'vendor/snow-0.10.0/tests/vectors/cacophony.txt',
@@ -565,6 +572,8 @@ class PlannerTests(unittest.TestCase):
 
     def test_fixed_vendor_provenance_routes_to_python_and_rust_including_deletion(self):
         for path in ('vendor/snow-0.10.0/upstream-source-sha256.json',
+                     'vendor/rustls-0.23.46/local-patch-sha256.json',
+                     'vendor/rustls-0.23.46/upstream-source-sha256.json',
                      'vendor/if-watch-3.2.2/upstream-source-sha256.json',
                      'vendor/libp2p-quic-0.15.0/local-patch-sha256.json',
                      'vendor/libp2p-quic-0.15.0/upstream-source-sha256.json',
@@ -586,6 +595,8 @@ class PlannerTests(unittest.TestCase):
 
     def test_fixed_quic_vendor_registration_does_not_admit_neighbors(self):
         for path in ('vendor/snow-0.10.1/Cargo.toml.orig',
+                     'vendor/rustls-0.23.46/unregistered.rs.txt',
+                     'vendor/rustls-0.23.47/.cargo_vcs_info.json',
                      'vendor/snow-0.10.0/tests/vectors/unknown.txt',
                      'vendor/snow-0.10.0/unknown.json',
                      'vendor-if-watch-3.2.2/Cargo.toml.orig',
@@ -963,16 +974,19 @@ class PlannerTests(unittest.TestCase):
             self.run_plan()
 
     def test_ci_required_scope_selects_its_python_and_actions_consumers(self):
-        path = 'scripts/ci-required-scope.json'
-        self.write(path, '{"groups":["baseline"]}\n')
-        self.commit()
-        plan = self.run_plan()
-        self.assertEqual(plan['selected_units'], ['actions-repo', 'python-repo'])
-        for unit in ('actions-repo', 'python-repo'):
-            self.assertIn(path, plan['reasons'][unit])
+        for path in ('scripts/ci-required-scope.json', 'scripts/ci-rustls-0.23.46-originals.json'):
+            with self.subTest(path=path):
+                self.base = self.git('rev-parse', 'HEAD')
+                self.write(path, '{}\n')
+                self.commit()
+                plan = self.run_plan()
+                self.assertEqual(plan['selected_units'], ['actions-repo', 'python-repo'])
+                for unit in ('actions-repo', 'python-repo'):
+                    self.assertIn(path, plan['reasons'][unit])
 
     def test_ci_required_scope_does_not_register_neighboring_json_inputs(self):
         for path in ('scripts/ci-required-scope-v2.json', 'scripts/ci-unregistered.json',
+                     'scripts/ci-rustls-0.23.47-originals.json',
                      'scripts/nested/ci-required-scope.json', 'scripts/ci-required-scope.json.extra'):
             with self.subTest(path=path):
                 self.base = self.git('rev-parse', 'HEAD')

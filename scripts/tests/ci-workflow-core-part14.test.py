@@ -665,6 +665,17 @@ def validate_trusted_feature_gate(workflow):
 
 
 class TrustedWorkspaceFeatureGateTests(unittest.TestCase):
+    def test_rust_cache_preparation_reads_the_trusted_policy_in_isolated_python(self):
+        for jobs in (workflow_jobs(WORKFLOW), FULL_JOBS):
+            for name in ('rust-baseline', 'rust-architecture'):
+                with self.subTest(job=name):
+                    job = jobs[name]
+                    trusted = 'git show "${POLICY_SHA}:scripts/ci-rust-cache-toolchains.py" |'
+                    self.assertIn('POLICY_SHA: ${{ needs.select.outputs.policy_sha }}', job)
+                    self.assertIn(trusted, job)
+                    self.assertIn('python3 -I - "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"', job)
+                    self.assertLess(job.index(trusted), job.index('uses: Swatinem/rust-cache@'))
+
     def test_trusted_workspace_feature_gate_cannot_be_removed_or_bypassed(self):
         for filename in ('rust.yml', 'rust-full.yml'):
             with self.subTest(workflow=filename):
