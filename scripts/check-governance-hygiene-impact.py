@@ -33,7 +33,9 @@ SKIP_DOC_DIR_PARTS = frozenset({"archive", "evidence", "node_modules", "target",
 ACTIVE_ROOT_DOCS = frozenset({"README.md", "README.en.md", "AGENTS.md", "human.md", "testing-manual.md"})
 ACTIVE_DOC_PREFIXES = ("doc/", ".agents/", "skills/")
 
-INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
+INLINE_CODE_RE = re.compile(
+    r"(?<![\\`])(?:\\\\)*(?P<ticks>`+)(?!`)(?P<code>.*?)(?<!`)(?P=ticks)(?!`)"
+)
 HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
 FENCED_BLOCK_RE = re.compile(r"(?m)^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[ \t]*$", re.DOTALL)
 MD_LINK_RE = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?\s*\)")
@@ -46,8 +48,8 @@ EXPLICIT_PATH_TOKEN_RE = re.compile(
     r")(?::\d+(?:-\d+)?)?(?:#[A-Za-z0-9_.-]+)?$"
 )
 HISTORICAL_PATH_PREFIX_RE = re.compile(
-    r"(?:已退役|已删除|已下线|已拆解|历史|前身|旧|原)"
-    r"(?:的)?(?:脚本|路径|入口|文件|目录|工作流|包|薄包装|兼容壳|受跟踪)?"
+    r"(?:已退役|已删除|已下线|已拆解|历史|前身|(?<![\w])原|(?<![依仍照])旧)"
+    r"(?:的)?(?:脚本|路径|入口|文件|目录|工作流|包|测试|薄包装|兼容壳|受跟踪)?"
     r"(?:调用)?[ \t:：（(]*$"
     r"|\b(?:legacy|retired|removed|superseded|deleted|older)"
     r"(?:[ \t]+(?:script|path|entry(?: point)?|file|directory|workflow|package))?[ \t:：]*$",
@@ -55,7 +57,7 @@ HISTORICAL_PATH_PREFIX_RE = re.compile(
 )
 HISTORICAL_PATH_SUFFIX_RE = re.compile(
     r"^[ \t]*(?:[（(，,][ \t]*)?(?:已(?:随|由|按)[ \t]*[`#0-9]+[ \t]*(?:退役|移除|删除|下线)"
-    r"|已(?:退役|移除|删除|下线|拆解)|历史路径已迁出|的旧调用"
+    r"|已(?:退役|移除|删除|下线|拆解)|历史路径已迁出|的旧调用|对应单测已随[ \t]*[`#0-9]+[ \t]*移除"
     r"|历史聚合|历史兼容伞包|兼容伞包退役"
     r"|[0-9]{4}-[0-9]{2}-[0-9]{2}[ \t]+基线已拆解"
     r"|(?:manual[ \t]+)?workflow[ \t]+(?:was|is|has been)[ \t]+(?:retired|removed|superseded|deleted)\b"
@@ -204,7 +206,7 @@ def _scan_line_for_doc_findings(
     deleted_paths: set[str] | None,
 ) -> None:
     spans = [(line, 0, len(line))] if in_fence else [
-        (match.group(1).strip(), match.start(), match.end())
+        (match.group("code").strip(), match.start(), match.end())
         for match in INLINE_CODE_RE.finditer(line)
     ]
     for span, start, end in spans:
