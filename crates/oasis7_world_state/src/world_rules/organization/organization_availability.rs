@@ -1,6 +1,7 @@
 //! Sparse preparation of the two organization availability commands.
 use super::*;
 use crate::control_page_cbor::{ControlPageContext, ControlPageError};
+use crate::state::TickMaterialLedgerEdits;
 use crate::util::measure_json_with_work_v1;
 use crate::world_rules::availability_work::{self, Failure, Meter, allocation_limit};
 use crate::world_rules::{WorldRuleReceiptV1, request_key, validate_id};
@@ -31,6 +32,7 @@ pub struct OrganizationAvailabilityRead<'a> {
     registrations: &'a [&'a OrganizationRegistrationDelta],
     pub(super) activity: &'a [OrganizationActivityStage<'a>],
     proposals: &'a [(&'a str, &'a crate::GovernanceProposalState)],
+    material_edits: Option<&'a TickMaterialLedgerEdits>,
 }
 
 impl<'a> OrganizationAvailabilityRead<'a> {
@@ -46,6 +48,7 @@ impl<'a> OrganizationAvailabilityRead<'a> {
             registrations: &[],
             activity: &[],
             proposals: &[],
+            material_edits: None,
         }
     }
 
@@ -99,6 +102,56 @@ impl<'a> OrganizationAvailabilityRead<'a> {
 
     pub(super) fn registration_prefix(self) -> &'a [&'a OrganizationRegistrationDelta] {
         self.registrations
+    }
+
+    /// Read the common Tick bank's actual accepted edits. A removal is
+    /// authoritative zero for arithmetic; absent edits leave ordered facts
+    /// and retained raw balances available to the existing reducer.
+    // dark: #8600
+    pub fn with_latest_material_edits(mut self, edits: &'a TickMaterialLedgerEdits) -> Self {
+        self.material_edits = Some(edits);
+        self
+    }
+
+    pub(super) fn raw_material_balance(
+        self,
+        ledger: &MaterialLedgerId,
+        owner: &str,
+        material: &str,
+        hot_ledgers: Option<&BTreeMap<MaterialLedgerId, BTreeMap<String, i64>>>,
+        meter: &mut Meter<'_>,
+    ) -> availability_work::Result<i64> {
+        if let Some(rows) = self.material_edits {
+            meter.lookup(
+                rows.len(),
+                size_of::<MaterialLedgerId>().saturating_add(owner.len()),
+            )?;
+            if let Some(row) = rows.get(ledger) {
+                meter.lookup(row.len(), material.len())?;
+                if let Some(edit) = row.get(material) {
+                    return Ok(edit.value().unwrap_or_default());
+                }
+            }
+        }
+        if let Some((_, value)) = cases::staged_amount(self, ledger, owner, material, meter)? {
+            return Ok(value);
+        }
+        let mut values = None;
+        if let Some(rows) = hot_ledgers {
+            meter.lookup(rows.len(), owner.len())?;
+            values = rows.get(ledger);
+        }
+        if values.is_none() {
+            let retained = &self.world.material_ledgers;
+            meter.lookup(retained.len(), owner.len())?;
+            values = retained.get(ledger);
+        }
+        if let Some(values) = values {
+            meter.lookup(values.len(), material.len())?;
+            Ok(values.get(material).copied().unwrap_or_default())
+        } else {
+            Ok(0)
+        }
     }
 
     /// Borrow earlier authoritative governance rows in application order.
