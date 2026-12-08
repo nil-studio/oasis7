@@ -280,6 +280,7 @@ pub(super) fn apply_hot_close(
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     /// Prepare an already sourced system observation. The active Runtime tail
     /// owns the event cursor and hash, and this path checks their close binding.
+    // dark: #8600
     pub fn prepare_organization_activity_close(
         &mut self,
         read: OrganizationAvailabilityRead<'_>,

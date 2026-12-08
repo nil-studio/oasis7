@@ -59,6 +59,7 @@ impl<'a> OrganizationAvailabilityRead<'a> {
 
     /// Borrow accepted organization and economic changes in application order.
     /// Rows supplied by `with_staged_registrations` precede this sequence.
+    // dark: #8600
     pub fn with_staged_activity(mut self, activity: &'a [OrganizationActivityStage<'a>]) -> Self {
         self.activity = activity;
         self
