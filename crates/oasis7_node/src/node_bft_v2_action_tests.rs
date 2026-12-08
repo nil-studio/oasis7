@@ -161,6 +161,7 @@ fn v2_governance_action_uses_parent_admission_and_survives_proposal_selection() 
         .pending_consensus_actions
         .lock()
         .expect("pending queue lock");
+    let original_ptr = pending[0].payload_cbor.as_ptr();
     let schedule = genesis_schedule(&binding).expect("genesis schedule");
     let (proposal_actions, rejected) = NodeRuntime::canonicalize_bft_v2_local_actions(
         &mut pending,
@@ -174,6 +175,8 @@ fn v2_governance_action_uses_parent_admission_and_survives_proposal_selection() 
     assert_eq!(proposal_actions.len(), 1);
     assert_eq!(proposal_actions[0].action_id, 7);
     assert_eq!(proposal_actions[0].payload_cbor, payload);
+    assert_eq!(pending[0].payload_cbor.as_ptr(), original_ptr);
+    assert_ne!(proposal_actions[0].payload_cbor.as_ptr(), original_ptr);
     let batches = validated_batches.lock().expect("batch log lock");
     assert_eq!(batches.last().expect("candidate batch"), &proposal_actions);
     assert_eq!(legacy_preflight_calls.load(Ordering::SeqCst), 0);
