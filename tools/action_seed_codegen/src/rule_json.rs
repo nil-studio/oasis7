@@ -46,7 +46,7 @@ fn render(model: &Model) -> Result<BTreeMap<String, String>, String> {
                 let macro_name = "json_struct";
                 source += &format!("{macro_name}!({ty}, {name:?}, {} {{\n", a.deny_unknown);
                 for f in &fields.named {
-                    source += &field(&model, path, f, 4)?;
+                    source += &field(model, path, f, 4)?;
                 }
                 source += "});\n\n";
             }
@@ -80,7 +80,7 @@ fn render(model: &Model) -> Result<BTreeMap<String, String>, String> {
                         Fields::Named(f) => {
                             source += "{\n";
                             for field_value in &f.named {
-                                source += &field(&model, path, field_value, 4)?;
+                                source += &field(model, path, field_value, 4)?;
                             }
                             source += "},\n";
                         }
@@ -124,7 +124,7 @@ fn write_files(
                 ));
             }
         } else {
-            std::fs::create_dir_all(&directory).map_err(|e| e.to_string())?;
+            std::fs::create_dir_all(directory).map_err(|e| e.to_string())?;
             std::fs::write(path, source).map_err(|e| e.to_string())?;
         }
     }

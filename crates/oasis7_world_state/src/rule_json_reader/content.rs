@@ -53,13 +53,13 @@ impl<'de> Deserializer<'de> for Borrowed<'de> {
         _variants: &'static [&'static str],
         visitor: V,
     ) -> Result<V::Value> {
-        if let Value::Object(map) = self.0 {
-            if map.len() != 1 {
-                return Err(Error::invalid_value(
-                    de::Unexpected::Map,
-                    &Expected("map with a single key"),
-                ));
-            }
+        if let Value::Object(map) = self.0
+            && map.len() != 1
+        {
+            return Err(Error::invalid_value(
+                de::Unexpected::Map,
+                &Expected("map with a single key"),
+            ));
         }
         self.deserialize_any(EnumVisitor(visitor))
     }

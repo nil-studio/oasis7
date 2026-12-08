@@ -74,12 +74,102 @@ fn actions() -> Vec<Value> {
     values
 }
 
+#[derive(Clone, Debug)]
+enum JsonPathPart {
+    Key(String),
+    Index(usize),
+}
+
+// Shape discovery uses only the historical JSON DTO. Sorted object keys make
+// the capped selection deterministic even when preserve_order changes Map.
+// At most 92 * 64 * 10 = 58,880 paired cases, with path depth <= 8.
+fn mutation_paths(source: &Value) -> Vec<Vec<JsonPathPart>> {
+    fn visit(value: &Value, path: &mut Vec<JsonPathPart>, out: &mut Vec<Vec<JsonPathPart>>) {
+        if out.len() == 64 {
+            return;
+        }
+        out.push(path.clone());
+        if path.len() == 8 {
+            return;
+        }
+        match value {
+            Value::Array(values) => {
+                for (index, value) in values.iter().enumerate() {
+                    if out.len() == 64 {
+                        break;
+                    }
+                    path.push(JsonPathPart::Index(index));
+                    visit(value, path, out);
+                    path.pop();
+                }
+            }
+            Value::Object(fields) => {
+                let mut keys: Vec<_> = fields.keys().collect();
+                keys.sort();
+                for key in keys {
+                    if out.len() == 64 {
+                        break;
+                    }
+                    path.push(JsonPathPart::Key(key.clone()));
+                    visit(&fields[key], path, out);
+                    path.pop();
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut paths = Vec::new();
+    visit(source, &mut Vec::new(), &mut paths);
+    assert!(!paths.is_empty() && paths.len() <= 64);
+    paths
+}
+
+fn shape_mutations(tag: &str, source: &Value) -> usize {
+    let replacements = [
+        ("null", Value::Null),
+        ("bool", json!(false)),
+        ("zero", json!(0)),
+        ("negative", json!(-1)),
+        ("fraction", json!(0.5)),
+        ("empty-string", json!("")),
+        ("empty-array", json!([])),
+        ("one-array", json!([0])),
+        ("empty-map", json!({})),
+        ("one-map", json!({"x":0})),
+    ];
+    let paths = mutation_paths(source);
+    for path in &paths {
+        for (name, replacement) in &replacements {
+            let mut action = source.clone();
+            let mut node = &mut action;
+            for part in path {
+                node = match part {
+                    JsonPathPart::Key(key) => node.as_object_mut().unwrap().get_mut(key).unwrap(),
+                    JsonPathPart::Index(index) => &mut node.as_array_mut().unwrap()[*index],
+                };
+            }
+            *node = replacement.clone();
+            // Even an identical replacement is tested. Accept/reject is never
+            // inferred from the mutation kind or from the destination schema.
+            let _ = paired(
+                &format!("shape/{tag}/path={path:?}/mutation={name}"),
+                decision(action),
+            );
+        }
+    }
+    paths.len() * replacements.len()
+}
+
 #[test]
 fn rule_value_all_92_actions_and_nested_legacy_families() {
+    let mut mutation_count = 0;
     for action in actions() {
         let tag = action["type"].as_str().unwrap().to_owned();
-        paired(&format!("all92/{tag}"), decision(action)).unwrap();
+        paired(&format!("all92/{tag}"), decision(action.clone())).unwrap();
+        mutation_count += shape_mutations(&tag, &action);
     }
+    assert!((92 * 10..=92 * 64 * 10).contains(&mutation_count));
+    eprintln!("rule Action fixture shape mutations executed={mutation_count} cap=58880 depth=8");
     let optional: Vec<Value> = serde_json::from_str(OPTIONAL).unwrap();
     assert_eq!(optional.len(), 4);
     for (n, action) in optional.into_iter().enumerate() {
@@ -111,6 +201,85 @@ fn rule_value_actual_object_order_adjacent_data_first_and_sequences() {
         // Some custom-owner sequence shapes are rejected by the old codec;
         // preserve that exact result rather than assume all structs accept it.
         let _ = paired(raw, source);
+    }
+    // An adjacent enum's sequence starts with a variant *identifier*, whereas
+    // its object tag value uses enum deserialization. Do not reuse the latter
+    // (which can accept a single-key unit map) for the former.
+    let move_data = json!({"agent_id":"a","to":{"x_cm":1,"y_cm":2,"z_cm":3}});
+    for tag in [
+        json!({"MoveAgent":null}),
+        json!({"MoveAgent":{}}),
+        json!({"MoveAgent":{"not_unit":true}}),
+        json!({"not-an-action":null}),
+        json!({"MoveAgent":null,"RegisterAgent":null}),
+        json!(0),
+        json!(3),
+        json!(91),
+        json!(92),
+        json!(u64::MAX),
+    ] {
+        for payload in [move_data.clone(), json!(false)] {
+            let _ = paired(
+                &format!("adjacent-identifier/sequence/{tag}/{payload}"),
+                decision(json!([tag.clone(), payload.clone()])),
+            );
+            for data_first in [true, false] {
+                let tag_wire = serde_json::to_string(&tag).unwrap();
+                let data_wire = serde_json::to_string(&payload).unwrap();
+                let action = if data_first {
+                    format!(r#"{{"data":{data_wire},"type":{tag_wire}}}"#)
+                } else {
+                    format!(r#"{{"type":{tag_wire},"data":{data_wire}}}"#)
+                };
+                let raw =
+                    format!(r#"{{"action_id":7,"verdict":"modify","override_action":{action}}}"#);
+                let _ = paired(
+                    &format!("adjacent-identifier/object/{tag}/data-first={data_first}"),
+                    serde_json::from_str(&raw).unwrap(),
+                );
+            }
+        }
+    }
+    let estate_data =
+        json!({"organization_id":"o","material":"m","amount":1,"held_in_trust":false});
+    for tag in [
+        json!({"DepositOrganizationEstate":null}),
+        json!({"DepositOrganizationEstate":{}}),
+        json!({"DepositOrganizationEstate":{"not_unit":true}}),
+        json!({"not-a-rule":null}),
+        json!({"DepositOrganizationEstate":null,"OpenOrganizationProtection":null}),
+        json!(0),
+        json!(5),
+        json!(999),
+        json!(u64::MAX),
+    ] {
+        for payload in [estate_data.clone(), json!(false)] {
+            let commands = [
+                json!([tag.clone(), payload.clone()]),
+                json!({"kind":tag.clone(),"data":payload.clone()}),
+            ];
+            for (shape, command) in commands.into_iter().enumerate() {
+                let command_wire = serde_json::to_string(&command).unwrap();
+                let data =
+                    format!(r#"{{"actor_id":"a","request_id":"r","command":{command_wire}}}"#);
+                for data_first in [true, false] {
+                    let action = if data_first {
+                        format!(r#"{{"data":{data},"type":"WorldRule"}}"#)
+                    } else {
+                        format!(r#"{{"type":"WorldRule","data":{data}}}"#)
+                    };
+                    let raw = format!(
+                        r#"{{"action_id":7,"verdict":"modify","override_action":{action}}}"#
+                    );
+                    let _ = paired(
+                        &format!(
+                            "nested-adjacent-identifier/{tag}/shape={shape}/outer-data-first={data_first}"
+                        ),
+                        serde_json::from_str(&raw).unwrap(),
+                    );
+                }
+            }
+        }
     }
     // ContentDeserializer accepts an empty map as unit whereas direct Value
     // unit deserialization does not. Adjacent data-first capture can therefore
@@ -234,6 +403,22 @@ fn rule_value_defaults_null_unknown_and_resource_maps() {
     ] {
         let _ = paired(raw, serde_json::from_str(raw).unwrap());
     }
+    // ResourceDelta's actual owner is a one-field struct (entries required).
+    // Exercise original sequence length diagnostics, including singular element,
+    // independently of any generated field count or expected-message helper.
+    for cost in [
+        json!([]),
+        json!([{}]),
+        json!([{}, null]),
+        json!([null]),
+        json!([0]),
+        json!([{"data":-1}]),
+    ] {
+        let _ = paired(
+            &format!("ResourceDelta/one-field-sequence/{cost}"),
+            json!({"action_id":7,"verdict":"allow","cost":cost}),
+        );
+    }
     let long = "\0\n界\\\"".repeat(2048);
     paired(
         "long-notes",
@@ -326,18 +511,62 @@ fn rule_value_multiple_invalid_fields_preserve_precise_original_error_order() {
 
 #[test]
 fn rule_value_nested_json_number_and_feature_sensitive_private_keys() {
-    for raw in [
-        r#"null"#,
-        r#"{"z":-0.0,"a":[1.25,18446744073709551615,"界"]}"#,
-        r#"{"$serde_json::private::Number":"1.2500"}"#,
-        r#"{"$serde_json::private::Number":false}"#,
-        r#"{"$serde_json::private::RawValue":"{\"x\":1}"}"#,
-        r#"{"$serde_json::private::RawValue":"{\"x\":1} trailing"}"#,
-        r#"{"!first":0,"$serde_json::private::RawValue":"{\"x\":1}"}"#,
-    ] {
-        let payload: Value = serde_json::from_str(raw).unwrap();
+    // Build private-key objects as actual input DTO Values. Parsing their JSON
+    // text can itself invoke Number/RawValue magic and reject/normalize the
+    // adversarial object before either Rule decoder is called.
+    let object = |fields: Vec<(&str, Value)>| {
+        Value::Object(
+            fields
+                .into_iter()
+                .map(|(key, value)| (key.to_owned(), value))
+                .collect(),
+        )
+    };
+    let inputs = [
+        ("null", Value::Null),
+        (
+            "nested-number-values",
+            serde_json::from_str(r#"{"z":-0.0,"a":[1.25,18446744073709551615,"界"]}"#).unwrap(),
+        ),
+        (
+            "private-Number-text",
+            object(vec![(
+                "$serde_json::private::Number",
+                Value::String("1.2500".into()),
+            )]),
+        ),
+        (
+            "private-Number-bool",
+            object(vec![("$serde_json::private::Number", Value::Bool(false))]),
+        ),
+        (
+            "private-RawValue-valid",
+            object(vec![(
+                "$serde_json::private::RawValue",
+                Value::String(r#"{"x":1}"#.into()),
+            )]),
+        ),
+        (
+            "private-RawValue-trailing",
+            object(vec![(
+                "$serde_json::private::RawValue",
+                Value::String(r#"{"x":1} trailing"#.into()),
+            )]),
+        ),
+        (
+            "nonfirst-private-RawValue",
+            object(vec![
+                ("!first", json!(0)),
+                (
+                    "$serde_json::private::RawValue",
+                    Value::String(r#"{"x":1}"#.into()),
+                ),
+            ]),
+        ),
+    ];
+    for (label, payload) in inputs {
         let _ = paired(
-            raw,
+            label,
             decision(
                 json!({"type":"BodyAction","data":{"agent_id":"a","kind":"fixture","payload":payload}}),
             ),
