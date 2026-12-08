@@ -966,58 +966,85 @@ _JSON_FEATURES_LOCAL_MANIFESTS = frozenset(
         'oasis7_proto', 'oasis7_wasm_abi', 'oasis7_world_state',
     )
 )
-_JSON_FEATURES_EXACT_PATHS = frozenset((
-    'Cargo.toml',
+_JSON_FEATURES_DIRECT_EXACT_PATHS = frozenset((
     'Cargo.lock',
     'rust-toolchain.toml',
     '.cargo/config',
     '.cargo/config.toml',
     'build.rs',
+    'scripts/ci-tests.sh',
+    'scripts/ci-local-check-command.py',
+    'scripts/check-local.py',
     'crates/oasis7_world_state/src/control_page_cbor.rs',
     'crates/oasis7_world_state/src/control_page_read.rs',
     'crates/oasis7_world_state/src/indexed_actions.rs',
     'crates/oasis7_world_state/src/world_event_reader.rs',
     'crates/oasis7_world_state/src/rules.rs',
 ))
-_JSON_FEATURES_PREFIXES = (
+_JSON_FEATURES_EXACT_PATHS = _JSON_FEATURES_DIRECT_EXACT_PATHS | frozenset((
+    'Cargo.toml',
+))
+_JSON_FEATURES_DIRECT_PREFIXES = (
     'tools/action_seed_codegen/',
-    'scripts/',
-    '.github/',
     'crates/oasis7_world_state/src/action_reader',
     'crates/oasis7_world_state/src/module_output_wire',
     'crates/oasis7_world_state/src/rule_json_reader',
     'crates/oasis7_agent_api/src/world_action/test_data/',
     'fixtures/action_serde_v2/',
 )
+_JSON_FEATURES_PREFIXES = _JSON_FEATURES_DIRECT_PREFIXES + (
+    'scripts/',
+    '.github/',
+)
 
-def _load_requires_full_json_features_path():
+def _fallback_normalize_json_path(path):
+    if not isinstance(path, str) or not path or any(0xDC80 <= ord(ch) <= 0xDCFF for ch in path):
+        return None
+    normalized = path.replace('\\', '/')
+    if normalized.startswith('/') or '//' in normalized:
+        return None
+    while normalized.startswith('./'):
+        normalized = normalized[2:]
+    normalized = normalized.rstrip('/')
+    if (not normalized or normalized in ('.', '..')
+            or '/./' in f'/{normalized}/' or '/../' in f'/{normalized}/'):
+        return None
+    return normalized
+
+def _fallback_requires_direct_full(path):
+    normalized = _fallback_normalize_json_path(path)
+    if normalized is None:
+        return True
+    if normalized in _JSON_FEATURES_DIRECT_EXACT_PATHS or normalized in _JSON_FEATURES_LOCAL_MANIFESTS:
+        return True
+    if normalized.endswith(('/Cargo.lock', '/build.rs')):
+        return True
+    return normalized.startswith(_JSON_FEATURES_DIRECT_PREFIXES)
+
+def _fallback_requires_full(path):
+    normalized = _fallback_normalize_json_path(path)
+    if normalized is None:
+        return True
+    if normalized in _JSON_FEATURES_EXACT_PATHS or normalized in _JSON_FEATURES_LOCAL_MANIFESTS:
+        return True
+    if normalized.endswith(('/Cargo.lock', '/build.rs')):
+        return True
+    return normalized.startswith(_JSON_FEATURES_PREFIXES)
+
+def _load_json_features_path_classifiers():
     runner_env = os.environ.get('OASIS7_LOCAL_CHECK_COMMAND_RUNNER', '')
     helper = Path(runner_env) if runner_env else (driver_dir / 'ci-local-check-command.py')
     if helper.is_file():
         spec = importlib.util.spec_from_file_location('local_cmd_helper', helper)
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
-        return mod.requires_full_json_features_path
-    def _fallback(path):
-        if not isinstance(path, str) or not path or any(0xDC80 <= ord(ch) <= 0xDCFF for ch in path):
-            return True
-        normalized = path.replace('\\', '/')
-        if normalized.startswith('/') or '//' in normalized:
-            return True
-        while normalized.startswith('./'):
-            normalized = normalized[2:]
-        normalized = normalized.rstrip('/')
-        if (not normalized or normalized in ('.', '..')
-                or '/./' in f'/{normalized}/' or '/../' in f'/{normalized}/'):
-            return True
-        if normalized in _JSON_FEATURES_EXACT_PATHS or normalized in _JSON_FEATURES_LOCAL_MANIFESTS:
-            return True
-        if normalized.endswith(('/Cargo.lock', '/build.rs')):
-            return True
-        return normalized.startswith(_JSON_FEATURES_PREFIXES)
-    return _fallback
+        return (
+            mod.requires_full_json_features_path,
+            getattr(mod, 'requires_direct_full_json_features_path', _fallback_requires_direct_full),
+        )
+    return _fallback_requires_full, _fallback_requires_direct_full
 
-_requires_full_json_features_path = _load_requires_full_json_features_path()
+_requires_full_json_features_path, _requires_direct_full_json_features_path = _load_json_features_path_classifiers()
 
 def _git_out(args):
     return subprocess.check_output(
@@ -1034,12 +1061,17 @@ def _is_ancestor(older, newer):
 def _resolve_json_features_tier():
     if 'action_seed_codegen' not in profiles:
         return 'full'
-    if (not plan_input or expanded or plan.get('scope') != 'targeted'
-            or plan.get('test_policy_changed') is not False):
+    if not plan_input or plan.get('scope') != 'targeted' or type(plan.get('test_policy_changed')) is not bool:
         return 'full'
-    allowed_exec = ('pr-fast', 'main-fast', None) if local_check else ('pr-fast', 'main-fast')
-    if plan.get('execution_profile') not in allowed_exec:
-        return 'full'
+    policy_changed = bool(expanded) or plan.get('test_policy_changed') is True
+    exec_profile = plan.get('execution_profile')
+    if policy_changed:
+        if local_check or exec_profile != 'pr-fast':
+            return 'full'
+    else:
+        allowed_exec = ('pr-fast', 'main-fast', None) if local_check else ('pr-fast', 'main-fast')
+        if exec_profile not in allowed_exec:
+            return 'full'
     sha_re = re.compile(r'^[0-9a-f]{40}$')
     try:
         changed = set()
@@ -1105,9 +1137,14 @@ def _resolve_json_features_tier():
                     changed.add(entry.decode('utf-8', errors='surrogateescape'))
     except (OSError, subprocess.SubprocessError):
         return 'full'
-    if not changed or any(_requires_full_json_features_path(p) for p in changed):
+    if not changed:
         return 'full'
-    return 'required'
+    if not policy_changed and not any(_requires_full_json_features_path(p) for p in changed):
+        return 'required'
+    if (not local_check and exec_profile == 'pr-fast'
+            and not any(_requires_direct_full_json_features_path(p) for p in changed)):
+        return 'fast'
+    return 'full'
 
 resolved_json_features_tier = _resolve_json_features_tier()
 for profile in sorted(profiles):
@@ -1178,8 +1215,12 @@ PY
         run_cargo_clippy -p "$profile" --all-targets --locked
         if [[ "$json_features_tier" == required ]]; then
           run "$(cd "$driver_dir/.." && pwd)/tools/action_seed_codegen/check-json-features.py" --tier required
+        elif [[ "$json_features_tier" == fast ]]; then
+          OASIS7_ACTION_JSON_FEATURES_VERIFIED_TIER=fast \
+            run "$(cd "$driver_dir/.." && pwd)/tools/action_seed_codegen/check-json-features.py"
         else
-          run "$(cd "$driver_dir/.." && pwd)/tools/action_seed_codegen/check-json-features.py"
+          OASIS7_ACTION_JSON_FEATURES_VERIFIED_TIER=full \
+            run "$(cd "$driver_dir/.." && pwd)/tools/action_seed_codegen/check-json-features.py"
         fi
         complete_targets=true
         ;;

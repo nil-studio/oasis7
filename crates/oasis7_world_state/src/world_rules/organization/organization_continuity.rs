@@ -20,6 +20,18 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "organization_continuity_commands.rs"]
 mod commands;
 
+#[path = "organization_availability.rs"]
+mod availability;
+#[path = "organization_availability_manifest.rs"]
+mod availability_manifest;
+use availability::apply_availability_change;
+pub use availability::{
+    OrganizationAvailabilityChange, OrganizationAvailabilityDelta, OrganizationAvailabilityError,
+    OrganizationAvailabilityIntervalChange, OrganizationAvailabilityRead,
+    OwnedOrganizationAvailabilityDelta,
+};
+use availability_manifest::availability_manifest_root;
+
 #[path = "organization_continuity_types.rs"]
 mod types;
 pub use types::*;
@@ -32,16 +44,21 @@ fn accounted_through(
     continuity: &OrganizationContinuityStateV1,
     registration: &OrganizationRegistrationV1,
 ) -> u64 {
+    accounted_through_interval(
+        continuity
+            .availability
+            .get(&registration.organization_id)
+            .and_then(|intervals| intervals.last())
+            .map(|interval| interval.through_world_tick),
+        registration,
+    )
+}
+
+fn accounted_through_interval(last: Option<u64>, registration: &OrganizationRegistrationV1) -> u64 {
     registration
         .last_accounted_world_tick
         .max(registration.enabled_at_world_tick)
-        .max(
-            continuity
-                .availability
-                .get(&registration.organization_id)
-                .and_then(|intervals| intervals.last())
-                .map_or(0, |interval| interval.through_world_tick),
-        )
+        .max(last.unwrap_or_default())
 }
 
 fn activity_evidence_complete(registration: &OrganizationRegistrationV1, through: u64) -> bool {

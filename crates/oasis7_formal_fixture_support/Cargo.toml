@@ -6,4 +6,10 @@ license = "MIT"
 publish = false
 
 [dependencies]
-oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }
+oasis7_formal_protocol = { path = "../oasis7_formal_protocol" }
+oasis7_formal_fixture_source = { path = "../oasis7_formal_fixture_source" }
+oasis7_proto = { path = "../oasis7_proto" }
+blake3 = "1"
+hex = "0.4"
+ed25519-dalek = "3"
+serde_json = "1"
