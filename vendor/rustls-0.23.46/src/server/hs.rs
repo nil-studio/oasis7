@@ -828,7 +828,7 @@ mod tests {
 
         let provider = Arc::new(crate::crypto::CryptoProvider {
             cipher_suites: vec![TLS13_AES_128_GCM_SHA256, TLS13_AES_256_GCM_SHA384],
-            ..super::provider::default_provider()
+            ..provider::default_provider()
         });
         let mut config = ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&crate::version::TLS13])
