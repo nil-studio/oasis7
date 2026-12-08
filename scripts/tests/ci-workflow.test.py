@@ -2186,7 +2186,7 @@ class WorkerToolCache(unittest.TestCase):
             self.assertEqual(len(selected), 1)
             verify = selected[0]
             self.assertIn('id: worker-image-meta', verify)
-            self.assertIn("if: matrix.execution == 'image'", verify)
+            self.assertIn("if: matrix.execution == 'image' || matrix.execution == 'image-rest'", verify)
             self.assertIn('timeout-minutes: 2', verify)
             for text in ('selection.json', 'workspace_support_profile_version',
                          'oasis7_dev_test_worker', '/opt/oasis7-worker',
@@ -2196,9 +2196,9 @@ class WorkerToolCache(unittest.TestCase):
             self.assertNotIn('GH_TOKEN:', job)
             self.assertNotIn('continue-on-error:', verify)
             expr = re.search(r'^        if: (.*)$', verify, re.M)[1]
-            for mode in ('host', 'image'):
+            for mode in ('host', 'image', 'image-action-seed', 'image-rest'):
                 values = {'matrix.execution': mode}
-                self.assertEqual(effective_job_condition(expr, values, ['success']), mode == 'image')
+                self.assertEqual(effective_job_condition(expr, values, ['success']), mode in ('image', 'image-rest'))
                 self.assertFalse(effective_job_condition(expr, values, ['failure']))
             self.assertIn('WORKER_TOOL_ROOT: ${{ steps.worker-image-meta.outputs.root }}', job)
             execute = workflow_step_script(job, 'Execute selected group')
