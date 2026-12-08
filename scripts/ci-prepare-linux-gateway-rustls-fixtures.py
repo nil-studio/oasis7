@@ -18,7 +18,7 @@ FIXTURES = {
 }
 
 
-def stage_candidate(stage: Path) -> None:
+def stage_candidate(stage: Path) -> dict[Path, str]:
     repo_root = Path(__file__).resolve().parents[1]
     tree = subprocess.check_output(
         ['git', 'ls-tree', '-rz', '--full-tree', 'HEAD', '--', str(VENDOR_DIRECTORY), 'rust-toolchain.toml'],
@@ -26,6 +26,7 @@ def stage_candidate(stage: Path) -> None:
     )
     # Read the committed blobs directly. Git archive export attributes must
     # never substitute or omit a file whitelisted by the selector.
+    expected = {}
     for entry in tree.rstrip(b'\0').split(b'\0'):
         metadata, filename = entry.split(b'\t', 1)
         mode, kind, blob = metadata.decode('ascii').split()
@@ -34,12 +35,15 @@ def stage_candidate(stage: Path) -> None:
             raise SystemExit(f'Invalid Rustls test source entry: {path}')
         destination = stage / path
         destination.parent.mkdir(parents=True, exist_ok=True)
+        contents = subprocess.check_output(['git', 'cat-file', 'blob', blob], cwd=repo_root)
         with destination.open('xb') as output:
-            subprocess.run(['git', 'cat-file', 'blob', blob], cwd=repo_root, stdout=output, check=True)
+            output.write(contents)
+        expected[path] = hashlib.sha256(contents).hexdigest()
+    return expected
 
 
 def prepare(stage: Path) -> None:
-    stage_candidate(stage)
+    expected = stage_candidate(stage)
     upstream_archive = stage / 'upstream.tar.gz'
     subprocess.run(
         [
@@ -59,6 +63,16 @@ def prepare(stage: Path) -> None:
     subprocess.run(['tar', '-xzf', upstream_archive, '-C', stage, *fixture_paths], check=True)
     for source, destination in FIXTURES.items():
         shutil.copytree(stage / prefix / source, stage / destination)
+
+    # Verify the exact Cargo inputs after fixture installation and before the
+    # driver invokes Cargo from this directory.
+    for path, digest in expected.items():
+        staged = stage / path
+        if staged.is_symlink() or hashlib.sha256(staged.read_bytes()).hexdigest() != digest:
+            raise SystemExit(f'Staged Rustls input differs from the committed blob: {path}')
+    staged_sources = {path.relative_to(stage) for path in (stage / VENDOR_DIRECTORY).rglob('*.rs')}
+    if staged_sources != {path for path in expected if path.suffix == '.rs'}:
+        raise SystemExit('Staged Rustls source inventory differs from the committed tree')
 
 
 if __name__ == '__main__':

@@ -2431,7 +2431,7 @@ run_rust_baseline() {
       local stage
       stage=$(mktemp -d)
       trap 'rm -rf -- "$stage"' EXIT
-      run python3 ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"
+      run python3 -I ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"
       export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"
       cd "$stage"
       run_cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring,tls12 --lib
