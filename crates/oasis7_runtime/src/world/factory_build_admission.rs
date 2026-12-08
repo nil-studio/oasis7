@@ -1,5 +1,5 @@
 //! The original BuildFactory admission order over Hot or paid latest rows.
-use super::paged_actions::PagedActionError;
+use super::{paged_actions::PagedActionError, paid_diagnostic};
 use crate::{ActionId, DomainEvent, RejectReason, WorldError, WorldState, WorldTime};
 use oasis7_agent_api::{
     world_action::MaterialLedgerId, world_quote::FactoryBuildPowerObligationV1,
@@ -12,7 +12,7 @@ use oasis7_world_state::control_page_cbor::{
 };
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fmt::{self, Write},
+    fmt,
 };
 
 #[derive(Clone, Copy)]
@@ -167,57 +167,22 @@ fn lookup(read: &mut impl AdmissionRead, rows: usize, key: &str) -> PaidResult<(
     read.charge(comparisons as u64, mul(comparisons, add(key.len(), 1)?)?)
 }
 
-struct MeasureText<F> {
-    charge: F,
-    length: usize,
-    error: Option<PagedActionError>,
-}
-
-impl<F: FnMut(u64, usize) -> PaidResult<()>> Write for MeasureText<F> {
-    fn write_str(&mut self, segment: &str) -> fmt::Result {
-        match (self.charge)(1, segment.len()).and_then(|()| add(self.length, segment.len())) {
-            Ok(length) => {
-                self.length = length;
-                Ok(())
-            }
-            Err(error) => {
-                self.error = Some(error);
-                Err(fmt::Error)
-            }
-        }
-    }
-}
-
-fn measure_note(
-    args: fmt::Arguments<'_>,
-    charge: impl FnMut(u64, usize) -> PaidResult<()>,
-) -> PaidResult<usize> {
-    let mut measured = MeasureText {
-        charge,
-        length: 0,
-        error: None,
-    };
-    fmt::write(&mut measured, args).map_err(|_| measured.error.take().unwrap_or_else(invalid))?;
-    (measured.charge)(1, measured.length)?;
-    Ok(measured.length)
-}
-
-fn write_note<H>(args: fmt::Arguments<'_>, length: usize, fee: H) -> PaidResult<RuleNote<H>> {
-    let mut text = String::with_capacity(length);
-    if text.capacity() != length {
-        return Err(invalid());
-    }
-    fmt::write(&mut text, args).map_err(|_| invalid())?;
-    Ok(RuleNote { text, _fee: fee })
-}
+const DIAGNOSTIC_ALLOCATION: &str = "factory build admission capacity";
 
 fn format_note<R: AdmissionRead>(
     read: &mut R,
     args: fmt::Arguments<'_>,
 ) -> PaidResult<RuleNote<R::Hold>> {
-    let length = measure_note(args, |visits, bytes| read.charge(visits, bytes))?;
+    let length = paid_diagnostic::measure(
+        args,
+        |visits, bytes| read.charge(visits, bytes),
+        DIAGNOSTIC_ALLOCATION,
+    )?;
     let fee = read.hold(length)?;
-    write_note(args, length, fee)
+    Ok(RuleNote {
+        text: paid_diagnostic::write(args, length, DIAGNOSTIC_ALLOCATION)?,
+        _fee: fee,
+    })
 }
 
 pub(super) fn paid_build_replay_error<C: FnMut() -> bool>(
@@ -225,19 +190,16 @@ pub(super) fn paid_build_replay_error<C: FnMut() -> bool>(
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> PaidResult<PagedActionError> {
-    let length = measure_note(format_args!("{failure}"), |visits, bytes| {
-        ctx.charge_work(visits, u64::try_from(bytes).map_err(|_| invalid())?)?;
-        Ok(())
-    })?;
-    let bytes = add(std::mem::size_of::<WorldError>(), length)?;
-    if bytes > maximum {
-        return Err(invalid());
-    }
-    let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
-    let note = write_note(format_args!("{failure}"), length, fee)?;
+    let (reason, fee) = paid_diagnostic::prepare(
+        format_args!("{failure}"),
+        std::mem::size_of::<WorldError>(),
+        maximum,
+        DIAGNOSTIC_ALLOCATION,
+        ctx,
+    )?;
     Ok(super::effect_event_stage::StageError::PaidWorld {
-        error: WorldError::ResourceBalanceInvalid { reason: note.text },
-        _fee: note._fee,
+        error: WorldError::ResourceBalanceInvalid { reason },
+        _fee: fee,
     }
     .into())
 }
