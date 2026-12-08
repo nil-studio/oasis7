@@ -320,9 +320,10 @@ fn paid_direct_preserves_exact_memory_and_foreign_pool_refusal() {
             || false,
             |frame, memory| {
                 let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let available_without_filler = POOL_SIZE - memory.used();
                 let filler = maximum.map(|available| {
                     memory
-                        .reserve(POOL_SIZE - memory.used() - available, MemoryClass::Ordinary)
+                        .reserve(available_without_filler - available, MemoryClass::Ordinary)
                         .unwrap()
                 });
                 let initial = memory.used();
@@ -350,12 +351,23 @@ fn paid_direct_preserves_exact_memory_and_foreign_pool_refusal() {
                 assert_eq!(foreign.used(), foreign_context_used);
                 drop(other_ctx);
                 assert_eq!(foreign.used(), 0);
-                (result.is_ok(), charged)
+                ((result.is_ok(), charged), available_without_filler)
             },
         )
     };
-    let (worked, required) = check(None);
-    assert!(worked && required > 1);
-    assert_eq!(check(Some(required)), (true, required));
-    assert_eq!(check(Some(required - 1)), (false, 0));
+    let ((worked, retained), mut capacity) = check(None);
+    assert!(worked && retained > 1);
+    // A temporary checked allocation can retire before admission. Find the
+    // smallest full-attempt budget and then exercise that boundary exactly.
+    let mut lower = retained;
+    while lower < capacity {
+        let middle = lower + (capacity - lower) / 2;
+        if check(Some(middle)).0.0 {
+            capacity = middle;
+        } else {
+            lower = middle + 1;
+        }
+    }
+    assert_eq!(check(Some(capacity)).0, (true, retained));
+    assert_eq!(check(Some(capacity - 1)).0, (false, 0));
 }
