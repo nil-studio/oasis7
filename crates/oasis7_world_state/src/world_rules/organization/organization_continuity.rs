@@ -47,6 +47,12 @@ pub use activity_close::{
     OwnedOrganizationActivityCloseDelta,
 };
 
+#[path = "organization_atomic_settlement.rs"]
+mod atomic_settlement;
+pub use atomic_settlement::{
+    OrganizationAtomicSettlementDelta, OwnedOrganizationAtomicSettlementDelta,
+};
+
 #[path = "organization_cases.rs"]
 mod cases;
 pub use cases::{
@@ -238,76 +244,7 @@ impl OrganizationContinuityStateV1 {
         now: u64,
         world_binding: Option<&str>,
     ) -> Result<bool, WorldError> {
-        if contract.fulfillment_kind != crate::EconomicContractFulfillmentKind::AtomicExchange
-            || contract.status != crate::EconomicContractStatus::Settled
-            || contract.settlement_success != Some(true)
-            || contract.transfer_amount <= 0
-        {
-            return Ok(false);
-        }
-        let organizations = self
-            .registrations
-            .values()
-            .filter(|registration| {
-                world_binding == Some(registration.world_binding.as_str())
-                    && registration
-                        .activity_sources
-                        .contains_key(&contract.contract_id)
-            })
-            .map(|registration| registration.organization_id.clone())
-            .collect::<Vec<_>>();
-        let mut changed = false;
-        for organization_id in organizations {
-            let valid = self
-                .registrations
-                .get(&organization_id)
-                .is_some_and(|registration| {
-                    registration
-                        .activity_sources
-                        .get(&contract.contract_id)
-                        .is_some_and(|source| {
-                            let terms_match = economic_contract_terms_hash(contract)
-                                .is_ok_and(|hash| hash == source.terms_hash);
-                            let creator_matches =
-                                controller_binding_for(state, &contract.creator_agent_id)
-                                    .is_ok_and(|binding| binding == source.creator_binding);
-                            let counterparty_matches =
-                                controller_binding_for(state, &contract.counterparty_agent_id)
-                                    .is_ok_and(|binding| binding == source.counterparty_binding);
-                            let counterparty_is_external =
-                                counterparty_is_external_to_current_members(
-                                    state,
-                                    &registration.organization_id,
-                                    &contract.counterparty_agent_id,
-                                );
-                            source.world_binding == registration.world_binding
-                                && source.registered_at_world_tick <= now
-                                && contract.creator_agent_id != contract.counterparty_agent_id
-                                && contract.expires_at >= now
-                                && contract.transfer_amount == contract.settlement_amount
-                                && terms_match
-                                && creator_matches
-                                && counterparty_matches
-                                && counterparty_is_external
-                        })
-                });
-            if !valid {
-                if let Some(registration) = self.registrations.get_mut(&organization_id) {
-                    registration.activity_evidence_paused_reason =
-                        Some("activity_source_integrity_failed".into());
-                    changed = true;
-                }
-                continue;
-            }
-            let source_ref = format!("economic-contract-settlement:{}", contract.contract_id);
-            changed |= self.record_activity_from_event(
-                &organization_id,
-                &source_ref,
-                now,
-                OrganizationActivityKindV1::ExternalAtomicExchangeSettlement,
-            )?;
-        }
-        Ok(changed)
+        atomic_settlement::observe_hot(self, state, contract, now, world_binding)
     }
 
     // Preserve the full event-cursor and catalog commitment at this replay boundary.

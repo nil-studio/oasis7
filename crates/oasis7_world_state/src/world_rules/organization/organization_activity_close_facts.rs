@@ -174,13 +174,13 @@ pub(super) fn catalogue<'a>(
     Ok(Catalogue { rows, _fee: fee })
 }
 
-fn latest_receipt<'a>(
+pub(in super::super) fn latest_receipt<'a>(
     read: OrganizationAvailabilityRead<'a>,
     continuity: Option<&'a OrganizationContinuityStateV1>,
     organization_id: &str,
     key: &str,
     meter: &mut Meter<'_>,
-) -> Result<Option<&'a OrganizationActivityReceiptV1>> {
+) -> std::result::Result<Option<&'a OrganizationActivityReceiptV1>, ControlPageError> {
     for stage in read.activity.iter().rev() {
         meter.charge(1, organization_id.len().saturating_add(key.len()))?;
         if let OrganizationActivityStage::Settlement {
