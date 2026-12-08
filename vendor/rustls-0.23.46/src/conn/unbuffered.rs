@@ -517,6 +517,16 @@ impl<Data> WriteTraffic<'_, Data> {
             .eager_send_close_notify(outgoing_tls)
     }
 
+    /// Encrypt a close notification directly into `outgoing_tls`.
+    ///
+    /// If the buffer is too small, retry with the reported capacity. This
+    /// method leaves the output and pending alert state untouched in that case.
+    /// The provider determines whether encrypting the record needs scratch
+    /// allocation. Ring TLS 1.3 writes the record in place.
+    pub fn write_close_notify(&mut self, outgoing_tls: &mut [u8]) -> Result<usize, EncryptError> {
+        self.conn.core.common_state.write_close_notify(outgoing_tls)
+    }
+
     /// Arranges for a TLS1.3 `key_update` to be sent.
     ///
     /// This consumes the `WriteTraffic` state:  to actually send the message,

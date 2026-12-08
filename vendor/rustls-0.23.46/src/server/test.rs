@@ -89,12 +89,9 @@ mod tests {
         CipherSuiteCommon, SupportedCipherSuite, Tls12CipherSuite, Tls13CipherSuite, version,
     };
 
-    #[test]
-    fn unbuffered_tls13_reads_authenticated_bytes_from_the_input_record() {
-        use std::io::Write;
-
+    fn unbuffered_tls13_pair() -> (crate::ClientConnection, crate::server::UnbufferedServerConnection) {
         use crate::server::UnbufferedServerConnection;
-        use crate::unbuffered::{ConnectionState, TLS_RECORD_HEADER_BYTES, record_wire_len};
+        use crate::unbuffered::ConnectionState;
         use crate::{ClientConfig, ClientConnection, RootCertStore};
 
         let provider = Arc::new(super::provider::default_provider());
@@ -154,6 +151,17 @@ mod tests {
         assert!(!client.is_handshaking());
         assert!(inbound.is_empty());
 
+        (client, server)
+    }
+
+    #[test]
+    fn unbuffered_tls13_reads_authenticated_bytes_from_the_input_record() {
+        use std::io::Write;
+
+        use crate::unbuffered::{ConnectionState, TLS_RECORD_HEADER_BYTES, record_wire_len};
+
+        let (mut client, mut server) = unbuffered_tls13_pair();
+        let mut inbound = Vec::new();
         let full_record = [0x5a; 16 * 1024];
         let valid_records = [full_record.as_slice(), b"next".as_slice()];
         for plaintext in valid_records.into_iter().chain([b"tampered".as_slice()]) {
@@ -177,6 +185,55 @@ mod tests {
         *received.last_mut().unwrap() ^= 1;
         assert_eq!(
             server.process_tls_records_borrowed(received).state.unwrap_err(),
+            Error::DecryptError,
+        );
+    }
+
+    #[test]
+    fn unbuffered_tls13_direct_close_can_retry_after_pending_key_update() {
+        use std::io::Write;
+
+        use crate::unbuffered::{ConnectionState, EncryptError, record_wire_len};
+
+        let (mut client, mut server) = unbuffered_tls13_pair();
+        let mut inbound = Vec::new();
+        client.refresh_traffic_keys().unwrap();
+        client.write_tls(&mut inbound).unwrap();
+        let update_bytes = inbound.len();
+        client.writer().write_all(b"later traffic").unwrap();
+        client.write_tls(&mut inbound).unwrap();
+
+        let mut close = [0x5a; 64];
+        let status = server.process_tls_records_borrowed(&mut inbound[..update_bytes]);
+        assert_eq!(status.discard, update_bytes);
+        let ConnectionState::WriteTraffic(mut traffic) = status.state.unwrap() else {
+            panic!("expected an established server with a pending key update");
+        };
+        let Err(EncryptError::InsufficientSize(size)) = traffic.write_close_notify(&mut close[..1])
+        else {
+            panic!("the close record cannot fit a one-byte buffer");
+        };
+        assert_eq!(close, [0x5a; 64]);
+        assert!(!server.has_sent_close_notify);
+        let ConnectionState::WriteTraffic(mut traffic) =
+            server.process_tls_records_borrowed(&mut []).state.unwrap()
+        else {
+            panic!("a short output must not queue a close alert");
+        };
+        let length = traffic.write_close_notify(&mut close).unwrap();
+        assert_eq!(length, size.required_size);
+        let update_len = record_wire_len(&close).unwrap().unwrap();
+        assert!(update_len < length);
+        assert_eq!(record_wire_len(&close[update_len..]).unwrap(), Some(length - update_len));
+        assert!(close[length..].iter().all(|&byte| byte == 0x5a));
+        assert_eq!(traffic.write_close_notify(&mut close).unwrap(), 0);
+        client.read_tls(&mut &close[..length]).unwrap();
+        assert!(client.process_new_packets().unwrap().peer_has_closed());
+
+        let later = &mut inbound[update_bytes..];
+        *later.last_mut().unwrap() ^= 1;
+        assert_eq!(
+            server.process_tls_records_borrowed(later).state.unwrap_err(),
             Error::DecryptError,
         );
     }
