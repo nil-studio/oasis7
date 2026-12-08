@@ -159,3 +159,10 @@ pub use layout::{
     runtime_payload_owned_layout_v1, task_cleanup_request_owned_layout_v1,
     task_closed_owned_layout_v1,
 };
+
+// Native strict candidate, not connected to an active consumer yet.
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "consensus_action_wire_strict.rs"]
+mod strict;
+#[cfg(not(target_arch = "wasm32"))]
+pub use strict::decode_strict_runtime_envelope_v1;
