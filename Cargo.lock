@@ -79,6 +79,7 @@ dependencies = [
  "blake3",
  "proc-macro2",
  "quote",
+ "serde_json",
  "syn 2.0.119",
  "toml",
 ]
@@ -5757,6 +5758,7 @@ dependencies = [
  "oasis7_consensus",
  "oasis7_distfs",
  "oasis7_executable_image",
+ "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
  "oasis7_game_client",
  "oasis7_hosted_access",

@@ -137,6 +137,136 @@ decode_enum!(oasis7_agent_api::world_action::FinalityKeyRotationRoleV1, roundtri
     "NewKeyPossession" => NewKeyPossession,
 });
 
+// Source: crates/oasis7_agent_api/src/game/executor.rs :: GameExecutorBindingV1
+decode_struct!(
+    oasis7_agent_api::game::GameExecutorBindingV1,
+    roundtrip_game_executor_binding_v1 {
+        executor_id: ("executor_id", String, required),
+        executor_public_key: ("executor_public_key", String, required),
+        delegation_generation: (
+            "delegation_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        executor_epoch: (
+            "executor_epoch",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/goal_publish.rs :: GameGoalReferenceV1
+decode_struct!(
+    oasis7_agent_api::game::GameGoalReferenceV1,
+    roundtrip_game_goal_reference_v1 {
+        goal_revision: (
+            "goal_revision",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        goal_ref: ("goal_ref", String, required),
+        prepare_operation_id: ("prepare_operation_id", String, required),
+        publish_operation_id: ("publish_operation_id", String, required),
+        activation_committed_height: (
+            "activation_committed_height",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameOwnStopIntentV2
+decode_struct!(
+    oasis7_agent_api::game::GameOwnStopIntentV2,
+    roundtrip_game_own_stop_intent_v2 {
+        operation_id: ("operation_id", String, required),
+        intent_digest: ("intent_digest", String, required),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameTaskCloseConditionsV2
+decode_struct!(oasis7_agent_api::game::GameTaskCloseConditionsV2, roundtrip_game_task_close_conditions_v2 {
+    exact_initial_active: (
+        "exact_initial_active",
+        oasis7_agent_api::game::GameTaskFenceV1,
+        required
+    ),
+    own_stop_intent: (
+        "own_stop_intent",
+        Option<oasis7_agent_api::game::GameOwnStopIntentV2>,
+        required
+    ),
+});
+
+// Source: crates/oasis7_agent_api/src/game/executor.rs :: GameTaskFenceV1
+decode_struct!(oasis7_agent_api::game::GameTaskFenceV1, roundtrip_game_task_fence_v1 {
+    world_id: ("world_id", String, required),
+    genesis_digest: ("genesis_digest", String, required),
+    branch_id: ("branch_id", String, required),
+    reorg_epoch: ("reorg_epoch", oasis7_agent_api::game::DecimalU64, required),
+    agent_id: ("agent_id", String, required),
+    owner_binding: ("owner_binding", String, required),
+    owner_generation: ("owner_generation", oasis7_agent_api::game::DecimalU64, required),
+    owner_public_key: ("owner_public_key", String, required),
+    task_id: ("task_id", String, required),
+    task_revision: ("task_revision", oasis7_agent_api::game::DecimalU64, required),
+    task_status: ("task_status", oasis7_agent_api::game::GameTaskStatusV1, required),
+    latest_goal_revision: ("latest_goal_revision", oasis7_agent_api::game::DecimalU64, required),
+    active_goal_revision: ("active_goal_revision", oasis7_agent_api::game::DecimalU64, required),
+    active_goal_reference: (
+        "active_goal_reference",
+        Option<oasis7_agent_api::game::GameGoalReferenceV1>,
+        default
+    ),
+    executor_epoch: ("executor_epoch", oasis7_agent_api::game::DecimalU64, required),
+    executor_binding: (
+        "executor_binding",
+        Option<oasis7_agent_api::game::GameExecutorBindingV1>,
+        default
+    ),
+});
+
+// Source: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameTaskRevokeAndCloseV2
+decode_struct!(
+    oasis7_agent_api::game::GameTaskRevokeAndCloseV2,
+    roundtrip_game_task_revoke_and_close_v2 {
+        api_revision: ("api_revision", u32, required),
+        client_operation_id: ("client_operation_id", String, required),
+        custody_account_id: ("custody_account_id", String, required),
+        termination_plan_digest: ("termination_plan_digest", String, required),
+        permitted_branches: (
+            "permitted_branches",
+            oasis7_agent_api::game::GameTaskCloseConditionsV2,
+            required
+        ),
+        signer_public_key: ("signer_public_key", String, required),
+        signer_generation: (
+            "signer_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        signer_nonce: ("signer_nonce", oasis7_agent_api::game::DecimalU64, required),
+        revoke_generation: (
+            "revoke_generation",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+        revoke_nonce: ("revoke_nonce", oasis7_agent_api::game::DecimalU64, required),
+        cleanup_until_ms: (
+            "cleanup_until_ms",
+            oasis7_agent_api::game::DecimalU64,
+            required
+        ),
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/task.rs :: GameTaskStatusV1
+decode_enum!(oasis7_agent_api::game::GameTaskStatusV1, roundtrip_game_task_status_v1, external, "", "", {
+    "suspended" => Suspended,
+    "active" => Active,
+});
+
 // Source: crates/oasis7_proto/src/gameplay_submission_origin.rs :: GameplaySubmissionOrigin
 decode_struct!(oasis7_proto::gameplay_submission_origin::GameplaySubmissionOrigin, roundtrip_gameplay_submission_origin {
     verified_player_id: ("verified_player_id", String, required),

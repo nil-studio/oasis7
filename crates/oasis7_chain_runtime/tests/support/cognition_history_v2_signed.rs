@@ -3,14 +3,9 @@
 use super::signed::{core_budget, facts, put};
 use super::*;
 use oasis7_chain_runtime::incremental_cognition_history_store::persist_cognition_history_view_result_v2;
+use oasis7_formal_fixture_support::fixtures::{self as fixture, incremental};
 use oasis7_formal_protocol::{
-    controlled_authority::{
-        formal::{
-            self,
-            test_fixtures::{self as fixture, incremental},
-        },
-        replicated_protocol::ArtifactRole,
-    },
+    controlled_authority::{formal, replicated_protocol::ArtifactRole},
     incremental_execution::ExecutionFactKindV1,
     incremental_history::{CatalogRootV1, HeaderPreparation},
     incremental_material::{

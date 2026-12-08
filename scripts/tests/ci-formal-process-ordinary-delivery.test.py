@@ -1289,7 +1289,7 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                 encoding='utf-8',
             )
             (pkg_dir / 'tests' / 'suites' / 'sub.rs').write_text(
-                '#[test]\nfn spawns_cli() { let _ = env!("CARGO_BIN_EXE_oasis7_chain_runtime"); }\n',
+                '#[test]\nfn spawns_cli() { let _ = env!("CARGO_BIN_EXE_oasis7_chain_runtime"); let _ = env!("CARGO_BIN_EXE_oasis7_local_server"); }\n',
                 encoding='utf-8',
             )
             (pkg_dir / 'tests' / 'cognition.rs').write_text(
@@ -1342,6 +1342,12 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                     'sha256': 'e' * 64, 'libraries': [], 'tests': [], 'ignored_tests': [],
                     'cwd': 'crates/oasis7_chain_runtime',
                 },
+                'required-executable-oasis7_chain_runtime-bin-oasis7_local_server': {
+                    'package': 'oasis7_chain_runtime', 'target': 'oasis7_local_server', 'target_kind': ['bin'],
+                    'variant': 'required', 'ordinary': False, 'test': False, 'path': 'bin/local-server',
+                    'sha256': '1' * 64, 'libraries': [], 'tests': [], 'ignored_tests': [],
+                    'cwd': 'crates/oasis7_chain_runtime',
+                },
                 'required-executable-oasis7_chain_runtime-bin-oasis7_viewer_demo': {
                     'package': 'oasis7_chain_runtime', 'target': 'oasis7_viewer_demo', 'target_kind': ['bin'],
                     'variant': 'required', 'ordinary': False, 'test': False, 'path': 'bin/viewer-demo',
@@ -1351,10 +1357,14 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
             }
             with patch.object(artifacts, 'ROOT', troot), \
                  patch.object(artifacts, 'snapshot_regressions', return_value=()):
+                local_server = 'required-executable-oasis7_chain_runtime-bin-oasis7_local_server'
+                missing_local_server = {name: artifact for name, artifact in binaries.items() if name != local_server}
+                with self.assertRaisesRegex(ValueError, 'missing Cargo companion.*oasis7_local_server'):
+                    artifacts.annotate_ordinary_companion_executables(missing_local_server)
                 artifacts.annotate_ordinary_companion_executables(binaries)
                 self.assertEqual(
                     binaries['required-test-oasis7_chain_runtime-test-host_api']['cargo_bin_exe_deps'],
-                    ['oasis7_chain_runtime'],
+                    ['oasis7_chain_runtime', 'oasis7_local_server'],
                 )
                 self.assertEqual(
                     binaries['required-test-oasis7_chain_runtime-test-cognition']['cargo_bin_exe_deps'],
@@ -1381,6 +1391,8 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                     if 'required-test-oasis7_chain_runtime-test-host_api' in layout[o]
                 )
                 self.assertIn('required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime', layout[host_owner])
+                self.assertIn(local_server, layout[host_owner])
+                self.assertNotIn(local_server, layout['common'])
                 for other in owners:
                     if other != host_owner:
                         self.assertNotIn('required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime', layout[other])

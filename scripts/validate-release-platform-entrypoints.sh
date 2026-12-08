@@ -170,6 +170,7 @@ case "$PLATFORM" in
     require_path "$BUNDLE_DIR/bin/oasis7_game_launcher" executable
     require_path "$BUNDLE_DIR/bin/oasis7_web_launcher" executable
     require_path "$BUNDLE_DIR/bin/oasis7_viewer_live" executable
+    require_path "$BUNDLE_DIR/bin/oasis7_local_server" executable
     require_path "$BUNDLE_DIR/bin/oasis7_chain_runtime" executable
     ;;
   macos-x64|macos-arm64)
@@ -180,6 +181,7 @@ case "$PLATFORM" in
     require_path "$BUNDLE_DIR/bin/oasis7_game_launcher" executable
     require_path "$BUNDLE_DIR/bin/oasis7_web_launcher" executable
     require_path "$BUNDLE_DIR/bin/oasis7_viewer_live" executable
+    require_path "$BUNDLE_DIR/bin/oasis7_local_server" executable
     require_path "$BUNDLE_DIR/bin/oasis7_chain_runtime" executable
     if [[ "$PLATFORM" == "macos-arm64" ]]; then
       if command -v file >/dev/null 2>&1; then
@@ -252,6 +254,7 @@ PY
     require_path "$BUNDLE_DIR/bin/oasis7_game_launcher.exe" file
     require_path "$BUNDLE_DIR/bin/oasis7_web_launcher.exe" file
     require_path "$BUNDLE_DIR/bin/oasis7_viewer_live.exe" file
+    require_path "$BUNDLE_DIR/bin/oasis7_local_server.exe" file
     require_path "$BUNDLE_DIR/bin/oasis7_chain_runtime.exe" file
     require_path "$BUNDLE_DIR/run-client.cmd" file
     require_path "$BUNDLE_DIR/run-web-launcher.cmd" file

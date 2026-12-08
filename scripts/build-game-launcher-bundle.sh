@@ -23,6 +23,7 @@ Build a distributable launcher bundle:
 - bin/oasis7_game_launcher
 - bin/oasis7_web_launcher
 - bin/oasis7_viewer_live
+- bin/oasis7_local_server
 - bin/oasis7_chain_runtime
 - web/ (prebuilt viewer static assets)
 - web-launcher/ (prebuilt launcher web static assets)
@@ -279,6 +280,7 @@ fi
 LAUNCHER_BIN_NAME="$(resolve_binary_name oasis7_game_launcher "$TARGET_TRIPLE")"
 WEB_LAUNCHER_BIN_NAME="$(resolve_binary_name oasis7_web_launcher "$TARGET_TRIPLE")"
 LIVE_BIN_NAME="$(resolve_binary_name oasis7_viewer_live "$TARGET_TRIPLE")"
+LOCAL_SERVER_BIN_NAME="$(resolve_binary_name oasis7_local_server "$TARGET_TRIPLE")"
 CHAIN_BIN_NAME="$(resolve_binary_name oasis7_chain_runtime "$TARGET_TRIPLE")"
 WORLD_REPAIR_REBUILD_BIN_NAME="$(resolve_binary_name oasis7_world_repair_rebuild "$TARGET_TRIPLE")"
 GOVERNANCE_REGISTRY_IMPORT_BIN_NAME="$(resolve_binary_name oasis7_governance_registry_import "$TARGET_TRIPLE")"
@@ -332,6 +334,7 @@ BUNDLE_NATIVE_BUILD_ARGS=(
   --bin oasis7_game_launcher
   --bin oasis7_web_launcher
   --bin oasis7_viewer_live
+  --bin oasis7_local_server
   --bin oasis7_chain_runtime
 )
 if [[ -n "$OPS_OUT_DIR" ]]; then
@@ -357,6 +360,7 @@ fi
 LAUNCHER_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$LAUNCHER_BIN_NAME"
 WEB_LAUNCHER_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$WEB_LAUNCHER_BIN_NAME"
 LIVE_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$LIVE_BIN_NAME"
+LOCAL_SERVER_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$LOCAL_SERVER_BIN_NAME"
 CHAIN_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$CHAIN_BIN_NAME"
 WORLD_REPAIR_REBUILD_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$WORLD_REPAIR_REBUILD_BIN_NAME"
 GOVERNANCE_REGISTRY_IMPORT_SRC="$NATIVE_TARGET_DIR/$TARGET_OUTPUT_SUBDIR/$GOVERNANCE_REGISTRY_IMPORT_BIN_NAME"
@@ -367,6 +371,7 @@ if [[ -n "$NATIVE_BINARIES" ]]; then
   LAUNCHER_SRC="$NATIVE_BINARIES/bin/$LAUNCHER_BIN_NAME"
   WEB_LAUNCHER_SRC="$NATIVE_BINARIES/bin/$WEB_LAUNCHER_BIN_NAME"
   LIVE_SRC="$NATIVE_BINARIES/bin/$LIVE_BIN_NAME"
+  LOCAL_SERVER_SRC="$NATIVE_BINARIES/bin/$LOCAL_SERVER_BIN_NAME"
   CHAIN_SRC="$NATIVE_BINARIES/bin/$CHAIN_BIN_NAME"
   WORLD_REPAIR_REBUILD_SRC="$NATIVE_BINARIES/ops/bin/$WORLD_REPAIR_REBUILD_BIN_NAME"
   GOVERNANCE_REGISTRY_IMPORT_SRC="$NATIVE_BINARIES/ops/bin/$GOVERNANCE_REGISTRY_IMPORT_BIN_NAME"
@@ -377,6 +382,7 @@ if [[ "$DRY_RUN" != "1" ]]; then
   [[ -f "$LAUNCHER_SRC" ]] || { echo "error: launcher binary not found: $LAUNCHER_SRC" >&2; exit 1; }
   [[ -f "$WEB_LAUNCHER_SRC" ]] || { echo "error: web launcher binary not found: $WEB_LAUNCHER_SRC" >&2; exit 1; }
   [[ -f "$LIVE_SRC" ]] || { echo "error: oasis7_viewer_live binary not found: $LIVE_SRC" >&2; exit 1; }
+  [[ -f "$LOCAL_SERVER_SRC" ]] || { echo "error: oasis7_local_server binary not found: $LOCAL_SERVER_SRC" >&2; exit 1; }
   [[ -f "$CHAIN_SRC" ]] || { echo "error: oasis7_chain_runtime binary not found: $CHAIN_SRC" >&2; exit 1; }
   if [[ -n "$OPS_OUT_DIR" ]]; then
     [[ -f "$WORLD_REPAIR_REBUILD_SRC" ]] || { echo "error: oasis7_world_repair_rebuild binary not found: $WORLD_REPAIR_REBUILD_SRC" >&2; exit 1; }
@@ -388,6 +394,7 @@ fi
 replace_file "$LAUNCHER_SRC" "$BUNDLE_BIN_DIR/$LAUNCHER_BIN_NAME"
 replace_file "$WEB_LAUNCHER_SRC" "$BUNDLE_BIN_DIR/$WEB_LAUNCHER_BIN_NAME"
 replace_file "$LIVE_SRC" "$BUNDLE_BIN_DIR/$LIVE_BIN_NAME"
+replace_file "$LOCAL_SERVER_SRC" "$BUNDLE_BIN_DIR/$LOCAL_SERVER_BIN_NAME"
 replace_file "$CHAIN_SRC" "$BUNDLE_BIN_DIR/$CHAIN_BIN_NAME"
 if [[ -n "$OPS_OUT_DIR" ]]; then
   replace_file "$WORLD_REPAIR_REBUILD_SRC" "$OPS_BIN_DIR/$WORLD_REPAIR_REBUILD_BIN_NAME"
@@ -558,6 +565,7 @@ Bundle layout:
 - bin/oasis7_game_launcher
 - bin/oasis7_web_launcher
 - bin/oasis7_viewer_live
+- bin/oasis7_local_server
 - bin/oasis7_chain_runtime
 - web/
 - .oasis7-bundle-manifest.json
@@ -675,6 +683,7 @@ Bundle ready: $OUT_DIR
 - launcher:        $BUNDLE_BIN_DIR/$LAUNCHER_BIN_NAME
 - web launcher:    $BUNDLE_BIN_DIR/$WEB_LAUNCHER_BIN_NAME
 - live:            $BUNDLE_BIN_DIR/$LIVE_BIN_NAME
+- local server:    $BUNDLE_BIN_DIR/$LOCAL_SERVER_BIN_NAME
 - chain runtime:   $BUNDLE_BIN_DIR/$CHAIN_BIN_NAME
 - web:             $BUNDLE_WEB_DIR
 - entries:         $OUT_DIR/run-client.sh, $OUT_DIR/run-web-launcher.sh, $OUT_DIR/run-game.sh, $OUT_DIR/run-chain-runtime.sh
