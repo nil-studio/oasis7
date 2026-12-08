@@ -257,6 +257,7 @@ fn lifecycle_census_borrows_closed_availability_and_native_activity_ties() {
         cancelled.prepare_organization_lifecycle_census(read, now, LIMIT),
         Err(OrganizationAvailabilityError::Control(_))
     ));
+    drop(cancelled);
     assert_eq!(memory.used(), before);
 }
 
