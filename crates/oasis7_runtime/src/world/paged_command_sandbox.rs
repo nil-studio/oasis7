@@ -22,7 +22,7 @@ pub(in crate::world) struct IndexedCommandInput<'a> {
         Option<crate::world::paged_actions::commands::authorization::read_view::CommandPrefix<'a>>,
 }
 #[path = "paged_command_raw.rs"]
-mod raw;
+pub(super) mod raw;
 use raw::CommandSandboxOutput;
 pub use raw::PaidCommandWorkerFailure;
 #[cfg(test)]

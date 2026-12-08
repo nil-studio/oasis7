@@ -1,0 +1,306 @@
+//! Latest Claim rows and the paid native light release request.
+use super::super::{Admitted, Update};
+use super::{
+    FrontData, TickFrame,
+    agents::{PreparedBuildActor, pay_lookup},
+    build_factory::MapGrowth,
+    materials::PreparedBuildMaterials,
+};
+use crate::world::{
+    claim_release_admission::{ReleaseDenial, ReleaseRequest, decide_release},
+    paged_actions::PagedActionError,
+    paid_diagnostic,
+};
+use crate::{Action, AgentClaimState, MaterialLedgerId, WorldState};
+use oasis7_formal_protocol::{
+    incremental_state::MerkleNodeReader,
+    incremental_value::{ValueNodeReader, ValueNodeWriter},
+};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
+use oasis7_world_state::control_page_cbor::{
+    ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts, TickTextList,
+};
+use std::{collections::BTreeMap, mem::size_of};
+
+type Result<T> = std::result::Result<T, PagedActionError>;
+const CAPACITY: &str = "tick agent claim capacity or source pool";
+
+pub(super) struct ClaimRows<'a> {
+    base: &'a WorldState,
+    rows: BTreeMap<String, Update<AgentClaimState>>,
+    nodes: Option<MemoryReservation>,
+    memory: MemoryBudget,
+}
+
+impl<'a> ClaimRows<'a> {
+    pub(super) fn new(base: &'a WorldState, memory: &MemoryBudget) -> Self {
+        Self {
+            base,
+            rows: BTreeMap::new(),
+            nodes: None,
+            memory: memory.clone(),
+        }
+    }
+
+    fn qualify<C: FnMut() -> bool>(&self, ctx: &mut ControlPageContext<'_, C>) -> Result<()> {
+        ctx.qualify_owned_control_allocations()?;
+        ctx.charge_work(1, 0)?;
+        if !self.memory.same_pool(ctx.memory_budget()) {
+            return Err(PagedActionError::Invalid(CAPACITY));
+        }
+        Ok(())
+    }
+
+    pub(super) fn accepted_raw<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<(&str, &AgentClaimState)>> {
+        self.qualify(ctx)?;
+        pay_lookup(self.rows.len(), key, ctx)?;
+        let row = self.rows.get_key_value(key);
+        if row.is_some_and(|(_, row)| {
+            !row.fee.uses_budget(ctx.memory_budget())
+                || !row._key_fee.uses_budget(ctx.memory_budget())
+        }) {
+            return Err(PagedActionError::Invalid(CAPACITY));
+        }
+        Ok(row.map(|(key, row)| (key.as_str(), &row.value)))
+    }
+
+    pub(super) fn latest<C: FnMut() -> bool>(
+        &self,
+        key: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&AgentClaimState>> {
+        if let Some((_, row)) = self.accepted_raw(key, ctx)? {
+            return Ok(Some(row));
+        }
+        pay_lookup(self.base.agent_claims.len(), key, ctx)?;
+        Ok(self.base.agent_claims.get(key))
+    }
+
+    /// Borrow the accepted change immediately at this action's FIFO position.
+    /// Native replay reads at the event target but writes at the row's ID.
+    // dark: #8600
+    pub(super) fn accepted_release<C: FnMut() -> bool>(
+        &self,
+        event_target: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<(&str, &AgentClaimState)>> {
+        let Some(source) = self.latest(event_target, ctx)? else {
+            return Ok(None);
+        };
+        self.accepted_raw(&source.target_agent_id, ctx)
+    }
+
+    fn prepare<C: FnMut() -> bool>(
+        &self,
+        request: &ReleaseRequest<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedClaim> {
+        let source = request.claim;
+        let key = source.target_agent_id.as_str();
+        let present = self.accepted_raw(key, ctx)?.is_some();
+        let count = self
+            .rows
+            .len()
+            .checked_add(usize::from(!present))
+            .ok_or(PagedActionError::Invalid(CAPACITY))?;
+        pay_lookup(count, key, ctx)?;
+        let growth = MapGrowth::prepare::<String, Update<AgentClaimState>, _>(
+            count,
+            self.nodes.as_ref(),
+            ctx,
+        )?;
+        let mut bytes = size_of::<AgentClaimState>();
+        for text in [
+            Some(source.target_agent_id.as_str()),
+            Some(source.claim_owner_id.as_str()),
+            source
+                .claim_bond_restricted_source_treasury_bucket_id
+                .as_deref(),
+            source
+                .control_source
+                .as_ref()
+                .map(|source| source.root_agent_id.as_str()),
+            source
+                .control_source
+                .as_ref()
+                .map(|source| source.player_id.as_str()),
+            source
+                .control_source
+                .as_ref()
+                .map(|source| source.acquired_event_digest.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            ctx.charge_work(1, text.len() as u64)?;
+            bytes = bytes
+                .checked_add(text.len())
+                .ok_or(PagedActionError::Invalid(CAPACITY))?;
+        }
+        if bytes > maximum {
+            return Err(PagedActionError::Invalid(CAPACITY));
+        }
+        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let mut claim = source.clone();
+        request.dates.apply(&mut claim);
+        let update = Update::new(key, Admitted::new(claim, fee), ctx)?;
+        Ok(PreparedClaim { update, growth })
+    }
+}
+
+struct PreparedClaim {
+    update: Update<AgentClaimState>,
+    growth: MapGrowth,
+}
+
+impl PreparedClaim {
+    fn apply(self, rows: &mut ClaimRows<'_>) {
+        let Self { mut update, growth } = self;
+        growth.apply(&mut rows.nodes);
+        rows.rows.insert(std::mem::take(&mut update.key), update);
+    }
+}
+
+struct PreparedRelease {
+    claim: PreparedClaim,
+    actor: PreparedBuildActor,
+    materials: PreparedBuildMaterials,
+}
+
+fn reject<C: FnMut() -> bool>(
+    action_id: u64,
+    denial: ReleaseDenial<'_>,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<OwnedTickDomainEvent> {
+    let (note, _fee) = match denial {
+        ReleaseDenial::MissingAgent(agent_id) => {
+            return Ok(ctx.construct_tick_domain_event_body(
+                DomainEventParts::ActionRejected {
+                    action_id,
+                    reason: RejectReasonParts::AgentNotFound { agent_id },
+                },
+                maximum,
+            )?);
+        }
+        ReleaseDenial::Rule(rule) => {
+            paid_diagnostic::prepare(format_args!("{rule}"), 0, maximum, CAPACITY, ctx)?
+        }
+        ReleaseDenial::Replay(reason) => {
+            let (reason, _fee) =
+                paid_diagnostic::prepare(format_args!("{reason}"), 0, maximum, CAPACITY, ctx)?;
+            paid_diagnostic::prepare(
+                format_args!(
+                    "release agent claim rejected: ResourceBalanceInvalid {{ reason: {reason:?} }}"
+                ),
+                0,
+                maximum,
+                CAPACITY,
+                ctx,
+            )?
+        }
+    };
+    Ok(ctx.construct_tick_domain_event_body(
+        DomainEventParts::ActionRejected {
+            action_id,
+            reason: RejectReasonParts::RuleDenied {
+                notes: TickTextList::Texts(&[&note]),
+            },
+        },
+        maximum,
+    )?)
+}
+
+impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    /// Stage native release request data and the owning Actor touch together.
+    // dark: #8600
+    pub(super) fn contribute_claim_release(
+        &mut self,
+        front: &FrontData,
+        maximum: usize,
+        admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<OwnedTickDomainEvent>> {
+        let now = self.clock.time();
+        let prepared = self.contribute(|ctx| {
+            self.claims.qualify(ctx)?;
+            if !front.original.uses_budget(ctx.memory_budget()) {
+                return Err(PagedActionError::Invalid(CAPACITY));
+            }
+            let Action::ReleaseAgentClaim {
+                claimer_agent_id,
+                target_agent_id,
+            } = &front.original.action
+            else {
+                return Ok(None);
+            };
+            let decision = if self.agents.build_actor_exists(claimer_agent_id, ctx)? {
+                let claim = self.claims.latest(target_agent_id, ctx)?;
+                if let Some(row) = claim {
+                    ctx.charge_work(
+                        2,
+                        claimer_agent_id
+                            .len()
+                            .saturating_add(row.claim_owner_id.len())
+                            as u64,
+                    )?;
+                }
+                let epoch = self.agents.projection_base().governance_epoch_for_time(now);
+                decide_release(claimer_agent_id, target_agent_id, claim, epoch)
+            } else {
+                Err(ReleaseDenial::MissingAgent(claimer_agent_id))
+            };
+            let (event, writes) = match decision {
+                Ok(request) => {
+                    let event = ctx.construct_tick_domain_event_body(
+                        DomainEventParts::AgentClaimReleaseRequested {
+                            claimer_agent_id: request.claimer,
+                            target_agent_id: request.target,
+                            requested_at_epoch: request.dates.requested_at_epoch,
+                            ready_at_epoch: request.dates.ready_at_epoch,
+                        },
+                        maximum,
+                    )?;
+                    let prepared = PreparedRelease {
+                        claim: self.claims.prepare(&request, maximum, ctx)?,
+                        actor: self
+                            .agents
+                            .prepare_build_actor(request.claimer, None, now, ctx)?,
+                        materials: self.materials.prepare_ledger_writes(
+                            &MaterialLedgerId::World,
+                            std::iter::empty,
+                            false,
+                            maximum,
+                            ctx,
+                        )?,
+                    };
+                    (event, Some(prepared))
+                }
+                Err(denial) => (reject(front.original.id, denial, maximum, ctx)?, None),
+            };
+            Ok(admit(&event, ctx)?.then_some((event, writes)))
+        })?;
+        let Some((event, writes)) = prepared else {
+            return Ok(None);
+        };
+        if let Some(writes) = writes {
+            writes.claim.apply(&mut self.claims);
+            writes.actor.apply(&mut self.agents);
+            writes.materials.apply(&mut self.materials);
+        }
+        Ok(Some(event))
+    }
+}
+
+#[cfg(test)]
+#[path = "paged_tick_claim_tests.rs"]
+mod tests;

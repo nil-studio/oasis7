@@ -571,7 +571,7 @@ mod tests;
 
 #[cfg(test)]
 #[path = "organization_successor_tests.rs"]
-mod successor_tests;
+pub(super) mod successor_tests;
 
 #[cfg(test)]
 #[path = "organization_remedy_tests.rs"]
