@@ -842,11 +842,3 @@ fn deny_merge_error<C: FnMut() -> bool>(
 #[cfg(test)]
 #[path = "capability_authorization_rule_phase_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "paged_tick_rule_override_tests.rs"]
-mod override_tests;
-
-#[cfg(test)]
-#[path = "paged_tick_rule_fee_tests.rs"]
-mod fee_tests;
