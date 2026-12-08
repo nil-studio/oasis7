@@ -1,5 +1,6 @@
 //! Current implemented Tick fields through the original canonical root kernel.
 //! No root here qualifies unimplemented action families, publication or Ready.
+use super::economic_contracts::ContractRows;
 use super::factories::FactoryRows;
 use super::governance_rows::GovernanceRows;
 use super::material_transit::TransitRows;
@@ -145,6 +146,7 @@ fn pay_material_replay<C: FnMut() -> bool>(
 }
 
 pub(super) struct TickRootRows<'a, 'base> {
+    pub(super) contracts: &'a ContractRows<'base>,
     pub(super) agents: &'a AgentRows<'base>,
     pub(super) materials: &'a MaterialRows<'base>,
     pub(super) transit: &'a TransitRows<'base>,
@@ -170,6 +172,7 @@ where
     C: FnMut() -> bool,
 {
     let TickRootRows {
+        contracts,
         agents,
         materials,
         transit,
@@ -204,6 +207,7 @@ where
                     .then(|| transit.projection(materials, ctx))
                     .transpose()?;
                 let material_view = materials.projection(ctx)?;
+                let contracts = contracts.project_contracts(&world.state, ctx)?;
                 let factories = factories.projection(ctx)?;
                 let modules = modules.projection(maximum_projection, ctx)?;
                 let meta_progress = meta_progress.project(&world.state, maximum_projection, ctx)?;
@@ -305,6 +309,9 @@ where
                     pay_material_replay(&world.state, &replay, ctx)?;
                     projection = projection.with_tick_material_replay(replay);
                 }
+                if let Some(contracts) = &contracts {
+                    projection = projection.with_tick_contract_fields(contracts.fields());
+                }
                 if let Some(product) = products.latest(&world.state, ctx)? {
                     projection = projection.with_tick_product_validation(product);
                 }
@@ -347,6 +354,7 @@ where
             self.base,
             stage,
             TickRootRows {
+                contracts: &self.contracts,
                 agents: &self.agents,
                 materials: &self.materials,
                 transit: &self.transit,

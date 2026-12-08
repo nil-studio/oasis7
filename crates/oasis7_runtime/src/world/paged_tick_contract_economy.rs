@@ -152,3 +152,109 @@ impl PreparedEconomy {
         }
     }
 }
+
+
+type ProjectedRows<'a, V> = Vec<(&'a str, &'a V)>;
+
+pub(in crate::world) struct ContractProjection<'a> {
+    contracts: ProjectedRows<'a, EconomicContractState>,
+    pair_times: ProjectedRows<'a, WorldTime>,
+    window_started: ProjectedRows<'a, WorldTime>,
+    window_accumulated: ProjectedRows<'a, i64>,
+    scores: ProjectedRows<'a, i64>,
+    _memory: MemoryReservation,
+}
+
+impl ContractProjection<'_> {
+    pub(in crate::world) fn fields(&self) -> oasis7_world_state::state::TickContractFields<'_> {
+        oasis7_world_state::state::TickContractFields {
+            contracts: &self.contracts,
+            pair_times: &self.pair_times,
+            window_started: &self.window_started,
+            window_accumulated: &self.window_accumulated,
+            scores: &self.scores,
+        }
+    }
+}
+
+fn pay_projection<T, C: FnMut() -> bool>(
+    base: &BTreeMap<String, T>,
+    updates: &[(&str, &T)],
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    ctx.charge_work(8, 0)?;
+    // Two passes over the canonical map. A sequential key comparison reads
+    // at most the traversed key length, even when the other cursor stays put.
+    for key in base.keys() {
+        ctx.charge_work(8, (key.len() as u64).saturating_mul(8))?;
+    }
+    for (key, _) in updates {
+        ctx.charge_work(12, (key.len() as u64).saturating_mul(12))?;
+        pay_lookup(base.len(), key, ctx)?;
+        pay_lookup(base.len(), key, ctx)?;
+    }
+    Ok(())
+}
+
+impl ContractRows<'_> {
+    pub(in crate::world) fn project_contracts<'a, C: FnMut() -> bool>(
+        &'a self,
+        base: &WorldState,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<ContractProjection<'a>>> {
+        self.qualify(ctx)?;
+        if !std::ptr::eq(self.base, base) {
+            return Err(invalid());
+        }
+        if self.patches.is_empty() {
+            return Ok(None);
+        }
+        let economy = &self.economy;
+        let count = self.patches.len().checked_add(economy.pair_times.len())
+            .and_then(|count| count.checked_add(economy.parties.len().checked_mul(3)?))
+            .ok_or_else(invalid)?;
+        let bytes = count.checked_mul(size_of::<(&str, &i64)>())
+            .and_then(|vector_bytes| vector_bytes.checked_add(size_of::<ContractProjection<'_>>()))
+            .ok_or_else(invalid)?;
+        let memory = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+        let mut contracts = Vec::with_capacity(self.patches.len());
+        for key in self.patches.keys() {
+            let patch = self.patch(key, ctx)?.ok_or_else(invalid)?;
+            let row = patch.terminal.as_ref().map(|terminal| &*terminal.row)
+                .or(patch.open_or_accepted.as_deref()).ok_or_else(invalid)?;
+            contracts.push((key.as_str(), row));
+        }
+        let mut pair_times = Vec::with_capacity(economy.pair_times.len());
+        for key in economy.pair_times.keys() {
+            let time = lookup(&economy.pair_times, key, ctx)?.ok_or_else(invalid)?;
+            pair_times.push((key.as_str(), time));
+        }
+        let mut scores = Vec::with_capacity(economy.parties.len());
+        let mut window_started = Vec::with_capacity(economy.parties.len());
+        let mut window_accumulated = Vec::with_capacity(economy.parties.len());
+        for key in economy.parties.keys() {
+            let party = lookup(&economy.parties, key, ctx)?.ok_or_else(invalid)?;
+            if let Some(score) = party.score.as_ref() {
+                scores.push((key.as_str(), score));
+            }
+            if let Some(window) = party.window.as_ref() {
+                let start = window.started_at.as_ref().ok_or_else(invalid)?;
+                window_started.push((key.as_str(), start));
+                window_accumulated.push((key.as_str(), &window.awarded));
+            }
+        }
+        pay_projection(&base.economic_contracts, &contracts, ctx)?;
+        pay_projection(&base.contract_pair_last_success_settled_at, &pair_times, ctx)?;
+        pay_projection(&base.reputation_reward_window_started_at, &window_started, ctx)?;
+        pay_projection(&base.reputation_reward_window_accumulated, &window_accumulated, ctx)?;
+        pay_projection(&base.reputation_scores, &scores, ctx)?;
+        Ok(Some(ContractProjection {
+            contracts,
+            pair_times,
+            window_started,
+            window_accumulated,
+            scores,
+            _memory: memory,
+        }))
+    }
+}

@@ -121,7 +121,7 @@ fn same_tick_open_accept_and_detached_settlement_match_native_latest_rows() {
                         assert_eq!(row.status, hot.state.economic_contracts[ID].status);
                         assert_eq!(row.terms.description, "delivery");
                         assert_eq!(
-                            frame.contracts.patch(ID, ctx)?.unwrap().accepted_at,
+                            frame.contracts.current(ID, ctx)?.unwrap().terms.accepted_at,
                             (index == 2).then_some(now)
                         );
                         Ok(())
