@@ -111,6 +111,11 @@ fn latest_module_rows_match_hot_full_prefix_with_actor_materials_and_stage_state
     let mut agents = AgentRows::new(base);
     let factories = FactoryRows::new(base);
     let mut materials = MaterialRows::new(&base.state.material_ledgers, &base.state.materials);
+    let governance = control
+        .with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| super::super::governance_rows::GovernanceRows::new(base, ctx))
+        })
+        .unwrap();
     let mut modules = control
         .with_io(|tx, _, _, ctx| tx.contribute(|_| ModuleRows::new(base, ctx)))
         .unwrap();
@@ -213,6 +218,7 @@ fn latest_module_rows_match_hot_full_prefix_with_actor_materials_and_stage_state
             materials: &materials,
             factories: &factories,
             modules: &modules,
+            governance: &governance,
             maximum_projection: 8 << 20,
         },
         clock,
@@ -252,6 +258,7 @@ fn latest_module_rows_match_hot_full_prefix_with_actor_materials_and_stage_state
             materials: &materials,
             factories: &factories,
             modules: &modules,
+            governance: &governance,
             maximum_projection: 8 << 20,
         },
         clock,
@@ -262,6 +269,7 @@ fn latest_module_rows_match_hot_full_prefix_with_actor_materials_and_stage_state
     assert_eq!(serde_cbor::to_vec(&base.state).unwrap(), canonical_before);
     assert_eq!(owner.roots(), &roots_before);
     drop(root);
+    drop(governance);
     drop(modules);
     drop(materials);
     drop(factories);
@@ -304,6 +312,11 @@ fn module_root_rejects_different_actual_base_even_in_the_same_memory_pool() {
     let agents = AgentRows::new(base);
     let factories = FactoryRows::new(base);
     let materials = MaterialRows::new(&base.state.material_ledgers, &base.state.materials);
+    let governance = control
+        .with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| super::super::governance_rows::GovernanceRows::new(base, ctx))
+        })
+        .unwrap();
     let modules = control
         .with_io(|tx, _, _, ctx| tx.contribute(|_| ModuleRows::new(&other_world, ctx)))
         .unwrap();
@@ -315,6 +328,7 @@ fn module_root_rejects_different_actual_base_even_in_the_same_memory_pool() {
             materials: &materials,
             factories: &factories,
             modules: &modules,
+            governance: &governance,
             maximum_projection: 8 << 20,
         },
         clock,
@@ -331,6 +345,7 @@ fn module_root_rejects_different_actual_base_even_in_the_same_memory_pool() {
         assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());
     });
     assert_eq!(serde_cbor::to_vec(&base.state).unwrap(), before);
+    drop(governance);
     drop(modules);
     drop(materials);
     drop(factories);

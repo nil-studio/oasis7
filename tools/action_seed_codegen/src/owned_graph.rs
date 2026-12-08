@@ -382,6 +382,7 @@ fn render_parts_blocks(model: &Model) -> Result<Vec<String>, String> {
     // creating an unpaid heap graph. Other declarations are candidates;
     // actual construction edges below determine the emitted Parts.
     let construction_roots = [
+        "Manifest",
         "ModuleCallInput",
         "EffectIntent",
         "RejectReason",

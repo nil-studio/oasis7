@@ -952,7 +952,7 @@ impl<'a> EffectReceiptParts<'a> {
     }
 }
 tick_enum_parts!(GovernanceEventParts,crate::governance::GovernanceEvent,{
-Proposed{proposal_id:(u64,scalar,scalar),author:(&'a str,text,text),base_manifest_hash:(&'a str,text,text),manifest:(&'a crate::manifest::Manifest,graph,graph),patch:(&'a Option<crate::manifest::ManifestPatch>,graph,graph),},
+Proposed{proposal_id:(u64,scalar,scalar),author:(&'a str,text,text),base_manifest_hash:(&'a str,text,text),manifest:(ManifestParts<'a>,nested_parts,nested_parts),patch:(&'a Option<crate::manifest::ManifestPatch>,graph,graph),},
 ShadowReport{proposal_id:(u64,scalar,scalar),manifest_hash:(&'a str,text,text),},
 Approved{proposal_id:(u64,scalar,scalar),approver:(&'a str,text,text),decision:(&'a crate::governance::ProposalDecision,graph,graph),},
 Queued{proposal_id:(u64,scalar,scalar),manifest_hash:(&'a str,text,text),queued_at_tick:(u64,scalar,scalar),not_before_tick:(u64,scalar,scalar),activate_epoch:(u64,scalar,scalar),timelock_ticks:(u64,scalar,scalar),},
@@ -977,7 +977,7 @@ tick_enum_parts_from!(GovernanceEventParts,crate::governance::GovernanceEvent,{
 Proposed{proposal_id=>*proposal_id,
 author=>author.as_str(),
 base_manifest_hash=>base_manifest_hash.as_str(),
-manifest=>manifest,
+manifest=>ManifestParts::borrow_fields(manifest),
 patch=>patch,
 },ShadowReport{proposal_id=>*proposal_id,
 manifest_hash=>manifest_hash.as_str(),
@@ -1058,40 +1058,37 @@ node_id=>node_id.as_str(),
 revoked_at_epoch=>*revoked_at_epoch,
 reason=>reason.as_str(),
 },});
-pub struct ManifestUpdateParts<'a> {
-    pub manifest: &'a crate::manifest::Manifest,
-    pub manifest_hash: &'a str,
+pub struct ManifestParts<'a> {
+    pub version: u64,
+    pub content: &'a serde_json::Value,
 }
-impl<'a> ManifestUpdateParts<'a> {
+impl<'a> ManifestParts<'a> {
     pub(in crate::control_page_cbor::typed_owned_graph) fn allocation(
         &self,
         w: &mut Work<'_, '_, impl FnMut() -> bool>,
         d: usize,
     ) -> Result<usize> {
         w.visit(d)?;
-        let Self {
-            manifest,
-            manifest_hash,
-        } = self;
+        let Self { version, content } = self;
         let n = 0usize;
-        let n = add(n, part_measure!(manifest, graph, w, d + 1)?)?;
-        let n = add(n, part_measure!(manifest_hash, text, w, d + 1)?)?;
+        let n = add(n, part_measure!(version, scalar, w, d + 1)?)?;
+        let n = add(n, part_measure!(content, graph, w, d + 1)?)?;
         Ok(n)
     }
     pub(in crate::control_page_cbor::typed_owned_graph) fn build(
         self,
-    ) -> crate::manifest::ManifestUpdate {
-        crate::manifest::ManifestUpdate {
-            manifest: part_build!(self.manifest, graph),
-            manifest_hash: part_build!(self.manifest_hash, text),
+    ) -> crate::manifest::Manifest {
+        crate::manifest::Manifest {
+            version: part_build!(self.version, scalar),
+            content: part_build!(self.content, graph),
         }
     }
 }
-impl<'a> ManifestUpdateParts<'a> {
-    pub fn borrow_fields(source: &'a crate::manifest::ManifestUpdate) -> Self {
+impl<'a> ManifestParts<'a> {
+    pub fn borrow_fields(source: &'a crate::manifest::Manifest) -> Self {
         Self {
-            manifest: (&source.manifest),
-            manifest_hash: source.manifest_hash.as_str(),
+            version: source.version,
+            content: (&source.content),
         }
     }
 }

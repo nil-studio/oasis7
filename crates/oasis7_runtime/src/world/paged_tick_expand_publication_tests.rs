@@ -116,6 +116,7 @@ fn successive_real_expansions_and_depleted_rejection_match_hot_events_and_comple
                 materials: &frame.materials,
                 factories: &frame.factories,
                 modules: &frame.modules,
+                governance: &frame.governance,
                 maximum_projection: 8 << 20,
             },
             frame.clock,

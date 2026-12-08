@@ -103,6 +103,11 @@ fn prefix_root_matches_hot_clock_actor_mailbox_material_module_and_runtime_charg
     let mut agents = AgentRows::new(base);
     let mut factories = FactoryRows::new(base);
     let mut materials = MaterialRows::new(&base.state.material_ledgers, &base.state.materials);
+    let governance = control
+        .with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| super::super::governance_rows::GovernanceRows::new(base, ctx))
+        })
+        .unwrap();
     let modules = control
         .with_io(|tx, _, _, ctx| {
             tx.contribute(|_| super::super::module_read_view::ModuleRows::new(base, ctx))
@@ -143,6 +148,7 @@ fn prefix_root_matches_hot_clock_actor_mailbox_material_module_and_runtime_charg
                 materials: &materials,
                 factories: &factories,
                 modules: &modules,
+                governance: &governance,
                 maximum_projection: 8 << 20,
             },
             clock,
@@ -178,6 +184,7 @@ fn prefix_root_matches_hot_clock_actor_mailbox_material_module_and_runtime_charg
                 materials: &materials,
                 factories: &factories,
                 modules: &modules,
+                governance: &governance,
                 maximum_projection: 8 << 20,
             },
             clock,
@@ -248,6 +255,7 @@ fn prefix_root_matches_hot_clock_actor_mailbox_material_module_and_runtime_charg
             materials: &materials,
             factories: &factories,
             modules: &modules,
+            governance: &governance,
             maximum_projection: 8 << 20,
         },
         clock,
@@ -269,6 +277,7 @@ fn prefix_root_matches_hot_clock_actor_mailbox_material_module_and_runtime_charg
                 materials: &materials,
                 factories: &factories,
                 modules: &modules,
+                governance: &governance,
                 maximum_projection: 8 << 20,
             },
             clock,

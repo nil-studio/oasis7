@@ -2,6 +2,7 @@
 //! No root here qualifies unimplemented action families, publication or Ready.
 use super::agents::AgentRows;
 use super::factories::FactoryRows;
+use super::governance_rows::GovernanceRows;
 use super::materials::MaterialRows;
 use super::module_read_view::ModuleRows;
 use crate::world::capability_authorization_command_stage::{
@@ -60,6 +61,7 @@ pub(super) struct TickRootRows<'a, 'base> {
     pub(super) materials: &'a MaterialRows<'base>,
     pub(super) factories: &'a FactoryRows<'base>,
     pub(super) modules: &'a ModuleRows<'base>,
+    pub(super) governance: &'a GovernanceRows<'base>,
     pub(super) maximum_projection: usize,
 }
 
@@ -80,6 +82,7 @@ where
         materials,
         factories,
         modules,
+        governance,
         maximum_projection,
     } = rows;
     let fields = stage.indexed_state_root_fields(control)?;
@@ -87,12 +90,13 @@ where
         tx.contribute(|_| {
             ctx.contribute(|ctx| {
                 ctx.qualify_owned_control_allocations()?;
-                ctx.charge_work(7, 0)?;
+                ctx.charge_work(8, 0)?;
                 if !std::ptr::eq(world, fields.base)
                     || !std::ptr::eq(world, agents.projection_base())
                     || !materials.projection_base_matches(&world.state)
                     || !factories.projection_base_matches(&world.state)
                     || !modules.projection_base_matches(world)
+                    || !governance.projection_base_matches(world)
                     || fields.now != clock.time()
                 {
                     return Err(PagedActionError::Invalid("tick root source fields differ"));
@@ -195,7 +199,13 @@ where
                         factories: Some(&factories.rows),
                     })
                     .with_tick_module_fields(modules.fields());
-                let result = super::super::super::fields::hash_projection(world, &projection, ctx);
+                let manifest = governance.manifest(ctx)?;
+                let result = super::super::super::fields::hash_projection_with_configuration(
+                    manifest,
+                    &world.policies,
+                    &projection,
+                    ctx,
+                );
                 validation.finish(result).map_err(stage_error)
             })
         })

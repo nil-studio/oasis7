@@ -196,6 +196,7 @@ fn real_linux_factory_routes_observe_latest_reducer_state_and_match_hot_suffix_o
             materials: &frame.materials,
             factories: &frame.factories,
             modules: &frame.modules,
+            governance: &frame.governance,
             maximum_projection: 8 << 20,
         },
         frame.clock,

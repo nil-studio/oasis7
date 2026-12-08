@@ -15,10 +15,12 @@ mod effect_intent;
 mod industrial;
 pub use effect_intent::OwnedTickEffectIntent;
 mod module_values;
+mod world_manifest;
 pub use module_values::{
     OwnedTickModuleAdmissionFreeze, OwnedTickModuleInstallTarget, OwnedTickModuleInstance,
     OwnedTickModuleRecord,
 };
+pub use world_manifest::OwnedTickWorldManifest;
 mod module_manifest;
 pub use module_manifest::OwnedTickModuleManifest;
 mod module_input;

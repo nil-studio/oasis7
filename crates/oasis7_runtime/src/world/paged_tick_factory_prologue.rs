@@ -94,6 +94,8 @@ where
                 })
             })
         })?;
+        let world_manifest =
+            control.with_io(|tx, _, _, ctx| tx.contribute(|_| self.governance.manifest(ctx)))?;
         let mut stage = self
             .commands
             .stage
@@ -101,8 +103,8 @@ where
             .expect("checked factory prologue Stage");
         let agents = &self.agents;
         let world = &self.owner.state().world;
-        // The module maps come from this Frame's paid latest view. Other
-        // configuration remains borrowed from the real World owner.
+        // Module maps and the root manifest come from this Frame's latest
+        // sources. The remaining configuration is borrowed from the owner.
         let module_view: ModuleReadView<'_> = self.modules.view();
         let read_stock = |id: &str| {
             control.with_io(|tx, _, _, ctx| tx.contribute(|_| agents.resources(id, ctx)))
@@ -110,7 +112,7 @@ where
         let sources = EventRouteSources {
             modules: PaidModuleSources {
                 modules: module_view,
-                world_manifest: &world.manifest,
+                world_manifest,
                 capabilities: world.capabilities(),
                 policies: world.policies(),
                 treasury: &world.state.resources,

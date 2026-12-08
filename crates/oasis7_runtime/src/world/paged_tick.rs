@@ -15,6 +15,10 @@ use oasis7_world_state::control_page_cbor::{
     consume_indexed_action_front, read_action_owner_metadata, read_effect_owner_metadata,
 };
 
+#[path = "paged_tick_governance_rows.rs"]
+mod governance_rows;
+#[path = "paged_tick_manifest_publication.rs"]
+mod manifest_publication;
 #[path = "paged_tick_module_instance_prepare.rs"]
 mod module_instance_prepare;
 #[path = "paged_tick_module_instance_publication.rs"]
@@ -59,6 +63,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     factories: factories::FactoryRows<'frame>,
     materials: materials::MaterialRows<'frame>,
     modules: module_read_view::ModuleRows<'frame>,
+    governance: governance_rows::GovernanceRows<'frame>,
     commands: MixedCommands<'frame>,
     _fee: MemoryReservation,
 }
@@ -134,6 +139,9 @@ where
         let modules = control.with_io(|tx, _, _, ctx| {
             tx.contribute(|_| module_read_view::ModuleRows::new(&owner.state().world, ctx))
         })?;
+        let governance = control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| governance_rows::GovernanceRows::new(&owner.state().world, ctx))
+        })?;
         let mut commands = MixedCommands::new();
         commands.stage = Some(stage);
         Ok(Self {
@@ -149,6 +157,7 @@ where
                 &owner.state().world.state.materials,
             ),
             modules,
+            governance,
             commands,
             _fee: fee,
         })

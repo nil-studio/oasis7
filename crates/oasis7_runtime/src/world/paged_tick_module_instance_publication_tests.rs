@@ -252,6 +252,7 @@ fn actual_lifecycle_publication_matches_hot_fields_fees_mailbox_schedule_and_ful
                 materials: &frame.materials,
                 factories: &frame.factories,
                 modules: &frame.modules,
+                governance: &frame.governance,
                 maximum_projection: 8 << 20,
             },
             frame.clock,
@@ -297,7 +298,8 @@ fn module_instance_fee_and_native_precheck_failures_restore_stage_without_owner_
                 .insert(ResourceKind::Data, 0);
         }
         frame_fixture!(source; memory,p,owner,ctx,tx,sink,control,frame);
-        let original = oasis7_world_state::util::to_canonical_cbor(&owner.state().world.state).unwrap();
+        let original =
+            oasis7_world_state::util::to_canonical_cbor(&owner.state().world.state).unwrap();
         let roots = owner.roots().clone();
         let stage = frame.commands.stage.as_ref().unwrap();
         let id = stage.current_event_metadata(None).id;
