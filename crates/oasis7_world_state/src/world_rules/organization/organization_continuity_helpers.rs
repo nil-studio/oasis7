@@ -18,12 +18,16 @@ pub fn parse_charter(raw: &str) -> Result<OrganizationContinuityCharterV1, World
     Ok(parsed)
 }
 
-pub fn validate_charter_authorities(
+pub(super) fn validate_charter_role_shape(
     state: &WorldState,
     alliance: &crate::AllianceState,
     charter: &OrganizationContinuityCharterV1,
 ) -> Result<(), WorldError> {
-    let members = alliance.members.iter().cloned().collect::<BTreeSet<_>>();
+    let members = alliance
+        .members
+        .iter()
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>();
     if alliance.members.is_empty()
         || members.len() != alliance.members.len()
         || charter.appointment_authorities.is_empty()
@@ -32,7 +36,7 @@ pub fn validate_charter_authorities(
         || charter
             .appointment_authorities
             .iter()
-            .any(|id| !members.contains(id))
+            .any(|id| !members.contains(id.as_str()))
         || charter
             .remedy_adjudicators
             .iter()
@@ -48,7 +52,7 @@ pub fn validate_charter_authorities(
         || charter
             .residual_share_bps
             .keys()
-            .cloned()
+            .map(String::as_str)
             .collect::<BTreeSet<_>>()
             != members
         || charter
@@ -63,7 +67,6 @@ pub fn validate_charter_authorities(
             "organization_charter_authority_or_residual_rule_invalid",
         ));
     }
-    let _ = charter_controller_bindings(state, alliance, charter)?;
     Ok(())
 }
 
@@ -168,27 +171,16 @@ pub fn member_controller_binding_matches(
         })
 }
 
-pub fn charter_controller_bindings(
-    state: &WorldState,
-    alliance: &crate::AllianceState,
-    charter: &OrganizationContinuityCharterV1,
-) -> Result<BTreeMap<String, OrganizationControllerBindingV1>, WorldError> {
-    let mut ids = BTreeSet::from([alliance.formed_by_agent_id.clone()]);
-    ids.extend(alliance.members.iter().cloned());
-    ids.extend(charter.designated_successors.iter().cloned());
-    ids.extend(charter.neutral_maintainers.iter().cloned());
-    ids.extend(charter.appointment_authorities.iter().cloned());
-    ids.extend(charter.remedy_adjudicators.iter().cloned());
-    ids.extend(charter.residual_share_bps.keys().cloned());
-    ids.into_iter()
-        .map(|id| Ok((id.clone(), controller_binding_for(state, &id)?)))
-        .collect()
-}
-
 pub fn economic_contract_terms_hash(
     contract: &crate::EconomicContractState,
 ) -> Result<String, WorldError> {
-    crate::util::hash_json(&(
+    crate::util::hash_json(&economic_contract_terms_preimage(contract))
+}
+
+pub(super) fn economic_contract_terms_preimage(
+    contract: &crate::EconomicContractState,
+) -> impl Serialize + '_ {
+    (
         "oasis7.organization-continuity.atomic-exchange-terms.v1",
         &contract.contract_id,
         &contract.creator_agent_id,
@@ -199,7 +191,7 @@ pub fn economic_contract_terms_hash(
         contract.reputation_stake,
         contract.expires_at,
         &contract.description,
-    ))
+    )
 }
 
 pub fn activity_catalog_root(
