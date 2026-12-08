@@ -298,59 +298,12 @@ impl World {
             Action::ReleaseAgentClaim {
                 claimer_agent_id,
                 target_agent_id,
-            } => {
-                if !self.state.agents.contains_key(claimer_agent_id) {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::AgentNotFound {
-                            agent_id: claimer_agent_id.clone(),
-                        },
-                    }));
-                }
-                let Some(claim) = self.state.agent_claims.get(target_agent_id) else {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec![format!(
-                                "agent claim not found: target_agent_id={target_agent_id}"
-                            )],
-                        },
-                    }));
-                };
-                if claim.claim_owner_id != *claimer_agent_id {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec![format!(
-                                "agent claim owner mismatch: target_agent_id={} owner={} claimer={}",
-                                target_agent_id, claim.claim_owner_id, claimer_agent_id
-                            )],
-                        },
-                    }));
-                }
-                let requested_at_epoch = self.current_governance_epoch();
-                let ready_at_epoch =
-                    requested_at_epoch.saturating_add(claim.release_cooldown_epochs);
-                let event = DomainEvent::AgentClaimReleaseRequested {
-                    claimer_agent_id: claimer_agent_id.clone(),
-                    target_agent_id: target_agent_id.clone(),
-                    requested_at_epoch,
-                    ready_at_epoch,
-                };
-                if let Err(err) = super::super::super::agent_claim_light_lifecycle_publication::PreparedAgentClaimLightLifecycle::prepare(
-                    &self.state,
-                    &event,
-                    self.state.time,
-                ) {
-                    return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::RuleDenied {
-                            notes: vec![format!("release agent claim rejected: {err:?}")],
-                        },
-                    }));
-                }
-                Ok(WorldEventBody::Domain(event))
-            }
+            } => Ok(crate::world::claim_release_admission::hot_release(
+                self,
+                action_id,
+                claimer_agent_id,
+                target_agent_id,
+            )),
             _ => unreachable!("unsupported variant reached its specialized dispatcher"),
         }
     }
