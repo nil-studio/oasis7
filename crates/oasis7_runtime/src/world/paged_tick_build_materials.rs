@@ -16,10 +16,6 @@ struct BuildLedger {
 }
 
 impl BuildMaterials {
-    pub(super) fn get(&self, id: &MaterialLedgerId) -> Option<&Balances> {
-        self.ledgers.get(id).map(|ledger| &*ledger.balances)
-    }
-
     pub(super) fn lookup<C: FnMut() -> bool>(
         &self,
         id: &MaterialLedgerId,
