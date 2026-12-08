@@ -4,7 +4,7 @@ use super::{
     FrontData, TickFrame,
     agents::{AgentRows, PreparedBuildActor, pay_lookup},
     build_factory::MapGrowth,
-    factories::FactoryRows,
+    factories::{FactoryRows, PreparedFactoryDurability},
     materials::{MaterialRows, PreparedBuildMaterials},
 };
 use crate::world::{
@@ -42,7 +42,6 @@ pub(super) struct ServiceRows {
 
 #[derive(Default)]
 pub(super) struct ServiceFields {
-    durability: Option<i64>,
     paused: bool,
     receipt: Option<ReservedValue<FactoryRecycleReceiptV1>>,
 }
@@ -54,9 +53,6 @@ impl ServiceFields {
 
     pub(super) fn retired(&self) -> bool {
         self.receipt.is_some()
-    }
-    pub(super) fn durability(&self) -> Option<i64> {
-        self.durability
     }
 }
 
@@ -95,21 +91,17 @@ impl ServiceRows {
     ) -> Result<PreparedFactoryFields> {
         let old = self.get(id, ctx)?;
         let mut fields = ServiceFields {
-            durability: old.and_then(ServiceFields::durability),
             paused: old.is_some_and(|old| old.paused),
             receipt: None,
         };
         match change {
-            FactoryServiceChange::Maintenance { durability, .. } => {
-                fields.durability = Some(durability)
-            }
             FactoryServiceChange::Pause { .. } => fields.paused = true,
             FactoryServiceChange::Retire { .. } => {
                 fields.receipt = Some(ctx.construct_tick_factory_recycle_receipt(event, maximum)?)
             }
-            FactoryServiceChange::AlreadyRetired => {
+            FactoryServiceChange::Maintenance { .. } | FactoryServiceChange::AlreadyRetired => {
                 return Err(PagedActionError::Invalid(
-                    "tick repeated Factory service write",
+                    "tick unexpected Factory service row",
                 ));
             }
         }
@@ -320,6 +312,7 @@ impl<'a, C: FnMut() -> bool> FactoryServiceSource<'a> for ServiceView<'a, '_, '_
 }
 
 struct PreparedService {
+    durability: Option<PreparedFactoryDurability>,
     fields: Option<PreparedFactoryFields>,
     actor: Option<PreparedBuildActor>,
     materials: PreparedBuildMaterials,
@@ -355,16 +348,17 @@ fn prepare_writes<'a, C: FnMut() -> bool>(
         }
         _ => None,
     };
-    let (fields, progress) = match plan.change {
-        FactoryServiceChange::Maintenance { id, .. } => (
+    let (durability, fields, progress) = match plan.change {
+        FactoryServiceChange::Maintenance { id, durability } => (
             Some(
                 read.factories
-                    .service
-                    .prepare(id, plan.change, value, maximum, read.ctx)?,
+                    .prepare_durability(id, durability, read.ctx)?,
             ),
+            None,
             None,
         ),
         FactoryServiceChange::Retire { id } => (
+            None,
             Some(
                 read.factories
                     .service
@@ -384,13 +378,15 @@ fn prepare_writes<'a, C: FnMut() -> bool>(
                 })
                 .transpose()?;
             (
+                None,
                 fields,
                 read.factories.service_progress(id, false, now, read.ctx)?,
             )
         }
-        FactoryServiceChange::AlreadyRetired => (None, None),
+        FactoryServiceChange::AlreadyRetired => (None, None, None),
     };
     Ok(Some(PreparedService {
+        durability,
         fields,
         actor,
         materials,
@@ -450,6 +446,9 @@ where
             return Ok(None);
         };
         if let Some(writes) = writes {
+            if let Some(durability) = writes.durability {
+                durability.apply(&mut self.factories);
+            }
             if let Some(fields) = writes.fields {
                 fields.apply(&mut self.factories.service);
             }

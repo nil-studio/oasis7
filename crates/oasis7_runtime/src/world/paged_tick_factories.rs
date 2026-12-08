@@ -3,9 +3,9 @@
 //! Factories stay borrowed from the canonical World. Only the changed i64 is
 //! recorded here; this is one field-family candidate, not a Factory lifecycle
 //! or event-publication implementation.
-use super::super::read_view::{LatestMapFee, latest};
 use super::super::{Admitted, ControlPageContext, PagedActionError, Update};
 use super::agents::pay_lookup;
+use super::build_factory::MapGrowth;
 use super::factory_service::ServiceRows;
 use crate::world::World;
 use crate::{DomainEvent, WorldState};
@@ -22,7 +22,7 @@ pub(super) struct FactoryRows<'a> {
     durability: BTreeMap<String, Update<i64>>,
     pub(super) service: ServiceRows,
     // The update keys/values above must drop before their physical BTree nodes.
-    structure: LatestMapFee,
+    structure: Option<MemoryReservation>,
 }
 
 pub(super) struct FactoryRead<'a> {
@@ -64,7 +64,7 @@ impl<'a> FactoryRows<'a> {
             memory: memory.clone(),
             durability: BTreeMap::new(),
             service: ServiceRows::default(),
-            structure: LatestMapFee::default(),
+            structure: None,
         }
     }
 
@@ -114,45 +114,102 @@ impl<'a> FactoryRows<'a> {
             Ok(Some(FactoryRead {
                 factory,
                 paused: service.is_some_and(|row| row.paused()),
-                durability_ppm: service
-                    .and_then(|service| service.durability())
-                    .unwrap_or_else(|| update.map_or(factory.durability_ppm, |value| value.value)),
+                durability_ppm: update.map_or(factory.durability_ppm, |value| value.value),
             }))
         })
     }
 
-    /// Record only the FactoryDurabilityChanged numeric field. The source
-    /// event is already DATA from its caller; this method neither selects nor
-    /// authorizes an action and does not publish the event.
+    /// Prepay the one latest durability field for either maintenance or wear.
+    pub(super) fn prepare_durability<C: FnMut() -> bool>(
+        &self,
+        factory_id: &str,
+        value: i64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedFactoryDurability, PagedActionError> {
+        self.qualify(ctx)?;
+        pay_lookup(self.durability.len(), factory_id, ctx)?;
+        let old = self.durability.get(factory_id);
+        if old.is_some_and(|old| {
+            !old.fee.uses_budget(ctx.memory_budget())
+                || !old._key_fee.uses_budget(ctx.memory_budget())
+        }) {
+            return Err(PagedActionError::Invalid("tick factory update pool"));
+        }
+        let count = self
+            .durability
+            .len()
+            .checked_add(usize::from(old.is_none()))
+            .ok_or_else(invalid)?;
+        pay_lookup(count, factory_id, ctx)?;
+        pay_lookup(count, factory_id, ctx)?;
+        let growth =
+            MapGrowth::prepare::<String, Update<i64>, _>(count, self.structure.as_ref(), ctx)?;
+        let fee = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+        let update = Update::new(factory_id, Admitted::new(value, fee), ctx)?;
+        Ok(PreparedFactoryDurability { update, growth })
+    }
+
+    pub(super) fn prepare_durability_event<C: FnMut() -> bool>(
+        &self,
+        event: &DomainEvent,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<PreparedFactoryDurability>, PagedActionError> {
+        self.qualify(ctx)?;
+        let DomainEvent::FactoryDurabilityChanged {
+            factory_id,
+            durability_ppm,
+            ..
+        } = event
+        else {
+            return Ok(None);
+        };
+        // The native event uses the outer key and leaves missing or retired rows alone.
+        if self
+            .service
+            .get(factory_id, ctx)?
+            .is_some_and(|row| row.retired())
+        {
+            return Ok(None);
+        }
+        pay_lookup(self.base.state.factories.len(), factory_id, ctx)?;
+        if !self.base.state.factories.contains_key(factory_id.as_str()) {
+            return Ok(None);
+        }
+        self.prepare_durability(
+            factory_id,
+            normalized_factory_durability_ppm(*durability_ppm),
+            ctx,
+        )
+        .map(Some)
+    }
+
+    #[cfg(test)]
     pub(super) fn contribute_durability_event<C: FnMut() -> bool>(
         &mut self,
         event: &DomainEvent,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<bool, PagedActionError> {
-        ctx.contribute(|ctx| {
-            self.qualify(ctx)?;
-            let (factory_id, durability_ppm) = match event {
-                DomainEvent::FactoryDurabilityChanged {
-                    factory_id,
-                    durability_ppm,
-                    ..
-                } => (factory_id.as_str(), *durability_ppm),
-                _ => return Ok(false),
-            };
+        let update = ctx.contribute(|ctx| self.prepare_durability_event(event, ctx))?;
+        let Some(update) = update else {
+            return Ok(false);
+        };
+        update.apply(self);
+        Ok(true)
+    }
+}
 
-            // Preserve the original reducer's lookup-by-event-ID and silent
-            // missing-Factory behavior before constructing any update.
-            pay_lookup(self.base.state.factories.len(), factory_id, ctx)?;
-            if !self.base.state.factories.contains_key(factory_id) {
-                return Ok(false);
-            }
+pub(super) struct PreparedFactoryDurability {
+    update: Update<i64>,
+    growth: MapGrowth,
+}
 
-            let value = normalized_factory_durability_ppm(durability_ppm);
-            let value_fee = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
-            let update = Update::new(factory_id, Admitted::new(value, value_fee), ctx)?;
-            latest(&mut self.durability, &mut self.structure, update, ctx)?;
-            Ok(true)
-        })
+impl PreparedFactoryDurability {
+    pub(super) fn apply(self, rows: &mut FactoryRows<'_>) {
+        let Self { mut update, growth } = self;
+        growth.apply(&mut rows.structure);
+        drop(rows.durability.remove_entry(&update.key));
+        let key = std::mem::take(&mut update.key);
+        rows.durability.insert(key, update);
     }
 }
 

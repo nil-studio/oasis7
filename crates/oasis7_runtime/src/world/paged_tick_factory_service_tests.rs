@@ -507,3 +507,69 @@ fn wrong_operator_and_foreign_original_never_write_service_rows() {
         },
     );
 }
+
+#[test]
+fn maintenance_and_native_depreciation_share_one_current_durability() {
+    let mut source = world();
+    source.submit_action(maintain());
+    source.submit_action(maintain());
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            let now = frame.clock.time();
+            hot.state.time = now;
+            for _ in 0..2 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let expected = hot.action_to_event(&front.original).unwrap();
+                let maintained = frame
+                    .contribute_factory_service(&front, MAX, |_, _| Ok(true))
+                    .unwrap()
+                    .unwrap();
+                assert!(matches!(
+                    maintained.value(),
+                    DomainEvent::FactoryMaintained { .. }
+                ));
+                assert_eq!(expected, WorldEventBody::Domain(maintained.value().clone()));
+                hot.state
+                    .apply_domain_event(maintained.value(), now)
+                    .unwrap();
+                assert_eq!(hot.state.factories[ID].durability_ppm, 1_000_000);
+
+                let mut expected = hot
+                    .prepare_factory_depreciation_event_bodies_for_test()
+                    .into_iter();
+                let batch = frame.prepare_factory_depreciation_batch(MAX).unwrap();
+                assert_eq!(batch.len(), 1);
+                batch
+                    .consume_all(|body| {
+                        assert_eq!(
+                            expected.next(),
+                            Some(WorldEventBody::Domain(body.value().clone()))
+                        );
+                        assert!(frame.contribute_factory_depreciation_fields(body.value(), MAX)?);
+                        hot.state.apply_domain_event(body.value(), now).unwrap();
+                        Ok(())
+                    })
+                    .unwrap();
+                assert!(expected.next().is_none());
+                let latest = hot.state.factories[ID].durability_ppm;
+                assert!(latest < 1_000_000);
+                frame
+                    .contribute(|ctx| {
+                        assert_eq!(
+                            frame.factories.read(ID, ctx)?.unwrap().durability_ppm(),
+                            latest
+                        );
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+            assert_eq!(
+                frame.factories.base.state.factories[ID].durability_ppm,
+                980_000
+            );
+        },
+    );
+}
