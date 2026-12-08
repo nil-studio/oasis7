@@ -51,6 +51,13 @@ pub use atomic_settlement::{
     OrganizationAtomicSettlementDelta, OwnedOrganizationAtomicSettlementDelta,
 };
 
+#[path = "organization_deposit.rs"]
+mod deposit;
+pub(super) use deposit::apply_hot_estate_deposit;
+pub use deposit::{
+    OrganizationDepositDebit, OrganizationDepositDelta, OwnedOrganizationDepositDelta,
+};
+
 #[path = "organization_cases.rs"]
 mod cases;
 pub use cases::{
@@ -283,66 +290,29 @@ impl OrganizationContinuityStateV1 {
         amount: i64,
         held_in_trust: bool,
     ) -> Result<(), WorldError> {
-        let registration = self
-            .registrations
-            .get(organization_id)
-            .ok_or_else(|| invalid("organization_continuity_enable_required"))?;
-        if registration.policy_version != ORGANIZATION_CONTINUITY_POLICY_VERSION_V1
-            || registration.world_binding.is_empty()
-            || asset_ref.is_empty()
-            || source_receipt.is_empty()
-            || contributor_id.is_empty()
-            || material.is_empty()
-            || amount <= 0
-            || amount > 1_000_000_000
-            || self.assets.contains_key(asset_ref)
-            || self.cases.values().any(|case| {
-                case.organization_id == organization_id
-                    && !matches!(
-                        case.phase,
-                        OrganizationContinuityPhaseV1::Resolved
-                            | OrganizationContinuityPhaseV1::Cancelled
-                    )
-            })
-        {
-            return Err(invalid("organization_material_deposit_not_admissible"));
-        }
-        let current_assets = self
-            .assets
-            .values()
-            .filter(|asset| asset.organization_id == organization_id)
-            .cloned()
-            .collect::<Vec<_>>();
-        if manifest_commitment_root(&current_assets)? != registration.manifest_root {
-            return Err(invalid("organization_manifest_drift"));
-        }
-        let mut assets = current_assets;
-        let new_asset = OrganizationManifestAssetV1 {
-            asset_ref: asset_ref.to_owned(),
-            source_receipt: source_receipt.to_owned(),
-            organization_id: organization_id.to_owned(),
-            contributor_id: contributor_id.to_owned(),
-            material: material.to_owned(),
+        let fields = deposit::DepositFields {
+            organization_id,
+            asset_key: asset_ref,
+            source_receipt,
+            actor: contributor_id,
+            material,
             amount,
             held_in_trust,
-            version: 1,
-            disposed: false,
-            effect_receipt: None,
         };
-        assets.push(new_asset.clone());
-        if assets.len() > MAX_ASSETS_PER_REGISTRATION {
-            return Err(invalid("organization_manifest_over_limit"));
-        }
-        assets.sort_by(|left, right| left.asset_ref.cmp(&right.asset_ref));
-        let root = manifest_commitment_root(&assets)?;
-        let asset_refs = assets.iter().map(|asset| asset.asset_ref.clone()).collect();
-        self.assets.insert(asset_ref.to_owned(), new_asset);
-        let registration = self
-            .registrations
-            .get_mut(organization_id)
-            .expect("registration validated above");
-        registration.manifest_root = root;
-        registration.manifest_asset_refs = asset_refs;
+        let mut work = |_, _| Ok(());
+        let mut meter = super::super::availability_work::Meter {
+            work: &mut work,
+            memory: None,
+        };
+        let change = deposit::select_asset_change(
+            None,
+            Some(self),
+            fields,
+            &mut meter,
+            &mut registration::Funding::hot(),
+        )
+        .map_err(deposit::hot_error)?;
+        change.install(self, fields);
         Ok(())
     }
 

@@ -162,6 +162,9 @@ impl<'a> OrganizationAvailabilityRead<'a> {
             meter,
             |stage| match stage {
                 OrganizationActivityStage::EstateDepositSource { key, row } => Some((*key, *row)),
+                OrganizationActivityStage::Deposit(delta) => {
+                    Some((delta.asset_key.as_str(), &delta.deposit))
+                }
                 _ => None,
             },
             visit,
@@ -252,7 +255,7 @@ fn for_each_latest<'a, T, E: From<ControlPageError>>(
     base: Option<&'a BTreeMap<String, T>>,
     meter: &mut Meter<'_>,
     select: impl Fn(&OrganizationActivityStage<'a>) -> Option<(&'a str, &'a T)>,
-    mut visit: impl FnMut(&'a str, &'a T, &mut Meter<'_>) -> std::result::Result<bool, E>,
+    visit: impl FnMut(&'a str, &'a T, &mut Meter<'_>) -> std::result::Result<bool, E>,
 ) -> std::result::Result<bool, E> {
     let mut count = 0;
     for stage in read.activity {
@@ -271,10 +274,19 @@ fn for_each_latest<'a, T, E: From<ControlPageError>>(
             }
         }
     }
+    for_each_effective(base, &staged, meter, visit)
+}
+
+pub(in super::super) fn for_each_effective<'a, T, E: From<ControlPageError>>(
+    base: Option<&'a BTreeMap<String, T>>,
+    staged: &BTreeMap<&'a str, &'a T>,
+    meter: &mut Meter<'_>,
+    mut visit: impl FnMut(&'a str, &'a T, &mut Meter<'_>) -> std::result::Result<bool, E>,
+) -> std::result::Result<bool, E> {
     meter.scan(base.map_or(0, BTreeMap::len))?;
     meter.scan(staged.len())?;
     let mut base = base.into_iter().flat_map(BTreeMap::iter).peekable();
-    let mut staged = staged.into_iter().peekable();
+    let mut staged = staged.iter().map(|(&key, &row)| (key, row)).peekable();
     loop {
         let pair = match (base.peek(), staged.peek()) {
             (Some((base_key, _)), Some((new_key, _))) => {
