@@ -17,4 +17,4 @@ serde_json = "1"
 [dev-dependencies]
 oasis7_proto = { path = "../oasis7_proto" }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false }
-oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["test_tier_required"] }
+oasis7_runtime = { path = "../oasis7_runtime", default-features = false }

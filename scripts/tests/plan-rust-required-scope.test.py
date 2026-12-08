@@ -739,6 +739,10 @@ class Selection(unittest.TestCase):
         for key, features in (('runtime-lib', []), ('world-incremental-lib', ['test_tier_full'])):
             invalid = copy.deepcopy(config)
             invalid['ordinary_fast_targets'][key]['features'] = features
+            if features == []:
+                invalid['distfs_clippy_featureless_target_keys'] = [
+                    k for k in invalid.get('distfs_clippy_featureless_target_keys', []) if k != key
+                ]
             with self.assertRaises(ValueError):
                 selector.distfs_clippy_targets(invalid)
 
