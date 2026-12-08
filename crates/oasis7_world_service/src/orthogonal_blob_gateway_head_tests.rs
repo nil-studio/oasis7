@@ -166,6 +166,69 @@ fn head_first_cause_and_cors_match_the_frozen_native_contract() {
     assert!(cors.is_empty());
 }
 
+fn assert_frozen_fields(actual: &HeadFields<'_>, expected: &LegacyHead<'_>) {
+    use compact_fields::HeaderList;
+
+    let length = expected.fields.get("content-length").copied();
+    let headers = expected
+        .fields
+        .get("access-control-request-headers")
+        .copied();
+    assert_eq!(
+        actual.content_length(),
+        length.ok_or(411_u16).and_then(|raw| {
+            raw.parse::<u64>()
+                .ok()
+                .filter(|value| value.to_string() == raw)
+                .ok_or(400_u16)
+        })
+    );
+    assert_eq!(
+        actual.content_length_is_zero_or_missing(),
+        length.is_none_or(|value| value == "0")
+    );
+    for (scope, allowed) in [
+        (
+            HeaderList::Get,
+            &["x-oasis7-signed-request", "x-oasis7-session-certificate"][..],
+        ),
+        (
+            HeaderList::Presign,
+            &["content-type", "x-oasis7-session-certificate"][..],
+        ),
+        (
+            HeaderList::Upload,
+            &[
+                "content-type",
+                "x-oasis7-signed-request",
+                "x-oasis7-session-certificate",
+                "x-oasis7-upload-token",
+            ][..],
+        ),
+    ] {
+        let expected = headers.is_none_or(|value| {
+            value.split(',').all(|name| {
+                allowed
+                    .iter()
+                    .any(|known| name.trim().eq_ignore_ascii_case(known))
+            })
+        });
+        assert_eq!(actual.allows_requested_headers(scope), expected);
+    }
+    for key in LEGACY_FIELDS {
+        let field = actual.get(key).copied();
+        if matches!(key, "content-length" | "access-control-request-headers") {
+            assert_eq!(field, None, "parsed field still borrows wire: {key}");
+            continue;
+        }
+        let original = expected.fields.get(key).copied();
+        assert_eq!(field, original, "{key}");
+        if let (Some(field), Some(original)) = (field, original) {
+            assert!(std::ptr::eq(field, original), "{key}");
+        }
+    }
+}
+
 fn assert_split_head_matches(
     head: &[u8],
     origins: &[String],
@@ -219,14 +282,7 @@ fn assert_split_head_matches(
                 hex::decode_to_slice(cid, &mut bytes).unwrap();
                 assert_eq!(actual.route, BlobRoute::Read(bytes));
             }
-            for key in LEGACY_FIELDS {
-                let field = actual.fields.get(key).copied();
-                let original = expected.fields.get(key).copied();
-                assert_eq!(field, original, "{key}, split {split}");
-                if let (Some(field), Some(original)) = (field, original) {
-                    assert!(std::ptr::eq(field, original), "{key}, split {split}");
-                }
-            }
+            assert_frozen_fields(&actual.fields, expected);
         }
     }
 }
@@ -302,9 +358,7 @@ fn known_fields_and_long_ignored_values_keep_original_native_meaning() {
             (head.method, head.route),
             (BlobMethod::Get, BlobRoute::Read(legacy_cid))
         );
-        for key in LEGACY_FIELDS {
-            assert_eq!(head.fields.get(key), old.fields.get(key));
-        }
+        assert_frozen_fields(&head.fields, &old);
         assert_eq!(cors, old_cors);
     }
 }
@@ -377,4 +431,56 @@ fn streamed_field_ranges_match_frozen_native_grammar_at_every_split() {
             assert_split_head_matches(head.as_bytes(), &origins, data, 0..=head.len() + 4);
         }
     }
+}
+
+#[test]
+fn streamed_requested_headers_and_content_length_match_legacy_at_every_split() {
+    let origins = ["https://viewer.example".to_owned()];
+    let request = format!("OPTIONS /v1/blobs/{} HTTP/1.1", "ab".repeat(32));
+    let origin = "Origin: https://viewer.example\r\n";
+    for fields in [
+        "content-length: 0",
+        "CoNtEnT-LeNgTh:0",
+        "Content-Length:",
+        "Content-Length:  0",
+        "Content-Length: 0 ",
+        "Content-Length: 00",
+        "Content-Length: +0",
+        "Content-Length: \t0",
+        "Content-Length: 18446744073709551615",
+        "Content-Length: 18446744073709551616",
+        "Content-Length: 0\r\ncontent-length: 1",
+        "Access-Control-Request-Headers:  X-Oasis7-Signed-Request , X-Oasis7-Session-Certificate  ",
+        "Access-Control-Request-Headers: Content-Type, X-Oasis7-Session-Certificate",
+        "Access-Control-Request-Headers: Content-Type, X-Oasis7-Upload-Token",
+        "Access-Control-Request-Headers: content-type,content-type",
+        "Access-Control-Request-Headers: content-type,",
+        "Access-Control-Request-Headers: content-type\t",
+        "Access-Control-Request-Headers: content-type\u{2003}",
+        "Access-Control-Request-Headers:",
+        "Access-Control-Request-Headers: content-type\r\nAccess-Control-Request-Headers: content-type",
+    ] {
+        let head = format!("{request}\r\nHost: x\r\n{fields}\r\n{origin}\r\n");
+        for data in [false, true] {
+            assert_split_head_matches(head.as_bytes(), &origins, data, 0..=head.len() + 4);
+        }
+    }
+
+    let prefix = format!("{request}\r\nHost: x\r\nAccess-Control-Request-Headers: ");
+    let suffix = format!("\r\n{origin}\r\n");
+    let list = "X".repeat(HEADER_LIMIT - prefix.len() - suffix.len());
+    let head = format!("{prefix}{list}{suffix}");
+    assert_eq!(head.len(), HEADER_LIMIT);
+    assert_split_head_matches(
+        head.as_bytes(),
+        &origins,
+        false,
+        [
+            0,
+            prefix.len() - 1,
+            prefix.len(),
+            head.len() - 1,
+            head.len(),
+        ],
+    );
 }

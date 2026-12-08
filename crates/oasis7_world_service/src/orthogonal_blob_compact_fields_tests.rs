@@ -113,7 +113,7 @@ fn requested_lists_keep_original_trim_case_duplicates_empty_and_scope_behavior()
                 for ch in value.chars().skip(split) {
                     list.feed(ch);
                 }
-                assert_eq!(list.finish(scope), expected, "{value:?}/{split}");
+                assert_eq!(list.finish().allows(scope), expected, "{value:?}/{split}");
             }
         }
     }

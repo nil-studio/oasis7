@@ -1,5 +1,8 @@
 //! Native header field grammar with ranges into the admitted wire.
-use super::Result;
+use super::{
+    Result,
+    compact_fields::{AllowedHeaderLists, ContentLength, HeaderList, RequestedHeaders},
+};
 use std::ops::Range;
 
 const NAMES: [&str; 11] = [
@@ -19,12 +22,26 @@ const CONTENT_TYPE: usize = NAMES.len() - 1;
 
 pub(crate) struct HeadFields<'a> {
     values: [Option<&'a str>; NAMES.len()],
+    content_length: Option<Result<u64>>,
+    requested_headers: Option<AllowedHeaderLists>,
 }
 impl<'a> HeadFields<'a> {
     pub(crate) fn get(&self, name: &str) -> Option<&&'a str> {
         let index = NAMES.iter().position(|known| *known == name)?;
         self.values[index].as_ref()
     }
+    pub(crate) fn content_length(&self) -> Result<u64> {
+        self.content_length.ok_or(411_u16)?
+    }
+
+    pub(crate) fn content_length_is_zero_or_missing(&self) -> bool {
+        self.content_length.is_none_or(|value| value == Ok(0))
+    }
+
+    pub(crate) fn allows_requested_headers(&self, scope: HeaderList) -> bool {
+        self.requested_headers.is_none_or(|list| list.allows(scope))
+    }
+
     pub(crate) fn contains_key(&self, name: &str) -> bool {
         self.get(name).is_some()
     }
@@ -35,20 +52,23 @@ impl<'a> HeadFields<'a> {
 pub(super) struct FieldScan {
     line: FieldLine,
     values: [Option<Range<u16>>; NAMES.len()],
+    content_length: Option<Result<u64>>,
+    requested_headers: Option<AllowedHeaderLists>,
+    seen: u16,
     duplicates: u16,
     invalid: bool,
 }
 
 enum FieldLine {
-    Name {
-        candidates: u16,
-        len: usize,
-    },
-    Value {
-        slot: Option<usize>,
-        start: u16,
-        strip_space: bool,
-    },
+    Name { candidates: u16, len: usize },
+    Value { value: FieldValue, first: bool },
+}
+
+enum FieldValue {
+    Span { slot: usize, start: u16 },
+    Length(ContentLength),
+    RequestedHeaders(RequestedHeaders),
+    Ignored,
 }
 
 impl FieldLine {
@@ -65,6 +85,9 @@ impl FieldScan {
         Self {
             line: FieldLine::new(),
             values: Default::default(),
+            content_length: None,
+            requested_headers: None,
+            seen: 0,
             duplicates: 0,
             invalid: false,
         }
@@ -78,11 +101,26 @@ impl FieldScan {
             FieldLine::Name { candidates, len } if byte == b':' && *len != 0 => {
                 let slot = (0..NAMES.len())
                     .find(|&slot| *candidates & (1 << slot) != 0 && NAMES[slot].len() == *len);
-                self.line = FieldLine::Value {
-                    slot,
-                    start: at + 1,
-                    strip_space: false,
+                let value = if let Some(slot) = slot {
+                    let flag = 1 << slot;
+                    let repeated = self.seen & flag;
+                    self.seen |= flag;
+                    self.duplicates |= repeated;
+                    match NAMES[slot] {
+                        _ if repeated != 0 => FieldValue::Ignored,
+                        "content-length" => FieldValue::Length(ContentLength::new()),
+                        "access-control-request-headers" => {
+                            FieldValue::RequestedHeaders(RequestedHeaders::new())
+                        }
+                        _ => FieldValue::Span {
+                            slot,
+                            start: at + 1,
+                        },
+                    }
+                } else {
+                    FieldValue::Ignored
                 };
+                self.line = FieldLine::Value { value, first: true };
             }
             FieldLine::Name { candidates, len }
                 if byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte) =>
@@ -102,11 +140,17 @@ impl FieldScan {
                 }
                 *len += 1;
             }
-            FieldLine::Value {
-                start, strip_space, ..
-            } if (32..=126).contains(&byte) => {
-                if at == *start {
-                    *strip_space = byte == b' ';
+            FieldLine::Value { value, first } if (32..=126).contains(&byte) => {
+                if std::mem::take(first) && byte == b' ' {
+                    if let FieldValue::Span { start, .. } = value {
+                        *start += 1;
+                    }
+                    return;
+                }
+                match value {
+                    FieldValue::Length(length) => length.feed(byte),
+                    FieldValue::RequestedHeaders(list) => list.feed(char::from(byte)),
+                    FieldValue::Span { .. } | FieldValue::Ignored => {}
                 }
             }
             _ => self.invalid = true,
@@ -118,22 +162,16 @@ impl FieldScan {
             return;
         }
         match std::mem::replace(&mut self.line, FieldLine::new()) {
-            FieldLine::Value {
-                slot: Some(slot),
-                start,
-                strip_space,
-            } => {
-                if self.values[slot].is_some() {
-                    self.duplicates |= 1 << slot;
-                } else {
-                    self.values[slot] = Some(start + u16::from(strip_space)..end);
-                }
-            }
+            FieldLine::Value { value, .. } => match value {
+                FieldValue::Span { slot, start } => self.values[slot] = Some(start..end),
+                FieldValue::Length(length) => self.content_length = Some(length.finish()),
+                FieldValue::RequestedHeaders(list) => self.requested_headers = Some(list.finish()),
+                FieldValue::Ignored => {}
+            },
             FieldLine::Name { len, .. } => {
                 // The framer stops at the first empty header line.
                 self.invalid = len != 0;
             }
-            FieldLine::Value { slot: None, .. } => {}
         }
     }
 
@@ -153,7 +191,11 @@ impl FieldScan {
                 values[slot] = Some(std::str::from_utf8(value).map_err(|_| 400_u16)?);
             }
         }
-        let fields = HeadFields { values };
+        let fields = HeadFields {
+            values,
+            content_length: self.content_length,
+            requested_headers: self.requested_headers,
+        };
         if fields.get("host").is_none_or(|v| v.is_empty())
             || fields.contains_key("transfer-encoding")
             || fields

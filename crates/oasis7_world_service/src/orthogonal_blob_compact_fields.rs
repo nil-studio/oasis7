@@ -73,20 +73,30 @@ impl RequestedHeaders {
         self.leading = true;
         self.trailing = false;
     }
-    pub(crate) fn finish(mut self, scope: HeaderList) -> bool {
+    pub(crate) fn finish(mut self) -> AllowedHeaderLists {
         self.end_token();
-        self.allowed[match scope {
-            HeaderList::Get => 0,
-            HeaderList::Presign => 1,
-            HeaderList::Upload => 2,
-        }]
+        AllowedHeaderLists(self.allowed)
     }
+    #[cfg(test)]
     pub(crate) fn accepts(value: &str, scope: HeaderList) -> bool {
         let mut fields = Self::new();
         for value in value.chars() {
             fields.feed(value);
         }
-        fields.finish(scope)
+        fields.finish().allows(scope)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct AllowedHeaderLists([bool; 3]);
+
+impl AllowedHeaderLists {
+    pub(crate) fn allows(self, scope: HeaderList) -> bool {
+        self.0[match scope {
+            HeaderList::Get => 0,
+            HeaderList::Presign => 1,
+            HeaderList::Upload => 2,
+        }]
     }
 }
 
@@ -132,6 +142,7 @@ impl ContentLength {
             Ok(self.value)
         }
     }
+    #[cfg(test)]
     pub(crate) fn parse(value: &str) -> Result<u64, u16> {
         let mut length = Self::new();
         for byte in value.bytes() {

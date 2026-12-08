@@ -386,7 +386,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             return Err(405);
         }
         let upload = head.route == BlobRoute::Upload;
-        let length = content_length(&head)?;
+        let length = head.fields.content_length()?;
         let slot = admission.as_ref().ok_or(503_u16)?;
         let certificate = read::decode_header_hex(
             head.fields
@@ -656,25 +656,19 @@ fn encoded_length(length: u32) -> u64 {
     u64::from(length)
         + u64::from(length).div_ceil(CHUNK_BYTES as u64) * (8 + 32 * depth(length) as u64)
 }
-fn content_length(head: &Head<'_>) -> Result<u64> {
-    let raw = head.fields.get("content-length").ok_or(411_u16)?;
-    read::compact_fields::ContentLength::parse(raw)
-}
 fn preflight(head: &Head<'_>) -> Result<()> {
-    if head.fields.get("content-length").is_some_and(|v| *v != "0")
+    if !head.fields.content_length_is_zero_or_missing()
         || head.fields.get("access-control-request-method") != Some(&"POST")
     {
         return Err(400);
     }
-    if let Some(headers) = head.fields.get("access-control-request-headers") {
-        let scope = if head.route == BlobRoute::Presign {
-            read::compact_fields::HeaderList::Presign
-        } else {
-            read::compact_fields::HeaderList::Upload
-        };
-        if !read::compact_fields::RequestedHeaders::accepts(headers, scope) {
-            return Err(400);
-        }
+    let scope = if head.route == BlobRoute::Presign {
+        read::compact_fields::HeaderList::Presign
+    } else {
+        read::compact_fields::HeaderList::Upload
+    };
+    if !head.fields.allows_requested_headers(scope) {
+        return Err(400);
     }
     Ok(())
 }
