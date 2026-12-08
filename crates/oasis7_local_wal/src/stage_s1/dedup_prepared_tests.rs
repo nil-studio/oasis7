@@ -86,6 +86,7 @@ fn candidate_memory_n_minus_one_and_n_admission() {
             assert_eq!(table.slots().len(), 1);
         } else {
             assert!(result.is_err());
+            drop(result);
             assert!(table.slots().is_empty());
         }
         assert_eq!(memory.used(), base);
