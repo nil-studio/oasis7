@@ -315,7 +315,7 @@
   ],
   "distfs_clippy_contract_version": 1,
   "distfs_clippy_target_keys": ["runtime-incremental", "runtime-lib", "world-incremental-lib"],
-  "distfs_clippy_featureless_target_keys": ["world-incremental-lib"],
+  "distfs_clippy_featureless_target_keys": ["runtime-incremental", "runtime-lib", "world-incremental-lib"],
   "distfs_clippy_commands": [
     ["-p", "oasis7_cas", "-p", "oasis7_formal_protocol", "-p", "oasis7_protected_bft", "--lib"],
     ["-p", "oasis7_distfs", "--lib", "--bin", "oasis7_durability_endpoint"]
@@ -460,9 +460,7 @@
       "target_kind": "test",
       "target_name": "pr_fast_runtime",
       "default_features": false,
-      "features": [
-        "test_tier_required"
-      ],
+      "features": [],
       "cases": [
         "tests::basic::register_and_move_agent",
         "tests::basic::snapshot_and_replay",
@@ -511,9 +509,7 @@
       "target_kind": "test",
       "target_name": "pr_fast_incremental",
       "default_features": false,
-      "features": [
-        "test_tier_required"
-      ],
+      "features": [],
       "cases": [
         "due_module_batch::real_schedule_pages_reopen_and_select_in_original_instance_order",
         "runtime_allocators::allocator_raw_zstd_cold_roots_continue_without_materialized_world",
@@ -525,9 +521,7 @@
       "target_kind": "lib",
       "target_name": "oasis7_runtime",
       "default_features": false,
-      "features": [
-        "test_tier_required"
-      ],
+      "features": [],
       "cases": [
         "tests::basic::register_and_move_agent",
         "tests::basic::snapshot_and_replay",
