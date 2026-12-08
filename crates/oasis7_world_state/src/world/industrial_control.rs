@@ -161,7 +161,15 @@ impl WorldState {
         agent: &str,
         charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<bool, E> {
-        let Some(rules) = &self.world_rules else {
+        Self::is_manufactured_agent_with_rules(self.world_rules.as_ref(), agent, charge)
+    }
+
+    fn is_manufactured_agent_with_rules<E>(
+        rules: Option<&crate::world_rules::WorldRulesStateV1>,
+        agent: &str,
+        charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<bool, E> {
+        let Some(rules) = rules else {
             return Ok(false);
         };
         tree_iteration_work(charge, rules.agent_orders.len())?;
@@ -191,15 +199,24 @@ impl WorldState {
         agent: &str,
         charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<Option<ResolvedAgentOwnerView<'_>>, E> {
+        self.resolved_agent_owner_view_with_rules(self.world_rules.as_ref(), agent, charge)
+    }
+
+    pub(crate) fn resolved_agent_owner_view_with_rules<E>(
+        &self,
+        rules: Option<&crate::world_rules::WorldRulesStateV1>,
+        agent: &str,
+        charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<Option<ResolvedAgentOwnerView<'_>>, E> {
         lookup_work(charge, self.agents.len(), agent)?;
         if !self.agents.contains_key(agent) {
             return Ok(None);
         }
-        if !self.is_manufactured_agent_with(agent, charge)? {
+        if !Self::is_manufactured_agent_with_rules(rules, agent, charge)? {
             return self.primary_owner_view(agent, charge);
         }
 
-        let Some(rules) = &self.world_rules else {
+        let Some(rules) = rules else {
             return Ok(None);
         };
         tree_iteration_work(charge, rules.agent_orders.len())?;
