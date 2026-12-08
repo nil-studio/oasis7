@@ -4,3 +4,6 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT"
 publish = false
+
+[dependencies]
+oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }
