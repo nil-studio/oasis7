@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use oasis7_wasm_abi::{
@@ -654,69 +653,13 @@ impl World {
     pub(super) fn collect_active_module_invocations(
         &self,
     ) -> Result<Vec<ActiveModuleInvocation>, WorldError> {
-        let mut invocations = Vec::new();
-        let mut module_ids_with_instances = BTreeSet::new();
-
-        for instance in self.state.module_instances.values() {
-            module_ids_with_instances.insert(instance.module_id.clone());
-        }
-
-        let mut instance_ids: Vec<String> = self.state.module_instances.keys().cloned().collect();
-        instance_ids.sort();
-        for instance_id in instance_ids {
-            let Some(instance) = self.state.module_instances.get(&instance_id) else {
-                continue;
-            };
-            if !instance.active {
-                continue;
-            }
-            let key = ModuleRegistry::record_key(&instance.module_id, &instance.module_version);
-            let record = self.module_registry.records.get(&key).ok_or_else(|| {
-                WorldError::ModuleChangeInvalid {
-                    reason: format!("module record missing {key}"),
-                }
-            })?;
-            invocations.push(ActiveModuleInvocation {
-                instance_id: instance.instance_id.clone(),
-                module_id: instance.module_id.clone(),
-                install_target: instance.install_target.clone(),
-                manifest: record.manifest.clone(),
-            });
-        }
-
-        let mut module_ids_without_instances: Vec<String> =
-            self.module_registry.active.keys().cloned().collect();
-        module_ids_without_instances.sort();
-        for module_id in module_ids_without_instances {
-            if module_ids_with_instances.contains(&module_id) {
-                continue;
-            }
-            let version = self.module_registry.active.get(&module_id).ok_or_else(|| {
-                WorldError::ModuleChangeInvalid {
-                    reason: format!("module not active {module_id}"),
-                }
-            })?;
-            let key = ModuleRegistry::record_key(&module_id, version);
-            let record = self.module_registry.records.get(&key).ok_or_else(|| {
-                WorldError::ModuleChangeInvalid {
-                    reason: format!("module record missing {key}"),
-                }
-            })?;
-            invocations.push(ActiveModuleInvocation {
-                instance_id: module_id.clone(),
-                module_id: module_id.clone(),
-                install_target: self
-                    .state
-                    .installed_module_targets
-                    .get(&module_id)
-                    .cloned()
-                    .unwrap_or(ModuleInstallTarget::SelfAgent),
-                manifest: record.manifest.clone(),
-            });
-        }
-
-        invocations.sort_by(|left, right| left.instance_id.cmp(&right.instance_id));
-        Ok(invocations)
+        use super::paged_actions::commands::authorization::tick::{
+            module_read_view::ModuleReadView,
+            module_selection::{ModuleSelectionSources, collect_hot_module_invocations},
+        };
+        collect_hot_module_invocations(ModuleSelectionSources {
+            modules: ModuleReadView::base(self),
+        })
     }
 
     pub(super) fn active_module_invocation_for_id(
