@@ -41,12 +41,12 @@ impl NodeRuntime {
         if self.bft_v3_config.is_some() {
             self.validate_bft_v3_payload_admission(payload)?;
         }
-        validate_consensus_action_payload_auth(&self.config, payload)?;
+        let envelope = governance_auth::decode_authenticated_payload(&self.config, payload)?;
         // BFT V2 and V3 each perform stateful validation through their own
         // execution hook. The ordinary governance preflight uses a different
         // parent projection, so it is not applied to these profiles.
         if self.bft_v2_config.is_none() && self.bft_v3_config.is_none() {
-            governance_auth::preflight(self, payload)?;
+            governance_auth::preflight(self, payload, &envelope)?;
         }
         Ok(())
     }
@@ -237,11 +237,18 @@ impl NodeRuntime {
                     ),
                 });
             }
-            validate_consensus_action_payload_auth(config, action.payload_cbor.as_slice())?;
+            let envelope = governance_auth::decode_authenticated_payload(
+                config,
+                action.payload_cbor.as_slice(),
+            )?;
             execution_hook
                 .validate_bft_action_payload(action.payload_cbor.as_slice())
                 .map_err(|reason| NodeError::Consensus { reason })?;
-            super::preflight_with_execution_hook(execution_hook, action.payload_cbor.as_slice())?;
+            governance_auth::preflight_with_execution_hook(
+                execution_hook,
+                action.payload_cbor.as_slice(),
+                &envelope,
+            )?;
         }
         validate_replicated_execution_input_actions(actions, height)
             .map_err(|reason| NodeError::Consensus { reason })?;
