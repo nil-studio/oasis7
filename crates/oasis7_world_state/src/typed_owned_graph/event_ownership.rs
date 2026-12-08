@@ -1,5 +1,4 @@
 //! Paid WorldEvent and EffectIntent construction for the future Runtime consumer.
-use super::cloning::reserve;
 use super::*;
 use crate::effect::EffectIntent;
 use crate::events::CausedBy;
@@ -16,8 +15,8 @@ pub struct TickEventMeta<'a> {
 
 /// The event drops before its graph reservation, including during unwinding.
 pub struct OwnedTickEvent {
-    value: Option<WorldEvent>,
-    fee: MemoryReservation,
+    pub(super) value: Option<WorldEvent>,
+    pub(super) fee: MemoryReservation,
 }
 
 impl OwnedTickEvent {
@@ -89,13 +88,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 fresh_empty_trees: false,
             };
             let body_bytes = body.allocation(&mut walk, 1)?;
-            walk.visit(0)?;
-            walk.visit(1)?;
-            let cause = match meta.caused_by {
-                Some(cause) => children::<false, _, _>(cause, &mut walk, 2)?,
-                None => 0,
-            };
-            let bytes = add(size_of::<WorldEvent>(), add(body_bytes, cause)?)?;
+            let bytes = event_bytes(meta, body_bytes, &mut walk)?;
             let fee = reserve(walk.ctx, bytes, maximum)?;
             Ok(OwnedTickEvent {
                 value: Some(WorldEvent {
@@ -174,4 +167,18 @@ fn measure_event<const RETAINED: bool>(
         0,
     )?;
     add(size_of::<WorldEvent>(), bytes)
+}
+
+pub(super) fn event_bytes<C: FnMut() -> bool>(
+    meta: TickEventMeta<'_>,
+    body_bytes: usize,
+    walk: &mut Work<'_, '_, C>,
+) -> Result<usize> {
+    walk.visit(0)?;
+    walk.visit(1)?;
+    let cause = match meta.caused_by {
+        Some(cause) => children::<false, _, _>(cause, walk, 2)?,
+        None => 0,
+    };
+    add(size_of::<WorldEvent>(), add(body_bytes, cause)?)
 }

@@ -1,16 +1,42 @@
 //! Borrowed graph measurement for pre-admission accounting.
 // dark: #8599. Runtime consumers are connected in later slices.
-use super::{ControlPageContext, ControlPageError, Result};
+use super::{ControlPageContext, ControlPageError, Result, action_reader};
 use std::{
     collections::{BTreeMap, BTreeSet},
     mem::size_of,
 };
 
+#[cfg(test)]
+use super::{CanonicalCborWorkV1, MemoryClass, ValueIoBudget};
+use cloning::reserve;
+use oasis7_formal_protocol::incremental_value::ValueTreeError;
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryReservation};
 mod cloning;
 mod event_ownership;
 pub use cloning::{OwnedTickAction, OwnedTickDomainEvent, OwnedTickEnvelope};
 pub use event_ownership::{OwnedTickEffectIntent, OwnedTickEvent, TickEventMeta};
+mod body_state;
+mod domain_event;
+mod materials;
+mod module_input;
+mod module_manifest;
+mod module_values;
 mod primitives;
+mod proposal;
+mod registration;
+mod world_manifest;
+
+pub use body_state::OwnedTickBodyState;
+pub use materials::{OwnedTickMaterialLedgerSkeleton, OwnedTickNormalizedMaterials};
+pub use module_input::{OwnedTickModuleCallInput, OwnedTickModuleContext};
+pub use module_manifest::OwnedTickModuleManifest;
+pub use module_values::{
+    OwnedTickModuleAdmissionFreeze, OwnedTickModuleInstallTarget, OwnedTickModuleInstance,
+    OwnedTickModuleRecord,
+};
+pub use proposal::OwnedTickProposal;
+pub use registration::OwnedRegisteredAgent;
+pub use world_manifest::OwnedTickWorldManifest;
 
 fn overflow() -> ControlPageError {
     ControlPageError::Invalid("typed owned graph size")
@@ -142,11 +168,6 @@ fn text_bytes(
     work.scan(1, value.len(), depth)?;
     Ok(value.len())
 }
-// dark: #8599. The remaining generated constructors are wired in slice 5.
-#[allow(
-    dead_code,
-    reason = "The generated ModuleContext constructor is wired in #8599 slice 5"
-)]
 fn measure_optional_bytes(
     value: Option<&[u8]>,
     work: &mut Work<'_, '_, impl FnMut() -> bool>,
@@ -158,11 +179,6 @@ fn measure_optional_bytes(
         None => Ok(0),
     }
 }
-// dark: #8599. The remaining generated constructors are wired in slice 5.
-#[allow(
-    dead_code,
-    reason = "The generated ModuleContext constructor is wired in #8599 slice 5"
-)]
 fn build_optional_bytes(value: Option<&[u8]>) -> Option<Vec<u8>> {
     value.map(<[u8]>::to_vec)
 }
@@ -376,11 +392,6 @@ macro_rules! tick_body_parts {
     };
 }
 
-// dark: #8599. The remaining generated constructors are wired in slice 5.
-#[allow(
-    dead_code,
-    reason = "Generated Agent, Module and Proposal Parts are wired in #8599 slice 5"
-)]
 mod generated;
 pub use generated::*;
 
