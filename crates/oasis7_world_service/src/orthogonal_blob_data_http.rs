@@ -451,11 +451,17 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 .provider
                 .start_upload(self.get.current, permit)
                 .map_err(read::storage)?;
-            drop(admission.take());
             let total = authority.request().byte_len;
             let depth = depth(total);
             let chunks = (total as usize).div_ceil(CHUNK_BYTES);
-            let mut chunk = vec![0; CHUNK_BYTES];
+            let capacity = CHUNK_BYTES.min(total as usize);
+            #[cfg(target_os = "linux")]
+            let mut chunk = receiver
+                .transport_receive_buffer(capacity, || output.remaining().map(|_| ()))
+                .map_err(read::transport_storage_status)?;
+            #[cfg(not(target_os = "linux"))]
+            let mut chunk = vec![0; capacity];
+            drop(admission.take());
             for index in 0..chunks {
                 let mut frame = [0; 8];
                 output.read_exact(&mut frame).map_err(|_| 408_u16)?;
@@ -469,9 +475,10 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 for sibling in &mut siblings[..depth] {
                     output.read_exact(sibling).map_err(|_| 408_u16)?;
                 }
-                output.read_exact(&mut chunk[..size]).map_err(|_| 408_u16)?;
+                let payload = &mut chunk.as_mut_slice()[..size];
+                output.read_exact(payload).map_err(|_| 408_u16)?;
                 receiver
-                    .push_chunk(self.get.current, &chunk[..size], &siblings[..depth])
+                    .push_chunk(self.get.current, payload, &siblings[..depth])
                     .map_err(read::storage)?;
             }
             drop(chunk);

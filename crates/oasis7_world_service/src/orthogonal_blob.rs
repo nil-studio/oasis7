@@ -101,10 +101,11 @@ pub(crate) enum TransportAdmission<T> {
 }
 pub struct BlobUpload<'a> {
     provider: &'a BlobProvider,
-    permit: UploadPermit,
-    publication: Publication<'a>,
+    // Abort drops the staging file and phase before making the slot reusable.
     writer: BaoVerifiedStreamWriter,
     _phase: OrdinaryPhase,
+    publication: Publication<'a>,
+    permit: UploadPermit,
 }
 impl BlobProvider {
     pub(crate) fn reserve_transport(&self, bytes: usize) -> Result<MemoryReservation> {
@@ -448,6 +449,47 @@ impl BlobProvider {
     }
 }
 impl<'a> BlobUpload<'a> {
+    /// Construct the inbound HTTP payload buffer from this publication's phase.
+    /// The caller drops it before entering the potentially overlapping publish codec.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn transport_receive_buffer(
+        &mut self,
+        length: usize,
+        mut poll: impl FnMut() -> io::Result<()>,
+    ) -> std::result::Result<
+        oasis7_transport_storage::Buffer<u8>,
+        oasis7_transport_storage::Error<io::Error>,
+    > {
+        use oasis7_cas::bao_stream::BAO_CHUNK_BYTES;
+        use oasis7_transport_storage::{Account, Buffer, Error};
+
+        static ZERO_CHUNK: [u8; BAO_CHUNK_BYTES] = [0; BAO_CHUNK_BYTES];
+
+        let zeroes = ZERO_CHUNK.get(..length).ok_or(Error::Layout)?;
+        let amount = length
+            .checked_add(Account::prepaid_control_bytes())
+            .ok_or(Error::Layout)?;
+        poll().map_err(Error::Work)?;
+        let credit = self
+            ._phase
+            .transport_credit(amount)
+            .map_err(|error| match error {
+                PhaseCreditError::InvalidScope => Error::ForeignPool,
+                PhaseCreditError::Capacity {
+                    requested,
+                    available,
+                } => Error::Capacity {
+                    requested,
+                    available,
+                },
+            })?;
+        let parent = &self.provider.transfers.0.budget;
+        let account = Account::from_ordinary_credit(parent, credit, |_, _| poll())?;
+        let mut buffer = Buffer::from_account(account);
+        buffer.try_extend_from_slice(zeroes, |_, _| poll())?;
+        Ok(buffer)
+    }
+
     pub fn push_chunk(
         &mut self,
         current: &impl CurrentWorld,

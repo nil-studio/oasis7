@@ -429,6 +429,47 @@ fn a_transfer_crossing_its_publication_ttl_never_returns_a_success_ack() {
     assert_eq!(f.provider.expire(2399).unwrap(), 0);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn full_upload_chunk_uses_its_publication_phase_with_no_free_parent_credit() {
+    use oasis7_cas::bao_stream::BAO_CHUNK_BYTES;
+    use oasis7_transport_storage::Error;
+
+    let f = Storage::new();
+    let data = vec![68; BAO_CHUNK_BYTES];
+    let BlobAdmission::Upload(permit) = f.provider.presign(&f.current, f.authorize(&data)).unwrap()
+    else {
+        panic!("new object")
+    };
+    let mut upload = f.provider.start_upload(&f.current, permit).unwrap();
+    let ordinary_limit = INDEX_BYTES + 8 * 1024 * 1024;
+    let pressure = f
+        .budget
+        .reserve_ordinary(ordinary_limit - f.budget.used())
+        .unwrap();
+    assert!(f.budget.reserve_ordinary(1).is_err());
+
+    let mut chunk = upload
+        .transport_receive_buffer(data.len(), || Ok(()))
+        .unwrap();
+    assert!(chunk.backing_uses_budget(&f.budget));
+    assert!(chunk.as_slice().iter().all(|&byte| byte == 0));
+    assert_eq!(f.budget.used(), ordinary_limit);
+    assert!(matches!(
+        upload.transport_receive_buffer(data.len(), || Ok(())),
+        Err(Error::Capacity { .. })
+    ));
+    chunk.as_mut_slice().copy_from_slice(&data);
+    upload
+        .push_chunk(&f.current, chunk.as_slice(), &[])
+        .unwrap();
+    drop(chunk);
+    upload.finish(&f.current).unwrap();
+    assert!(f.store.has(blake3::hash(&data).to_hex().as_str()).unwrap());
+    drop(pressure);
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+}
+
 #[test]
 fn upload_rejects_a_real_foreign_publication_phase_before_install_or_ack() {
     let f = Storage::new();

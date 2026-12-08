@@ -44,6 +44,12 @@ impl Account {
             })?;
         Self::from_ordinary_credit(parent, credit, work)
     }
+    /// Exact shared-control allocation included in every prepaid account.
+    #[cfg(target_os = "linux")]
+    pub fn prepaid_control_bytes() -> usize {
+        Shared::<Credit>::allocation_size()
+    }
+
     /// Consumes a class-preserving producer credit. No raw lease can be upgraded.
     /// Physical control metadata and every descendant use this same credit.
     #[cfg(target_os = "linux")]
@@ -56,7 +62,7 @@ impl Account {
         if !credit.uses_budget(parent) {
             return Err(Error::ForeignPool);
         }
-        let metadata = Shared::<Credit>::allocation_size();
+        let metadata = Self::prepaid_control_bytes();
         let total = credit.bytes();
         let amount = total.checked_sub(metadata).ok_or(Error::Capacity {
             requested: metadata,

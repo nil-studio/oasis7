@@ -150,7 +150,7 @@ pub(crate) fn finish_output<T: Transport>(
 
 /// Header admission outlives inner parsing/authorization errors and their
 /// actual rejection write. IO handoff takes this same owner, never a new slot.
-fn header_storage_status(error: oasis7_transport_storage::Error<io::Error>) -> u16 {
+pub(crate) fn transport_storage_status(error: oasis7_transport_storage::Error<io::Error>) -> u16 {
     match error {
         oasis7_transport_storage::Error::Work(error)
             if matches!(
@@ -217,13 +217,13 @@ pub(crate) fn decode_header_hex(
     let length = HexField::validate(value.as_bytes(), limit)?;
     let mut bytes = admission
         .bytes(length, |_, _| carrier.remaining().map(|_| ()))
-        .map_err(header_storage_status)?;
+        .map_err(transport_storage_status)?;
     let mut decoder = HexField::new(limit);
     for byte in value.bytes() {
         decoder.feed(byte, |byte| {
             bytes
                 .push(byte, |_, _| carrier.remaining().map(|_| ()))
-                .map_err(header_storage_status)
+                .map_err(transport_storage_status)
         })?;
     }
     decoder.finish()?;
@@ -236,12 +236,12 @@ pub(crate) fn read_presign_bytes(
 ) -> Result<HeaderBytes> {
     let mut bytes = admission
         .bytes(length, |_, _| carrier.remaining().map(|_| ()))
-        .map_err(header_storage_status)?;
+        .map_err(transport_storage_status)?;
     // Initialize the already-admitted backing so Read never sees uninitialized bytes.
     for _ in 0..length {
         bytes
             .push(0, |_, _| carrier.remaining().map(|_| ()))
-            .map_err(header_storage_status)?;
+            .map_err(transport_storage_status)?;
     }
     carrier.read_exact(&mut bytes).map_err(|_| 408_u16)?;
     Ok(bytes)
@@ -253,7 +253,7 @@ pub(crate) fn read_head(
     let admission = scope.admission.as_ref().ok_or(503_u16)?;
     let mut bytes = admission
         .bytes(HEADER_LIMIT, |_, _| input.remaining().map(|_| ()))
-        .map_err(header_storage_status)?;
+        .map_err(transport_storage_status)?;
     while !bytes.ends_with(b"\r\n\r\n") {
         if bytes.len() == HEADER_LIMIT {
             return Err(413);
@@ -271,7 +271,7 @@ pub(crate) fn read_head(
         })?;
         bytes
             .push(byte[0], |_, _| input.remaining().map(|_| ()))
-            .map_err(header_storage_status)?;
+            .map_err(transport_storage_status)?;
     }
     Ok(bytes)
 }
