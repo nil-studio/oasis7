@@ -25,6 +25,10 @@ impl BuildMaterials {
         id: &MaterialLedgerId,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<Option<&Balances>> {
+        // An empty overlay performs no tree lookup on the original ledger path.
+        if self.ledgers.is_empty() {
+            return Ok(None);
+        }
         pay_ledger_lookup(self.ledgers.len(), id, ctx)?;
         let ledger = self.ledgers.get(id);
         if ledger.is_some_and(|row| {
