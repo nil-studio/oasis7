@@ -16,6 +16,7 @@ fn bounded_root_set_digest_cold_cache() {
             .env(CHILD, "1")
             .env("O7_BOUNDED_ROOT_EMPTY", &roots.state[0].node_root)
             .env("O7_BOUNDED_ROOT_EXPECTED", hex::encode(roots.digest().unwrap()))
+            .env("O7_BOUNDED_ROOT_WIRE_LEN", roots.canonical_bytes().unwrap().len().to_string())
             .output()
             .unwrap();
         let stdout = String::from_utf8(output.stdout).unwrap();
@@ -40,22 +41,25 @@ fn bounded_root_set_digest_cold_cache() {
         }),
     };
     let memory = MemoryBudget::new(64 * 1024, 0).unwrap();
-    let mut calls = 0;
+    let expected_len: usize = std::env::var("O7_BOUNDED_ROOT_WIRE_LEN")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut fees = Vec::new();
     let digest = roots
         .digest_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| {
-            if calls == 0 {
-                assert_eq!(memory.used(), 0);
-            } else {
-                // The final digest pass borrows only the exact retained Vec;
-                // all canonical codec scratch has already been refunded.
-                assert!(memory.used() == 64 * 1024 || memory.used() < 1024);
-                assert!(memory.used() > 0);
-            }
-            calls += 1;
+            fees.push(memory.used());
             Ok(())
         })
         .unwrap();
-    assert!(calls > 256, "empty hashes must consume continuing work");
+    assert!(
+        fees.len() > 256,
+        "empty hashes must consume continuing work"
+    );
+    assert_eq!(fees[0], 0);
+    assert_eq!(*fees.last().unwrap(), expected_len);
+    assert!(fees[1..fees.len() - 1].iter().all(|fee| *fee == 64 * 1024));
+    assert_eq!(fees.iter().filter(|fee| **fee == expected_len).count(), 1);
     assert_eq!(memory.used(), 0);
     assert!(!StateRootV1::empty_cache_is_initialized());
     assert_eq!(
