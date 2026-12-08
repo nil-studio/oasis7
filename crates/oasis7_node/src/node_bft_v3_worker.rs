@@ -1,8 +1,7 @@
 use super::startup::{self, Hook, lock_hook};
 use super::{NodeBftStatusV3, SelectedNodeBftConfigV3, error};
 use crate::{
-    NodeBftExecutionContextV3, NodeCommittedActionBatch, NodeConfig,
-    NodeConsensusAction, NodeError,
+    NodeBftExecutionContextV3, NodeCommittedActionBatch, NodeConfig, NodeConsensusAction, NodeError,
 };
 use oasis7_consensus::tendermint_v3::*;
 use oasis7_protected_bft::protected_bft_v3::{BftSignerCheckpointV3, BftSignerLeaseV3};
