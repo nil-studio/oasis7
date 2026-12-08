@@ -2,13 +2,27 @@
 use super::*;
 
 impl Graph {
-    /// Registration evaluates only the original std vec! expression syntax.
+    /// Allocation profiles require the original std vec! binding.
     /// Reuse the closed macro namespace audit, including shadow/import checks.
-    pub fn verify_registration_vec(&self, file: &Path, mac: &syn::Macro) -> Result<(), String> {
+    pub fn verify_std_vec(&self, file: &Path, mac: &syn::Macro) -> Result<(), String> {
         if !mac.path.is_ident("vec") {
-            return Err("registration requires unqualified std vec macro".into());
+            return Err("allocation profile requires unqualified std vec macro".into());
         }
         let module = self.file_module(file)?;
+        let owner = &self.modules[&module];
+        // Textual macro_rules bindings can reach a child declared after them.
+        for depth in 0..=owner.path.len() {
+            let scope = &self.modules[&module_key(&owner.package, &owner.path[..depth])];
+            if scope.items.iter().any(|item| {
+                matches!(item, Item::Macro(def) if def.ident.as_ref().is_some_and(|id| id == "vec")
+                    && !test_only(&def.attrs))
+            }) {
+                return Err(format!(
+                    "standard vec macro shadowed in {}",
+                    scope.file.display()
+                ));
+            }
+        }
         self.audit_macro(&module, mac, &mut BTreeSet::new())
     }
 

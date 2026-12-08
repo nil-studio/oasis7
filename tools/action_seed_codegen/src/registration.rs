@@ -450,7 +450,7 @@ impl Audit<'_> {
             }
             Expr::Struct(_) => self.object(&kind, expr, env, depth),
             Expr::Macro(mac) if mac.mac.path.is_ident("vec") && kind == "Vec" => {
-                self.model.graph.verify_registration_vec(file, &mac.mac)?;
+                self.model.graph.verify_std_vec(file, &mac.mac)?;
                 use syn::parse::Parser;
                 let values = syn::punctuated::Punctuated::<Expr, syn::Token![,]>::parse_terminated
                     .parse2(mac.mac.tokens.clone())

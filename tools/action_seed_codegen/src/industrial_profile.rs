@@ -542,9 +542,9 @@ fn material_stack_literals(expr: &Expr) -> Result<Vec<String>, String> {
         .collect()
 }
 
-fn factory_constructor_profile(root: &Path) -> Result<String, String> {
-    let path = root.join("crates/oasis7_agent_api/src/world_quote/factory_catalog.rs");
-    let source = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+fn factory_constructor_profile(root: &Path, graph: &bindings::Graph) -> Result<String, String> {
+    let catalog = Path::new("crates/oasis7_agent_api/src/world_quote/factory_catalog.rs");
+    let source = std::fs::read_to_string(root.join(catalog)).map_err(|error| error.to_string())?;
     let abi_source = validate_factory_layout(root)?;
     let comparison = factory_spec_comparison_source(&abi_source)?;
     let file = super::parse_rust_file(&source).map_err(|error| error.to_string())?;
@@ -659,6 +659,11 @@ fn factory_constructor_profile(root: &Path) -> Result<String, String> {
         let display = string_to_owned(fields["display_name"])?;
         let tags = vec_string_literals(fields["tags"])?;
         let stacks = material_stack_literals(fields["build_cost"])?;
+        for field in [fields["tags"], fields["build_cost"]] {
+            if let Expr::Macro(call) = field {
+                graph.verify_std_vec(catalog, &call.mac)?;
+            }
+        }
         for scalar in [
             "tier",
             "build_time_ticks",
@@ -751,7 +756,7 @@ pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     let source = format!(
         "{}\n{}",
         quote_view(root)?,
-        factory_constructor_profile(root)?
+        factory_constructor_profile(root, &bindings::Graph::load(root)?)?
     );
     syn::parse_file(&source).map_err(|error| error.to_string())?;
     super::emitter::save_generated(
@@ -802,7 +807,8 @@ mod tests {
             .parent()
             .unwrap();
         let view = quote_view(root).unwrap();
-        let factory = factory_constructor_profile(root).unwrap();
+        let factory =
+            factory_constructor_profile(root, &bindings::Graph::load(root).unwrap()).unwrap();
         assert!(view.contains("quote_digest: &'static str"));
         assert!(view.contains("world_binding: Option<&'a str>"));
         assert!(factory.contains("factory_id.len().checked_mul(2)"));
@@ -810,75 +816,37 @@ mod tests {
     }
 
     #[test]
-    fn constructor_profile_fails_closed_when_the_real_factory_call_changes() {
+    fn constructor_profile_rejects_changed_conversion_and_struct_updates() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
+            .ancestors()
+            .nth(2)
             .unwrap();
-        let source = std::fs::read_to_string(
-            root.join("crates/oasis7_agent_api/src/world_quote/factory_catalog.rs"),
-        )
-        .unwrap();
-        let changed = source.replace("factory_id.to_string()", "factory_id.to_owned()");
-        assert_ne!(changed, source);
-        let temp = std::env::temp_dir().join(format!(
-            "oasis7-industrial-profile-{}-{}",
+        let relative = "crates/oasis7_agent_api/src/world_quote/factory_catalog.rs";
+        let source = std::fs::read_to_string(root.join(relative)).unwrap();
+        let graph = bindings::Graph::load(root).unwrap();
+        let temp = crate::test_temp_root().join(format!(
+            "o7-industrial-shape-{}-{:?}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            std::thread::current().id()
         ));
-        let catalog = temp.join("crates/oasis7_agent_api/src/world_quote");
-        let abi = temp.join("crates/oasis7_wasm_abi/src");
-        std::fs::create_dir_all(&catalog).unwrap();
-        std::fs::create_dir_all(&abi).unwrap();
-        std::fs::write(catalog.join("factory_catalog.rs"), changed).unwrap();
-        std::fs::copy(
-            root.join("crates/oasis7_wasm_abi/src/economy.rs"),
-            abi.join("economy.rs"),
-        )
-        .unwrap();
-        assert!(factory_constructor_profile(&temp).is_err());
-        std::fs::remove_dir_all(temp).unwrap();
-    }
-
-    #[test]
-    fn constructor_profile_rejects_struct_update_expressions() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap();
-        let source = std::fs::read_to_string(
-            root.join("crates/oasis7_agent_api/src/world_quote/factory_catalog.rs"),
-        )
-        .unwrap();
-        let changed = source.replace(
-            "factory_id: \"factory.assembler.mk1\".to_string(),",
-            "factory_id: \"factory.assembler.mk1\".to_string(), ..factory_id.to_string(),",
-        );
-        assert_ne!(changed, source);
-        let temp = std::env::temp_dir().join(format!(
-            "oasis7-industrial-profile-rest-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        let catalog = temp.join("crates/oasis7_agent_api/src/world_quote");
-        let abi = temp.join("crates/oasis7_wasm_abi/src");
-        std::fs::create_dir_all(&catalog).unwrap();
-        std::fs::create_dir_all(&abi).unwrap();
-        std::fs::write(catalog.join("factory_catalog.rs"), changed).unwrap();
-        std::fs::copy(
-            root.join("crates/oasis7_wasm_abi/src/economy.rs"),
-            abi.join("economy.rs"),
-        )
-        .unwrap();
-        assert!(factory_constructor_profile(&temp).is_err());
+        std::fs::create_dir(&temp).unwrap();
+        let catalog = temp.join(relative);
+        let abi = "crates/oasis7_wasm_abi/src/economy.rs";
+        std::fs::create_dir_all(catalog.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(temp.join(abi).parent().unwrap()).unwrap();
+        std::fs::copy(root.join(abi), temp.join(abi)).unwrap();
+        for (original, changed) in [
+            ("factory_id.to_string()", "factory_id.to_owned()"),
+            (
+                "factory_id: \"factory.assembler.mk1\".to_string(),",
+                "factory_id: \"factory.assembler.mk1\".to_string(), ..factory_id.to_string(),",
+            ),
+        ] {
+            let modified = source.replace(original, changed);
+            assert_ne!(modified, source);
+            std::fs::write(&catalog, modified).unwrap();
+            assert!(factory_constructor_profile(&temp, &graph).is_err());
+        }
         std::fs::remove_dir_all(temp).unwrap();
     }
 
