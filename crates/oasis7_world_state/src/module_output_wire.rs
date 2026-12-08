@@ -32,6 +32,9 @@ impl PaidModuleOutput {
     pub fn reserved_owned_bytes(&self) -> usize {
         self.fee.bytes()
     }
+    pub fn uses_budget(&self, budget: &oasis7_proto::memory_budget::MemoryBudget) -> bool {
+        self.fee.uses_budget(budget)
+    }
 }
 struct State<'a, 'io, C> {
     ctx: &'a mut ControlPageContext<'io, C>,
@@ -39,6 +42,7 @@ struct State<'a, 'io, C> {
     maximum: usize,
     failure: Option<ControlPageError>,
     raw_value_semantics: Option<bool>,
+    rule_json_diagnostics: bool,
     in_raw_json: bool,
 }
 impl<C: FnMut() -> bool> State<'_, '_, C> {
@@ -906,7 +910,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             if fee.bytes() > maximum_owned_bytes { return Err(allocation()); }
             let state = RefCell::new(State {
                 ctx, fee, maximum: maximum_owned_bytes, failure: None, raw_value_semantics: None,
-                in_raw_json: false,
+                rule_json_diagnostics: false, in_raw_json: false,
             });
             let decoded = {
                 let input = MeteredRead { inner: SliceReadFixed::new(raw, &mut scratch), input_len: raw.len(), state: &state };
@@ -927,5 +931,84 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 Err(_) => Ok(None),
             }
         })
+    }
+}
+
+// This port has one concrete caller: the Rule reader supplies both the original
+// deserializer and its borrowed source. It is not a generic allocation witness.
+pub(crate) struct RuleJsonValue {
+    value: serde_json::Value,
+    fee: MemoryReservation,
+}
+impl RuleJsonValue {
+    pub(crate) fn append_to(
+        mut self,
+        target: &mut MemoryReservation,
+    ) -> std::result::Result<serde_json::Value, RuleJsonValueFailure> {
+        target
+            .merge(&mut self.fee)
+            .map_err(|error| RuleJsonValueFailure::Control(ControlPageError::Invalid(error)))?;
+        Ok(self.value)
+    }
+}
+pub(crate) enum RuleJsonValueFailure {
+    Invalid {
+        error: serde_json::Error,
+        fee: MemoryReservation,
+    },
+    Control(ControlPageError),
+}
+pub(crate) fn read_rule_json_value<'de, D, C>(
+    ctx: &mut ControlPageContext<'_, C>,
+    input: D,
+    diagnostic_source: &serde_json::Value,
+    depth: usize,
+    maximum_owned: usize,
+) -> std::result::Result<RuleJsonValue, RuleJsonValueFailure>
+where
+    D: de::Deserializer<'de, Error = serde_json::Error>,
+    C: FnMut() -> bool,
+{
+    let diagnostic = crate::rules::prepare_rule_json_diagnostic(diagnostic_source, ctx, depth)
+        .map_err(RuleJsonValueFailure::Control)?;
+    let fee = ctx
+        .memory
+        .reserve(0, MemoryClass::Ordinary)
+        .map_err(|error| RuleJsonValueFailure::Control(error.into()))?;
+    let state = RefCell::new(State {
+        ctx,
+        fee,
+        maximum: maximum_owned,
+        failure: None,
+        raw_value_semantics: None,
+        rule_json_diagnostics: true,
+        in_raw_json: false,
+    });
+    let result = Seed::<C, serde_json::Value> {
+        state: &state,
+        depth,
+        marker: PhantomData,
+    }
+    .deserialize(input);
+    let State { fee, failure, .. } = state.into_inner();
+    if let Some(error) = failure {
+        drop(result);
+        drop(fee);
+        drop(diagnostic);
+        return Err(RuleJsonValueFailure::Control(error));
+    }
+    match result {
+        Ok(value) => {
+            let result = RuleJsonValue { value, fee };
+            drop(diagnostic);
+            Ok(result)
+        }
+        Err(error) => {
+            drop(fee);
+            Err(RuleJsonValueFailure::Invalid {
+                error,
+                fee: diagnostic,
+            })
+        }
     }
 }

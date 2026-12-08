@@ -1,19 +1,31 @@
 //! The pinned serde_json Value semantics, with paid graphs and scratch.
 use super::*;
+use serde::de::Error as _;
+
+#[path = "module_output_wire_raw_validation.rs"]
+mod raw_validation;
 
 impl Wire for serde_json::Value {
     fn read<'de, D: de::Deserializer<'de>, C: FnMut() -> bool>(
         seed: Seed<'_, '_, '_, C, Self>,
         d: D,
     ) -> std::result::Result<Self, D::Error> {
-        d.deserialize_any(JsonVisitor(seed))
+        if seed.state.borrow().rule_json_diagnostics {
+            d.deserialize_any(JsonVisitor::<_, true>(seed))
+        } else {
+            d.deserialize_any(JsonVisitor::<_, false>(seed))
+        }
     }
 }
-struct JsonVisitor<'s, 'a, 'io, C>(Seed<'s, 'a, 'io, C, serde_json::Value>);
-impl<'de, C: FnMut() -> bool> Visitor<'de> for JsonVisitor<'_, '_, '_, C> {
+struct JsonVisitor<'s, 'a, 'io, C, const RULE: bool>(Seed<'s, 'a, 'io, C, serde_json::Value>);
+impl<'de, C: FnMut() -> bool, const RULE: bool> Visitor<'de> for JsonVisitor<'_, '_, '_, C, RULE> {
     type Value = serde_json::Value;
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str("JSON value")
+        f.write_str(if RULE {
+            "any valid JSON value"
+        } else {
+            "JSON value"
+        })
     }
     fn visit_unit<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
         Ok(serde_json::Value::Null)
@@ -28,9 +40,45 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for JsonVisitor<'_, '_, '_, C> {
         Ok(v.into())
     }
     fn visit_i128<E: de::Error>(self, v: i128) -> std::result::Result<Self::Value, E> {
+        if RULE {
+            return serde_json::Number::deserialize(de::value::I128Deserializer::<E>::new(v))
+                .map(serde_json::Value::Number);
+        }
         i64::try_from(v)
             .map(serde_json::Value::from)
             .map_err(|_| shape())
+    }
+    fn visit_u128<E: de::Error>(self, v: u128) -> std::result::Result<Self::Value, E> {
+        if RULE {
+            serde_json::Number::deserialize(de::value::U128Deserializer::<E>::new(v))
+                .map(serde_json::Value::Number)
+        } else {
+            let mut bytes = [0u8; 57];
+            let mut output = std::io::Cursor::new(&mut bytes[..]);
+            std::io::Write::write_fmt(&mut output, format_args!("integer `{v}` as u128")).unwrap();
+            let length = output.position() as usize;
+            Err(E::invalid_type(
+                de::Unexpected::Other(std::str::from_utf8(&bytes[..length]).unwrap()),
+                &self,
+            ))
+        }
+    }
+    fn visit_none<E: de::Error>(self) -> std::result::Result<Self::Value, E> {
+        if RULE {
+            Ok(serde_json::Value::Null)
+        } else {
+            Err(E::invalid_type(de::Unexpected::Option, &self))
+        }
+    }
+    fn visit_some<D: de::Deserializer<'de>>(
+        self,
+        d: D,
+    ) -> std::result::Result<Self::Value, D::Error> {
+        if RULE {
+            self.0.deserialize(d)
+        } else {
+            Err(D::Error::invalid_type(de::Unexpected::Option, &self))
+        }
     }
     fn visit_f64<E: de::Error>(self, v: f64) -> std::result::Result<Self::Value, E> {
         Ok(serde_json::Number::from_f64(v)
@@ -171,13 +219,25 @@ impl<'de, C: FnMut() -> bool> DeserializeSeed<'de> for FirstKeySeed<'_, '_, '_, 
 impl<'de, C: FnMut() -> bool> Visitor<'de> for FirstKeySeed<'_, '_, '_, C> {
     type Value = FirstKey;
     fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str("a JSON string key")
+        f.write_str(if self.0.state.borrow().rule_json_diagnostics {
+            "a string key"
+        } else {
+            "a JSON string key"
+        })
     }
-    fn visit_u64<E: de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> {
-        Err(shape())
+    fn visit_u64<E: de::Error>(self, value: u64) -> std::result::Result<Self::Value, E> {
+        if self.0.state.borrow().rule_json_diagnostics {
+            Err(E::invalid_type(de::Unexpected::Unsigned(value), &self))
+        } else {
+            Err(shape())
+        }
     }
-    fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> {
-        Err(shape())
+    fn visit_i64<E: de::Error>(self, value: i64) -> std::result::Result<Self::Value, E> {
+        if self.0.state.borrow().rule_json_diagnostics {
+            Err(E::invalid_type(de::Unexpected::Signed(value), &self))
+        } else {
+            Err(shape())
+        }
     }
     fn visit_i128<E: de::Error>(self, _: i128) -> std::result::Result<Self::Value, E> {
         Err(shape())
@@ -185,8 +245,12 @@ impl<'de, C: FnMut() -> bool> Visitor<'de> for FirstKeySeed<'_, '_, '_, C> {
     fn visit_u128<E: de::Error>(self, _: u128) -> std::result::Result<Self::Value, E> {
         Err(shape())
     }
-    fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
-        Err(shape())
+    fn visit_f64<E: de::Error>(self, value: f64) -> std::result::Result<Self::Value, E> {
+        if self.0.state.borrow().rule_json_diagnostics {
+            Err(E::invalid_type(de::Unexpected::Float(value), &self))
+        } else {
+            Err(shape())
+        }
     }
     fn visit_str<E: de::Error>(self, text: &str) -> std::result::Result<FirstKey, E> {
         self.0.work(1, text.len().min(RAW_TOKEN.len() + 1))?;
@@ -521,13 +585,25 @@ impl Wire for RawJson {
         impl<'de, C: FnMut() -> bool> Visitor<'de> for V<'_, '_, '_, C> {
             type Value = RawJson;
             fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.write_str("raw JSON text")
+                f.write_str(if self.0.state.borrow().rule_json_diagnostics {
+                    "raw value"
+                } else {
+                    "raw JSON text"
+                })
             }
-            fn visit_u64<E: de::Error>(self, _: u64) -> std::result::Result<Self::Value, E> {
-                Err(shape())
+            fn visit_u64<E: de::Error>(self, value: u64) -> std::result::Result<Self::Value, E> {
+                if self.0.state.borrow().rule_json_diagnostics {
+                    Err(E::invalid_type(de::Unexpected::Unsigned(value), &self))
+                } else {
+                    Err(shape())
+                }
             }
-            fn visit_i64<E: de::Error>(self, _: i64) -> std::result::Result<Self::Value, E> {
-                Err(shape())
+            fn visit_i64<E: de::Error>(self, value: i64) -> std::result::Result<Self::Value, E> {
+                if self.0.state.borrow().rule_json_diagnostics {
+                    Err(E::invalid_type(de::Unexpected::Signed(value), &self))
+                } else {
+                    Err(shape())
+                }
             }
             fn visit_i128<E: de::Error>(self, _: i128) -> std::result::Result<Self::Value, E> {
                 Err(shape())
@@ -535,8 +611,12 @@ impl Wire for RawJson {
             fn visit_u128<E: de::Error>(self, _: u128) -> std::result::Result<Self::Value, E> {
                 Err(shape())
             }
-            fn visit_f64<E: de::Error>(self, _: f64) -> std::result::Result<Self::Value, E> {
-                Err(shape())
+            fn visit_f64<E: de::Error>(self, value: f64) -> std::result::Result<Self::Value, E> {
+                if self.0.state.borrow().rule_json_diagnostics {
+                    Err(E::invalid_type(de::Unexpected::Float(value), &self))
+                } else {
+                    Err(shape())
+                }
             }
             fn visit_str<E: de::Error>(self, text: &str) -> std::result::Result<RawJson, E> {
                 parse_raw_json(self.0.state, self.0.depth, text).map(RawJson)
@@ -582,7 +662,12 @@ fn parse_raw_json<C: FnMut() -> bool, E: de::Error>(
     text: &str,
 ) -> std::result::Result<serde_json::Value, E> {
     const RAW_WHITESPACE: [char; 4] = [' ', '\n', '\t', '\r'];
-    if text.starts_with(RAW_WHITESPACE) || text.ends_with(RAW_WHITESPACE) {
+    if state.borrow().rule_json_diagnostics {
+        // The original RawValue seed validates this before it parses a Value.
+        // Keep that error and precedence in Rule mode; the typed wire path
+        // still uses its closed shape error for the same text.
+        raw_validation::validate_raw_value::<C, E>(state, text, depth)?;
+    } else if text.starts_with(RAW_WHITESPACE) || text.ends_with(RAW_WHITESPACE) {
         return Err(shape());
     }
     // Pinned serde_json IoRead owns one reusable Vec<u8> scratch. It appends
@@ -594,11 +679,25 @@ fn parse_raw_json<C: FnMut() -> bool, E: de::Error>(
         .len()
         .max(8)
         .checked_next_power_of_two()
-        .ok_or_else(shape::<E>)?;
+        .ok_or_else(|| {
+            let mut state = state.borrow_mut();
+            if state.rule_json_diagnostics {
+                state.retain_failure::<E>(allocation())
+            } else {
+                shape::<E>()
+            }
+        })?;
     let scratch = capacity
         .checked_mul(2)
         .and_then(|v| v.checked_add(ERROR_PHASE_BYTES))
-        .ok_or_else(shape::<E>)?;
+        .ok_or_else(|| {
+            let mut state = state.borrow_mut();
+            if state.rule_json_diagnostics {
+                state.retain_failure::<E>(allocation())
+            } else {
+                shape::<E>()
+            }
+        })?;
     let phase = {
         let mut state = state.borrow_mut();
         state.work::<E>(64, 3 * ERROR_TEXT_BOUND, depth)?;
@@ -631,7 +730,13 @@ fn parse_raw_json<C: FnMut() -> bool, E: de::Error>(
     state.borrow_mut().in_raw_json = false;
     let result = match result {
         Ok(value) => Ok(value),
-        Err(_) => Err(shape()),
+        Err(error) => {
+            if state.borrow().rule_json_diagnostics {
+                Err(E::custom(error))
+            } else {
+                Err(shape())
+            }
+        }
     };
     drop(phase);
     result

@@ -24,6 +24,54 @@ fn work(visits: u64, bytes: u64, depth: usize) -> CanonicalCborWorkV1 {
 }
 
 #[test]
+fn action_reader_body_fixtures_rebuild_as_paid_event_parts() {
+    use crate::world_event::WorldEvent;
+
+    let memory = MemoryBudget::new(32 << 20, 0).unwrap();
+    let mut count = 0;
+    action_reader::each_world_event_body_fixture(|body| {
+        let expected = WorldEvent {
+            id: 77,
+            time: 91,
+            caused_by: None,
+            body,
+        };
+        let destination = {
+            let mut io = quota();
+            let rules = CanonicalCborWorkV1 {
+                max_map_keys: 1024,
+                max_key_bytes: 1 << 16,
+                ..work(100_000, 1 << 20, 64)
+            };
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut io, rules, 100_000, || false).unwrap();
+            let bytes = ctx.canonical_bytes(&expected, 1 << 20).unwrap();
+            let original = ctx
+                .decode_world_event_original(bytes.as_slice(), 1 << 20)
+                .unwrap();
+            let value = original.value();
+            ctx.construct_tick_event_parts(
+                TickEventMeta {
+                    id: value.id,
+                    time: value.time,
+                    caused_by: value.caused_by.as_ref(),
+                },
+                WorldEventBodyParts::borrow_fields(&value.body),
+                1 << 20,
+            )
+            .unwrap()
+        };
+        assert_eq!(destination.value(), &expected);
+        assert!(destination.uses_budget(&memory));
+        assert!(memory.used() >= size_of::<WorldEvent>());
+        drop(destination);
+        assert_eq!(memory.used(), 0);
+        count += 1;
+    });
+    assert_eq!(count, 17);
+}
+
+#[test]
 fn json_clone_measures_destination_lengths_without_reserving_memory() {
     let memory = MemoryBudget::new(1024, 0).unwrap();
     let mut io = quota();
