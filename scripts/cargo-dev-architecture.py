@@ -512,36 +512,6 @@ def covered_ordinary_build_identities(root, plan, host, *, clean=True):
         return set()
 
 
-def full_tier_profile_build_deferred(root, plan, architecture, *, clean=True):
-    """Return True when targeted fast-profile runs can defer test_tier_full target builds to Rust Full."""
-    if (not clean or not isinstance(plan, dict) or not isinstance(architecture, dict)
-            or 'registry_retirement_version' in architecture):
-        return False
-    try:
-        spec = importlib.util.spec_from_file_location('architecture_test_artifacts',
-                                                      Path(__file__).with_name('ci-test-artifacts.py'))
-        artifacts = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(artifacts)
-        artifacts.ROOT = root
-        selected = artifacts.fast_plan(plan)
-        if (selected is None
-                or selected.get('scope') != 'targeted'
-                or selected.get('execution_profile') not in ('pr-fast', 'main-fast')
-                or selected.get('test_policy_changed') is not False
-                or 'ordinary_full_fast_targets' in selected
-                or selected.get('fast_plan_exceptions') != []
-                or selected.get('formal_suites') != []):
-            return False
-        for key in ('source', 'tested'):
-            value = selected.get(key + '_sha')
-            if not isinstance(value, str) or architecture.get(key) != value:
-                return False
-        artifacts.validate_plan_identity(selected)
-        return {'baseline', 'rust_baseline', 'oasis7_required'}.issubset(selected.get('groups') or ())
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
-        return False
-
-
 def run(root, command):
     env = dict(os.environ, CARGO_TERM_COLOR='never')
     env.pop('RUSTC_WRAPPER', None)
@@ -840,12 +810,6 @@ def inspect(root, config, builds=True, selected=None, plan=None):
                                         'full or no compatible trusted plan')}
     covered_builds = (set() if ordinary_targets or not retirement_supported
                       else covered_ordinary_build_identities(root, plan, host, clean=not evidence['tracked_changes']))
-    defer_full_tier_builds = (
-        targeted
-        and not ordinary_targets
-        and retirement_supported
-        and full_tier_profile_build_deferred(root, plan, architecture, clean=not evidence['tracked_changes'])
-    )
     timings = {'graph_seconds': 0.0, 'build_seconds': 0.0, 'graph_profiles': 0, 'build_profiles': 0,
                'deferred_build_profiles': 0, 'deduplicated_build_profiles': 0}
     results = []
@@ -966,14 +930,6 @@ def inspect(root, config, builds=True, selected=None, plan=None):
                                             build_policy='covered-build-dedup',
                                             deferred_command=build_command,
                                             required_groups=['rust_baseline', 'oasis7_required']))
-                    elif defer_full_tier_builds and 'test_tier_full' in features and 'test_tier_required' not in features:
-                        timings['deferred_build_profiles'] += 1
-                        results.append(dict(scope, status='deferred_to_full', view='build',
-                                            reason='test_policy_changed is false on targeted fast plan; test_tier_full profile compilation stays in full while dependency graph remains checked',
-                                            build_policy='full-tier-profile-deferred',
-                                            deferred_command=build_command,
-                                            required_groups=['rust_baseline', 'oasis7_required'],
-                                            deferred_profiles=['periodic-full', 'candidate-full']))
                     elif (tuple(build_command) in completed_checks
                           and not evidence['tracked_changes']
                           and run(root, ['git', 'rev-parse', 'HEAD']).strip() == tested_head
