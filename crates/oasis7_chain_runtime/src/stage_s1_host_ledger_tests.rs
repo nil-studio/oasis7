@@ -309,7 +309,7 @@ fn bank(case: Bank) {
                 &mut scan,
                 f.fence(),
                 OriginalQuery {
-                    kind: kind,
+                    kind,
                     actor,
                     epoch: 0,
                     sequence: nonce,
@@ -463,7 +463,7 @@ fn bank(case: Bank) {
             &mut scan,
             f.fence(),
             OriginalQuery {
-                kind: kind,
+                kind,
                 actor,
                 epoch: 0,
                 sequence: nonce,
@@ -493,7 +493,7 @@ fn bank(case: Bank) {
                 &mut scan,
                 f.fence(),
                 OriginalQuery {
-                    kind: kind,
+                    kind,
                     actor,
                     epoch: 0,
                     sequence: nonce,
