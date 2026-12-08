@@ -1742,6 +1742,7 @@ class ParallelFormalExecution(unittest.TestCase):
             weight = {'light-a': 2, 'light-b': 2, 'light-c': 1}.get(name, 4)
             self.assertEqual(command[1:], ['--exact', name, '--test-threads=1', '--nocapture'])
             self.assertEqual(expected_count, 1)
+            self.assertEqual(kwargs.get('timeout_seconds'), artifacts.FORMAL_PROCESS_HARNESS_TIMEOUT_SECONDS)
             self.assertEqual(env['RUST_TEST_THREADS'], '1')
             with lock:
                 active[name] = weight

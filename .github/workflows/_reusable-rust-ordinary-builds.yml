@@ -387,7 +387,7 @@ jobs:
     permissions:
       contents: read
       actions: read
-    timeout-minutes: 20
+    timeout-minutes: 10
     defaults:
       run:
         shell: bash
@@ -431,7 +431,7 @@ jobs:
     outputs:
       cache_key: ${{ steps.ordinary-cache-identity.outputs.key }}
       cache_confirmed: ${{ steps.ordinary-cache-observe.outputs.saved_confirmed }}
-    timeout-minutes: 45
+    timeout-minutes: 55
     env:
       ImageOS: ubuntu24
       ORDINARY_ARTIFACT_CHECKOUT: /home/runner/work/oasis7/oasis7

@@ -250,22 +250,27 @@ class WorkflowCorePart11(unittest.TestCase):
         expected_limits = {
             '.github/workflows/rust.yml': {
                 'oasis7-test-build-candidate': 55,
-                'oasis7-test-build-trusted': 45,
-                'formal-debug-build': 35,
-                'formal-debug-build-trusted': 35,
-                'formal-endpoint-build': 35,
-                'formal-endpoint-build-trusted': 35,
-                'formal-test-build': 20,
-                'formal-test-build-trusted': 20,
-                'formal-process-tests': 45,
+                'oasis7-test-build-trusted': 55,
+                'formal-debug-build': 25,
+                'formal-debug-build-trusted': 25,
+                'formal-endpoint-build': 24,
+                'formal-endpoint-build-trusted': 24,
+                'formal-test-build': 12,
+                'formal-test-build-trusted': 12,
+                'formal-process-tests': 30,
                 'workspace-support-other': 60,
             },
             '.github/workflows/rust-full.yml': {
+                'oasis7-test-build-candidate': 55,
+                'oasis7-test-build-trusted': 55,
+                'formal-debug-build': 25,
+                'formal-debug-build-trusted': 25,
                 'workspace-support-other': 60,
-                'formal-endpoint-build': 35,
-                'formal-endpoint-build-trusted': 35,
-                'formal-test-build': 20,
-                'formal-test-build-trusted': 20,
+                'formal-endpoint-build': 24,
+                'formal-endpoint-build-trusted': 24,
+                'formal-test-build': 12,
+                'formal-test-build-trusted': 12,
+                'formal-process-tests': 30,
             },
             '.github/workflows/wasm-determinism-gate.yml': {
                 'collect-wasm-summaries': 22,
@@ -390,6 +395,11 @@ class WorkflowCorePart11(unittest.TestCase):
         self.assertEqual(default_runner_seconds, artifacts.DEFAULT_HARNESS_TIMEOUT_SECONDS)
         self.assertEqual(artifacts.ORDINARY_FAST_NATIVE_HARNESS_TIMEOUT_SECONDS, 600)
         self.assertEqual(artifacts.ORDINARY_MEDIUM_PARTITION_HARNESS_TIMEOUT_SECONDS, 1500)
+        self.assertEqual(artifacts.FORMAL_PROCESS_HARNESS_TIMEOUT_SECONDS, 1500)
+        for wf_rel in ('.github/workflows/rust.yml', '.github/workflows/rust-full.yml'):
+            formal_job = workflow_jobs((ROOT / wf_rel).read_text())['formal-process-tests']
+            formal_minutes = int(re.search(r'^    timeout-minutes:\s*(\d+)\s*$', formal_job, re.M).group(1))
+            self.assertLess(artifacts.FORMAL_PROCESS_HARNESS_TIMEOUT_SECONDS, formal_minutes * 60)
 
         def eval_expr(raw_expr, bindings):
             expr = raw_expr.strip()[3:-2].strip()

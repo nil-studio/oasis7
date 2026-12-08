@@ -98,7 +98,7 @@ jobs:
       CARGO_PROFILE_TEST_OVERFLOW_CHECKS: "true"
     outputs:
       artifact: ${{ steps.component-artifact.outputs.artifact }}
-    timeout-minutes: 35
+    timeout-minutes: 25
     steps:
       - &formal-candidate-container-isolation
         name: Verify candidate Formal container isolation
@@ -453,7 +453,7 @@ jobs:
       artifact: ${{ steps.component-artifact.outputs.artifact }}
       cache_key: ${{ steps.formal-debug-cache-identity.outputs.key }}
       cache_confirmed: ${{ steps.formal-debug-cache-observe.outputs.saved_confirmed }}
-    timeout-minutes: 35
+    timeout-minutes: 25
     steps:
       - &linux-mold-event-tools-checkout
         name: Check out workflow linker setup

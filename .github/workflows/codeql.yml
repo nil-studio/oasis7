@@ -101,7 +101,7 @@ jobs:
           def timeout_minutes(language):
               if language == 'rust' and profile == 'default':
                   return 90
-              return 45 if language == 'rust' or profile == 'extended' else 20
+              return 45 if language == 'rust' else 12
           checkout = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
           if checkout != os.environ['GITHUB_SHA']:
               raise SystemExit('actual checkout differs from event analysis identity')
