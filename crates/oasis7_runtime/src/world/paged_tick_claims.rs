@@ -22,6 +22,11 @@ use oasis7_world_state::control_page_cbor::{
 };
 use std::{collections::BTreeMap, mem::size_of};
 
+#[path = "paged_tick_claim_tombstones.rs"]
+mod terminal;
+use terminal::ClaimTombstones;
+pub(super) use terminal::PreparedClaimDeletion;
+
 type Result<T> = std::result::Result<T, PagedActionError>;
 const CAPACITY: &str = "tick agent claim capacity or source pool";
 
@@ -31,6 +36,7 @@ pub(super) struct ClaimRows<'a> {
     nodes: Option<MemoryReservation>,
     sequences: BTreeMap<String, Update<u64>>,
     sequence_nodes: Option<MemoryReservation>,
+    tombstones: ClaimTombstones,
     last_epoch: Option<u64>,
     memory: MemoryBudget,
 }
@@ -43,6 +49,7 @@ impl<'a> ClaimRows<'a> {
             nodes: None,
             sequences: BTreeMap::new(),
             sequence_nodes: None,
+            tombstones: ClaimTombstones::default(),
             last_epoch: None,
             memory: memory.clone(),
         }
@@ -82,6 +89,9 @@ impl<'a> ClaimRows<'a> {
         if let Some((_, row)) = self.accepted_raw(key, ctx)? {
             return Ok(Some(row));
         }
+        if self.tombstones.accepted(key, ctx)?.is_some() {
+            return Ok(None);
+        }
         pay_lookup(self.base.agent_claims.len(), key, ctx)?;
         Ok(self.base.agent_claims.get(key))
     }
@@ -101,7 +111,7 @@ impl<'a> ClaimRows<'a> {
     }
 
     pub(super) fn claim_stage_count(&self) -> usize {
-        self.rows.len()
+        self.rows.len().saturating_add(self.tombstones.len())
     }
 
     pub(super) fn append_claim_stages<'row, C: FnMut() -> bool>(
@@ -110,7 +120,7 @@ impl<'a> ClaimRows<'a> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<()> {
         self.qualify(ctx)?;
-        if stages.capacity().saturating_sub(stages.len()) < self.rows.len() {
+        if stages.capacity().saturating_sub(stages.len()) < self.claim_stage_count() {
             return Err(PagedActionError::Invalid(CAPACITY));
         }
         for (key, row) in &self.rows {
@@ -122,6 +132,7 @@ impl<'a> ClaimRows<'a> {
             }
             stages.push((key, Some(&row.value)));
         }
+        self.tombstones.append(stages, ctx)?;
         Ok(())
     }
 
@@ -211,6 +222,10 @@ impl<'a> ClaimRows<'a> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedClaim> {
         let present = self.accepted_raw(key, ctx)?.is_some();
+        let revive = self.tombstones.accepted(key, ctx)?.is_some();
+        if revive {
+            pay_lookup(self.tombstones.len(), key, ctx)?;
+        }
         let count = self
             .rows
             .len()
@@ -227,6 +242,7 @@ impl<'a> ClaimRows<'a> {
             update,
             growth,
             epoch: None,
+            revive,
         })
     }
 
@@ -309,6 +325,7 @@ pub(super) struct PreparedClaim {
     update: Update<AgentClaimState>,
     growth: MapGrowth,
     epoch: Option<u64>,
+    revive: bool,
 }
 
 impl PreparedClaim {
@@ -317,8 +334,12 @@ impl PreparedClaim {
             mut update,
             growth,
             epoch,
+            revive,
         } = self;
         growth.apply(&mut rows.nodes);
+        if revive {
+            rows.tombstones.revive(&update.key);
+        }
         rows.rows.insert(std::mem::take(&mut update.key), update);
         if let Some(epoch) = epoch {
             rows.last_epoch = Some(epoch);

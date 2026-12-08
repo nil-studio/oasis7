@@ -1,6 +1,9 @@
 //! Native due-claim ordering shared by Hot and the paid Tick.
 
-use crate::{AgentClaimState, agent_claims::AgentClaimFundingSplit};
+use crate::{
+    AgentClaimState,
+    agent_claims::{AgentClaimFundingSplit, split_agent_claim_bond_refund},
+};
 use std::fmt;
 
 pub(super) trait ClaimDueRead {
@@ -19,6 +22,39 @@ pub(super) trait ClaimDueRead {
 pub(super) enum ClaimTerminalDue {
     Release,
     Reclaim { reason: &'static str, arrears: u64 },
+}
+
+pub(super) struct ClaimTerminalAmounts {
+    pub(super) collected: u64,
+    pub(super) penalty: u64,
+    pub(super) refunded: u64,
+    pub(super) split: AgentClaimFundingSplit,
+}
+
+impl ClaimTerminalDue {
+    pub(super) fn amounts(self, claim: &AgentClaimState) -> Result<ClaimTerminalAmounts, String> {
+        let (collected, penalty, refunded) = match self {
+            Self::Release => (0, 0, claim.locked_bond_amount),
+            Self::Reclaim { arrears, .. } => {
+                let collected = claim.locked_bond_amount.min(arrears);
+                let remaining = claim.locked_bond_amount.saturating_sub(collected);
+                let penalty =
+                    remaining.saturating_mul(u64::from(claim.forced_reclaim_penalty_bps)) / 10_000;
+                (collected, penalty, remaining.saturating_sub(penalty))
+            }
+        };
+        let split = split_agent_claim_bond_refund(
+            claim.claim_bond_locked_restricted_amount,
+            claim.claim_bond_locked_liquid_amount,
+            collected.saturating_add(penalty),
+        )?;
+        Ok(ClaimTerminalAmounts {
+            collected,
+            penalty,
+            refunded,
+            split,
+        })
+    }
 }
 
 pub(super) enum ClaimDue {

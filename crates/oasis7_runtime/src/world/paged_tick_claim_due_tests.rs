@@ -388,3 +388,6 @@ fn exact_budget_and_final_cancellation_discard_both_due_bodies_and_money() {
     assert_eq!(exercise(None, 1, false), (false, 0));
     assert_eq!(exercise(None, MAX, true), (false, exact));
 }
+
+#[path = "paged_tick_claim_due_terminal_tests.rs"]
+mod terminal;

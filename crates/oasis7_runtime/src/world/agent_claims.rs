@@ -1,4 +1,4 @@
-use super::super::agent_claims::{split_agent_claim_bond_refund, split_agent_claim_spend};
+use super::super::agent_claims::split_agent_claim_spend;
 use super::super::{AgentClaimState, DomainEvent, WorldError, WorldEvent, WorldEventBody};
 use super::World;
 use super::claim_due_decision::{
@@ -166,56 +166,42 @@ impl World {
                 warning_emitted_at_epoch: epoch,
                 forced_reclaim_at_epoch: forced,
             },
-            ClaimDue::Terminal(ClaimTerminalDue::Release) => {
+            ClaimDue::Terminal(terminal) => {
                 let refund_sink = self.restricted_starter_claim_refund_sink_for_claim(claim);
-                let split = split_agent_claim_bond_refund(
-                    claim.claim_bond_locked_restricted_amount,
-                    claim.claim_bond_locked_liquid_amount,
-                    0,
-                )
-                .map_err(|reason| WorldError::ResourceBalanceInvalid { reason })?;
-                DomainEvent::AgentClaimReleased {
-                    claimer_agent_id: claim.claim_owner_id.clone(),
-                    target_agent_id: claim.target_agent_id.clone(),
-                    released_at_epoch: epoch,
-                    refunded_bond_amount: claim.locked_bond_amount,
-                    refunded_bond_restricted_amount: split.restricted_amount,
-                    refunded_bond_liquid_amount: split.liquid_amount,
-                    refunded_bond_restricted_sink: refund_sink.sink,
-                    refunded_bond_restricted_sink_bucket_id: refund_sink
-                        .treasury_bucket_id
-                        .unwrap_or_default(),
-                }
-            }
-            ClaimDue::Terminal(ClaimTerminalDue::Reclaim { reason, arrears }) => {
-                let (collected_upkeep_amount, penalty_amount, refunded_bond_amount) =
-                    reclaim_bond_settlement(
-                        claim.locked_bond_amount,
-                        arrears,
-                        claim.forced_reclaim_penalty_bps,
-                    );
-                let refund_sink = self.restricted_starter_claim_refund_sink_for_claim(claim);
-                let split = split_agent_claim_bond_refund(
-                    claim.claim_bond_locked_restricted_amount,
-                    claim.claim_bond_locked_liquid_amount,
-                    collected_upkeep_amount.saturating_add(penalty_amount),
-                )
-                .map_err(|reason| WorldError::ResourceBalanceInvalid { reason })?;
-                DomainEvent::AgentClaimReclaimed {
-                    claimer_agent_id: claim.claim_owner_id.clone(),
-                    target_agent_id: claim.target_agent_id.clone(),
-                    reclaimed_at_epoch: epoch,
-                    reason: reason.into(),
-                    upkeep_arrears_amount: arrears,
-                    collected_upkeep_amount,
-                    penalty_amount,
-                    refunded_bond_amount,
-                    refunded_bond_restricted_amount: split.restricted_amount,
-                    refunded_bond_liquid_amount: split.liquid_amount,
-                    refunded_bond_restricted_sink: refund_sink.sink,
-                    refunded_bond_restricted_sink_bucket_id: refund_sink
-                        .treasury_bucket_id
-                        .unwrap_or_default(),
+                let amounts = terminal
+                    .amounts(claim)
+                    .map_err(|reason| WorldError::ResourceBalanceInvalid { reason })?;
+                match terminal {
+                    ClaimTerminalDue::Release => DomainEvent::AgentClaimReleased {
+                        claimer_agent_id: claim.claim_owner_id.clone(),
+                        target_agent_id: claim.target_agent_id.clone(),
+                        released_at_epoch: epoch,
+                        refunded_bond_amount: amounts.refunded,
+                        refunded_bond_restricted_amount: amounts.split.restricted_amount,
+                        refunded_bond_liquid_amount: amounts.split.liquid_amount,
+                        refunded_bond_restricted_sink: refund_sink.sink,
+                        refunded_bond_restricted_sink_bucket_id: refund_sink
+                            .treasury_bucket_id
+                            .unwrap_or_default(),
+                    },
+                    ClaimTerminalDue::Reclaim { reason, arrears } => {
+                        DomainEvent::AgentClaimReclaimed {
+                            claimer_agent_id: claim.claim_owner_id.clone(),
+                            target_agent_id: claim.target_agent_id.clone(),
+                            reclaimed_at_epoch: epoch,
+                            reason: reason.into(),
+                            upkeep_arrears_amount: arrears,
+                            collected_upkeep_amount: amounts.collected,
+                            penalty_amount: amounts.penalty,
+                            refunded_bond_amount: amounts.refunded,
+                            refunded_bond_restricted_amount: amounts.split.restricted_amount,
+                            refunded_bond_liquid_amount: amounts.split.liquid_amount,
+                            refunded_bond_restricted_sink: refund_sink.sink,
+                            refunded_bond_restricted_sink_bucket_id: refund_sink
+                                .treasury_bucket_id
+                                .unwrap_or_default(),
+                        }
+                    }
                 }
             }
         })
@@ -261,22 +247,6 @@ impl World {
         }
         Ok(())
     }
-}
-
-fn reclaim_bond_settlement(
-    locked_bond_amount: u64,
-    upkeep_arrears_amount: u64,
-    penalty_bps: u16,
-) -> (u64, u64, u64) {
-    let collected_upkeep_amount = locked_bond_amount.min(upkeep_arrears_amount);
-    let remaining_after_upkeep = locked_bond_amount.saturating_sub(collected_upkeep_amount);
-    let penalty_amount = remaining_after_upkeep.saturating_mul(u64::from(penalty_bps)) / 10_000;
-    let refunded_bond_amount = remaining_after_upkeep.saturating_sub(penalty_amount);
-    (
-        collected_upkeep_amount,
-        penalty_amount,
-        refunded_bond_amount,
-    )
 }
 
 // Historical v0 acquisition fixture: upkeep/replay regressions must continue
