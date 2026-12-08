@@ -225,8 +225,7 @@ pub(super) fn paid_build_replay_error<C: FnMut() -> bool>(
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> PaidResult<PagedActionError> {
-    let args = format_args!("{failure}");
-    let length = measure_note(args, |visits, bytes| {
+    let length = measure_note(format_args!("{failure}"), |visits, bytes| {
         ctx.charge_work(visits, u64::try_from(bytes).map_err(|_| invalid())?)?;
         Ok(())
     })?;
@@ -235,7 +234,7 @@ pub(super) fn paid_build_replay_error<C: FnMut() -> bool>(
         return Err(invalid());
     }
     let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
-    let note = write_note(args, length, fee)?;
+    let note = write_note(format_args!("{failure}"), length, fee)?;
     Ok(super::effect_event_stage::StageError::PaidWorld {
         error: WorldError::ResourceBalanceInvalid { reason: note.text },
         _fee: note._fee,
