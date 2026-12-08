@@ -383,13 +383,15 @@ fn raw_zero_cannot_change_the_material_bank_without_full_payment() {
     let memory = MemoryBudget::new(8 << 20, 0).unwrap();
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let baseline = memory.used();
     let rows = MaterialRows::new(&base.state, &memory);
     let accepted = rows
         .prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut ctx)
         .unwrap();
     let peak = memory.used();
-    assert_ne!(peak, 0);
+    assert!(peak > baseline);
     drop(accepted);
+    assert_eq!(memory.used(), baseline);
     let short = memory.reserve((8 << 20) - peak + 1, MemoryClass::Ordinary).unwrap();
     assert!(rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut ctx).is_err());
     assert_eq!(rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(), Some(41));
@@ -399,14 +401,20 @@ fn raw_zero_cannot_change_the_material_bank_without_full_payment() {
     let foreign = MemoryBudget::new(8 << 20, 0).unwrap();
     let mut foreign_io = quota();
     let mut foreign_ctx = ControlPageContext::new(&foreign, &mut foreign_io, work(), 1_000_000, || false).unwrap();
+    let foreign_baseline = foreign.used();
     assert!(rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut foreign_ctx).is_err());
+    assert_eq!(foreign.used(), foreign_baseline);
+    drop(foreign_ctx);
     assert_eq!(foreign.used(), 0);
 
     let mut cancelled_io = quota();
     let cancel = Cell::new(false);
     let mut cancelled = ControlPageContext::new(&memory, &mut cancelled_io, work(), 1_000_000, || cancel.get()).unwrap();
+    let cancellation_baseline = memory.used();
     cancel.set(true);
     assert!(rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut cancelled).is_err());
-    assert_eq!(memory.used(), 0);
+    assert_eq!(memory.used(), cancellation_baseline);
+    drop(cancelled);
+    assert_eq!(memory.used(), baseline);
     assert_eq!(rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(), Some(41));
 }
