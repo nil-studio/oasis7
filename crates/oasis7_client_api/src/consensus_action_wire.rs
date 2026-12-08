@@ -160,7 +160,7 @@ pub use layout::{
     task_closed_owned_layout_v1,
 };
 
-// Native strict candidate, not connected to an active consumer yet.
+// Dark #8337: native strict candidate; wire into the complete owner or retire.
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "consensus_action_wire_strict.rs"]
 mod strict;
