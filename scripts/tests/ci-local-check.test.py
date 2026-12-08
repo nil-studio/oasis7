@@ -1024,7 +1024,7 @@ fi
         self.assertEqual([args[args.index('-p') + 1] for args in self.recorded_calls()
                           if args[0] == 'test'], ['oasis7_proto', 'oasis7_proto', 'oasis7_signer_protocol'])
         self.assertEqual(result['status'], 'passed')
-        self.assertEqual(result['groups'][0]['tests_executed'], 7)
+        self.assertEqual(result['groups'][0]['tests_executed'], 8)
         self.assertEqual(len(result['groups'][0]['commands']), 4)
 
     def test_action_codegen_requires_the_serial_feature_driver_and_its_complete_receipts(self):
@@ -1129,7 +1129,7 @@ fi
         group = result['groups'][0]
         self.assertEqual(result['status'], 'passed')
         self.assertEqual(group['profiles'], list(profiles))
-        self.assertEqual(group['tests_executed'], 18)
+        self.assertEqual(group['tests_executed'], 19)
         self.assertEqual(len(group['commands']), 19)
         self.assertIn('--support-plan-file', group['argv'])
         self.assertNotIn('--plan', group['argv'])
