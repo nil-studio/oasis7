@@ -755,6 +755,8 @@ run_oasis7_workspace_support_crate_tests() {
     -p oasis7_local_signer \
     -p oasis7_bft_protocol \
     -p oasis7_proto \
+    -p oasis7_formal_fixture_source \
+    -p oasis7_formal_fixture_support \
     -p oasis7_wasm_abi \
     -p oasis7_wasm_build \
     -p oasis7_wasm_router \
