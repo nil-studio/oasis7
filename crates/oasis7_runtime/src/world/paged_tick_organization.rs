@@ -65,6 +65,14 @@ pub(super) struct OrganizationInputLoan<'a> {
 }
 
 impl<'a> OrganizationInputLoan<'a> {
+    #[cfg(test)]
+    pub(super) fn stage(&self) -> OrganizationActivityStage<'a> {
+        let OrganizationEvidence::Activity(stage) = &*self.evidence else {
+            unreachable!("organization activity loan");
+        };
+        *stage
+    }
+
     pub(super) fn activity(
         position: usize,
         source: OrganizationActivityStage<'a>,
