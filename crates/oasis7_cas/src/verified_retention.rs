@@ -509,6 +509,8 @@ mod tests;
 #[path = "verified_recovery.rs"]
 mod recovery;
 pub use recovery::{PREPARATION_BYTES, Recovery, RetentionCheckpoint};
+#[path = "verified_consumed.rs"]
+mod consumed;
 #[path = "verified_existing.rs"]
 mod existing;
 #[cfg(all(test, unix))]
