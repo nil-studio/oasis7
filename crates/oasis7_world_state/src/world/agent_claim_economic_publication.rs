@@ -3,10 +3,7 @@
 use serde::ser::SerializeStruct;
 use std::collections::BTreeMap;
 
-use super::super::agent_claims::{
-    agent_claim_quote, auto_restricted_starter_claim_amount, split_agent_claim_spend,
-    split_agent_claim_upfront_funding,
-};
+use super::super::agent_claims::{agent_claim_quote, split_agent_claim_spend};
 use super::super::gameplay_state::AgentClaimState;
 use super::super::main_token::{
     MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
@@ -17,6 +14,7 @@ use super::super::{
     AgentCell, DomainEvent, MainTokenAccountBalance, MainTokenSupplyState, MaterialLedgerId,
     WorldError, WorldState, WorldTime,
 };
+use super::agent_claim_monetary_replay::{ClaimMonetaryRead, prepare_agent_claim_monetary_replay};
 use super::economy_data_publication::SparseMapProjection;
 
 #[derive(Debug)]
@@ -93,7 +91,6 @@ impl PreparedAgentClaimEconomic {
                 claim_bond_amount,
                 upfront_restricted_spent_amount,
                 upfront_liquid_spent_amount,
-                auto_issued_restricted_amount,
                 auto_issued_restricted_source_treasury_bucket_id,
                 claim_bond_locked_restricted_amount,
                 claim_bond_locked_liquid_amount,
@@ -210,86 +207,49 @@ impl PreparedAgentClaimEconomic {
                         "agent claim quote fields diverged: owner={actor} target={target_agent_id}"
                     )));
                 }
-                if *activation_fee_amount == 0 || *claim_bond_amount == 0 || *upkeep_per_epoch == 0
-                {
-                    return Err(invalid(format!(
-                        "agent claim costs must be positive: target={target_agent_id}"
-                    )));
-                }
-                if *upkeep_paid_through_epoch < *claimed_at_epoch {
-                    return Err(invalid(format!(
-                        "agent claim upkeep epoch mismatch: target={target_agent_id} claimed={claimed_at_epoch} paid_through={upkeep_paid_through_epoch}"
-                    )));
-                }
-                let upfront = activation_fee_amount.checked_add(*claim_bond_amount).and_then(|v| v.checked_add(*upkeep_per_epoch)).ok_or_else(|| invalid(format!("agent claim upfront overflow: target={target_agent_id} activation={activation_fee_amount} bond={claim_bond_amount} upkeep={upkeep_per_epoch}")))?;
-                let liquid = account.as_ref().map_or(0, |a| a.liquid_balance);
-                let restricted = account
-                    .as_ref()
-                    .map_or(0, |a| a.restricted_starter_claim_balance);
-                let auto = auto_restricted_starter_claim_amount(
-                    *slot_index,
-                    liquid,
-                    restricted,
-                    value(
-                        state,
-                        &treasury,
-                        MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
-                    ),
-                    upfront,
-                    state
-                        .restricted_starter_claim_grants
-                        .get(actor)
-                        .is_some_and(|g| g.status == RestrictedStarterClaimGrantStatus::Issued),
-                );
-                let funding = split_agent_claim_upfront_funding(
-                    *slot_index,
-                    liquid,
-                    restricted.saturating_add(auto),
-                    *activation_fee_amount,
-                    *claim_bond_amount,
-                    *upkeep_per_epoch,
+                let tokens = prepare_agent_claim_monetary_replay(
+                    event,
+                    ClaimMonetaryRead {
+                        account: state.main_token_balances.get(actor),
+                        supply: &state.main_token_supply,
+                        liveops: value(
+                            state,
+                            &treasury,
+                            MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
+                        ),
+                        ecosystem: value(
+                            state,
+                            &treasury,
+                            MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
+                        ),
+                        active_restricted_grant: state
+                            .restricted_starter_claim_grants
+                            .get(actor)
+                            .is_some_and(|grant| {
+                                grant.status == RestrictedStarterClaimGrantStatus::Issued
+                            }),
+                    },
                 )
-                .map_err(invalid)?;
-                let source = (auto > 0 && funding.claim_bond.restricted_amount > 0).then(|| {
-                    MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL.to_string()
+                .map_err(|reason| invalid(reason.to_string()))?;
+                let mut next_account = account.unwrap_or_else(|| MainTokenAccountBalance {
+                    account_id: tokens.account_id.into(),
+                    ..Default::default()
                 });
-                if auto != *auto_issued_restricted_amount
-                    || source != *auto_issued_restricted_source_treasury_bucket_id
-                {
-                    return Err(invalid(format!(
-                        "agent claim auto funding mismatch: target={target_agent_id} expected_amount={auto} actual_amount={auto_issued_restricted_amount} expected_bucket={source:?} actual_bucket={auto_issued_restricted_source_treasury_bucket_id:?}"
-                    )));
+                next_account.liquid_balance = tokens.liquid;
+                next_account.vested_balance = tokens.vested;
+                next_account.restricted_starter_claim_balance = tokens.restricted;
+                account = Some(next_account);
+                supply = tokens.supply;
+                if let Some(next) = tokens.liveops_after {
+                    treasury.insert(
+                        MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL.into(),
+                        next,
+                    );
                 }
-                if funding.upfront.restricted_amount != *upfront_restricted_spent_amount
-                    || funding.upfront.liquid_amount != *upfront_liquid_spent_amount
-                    || funding.claim_bond.restricted_amount != *claim_bond_locked_restricted_amount
-                    || funding.claim_bond.liquid_amount != *claim_bond_locked_liquid_amount
-                {
-                    return Err(invalid(format!(
-                        "agent claim funding split mismatch: target={target_agent_id} slot={slot_index} upfront_restricted={upfront_restricted_spent_amount} upfront_liquid={upfront_liquid_spent_amount} bond_restricted={claim_bond_locked_restricted_amount} bond_liquid={claim_bond_locked_liquid_amount}"
-                    )));
-                }
-                if auto > 0 {
-                    debit_treasury(
-                        state,
-                        &mut treasury,
-                        MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
-                        auto,
-                    )?;
-                    credit_restricted(&mut account, actor, auto)?;
-                    increase_circulating(&mut supply, auto)?;
-                }
-                debit_restricted(&mut account, actor, *upfront_restricted_spent_amount)?;
-                debit_liquid(&mut account, actor, *upfront_liquid_spent_amount)?;
-                decrease_circulating(&mut supply, upfront)?;
-                burn(&mut supply, *activation_fee_burn_amount)?;
-                let ecosystem = activation_fee_treasury_amount.checked_add(*upkeep_per_epoch).ok_or_else(|| invalid(format!("agent claim treasury overflow: target={target_agent_id} activation_treasury={activation_fee_treasury_amount} upkeep={upkeep_per_epoch}")))?;
-                add_treasury(
-                    state,
-                    &mut treasury,
-                    MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
-                    ecosystem,
-                )?;
+                treasury.insert(
+                    MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.into(),
+                    tokens.ecosystem_after,
+                );
                 (
                     AgentClaimState {
                         control_source: if *acquisition_contract_version == 1 && industrial_origin {
@@ -608,21 +568,6 @@ fn value(s: &WorldState, u: &BTreeMap<String, u64>, k: &str) -> u64 {
         .or_else(|| s.main_token_treasury_balances.get(k).copied())
         .unwrap_or(0)
 }
-fn debit_treasury(
-    s: &WorldState,
-    u: &mut BTreeMap<String, u64>,
-    k: &str,
-    a: u64,
-) -> Result<(), WorldError> {
-    let v = value(s, u, k);
-    if v < a {
-        return Err(invalid(format!(
-            "main token treasury insufficient: bucket={k} balance={v} amount={a}"
-        )));
-    }
-    u.insert(k.into(), v - a);
-    Ok(())
-}
 fn add_treasury(
     s: &WorldState,
     u: &mut BTreeMap<String, u64>,
@@ -674,26 +619,6 @@ fn debit_restricted(
     x.restricted_starter_claim_balance -= n;
     Ok(())
 }
-fn credit_restricted(
-    a: &mut Option<MainTokenAccountBalance>,
-    id: &str,
-    n: u64,
-) -> Result<(), WorldError> {
-    let x = a.get_or_insert_with(|| MainTokenAccountBalance {
-        account_id: id.into(),
-        ..Default::default()
-    });
-    x.restricted_starter_claim_balance = x
-        .restricted_starter_claim_balance
-        .checked_add(n)
-        .ok_or_else(|| {
-            invalid(format!(
-                "restricted starter claim credit overflow: account={id} current={} amount={n}",
-                x.restricted_starter_claim_balance
-            ))
-        })?;
-    Ok(())
-}
 fn decrease_circulating(s: &mut MainTokenSupplyState, n: u64) -> Result<(), WorldError> {
     if s.circulating_supply < n {
         return Err(invalid(format!(
@@ -702,36 +627,5 @@ fn decrease_circulating(s: &mut MainTokenSupplyState, n: u64) -> Result<(), Worl
         )));
     }
     s.circulating_supply -= n;
-    Ok(())
-}
-fn increase_circulating(s: &mut MainTokenSupplyState, n: u64) -> Result<(), WorldError> {
-    s.circulating_supply = s.circulating_supply.checked_add(n).ok_or_else(|| {
-        invalid(format!(
-            "main token circulating supply overflow: current={} amount={n}",
-            s.circulating_supply
-        ))
-    })?;
-    if s.circulating_supply > s.total_supply {
-        return Err(invalid(format!(
-            "main token circulating exceeds total supply: circulating={} total={}",
-            s.circulating_supply, s.total_supply
-        )));
-    }
-    Ok(())
-}
-fn burn(s: &mut MainTokenSupplyState, n: u64) -> Result<(), WorldError> {
-    if s.total_supply < n {
-        return Err(invalid(format!(
-            "main token total supply insufficient for burn: total={} burn={n}",
-            s.total_supply
-        )));
-    }
-    s.total_supply -= n;
-    s.total_burned = s.total_burned.checked_add(n).ok_or_else(|| {
-        invalid(format!(
-            "main token total_burned overflow: current={} burn={n}",
-            s.total_burned
-        ))
-    })?;
     Ok(())
 }
