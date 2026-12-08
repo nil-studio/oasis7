@@ -168,9 +168,12 @@ pub struct PreparedDedupBatch<'a> {
 }
 impl DedupTable {
     /// Existing fixed table layout, admitted from the actual parent budget.
+    pub const fn allocation_bytes() -> usize {
+        MAX_SESSIONS * 64 + BUCKETS * 4
+    }
     pub fn new_paid(memory: &MemoryBudget) -> std::io::Result<Self> {
         let fee = memory
-            .reserve(MAX_SESSIONS * 64 + BUCKETS * 4, MemoryClass::Ordinary)
+            .reserve(Self::allocation_bytes(), MemoryClass::Ordinary)
             .map_err(std::io::Error::other)?;
         let mut table = Self::new();
         table.allocation = Some(fee);

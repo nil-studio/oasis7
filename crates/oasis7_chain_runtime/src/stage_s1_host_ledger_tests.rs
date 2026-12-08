@@ -77,6 +77,7 @@ enum Bank {
     InvalidTyped,
     Revoke,
     ReplayData,
+    PrepareFailure,
 }
 #[test]
 fn host_data_abort_durable_install_and_exact_cold_receipt_refund() {
@@ -97,6 +98,10 @@ fn real_signed_revoke_receipt_uses_result_epoch_without_touching_intent_sequence
 #[test]
 fn full_replay_data_moves_the_actual_event_graph_and_prepares_ledger_without_new_frame() {
     bank(Bank::ReplayData);
+}
+#[test]
+fn prepare_real_root_phase_n_minus_one_zero_work_cancel_refund_and_latch() {
+    bank(Bank::PrepareFailure);
 }
 fn bank(case: Bank) {
     let f = Fixture::new();
@@ -210,6 +215,51 @@ fn bank(case: Bank) {
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 10_000, || false).unwrap();
     let mut ledger = HostLedger::new(world, &mut ctx).unwrap();
     let baseline = memory.used();
+    if matches!(case, Bank::PrepareFailure) {
+        drop(ctx);
+        // The first bounded RootSet output remains funded while the second
+        // exact 64KiB source phase is admitted. This small fixture's remaining
+        // canonical maps/frame are strictly below that known source peak.
+        let phase = 64 * 1024 + roots.canonical_bytes().unwrap().len();
+        for room in [phase - 1, phase] {
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut io, work(), 10_000, || false).unwrap();
+            let ballast = memory
+                .reserve((32 << 20) - memory.used() - room, MemoryClass::Ordinary)
+                .unwrap();
+            let held = memory.used();
+            let result = ledger.prepare(&view, &mut ctx);
+            if room == phase {
+                drop(result.unwrap());
+                assert!(!ctx.is_poisoned());
+            } else {
+                let error = result.err().unwrap();
+                assert!(matches!(error.get_ref().and_then(|e|e.downcast_ref::<oasis7_formal_protocol::incremental_execution::ExecutionError>()),
+                    Some(oasis7_formal_protocol::incremental_execution::ExecutionError::Memory(_))));
+                assert!(ctx.is_poisoned());
+            }
+            assert_eq!(memory.used(), held);
+            drop(ballast);
+            drop(ctx);
+            assert_eq!(ledger.hash, [0; 32]);
+            assert!(ledger.warm.entries.iter().all(Option::is_none));
+        }
+        for cancelled in [false, true] {
+            let mut budget = work();
+            if !cancelled {
+                budget.visits_remaining = 0;
+            }
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut io, budget, 10_000, || cancelled).unwrap();
+            let held = memory.used();
+            assert!(ledger.prepare(&view, &mut ctx).is_err());
+            assert!(ctx.is_poisoned());
+            assert_eq!(memory.used(), held);
+            assert_eq!(ledger.hash, [0; 32]);
+            assert_eq!(writer.last_tick(), 0);
+        }
+        return;
+    }
     drop(ledger.prepare(&view, &mut ctx).unwrap());
     assert_eq!(ledger.hash, [0; 32]);
     assert!(ledger.warm.entries.iter().all(Option::is_none));
@@ -461,4 +511,62 @@ fn bank(case: Bank) {
     drop(ledger);
     drop(ctx);
     assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn new_host_ledger_real_n_minus_one_zero_work_cancel_before_large_initialization() {
+    let required = DedupTable::allocation_bytes() + WARM_SLOTS * size_of::<Option<WarmProof>>();
+    for room in [required - 1, required] {
+        let memory = MemoryBudget::new(1024 + room, 0).unwrap();
+        let mut io = ValueIoBudget {
+            nodes_remaining: 0,
+            read_bytes_remaining: 0,
+            write_bytes_remaining: 0,
+        };
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+        let result = HostLedger::new([0; 16], &mut ctx);
+        if room == required {
+            let ledger = result.unwrap();
+            assert_eq!(memory.used(), 1024 + required);
+            drop(ledger);
+        } else {
+            assert!(result.is_err());
+            drop(result);
+            assert!(ctx.is_poisoned());
+        }
+        assert_eq!(memory.used(), 1024);
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
+    for (visits, bytes, cancelled, success) in [
+        (0, 2 * required, false, false),
+        (WARM_SLOTS as u64 + 1, 2 * required - 1, false, false),
+        (WARM_SLOTS as u64 + 1, 2 * required, false, true),
+        (WARM_SLOTS as u64 + 1, 2 * required, true, false),
+    ] {
+        let memory = MemoryBudget::new(32 << 20, 0).unwrap();
+        let mut io = ValueIoBudget {
+            nodes_remaining: 0,
+            read_bytes_remaining: 0,
+            write_bytes_remaining: 0,
+        };
+        let mut budget = work();
+        budget.visits_remaining = visits;
+        budget.bytes_remaining = bytes as u64;
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, budget, 1000, || cancelled).unwrap();
+        let baseline = memory.used();
+        let result = HostLedger::new([0; 16], &mut ctx);
+        if success {
+            drop(result.unwrap());
+            assert!(!ctx.is_poisoned());
+        } else {
+            assert!(result.is_err());
+            drop(result);
+            assert!(ctx.is_poisoned());
+        }
+        assert_eq!(memory.used(), baseline);
+        drop(ctx);
+        assert_eq!(memory.used(), 0);
+    }
 }

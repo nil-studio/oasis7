@@ -5,10 +5,31 @@ use oasis7_runtime::stage_s1::{
     command_wal::{HEADER_BYTES, MAX_PAYLOAD, WalFrame},
     prepared_batch::{StageS1OperationReceipt, StageS1OriginalCommitView, StageS1OriginalKind},
 };
-use oasis7_world_state::control_page_cbor::ControlPageContext;
+use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 use serde::{Serialize, ser::SerializeSeq};
 use std::io;
 
+enum HostPhaseFailure {
+    Control(ControlPageError),
+    Io(io::Error),
+}
+impl From<ControlPageError> for HostPhaseFailure {
+    fn from(e: ControlPageError) -> Self {
+        Self::Control(e)
+    }
+}
+/// Keep the original I/O/typed cause while the actual shared context latches any
+/// fatal allocation/work/profile failure across the complete Host DATA phase.
+pub(crate) fn contribute_io<C: FnMut() -> bool, T>(
+    ctx: &mut ControlPageContext<'_, C>,
+    f: impl FnOnce(&mut ControlPageContext<'_, C>) -> io::Result<T>,
+) -> io::Result<T> {
+    ctx.contribute(|ctx| f(ctx).map_err(HostPhaseFailure::Io))
+        .map_err(|error| match error {
+            HostPhaseFailure::Control(error) => io::Error::other(error),
+            HostPhaseFailure::Io(error) => error,
+        })
+}
 fn invalid() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
@@ -99,6 +120,13 @@ impl Serialize for Operations<'_> {
 }
 impl PreparedOriginalFrame {
     pub(crate) fn encode<C: FnMut() -> bool>(
+        view: &StageS1OriginalCommitView<'_>,
+        parent_ledger: [u8; 32],
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> io::Result<Self> {
+        contribute_io(ctx, |ctx| Self::encode_inner(view, parent_ledger, ctx))
+    }
+    fn encode_inner<C: FnMut() -> bool>(
         view: &StageS1OriginalCommitView<'_>,
         parent_ledger: [u8; 32],
         ctx: &mut ControlPageContext<'_, C>,

@@ -1,6 +1,6 @@
 //! Bounded warm exact proofs plus fixed session watermarks. Historical proofs
 //! remain in actual WAL and must pass scan_committed plus canonical ledger checks.
-use crate::stage_s1_original_frame::PreparedOriginalFrame;
+use crate::stage_s1_original_frame::{PreparedOriginalFrame, contribute_io};
 use oasis7_client_api::orthogonal_response::{AuthorityOperation, IntentReceipt};
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
 use oasis7_runtime::stage_s1::{
@@ -83,6 +83,22 @@ pub(crate) struct PreparedHostLedgerState<'a> {
 }
 impl HostLedger {
     pub(crate) fn new<C: FnMut() -> bool>(
+        world: [u8; 16],
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> io::Result<Self> {
+        contribute_io(ctx, |ctx| {
+            ctx.qualify_owned_control_allocations()
+                .map_err(io::Error::other)?;
+            ctx.charge_work(
+                WARM_SLOTS as u64 + 1,
+                2 * (DedupTable::allocation_bytes() + WARM_SLOTS * size_of::<Option<WarmProof>>())
+                    as u64,
+            )
+            .map_err(io::Error::other)?;
+            Self::new_inner(world, ctx)
+        })
+    }
+    fn new_inner<C: FnMut() -> bool>(
         world: [u8; 16],
         ctx: &mut ControlPageContext<'_, C>,
     ) -> io::Result<Self> {
@@ -242,10 +258,13 @@ impl HostLedger {
         view: &StageS1OriginalCommitView<'_>,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> io::Result<PreparedHostLedger<'a>> {
-        let frame = PreparedOriginalFrame::encode(view, self.hash, ctx)?;
-        let state = self.prepare_state(view, frame.ledger_hash, ctx)?;
-        Ok(PreparedHostLedger { frame, state })
+        contribute_io(ctx, move |ctx| {
+            let frame = PreparedOriginalFrame::encode(view, self.hash, ctx)?;
+            let state = self.prepare_state(view, frame.ledger_hash, ctx)?;
+            Ok(PreparedHostLedger { frame, state })
+        })
     }
+
     pub(crate) fn prepare_replay<'a, C: FnMut() -> bool>(
         &'a mut self,
         record: &crate::stage_s1_replay_record::OriginalReplayRecord,
