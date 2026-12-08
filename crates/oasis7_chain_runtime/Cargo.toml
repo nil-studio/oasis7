@@ -149,7 +149,7 @@ oasis7_runtime_host = { path = "../oasis7_runtime_host", features = ["test_tier_
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false, features = ["test_tier_required"] }
 oasis7_simulator = { path = "../oasis7_simulator", features = ["test_tier_required"] }
 tungstenite = "0.30.0"
-oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["test-support", "test_tier_required"] }
+oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["test-support"] }
 oasis7_wasm_materializer = { path = "../oasis7_wasm_materializer" }
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "tracing-log"] }
 

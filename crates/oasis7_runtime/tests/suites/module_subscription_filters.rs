@@ -1,4 +1,8 @@
-#![cfg(any(feature = "test_tier_required", feature = "test_tier_full"))]
+#![cfg(any(
+    feature = "test-support",
+    feature = "test_tier_required",
+    feature = "test_tier_full"
+))]
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -49,7 +53,6 @@ fn pos(x: i64, y: i64) -> GeoPos {
     }
 }
 
-#[cfg(feature = "test_tier_required")]
 #[test]
 fn module_subscription_event_filters_by_agent_id() {
     let mut world = World::new();

@@ -52,7 +52,12 @@ pub(crate) struct PreparedSubscriptionCacheEntry {
     pub(super) prepared: Arc<[PreparedSubscription]>,
 }
 
-#[cfg(any(test, feature = "test_tier_required", feature = "test_tier_full"))]
+#[cfg(any(
+    test,
+    feature = "test-support",
+    feature = "test_tier_required",
+    feature = "test_tier_full"
+))]
 pub(super) fn test_module_signer_public_key_hex() -> String {
     use ed25519_dalek::SigningKey;
 

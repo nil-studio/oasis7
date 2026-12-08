@@ -266,10 +266,20 @@ use std::{cell::RefCell, path::PathBuf, sync::Arc};
 pub(super) const BUILTIN_MODULE_SIGNER_NODE_ID: &str = "builtin.module.release.signer";
 pub(super) const BUILTIN_MODULE_SIGNER_PUBLIC_KEY_HEX: &str =
     "4b97aa20b3abd613401d4f5778eab8b6c019bd2ea912d1ce2234868536389ebb";
-#[cfg(any(test, feature = "test_tier_required", feature = "test_tier_full"))]
+#[cfg(any(
+    test,
+    feature = "test-support",
+    feature = "test_tier_required",
+    feature = "test_tier_full"
+))]
 pub(super) const TEST_MODULE_SIGNER_NODE_ID: &str = "test.module.release.signer";
 
-#[cfg(any(test, feature = "test_tier_required", feature = "test_tier_full"))]
+#[cfg(any(
+    test,
+    feature = "test-support",
+    feature = "test_tier_required",
+    feature = "test_tier_full"
+))]
 use runtime_support::test_module_signer_public_key_hex;
 
 fn default_next_governance_identity_penalty_id() -> u64 {
@@ -564,7 +574,12 @@ impl World {
                     )
                 });
         }
-        #[cfg(any(test, feature = "test_tier_required", feature = "test_tier_full"))]
+        #[cfg(any(
+            test,
+            feature = "test-support",
+            feature = "test_tier_required",
+            feature = "test_tier_full"
+        ))]
         if fresh_fixture_identity {
             state
                 .node_identity_bindings

@@ -1,4 +1,8 @@
-#![cfg(any(feature = "test_tier_required", feature = "test_tier_full"))]
+#![cfg(any(
+    feature = "test-support",
+    feature = "test_tier_required",
+    feature = "test_tier_full"
+))]
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -87,7 +91,6 @@ fn apply_module_manifest(world: &mut World, module_manifest: ModuleManifest) {
     world.apply_proposal(proposal_id).unwrap();
 }
 
-#[cfg(feature = "test_tier_required")]
 #[test]
 fn module_route_encodes_event_input_as_cbor() {
     let mut world = World::new();

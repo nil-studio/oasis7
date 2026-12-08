@@ -30,7 +30,7 @@ postgres = "0.19.14"
 libc = "0.2"
 
 [dev-dependencies]
-oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }
+oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 sha2 = "0.11"
 
 [target.'cfg(unix)'.dev-dependencies]

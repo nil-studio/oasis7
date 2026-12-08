@@ -5880,6 +5880,7 @@ dependencies = [
  "hmac 0.13.0",
  "oasis7_bft_protocol",
  "oasis7_cas",
+ "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
  "oasis7_proto",
  "serde",
@@ -6285,6 +6286,7 @@ dependencies = [
  "oasis7_bft_protocol",
  "oasis7_cas",
  "oasis7_consensus",
+ "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
  "oasis7_proto",
  "polling",
@@ -6456,6 +6458,13 @@ dependencies = [
  "serde_cbor_2",
  "serde_json",
  "sha2 0.11.0",
+]
+
+[[package]]
+name = "oasis7_transport_storage"
+version = "0.1.0"
+dependencies = [
+ "oasis7_proto",
 ]
 
 [[package]]

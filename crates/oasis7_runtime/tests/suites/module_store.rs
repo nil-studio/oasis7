@@ -1,4 +1,8 @@
-#![cfg(any(feature = "test_tier_required", feature = "test_tier_full"))]
+#![cfg(any(
+    feature = "test-support",
+    feature = "test_tier_required",
+    feature = "test_tier_full"
+))]
 
 #[path = "../common/mod.rs"]
 mod common;
@@ -17,7 +21,6 @@ fn wasm_hash(bytes: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
-#[cfg(feature = "test_tier_required")]
 #[test]
 fn module_store_roundtrip() {
     let unique = SystemTime::now()

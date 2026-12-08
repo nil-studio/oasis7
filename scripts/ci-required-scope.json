@@ -104,7 +104,8 @@
     "oasis7_formal_protocol",
     "oasis7_net",
     "oasis7_node",
-    "oasis7_protected_bft"
+    "oasis7_protected_bft",
+    "oasis7_transport_storage"
   ],
   "distfs_industry_target": {
     "package": "oasis7_distfs",
@@ -314,7 +315,7 @@
   ],
   "distfs_clippy_contract_version": 1,
   "distfs_clippy_target_keys": ["runtime-incremental", "runtime-lib", "world-incremental-lib"],
-  "distfs_clippy_featureless_target_keys": ["world-incremental-lib"],
+  "distfs_clippy_featureless_target_keys": ["runtime-incremental", "runtime-lib", "world-incremental-lib"],
   "distfs_clippy_commands": [
     ["-p", "oasis7_cas", "-p", "oasis7_formal_protocol", "-p", "oasis7_protected_bft", "--lib"],
     ["-p", "oasis7_distfs", "--lib", "--bin", "oasis7_durability_endpoint"]
@@ -459,9 +460,7 @@
       "target_kind": "test",
       "target_name": "pr_fast_runtime",
       "default_features": false,
-      "features": [
-        "test_tier_required"
-      ],
+      "features": [],
       "cases": [
         "tests::basic::register_and_move_agent",
         "tests::basic::snapshot_and_replay",
@@ -510,9 +509,7 @@
       "target_kind": "test",
       "target_name": "pr_fast_incremental",
       "default_features": false,
-      "features": [
-        "test_tier_required"
-      ],
+      "features": [],
       "cases": [
         "due_module_batch::real_schedule_pages_reopen_and_select_in_original_instance_order",
         "runtime_allocators::allocator_raw_zstd_cold_roots_continue_without_materialized_world",
@@ -524,9 +521,7 @@
       "target_kind": "lib",
       "target_name": "oasis7_runtime",
       "default_features": false,
-      "features": [
-        "test_tier_required"
-      ],
+      "features": [],
       "cases": [
         "tests::basic::register_and_move_agent",
         "tests::basic::snapshot_and_replay",
@@ -2403,6 +2398,7 @@
     "oasis7_secure_envelope": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_secure_envelope", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_signer_protocol": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_signer_protocol", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_simulator": {"ordinary_package": true, "required_wasm_build": true},
+    "oasis7_transport_storage": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_transport_storage", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
     "oasis7_viewer_codec": {"ordinary_package": true, "required_wasm_build": true},
     "oasis7_viewer_runtime": {"ordinary_package": true, "required_wasm_build": true},
     "oasis7_wasm_abi": {"ordinary_package": false, "support_profile": {"profile_id": "oasis7_wasm_abi", "partition": "other", "requires_host_runner": false, "extra_features": [], "wasm_compile_feature_sets": []}},
@@ -2492,6 +2488,9 @@
       "pixel_world_bridge"
     ],
     "oasis7_private_fs": [
+      "workspace_support"
+    ],
+    "oasis7_transport_storage": [
       "workspace_support"
     ],
     "oasis7_bft_protocol": [

@@ -7258,7 +7258,8 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
     required_ord = set(plan.get('oasis7_required_packages', ()))
     direct_ordinary_inputs = inputs & required_ord
     extra_inputs = inputs - required_ord
-    common_arch_fast_guards = (
+    test_policy_only_exc = 'test execution policy changed; full features and independent retirement review required'
+    base_arch_fast_guards = (
         config.get('architecture_artifact_build_policy_version') == ARCHITECTURE_ARTIFACT_BUILD_POLICY_VERSION
         and 'build_policy' not in architecture and 'build_policy_version' not in architecture
         and 'test_profile_tiering' not in architecture and 'test_profile_tiering_version' not in architecture
@@ -7268,15 +7269,192 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
         and architecture['mode'] == 'targeted'
         and paths and not additions and not conservative
         and not scoped_production_cfg and not member_manifest_paths
-        and not plan['test_policy_changed'] and not plan['fast_plan_exceptions']
         and not plan['formal_suites']
         and 'ordinary_full_fast_targets' not in plan
         and not any(path in ('Cargo.toml', 'Cargo.lock', 'build.rs')
                     or path.endswith(('/Cargo.toml', '/Cargo.lock', '/build.rs')) for path in paths)
         and not any(fnmatch.fnmatchcase(path, pattern) for path in paths for pattern in CONTROL)
     )
-    common_ordinary_artifact_guards = (
-        common_arch_fast_guards
+    clean_no_test_policy = not plan['test_policy_changed'] and not plan['fast_plan_exceptions']
+    arch_pairs_ok = False
+    arch_proof_pairs = list(comparisons or [(base, source)])
+    arch_all_paths = list(paths)
+    arch_source_inputs = dict(source_inputs or {})
+    if base_arch_fast_guards:
+        arch_pairs_ok = True
+        if not _LOCAL_INPUT_TREES.get():
+            try:
+                b_oid = resolve_commit(base)
+                p_oid = plan['policy_sha']
+                s_oid = plan['source_sha']
+                t_oid = plan['tested_sha']
+                if t_oid != s_oid:
+                    if b_oid != p_oid:
+                        arch_pairs_ok = False
+                else:
+                    anc_bp = subprocess.run(
+                        ['git', 'merge-base', '--is-ancestor', b_oid, p_oid],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    ).returncode == 0
+                    anc_ps = subprocess.run(
+                        ['git', 'merge-base', '--is-ancestor', p_oid, s_oid],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    ).returncode == 0
+                    if not (anc_bp and anc_ps):
+                        arch_pairs_ok = False
+                    else:
+                        arch_proof_pairs = list(dict.fromkeys([(b_oid, s_oid), (p_oid, s_oid)]))
+                        if p_oid != b_oid:
+                            arch_all_paths = list(dict.fromkeys([*paths, *changed_paths(p_oid, s_oid)]))
+                            if source_inputs and p_oid not in arch_source_inputs:
+                                p_graph = cargo_graph(p_oid, config.get('generated_inputs', []))
+                                p_sources = p_graph[2].pop('__rust_sources__', {})
+                                if p_graph[2].get('__uncertain_module_sources__'):
+                                    arch_pairs_ok = False
+                                arch_source_inputs[p_oid] = {
+                                    'sources': p_sources,
+                                    'reverse': p_graph[1],
+                                    'directories': {pkg: d for pkg, (d, _) in p_graph[0].items()},
+                                    'manifests': {pkg: m for pkg, (_, m) in p_graph[0].items()},
+                                    'symlink_sources': p_graph[2].get('__symlink_sources__', ()),
+                                    'all_cargo_dirs': p_graph[2].get('__all_cargo_manifest_dirs__', ()),
+                                }
+            except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
+                arch_pairs_ok = False
+    arch_paths_clean = (
+        base_arch_fast_guards
+        and arch_pairs_ok
+        and bool(arch_all_paths)
+        and not any(path in ('Cargo.toml', 'Cargo.lock', 'build.rs')
+                    or path.endswith(('/Cargo.toml', '/Cargo.lock', '/build.rs')) for path in arch_all_paths)
+        and not any(fnmatch.fnmatchcase(path, pattern) for path in arch_all_paths for pattern in CONTROL)
+    )
+
+    def _paths_strictly_in_direct_ordinary(info_dict, check_paths):
+        dirs_map = info_dict.get('directories', {})
+        has_root_pkg = '' in dirs_map.values()
+        all_cdirs = sorted(
+            {
+                d
+                for d in (*dirs_map.values(), *info_dict.get('all_cargo_dirs', ()))
+                if isinstance(d, str) and (d or has_root_pkg)
+            },
+            key=len,
+            reverse=True,
+        )
+        ord_dir_set = {
+            dirs_map[pkg]
+            for pkg in direct_ordinary_inputs
+            if isinstance(dirs_map.get(pkg), str) and (dirs_map[pkg] or has_root_pkg)
+        }
+        if not ord_dir_set:
+            return False
+        for cp in check_paths:
+            deepest = next((d for d in all_cdirs if (cp.startswith(d + '/') if d else True)), None)
+            if deepest is None or deepest not in ord_dir_set:
+                return False
+        return True
+
+    uncond_test_policy = False
+    if (not clean_no_test_policy
+            and arch_paths_clean
+            and not scope_config_policy_changed
+            and plan.get('test_policy_changed') is True
+            and plan.get('fast_plan_exceptions') == [test_policy_only_exc]
+            and isinstance(plan.get('test_policy_paths'), list)
+            and bool(plan['test_policy_paths'])
+            and set(plan['test_policy_paths']) <= set(arch_all_paths)
+            and all(isinstance(p, str) and p.endswith('.rs')
+                    and p != 'build.rs' and not p.endswith('/build.rs') for p in arch_all_paths)
+            and bool(arch_source_inputs)):
+        try:
+            engine = _load_sibling_ci_engine()
+            uncond_ok = bool(arch_proof_pairs)
+            for before_ref, after_ref in arch_proof_pairs:
+                if not uncond_ok:
+                    break
+                before_oid, after_oid = resolve_commit(before_ref), resolve_commit(after_ref)
+                b_info = arch_source_inputs.get(before_oid)
+                a_info = arch_source_inputs.get(after_oid)
+                if not isinstance(b_info, dict) or not isinstance(a_info, dict):
+                    uncond_ok = False
+                    break
+                for p in changed_paths(before_oid, after_oid):
+                    if (p not in arch_all_paths or not p.endswith('.rs')
+                            or p == 'build.rs' or p.endswith('/build.rs')):
+                        uncond_ok = False
+                        break
+                    b_bytes = _git_regular_blob_bytes(before_oid, p)
+                    a_bytes = _git_regular_blob_bytes(after_oid, p)
+                    if b_bytes is None and a_bytes is None:
+                        uncond_ok = False
+                        break
+                    if b_bytes is None and git('ls-tree', before_oid, '--', p).strip():
+                        uncond_ok = False
+                        break
+                    if a_bytes is None and git('ls-tree', after_oid, '--', p).strip():
+                        uncond_ok = False
+                        break
+                    b_text = '' if b_bytes is None else b_bytes.decode('utf-8')
+                    a_text = '' if a_bytes is None else a_bytes.decode('utf-8')
+                    if not engine.is_unconditional_test_only_rust_diff(b_text, a_text):
+                        uncond_ok = False
+                        break
+                    for rev_bytes, info in ((b_bytes, b_info), (a_bytes, a_info)):
+                        if rev_bytes is None:
+                            continue
+                        dirs_map = info.get('directories', {})
+                        manifests_map = info.get('manifests', {})
+                        sources_map = info.get('sources', {})
+                        symlinks = set(info.get('symlink_sources', ()))
+                        has_root_pkg = '' in dirs_map.values()
+                        all_cdirs = sorted(
+                            {
+                                d
+                                for d in (*dirs_map.values(), *info.get('all_cargo_dirs', ()))
+                                if isinstance(d, str) and (d or has_root_pkg)
+                            },
+                            key=len,
+                            reverse=True,
+                        )
+                        dir_to_pkg = {d: pkg for pkg, d in dirs_map.items() if isinstance(d, str)}
+                        deepest_dir = next(
+                            (d for d in all_cdirs if (p.startswith(d + '/') if d else True)),
+                            None,
+                        )
+                        if deepest_dir is None or deepest_dir not in dir_to_pkg:
+                            uncond_ok = False
+                            break
+                        owner_pkg, owner_dir = dir_to_pkg[deepest_dir], deepest_dir
+                        if owner_pkg not in manifests_map:
+                            uncond_ok = False
+                            break
+                        pkg_prefix = owner_dir + '/' if owner_dir else ''
+                        child_prefixes = tuple(
+                            d + '/'
+                            for d in all_cdirs
+                            if d and d != owner_dir and (not owner_dir or d.startswith(owner_dir + '/'))
+                        )
+                        pkg_sources = {}
+                        for sp, sb in sources_map.items():
+                            if (not pkg_prefix or sp.startswith(pkg_prefix)) and not sp.startswith(child_prefixes):
+                                if sp in symlinks:
+                                    uncond_ok = False
+                                    break
+                                pkg_sources[sp] = sb.decode('utf-8')
+                        if not uncond_ok or not engine.package_rust_path_is_unconditional_or_cfg_test(
+                            p, owner_dir, pkg_sources, manifests_map[owner_pkg]
+                        ):
+                            uncond_ok = False
+                            break
+                    if not uncond_ok:
+                        break
+            uncond_test_policy = uncond_ok
+        except (OSError, subprocess.CalledProcessError, ValueError, UnicodeError, KeyError, TypeError):
+            uncond_test_policy = False
+    common_arch_fast_guards = base_arch_fast_guards and clean_no_test_policy
+    base_ordinary_artifact_guards = (
+        base_arch_fast_guards
         and 'fast_execution_version' not in plan and plan.get('ordinary_execution') != 'inline'
         and 'ordinary_fast_targets' not in plan
         and plan.get('ordinary_artifact_partition_version') in (1, 2)
@@ -7286,6 +7464,7 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
         and required_groups.issubset(plan['groups'])
         and portable_wasm_covered
     )
+    common_ordinary_artifact_guards = base_ordinary_artifact_guards and clean_no_test_policy
     if (common_ordinary_artifact_guards
             and actual_artifact_consumers
             and (is_v2_native_only or set(wasm_packages) == expected_closure_wasm)
@@ -7302,19 +7481,34 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
         plan['reasons'].append('all architecture inputs have mandatory ordinary artifact and strict Clippy coverage; '
                                'extra profile compilation stays in full, all dependency graphs remain required')
         plan['reasons'] = list(dict.fromkeys(plan['reasons']))
-    elif (common_ordinary_artifact_guards
+    elif (base_ordinary_artifact_guards
+          and arch_paths_clean
+          and (clean_no_test_policy or uncond_test_policy)
           and direct_ordinary_inputs
           and direct_ordinary_inputs.isdisjoint(set(_support_profiles(config)))):
-        v5_extra_inputs_ok = True
+        selected_sup_set = (
+            set(plan.get('workspace_support_profiles', ()))
+            if 'workspace_support' in plan['groups']
+            else set()
+        )
+        active_extra = extra_inputs & selected_sup_set
+        unwatched_extra = extra_inputs - active_extra
+        sup_path_cfg = config.get('workspace_support_profile_paths', {})
+        v56_extra_inputs_ok = True
         if extra_inputs:
-            v5_extra_inputs_ok = (
-                bool(source_inputs)
-                and 'workspace_support' in plan['groups']
-                and extra_inputs <= set(plan.get('workspace_support_profiles', ()))
+            v56_extra_inputs_ok = (
+                bool(arch_source_inputs)
                 and extra_inputs <= set(_support_profiles(config))
                 and extra_inputs.isdisjoint(policy_wasm_set)
+                and all(
+                    isinstance(sup_path_cfg.get(sp), list)
+                    and bool(sup_path_cfg[sp])
+                    and all(isinstance(pat, str) and pat for pat in sup_path_cfg[sp])
+                    and not any(fnmatch.fnmatchcase(path, pat) for path in arch_all_paths for pat in sup_path_cfg[sp])
+                    for sp in unwatched_extra
+                )
             )
-            if v5_extra_inputs_ok:
+            if v56_extra_inputs_ok:
                 try:
                     for arch_ref in {plan['policy_sha'], plan['tested_sha']}:
                         raw_arch = _git_regular_blob_bytes(arch_ref, 'scripts/cargo-dev-architecture.json')
@@ -7322,7 +7516,7 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                             continue
                         arch_doc = json.loads(raw_arch.decode('utf-8'))
                         if not isinstance(arch_doc, dict) or not isinstance(arch_doc.get('rules'), list):
-                            v5_extra_inputs_ok = False
+                            v56_extra_inputs_ok = False
                             break
                         arch_roots = {
                             identity['name']
@@ -7332,88 +7526,92 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                             if isinstance(identity, dict) and isinstance(identity.get('name'), str)
                         }
                         if not extra_inputs.isdisjoint(arch_roots):
-                            v5_extra_inputs_ok = False
+                            v56_extra_inputs_ok = False
                             break
                 except (OSError, subprocess.CalledProcessError, ValueError, UnicodeError, TypeError):
-                    v5_extra_inputs_ok = False
-            for info in (source_inputs or {}).values():
-                if not v5_extra_inputs_ok:
+                    v56_extra_inputs_ok = False
+            for info in arch_source_inputs.values():
+                if not v56_extra_inputs_ok:
                     break
                 manifests_map = info.get('manifests', {})
                 dirs_map = info.get('directories', {})
                 rev_map = info.get('reverse', {})
                 present_extra = extra_inputs & set(manifests_map)
                 if any(rev_map.get(pkg) for pkg in present_extra):
-                    v5_extra_inputs_ok = False
+                    v56_extra_inputs_ok = False
                     break
-                ord_dirs = [
-                    d for pkg in direct_ordinary_inputs
-                    for d in (dirs_map.get(pkg),)
-                    if isinstance(d, str) and d
-                ]
-                if (not ord_dirs
-                        or not all(any(path.startswith(d + '/') for d in ord_dirs) for path in paths)):
-                    v5_extra_inputs_ok = False
+                if not _paths_strictly_in_direct_ordinary(info, arch_all_paths):
+                    v56_extra_inputs_ok = False
                     break
                 for pkg in present_extra:
                     pkg_dir = dirs_map.get(pkg)
                     if (not isinstance(pkg_dir, str) or not pkg_dir
-                            or any(path == pkg_dir or path.startswith(pkg_dir + '/') for path in paths)):
-                        v5_extra_inputs_ok = False
+                            or any(path == pkg_dir or path.startswith(pkg_dir + '/') for path in arch_all_paths)):
+                        v56_extra_inputs_ok = False
                         break
-        v5_support_paths_ok = (
-            not any(fnmatch.fnmatchcase(path, pattern) for path in paths
+        elif uncond_test_policy or unwatched_extra:
+            # Ensure every changed file sits strictly inside direct_ordinary_inputs across all compared trees.
+            v56_extra_inputs_ok = bool(arch_source_inputs) and all(
+                _paths_strictly_in_direct_ordinary(info, arch_all_paths)
+                for info in arch_source_inputs.values()
+            )
+        v56_support_paths_ok = (
+            not any(fnmatch.fnmatchcase(path, pattern) for path in arch_all_paths
                     for patterns in config.get('workspace_member_non_cargo_support_paths', {}).values()
                     for pattern in patterns)
-            and not any(fnmatch.fnmatchcase(path, pattern) for path in paths
-                        for sp, patterns in config.get('workspace_support_profile_paths', {}).items()
-                        if sp not in extra_inputs
+            and not any(fnmatch.fnmatchcase(path, pattern) for path in arch_all_paths
+                        for sp, patterns in sup_path_cfg.items()
+                        if sp not in active_extra
                         for pattern in patterns)
         )
-        expected_v5_wasm = set(direct_ordinary_inputs) & policy_wasm_set
-        for info in (source_inputs or {}).values():
+        expected_v56_wasm = set(direct_ordinary_inputs) & policy_wasm_set
+        for info in arch_source_inputs.values():
             present_ord = direct_ordinary_inputs.intersection(info.get('manifests', ()))
             if present_ord:
-                expected_v5_wasm.update(
+                expected_v56_wasm.update(
                     reverse_consumers(present_ord, info.get('reverse', {})) & policy_wasm_set
                 )
-        v5_allowed_extra = artifact_consumer_extra_groups | {'workspace_support'}
-        v5_consumer_groups = {
+        v56_allowed_extra = artifact_consumer_extra_groups | {'workspace_support'}
+        v56_consumer_groups = {
             group: sorted(
                 package
-                for package in ((affected - direct_ordinary_inputs) if group == 'workspace_support'
+                for package in ((affected - direct_ordinary_inputs - unwatched_extra)
+                                if group == 'workspace_support'
                                 else (affected - extra_inputs))
                 if group in config['package_groups'].get(package, ())
             )
             for group in sorted(actual_extra_groups)
         }
-        v5_consumers_ok = (
-            actual_extra_groups <= v5_allowed_extra
-            and all(v5_consumer_groups.values())
+        v56_consumers_ok = (
+            actual_extra_groups <= v56_allowed_extra
+            and all(v56_consumer_groups.values())
             and not any(actual_extra_groups.intersection(groups) for groups in path_rules.values())
         )
-        if (v5_extra_inputs_ok
-                and v5_support_paths_ok
-                and v5_consumers_ok
-                and set(wasm_packages) == expected_v5_wasm
+        if (v56_extra_inputs_ok
+                and v56_support_paths_ok
+                and v56_consumers_ok
+                and set(wasm_packages) == expected_v56_wasm
                 and tested_source_supports_capability(plan, 'architecture_artifact_build_policy_version',
                                                       ARCHITECTURE_ARTIFACT_BUILD_POLICY_VERSION)):
-            architecture.update(build_policy_version=5, build_policy='ordinary-targets')
-            if v5_consumer_groups:
-                architecture['consumer_groups'] = v5_consumer_groups
+            bp_ver = 5 if (clean_no_test_policy and not unwatched_extra) else 6
+            architecture.update(build_policy_version=bp_ver, build_policy='ordinary-targets')
+            if v56_consumer_groups:
+                architecture['consumer_groups'] = v56_consumer_groups
             plan['reasons'].append('all direct ordinary architecture inputs have mandatory artifact/Clippy coverage '
-                                   'and inferred standalone support readers run in workspace_support; '
+                                   'and inferred standalone support readers remain audited; '
                                    'extra profile compilation stays in full, all dependency graphs remain required')
             plan['reasons'] = list(dict.fromkeys(plan['reasons']))
     if ('build_policy' not in architecture and 'build_policy_version' not in architecture
-            and common_arch_fast_guards
+            and arch_paths_clean
+            and (clean_no_test_policy or uncond_test_policy)
             and config.get('ordinary_artifact_partition_version') == 2
             and config.get('ordinary_controls_in_rust_baseline_version') == ORDINARY_CONTROLS_IN_RUST_BASELINE_VERSION
             and inputs
             and 'rust_baseline' in plan['groups']
             and tested_source_supports_capability(plan, 'architecture_artifact_build_policy_version',
                                                   ARCHITECTURE_ARTIFACT_BUILD_POLICY_VERSION)):
-        architecture.update(test_profile_tiering_version=1, test_profile_tiering='defer-full-tests')
+        tpt_ver = 1 if clean_no_test_policy else 2
+        architecture.update(test_profile_tiering_version=tpt_ver, test_profile_tiering='defer-full-tests')
         plan['reasons'].append('targeted fast source plan retains all architecture dependency graphs and '
                                'production/required-test profile checks; full-tier test profile checks defer to full')
         plan['reasons'] = list(dict.fromkeys(plan['reasons']))
