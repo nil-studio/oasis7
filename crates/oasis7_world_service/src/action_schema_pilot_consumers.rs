@@ -15,6 +15,7 @@ use oasis7_formal_protocol::incremental_state::MerkleNodeReader;
 use oasis7_formal_protocol::incremental_value::{
     ValueIoBudget, ValueNodeReader, ValueNodeWriter, ValueTreeError,
 };
+use oasis7_proto::budgeted_cbor::DecodeError;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
 use oasis7_wasm_abi::{CanonicalCborWorkV1, encode_canonical_cbor};
 use oasis7_world_state::{
@@ -271,14 +272,18 @@ fn verify_originals(records: &VecDeque<ActionEnvelope>) {
     assert_eq!(memory.used(), 0);
 }
 
-fn verify_strict_network(expected: &ConsensusActionPayloadEnvelope, bytes: &[u8]) {
-    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+fn charged_network_bytes(memory: &MemoryBudget, bytes: &[u8]) -> ReservedValue<Vec<u8>> {
     let fee = memory.reserve(bytes.len(), MemoryClass::Ordinary).unwrap();
     let mut charged = Vec::new();
     charged.try_reserve_exact(bytes.len()).unwrap();
     assert_eq!(charged.capacity(), bytes.len());
     charged.extend_from_slice(bytes);
-    let raw = fee.retain(charged);
+    fee.retain(charged)
+}
+
+fn verify_strict_network(expected: &ConsensusActionPayloadEnvelope, bytes: &[u8]) {
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let raw = charged_network_bytes(&memory, bytes);
     let paid = decode_strict_runtime_envelope_v1(
         raw.as_slice(),
         &memory,
@@ -305,17 +310,16 @@ fn verify_strict_network(expected: &ConsensusActionPayloadEnvelope, bytes: &[u8]
 
 fn reject_strict_network(bytes: &[u8]) {
     let memory = MemoryBudget::new(128 << 20, 0).unwrap();
-    let raw = memory.reserve(bytes.len(), MemoryClass::Ordinary).unwrap();
+    let raw = charged_network_bytes(&memory, bytes);
     assert!(matches!(
         decode_strict_runtime_envelope_v1(
-            bytes,
+            raw.as_slice(),
             &memory,
             &mut work(),
             &mut || false,
-            128 << 20
+            128 << 20,
         ),
-        Err(oasis7_proto::budgeted_cbor::DecodeError::Invalid
-            | oasis7_proto::budgeted_cbor::DecodeError::Verify)
+        Err(DecodeError::Invalid | DecodeError::Verify)
     ));
     assert_eq!(memory.used(), bytes.len());
     drop(raw);
