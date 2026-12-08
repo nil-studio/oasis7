@@ -83,6 +83,11 @@ impl PreparedModuleInstanceSchedule {
     }
 }
 impl TrustedCommandStage<'_> {
+    #[cfg(test)]
+    pub(in crate::world) fn indexed_module_tick_schedule_for_test(&self) -> &BTreeMap<String, u64> {
+        &self.module_tick_schedule
+    }
+
     /// Call at the original schedule phase, after fee/instance/material/freeze.
     pub(in crate::world) fn prepare_indexed_module_instance_schedule<R, W, C>(
         &self,
