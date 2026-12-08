@@ -240,8 +240,8 @@ class NativeTransportStorageCfg(_ScopeFixtureBase):
 
     def fixture(self, gate='all(test, target_os = "linux")', registered=True):
         # The production Account's prepaid source is Linux-only because its
-        # pinned std Mutex storage is inline there. Retain this actual cfg
-        # combination; do not turn it portable to get past the selector.
+        # pinned std Mutex storage is inline there. Keep this actual cfg rather
+        # than making it portable to bypass the selector.
         trusted = json.loads((HERE / 'ci-required-scope.json').read_text())
         self.assertIn(self.PACKAGE, trusted['native_default_test_packages'])
         config = self.fast_config()
@@ -275,23 +275,25 @@ class NativeTransportStorageCfg(_ScopeFixtureBase):
         plan = selector.select(config, base, head, profile='pr-fast')
         self.assertIn('workspace_support', plan['groups'], plan['reasons'])
         self.assertIn(self.PACKAGE, plan['workspace_support_profiles'])
-        self.assertIn(self.PACKAGE, plan['workspace_support_execution_contract']['partitions']['other'])
+        self.assertIn(self.PACKAGE,
+                      plan['workspace_support_execution_contract']['partitions']['other'])
         self.assertNotIn(self.PACKAGE, plan.get('oasis7_required_packages', ()))
 
     def test_unregistered_native_storage_does_not_gain_linux_target_knowledge(self):
         config, base, head = self.fixture(registered=False)
         # Native target knowledge comes from the imported trusted baseline,
-        # not a source-side policy field. Reproduce the actual pre-registration
-        # baseline as well as the old config rather than pretending an empty
-        # caller list can revoke the trusted module's loaded inventory.
+        # not a source-side policy field. Reproduce the pre-registration
+        # inventory instead of treating the empty caller list as a revocation.
         old_inventory = selector.NATIVE_DEFAULT_TEST_PACKAGES - {self.PACKAGE}
         with patch.object(selector, 'NATIVE_DEFAULT_TEST_PACKAGES', old_inventory):
-            with self.assertRaisesRegex(selector.TestPolicyError, 'validated test feature combinations'):
+            with self.assertRaisesRegex(selector.TestPolicyError,
+                                        'validated test feature combinations'):
                 selector.select(config, base, head, profile='pr-fast')
 
     def test_native_storage_registration_does_not_authorize_unknown_cfg(self):
         config, base, head = self.fixture('all(test, target_os = "linux", unknown)')
-        with self.assertRaisesRegex(selector.TestPolicyError, 'validated test feature combinations'):
+        with self.assertRaisesRegex(selector.TestPolicyError,
+                                    'validated test feature combinations'):
             selector.select(config, base, head, profile='pr-fast')
 
 

@@ -836,7 +836,6 @@ class Ownership(unittest.TestCase):
         self.assertEqual(tools['dev-dependencies']['oasis7_runtime'], {
             'path': '../oasis7_runtime',
             'default-features': False,
-            'features': ['test_tier_required'],
         })
         self.assertEqual(tools['dev-dependencies']['oasis7_world_service'], {
             'path': '../oasis7_world_service',

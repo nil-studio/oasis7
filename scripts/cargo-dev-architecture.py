@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import subprocess
 import sys
@@ -125,7 +126,32 @@ def _diff_changed_paths(root, before, after):
     return result
 
 
-def _v5_comparison_paths(root, architecture, selected):
+_TEST_POLICY_ONLY_EXCEPTION = (
+    'test execution policy changed; full features and independent retirement review required'
+)
+_RUST_SOURCE_GRAPH_CACHE = {}
+
+
+def _load_rust_source_graph(root):
+    candidates = [
+        Path(__file__).resolve().parent / 'ci_engine' / 'rust_source_graph.py',
+        root / 'scripts' / 'ci_engine' / 'rust_source_graph.py',
+    ]
+    for candidate in candidates:
+        if candidate.is_file():
+            resolved = candidate.resolve()
+            cached = _RUST_SOURCE_GRAPH_CACHE.get(resolved)
+            if cached is None:
+                spec = importlib.util.spec_from_file_location('architecture_rust_source_graph', resolved)
+                module = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(module)
+                _RUST_SOURCE_GRAPH_CACHE[resolved] = module
+                cached = module
+            return cached
+    raise InspectionError('missing scripts/ci_engine/rust_source_graph.py tokenizer')
+
+
+def _validated_comparison_pairs(root, architecture, selected):
     base_raw = architecture.get('base')
     policy_raw = selected.get('policy_sha')
     source_raw = selected.get('source_sha')
@@ -157,7 +183,224 @@ def _v5_comparison_paths(root, architecture, selected):
     paths = []
     for before, after in pairs:
         paths.extend(_diff_changed_paths(root, before, after))
-    return list(dict.fromkeys(paths))
+    return pairs, list(dict.fromkeys(paths))
+
+
+def _v5_comparison_paths(root, architecture, selected):
+    return _validated_comparison_pairs(root, architecture, selected)[1]
+
+
+def _run_bytes(root, command, stdin_bytes=None):
+    env = dict(os.environ, CARGO_TERM_COLOR='never')
+    env.pop('RUSTC_WRAPPER', None)
+    res = subprocess.run(
+        command, cwd=root, env=env, input=stdin_bytes,
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    )
+    if res.returncode:
+        err = res.stderr.decode('utf-8', 'replace')[-4000:]
+        raise ValueError(f'{command!r}: {err}')
+    return res.stdout
+
+
+def _batch_read_utf8_blobs(root, oid_list):
+    if not oid_list:
+        return {}
+    unique = list(dict.fromkeys(oid_list))
+    payload = ('\n'.join(unique) + '\n').encode('ascii')
+    raw = _run_bytes(root, ['git', 'cat-file', '--batch'], stdin_bytes=payload)
+    out = {}
+    pos = 0
+    n = len(raw)
+    for expected_oid in unique:
+        nl = raw.find(b'\n', pos)
+        if nl < 0:
+            raise ValueError('truncated git cat-file --batch header')
+        hdr = raw[pos:nl].decode('ascii', 'replace').split()
+        if len(hdr) != 3 or hdr[0] != expected_oid or hdr[1] != 'blob':
+            raise ValueError('unexpected git cat-file --batch object: ' + ' '.join(hdr))
+        size = int(hdr[2])
+        body_start = nl + 1
+        body_end = body_start + size
+        if body_end + 1 > n or raw[body_end:body_end + 1] != b'\n':
+            raise ValueError('corrupt git cat-file --batch frame')
+        out[expected_oid] = raw[body_start:body_end].decode('utf-8')
+        pos = body_end + 1
+    return out
+
+
+def _git_regular_utf8_at(root, rev, path):
+    raw = _run_bytes(root, ['git', 'ls-tree', '-z', rev, '--', path])
+    if not raw:
+        return None, ''
+    entries = [e for e in raw.split(b'\0') if e]
+    if len(entries) != 1:
+        raise ValueError('ambiguous git ls-tree entry for ' + path)
+    meta, entry_path = entries[0].split(b'\t', 1)
+    if entry_path.decode('utf-8') != path:
+        raise ValueError('mismatched git ls-tree path for ' + path)
+    mode, obj_type, oid = meta.decode('ascii').split(' ')
+    if mode not in ('100644', '100755') or obj_type != 'blob':
+        raise ValueError('non-regular git entry in test policy diff: ' + path)
+    text = _batch_read_utf8_blobs(root, [oid])[oid]
+    return mode, text
+
+
+def _rev_workspace_index(root, rev, rev_cache):
+    cached = rev_cache.get(rev)
+    if cached is not None:
+        return cached
+    raw = _run_bytes(root, ['git', 'ls-tree', '-r', '-z', rev])
+    entries = {}
+    for rec in raw.split(b'\0'):
+        if not rec:
+            continue
+        meta, p_bytes = rec.split(b'\t', 1)
+        p_str = p_bytes.decode('utf-8')
+        mode, obj_type, oid = meta.decode('ascii').split(' ')
+        entries[p_str] = (mode, obj_type, oid)
+    if 'Cargo.toml' not in entries:
+        raise ValueError('missing root Cargo.toml at ' + rev)
+    rmode, rtype, roid = entries['Cargo.toml']
+    if rmode not in ('100644', '100755') or rtype != 'blob':
+        raise ValueError('non-regular root Cargo.toml at ' + rev)
+    root_toml = tomllib.loads(_batch_read_utf8_blobs(root, [roid])[roid])
+    ws = root_toml.get('workspace')
+    cand_manifest_dirs = [
+        posixpath.dirname(p) for p in entries
+        if p == 'Cargo.toml' or p.endswith('/Cargo.toml')
+    ]
+    member_dirs = []
+    if isinstance(ws, dict) and isinstance(ws.get('members'), list):
+        excludes = ws.get('exclude', []) if isinstance(ws.get('exclude'), list) else []
+        for cdir in cand_manifest_dirs:
+            if not cdir:
+                continue
+            if any(isinstance(pat, str) and fnmatch.fnmatchcase(cdir, pat.rstrip('/')) for pat in ws['members']):
+                if not any(isinstance(ex, str) and fnmatch.fnmatchcase(cdir, ex.rstrip('/')) for ex in excludes):
+                    member_dirs.append(cdir)
+    if isinstance(root_toml.get('package'), dict):
+        member_dirs.append('')
+    member_dirs = sorted(set(member_dirs), key=len, reverse=True)
+    manifest_oids = []
+    for mdir in member_dirs:
+        mpath = f'{mdir}/Cargo.toml' if mdir else 'Cargo.toml'
+        mmode, mtype, moid = entries[mpath]
+        if mmode not in ('100644', '100755') or mtype != 'blob':
+            raise ValueError('non-regular member Cargo.toml: ' + mpath)
+        manifest_oids.append(moid)
+    blob_texts = _batch_read_utf8_blobs(root, manifest_oids)
+    manifests_by_dir = {}
+    for mdir in member_dirs:
+        mpath = f'{mdir}/Cargo.toml' if mdir else 'Cargo.toml'
+        manifests_by_dir[mdir] = tomllib.loads(blob_texts[entries[mpath][2]])
+    all_cargo_dirs = sorted(
+        {
+            cdir
+            for cdir in cand_manifest_dirs
+            if cdir or isinstance(root_toml.get('package'), dict)
+        },
+        key=len,
+        reverse=True,
+    )
+    cached = {
+        'entries': entries,
+        'all_cargo_dirs': all_cargo_dirs,
+        'member_dirs': member_dirs,
+        'manifests_by_dir': manifests_by_dir,
+        'pkg_sources': {},
+    }
+    rev_cache[rev] = cached
+    return cached
+
+
+def _package_sources_for_path_at_rev(root, rev, path, rev_cache):
+    idx = _rev_workspace_index(root, rev, rev_cache)
+    deepest_dir = next(
+        (cdir for cdir in idx['all_cargo_dirs'] if (path.startswith(cdir + '/') if cdir else True)),
+        None,
+    )
+    if deepest_dir is None or deepest_dir not in idx['manifests_by_dir']:
+        raise ValueError('changed Rust file does not belong to a workspace member: ' + path)
+    owner_dir = deepest_dir
+    if owner_dir not in idx['pkg_sources']:
+        prefix = owner_dir + '/' if owner_dir else ''
+        child_prefixes = tuple(
+            cdir + '/'
+            for cdir in idx['all_cargo_dirs']
+            if cdir and cdir != owner_dir and (not owner_dir or cdir.startswith(owner_dir + '/'))
+        )
+        rs_paths = []
+        rs_oids = []
+        for ep, (emode, etype, eoid) in idx['entries'].items():
+            if (not prefix or ep.startswith(prefix)) and not ep.startswith(child_prefixes) and ep.endswith('.rs'):
+                if emode not in ('100644', '100755') or etype != 'blob':
+                    raise ValueError('non-regular Rust source in package: ' + ep)
+                rs_paths.append(ep)
+                rs_oids.append(eoid)
+        texts = _batch_read_utf8_blobs(root, rs_oids)
+        idx['pkg_sources'][owner_dir] = {
+            ep: texts[idx['entries'][ep][2]] for ep in rs_paths
+        }
+    return owner_dir, idx['manifests_by_dir'][owner_dir], idx['pkg_sources'][owner_dir]
+
+
+def _verify_unconditional_test_policy_plan(root, architecture, selected):
+    if (selected.get('test_policy_changed') is not True
+            or selected.get('fast_plan_exceptions') != [_TEST_POLICY_ONLY_EXCEPTION]):
+        raise ValueError('unconditional test policy proof requires exact test_policy_changed exception')
+    policy_paths = selected.get('test_policy_paths')
+    if (not isinstance(policy_paths, list) or not policy_paths
+            or len(policy_paths) != len(set(policy_paths))
+            or any(not isinstance(p, str) or not p.endswith('.rs')
+                   or p == 'build.rs' or p.endswith('/build.rs') for p in policy_paths)):
+        raise ValueError('invalid test_policy_paths for unconditional test policy proof')
+    pairs, changed = _validated_comparison_pairs(root, architecture, selected)
+    if (not changed or not set(policy_paths) <= set(changed)
+            or any(not p.endswith('.rs') or p == 'build.rs' or p.endswith('/build.rs') for p in changed)):
+        raise ValueError('comparison paths violate unconditional Rust test policy constraints')
+    rsg = _load_rust_source_graph(root)
+    rev_cache = {}
+    for before_oid, after_oid in pairs:
+        for p in _diff_changed_paths(root, before_oid, after_oid):
+            if not p.endswith('.rs') or p == 'build.rs' or p.endswith('/build.rs'):
+                raise ValueError('non-Rust or build.rs change in test policy diff: ' + p)
+            b_mode, b_text = _git_regular_utf8_at(root, before_oid, p)
+            a_mode, a_text = _git_regular_utf8_at(root, after_oid, p)
+            if b_mode is None and a_mode is None:
+                raise ValueError('empty diff entry for ' + p)
+            if not rsg.is_unconditional_test_only_rust_diff(b_text, a_text):
+                raise ValueError('conditional compilation gate changed or encloses edit: ' + p)
+            for rev_oid, rev_mode in ((before_oid, b_mode), (after_oid, a_mode)):
+                if rev_mode is None:
+                    continue
+                owner_dir, owner_manifest, pkg_sources = _package_sources_for_path_at_rev(
+                    root, rev_oid, p, rev_cache
+                )
+                if not rsg.package_rust_path_is_unconditional_or_cfg_test(
+                    p, owner_dir, pkg_sources, owner_manifest
+                ):
+                    raise ValueError('changed test source lacks unconditional/#[cfg(test)] target route: ' + p)
+    return changed
+
+
+def _policy_arch_rule_roots(root, policy_sha):
+    try:
+        mode, raw = _git_regular_utf8_at(root, policy_sha, 'scripts/cargo-dev-architecture.json')
+    except ValueError:
+        return set()
+    if mode is None:
+        return set()
+    doc = json.loads(raw)
+    if not isinstance(doc, dict) or not isinstance(doc.get('rules'), list):
+        raise ValueError('invalid policy_sha cargo-dev-architecture.json')
+    return {
+        identity['name']
+        for rule in doc['rules']
+        if isinstance(rule, dict) and isinstance(rule.get('roots'), list)
+        for identity in rule['roots']
+        if isinstance(identity, dict) and isinstance(identity.get('name'), str)
+    }
 
 
 def ordinary_target_build_policy(root, plan, architecture, packages, members, *, clean=True, rule_roots=()):
@@ -168,14 +411,14 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
     if type(version) is not int:
         raise InspectionError('invalid architecture build policy version')
     # Version 3 is reserved as the baseline unknown-version fallback sentinel.
-    if version not in (1, 2, 4, 5):
+    if version not in (1, 2, 4, 5, 6):
         return False
     if (architecture.get('build_policy') != 'ordinary-targets'
             or type(architecture.get('version')) is not int or architecture['version'] != 1
             or architecture.get('mode') != 'targeted'
-            or (version == 5 and ('registry_retirement_version' in architecture
-                                  or 'test_profile_tiering' in architecture
-                                  or 'test_profile_tiering_version' in architecture))):
+            or (version in (5, 6) and ('registry_retirement_version' in architecture
+                                       or 'test_profile_tiering' in architecture
+                                       or 'test_profile_tiering_version' in architecture))):
         raise InspectionError('invalid ordinary-targets architecture policy')
     try:
         spec = importlib.util.spec_from_file_location('architecture_test_artifacts',
@@ -184,17 +427,25 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
         spec.loader.exec_module(artifacts)
         artifacts.ROOT = root
         selected = artifacts.fast_plan(plan)
+        if selected is None:
+            raise ValueError('ordinary-targets requires a valid fast plan')
+        allow_v6_test_policy = (
+            version == 6
+            and selected.get('test_policy_changed') is True
+            and selected.get('fast_plan_exceptions') == [_TEST_POLICY_ONLY_EXCEPTION]
+        )
         required_empty = (
             ('fast_plan_exceptions', 'formal_suites', 'oasis7_required_wasm_packages')
             if version in (1, 2)
+            else ('formal_suites',)
+            if allow_v6_test_policy
             else ('fast_plan_exceptions', 'formal_suites')
         )
-        if (selected is None
-                or selected.get('scope') != 'targeted'
+        if (selected.get('scope') != 'targeted'
                 or selected.get('execution_profile') not in ('pr-fast', 'main-fast')
                 or not {'baseline', 'rust_baseline', 'oasis7_required'}.issubset(selected['groups'])
                 or len(selected['groups']) != len(set(selected['groups']))
-                or selected.get('test_policy_changed') is not False
+                or (not allow_v6_test_policy and selected.get('test_policy_changed') is not False)
                 or 'ordinary_full_fast_targets' in selected
                 or any(selected.get(key) != [] for key in required_empty)):
             raise ValueError('ordinary-targets requires the complete bounded fast plan without extra matrices')
@@ -245,7 +496,7 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
                 sorted(set(policy_required).intersection(tested_required)),
             )
             covered_owners = set(required_list)
-            if version in (4, 5):
+            if version in (4, 5, 6):
                 wasm_packages = selected.get('oasis7_required_wasm_packages')
                 policy_wasm = policy_config.get('oasis7_required_wasm_packages')
                 trusted_wasm = (
@@ -259,45 +510,90 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
                         or any(not isinstance(pkg, str) or not pkg for pkg in wasm_packages)
                         or wasm_packages != sorted(set(wasm_packages))
                         or not set(wasm_packages) <= trusted_wasm):
-                    raise ValueError('ordinary-targets v4/v5 requires trusted portable WASM package coverage')
-        if version == 5:
+                    raise ValueError('ordinary-targets v4/v5/v6 requires trusted portable WASM package coverage')
+        unwatched_extra = set()
+        active_extra = set()
+        if version in (5, 6):
             trusted_support = _trusted_support_profiles(policy_config)
             direct_ordinary_inputs = set(inputs) & covered_owners
             extra_inputs = set(inputs) - covered_owners
             if not direct_ordinary_inputs or not direct_ordinary_inputs.isdisjoint(trusted_support):
                 raise ValueError('ordinary fast target owners do not cover every direct ordinary architecture input')
-            v5_changed_paths = _v5_comparison_paths(root, architecture, selected)
+            v56_pairs, v56_changed_paths = _validated_comparison_pairs(root, architecture, selected)
+            if allow_v6_test_policy:
+                _verify_unconditional_test_policy_plan(root, architecture, selected)
+                expanded_owners = artifacts._policy_expanded_packages(selected)
+                if expanded_owners is None or not expanded_owners <= direct_ordinary_inputs:
+                    raise ValueError('ordinary-targets v6 test policy paths must map to covered ordinary inputs')
+            member_dirs = {
+                p['name']: Path(p['manifest_path']).resolve().parent.relative_to(root.resolve()).as_posix()
+                for p in members
+            }
+            if version == 6:
+                ord_member_dirs = [member_dirs[pkg] for pkg in direct_ordinary_inputs if pkg in member_dirs]
+                if not ord_member_dirs or not all(
+                    any((p.startswith(d + '/') if d and d != '.' else True) for d in ord_member_dirs)
+                    for p in v56_changed_paths
+                ):
+                    raise ValueError('ordinary-targets v6 changed paths must belong to direct ordinary inputs')
+                v6_rev_cache = {}
+                for before_oid, after_oid in v56_pairs:
+                    for p in _diff_changed_paths(root, before_oid, after_oid):
+                        for rev_oid in (before_oid, after_oid):
+                            idx = _rev_workspace_index(root, rev_oid, v6_rev_cache)
+                            if p not in idx['entries']:
+                                continue
+                            deepest = next(
+                                (cdir for cdir in idx['all_cargo_dirs'] if (p.startswith(cdir + '/') if cdir else True)),
+                                None,
+                            )
+                            pkg_tbl = idx['manifests_by_dir'].get(deepest, {}).get('package', {}) if deepest is not None else {}
+                            if (
+                                deepest is None
+                                or deepest not in idx['manifests_by_dir']
+                                or not isinstance(pkg_tbl, dict)
+                                or pkg_tbl.get('name') not in direct_ordinary_inputs
+                            ):
+                                raise ValueError('ordinary-targets v6 changed path falls outside direct ordinary workspace member: ' + p)
             non_cargo_map = policy_config.get('workspace_member_non_cargo_support_paths', {})
             support_path_map = policy_config.get('workspace_support_profile_paths', {})
-            if (any(fnmatch.fnmatchcase(p, pattern) for p in v5_changed_paths
-                    for patterns in (non_cargo_map.values() if isinstance(non_cargo_map, dict) else ())
-                    if isinstance(patterns, list) for pattern in patterns if isinstance(pattern, str))
-                    or any(fnmatch.fnmatchcase(p, pattern) for p in v5_changed_paths
-                           for sp, patterns in (support_path_map.items() if isinstance(support_path_map, dict) else ())
-                           if sp not in extra_inputs and isinstance(patterns, list)
-                           for pattern in patterns if isinstance(pattern, str))):
-                raise ValueError('ordinary-targets v5 excludes cross-package or non-Cargo support path contracts')
-            if extra_inputs:
-                selected_support = selected.get('workspace_support_profiles')
-                if ('workspace_support' not in selected['groups']
-                        or not isinstance(selected_support, list) or not selected_support
+            selected_support = selected.get('workspace_support_profiles')
+            if 'workspace_support' in selected['groups']:
+                if (not isinstance(selected_support, list) or not selected_support
                         or any(not isinstance(p, str) or not p for p in selected_support)
-                        or len(selected_support) != len(set(selected_support))
-                        or not extra_inputs <= set(selected_support)
-                        or not extra_inputs <= trusted_support
-                        or not extra_inputs.isdisjoint(set(rule_roots))):
-                    raise ValueError('ordinary-targets v5 extra inputs require selected standalone support coverage')
-                member_dirs = {
-                    p['name']: Path(p['manifest_path']).resolve().parent.relative_to(root.resolve()).as_posix()
-                    for p in members
-                }
+                        or len(selected_support) != len(set(selected_support))):
+                    raise ValueError('invalid selected workspace_support_profiles')
+                active_extra = extra_inputs & set(selected_support)
+            unwatched_extra = extra_inputs - active_extra
+            if version == 5 and unwatched_extra:
+                raise ValueError('ordinary-targets v5 extra inputs require selected standalone support coverage')
+            if extra_inputs:
+                effective_roots = set(rule_roots) | _policy_arch_rule_roots(root, selected['policy_sha'])
+                if (not extra_inputs <= trusted_support
+                        or not extra_inputs.isdisjoint(trusted_wasm)
+                        or not extra_inputs.isdisjoint(effective_roots)):
+                    raise ValueError('ordinary-targets v5/v6 extra inputs require non-root standalone support coverage')
+                for sp in unwatched_extra:
+                    patterns = support_path_map.get(sp) if isinstance(support_path_map, dict) else None
+                    if (not isinstance(patterns, list) or not patterns
+                            or any(not isinstance(pat, str) or not pat for pat in patterns)
+                            or any(fnmatch.fnmatchcase(p, pat) for p in v56_changed_paths for pat in patterns)):
+                        raise ValueError('ordinary-targets v6 unwatched support reader requires non-matching audited support paths')
                 if any(
                     p == member_dirs[pkg] or p.startswith(member_dirs[pkg] + '/')
                     for pkg in extra_inputs
                     if pkg in member_dirs
-                    for p in v5_changed_paths
+                    for p in v56_changed_paths
                 ):
-                    raise ValueError('ordinary-targets v5 extra inputs cannot have direct package directory changes')
+                    raise ValueError('ordinary-targets v5/v6 extra inputs cannot have direct package directory changes')
+            if (any(fnmatch.fnmatchcase(p, pattern) for p in v56_changed_paths
+                    for patterns in (non_cargo_map.values() if isinstance(non_cargo_map, dict) else ())
+                    if isinstance(patterns, list) for pattern in patterns if isinstance(pattern, str))
+                    or any(fnmatch.fnmatchcase(p, pattern) for p in v56_changed_paths
+                           for sp, patterns in (support_path_map.items() if isinstance(support_path_map, dict) else ())
+                           if sp not in active_extra and isinstance(patterns, list)
+                           for pattern in patterns if isinstance(pattern, str))):
+                raise ValueError('ordinary-targets v5/v6 excludes cross-package or non-Cargo support path contracts')
         else:
             trusted_support = set()
             direct_ordinary_inputs = set(inputs)
@@ -320,7 +616,7 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
         if (not isinstance(consumers, dict) or set(consumers) != extra_groups
                 or not extra_groups <= allowed_extra):
             raise ValueError('extra native groups require exact reverse-consumer evidence')
-        if version in (4, 5) or extra_groups:
+        if version in (4, 5, 6) or extra_groups:
             affected = selected.get('affected_packages')
             policy = selected.get('policy_sha')
             if (not isinstance(affected, list) or not affected
@@ -337,7 +633,7 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
                 for dependency in package['_resolved_deps']:
                     reverse[dependency['pkg']].add(package['id'])
             if extra_inputs and any(reverse[workspace_ids[pkg]] for pkg in extra_inputs):
-                raise ValueError('ordinary-targets v5 inferred support input cannot have reverse consumers')
+                raise ValueError('ordinary-targets v5/v6 inferred support input cannot have reverse consumers')
             closure = {workspace_ids[name] for name in direct_ordinary_inputs}
             pending = list(closure)
             while pending:
@@ -347,16 +643,16 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
                         pending.append(consumer)
             actual_consumers = {name for name, identity in workspace_ids.items()
                                 if identity in closure and name not in direct_ordinary_inputs}
-            if version in (4, 5):
+            if version in (4, 5, 6):
                 if set(wasm_packages) != (set(affected) - extra_inputs).intersection(trusted_wasm):
-                    raise ValueError('ordinary-targets v4/v5 requires affected portable WASM alignment')
+                    raise ValueError('ordinary-targets v4/v5/v6 requires affected portable WASM alignment')
                 if clean:
                     expected_wasm = {
                         name for name in trusted_wasm
                         if name in workspace_ids and workspace_ids[name] in closure
                     }
                     if set(wasm_packages) != expected_wasm:
-                        raise ValueError('ordinary-targets v4/v5 requires exact affected portable WASM package coverage')
+                        raise ValueError('ordinary-targets v4/v5/v6 requires exact affected portable WASM package coverage')
             if extra_groups:
                 # Read fixed BASE data, never the candidate's mutable scope file.
                 if policy_config is None:
@@ -365,14 +661,14 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
                 if not isinstance(group_map, dict):
                     raise ValueError('invalid trusted reverse-consumer group mapping')
                 for group, names in consumers.items():
-                    if version == 5:
+                    if version in (5, 6):
                         allowed_affected = (
-                            (set(affected) - direct_ordinary_inputs)
+                            (set(affected) - direct_ordinary_inputs - unwatched_extra)
                             if group == 'workspace_support'
                             else (set(affected) - extra_inputs)
                         )
                         allowed_clean = (
-                            (actual_consumers | extra_inputs)
+                            (actual_consumers | active_extra)
                             if group == 'workspace_support'
                             else (direct_ordinary_inputs | actual_consumers)
                         )
@@ -387,13 +683,13 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
                             or any(not isinstance(group_map.get(name), list)
                                    or group not in group_map[name] for name in names)):
                         raise ValueError('unproved native reverse-consumer group: ' + group)
-                    if version == 5 and group == 'workspace_support':
+                    if version in (5, 6) and group == 'workspace_support':
                         selected_support = selected.get('workspace_support_profiles')
                         if (not isinstance(selected_support, list)
                                 or any(not isinstance(p, str) or not p for p in selected_support)
                                 or len(selected_support) != len(set(selected_support))
                                 or not (set(names) & trusted_support) <= set(selected_support)):
-                            raise ValueError('ordinary-targets v5 workspace_support consumers require selected support profiles')
+                            raise ValueError('ordinary-targets v5/v6 workspace_support consumers require selected support profiles')
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError) as error:
         raise InspectionError('invalid ordinary-targets execution plan: ' + str(error)) from error
     # A dirty dependency graph cannot prove the committed consumer relationship;
@@ -410,7 +706,7 @@ def test_profile_tiering_policy(root, plan, architecture, members, *, clean=True
     version = architecture['test_profile_tiering_version']
     if type(version) is not int:
         raise InspectionError('invalid architecture test profile tiering version')
-    if version != 1:
+    if version not in (1, 2):
         return False
     if (architecture.get('test_profile_tiering') != 'defer-full-tests'
             or 'build_policy' in architecture or 'build_policy_version' in architecture
@@ -425,14 +721,21 @@ def test_profile_tiering_policy(root, plan, architecture, members, *, clean=True
         spec.loader.exec_module(artifacts)
         artifacts.ROOT = root
         selected = artifacts.fast_plan(plan)
-        if (selected is None
-                or selected.get('scope') != 'targeted'
+        if selected is None:
+            raise ValueError('defer-full-tests requires a valid fast plan')
+        allow_v2_test_policy = (
+            version == 2
+            and selected.get('test_policy_changed') is True
+            and selected.get('fast_plan_exceptions') == [_TEST_POLICY_ONLY_EXCEPTION]
+        )
+        if (selected.get('scope') != 'targeted'
                 or selected.get('execution_profile') not in ('pr-fast', 'main-fast')
                 or 'rust_baseline' not in selected['groups']
                 or len(selected['groups']) != len(set(selected['groups']))
-                or selected.get('test_policy_changed') is not False
+                or (version == 1 and (selected.get('test_policy_changed') is not False
+                                      or selected.get('fast_plan_exceptions') != []))
+                or (version == 2 and not allow_v2_test_policy)
                 or 'ordinary_full_fast_targets' in selected
-                or selected.get('fast_plan_exceptions') != []
                 or selected.get('formal_suites') != []):
             raise ValueError('defer-full-tests requires a clean targeted fast plan without policy or manifest exceptions')
         for key in ('source', 'tested'):
@@ -456,9 +759,34 @@ def test_profile_tiering_policy(root, plan, architecture, members, *, clean=True
                 or policy_config.get('ordinary_artifact_partition_version') != 2
                 or policy_config.get('ordinary_controls_in_rust_baseline_version') != 1):
             raise ValueError('defer-full-tests requires trusted policy capability')
+        if allow_v2_test_policy:
+            _verify_unconditional_test_policy_plan(root, architecture, selected)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.CalledProcessError) as error:
         raise InspectionError('invalid defer-full-tests execution plan: ' + str(error)) from error
     return clean
+
+
+def _covered_v2_policy_ordinary_owners(root, plan, *, clean=True):
+    """Return ordinary packages whose test_tier_full target builds already run in oasis7_required."""
+    if not clean or not isinstance(plan, dict):
+        return set()
+    try:
+        spec = importlib.util.spec_from_file_location('architecture_test_artifacts',
+                                                      Path(__file__).with_name('ci-test-artifacts.py'))
+        artifacts = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(artifacts)
+        artifacts.ROOT = root
+        selected = artifacts.fast_plan(plan)
+        if (selected is None
+                or 'oasis7_required' not in selected.get('groups', ())
+                or selected.get('ordinary_artifact_partition_version') not in (1, 2)
+                or artifacts.ordinary_fast_targets(selected) is not None):
+            return set()
+        req_pkgs = set(artifacts.required_packages(selected))
+        expanded = artifacts._policy_expanded_packages(selected)
+        return req_pkgs if expanded is None else (req_pkgs & set(expanded))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return set()
 
 
 def covered_ordinary_build_identities(root, plan, host, *, clean=True):
@@ -801,6 +1129,12 @@ def inspect(root, config, builds=True, selected=None, plan=None):
     inputs = set(architecture.get('packages', [])) if targeted else set()
     ordinary_targets = ordinary_targets and targeted
     defer_full_tests = defer_full_tests and targeted and not ordinary_targets
+    tiering_version = architecture.get('test_profile_tiering_version') if defer_full_tests else None
+    covered_v2_policy_owners = (
+        _covered_v2_policy_ordinary_owners(root, plan, clean=not evidence['tracked_changes'])
+        if tiering_version == 2
+        else set()
+    )
     evidence['selection'] = {'mode': 'targeted' if targeted else 'full',
                              'inputs': sorted(inputs), 'plan': architecture,
                              'build_policy': 'ordinary-targets' if ordinary_targets else 'profile-matrix',
@@ -913,7 +1247,7 @@ def inspect(root, config, builds=True, selected=None, plan=None):
                     elif not required:
                         results.append(dict(scope, status='not_required', view='build', reason='no changed input in profile graph'))
                     elif ordinary_targets:
-                        if (architecture.get('build_policy_version') == 5
+                        if (architecture.get('build_policy_version') in (5, 6)
                                 and not (set(affected) <= set((plan or {}).get('oasis7_required_packages', ())))):
                             raise InspectionError('uncovered support input reached architecture profile graph')
                         timings['deferred_build_profiles'] += 1
@@ -941,7 +1275,10 @@ def inspect(root, config, builds=True, selected=None, plan=None):
                                             deferred_command=build_command,
                                             covered_by=completed_checks[tuple(build_command)]))
                     elif (defer_full_tests and profile['mode'] == 'test'
-                          and ('test_tier_full' in features
+                          and (('test_tier_full' in features
+                                and (tiering_version == 1
+                                     or package['name'] not in inputs
+                                     or package['name'] in covered_v2_policy_owners))
                                or ('test-support' in features and package['name'] not in inputs))):
                         timings['deferred_build_profiles'] += 1
                         results.append(dict(scope, status='deferred_to_full', view='build',
@@ -971,17 +1308,7 @@ def inspect(root, config, builds=True, selected=None, plan=None):
 
 
 def _load_rust_tokenizer(root):
-    candidates = [
-        Path(__file__).resolve().parent / 'ci_engine' / 'rust_source_graph.py',
-        root / 'scripts' / 'ci_engine' / 'rust_source_graph.py',
-    ]
-    for candidate in candidates:
-        if candidate.is_file():
-            spec = importlib.util.spec_from_file_location('architecture_rust_source_graph', candidate)
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
-            return module.tokenize_rust_source
-    raise InspectionError('missing scripts/ci_engine/rust_source_graph.py tokenizer')
+    return _load_rust_source_graph(root).tokenize_rust_source
 
 
 def _is_cfg_test_attr(attr_tokens):

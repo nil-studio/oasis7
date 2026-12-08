@@ -1254,6 +1254,162 @@ class ArchitectureBuildTieringContracts(_ScopeFixtureBase):
             self.assertNotIn('build_policy', full_plan['architecture'])
             self.assertNotIn('test_profile_tiering', full_plan['architecture'])
 
+    def test_v6_ordinary_targets_and_v2_defer_full_tests_unlock_unconditional_test_edits(self):
+        config, _ = self.tiering_fixture()
+        self.write(
+            'crates/oasis7_formal_protocol/src/lib.rs',
+            '#[cfg(test)]\n#[path = "unwatched_tests.rs"]\nmod tests;\n'
+            '#[cfg(all(test, feature = "test_tier_full"))]\n#[path = "full_only_tests.rs"]\nmod full_tests;\n'
+            '#[cfg(all(test, feature = "test_tier_full"))]\nmod inline_full { #[test] fn f1() {} }\n'
+            'pub fn proto_v() -> u64 { 1 }\n',
+        )
+        self.write('crates/oasis7_formal_protocol/src/unwatched_tests.rs', '#[test]\nfn base_case() {}\n')
+        self.write('crates/oasis7_formal_protocol/src/full_only_tests.rs', '#[test]\nfn full_case() {}\n')
+        self.write(
+            'crates/oasis7_chain_runtime/src/lib.rs',
+            'pub fn rt_v() -> u64 { 1 }\n#[cfg(test)] mod t { #[test] fn old_rt_case() {} }\n',
+        )
+        v6_base = self.commit()
+
+        # 1a. Pure new #[derive] + #[test] addition in unwatched_tests.rs keeps test_policy_changed=False -> v5.
+        self.write(
+            'crates/oasis7_formal_protocol/src/unwatched_tests.rs',
+            '#[test]\nfn base_case() {}\n'
+            '#[derive(Debug, PartialEq, Eq)]\nstruct ShapeWitness { v: u64 }\n'
+            '#[test]\nfn added_unconditional_case() { assert_eq!(ShapeWitness { v: 1 }.v, 1); }\n',
+        )
+        benign_ord_plan = selector.select(config, v6_base, self.commit(), profile='pr-fast')
+        self.assertIs(benign_ord_plan['test_policy_changed'], False)
+        self.assertEqual(benign_ord_plan['architecture'].get('build_policy_version'), 5)
+        self.assertEqual(benign_ord_plan['architecture'].get('build_policy'), 'ordinary-targets')
+
+        # 1b. Renaming/replacing #[test] + #[derive] in unwatched_tests.rs with inferred action_seed_codegen reader
+        #     sets test_policy_changed=True -> unlocked as ordinary-targets v6!
+        self.git('reset', '--hard', v6_base)
+        self.write(
+            'crates/oasis7_formal_protocol/src/unwatched_tests.rs',
+            '#[derive(Debug, PartialEq, Eq)]\nstruct ShapeWitness { v: u64 }\n'
+            '#[test]\nfn renamed_unconditional_case() { assert_eq!(ShapeWitness { v: 1 }.v, 1); }\n',
+        )
+        uncond_ord_plan = selector.select(config, v6_base, self.commit(), profile='pr-fast')
+        self.assertIs(uncond_ord_plan['test_policy_changed'], True)
+        self.assertIn('action_seed_codegen', uncond_ord_plan['architecture']['packages'])
+        self.assertEqual(uncond_ord_plan['architecture'].get('build_policy_version'), 6)
+        self.assertEqual(uncond_ord_plan['architecture'].get('build_policy'), 'ordinary-targets')
+        self.assertNotIn('test_profile_tiering', uncond_ord_plan['architecture'])
+
+        # 2. Renaming/updating unconditional #[test] in a pure ordinary crate without support readers -> ordinary-targets v6!
+        self.git('reset', '--hard', v6_base)
+        self.write(
+            'crates/oasis7_chain_runtime/src/lib.rs',
+            'pub fn rt_v() -> u64 { 1 }\n#[cfg(test)] mod t { #[test] fn renamed_rt_case() {} }\n',
+        )
+        pure_ord_plan = selector.select(config, v6_base, self.commit(), profile='pr-fast')
+        self.assertIs(pure_ord_plan['test_policy_changed'], True)
+        self.assertEqual(pure_ord_plan['architecture'].get('build_policy_version'), 6)
+        self.assertEqual(pure_ord_plan['architecture'].get('build_policy'), 'ordinary-targets')
+
+        # 3. Unconditional #[derive] + #[test] addition in workspace_support crate -> defer-full-tests v2!
+        self.git('reset', '--hard', v6_base)
+        self.write(
+            'crates/oasis7_wasm_executor/src/lib.rs',
+            'pub fn exec_v() -> u64 { 1 }\n'
+            '#[cfg(test)]\nmod tests {\n'
+            '    #[derive(Debug, PartialEq, Eq)]\n    struct ExecWitness(u64);\n'
+            '    #[test]\n    fn added_support_case() { assert_eq!(ExecWitness(super::exec_v()), ExecWitness(1)); }\n'
+            '}\n',
+        )
+        uncond_sup_plan = selector.select(config, v6_base, self.commit(), profile='pr-fast')
+        self.assertIs(uncond_sup_plan['test_policy_changed'], True)
+        self.assertNotIn('build_policy', uncond_sup_plan['architecture'])
+        self.assertEqual(uncond_sup_plan['architecture'].get('test_profile_tiering_version'), 2)
+        self.assertEqual(uncond_sup_plan['architecture'].get('test_profile_tiering'), 'defer-full-tests')
+
+        # 4. Adding/renaming a test inside a submodule or inline module gated behind
+        #    #[cfg(all(test, feature = "test_tier_full"))] withholds BOTH deferrals.
+        self.git('reset', '--hard', v6_base)
+        self.write(
+            'crates/oasis7_formal_protocol/src/full_only_tests.rs',
+            '#[test]\nfn full_case() {}\n#[test]\nfn second_full_case() {}\n',
+        )
+        gated_sub_plan = selector.select(config, v6_base, self.commit(), profile='pr-fast')
+        self.assertIs(gated_sub_plan['test_policy_changed'], True)
+        self.assertNotIn('build_policy', gated_sub_plan['architecture'])
+        self.assertNotIn('test_profile_tiering', gated_sub_plan['architecture'])
+
+        self.git('reset', '--hard', v6_base)
+        self.write(
+            'crates/oasis7_formal_protocol/src/lib.rs',
+            '#[cfg(test)]\n#[path = "unwatched_tests.rs"]\nmod tests;\n'
+            '#[cfg(all(test, feature = "test_tier_full"))]\n#[path = "full_only_tests.rs"]\nmod full_tests;\n'
+            '#[cfg(all(test, feature = "test_tier_full"))]\nmod inline_full { #[test] fn f1() {} #[test] fn f2() {} }\n'
+            'pub fn proto_v() -> u64 { 1 }\n',
+        )
+        enclosed_cfg_plan = selector.select(config, v6_base, self.commit(), profile='pr-fast')
+        self.assertIs(enclosed_cfg_plan['test_policy_changed'], True)
+        self.assertNotIn('build_policy', enclosed_cfg_plan['architecture'])
+        self.assertNotIn('test_profile_tiering', enclosed_cfg_plan['architecture'])
+
+        # 5. Nested standalone/excluded sub-crate under an ordinary crate's tests/ directory must not
+        #    masquerade as an auto-discovered integration test target of the outer member.
+        self.git('reset', '--hard', v6_base)
+        self.write(
+            'crates/oasis7_formal_protocol/tests/subcrate/Cargo.toml',
+            '[package]\nname="subcrate_fixture"\nversion="0.1.0"\n',
+        )
+        self.write(
+            'crates/oasis7_formal_protocol/tests/subcrate/main.rs',
+            '#[test]\nfn sub_old() {}\nfn main() {}\n',
+        )
+        nested_base = self.commit()
+        self.write(
+            'crates/oasis7_formal_protocol/tests/subcrate/main.rs',
+            '#[test]\nfn sub_renamed() {}\nfn main() {}\n',
+        )
+        nested_plan = selector.select(config, nested_base, self.commit(), profile='pr-fast')
+        self.assertNotIn('build_policy', nested_plan['architecture'])
+        self.assertNotIn('test_profile_tiering', nested_plan['architecture'])
+
+        # 6. Widened main-fast (C0 < C1 < C2 with policy_ref=C1) checks BOTH (C0, C2) and (C1, C2):
+        #    reverted Cargo.toml or gated cfg edit in C1 withholds v5/v6/v1/v2, while clean C1 -> C2 unlocks v6.
+        self.git('reset', '--hard', v6_base)
+        self.write(
+            'crates/oasis7_wasm_executor/Cargo.toml',
+            '[package]\nname="oasis7_wasm_executor"\nversion="0.1.0"\n# transient C1 edit\n',
+        )
+        c1_dirty = self.commit()
+        self.write(
+            'crates/oasis7_wasm_executor/Cargo.toml',
+            '[package]\nname="oasis7_wasm_executor"\nversion="0.1.0"\n',
+        )
+        self.write(
+            'crates/oasis7_chain_runtime/src/lib.rs',
+            'pub fn rt_v() -> u64 { 1 }\n#[cfg(test)] mod t { #[test] fn widened_rt_case() {} }\n',
+        )
+        c2_reverted = self.commit()
+        widened_reverted_plan = selector.select(
+            config, v6_base, c2_reverted, profile='main-fast', policy_ref=c1_dirty,
+        )
+        self.assertNotIn('build_policy', widened_reverted_plan['architecture'])
+        self.assertNotIn('test_profile_tiering', widened_reverted_plan['architecture'])
+
+        self.git('reset', '--hard', v6_base)
+        self.write(
+            'crates/oasis7_chain_runtime/src/lib.rs',
+            'pub fn rt_v() -> u64 { 1 }\n#[cfg(test)] mod t { #[test] fn step1_rt_case() {} }\n',
+        )
+        c1_clean = self.commit()
+        self.write(
+            'crates/oasis7_chain_runtime/src/lib.rs',
+            'pub fn rt_v() -> u64 { 1 }\n#[cfg(test)] mod t { #[test] fn step2_rt_case() {} }\n',
+        )
+        c2_clean = self.commit()
+        widened_clean_plan = selector.select(
+            config, v6_base, c2_clean, profile='main-fast', policy_ref=c1_clean,
+        )
+        self.assertEqual(widened_clean_plan['architecture'].get('build_policy_version'), 6)
+        self.assertEqual(widened_clean_plan['architecture'].get('build_policy'), 'ordinary-targets')
+
 
 if __name__ == '__main__':
     unittest.main()
