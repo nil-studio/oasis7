@@ -176,7 +176,7 @@ pub(crate) enum ProposalStatusView<'a> {
     },
 }
 
-impl ProposalStatusView<'_> {
+impl<'a> ProposalStatusView<'a> {
     pub(crate) const fn kind(self) -> ProposalStatusKind {
         match self {
             Self::Proposed => ProposalStatusKind::Proposed,
@@ -187,7 +187,7 @@ impl ProposalStatusView<'_> {
         }
     }
 
-    fn from_status(status: &ProposalStatus) -> Self {
+    fn from_status(status: &'a ProposalStatus) -> Self {
         match status {
             ProposalStatus::Proposed => Self::Proposed,
             ProposalStatus::Shadowed { manifest_hash } => Self::Shadowed { manifest_hash },

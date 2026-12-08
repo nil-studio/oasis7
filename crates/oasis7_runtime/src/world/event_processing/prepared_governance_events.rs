@@ -5,8 +5,7 @@ use super::super::super::{
 };
 use super::super::World;
 use super::super::governance_proposal_transition::{
-    ProposalTransitionFailure, ProposalTransitionInput, ProposalTransitionPlan,
-    plan_proposal_transition,
+    ProposalTransitionInput, ProposalTransitionPlan, plan_proposal_transition,
 };
 use super::PreparedEventStateDelta;
 use std::convert::Infallible;
