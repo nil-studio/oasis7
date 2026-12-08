@@ -27,10 +27,11 @@ pub(super) struct OutputSlot {
     ready: Condvar,
 }
 impl OutputSlot {
-    pub(super) fn new(workspace: &mut MemoryReservation) -> Result<Arc<Self>> {
+    pub(super) fn new(workspace: &mut OrdinaryReservation) -> Result<Arc<Self>> {
         let charge = workspace
             .split(OUTPUT_BYTES + CONTROL_BYTES)
-            .map_err(|_| Error::Invalid)?;
+            .map_err(|_| Error::Invalid)?
+            .downgrade();
         Ok(Arc::new(Self {
             buffer: Mutex::new(Some(Buffer {
                 bytes: Box::new([0; OUTPUT_BYTES]),

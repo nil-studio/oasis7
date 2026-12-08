@@ -5,6 +5,66 @@ mod owned;
 use crate::local_blob_codec::{OnlineDecodeError, verify_online_with};
 use oasis7_proto::orthogonal_intent::BlobRef;
 pub use owned::OwnedVerifiedChunk;
+#[path = "verified_read_completion.rs"]
+mod completion;
+pub use completion::CompletedAssetRead;
+
+/// A physical consumer of the original verified decoder. `begin_phase` runs
+/// after acquiring the real exclusive phase, before output/decoder allocation.
+/// It may partition only that phase's actual class-preserving credit. This
+/// interface does not qualify arbitrary downstream allocations or grant World
+/// authority. Consumers must destroy their flow backings before releasing the
+/// outer IO slot, including on errors and unwind.
+pub trait VerifiedAssetReadSink {
+    fn begin_phase(&mut self, phase: &mut OrdinaryPhase) -> std::io::Result<()>;
+    fn deliver(&mut self, chunk: OwnedVerifiedChunk) -> std::io::Result<()>;
+    /// Runs with this read's asset lease still alive, outside scope locks.
+    /// A normal failure may write its actual rejection before destroying flow
+    /// storage. It must not publish a successful EOF or mint a receipt.
+    fn failed(&mut self, error: &RetentionError);
+    /// Idempotent physical cleanup, with no IO, for normal failure or unwind.
+    fn abort_phase(&mut self);
+}
+struct SinkPhase<'a, S: VerifiedAssetReadSink> {
+    sink: &'a mut S,
+    active: bool,
+}
+impl<S: VerifiedAssetReadSink> VerifiedAssetReadSink for SinkPhase<'_, S> {
+    fn begin_phase(&mut self, phase: &mut OrdinaryPhase) -> std::io::Result<()> {
+        // Arm before a partial handoff or a callback panic can occur.
+        self.active = true;
+        self.sink.begin_phase(phase)
+    }
+    fn deliver(&mut self, chunk: OwnedVerifiedChunk) -> std::io::Result<()> {
+        self.sink.deliver(chunk)
+    }
+    fn failed(&mut self, error: &RetentionError) {
+        self.sink.failed(error);
+    }
+    fn abort_phase(&mut self) {
+        self.sink.abort_phase();
+    }
+}
+impl<S: VerifiedAssetReadSink> Drop for SinkPhase<'_, S> {
+    fn drop(&mut self) {
+        if self.active {
+            self.sink.abort_phase();
+        }
+    }
+}
+struct CallbackSink<F>(F);
+impl<F: FnMut(OwnedVerifiedChunk) -> std::io::Result<()>> VerifiedAssetReadSink
+    for CallbackSink<F>
+{
+    fn begin_phase(&mut self, _: &mut OrdinaryPhase) -> std::io::Result<()> {
+        Ok(())
+    }
+    fn deliver(&mut self, chunk: OwnedVerifiedChunk) -> std::io::Result<()> {
+        self.0(chunk)
+    }
+    fn failed(&mut self, _: &RetentionError) {}
+    fn abort_phase(&mut self) {}
+}
 
 /// Evidence of one complete read; this is not a business authorization grant.
 /// ```compile_fail
@@ -44,7 +104,7 @@ impl VerifiedAssetScope {
         lease.stream_verified_asset(asset, deliver)
     }
 }
-impl AssetLease<'_> {
+impl<'scope> AssetLease<'scope> {
     /// Read one exact leased reference, retaining this lease after verified EOF.
     /// The exclusive borrow permits only one decoder workspace per charged lease.
     /// Output remains provisional until this method returns a verified receipt;
@@ -70,13 +130,98 @@ impl AssetLease<'_> {
     ) -> Result<VerifiedAssetReadReceipt> {
         self.stream_owned(asset, Some(deadline), cancelled, deliver)
     }
+    /// Borrowed-output counterpart of the original synchronous stream. Unlike
+    /// `stream_verified_asset`, verified EOF returns the real phase together
+    /// with this lease so the transport can finish its physical terminal write
+    /// before returning either admission. No deadline or cancellation behavior
+    /// is added to the legacy synchronous decoder.
+    pub fn stream_to_completion(
+        mut self,
+        asset: &BlobRef,
+        mut deliver: impl FnMut(&[u8]) -> std::io::Result<()>,
+    ) -> Result<CompletedAssetRead<'scope>> {
+        let (receipt, phase) =
+            self.stream_owned_complete(asset, None, || false, |chunk| deliver(chunk.as_ref()))?;
+        Ok(CompletedAssetRead {
+            receipt,
+            lease: self,
+            phase,
+        })
+    }
+    /// Same synchronous kernel, with a concrete sink receiving phase admission
+    /// before the first decoder allocation. No deadline or cancellation policy
+    /// is added; an admitted transport enforces its original absolute deadline.
+    pub fn stream_to_completion_with_sink(
+        mut self,
+        asset: &BlobRef,
+        sink: &mut impl VerifiedAssetReadSink,
+    ) -> Result<CompletedAssetRead<'scope>> {
+        let mut guarded = SinkPhase {
+            sink,
+            active: false,
+        };
+        let (receipt, phase) = match self.stream_sink_complete(asset, None, || false, &mut guarded)
+        {
+            Ok(value) => value,
+            Err(error) => {
+                if guarded.active {
+                    guarded.failed(&error);
+                }
+                // guarded drops before self: physical cleanup precedes the
+                // actual asset lease release, including callback unwind.
+                return Err(error);
+            }
+        };
+        guarded.active = false;
+        Ok(CompletedAssetRead {
+            receipt,
+            lease: self,
+            phase,
+        })
+    }
+    /// Complete the same original decoder while retaining its real phase and
+    /// asset lease for the caller's final authorization and physical write.
+    pub fn stream_owned_to_completion(
+        mut self,
+        asset: &BlobRef,
+        deadline: std::time::Instant,
+        cancelled: impl Fn() -> bool,
+        deliver: impl FnMut(owned::OwnedVerifiedChunk) -> std::io::Result<()>,
+    ) -> Result<CompletedAssetRead<'scope>> {
+        let (receipt, phase) =
+            self.stream_owned_complete(asset, Some(deadline), cancelled, deliver)?;
+        Ok(CompletedAssetRead {
+            receipt,
+            lease: self,
+            phase,
+        })
+    }
     fn stream_owned(
         &mut self,
         asset: &BlobRef,
         deadline: Option<std::time::Instant>,
         cancelled: impl Fn() -> bool,
-        mut deliver: impl FnMut(owned::OwnedVerifiedChunk) -> std::io::Result<()>,
+        deliver: impl FnMut(owned::OwnedVerifiedChunk) -> std::io::Result<()>,
     ) -> Result<VerifiedAssetReadReceipt> {
+        self.stream_owned_complete(asset, deadline, cancelled, deliver)
+            .map(|(receipt, _phase)| receipt)
+    }
+    fn stream_owned_complete(
+        &mut self,
+        asset: &BlobRef,
+        deadline: Option<std::time::Instant>,
+        cancelled: impl Fn() -> bool,
+        deliver: impl FnMut(owned::OwnedVerifiedChunk) -> std::io::Result<()>,
+    ) -> Result<(VerifiedAssetReadReceipt, OrdinaryPhase)> {
+        self.stream_sink_complete(asset, deadline, cancelled, &mut CallbackSink(deliver))
+    }
+    fn stream_sink_complete(
+        &mut self,
+        asset: &BlobRef,
+        deadline: Option<std::time::Instant>,
+        cancelled: impl Fn() -> bool,
+        sink: &mut impl VerifiedAssetReadSink,
+    ) -> Result<(VerifiedAssetReadReceipt, OrdinaryPhase)> {
         if asset.byte_len == 0
             || !self.refs.iter().any(|item| {
                 item.cid == asset.cid && item.byte_len == asset.byte_len && item.kind == asset.kind
@@ -88,6 +233,7 @@ impl AssetLease<'_> {
         let scope = self.ticket.core.index.retained();
         drop(scope.lock()?);
         let mut phase = self.ticket.phase()?;
+        sink.begin_phase(&mut phase).map_err(storage)?;
         let output = owned::OutputSlot::new(&mut phase.workspace)?;
         let hash = hex::encode(asset.cid);
         let input = scope
@@ -118,7 +264,7 @@ impl AssetLease<'_> {
                     break;
                 }
                 owned::check(deadline, &cancelled).inspect_err(|_| delivery_failed = true)?;
-                deliver(owned::OwnedVerifiedChunk::new(buffer, size, &output))
+                sink.deliver(owned::OwnedVerifiedChunk::new(buffer, size, &output))
                     .inspect_err(|_| delivery_failed = true)?;
             }
             owned::check(deadline, &cancelled).inspect_err(|_| delivery_failed = true)
@@ -127,10 +273,13 @@ impl AssetLease<'_> {
             Ok(((), receipt)) if receipt.decoded_bytes == asset.byte_len as usize => {
                 drop(scope.lock()?);
                 owned::check(deadline, &cancelled).map_err(storage)?;
-                Ok(VerifiedAssetReadReceipt {
-                    cid: asset.cid,
-                    byte_len: asset.byte_len,
-                })
+                Ok((
+                    VerifiedAssetReadReceipt {
+                        cid: asset.cid,
+                        byte_len: asset.byte_len,
+                    },
+                    phase,
+                ))
             }
             Err(OnlineDecodeError::Window(_)) => Err(Error::MaintenanceRequired),
             Err(OnlineDecodeError::Other(error)) if delivery_failed => Err(storage(error)),
