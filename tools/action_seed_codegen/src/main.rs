@@ -6,6 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 use syn::{Fields, GenericArgument, Item, PathArguments, Type};
+mod action_json_profile;
 mod bindings;
 mod bounded_debug;
 mod emitter;
@@ -773,6 +774,7 @@ fn produce_all(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
     produce(root, check, inspect)?;
     if !inspect {
         prepare_profile::produce(root, check)?;
+        action_json_profile::produce(root, check)?;
         rule_json::produce(root, check)?;
     }
     Ok(())
