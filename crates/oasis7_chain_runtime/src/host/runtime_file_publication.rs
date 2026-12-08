@@ -68,8 +68,10 @@ fn observe(_step: PublicationStep, _path: &Path) -> io::Result<()> {
     Ok(())
 }
 #[cfg(test)]
+type Observer = Box<dyn FnMut(PublicationStep, &Path) -> io::Result<()>>;
+#[cfg(test)]
 std::thread_local! {
-    static OBSERVER: std::cell::RefCell<Option<Box<dyn FnMut(PublicationStep,&Path)->io::Result<()>>>> = const { std::cell::RefCell::new(None) };
+    static OBSERVER: std::cell::RefCell<Option<Observer>> = const { std::cell::RefCell::new(None) };
 }
 #[cfg(test)]
 fn observe(step: PublicationStep, path: &Path) -> io::Result<()> {

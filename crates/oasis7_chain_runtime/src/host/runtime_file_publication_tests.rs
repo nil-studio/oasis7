@@ -112,3 +112,33 @@ fn real_rename_failure_preserves_destination_and_unsuccessful_temporary() {
         b"cannot replace directory"
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn actual_file_sync_failure_keeps_original_namespace_and_returns_error() {
+    let root = Root::new();
+    let target = root.0.join("state.json");
+    write(&target, b"original").unwrap();
+    let temporary = target.with_extension("json.tmp");
+    // A real local device accepts write_all but rejects fsync. This exercises
+    // the actual syscall failure, not an observer-injected synthetic error.
+    std::os::unix::fs::symlink("/dev/null", &temporary).unwrap();
+    let observed = Rc::new(RefCell::new(Vec::new()));
+    let capture = observed.clone();
+    let result = with_observer(
+        move |step, _| {
+            capture.borrow_mut().push(step);
+            Ok(())
+        },
+        || write(&target, b"replacement"),
+    );
+    assert!(result.is_err());
+    assert_eq!(*observed.borrow(), [PublicationStep::Written]);
+    assert_eq!(fs::read(&target).unwrap(), b"original");
+    assert!(
+        fs::symlink_metadata(&temporary)
+            .unwrap()
+            .file_type()
+            .is_symlink()
+    );
+}
