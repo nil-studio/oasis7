@@ -175,7 +175,7 @@ pub(super) fn select_current_paid(
 }
 
 // Existing selection regressions exercise the same live selector. The test
-// seam copies out only after dropping the fee, never in the worker.
+// seam makes an independent assertion copy while the charged value is live.
 #[cfg(test)]
 fn select_current(
     pending: &mut Vec<NodeConsensusAction>,
@@ -185,7 +185,7 @@ fn select_current(
 ) -> Result<Vec<NodeConsensusAction>, NodeError> {
     let memory = MemoryBudget::new(usize::MAX, 0).unwrap();
     let paid = select_current_paid(pending, pending_bytes, context, engine_limit, &memory)?;
-    Ok(paid.actions)
+    Ok(paid.actions.clone())
 }
 #[cfg(test)]
 #[path = "node_bft_v3_governance_queue_tests.rs"]
@@ -214,7 +214,10 @@ mod tests {
         assert_eq!(pool.used(), n + 7);
         assert_eq!(paid.actions, original);
         assert_eq!(paid.fee.bytes(), n);
-        assert_ne!(paid.actions[0].payload_cbor.as_ptr(), original[0].payload_cbor.as_ptr());
+        assert_ne!(
+            paid.actions[0].payload_cbor.as_ptr(),
+            original[0].payload_cbor.as_ptr()
+        );
         assert!(clone_paid_prefix(&original, &pool).is_err());
         drop(paid);
         assert_eq!(pool.used(), 7);
