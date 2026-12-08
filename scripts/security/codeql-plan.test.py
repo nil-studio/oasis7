@@ -99,8 +99,8 @@ class PlannerTests(unittest.TestCase):
 
     def test_frozen_runtime_history_binaries_route_rust_without_admitting_other_binaries(self):
         prefix = 'crates/oasis7_formal_protocol/tests/fixtures/runtime_history/'
-        for name in ('gen.bin', 'some-zero.bin'):
-            path = prefix + name
+        moved_prefix = 'crates/oasis7_formal_fixture_source/tests/fixtures/runtime_history/'
+        for path in (prefix + 'gen.bin', prefix + 'some-zero.bin', moved_prefix + 'gen.bin'):
             for value in ('original', 'modified', None):
                 with self.subTest(path=path, value=value):
                     self.base = self.git('rev-parse', 'HEAD')
@@ -116,6 +116,8 @@ class PlannerTests(unittest.TestCase):
                     self.assertIn(path, result['reasons']['rust-repo'])
         clean = self.git('rev-parse', 'HEAD')
         for path in (prefix + 'unknown.bin', prefix + 'gen.bin.exe',
+                     moved_prefix + 'unknown.bin', moved_prefix + 'gen.bin.exe',
+                     moved_prefix + 'some-zero.bin',
                      'crates/other/tests/fixtures/runtime_history/gen.bin',
                      'scripts/gen.bin'):
             with self.subTest(unregistered=path):
