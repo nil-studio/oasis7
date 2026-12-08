@@ -1,7 +1,9 @@
 //! Actual Native wire buffers, original parser, real sockets and parent budget.
 //! This does not qualify a TLS record/crypto peak.
 use super::*;
-use crate::orthogonal_blob_read_http::{HeaderScope, Timed, get_request, parse_head, read_head};
+use crate::orthogonal_blob_read_http::{
+    BlobMethod, HeaderScope, Timed, get_request, parse_head, read_head,
+};
 #[test]
 fn eight_actual_slots_fund_wire_and_decoded_headers_from_the_same_credit() {
     let f = Storage::with_extra(Fixture::new(), HTTP_ADMISSION_BYTES);
@@ -34,7 +36,7 @@ fn eight_actual_slots_fund_wire_and_decoded_headers_from_the_same_credit() {
         assert_eq!(&*buffer, wire.as_slice());
         let mut cors = String::new();
         let head = parse_head(&buffer, &server.origins, &mut cors, true).unwrap();
-        assert_eq!(head.method, "OPTIONS");
+        assert_eq!(head.method, BlobMethod::Options);
         assert_eq!(
             cors,
             "Access-Control-Allow-Origin: https://viewer.example\r\nVary: Origin\r\n"

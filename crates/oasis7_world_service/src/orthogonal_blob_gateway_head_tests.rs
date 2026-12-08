@@ -176,7 +176,17 @@ fn known_fields_and_long_ignored_values_keep_original_native_meaning() {
         let head = parse_head(wire.as_bytes(), &origins, &mut cors, data).unwrap();
         let mut old_cors = String::new();
         let old = legacy_parse_head(wire.as_bytes(), &origins, &mut old_cors, data).unwrap();
-        assert_eq!((head.method, head.path), (old.method, old.path));
+        let mut legacy_cid = [0; 32];
+        hex::decode_to_slice(
+            old.path.strip_prefix("/v1/blobs/").unwrap(),
+            &mut legacy_cid,
+        )
+        .unwrap();
+        assert_eq!(old.method, "GET");
+        assert_eq!(
+            (head.method, head.route),
+            (BlobMethod::Get, BlobRoute::Read(legacy_cid))
+        );
         for key in [
             "host",
             "content-length",

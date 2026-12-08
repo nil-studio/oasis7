@@ -2,14 +2,13 @@
 use crate::{
     orthogonal_auth::AuthorizedBlobRead,
     orthogonal_blob::{BlobProvider, CurrentWorld, TransportAdmission, UploadPermit},
-    orthogonal_blob_read_http::{self as read, BlobReadHttp, Head, Timed, Transport},
-};
-use oasis7_client_api::{
-    orthogonal_blob_upload::{
-        CHUNK_BYTES, ExpectedStorageReply, MAX_DATA_REPLY, StorageResult, UPLOAD_PATH,
-        UploadTicket, validate_storage_trust,
+    orthogonal_blob_read_http::{
+        self as read, BlobMethod, BlobReadHttp, BlobRoute, Head, Timed, Transport,
     },
-    orthogonal_control::PRESIGN_PATH,
+};
+use oasis7_client_api::orthogonal_blob_upload::{
+    CHUNK_BYTES, ExpectedStorageReply, MAX_DATA_REPLY, StorageResult, UploadTicket,
+    validate_storage_trust,
 };
 use std::{
     io,
@@ -362,7 +361,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         self.cleanup()?;
         let bytes = read::read_head(output, header)?;
         let head = read::parse_borrowed_head(&bytes, &self.get.origins, cors, true)?;
-        if head.path != PRESIGN_PATH && head.path != UPLOAD_PATH {
+        if !matches!(head.route, BlobRoute::Presign | BlobRoute::Upload) {
             let request = read::get_request(head, header, output)?;
             drop(bytes);
             return self
@@ -370,9 +369,9 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 .serve_read(output, started, cors, request, header, true);
         }
         let admission = &mut header.admission;
-        if head.method == "OPTIONS" {
+        if head.method == BlobMethod::Options {
             preflight(&head)?;
-            let allowed = if head.path == UPLOAD_PATH {
+            let allowed = if head.route == BlobRoute::Upload {
                 "Content-Type, X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate, X-Oasis7-Upload-Token"
             } else {
                 "Content-Type, X-Oasis7-Session-Certificate"
@@ -383,10 +382,10 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             read::finish_output(output, |output| write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: {allowed}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")).map_err(|_| 408_u16)?;
             return Ok(());
         }
-        if head.method != "POST" {
+        if head.method != BlobMethod::Post {
             return Err(405);
         }
-        let upload = head.path == UPLOAD_PATH;
+        let upload = head.route == BlobRoute::Upload;
         let length = content_length(&head)?;
         let slot = admission.as_ref().ok_or(503_u16)?;
         let certificate = read::decode_header_hex(
@@ -668,7 +667,7 @@ fn preflight(head: &Head<'_>) -> Result<()> {
         return Err(400);
     }
     if let Some(headers) = head.fields.get("access-control-request-headers") {
-        let scope = if head.path == PRESIGN_PATH {
+        let scope = if head.route == BlobRoute::Presign {
             read::compact_fields::HeaderList::Presign
         } else {
             read::compact_fields::HeaderList::Upload

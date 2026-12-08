@@ -20,10 +20,17 @@ mod head_fields;
 mod head_hex;
 #[path = "orthogonal_blob_header_admission.rs"]
 mod header_admission;
+#[path = "orthogonal_blob_origin_match.rs"]
+mod origin_match;
+#[path = "orthogonal_blob_request_line.rs"]
+mod request_line;
 use head_fields::HeadFields;
 use head_hex::HexField;
 use header_admission::HeaderPool;
 pub(crate) use header_admission::{Admission, HeaderBytes};
+use origin_match::{MAX_ORIGINS, OriginMatch};
+use request_line::RequestLine;
+pub(crate) use request_line::{BlobMethod, BlobRoute};
 
 const HEADER_LIMIT: usize = 16384;
 const HEADER_CHARGE: usize = 24 * 1024;
@@ -302,8 +309,8 @@ pub(crate) fn read_head(
     Ok(bytes)
 }
 pub(crate) struct Head<'a> {
-    pub(crate) method: &'a str,
-    pub(crate) path: &'a str,
+    pub(crate) method: BlobMethod,
+    pub(crate) route: BlobRoute,
     pub(crate) fields: HeadFields<'a>,
 }
 // Kept separate from request/field validation: the original complete Origin
@@ -320,10 +327,9 @@ fn visit_origin_line<'o>(
             return Err(400);
         }
         let value = value.strip_prefix(' ').unwrap_or(value);
-        let allowed = origins
-            .iter()
-            .find(|allowed| *allowed == value)
-            .ok_or(403_u16)?;
+        let mut candidate = OriginMatch::new(origins);
+        candidate.feed(value.as_bytes());
+        let allowed = candidate.finish().ok_or(403_u16)?;
         *origin = Some(allowed);
     }
     Ok(())
@@ -375,19 +381,15 @@ fn parse_head_with_origin<'a, 'o>(
     }
     accept_origin(origin);
     let mut lines = text.split("\r\n");
-    let mut first = lines.next().ok_or(400_u16)?.split(' ');
-    let method = first.next().ok_or(400_u16)?;
-    let path = first.next().ok_or(400_u16)?;
-    if first.next() != Some("HTTP/1.1") || first.next().is_some() {
-        return Err(400);
-    }
+    let mut request = RequestLine::new();
+    request.feed(lines.next().ok_or(400_u16)?.as_bytes());
+    let (method, route) = request.finish()?;
     // Preserve the legacy GET entry's path/method rejection precedence.
     if !data {
-        let cid = path.strip_prefix("/v1/blobs/").ok_or(404_u16)?;
-        if cid.len() != 64 || HexField::validate(cid.as_bytes(), 32).is_err() {
+        if !matches!(route, BlobRoute::Read(_)) {
             return Err(404);
         }
-        if method != "GET" && method != "OPTIONS" {
+        if !matches!(method, BlobMethod::Get | BlobMethod::Options) {
             return Err(405);
         }
     }
@@ -411,7 +413,7 @@ fn parse_head_with_origin<'a, 'o>(
     }
     Ok(Head {
         method,
-        path,
+        route,
         fields,
     })
 }
@@ -423,19 +425,14 @@ pub(crate) fn get_request(
     let admission = scope.admission.as_ref().ok_or(503_u16)?;
     let Head {
         method,
-        path,
+        route,
         fields,
     } = head;
-    let cid_hex = path.strip_prefix("/v1/blobs/").ok_or(404_u16)?;
-    let cid_hex: &[u8; 64] = cid_hex.as_bytes().try_into().map_err(|_| 404_u16)?;
-    let mut cid = [0; 32];
-    for (byte, pair) in cid.iter_mut().zip(cid_hex.chunks_exact(2)) {
-        let high = HexField::digit(pair[0]).ok_or(404_u16)?;
-        let low = HexField::digit(pair[1]).ok_or(404_u16)?;
-        *byte = (high << 4) | low;
-    }
-    let options = method == "OPTIONS";
-    if method != "GET" && !options {
+    let BlobRoute::Read(cid) = route else {
+        return Err(404);
+    };
+    let options = method == BlobMethod::Options;
+    if method != BlobMethod::Get && !options {
         return Err(405);
     }
     if fields.contains_key("x-oasis7-upload-token")
@@ -554,7 +551,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         );
         if key != hex::encode(signer.verifying_key().to_bytes())
             || configuration > 8192
-            || origins.len() > 8
+            || origins.len() > MAX_ORIGINS
             || timeout.is_zero()
             || timeout > Duration::from_secs(120)
             || origins.iter().any(|v| !trusted_origin(v))
