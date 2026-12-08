@@ -4,7 +4,9 @@ use serde::ser::SerializeStruct;
 use std::collections::BTreeMap;
 
 use super::super::agent_claims::agent_claim_quote;
-use super::super::gameplay_state::AgentClaimState;
+use super::super::gameplay_state::{
+    AgentClaimControlSourceV1, AgentClaimState, StarterOcClaimState,
+};
 use super::super::main_token::{
     MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
     MAIN_TOKEN_TREASURY_BUCKET_RESTRICTED_STARTER_CLAIM_LIVEOPS_POOL,
@@ -93,14 +95,8 @@ impl PreparedAgentClaimEconomic {
                 activation_fee_burn_amount,
                 activation_fee_treasury_amount,
                 claim_bond_amount,
-                upfront_restricted_spent_amount,
-                upfront_liquid_spent_amount,
-                auto_issued_restricted_source_treasury_bucket_id,
-                claim_bond_locked_restricted_amount,
-                claim_bond_locked_liquid_amount,
                 upkeep_per_epoch,
                 claimed_at_epoch,
-                upkeep_paid_through_epoch,
                 release_cooldown_epochs,
                 grace_epochs,
                 idle_warning_epochs,
@@ -254,68 +250,28 @@ impl PreparedAgentClaimEconomic {
                     MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL.into(),
                     tokens.ecosystem_after,
                 );
+                let control_source = if *acquisition_contract_version == 1 && industrial_origin {
+                    let root = acquisition_control_root(actor, state.starter_oc_claims.get(actor))
+                        .map_err(invalid)?;
+                    let sequence = acquisition_sequence_update
+                        .as_ref()
+                        .expect("v1 acquisition")
+                        .1;
+                    Some(AgentClaimControlSourceV1 {
+                        acquisition_sequence: sequence,
+                        root_agent_id: actor.clone(),
+                        player_id: root.player_id.clone(),
+                        root_claimed_at: root.claimed_at,
+                        acquired_event_digest: crate::util::hash_json(
+                            &acquisition_digest_preimage(event, sequence),
+                        )?,
+                    })
+                } else {
+                    None
+                };
                 (
-                    AgentClaimState {
-                        control_source: if *acquisition_contract_version == 1 && industrial_origin {
-                            let root = state
-                                .starter_oc_claims
-                                .get(actor)
-                                .ok_or_else(|| invalid("manufactured_claim_root_unavailable"))?;
-                            if root.agent_id != *actor
-                                || root.player_id.is_empty()
-                                || root.public_key.as_ref().is_none_or(|key| key.is_empty())
-                            {
-                                return Err(invalid("manufactured_claim_root_invalid"));
-                            }
-                            Some(crate::gameplay_state::AgentClaimControlSourceV1 {
-                                acquisition_sequence: acquisition_sequence_update
-                                    .as_ref()
-                                    .expect("v1 acquisition")
-                                    .1,
-                                root_agent_id: actor.clone(),
-                                player_id: root.player_id.clone(),
-                                root_claimed_at: root.claimed_at,
-                                acquired_event_digest: crate::util::hash_json(&(
-                                    "oasis7.agent-claim.acquisition.v1",
-                                    event,
-                                    acquisition_sequence_update
-                                        .as_ref()
-                                        .expect("v1 acquisition")
-                                        .1,
-                                ))?,
-                            })
-                        } else {
-                            None
-                        },
-                        target_agent_id: target_agent_id.clone(),
-                        claim_owner_id: actor.clone(),
-                        reputation_tier: *reputation_tier,
-                        slot_index: *slot_index,
-                        activation_fee_amount: *activation_fee_amount,
-                        activation_fee_burn_amount: *activation_fee_burn_amount,
-                        activation_fee_treasury_amount: *activation_fee_treasury_amount,
-                        claim_bond_amount: *claim_bond_amount,
-                        locked_bond_amount: *claim_bond_amount,
-                        upfront_restricted_spent_amount: *upfront_restricted_spent_amount,
-                        upfront_liquid_spent_amount: *upfront_liquid_spent_amount,
-                        claim_bond_locked_restricted_amount: *claim_bond_locked_restricted_amount,
-                        claim_bond_locked_liquid_amount: *claim_bond_locked_liquid_amount,
-                        claim_bond_restricted_source_treasury_bucket_id:
-                            auto_issued_restricted_source_treasury_bucket_id.clone(),
-                        upkeep_per_epoch: *upkeep_per_epoch,
-                        release_cooldown_epochs: *release_cooldown_epochs,
-                        grace_epochs: *grace_epochs,
-                        idle_warning_epochs: *idle_warning_epochs,
-                        forced_idle_reclaim_epochs: *forced_idle_reclaim_epochs,
-                        forced_reclaim_penalty_bps: *forced_reclaim_penalty_bps,
-                        claimed_at_epoch: *claimed_at_epoch,
-                        upkeep_paid_through_epoch: *upkeep_paid_through_epoch,
-                        delinquent_since_epoch: None,
-                        grace_deadline_epoch: None,
-                        release_requested_at_epoch: None,
-                        release_ready_at_epoch: None,
-                        idle_warning_emitted_at_epoch: None,
-                    },
+                    materialize_acquired_agent_claim(event, control_source)
+                        .expect("AgentClaimed event"),
                     state
                         .agent_claim_last_processed_epoch
                         .max(*claimed_at_epoch),
@@ -529,6 +485,95 @@ impl PreparedAgentClaimEconomic {
         )
     }
 }
+/// Validate the raw delivered principal after the monetary checks.
+pub fn acquisition_control_root<'a>(
+    actor: &str,
+    root: Option<&'a StarterOcClaimState>,
+) -> Result<&'a StarterOcClaimState, &'static str> {
+    let root = root.ok_or("manufactured_claim_root_unavailable")?;
+    if root.agent_id != actor
+        || root.player_id.is_empty()
+        || root.public_key.as_ref().is_none_or(String::is_empty)
+    {
+        return Err("manufactured_claim_root_invalid");
+    }
+    Ok(root)
+}
+
+/// The actual canonical signed-control evidence input shared with paid replay.
+pub fn acquisition_digest_preimage(
+    event: &DomainEvent,
+    sequence: u64,
+) -> (&'static str, &DomainEvent, u64) {
+    ("oasis7.agent-claim.acquisition.v1", event, sequence)
+}
+
+/// Materialize the verified native row. A bounded caller funds ownership of
+/// the event's IDs, optional treasury source, and optional control source.
+pub fn materialize_acquired_agent_claim(
+    event: &DomainEvent,
+    control_source: Option<AgentClaimControlSourceV1>,
+) -> Option<AgentClaimState> {
+    let DomainEvent::AgentClaimed {
+        claimer_agent_id,
+        target_agent_id,
+        reputation_tier,
+        slot_index,
+        activation_fee_amount,
+        activation_fee_burn_amount,
+        activation_fee_treasury_amount,
+        claim_bond_amount,
+        upfront_restricted_spent_amount,
+        upfront_liquid_spent_amount,
+        auto_issued_restricted_source_treasury_bucket_id,
+        claim_bond_locked_restricted_amount,
+        claim_bond_locked_liquid_amount,
+        upkeep_per_epoch,
+        release_cooldown_epochs,
+        grace_epochs,
+        idle_warning_epochs,
+        forced_idle_reclaim_epochs,
+        forced_reclaim_penalty_bps,
+        claimed_at_epoch,
+        upkeep_paid_through_epoch,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    Some(AgentClaimState {
+        control_source,
+        target_agent_id: target_agent_id.clone(),
+        claim_owner_id: claimer_agent_id.clone(),
+        reputation_tier: *reputation_tier,
+        slot_index: *slot_index,
+        activation_fee_amount: *activation_fee_amount,
+        activation_fee_burn_amount: *activation_fee_burn_amount,
+        activation_fee_treasury_amount: *activation_fee_treasury_amount,
+        claim_bond_amount: *claim_bond_amount,
+        locked_bond_amount: *claim_bond_amount,
+        upfront_restricted_spent_amount: *upfront_restricted_spent_amount,
+        upfront_liquid_spent_amount: *upfront_liquid_spent_amount,
+        claim_bond_locked_restricted_amount: *claim_bond_locked_restricted_amount,
+        claim_bond_locked_liquid_amount: *claim_bond_locked_liquid_amount,
+        claim_bond_restricted_source_treasury_bucket_id:
+            auto_issued_restricted_source_treasury_bucket_id.clone(),
+        upkeep_per_epoch: *upkeep_per_epoch,
+        release_cooldown_epochs: *release_cooldown_epochs,
+        grace_epochs: *grace_epochs,
+        idle_warning_epochs: *idle_warning_epochs,
+        forced_idle_reclaim_epochs: *forced_idle_reclaim_epochs,
+        forced_reclaim_penalty_bps: *forced_reclaim_penalty_bps,
+        claimed_at_epoch: *claimed_at_epoch,
+        upkeep_paid_through_epoch: *upkeep_paid_through_epoch,
+        delinquent_since_epoch: None,
+        grace_deadline_epoch: None,
+        release_requested_at_epoch: None,
+        release_ready_at_epoch: None,
+        idle_warning_emitted_at_epoch: None,
+    })
+}
+
 fn invalid(r: impl Into<String>) -> WorldError {
     WorldError::ResourceBalanceInvalid { reason: r.into() }
 }

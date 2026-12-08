@@ -379,3 +379,263 @@ fn quote_uses_latest_account_and_inert_rejection_when_the_real_budget_is_short()
         },
     );
 }
+
+#[test]
+fn starter_then_industrial_acquisition_and_release_share_latest_root_money_and_claim_rows() {
+    use crate::MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL as ECOSYSTEM;
+    let mut world = fixture(0, 0);
+    let starter_amount = 100_000_000;
+    world.state.main_token_supply.total_supply = starter_amount * 2;
+    world.state.main_token_supply.total_issued = starter_amount * 2;
+    world
+        .state
+        .main_token_treasury_balances
+        .insert(ECOSYSTEM.into(), starter_amount * 2);
+    world.state.reputation_scores.insert(OWNER.into(), 25);
+    world
+        .state
+        .world_rules
+        .get_or_insert_with(Default::default)
+        .agent_orders
+        .insert(
+            "native-delivery".into(),
+            order(TARGET, AgentIndustrialPhaseV1::Delivered),
+        );
+    world.state.materials.insert("legacy-ore".into(), 3);
+    world.submit_action(Action::ClaimStarterOc {
+        agent_id: OWNER.into(),
+        player_id: "player".into(),
+        public_key: Some("signed-identity".into()),
+    });
+    world.submit_action(action(OWNER, TARGET));
+    world.submit_action(Action::ReleaseAgentClaim {
+        claimer_agent_id: OWNER.into(),
+        target_agent_id: TARGET.into(),
+    });
+    let mut hot = world.clone();
+    with_frame(
+        world,
+        || false,
+        |frame, _| {
+            let now = frame.clock.time();
+            hot.state.time = now;
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let expected = hot.action_to_event(&front.original).unwrap();
+            let bought = frame
+                .contribute_starter_claim(&front, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert_eq!(expected, WorldEventBody::Domain(bought.value().clone()));
+            hot.state.apply_domain_event(bought.value(), now).unwrap();
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let expected = hot.action_to_event(&front.original).unwrap();
+            let event = frame
+                .contribute_claim_acquisition(&front, AcquisitionStages::default(), MAX, |_, _| {
+                    Ok(true)
+                })
+                .unwrap()
+                .unwrap();
+            assert_eq!(expected, WorldEventBody::Domain(event.value().clone()));
+            assert!(matches!(
+                event.value(),
+                DomainEvent::AgentClaimed { slot_index: 2, .. }
+            ));
+            hot.state.apply_domain_event(event.value(), now).unwrap();
+            frame
+                .contribute(|ctx| {
+                    let (key, row) = frame.claims.accepted_raw(TARGET, ctx)?.unwrap();
+                    assert_eq!(key, TARGET);
+                    assert_eq!(row, &hot.state.agent_claims[TARGET]);
+                    let control = row.control_source.as_ref().unwrap();
+                    assert_eq!(control.root_agent_id, OWNER);
+                    assert_eq!(control.root_claimed_at, now);
+                    assert_eq!(control.player_id, "player");
+                    assert_eq!(
+                        frame.claims.accepted_sequence(TARGET, ctx)?,
+                        Some(control.acquisition_sequence)
+                    );
+                    assert_eq!(
+                        frame.claims.last_epoch(ctx)?,
+                        hot.state.agent_claim_last_processed_epoch
+                    );
+                    assert_eq!(
+                        frame.starter_claims.account(OWNER, ctx)?.unwrap(),
+                        &hot.state.main_token_balances[OWNER]
+                    );
+                    assert_eq!(
+                        frame.starter_claims.supply(ctx)?,
+                        &hot.state.main_token_supply
+                    );
+                    assert_eq!(
+                        frame.starter_claims.treasury(ECOSYSTEM, ctx)?,
+                        hot.state.main_token_treasury_balances[ECOSYSTEM]
+                    );
+                    assert_eq!(frame.agents.read(OWNER, ctx)?.unwrap().last_active(), now);
+                    let (compatibility, world) = frame.materials.projection(ctx)?.unwrap();
+                    assert_eq!(compatibility, &hot.state.materials);
+                    assert_eq!(
+                        Some(world),
+                        hot.state.material_ledgers.get(&MaterialLedgerId::World)
+                    );
+                    Ok(())
+                })
+                .unwrap();
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let expected = hot.action_to_event(&front.original).unwrap();
+            let event = frame
+                .contribute_claim_release(&front, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert_eq!(expected, WorldEventBody::Domain(event.value().clone()));
+            assert!(matches!(
+                event.value(),
+                DomainEvent::AgentClaimReleaseRequested { .. }
+            ));
+            hot.state.apply_domain_event(event.value(), now).unwrap();
+            frame
+                .contribute(|ctx| {
+                    assert_eq!(
+                        frame.claims.latest(TARGET, ctx)?.unwrap(),
+                        &hot.state.agent_claims[TARGET]
+                    );
+                    assert_eq!(frame.claims.sequence(TARGET, ctx)?, 1);
+                    Ok(())
+                })
+                .unwrap();
+        },
+    );
+}
+
+#[test]
+fn raw_delivered_without_signed_root_rejects_after_money_without_leaking_writes() {
+    let mut world = fixture(1_000, 0);
+    world
+        .state
+        .world_rules
+        .get_or_insert_with(Default::default)
+        .agent_orders
+        .insert(
+            "delivered-outer".into(),
+            order(TARGET, AgentIndustrialPhaseV1::Delivered),
+        );
+    world.submit_action(action(OWNER, TARGET));
+    let mut hot = world.clone();
+    with_frame(
+        world,
+        || false,
+        |frame, memory| {
+            hot.state.time = frame.clock.time();
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let quote = frame
+                .prepare_claim_acquisition(&front, AcquisitionStages::default(), MAX)
+                .unwrap()
+                .unwrap();
+            assert!(matches!(quote.value(), DomainEvent::AgentClaimed { .. }));
+            drop(quote);
+            let before = memory.used();
+            let rejected = frame
+                .contribute_claim_acquisition(&front, AcquisitionStages::default(), MAX, |_, _| {
+                    Ok(true)
+                })
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                hot.action_to_event(&front.original).unwrap(),
+                WorldEventBody::Domain(rejected.value().clone())
+            );
+            assert!(matches!(rejected.value(), DomainEvent::ActionRejected {
+            reason: RejectReason::RuleDenied { notes }, ..
+        } if notes[0].contains("manufactured_claim_root_unavailable")));
+            drop(rejected);
+            assert_eq!(memory.used(), before);
+            frame
+                .contribute(|ctx| {
+                    assert!(frame.claims.latest(TARGET, ctx)?.is_none());
+                    assert_eq!(frame.claims.sequence(TARGET, ctx)?, 0);
+                    assert_eq!(frame.claims.last_epoch(ctx)?, 0);
+                    assert!(frame.starter_claims.accepted_account(OWNER, ctx)?.is_none());
+                    assert!(frame.starter_claims.accepted_supply().is_none());
+                    assert!(frame.materials.projection(ctx)?.is_none());
+                    assert_eq!(frame.agents.read(OWNER, ctx)?.unwrap().last_active(), 0);
+                    Ok(())
+                })
+                .unwrap();
+        },
+    );
+}
+
+#[test]
+fn late_acquisition_gate_refusal_does_not_publish_sequence_or_token_plan() {
+    let mut world = fixture(1_000, 0);
+    world.submit_action(action(OWNER, TARGET));
+    with_frame(
+        world,
+        || false,
+        |frame, memory| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let before = memory.used();
+            let refused = frame
+                .contribute_claim_acquisition(
+                    &front,
+                    AcquisitionStages::default(),
+                    MAX,
+                    |event, _| {
+                        assert!(matches!(event.value(), DomainEvent::AgentClaimed { .. }));
+                        Ok(false)
+                    },
+                )
+                .unwrap();
+            assert!(refused.is_none());
+            assert_eq!(memory.used(), before);
+            frame
+                .contribute(|ctx| {
+                    assert!(frame.claims.latest(TARGET, ctx)?.is_none());
+                    assert_eq!(frame.claims.sequence(TARGET, ctx)?, 0);
+                    assert!(frame.starter_claims.accepted_account(OWNER, ctx)?.is_none());
+                    assert_eq!(frame.agents.read(OWNER, ctx)?.unwrap().last_active(), 0);
+                    Ok(())
+                })
+                .unwrap();
+        },
+    );
+}
+
+#[test]
+fn exhausted_acquisition_sequence_rejects_without_touching_existing_money() {
+    let mut world = fixture(1_000, 0);
+    world
+        .state
+        .agent_claim_acquisition_sequences
+        .insert(TARGET.into(), u64::MAX);
+    world.submit_action(action(OWNER, TARGET));
+    let mut hot = world.clone();
+    with_frame(
+        world,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let rejected = frame
+                .contribute_claim_acquisition(&front, AcquisitionStages::default(), MAX, |_, _| {
+                    Ok(true)
+                })
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                hot.action_to_event(&front.original).unwrap(),
+                WorldEventBody::Domain(rejected.value().clone())
+            );
+            assert!(matches!(rejected.value(), DomainEvent::ActionRejected {
+            reason: RejectReason::RuleDenied { notes }, ..
+        } if notes[0].contains("agent_claim_acquisition_sequence_overflow")));
+            frame
+                .contribute(|ctx| {
+                    assert_eq!(frame.claims.sequence(TARGET, ctx)?, u64::MAX);
+                    assert!(frame.claims.accepted_raw(TARGET, ctx)?.is_none());
+                    assert!(frame.starter_claims.accepted_account(OWNER, ctx)?.is_none());
+                    Ok(())
+                })
+                .unwrap();
+        },
+    );
+}
