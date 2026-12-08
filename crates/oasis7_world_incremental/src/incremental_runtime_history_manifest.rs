@@ -12,7 +12,7 @@ mod tests {
 
     #[test]
     fn runtime_history_world_state_reexports_the_wire_codec_and_frozen_writer() {
-        let original = protocol::FROZEN_GEN_RUNTIME_HISTORY_V1;
+        let original = oasis7_formal_fixture_support::FROZEN_GEN_RUNTIME_HISTORY_V1;
         let mut manifest: RuntimeHistoryManifestV1 =
             protocol::RuntimeHistoryManifestV1::from_canonical_bytes(original).unwrap();
         assert_eq!(manifest.canonical_bytes().unwrap(), *original);

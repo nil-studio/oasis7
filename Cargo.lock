@@ -6571,6 +6571,7 @@ dependencies = [
  "hex",
  "oasis7_agent_api",
  "oasis7_distfs",
+ "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
  "oasis7_proto",
  "oasis7_wasm_abi",
