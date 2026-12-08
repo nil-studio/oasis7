@@ -74,6 +74,23 @@ pub(super) fn bootstrap(root: &Path, check: bool, inspect: bool) -> Result<Boots
     Ok(guard)
 }
 
+pub(super) fn run(root: &Path, args: &[String], mode: &str) -> Result<(), String> {
+    if args
+        .iter()
+        .any(|arg| arg.starts_with("--") && arg != mode && arg != "--check")
+    {
+        return Err("storage generator mode cannot be combined with another mode".into());
+    }
+    let check = args.iter().any(|arg| arg == "--check");
+    if mode == "--owned-graph" {
+        let _bootstrap = bootstrap(root, check, false)?;
+        produce(root, check)
+    } else {
+        let _bootstrap = super::industrial_profile::bootstrap(root, check, false)?;
+        super::industrial_profile::produce(root, check)
+    }
+}
+
 pub(super) fn produce(root: &Path, check: bool) -> Result<(), String> {
     let model = qualified_model(root)?;
     let mut files = render(&model)?;

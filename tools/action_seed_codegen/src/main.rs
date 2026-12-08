@@ -741,20 +741,7 @@ fn run() -> Result<(), String> {
         .iter()
         .find(|arg| matches!(arg.as_str(), "--owned-graph" | "--industrial-profile"))
     {
-        if args
-            .iter()
-            .any(|arg| arg.starts_with("--") && arg != mode && arg != "--check")
-        {
-            return Err("storage generator mode cannot be combined with another mode".into());
-        }
-        let check = args.iter().any(|arg| arg == "--check");
-        return if mode == "--owned-graph" {
-            let _bootstrap = owned_graph::bootstrap(&root, check, false)?;
-            owned_graph::produce(&root, check)
-        } else {
-            let _bootstrap = industrial_profile::bootstrap(&root, check, false)?;
-            industrial_profile::produce(&root, check)
-        };
+        return owned_graph::run(&root, &args, mode);
     }
     if args.iter().any(|a| a == "--inspect-registration-contracts") {
         if args
