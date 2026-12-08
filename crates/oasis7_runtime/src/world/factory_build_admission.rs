@@ -29,6 +29,11 @@ pub(super) trait PaidBuildAdmissionRead<C: FnMut() -> bool> {
         builder: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> PaidResult<bool>;
+    fn factory_retired(
+        &self,
+        factory_id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> PaidResult<bool>;
     fn factory_occupied(
         &self,
         factory_id: &str,
@@ -51,6 +56,7 @@ trait AdmissionRead {
     fn charge(&mut self, visits: u64, bytes: usize) -> PaidResult<()>;
     fn hold(&mut self, bytes: usize) -> PaidResult<Self::Hold>;
     fn builder_exists(&mut self, builder: &str) -> PaidResult<bool>;
+    fn factory_retired(&mut self, factory_id: &str) -> PaidResult<bool>;
     fn factory_occupied(&mut self, factory_id: &str) -> PaidResult<bool>;
     fn starter_blocker(&mut self, now: WorldTime) -> PaidResult<Option<RuleNote<Self::Hold>>>;
     fn electricity(&mut self, builder: &str) -> PaidResult<i64>;
@@ -183,6 +189,20 @@ fn format_note<R: AdmissionRead>(
         text: paid_diagnostic::write(args, length, DIAGNOSTIC_ALLOCATION)?,
         _fee: fee,
     })
+}
+
+pub(super) fn paid_factory_note<C: FnMut() -> bool>(
+    reason: impl fmt::Display,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> PaidResult<(String, MemoryReservation)> {
+    paid_diagnostic::prepare(
+        format_args!("{reason}"),
+        0,
+        maximum,
+        DIAGNOSTIC_ALLOCATION,
+        ctx,
+    )
 }
 
 pub(super) fn paid_build_replay_error<C: FnMut() -> bool>(
@@ -322,8 +342,7 @@ fn decide<'a, R: AdmissionRead>(
     if id.trim().is_empty() {
         deny!("factory_id cannot be empty");
     }
-    lookup(read, state.retired_factory_ids.len(), id)?;
-    if state.retired_factory_ids.contains(id) {
+    if read.factory_retired(id)? {
         deny!("factory identity is retired: {id}");
     }
     if read.factory_occupied(id)? {
@@ -538,6 +557,10 @@ impl AdmissionRead for HotAdmission<'_> {
         Ok(self.0.state.agents.contains_key(builder))
     }
 
+    fn factory_retired(&mut self, factory_id: &str) -> PaidResult<bool> {
+        Ok(self.0.state.retired_factory_ids.contains(factory_id))
+    }
+
     fn factory_occupied(&mut self, factory_id: &str) -> PaidResult<bool> {
         Ok(self.0.state.factories.contains_key(factory_id)
             || self
@@ -640,6 +663,10 @@ impl<C: FnMut() -> bool, R: PaidBuildAdmissionRead<C>> AdmissionRead
 
     fn builder_exists(&mut self, builder: &str) -> PaidResult<bool> {
         self.view.builder_exists(builder, self.ctx)
+    }
+
+    fn factory_retired(&mut self, factory_id: &str) -> PaidResult<bool> {
+        self.view.factory_retired(factory_id, self.ctx)
     }
 
     fn factory_occupied(&mut self, factory_id: &str) -> PaidResult<bool> {

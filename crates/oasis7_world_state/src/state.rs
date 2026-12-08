@@ -94,7 +94,10 @@ pub use command_projection::{
     CommandAgentMapProjection, CommandAgentResourceUpdate, CommandModuleStateMapProjection,
     CommandResourceMapProjection, CommandStateOverlay,
 };
-pub use logistics_path_authority::LogisticsPathAuthorityV1;
+pub use logistics_path_authority::{
+    LogisticsPathAuthorityV1, RecipePathError, RecipePathPlan, RecipePathRejection,
+    RecipePathSource, plan_recipe_path_amounts,
+};
 pub use projection::{
     BodyOverlay, TickMaterialReplayFields, TickModuleStateFields, WorldStateProjection,
 };

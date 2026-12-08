@@ -49,18 +49,24 @@ use crate::CapabilityAgentIdentity;
 pub use oasis7_world_state::world::industrial_control::*;
 impl World {
     pub(crate) fn world_rule_binding(&self) -> Option<String> {
-        let m = &self.chain_resource_manifest;
-        let genesis = m.genesis_ref.as_deref().filter(|s| !s.is_empty())?;
-        if m.world_id.is_empty() || m.chain_id.is_empty() {
+        crate::util::hash_json(&self.world_rule_binding_preimage()?).ok()
+    }
+
+    pub(super) fn world_rule_binding_preimage(&self) -> Option<(&str, &str, &str, &str)> {
+        let manifest = &self.chain_resource_manifest;
+        let genesis = manifest
+            .genesis_ref
+            .as_deref()
+            .filter(|text| !text.is_empty())?;
+        if manifest.world_id.is_empty() || manifest.chain_id.is_empty() {
             return None;
         }
-        crate::util::hash_json(&(
+        Some((
             "oasis7-world-rule-world-v1",
-            &m.world_id,
-            &m.chain_id,
+            &manifest.world_id,
+            &manifest.chain_id,
             genesis,
         ))
-        .ok()
     }
     /// Native grants bind the current credential generation as well as the
     /// immutable economic claim source. Reauthentication cannot revive a grant.

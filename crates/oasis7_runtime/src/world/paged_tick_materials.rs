@@ -8,6 +8,9 @@ use std::{collections::BTreeMap, mem::size_of};
 #[path = "paged_tick_build_materials.rs"]
 mod build_materials;
 pub(super) use build_materials::PreparedBuildMaterials;
+#[path = "paged_tick_transit_materials.rs"]
+mod transit_materials;
+pub(super) use transit_materials::PreparedTransitMaterials;
 
 type Balances = BTreeMap<String, i64>;
 type Ledgers = BTreeMap<MaterialLedgerId, Balances>;
@@ -46,7 +49,7 @@ pub(in crate::world) struct MaterialRows<'a> {
     base_ledgers: &'a Ledgers,
     base_compatibility: &'a Balances,
     latest: Option<OwnedTickNormalizedMaterials>,
-    build: build_materials::BuildMaterials,
+    sparse: transit_materials::SparseMaterials,
     memory: MemoryBudget,
 }
 impl<'a> MaterialRows<'a> {
@@ -57,7 +60,7 @@ impl<'a> MaterialRows<'a> {
             base_ledgers: &state.material_ledgers,
             base_compatibility: &state.materials,
             latest: None,
-            build: build_materials::BuildMaterials::default(),
+            sparse: transit_materials::SparseMaterials::default(),
             memory: memory.clone(),
         }
     }
@@ -71,7 +74,16 @@ impl<'a> MaterialRows<'a> {
     ) -> Result<Option<(&Balances, &Balances)>> {
         ctx.contribute(|ctx| {
             self.qualify(ctx)?;
-            if let Some(world) = self.build.lookup(&MaterialLedgerId::World, ctx)? {
+            if self.sparse.normalized() {
+                // A World-cell edit is serialized by the sparse projection.
+                if self
+                    .sparse
+                    .lookup(&MaterialLedgerId::World, ctx)?
+                    .is_some_and(|row| !row.is_empty())
+                {
+                    return Ok(None);
+                }
+                let world = self.normalized_world_base(ctx)?;
                 return Ok(Some((world, world)));
             }
             Ok(self
@@ -87,9 +99,6 @@ impl<'a> MaterialRows<'a> {
     ) -> Result<&Balances> {
         ctx.contribute(|ctx| {
             self.qualify(ctx)?;
-            if let Some(world) = self.build.lookup(&MaterialLedgerId::World, ctx)? {
-                return Ok(world);
-            }
             Ok(self.latest.as_ref().map_or(
                 self.base_compatibility,
                 OwnedTickNormalizedMaterials::materials,
@@ -103,15 +112,23 @@ impl<'a> MaterialRows<'a> {
     ) -> Result<Option<&Balances>> {
         ctx.contribute(|ctx| {
             self.qualify(ctx)?;
-            if let Some(ledger) = self.build.lookup(id, ctx)? {
-                return Ok(Some(ledger));
-            }
             if let (MaterialLedgerId::World, Some(latest)) = (id, &self.latest) {
                 return Ok(Some(latest.world_materials()));
             }
             build_materials::pay_ledger_lookup(self.base_ledgers.len(), id, ctx)?;
             Ok(self.base_ledgers.get(id))
         })
+    }
+
+    fn normalized_world_base<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<&Balances> {
+        let world = self.ledger(&MaterialLedgerId::World, ctx)?;
+        if let Some(world) = world.filter(|balances| !balances.is_empty()) {
+            return Ok(world);
+        }
+        self.compatibility(ctx)
     }
 
     fn qualify<C: FnMut() -> bool>(&self, ctx: &mut ControlPageContext<'_, C>) -> Result<()> {
@@ -125,7 +142,7 @@ impl<'a> MaterialRows<'a> {
         {
             return Err(PagedActionError::Invalid("tick material source pool"));
         }
-        Ok(())
+        self.sparse.qualify(ctx.memory_budget())
     }
     /// The original Industry durability reducer normalizes both material
     /// fields even when its outer-key Factory lookup will be a no-op.
@@ -157,6 +174,13 @@ impl<'a> MaterialRows<'a> {
                 size_of::<PreparedMaterialNormalization<'_, '_>>(),
                 MemoryClass::Ordinary,
             )?;
+            if self.sparse.normalized() {
+                return Ok(PreparedMaterialNormalization {
+                    next: None,
+                    target: self,
+                    _holder: holder,
+                });
+            }
             let world = self.ledger(&MaterialLedgerId::world(), ctx)?;
             let compatibility = self.compatibility(ctx)?;
             let next = ctx.construct_tick_normalized_materials(world, compatibility, maximum)?;
@@ -167,7 +191,7 @@ impl<'a> MaterialRows<'a> {
                 pay_old_balances_drop(old.world_materials(), ctx)?;
             }
             Ok(PreparedMaterialNormalization {
-                next,
+                next: Some(next),
                 target: self,
                 _holder: holder,
             })
@@ -178,7 +202,7 @@ impl<'a> MaterialRows<'a> {
 /// The complete new graph precedes its temporary holder reservation. Dropping
 /// this plan leaves the borrowed latest candidate unchanged and funded.
 pub(in crate::world) struct PreparedMaterialNormalization<'row, 'source> {
-    next: OwnedTickNormalizedMaterials,
+    next: Option<OwnedTickNormalizedMaterials>,
     target: &'row mut MaterialRows<'source>,
     _holder: MemoryReservation,
 }
@@ -192,7 +216,9 @@ impl PreparedMaterialNormalization<'_, '_> {
             target,
             next,
         } = self;
-        target.latest = Some(next);
+        if let Some(next) = next {
+            target.latest = Some(next);
+        }
         drop(_holder);
     }
 }

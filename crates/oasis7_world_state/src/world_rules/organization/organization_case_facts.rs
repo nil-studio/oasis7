@@ -20,12 +20,36 @@ pub(in super::super) struct CaseView<'a> {
     pub(in super::super) phase: OrganizationContinuityPhaseV1,
     pub(in super::super) revision: u64,
     pub(super) notified_at_clock: Option<u64>,
+    pub(super) notified_at_world_tick: Option<u64>,
+    pub(super) recipients: &'a BTreeSet<String>,
     pub(super) candidate_window_starts_at_clock: Option<u64>,
     pub(super) protection_ends_at_clock: Option<u64>,
-    after_open: &'a [OrganizationActivityStage<'a>],
+    pub(super) handoff_candidate_id: Option<&'a str>,
+    pub(super) handoff_scope_refs: &'a BTreeSet<String>,
+    pub(super) after_handoff: &'a [OrganizationActivityStage<'a>],
+    pub(super) handoff_expires_at_clock: Option<u64>,
+    pub(super) after_open: &'a [OrganizationActivityStage<'a>],
 }
 
 impl<'a> CaseView<'a> {
+    pub(super) fn from_row(row: &'a OrganizationContinuityCaseV1) -> Self {
+        Self {
+            row,
+            phase: row.phase,
+            revision: row.revision,
+            notified_at_clock: row.notified_at_clock,
+            notified_at_world_tick: row.notified_at_world_tick,
+            recipients: &row.recipients,
+            candidate_window_starts_at_clock: row.candidate_window_starts_at_clock,
+            protection_ends_at_clock: row.protection_ends_at_clock,
+            handoff_candidate_id: row.handoff_candidate_id.as_deref(),
+            handoff_scope_refs: &row.handoff_scope_refs,
+            after_handoff: &[],
+            handoff_expires_at_clock: row.handoff_expires_at_clock,
+            after_open: &[],
+        }
+    }
+
     pub(in super::super) fn has_stage_receipt(
         self,
         key: &str,
@@ -55,6 +79,18 @@ impl<'a> CaseView<'a> {
                             Some(change.stage_receipt.as_str()),
                             change.resumed_activity_receipt.as_deref(),
                         ),
+                        OrganizationCaseChange::Successor(change) => {
+                            (Some(change.stage_receipt.as_str()), None)
+                        }
+                        OrganizationCaseChange::Handoff(change) => {
+                            (Some(change.stage_receipt.as_str()), None)
+                        }
+                        OrganizationCaseChange::Remedy(change) => {
+                            (Some(change.stage_receipt.as_str()), None)
+                        }
+                        OrganizationCaseChange::Resolution(change) => {
+                            (Some(change.stage_receipt.as_str()), None)
+                        }
                     }
                 }
                 OrganizationActivityStage::Close(delta)
@@ -349,7 +385,7 @@ impl<'a> CaseFacts<'a> {
     }
 }
 
-fn staged_receipt<'a>(
+pub(super) fn staged_receipt<'a>(
     read: OrganizationAvailabilityRead<'a>,
     organization_id: &str,
     key: &str,
@@ -387,7 +423,7 @@ fn registration_asset<'a>(
     Ok(None)
 }
 
-fn staged_asset<'a>(
+pub(super) fn staged_asset<'a>(
     read: OrganizationAvailabilityRead<'a>,
     key: &str,
     meter: &mut Meter<'_>,
@@ -447,16 +483,10 @@ fn get_case<'a>(
         };
         row
     };
-    let mut view = CaseView {
-        row,
-        phase: row.phase,
-        revision: row.revision,
-        notified_at_clock: row.notified_at_clock,
-        candidate_window_starts_at_clock: row.candidate_window_starts_at_clock,
-        protection_ends_at_clock: row.protection_ends_at_clock,
-        after_open,
-    };
-    for stage in after_open {
+    let mut view = CaseView::from_row(row);
+    view.after_open = after_open;
+    view.after_handoff = after_open;
+    for (position, stage) in after_open.iter().enumerate() {
         meter.charge(1, key.len())?;
         match stage {
             OrganizationActivityStage::Case(delta) if delta.case_key == key => {
@@ -466,6 +496,8 @@ fn get_case<'a>(
                         view.phase = OrganizationContinuityPhaseV1::Notice;
                         view.revision = change.revision;
                         view.notified_at_clock = Some(change.notified_at_clock);
+                        view.notified_at_world_tick = Some(change.notified_at_world_tick);
+                        view.recipients = &change.recipients;
                     }
                     OrganizationCaseChange::Advance(change) => {
                         view.phase = change.phase;
@@ -474,6 +506,26 @@ fn get_case<'a>(
                             view.candidate_window_starts_at_clock =
                                 change.candidate_window_starts_at_clock;
                             view.protection_ends_at_clock = change.protection_ends_at_clock;
+                        }
+                    }
+                    OrganizationCaseChange::Successor(change) => view.revision = change.revision,
+                    OrganizationCaseChange::Handoff(change) => {
+                        view.revision = change.revision;
+                        view.phase = OrganizationContinuityPhaseV1::Protected;
+                        view.handoff_candidate_id = Some(&change.candidate_id);
+                        view.handoff_scope_refs = &change.scope_refs;
+                        view.after_handoff = &after_open[position + 1..];
+                        view.handoff_expires_at_clock = Some(change.expires_at_clock);
+                    }
+                    OrganizationCaseChange::Remedy(change) => view.revision = change.revision,
+                    OrganizationCaseChange::Resolution(change) => {
+                        view.revision = change.revision;
+                        if let Some(reclaim) = &change.reclaim {
+                            view.phase = reclaim.phase;
+                            if reclaim.clears_handoff {
+                                view.handoff_candidate_id = None;
+                                view.handoff_expires_at_clock = None;
+                            }
                         }
                     }
                 }

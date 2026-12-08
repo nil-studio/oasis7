@@ -19,10 +19,26 @@ pub enum OrganizationActivityStage<'a> {
     Registration(&'a OrganizationRegistrationDelta),
     Close(&'a OrganizationActivityCloseDelta),
     Case(&'a OrganizationCaseDelta),
+    /// A receipt from another accepted world-rule effect at its storage key.
+    RuleReceipt {
+        key: &'a str,
+        row: &'a crate::world_rules::WorldRuleReceiptV1,
+    },
     /// An accepted update at the authoritative continuity asset map key.
     Asset {
         key: &'a str,
         row: &'a OrganizationManifestAssetV1,
+    },
+    /// A previously accepted order at its authoritative outer key.
+    IndustrialOrder {
+        key: &'a str,
+        row: &'a crate::world_rules::AgentIndustrialOrderV1,
+    },
+    /// Earlier absolute balance edits. A zero removes the material key.
+    /// Presence also identifies a ledger created by the earlier effect.
+    Material {
+        ledger: &'a MaterialLedgerId,
+        balances: &'a BTreeMap<String, i64>,
     },
     EconomicContract {
         key: &'a str,

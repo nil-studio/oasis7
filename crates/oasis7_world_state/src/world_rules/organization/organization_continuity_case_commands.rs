@@ -198,7 +198,7 @@ fn voluntary(
     )
 }
 
-fn checked_case<'a>(
+pub(super) fn checked_case<'a>(
     facts: CaseFacts<'a>,
     key: &str,
     expected_revision: u64,
@@ -235,7 +235,7 @@ fn set_equal(
     Ok(true)
 }
 
-fn registration_for_case<'a>(
+pub(super) fn registration_for_case<'a>(
     facts: CaseFacts<'a>,
     case: facts::CaseView<'_>,
     meter: &mut Meter<'_>,
@@ -244,6 +244,26 @@ fn registration_for_case<'a>(
         .read
         .registration_with_base(facts.continuity, &case.row.organization_id, meter)?
         .ok_or_else(|| invalid("organization_registration_missing").into())
+}
+
+pub(super) fn case_manifest(
+    facts: CaseFacts<'_>,
+    case: facts::CaseView<'_>,
+    registration: &OrganizationRegistrationV1,
+    meter: &mut Meter<'_>,
+) -> Result<()> {
+    facts.manifest(registration, meter)?;
+    meter.charge(1, registration.manifest_root.len())?;
+    if registration.manifest_root != case.row.manifest_root
+        || !set_equal(
+            &registration.manifest_asset_refs,
+            &case.row.manifest_asset_refs,
+            meter,
+        )?
+    {
+        return Err(invalid("organization_case_manifest_drift").into());
+    }
+    Ok(())
 }
 
 fn advance(
@@ -265,17 +285,7 @@ fn advance(
     let case = checked_case(facts, case_id, *expected_revision, meter)?;
     let registration = registration_for_case(facts, case, meter)?;
     let organization_id = &case.row.organization_id;
-    facts.manifest(registration, meter)?;
-    meter.charge(1, registration.manifest_root.len())?;
-    if registration.manifest_root != case.row.manifest_root
-        || !set_equal(
-            &registration.manifest_asset_refs,
-            &case.row.manifest_asset_refs,
-            meter,
-        )?
-    {
-        return Err(invalid("organization_case_manifest_drift").into());
-    }
+    case_manifest(facts, case, registration, meter)?;
     if case.row.origin == OrganizationCaseOriginV1::Dormancy
         && !facts.has_evidence(registration, organization_id, request.now, meter)?
     {
@@ -480,6 +490,10 @@ pub(super) fn select(
         Command::OpenVoluntaryCase { .. } => voluntary(facts, request, meter, funding),
         Command::AdvancePhase { .. } => advance(facts, request, meter, funding),
         Command::PublishNotice { .. } => notice(facts, request, meter, funding),
+        Command::SubmitSuccessor { .. } => handoff::submit(facts, request, meter, funding),
+        Command::CommitHandoff { .. } => handoff::commit(facts, request, meter, funding),
+        Command::SubmitRemedy { .. } => remedy::submit(facts, request, meter, funding),
+        Command::ResolveRemedy { .. } => remedy::resolve(facts, request, meter, funding),
         _ => unreachable!("organization case selector"),
     }
 }

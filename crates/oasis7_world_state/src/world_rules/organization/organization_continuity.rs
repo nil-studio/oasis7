@@ -50,8 +50,10 @@ pub use activity_close::{
 #[path = "organization_cases.rs"]
 mod cases;
 pub use cases::{
-    OrganizationCaseChange, OrganizationCaseDelta, OrganizationNoticeChange,
-    OrganizationPhaseChange, OwnedOrganizationCaseDelta,
+    OrganizationCaseChange, OrganizationCaseDelta, OrganizationHandoffChange,
+    OrganizationNoticeChange, OrganizationPhaseChange, OrganizationReclaimChange,
+    OrganizationRemedyChange, OrganizationRemedyResolution, OrganizationSuccessorChange,
+    OwnedOrganizationCaseDelta,
 };
 
 #[path = "organization_continuity_types.rs"]

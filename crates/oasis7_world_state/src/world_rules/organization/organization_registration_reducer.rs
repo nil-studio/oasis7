@@ -46,7 +46,7 @@ pub(in super::super) fn borrowed_owner<'a>(
     Ok(owner)
 }
 
-fn own_owner(
+pub(in super::super) fn own_owner(
     owner: ResolvedAgentOwnerView<'_>,
     meter: &mut Meter<'_>,
     funding: &mut Funding,

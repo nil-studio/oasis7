@@ -56,16 +56,6 @@ const BOTTLENECK_LOW_STOCK_THRESHOLDS: &[(&str, i64)] = &[
     ("motor_mk1", 4),
 ];
 
-pub(super) fn invalid_recipe_plan_stack_note(
-    label: &str,
-    stacks: &[MaterialStack],
-) -> Option<String> {
-    stacks
-        .iter()
-        .find(|stack| stack.kind.trim().is_empty() || stack.amount <= 0)
-        .map(|_| format!("recipe plan {label} stack must have non-empty kind and amount > 0"))
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum ProductionQueuePriority {
     Survival = 0,
@@ -900,19 +890,26 @@ impl World {
     }
 
     pub(super) fn resolve_product_module_for_stack(&self, product_kind: &str) -> Option<String> {
+        self.resolve_product_module_for_stack_ref(product_kind)
+            .map(str::to_owned)
+    }
+
+    pub(super) fn resolve_product_module_for_stack_ref(&self, product_kind: &str) -> Option<&str> {
         if let Some(module_id) = Self::builtin_product_module_for_kind(product_kind)
             && self.module_registry.active.contains_key(module_id)
         {
-            return Some(module_id.to_string());
+            return Some(module_id);
         }
-        let suffix = format!(".{product_kind}");
         self.module_registry
             .active
             .keys()
             .find(|module_id| {
-                module_id.contains(".product.") && module_id.ends_with(suffix.as_str())
+                module_id.contains(".product.")
+                    && module_id
+                        .strip_suffix(product_kind)
+                        .is_some_and(|prefix| prefix.ends_with('.'))
             })
-            .cloned()
+            .map(String::as_str)
     }
 
     fn builtin_product_module_for_kind(product_kind: &str) -> Option<&'static str> {

@@ -28,20 +28,28 @@ mod body_actions;
 mod build_factory;
 #[path = "paged_tick_core_actions.rs"]
 mod core_actions;
+#[path = "paged_tick_economic_contracts.rs"]
+mod economic_contracts;
 #[path = "paged_tick_expand_actions.rs"]
 mod expand_actions;
 #[path = "paged_tick_factories.rs"]
 mod factories;
 #[path = "paged_tick_factory_depreciation.rs"]
 mod factory_depreciation;
+#[path = "paged_tick_factory_service.rs"]
+mod factory_service;
 #[path = "paged_tick_gameplay_votes.rs"]
 mod gameplay_votes;
 #[path = "paged_tick_governance.rs"]
 mod governance;
 #[path = "paged_tick_governance_rows.rs"]
 mod governance_rows;
+#[path = "paged_tick_material_transit.rs"]
+mod material_transit;
 #[path = "paged_tick_materials.rs"]
 mod materials;
+#[path = "paged_tick_product_validation.rs"]
+mod product_validation;
 #[path = "paged_tick_proposal_prepare.rs"]
 mod proposal_prepare;
 
@@ -69,7 +77,10 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     pending_builds: build_factory::PendingBuildRows,
     gameplay_votes: gameplay_votes::GameplayVoteRows<'frame>,
     materials: materials::MaterialRows<'frame>,
+    transit: material_transit::TransitRows<'frame>,
+    products: product_validation::ProductRows<'frame>,
     governance: governance_rows::GovernanceRows<'frame>,
+    contracts: economic_contracts::ContractRows<'frame>,
     _fee: MemoryReservation,
 }
 
@@ -143,7 +154,10 @@ where
                 &state.memory,
             ),
             materials: materials::MaterialRows::new(&state.world.state, &state.memory),
+            transit: material_transit::TransitRows::new(&state.world.state, &state.memory),
+            products: product_validation::ProductRows::new(&state.world.state, &state.memory),
             governance,
+            contracts: economic_contracts::ContractRows::new(&state.world.state, &state.memory),
             _fee: fee,
         })
     }

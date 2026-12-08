@@ -11,16 +11,29 @@ use std::mem::size_of;
 
 #[path = "organization_case_facts.rs"]
 mod facts;
+#[path = "organization_continuity_handoff_commands.rs"]
+mod handoff;
 #[path = "organization_continuity_case_commands.rs"]
 mod reducer;
+#[path = "organization_remedy_replay.rs"]
+mod remedy;
+#[path = "organization_remedy_facts.rs"]
+mod remedy_facts;
+#[path = "organization_successor_facts.rs"]
+mod successor_facts;
 use facts::CaseFacts;
 pub(super) use facts::{CaseView, for_each_case, has_open_case};
+pub(super) use handoff::hot_candidate_still_qualified;
 
 #[derive(Debug)]
 pub enum OrganizationCaseChange {
     Open(Box<OrganizationContinuityCaseV1>),
     Notice(OrganizationNoticeChange),
     Advance(OrganizationPhaseChange),
+    Successor(OrganizationSuccessorChange),
+    Handoff(OrganizationHandoffChange),
+    Remedy(OrganizationRemedyChange),
+    Resolution(OrganizationRemedyResolution),
 }
 
 #[derive(Debug)]
@@ -42,6 +55,84 @@ pub struct OrganizationPhaseChange {
     pub protection_ends_at_clock: Option<u64>,
     pub resumed_activity_receipt: Option<String>,
     pub stage_receipt: String,
+}
+
+#[derive(Debug)]
+pub struct OrganizationSuccessorChange {
+    pub candidate_key: String,
+    pub candidate: Box<OrganizationSuccessorCandidateV1>,
+    pub revision: u64,
+    pub stage_receipt: String,
+}
+
+#[derive(Debug)]
+pub struct OrganizationHandoffChange {
+    pub previous_candidate_id: Option<String>,
+    pub candidate_id: String,
+    pub scope_refs: BTreeSet<String>,
+    pub expires_at_clock: u64,
+    pub revision: u64,
+    pub stage_receipt: String,
+}
+
+#[derive(Debug)]
+pub struct OrganizationRemedyChange {
+    pub request_key: String,
+    pub row: Box<OrganizationRemedyRequestV1>,
+    pub revision: u64,
+    pub stage_receipt: String,
+}
+
+#[derive(Debug)]
+pub struct OrganizationReclaimChange {
+    pub phase: OrganizationContinuityPhaseV1,
+    pub clears_handoff: bool,
+    pub unappoint: Option<String>,
+}
+
+#[derive(Debug)]
+pub struct OrganizationRemedyResolution {
+    pub request_key: String,
+    pub outcome: RemedyOutcome,
+    pub supported_scope_refs: BTreeSet<String>,
+    pub quarantine_additions: BTreeSet<String>,
+    pub adjudication_ref: String,
+    pub reclaim: Option<OrganizationReclaimChange>,
+    pub revision: u64,
+    pub stage_receipt: String,
+    pub resolved_by: String,
+}
+
+impl OrganizationRemedyResolution {
+    fn install(self, row: &mut OrganizationContinuityCaseV1) {
+        row.quarantined_scope_refs.extend(self.quarantine_additions);
+        if let Some(reclaim) = self.reclaim {
+            row.phase = reclaim.phase;
+            if reclaim.clears_handoff {
+                row.handoff_scope_refs.clear();
+                row.handoff_candidate_id = None;
+                row.handoff_expires_at_clock = None;
+                if let Some(id) = reclaim.unappoint
+                    && let Some(candidate) = row.candidates.get_mut(&id)
+                {
+                    candidate.appointed = false;
+                }
+            } else {
+                row.handoff_scope_refs
+                    .retain(|item| !self.supported_scope_refs.contains(item));
+            }
+        }
+        let remedy = row
+            .remedies
+            .get_mut(&self.request_key)
+            .expect("validated remedy resolution");
+        remedy.outcome = Some(self.outcome);
+        remedy.supported_scope_refs = self.supported_scope_refs;
+        remedy.adjudication_ref = Some(self.adjudication_ref);
+        remedy.resolved_by = Some(self.resolved_by);
+        row.revision = self.revision;
+        row.stage_receipts.push(self.stage_receipt);
+    }
 }
 
 /// Owned sparse rows. Installation supplies the destination map and vector
@@ -114,6 +205,52 @@ impl OrganizationCaseChange {
                 }
                 row.stage_receipts.push(change.stage_receipt);
             }
+            Self::Successor(change) => {
+                let row = continuity
+                    .cases
+                    .get_mut(&key)
+                    .expect("validated successor case");
+                row.candidates
+                    .insert(change.candidate_key, *change.candidate);
+                row.revision = change.revision;
+                row.stage_receipts.push(change.stage_receipt);
+            }
+            Self::Handoff(change) => {
+                let row = continuity
+                    .cases
+                    .get_mut(&key)
+                    .expect("validated handoff case");
+                if let Some(previous) = change.previous_candidate_id.as_deref()
+                    && let Some(previous) = row.candidates.get_mut(previous)
+                {
+                    previous.appointed = false;
+                }
+                row.candidates
+                    .get_mut(&change.candidate_id)
+                    .expect("validated successor")
+                    .appointed = true;
+                row.handoff_candidate_id = Some(change.candidate_id);
+                row.handoff_scope_refs = change.scope_refs;
+                row.handoff_expires_at_clock = Some(change.expires_at_clock);
+                row.phase = OrganizationContinuityPhaseV1::Protected;
+                row.revision = change.revision;
+                row.stage_receipts.push(change.stage_receipt);
+            }
+            Self::Remedy(change) => {
+                let row = continuity
+                    .cases
+                    .get_mut(&key)
+                    .expect("validated remedy case");
+                row.remedies.insert(change.request_key, *change.row);
+                row.revision = change.revision;
+                row.stage_receipts.push(change.stage_receipt);
+            }
+            Self::Resolution(change) => change.install(
+                continuity
+                    .cases
+                    .get_mut(&key)
+                    .expect("validated remedy resolution case"),
+            ),
         }
     }
 }
@@ -136,9 +273,12 @@ impl<'a> CaseRequest<'a> {
 
     fn case_key(self) -> &'a str {
         match self.subject() {
-            Command::AdvancePhase { case_id, .. } | Command::PublishNotice { case_id, .. } => {
-                case_id
-            }
+            Command::AdvancePhase { case_id, .. }
+            | Command::PublishNotice { case_id, .. }
+            | Command::SubmitSuccessor { case_id, .. }
+            | Command::CommitHandoff { case_id, .. }
+            | Command::SubmitRemedy { case_id, .. }
+            | Command::ResolveRemedy { case_id, .. } => case_id,
             _ => self.key,
         }
     }
@@ -146,6 +286,10 @@ impl<'a> CaseRequest<'a> {
     fn result_id(self) -> &'a str {
         match self.subject() {
             Command::AdvancePhase { case_id, .. } => case_id,
+            Command::SubmitSuccessor { candidate_id, .. }
+            | Command::CommitHandoff { candidate_id, .. } => candidate_id,
+            Command::SubmitRemedy { request_id, .. }
+            | Command::ResolveRemedy { request_id, .. } => request_id,
             _ => self.key,
         }
     }
@@ -174,6 +318,10 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                         | Command::OpenVoluntaryCase { .. }
                         | Command::AdvancePhase { .. }
                         | Command::PublishNotice { .. }
+                        | Command::SubmitSuccessor { .. }
+                        | Command::CommitHandoff { .. }
+                        | Command::SubmitRemedy { .. }
+                        | Command::ResolveRemedy { .. }
                 )
             }) else {
                 return Ok(Err(
@@ -203,7 +351,11 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                         organization_id, ..
                     } => Some(organization_id.as_str()),
                     Command::AdvancePhase { case_id, .. }
-                    | Command::PublishNotice { case_id, .. } => facts
+                    | Command::PublishNotice { case_id, .. }
+                    | Command::SubmitSuccessor { case_id, .. }
+                    | Command::CommitHandoff { case_id, .. }
+                    | Command::SubmitRemedy { case_id, .. }
+                    | Command::ResolveRemedy { case_id, .. } => facts
                         .get_case(case_id, &mut meter)?
                         .map(|case| case.row.organization_id.as_str()),
                     _ => unreachable!("filtered organization case command"),
@@ -325,3 +477,11 @@ pub(super) fn apply_hot_case(
 #[cfg(test)]
 #[path = "organization_cases_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "organization_successor_tests.rs"]
+mod successor_tests;
+
+#[cfg(test)]
+#[path = "organization_remedy_tests.rs"]
+mod remedy_tests;
