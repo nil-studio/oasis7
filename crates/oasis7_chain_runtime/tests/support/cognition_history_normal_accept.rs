@@ -1,8 +1,9 @@
 use super::signed::{core_budget, facts, put};
 use super::*;
+use oasis7_formal_fixture_support::fixtures as fixture;
 use oasis7_formal_protocol::{
     controlled_authority::{
-        formal::{self, test_fixtures as fixture},
+        formal,
         replicated_protocol::ArtifactRole,
     },
     incremental_execution::RootSetV1,

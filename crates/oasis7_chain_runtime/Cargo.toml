@@ -140,7 +140,7 @@ oasis7_agent_harness = { version = "0.1.0", path = "../oasis7_agent_harness" }
 url = "2"
 unicode-normalization = "0.1"
 # Signed History fixtures use the existing test authority; no production feature changes.
-oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }
+oasis7_formal_fixture_support = { path = "../oasis7_formal_fixture_support" }
 oasis7_node = { version = "0.1.0", path = "../oasis7_node", default-features = false, features = ["test-hooks"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
