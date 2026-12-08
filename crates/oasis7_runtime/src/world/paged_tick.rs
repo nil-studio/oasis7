@@ -55,7 +55,7 @@ mod material_transit;
 #[path = "paged_tick_materials.rs"]
 mod materials;
 #[path = "paged_tick_module_failure.rs"]
-mod module_failure;
+pub(in crate::world) mod module_failure;
 #[path = "paged_tick_module_instance_prepare.rs"]
 mod module_instance_prepare;
 #[path = "paged_tick_module_read_view.rs"]

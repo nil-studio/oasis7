@@ -193,6 +193,7 @@ impl<'a> TrustedCommandStage<'a> {
             indexed_seed_fees: Some(fees),
             indexed_event_fee: None,
             indexed_visual_extent: base.state.module_visual_entities.len(),
+            indexed_resource_patch_bytes: 0,
         })
     }
     pub(in crate::world) fn into_indexed_parts(mut self) -> Result<IndexedCommandParts> {
@@ -429,6 +430,12 @@ impl TrustedCommandStage<'_> {
                 );
             }
         }
+        let patch_bytes = super::module_charge::next_resource_patch_bytes(
+            self.indexed_resource_patch_bytes,
+            self.agent_resource_updates
+                .contains_key(&charge.payer_agent_id),
+            &charge.payer_agent_id,
+        )?;
         self.agent_resource_updates.insert(
             charge.payer_agent_id.clone(),
             super::super::super::state::CommandAgentResourceUpdate {
@@ -436,6 +443,7 @@ impl TrustedCommandStage<'_> {
                 last_active: self.now,
             },
         );
+        self.indexed_resource_patch_bytes = patch_bytes;
         self.add_resource_update(charge.compute_fee_kind, charge.compute_fee_amount);
         self.add_resource_update(charge.electricity_fee_kind, charge.electricity_fee_amount);
         Ok(())
