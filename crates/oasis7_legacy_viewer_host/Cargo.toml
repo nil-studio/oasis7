@@ -63,4 +63,4 @@ toml = "0.9.12"
 oasis7_runtime_host = { path = "../oasis7_runtime_host", features = ["test_tier_required"] }
 oasis7_world_service = { path = "../oasis7_world_service", default-features = false, features = ["test_tier_required"] }
 oasis7_simulator = { path = "../oasis7_simulator", features = ["test_tier_required"] }
-oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["test-support", "test_tier_required"] }
+oasis7_runtime = { path = "../oasis7_runtime", default-features = false, features = ["test-support"] }
