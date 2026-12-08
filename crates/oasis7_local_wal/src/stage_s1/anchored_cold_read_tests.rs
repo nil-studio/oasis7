@@ -1,0 +1,148 @@
+use super::super::anchored_writer::tests::{Fixture, frame};
+use super::*;
+use std::{fs, io::Write};
+fn work() -> AnchorRecoveryWork {
+    AnchorRecoveryWork {
+        metadata_ops: 100,
+        frames: 100,
+        bytes: 1 << 20,
+    }
+}
+fn committed(f: &Fixture) -> AnchoredWriter {
+    let mut writer = f.writer().unwrap();
+    let frame = frame(1);
+    writer
+        .commit(
+            &frame,
+            *blake3::hash(&frame.payload).as_bytes(),
+            WalFence::Local(&f.lock),
+        )
+        .unwrap();
+    writer
+}
+#[test]
+fn cold_scan_preserves_exact_disk_and_pays_physical_frame_until_callback_returns() {
+    let f = Fixture::new();
+    let mut writer = committed(&f);
+    let path = segment_path(&f.path(), 1);
+    let before = fs::read(&path).unwrap();
+    let inventory = fs::read(f.path().join("INVENTORY")).unwrap();
+    let memory = MemoryBudget::new(100, 0).unwrap();
+    let mut seen = 0;
+    writer
+        .scan_committed(&memory, &mut work(), WalFence::Local(&f.lock), |got| {
+            seen += 1;
+            assert_eq!(got, &frame(1));
+            assert_eq!(memory.used(), 100);
+            Ok(*blake3::hash(&got.payload).as_bytes())
+        })
+        .unwrap();
+    assert_eq!(seen, 1);
+    assert_eq!(memory.used(), 0);
+    assert_eq!(fs::read(path).unwrap(), before);
+    assert_eq!(fs::read(f.path().join("INVENTORY")).unwrap(), inventory);
+}
+#[test]
+fn short_frame_memory_stops_before_visit_and_leaves_disk_untouched() {
+    let f = Fixture::new();
+    let mut writer = committed(&f);
+    let before = fs::read(segment_path(&f.path(), 1)).unwrap();
+    let memory = MemoryBudget::new(99, 0).unwrap();
+    let mut seen = 0;
+    assert!(
+        writer
+            .scan_committed(&memory, &mut work(), WalFence::Local(&f.lock), |_| {
+                seen += 1;
+                Ok([0; 32])
+            })
+            .is_err()
+    );
+    assert_eq!(seen, 0);
+    assert_eq!(memory.used(), 0);
+    assert_eq!(fs::read(segment_path(&f.path(), 1)).unwrap(), before);
+}
+#[test]
+fn cold_scan_rejects_wrong_ledger_endpoint_and_poisoned_owner() {
+    let f = Fixture::new();
+    let mut writer = committed(&f);
+    let memory = MemoryBudget::new(100, 0).unwrap();
+    assert!(
+        writer
+            .scan_committed(&memory, &mut work(), WalFence::Local(&f.lock), |_| Ok(
+                [3; 32]
+            ))
+            .is_err()
+    );
+    assert!(writer.is_poisoned());
+    assert_eq!(memory.used(), 0);
+    let mut calls = 0;
+    assert!(
+        writer
+            .scan_committed(&memory, &mut work(), WalFence::Local(&f.lock), |_| {
+                calls += 1;
+                Ok([3; 32])
+            })
+            .is_err()
+    );
+    assert_eq!(calls, 0);
+}
+#[test]
+fn cold_scan_never_repairs_uncommitted_tail_or_torn_guard() {
+    for tail in [true, false] {
+        let f = Fixture::new();
+        let mut writer = committed(&f);
+        let path = segment_path(&f.path(), 1);
+        if tail {
+            fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .unwrap()
+                .write_all(&[9])
+                .unwrap();
+        } else {
+            let mut bytes = fs::read(&path).unwrap();
+            bytes[HEADER_LEN + 20] ^= 1;
+            fs::write(&path, bytes).unwrap();
+        }
+        let before = fs::read(&path).unwrap();
+        let memory = MemoryBudget::new(100, 0).unwrap();
+        assert!(
+            writer
+                .scan_committed(&memory, &mut work(), WalFence::Local(&f.lock), |got| Ok(
+                    *blake3::hash(&got.payload).as_bytes()
+                ))
+                .is_err()
+        );
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert!(writer.is_poisoned());
+    }
+}
+#[test]
+fn cold_scan_uses_continuous_work_and_rejects_foreign_fence() {
+    let f = Fixture::new();
+    let mut writer = committed(&f);
+    let memory = MemoryBudget::new(100, 0).unwrap();
+    let foreign =
+        super::super::sequencer::LocalFlockSequencer::acquire(&f.root.join("foreign")).unwrap();
+    let mut calls = 0;
+    assert!(
+        writer
+            .scan_committed(&memory, &mut work(), WalFence::Local(&foreign), |_| {
+                calls += 1;
+                Ok([0; 32])
+            })
+            .is_err()
+    );
+    let mut budget = work();
+    budget.frames = 0;
+    assert!(
+        writer
+            .scan_committed(&memory, &mut budget, WalFence::Local(&f.lock), |_| {
+                calls += 1;
+                Ok([0; 32])
+            })
+            .is_err()
+    );
+    assert_eq!(calls, 0);
+    assert_eq!(memory.used(), 0);
+}

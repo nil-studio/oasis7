@@ -28,3 +28,5 @@ mod fence_identity;
 mod owned_lock;
 
 mod local_files;
+
+mod anchored_cold_read;
