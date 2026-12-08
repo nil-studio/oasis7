@@ -836,7 +836,8 @@ class SelectionPart5(unittest.TestCase):
                            '[features]\nstd=[]\nring=[]\ntls12=[]\nhidden=[]\n'),
             'Cargo.lock': 'version = 4\n',
             'build.rs': 'fn main() {}\n',
-            'src/lib.rs': '#![no_std]\nmod patched;\n#[cfg(test)]\n#[macro_use]\nmod test_macros;\n',
+            'src/lib.rs': ('#![no_std]\nmod patched;\nmod macro_fixture;\n'
+                           '#[cfg(test)]\n#[macro_use]\nmod test_macros;\n'),
             'src/patched.rs': ('pub fn anchored() {}\n'
                                'pub fn covered_removal() {}\n'
                                '#[cfg(feature = "hidden")]\n'
@@ -846,6 +847,11 @@ class SelectionPart5(unittest.TestCase):
                                'pub fn gated_alternative() {\n'
                                '    #[cfg(feature = "hidden")]\n'
                                '    if true {} else {}\n}\n'),
+            'src/macro_fixture.rs': (
+                'macro_rules! dormant { () => { pub fn opaque() -> u8 { 1 } }; }\n'
+                '#[cfg(feature = "hidden")]\n'
+                'dormant!();\n'
+            ),
             'src/test_macros.rs': (
                 'macro_rules! test_for_each_provider {\n'
                 '    ($($tt:tt)+) => { #[cfg(feature = "ring")] mod ring { $($tt)+ } };\n}\n'),
@@ -885,6 +891,11 @@ class SelectionPart5(unittest.TestCase):
             'bounded_rustls = { package = "rustls", path = "../../vendor/rustls-0.23.46", '
             'default-features = false, features = ["std", "ring"] }\n'
         )
+        release = (
+            '    env -u RUSTC_WRAPPER cargo build --locked --release '
+            '--manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+            '--no-default-features --features std,ring --lib\n'
+        )
         qualification = (
             'if [[ "$tier" == required && "$group" == rust_baseline && "$(uname -s)" == Linux '
             '&& -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then\n'
@@ -897,7 +908,8 @@ class SelectionPart5(unittest.TestCase):
             '    export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"\n'
             '    cd "$stage"\n'
             '    env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
-            '--no-default-features --features std,ring,tls12 --lib\n  )\nfi\n'
+            '--no-default-features --features std,ring,tls12 --lib\n'
+            + release + '  )\nfi\n'
         )
         driver = policy_driver.replace(qualification_entry, qualification + qualification_entry)
 
@@ -930,20 +942,21 @@ class SelectionPart5(unittest.TestCase):
         plan = selector.select(config, policy, good, profile='pr-fast')
         self.assertTrue({'rust_baseline', 'oasis7_required'}.issubset(plan['groups']))
 
-        def write_local_patch(data):
-            self.write(f'{directory}/src/patched.rs', data)
+        def write_local_patch(data, path='src/patched.rs'):
+            self.write(f'{directory}/{path}', data)
             self.write(f'{directory}/upstream-source-sha256.json', json.dumps({
                 'crate': 'rustls', 'version': '0.23.46', 'crate_archive_sha256': archive_hash,
                 'unchanged_files_sha256': hashes({name: contents for name, contents in archived.items()
-                                                  if name != 'src/patched.rs'}),
+                                                  if name != path}),
             }))
             self.write(f'{directory}/local-patch-sha256.json', json.dumps(hashes({
-                'src/patched.rs': data,
+                path: data,
             })))
 
         write_local_patch('pub fn local() {}\n')
         patched = self.commit()
         self.assertEqual(bootstrap(patched), {f'{directory}/build.rs', f'{directory}/src/lib.rs',
+                                              f'{directory}/src/macro_fixture.rs',
                                               f'{directory}/src/test_macros.rs'})
         self.assertEqual(selector.patched_vendor_bootstrap_sources(
             good, patched, [f'{directory}/src/patched.rs'], policy_ref=policy, scoped_rustls=True), set())
@@ -979,6 +992,18 @@ class SelectionPart5(unittest.TestCase):
             with self.assertRaisesRegex(selector.TestPolicyError, 'scoped Rustls .*lacks a proven.* execution tuple'):
                 selector.select(config, good, self.commit(), profile='pr-fast')
             write_local_patch(archived['src/patched.rs'].replace('anchored() {}', 'anchored() { let _ = 1; }'))
+            selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='dormant macro body never supplies expansion evidence'):
+            self.git('reset', '--hard', good)
+            macro_path = 'src/macro_fixture.rs'
+            write_local_patch(archived[macro_path].replace('opaque() -> u8 { 1 }', 'opaque() -> u8 { 2 }'),
+                              macro_path)
+            with self.assertRaisesRegex(selector.TestPolicyError, 'macro definition lacks a proven expansion route'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+            self.git('reset', '--hard', good)
+            write_local_patch(archived['src/patched.rs'].replace(
+                'anchored() {}', 'anchored() { assert!(matches!(Some(1), Some(1))); }'))
             selector.select(config, good, self.commit(), profile='pr-fast')
 
         with self.subTest(case='deletions use original ownership and cfg'):
@@ -1063,12 +1088,31 @@ class SelectionPart5(unittest.TestCase):
             with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
                 selector.select(config, bad_preparer_base, self.commit(), profile='pr-fast')
 
-        with self.subTest(case='a production-only change requires the explicit compile tuple'):
+        with self.subTest(case='release compile must already be in the pristine driver'):
             self.git('reset', '--hard', good)
-            write_local_patch(archived['src/patched.rs'] + (
-                '#[cfg(all(not(test), feature = "ring"))]\npub fn production() {}\n'
-                '#[cfg(all(not(test), not(feature = "ring")))]\npub fn fallback() {}\n'
-            ))
+            self.write('scripts/ci-tests.sh', driver.replace(release, ''))
+            dev_only_base = self.commit()
+            write_local_patch(archived['src/patched.rs'] + 'const _: () = assert!(cfg!(debug_assertions));\n')
+            with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
+                selector.select(config, dev_only_base, self.commit(), profile='pr-fast')
+            self.write('scripts/ci-tests.sh', driver)
+            with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
+                selector.select(config, dev_only_base, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='follow-up cannot downgrade release compile'):
+            self.git('reset', '--hard', good)
+            self.write('scripts/ci-tests.sh', driver.replace(release, release.replace(' --release', '')))
+            write_local_patch(archived['src/patched.rs'] + 'const _: () = assert!(cfg!(debug_assertions));\n')
+            with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='release proves production features and no-default requires its own command'):
+            self.git('reset', '--hard', good)
+            production = ('#[cfg(all(not(test), feature = "ring"))]\npub fn production() {}\n')
+            write_local_patch(archived['src/patched.rs'] + production)
+            selector.select(config, good, self.commit(), profile='pr-fast')
+            write_local_patch(archived['src/patched.rs'] + production +
+                              '#[cfg(all(not(test), not(feature = "ring")))]\npub fn fallback() {}\n')
             with self.assertRaisesRegex(selector.TestPolicyError, 'lacks a proven execution tuple'):
                 selector.select(config, good, self.commit(), profile='pr-fast')
             checks = (
@@ -1107,6 +1151,9 @@ class SelectionPart5(unittest.TestCase):
              'baseline workflow inputs differ from trusted policy'),
             ('wrong driver profile',
              lambda: self.write('scripts/ci-tests.sh', driver.replace(' --lib', ' --lib --no-run')),
+             'absent from the Linux Rust baseline driver'),
+            ('missing locked release build',
+             lambda: self.write('scripts/ci-tests.sh', driver.replace(release, '')),
              'absent from the Linux Rust baseline driver'),
             ('unreachable driver',
              lambda: self.write('scripts/ci-tests.sh', driver.replace('if [[', 'exit 0\nif [[')),

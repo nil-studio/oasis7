@@ -3894,6 +3894,9 @@ _SCOPED_RUSTLS_DEPENDENCY = {
     'features': ['std', 'ring'],
 }
 _SCOPED_RUSTLS_ENTRY = 'ci_python="$(bash "$driver_dir/find-python-with-module.sh" tomllib)"\n'
+_SCOPED_RUSTLS_UNIT_FEATURES = ('std', 'ring', 'tls12')
+_SCOPED_RUSTLS_RELEASE_FEATURES = ('std', 'ring')
+_SCOPED_RUSTLS_DEV_CHECK_FEATURES = (_SCOPED_RUSTLS_RELEASE_FEATURES, ())
 _SCOPED_RUSTLS_DRIVER = (
     'if [[ "$tier" == required && "$group" == rust_baseline && "$(uname -s)" == Linux '
     '&& -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then\n'
@@ -3906,17 +3909,17 @@ _SCOPED_RUSTLS_DRIVER = (
     '    export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"\n'
     '    cd "$stage"\n'
     '    env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
-    '--no-default-features --features std,ring,tls12 --lib\n'
+    f'--no-default-features --features {",".join(_SCOPED_RUSTLS_UNIT_FEATURES)} --lib\n'
+    '    env -u RUSTC_WRAPPER cargo build --locked --release --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+    f'--no-default-features --features {",".join(_SCOPED_RUSTLS_RELEASE_FEATURES)} --lib\n'
     '  )\n'
     'fi\n'
 )
-_SCOPED_RUSTLS_UNIT_FEATURES = ('std', 'ring', 'tls12')
-_SCOPED_RUSTLS_CHECK_FEATURES = (('std', 'ring'), ())
 _SCOPED_RUSTLS_CHECKS_DRIVER = _SCOPED_RUSTLS_DRIVER.replace(
     '  )\n', ''.join(
         '    env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
         '--no-default-features' + (' --features ' + ','.join(features) if features else '') + ' --lib\n'
-        for features in _SCOPED_RUSTLS_CHECK_FEATURES) + '  )\n')
+        for features in _SCOPED_RUSTLS_DEV_CHECK_FEATURES) + '  )\n')
 
 
 def _is_shell_ident(name):
@@ -4205,7 +4208,7 @@ def _scoped_rustls_consumer(source, root_manifest, policy_ref, *, repo=None):
         raise ScopedRustlsTopologyError('scoped Rustls requires the sole Linux WorldService path dependency')
 
 
-def _driver_executes_scoped_rustls_tests(policy_ref, candidate_driver, *, production=False, repo=None):
+def _driver_executes_scoped_rustls_tests(policy_ref, candidate_driver, *, require_dev_checks=False, repo=None):
     """Attest the complete trusted driver with only the Rustls test block added."""
     policy_driver_raw = _git_regular_blob_bytes(policy_ref, 'scripts/ci-tests.sh', repo=repo)
     if policy_driver_raw is None:
@@ -4216,7 +4219,7 @@ def _driver_executes_scoped_rustls_tests(policy_ref, candidate_driver, *, produc
         return False
     for block in (_SCOPED_RUSTLS_CHECKS_DRIVER, _SCOPED_RUSTLS_DRIVER):
         expected = expected.replace(block + anchor, anchor)
-    accepted = [_SCOPED_RUSTLS_CHECKS_DRIVER] if production else [
+    accepted = [_SCOPED_RUSTLS_CHECKS_DRIVER] if require_dev_checks else [
         _SCOPED_RUSTLS_CHECKS_DRIVER, _SCOPED_RUSTLS_DRIVER]
     # Qualification runs before Python discovery and before the driver sources
     # Viewer helpers from the candidate tree.
@@ -4282,8 +4285,10 @@ def _scoped_rustls_patch_profiles(base, policy_ref, source):
         return ()
     if not _scoped_rustls_workflow_inputs_match(policy_ref, source):
         return ()
+    base_driver = _git_regular_blob_bytes(base, 'scripts/ci-tests.sh')
     driver = _git_regular_blob_bytes(source, 'scripts/ci-tests.sh')
-    if not driver or not _driver_executes_scoped_rustls_tests(policy_ref, driver.decode()):
+    if any(not blob or not _driver_executes_scoped_rustls_tests(policy_ref, blob.decode())
+           for blob in (base_driver, driver)):
         return ()
     pin = _git_regular_blob_bytes(policy_ref, _SCOPED_RUSTLS_PIN)
     if not pin:
@@ -4297,9 +4302,10 @@ def _scoped_rustls_patch_profiles(base, policy_ref, source):
         blob = _git_regular_blob_bytes(source, f'{_SCOPED_RUSTLS}/{path}')
         if blob is None or hashlib.sha256(blob).hexdigest() != files.get(path):
             return ()
-    profiles = [(True, _SCOPED_RUSTLS_UNIT_FEATURES)]
-    if _driver_executes_scoped_rustls_tests(policy_ref, driver.decode(), production=True):
-        profiles.extend((False, features) for features in _SCOPED_RUSTLS_CHECK_FEATURES)
+    profiles = [(True, _SCOPED_RUSTLS_UNIT_FEATURES), (False, _SCOPED_RUSTLS_RELEASE_FEATURES)]
+    if _driver_executes_scoped_rustls_tests(policy_ref, driver.decode(), require_dev_checks=True):
+        profiles.extend((False, features) for features in _SCOPED_RUSTLS_DEV_CHECK_FEATURES
+                        if features != _SCOPED_RUSTLS_RELEASE_FEATURES)
     return profiles
 
 
@@ -5446,7 +5452,36 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                      if gate == attribute and recipient == owner]
         return scoped_rustls_positions_prove(path, positions, attribute, owner, test_only=test_only)
 
+    def scoped_rustls_macro_definitions(info):
+        tokens, closing = info[7:9]
+        definitions = []
+        attributes_ending = {end: start - 1 for start, end in closing.items()
+                             if start > 0 and tokens[start][1] == '[' and tokens[start - 1][1] == '#'}
+        for index, (kind, value, _) in enumerate(tokens):
+            if kind != 'identifier':
+                continue
+            keyword = value.removeprefix('r#')
+            if keyword == 'macro_rules' and index + 3 in closing and tokens[index + 1][1] == '!':
+                name, body = index + 2, index + 3
+            elif keyword == 'macro' and index + 2 < len(tokens):
+                name, body = index + 1, index + 2
+                if tokens[body][1] == '(' and body in closing:
+                    body = closing[body] + 1
+            else:
+                continue
+            if tokens[name][0] == 'identifier' and body in closing:
+                start = index
+                while start - 1 in attributes_ending:
+                    start = attributes_ending[start - 1]
+                definitions.append(tuple((kind, value) for kind, value, _ in tokens[start:closing[body] + 1]))
+        return definitions
+
     def scoped_rustls_body_proves(path, before, after, *, original=False):
+        # A compiled definition is no evidence that its expansion ran in any
+        # attested profile. Compare whole definitions before aligning bodies;
+        # repeated tokens elsewhere cannot hide an altered matcher or arm.
+        if scoped_rustls_macro_definitions(before) != scoped_rustls_macro_definitions(after):
+            raise TestPolicyError('scoped Rustls macro definition lacks a proven expansion route: ' + path)
         previous, current = [tuple((kind, value) for kind, value, _ in info[7])
                              for info in (before, after)]
         positions = []
