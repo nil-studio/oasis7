@@ -508,24 +508,74 @@ fn normalize_public_key(raw: &str) -> Result<String, ClientSigningError> {
 }
 
 fn decode_hex_array<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], ClientSigningError> {
-    let bytes = hex::decode(raw).map_err(|err| {
-        ClientSigningError::InvalidRequest(format!("decode {label} failed: {err}"))
-    })?;
-    if bytes.len() != N {
-        return Err(ClientSigningError::InvalidRequest(format!(
-            "{label} length mismatch: expected {N} bytes, got {}",
-            bytes.len()
-        )));
+    decode_fixed_signing_hex(raw, label).map_err(ClientSigningError::InvalidRequest)
+}
+
+// Preserve hex::decode's error order (odd length, first invalid byte, then
+// decoded length) without allocating an input-sized intermediate Vec.
+pub(super) fn decode_fixed_signing_hex<const N: usize>(
+    raw: &str,
+    label: &str,
+) -> Result<[u8; N], String> {
+    let invalid = |err| format!("decode {label} failed: {err}");
+    if raw.len() % 2 != 0 {
+        return Err(invalid(hex::FromHexError::OddLength));
     }
     let mut fixed = [0_u8; N];
-    fixed.copy_from_slice(bytes.as_slice());
-    Ok(fixed)
+    if raw.len() / 2 == N {
+        hex::decode_to_slice(raw, &mut fixed).map_err(invalid)?;
+        return Ok(fixed);
+    }
+    // The legacy allocating decoder reported invalid characters before the
+    // caller's length check. Scan borrowed bytes to keep that precedence.
+    for (index, byte) in raw.bytes().enumerate() {
+        if !byte.is_ascii_hexdigit() {
+            return Err(invalid(hex::FromHexError::InvalidHexCharacter {
+                c: char::from(byte),
+                index,
+            }));
+        }
+    }
+    Err(format!(
+        "{label} length mismatch: expected {N} bytes, got {}",
+        raw.len() / 2
+    ))
 }
 
 #[cfg(test)]
 mod borrowed_transfer_tests {
     use super::*;
     use oasis7_agent_api::world_action::Action;
+
+    #[test]
+    fn fixed_hex_preserves_legacy_bytes_and_error_precedence() {
+        fn legacy<const N: usize>(raw: &str) -> Result<[u8; N], String> {
+            let bytes = hex::decode(raw).map_err(|err| format!("decode key failed: {err}"))?;
+            let len = bytes.len();
+            bytes
+                .try_into()
+                .map_err(|_| format!("key length mismatch: expected {N} bytes, got {len}"))
+        }
+
+        let cases = [
+            String::new(),
+            "aB".into(),
+            "aB00".into(),
+            "aB00ff".into(),
+            "abc".into(),
+            "00g0".into(),
+            "00g000".into(),
+            "中文".into(),
+            "0é0".into(),
+            "00".repeat(4096),
+            format!("{}g0", "00".repeat(4096)),
+        ];
+        for raw in cases {
+            assert_eq!(decode_fixed_signing_hex::<2>(&raw, "key"), legacy::<2>(&raw));
+            assert_eq!(decode_fixed_signing_hex::<32>(&raw, "key"), legacy::<32>(&raw));
+            assert_eq!(decode_fixed_signing_hex::<64>(&raw, "key"), legacy::<64>(&raw));
+        }
+    }
 
     #[test]
     fn runtime_signing_view_borrows_original_transfer_strings() {
