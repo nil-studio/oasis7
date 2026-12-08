@@ -247,8 +247,12 @@ class DistfsClippyHandoff(unittest.TestCase):
                     path.write_text(json.dumps(config | {'distfs_clippy_target_keys': keys}))
                     with self.assertRaises(ValueError):
                         artifacts.load_distfs_clippy_targets(path)
+            runtime_featureless = [
+                k for k in ('runtime-lib',)
+                if k in config.get('distfs_clippy_featureless_target_keys', [])
+            ]
             path.write_text(json.dumps(config | {'distfs_clippy_target_keys': ['runtime-lib'],
-                                                  'distfs_clippy_featureless_target_keys': []}))
+                                                  'distfs_clippy_featureless_target_keys': runtime_featureless}))
             with patch.object(artifacts, 'load_distfs_clippy_targets',
                               return_value=artifacts.load_distfs_clippy_targets(path)):
                 with self.assertRaisesRegex(ValueError, 'invalid complete native DistFS Clippy handoff'):
