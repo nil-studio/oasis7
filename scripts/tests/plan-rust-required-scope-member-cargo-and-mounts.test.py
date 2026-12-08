@@ -484,8 +484,9 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
         # though it is not a reverse consumer of the retired request.
         self.write('crates/oasis7_context/build.rs', 'fn main() {}\n')
         capability = 'architecture_registry_retirement_version'
-        # Exercise the previous generation even when production enables v1.
+        # Exercise the previous generation even when production enables v1 / feature-policy scope v1.
         self.config.pop(capability, None)
+        self.config.pop('architecture_feature_policy_scope_version', None)
         self.write('scripts/ci-required-scope.json', json.dumps(self.config))
         old_policy = self.commit()
         enabled = dict(self.config, **{capability: 1})
@@ -538,6 +539,176 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
         mixed = selector.select(enabled, base, self.commit(), profile='pr-fast', policy_ref=base)
         self.assertNotIn(reason, mixed['reasons'])
         self.assertEqual(mixed['architecture']['mode'], 'full')
+
+    def test_feature_policy_scope_v1_routes_consumed_retired_mixed_rs_lock_and_exempts_reviewed_build_rs(self):
+        import hashlib
+        registry = 'scripts/cargo-dev-architecture.json'
+        path = 'crates/oasis7_runtime_host/Cargo.toml'
+        target = 'crates/oasis7_runtime/Cargo.toml'
+        owner = 'oasis7_runtime_host'
+        ctx_build = 'fn main() { println!("cargo:rerun-if-changed=Cargo.lock"); }\n'
+        self.write('crates/oasis7_context/build.rs', ctx_build)
+        ctx_sha = hashlib.sha256(ctx_build.encode('utf-8')).hexdigest()
+
+        base_host = (
+            '[package]\nname="oasis7_runtime_host"\nversion="0.1.0"\nedition="2021"\n'
+            '[dependencies]\noasis7_runtime={path="../oasis7_runtime"}\n'
+            '[dev-dependencies]\noasis7_runtime={path="../oasis7_runtime",'
+            'default-features=false,features=["alpha","beta"]}\n'
+        )
+        self.write(path, base_host)
+        self.write(target, Path(target).read_text() + '[features]\nalpha=[]\nbeta=[]\ngamma=[]\ndelta=[]\n')
+
+        def feat_entry(feature, state='active'):
+            return dict(
+                fact=['internal-dependency-feature', owner, path, 'oasis7_runtime',
+                      target, 'dev', '<unconditional>', 'oasis7_runtime', feature],
+                state=state, reason='fixture transition', owner_role='fixture',
+                issue=8620, exit_condition='retire after migration',
+            )
+
+        no_default_entry = dict(
+            fact=['internal-no-default', owner, path, 'oasis7_runtime',
+                  target, 'dev', '<unconditional>', 'oasis7_runtime'],
+            state='active', reason='no default dev request', owner_role='fixture',
+            issue=8620, exit_condition='retire after migration',
+        )
+
+        def write_registry(entries, rules=None, source_rules=None):
+            self.write(registry, json.dumps(dict(
+                revision=1,
+                rules=rules or [],
+                source_rules=source_rules or [],
+                feature_policy=dict(revision=1, entries=entries),
+            )))
+
+        capability = 'architecture_feature_policy_scope_version'
+        cfg_base = copy.deepcopy(self.config)
+        cfg_base['reviewed_member_build_scripts'] = [
+            *(e for e in cfg_base.get('reviewed_member_build_scripts', ()) if e.get('package') != 'oasis7_context'),
+            {'package': 'oasis7_context', 'script': 'crates/oasis7_context/build.rs', 'sha256': ctx_sha},
+        ]
+        base_entries = [no_default_entry, feat_entry('alpha', 'active'),
+                        feat_entry('beta', 'active'), feat_entry('gamma', 'pending')]
+        write_registry(base_entries)
+
+        legacy_cfg = copy.deepcopy(cfg_base)
+        legacy_cfg.pop(capability, None)
+        self.write('scripts/ci-required-scope.json', json.dumps(legacy_cfg))
+        old_policy = self.commit()
+
+        enabled = dict(cfg_base, **{capability: 1})
+        self.write('scripts/ci-required-scope.json', json.dumps(enabled))
+        base = self.commit()
+
+        # Positive 1: pre-approved pending -> active consumption + active retirement (#8607 pattern).
+        # Reviewed unchanged build.rs owner oasis7_context is exempted from host-reader seeds.
+        consumed_manifest = base_host.replace('features=["alpha","beta"]', 'features=["beta","gamma"]')
+        consumed_entries = [no_default_entry, feat_entry('beta', 'active'), feat_entry('gamma', 'active')]
+        self.write(path, consumed_manifest)
+        write_registry(consumed_entries)
+        consumed_head = self.commit()
+        for profile in ('pr-fast', 'main-fast'):
+            plan = selector.select(enabled, base, consumed_head, profile=profile, policy_ref=base)
+            self.assertEqual(plan['scope'], 'targeted', plan['reasons'])
+            self.assertEqual(plan['architecture']['mode'], 'targeted', plan['reasons'])
+            self.assertEqual(plan['architecture']['feature_policy_scope_version'], 1)
+            self.assertNotIn('registry_retirement_version', plan['architecture'])
+            self.assertEqual(plan['architecture']['packages'], ['oasis7_chain_runtime', 'oasis7_runtime_host'])
+            self.assertEqual(
+                plan['windows_qualification'],
+                {'version': 1, 'mode': 'targeted', 'packages': ['oasis7_chain_runtime', 'oasis7_runtime_host']},
+            )
+            for holdback_cfg, holdback_policy in (
+                (dict(enabled, **{capability: 2}), base),
+                (dict(enabled, **{capability: True}), base),
+                (enabled, old_policy),
+            ):
+                fb = selector.select(holdback_cfg, base, consumed_head, profile=profile, policy_ref=holdback_policy)
+                self.assertEqual(fb['architecture']['mode'], 'full')
+                self.assertEqual(fb['windows_qualification']['mode'], 'full')
+                self.assertNotIn('feature_policy_scope_version', fb['architecture'])
+
+        # Stale reviewed_member_build_scripts SHA-256 falls back to seeding that build.rs crate.
+        stale_sha_cfg = copy.deepcopy(enabled)
+        stale_sha_cfg['reviewed_member_build_scripts'] = [
+            {'package': 'oasis7_context', 'script': 'crates/oasis7_context/build.rs', 'sha256': '0' * 64},
+        ]
+        stale_plan = selector.select(stale_sha_cfg, base, consumed_head, profile='pr-fast', policy_ref=base)
+        self.assertEqual(stale_plan['architecture']['mode'], 'targeted')
+        self.assertIn('oasis7_context', stale_plan['architecture']['packages'])
+        self.assertEqual(stale_plan['windows_qualification']['packages'], stale_plan['architecture']['packages'])
+
+        # Explicit additional group requests never narrow architecture or Windows contracts.
+        add_plan = selector.select(enabled, base, consumed_head, additions=['net'], profile='pr-fast', policy_ref=base)
+        self.assertEqual(add_plan['architecture']['mode'], 'full')
+        self.assertEqual(add_plan['windows_qualification']['mode'], 'full')
+
+        # Candidate without deployed capability in tested_sha scripts/ci-required-scope.json fails closed.
+        self.git('checkout', '-q', consumed_head)
+        self.write('scripts/ci-required-scope.json', json.dumps(legacy_cfg))
+        undeployed_tested = self.commit()
+        undeployed_plan = selector.select(enabled, base, undeployed_tested, profile='pr-fast', policy_ref=base)
+        self.assertEqual(undeployed_plan['architecture']['mode'], 'full')
+        self.assertEqual(undeployed_plan['windows_qualification']['mode'], 'full')
+
+        # Positive 2: complete dev-dependency removal + featureless internal dependency + Cargo.lock + .rs co-edit (#8611 pattern).
+        self.git('checkout', '-q', base)
+        removed_dep_manifest = (
+            '[package]\nname="oasis7_runtime_host"\nversion="0.1.0"\nedition="2021"\n'
+            '[dependencies]\noasis7_runtime={path="../oasis7_runtime"}\n'
+            'serde={workspace=true}\n'
+        )
+        updated_lock = self.BASE_LOCK.replace(
+            'dependencies = ["oasis7_runtime"]',
+            'dependencies = ["oasis7_runtime", "serde"]',
+        )
+        self.write(path, removed_dep_manifest)
+        self.write('Cargo.lock', updated_lock)
+        self.write('crates/oasis7_runtime_host/src/lib.rs', 'pub fn host() {}\n#[test]\nfn migrated() {}\n')
+        write_registry([feat_entry('gamma', 'pending')])
+        mixed_head = self.commit()
+        mixed_plan = selector.select(enabled, base, mixed_head, profile='pr-fast', policy_ref=base)
+        self.assertEqual(mixed_plan['scope'], 'targeted', mixed_plan['reasons'])
+        self.assertEqual(mixed_plan['architecture']['mode'], 'targeted', mixed_plan['reasons'])
+        self.assertEqual(mixed_plan['architecture']['feature_policy_scope_version'], 1)
+        self.assertEqual(mixed_plan['architecture']['packages'], ['oasis7_chain_runtime', 'oasis7_runtime_host'])
+        self.assertEqual(
+            mixed_plan['windows_qualification'],
+            {'version': 1, 'mode': 'targeted', 'packages': ['oasis7_chain_runtime', 'oasis7_runtime_host']},
+        )
+
+        # Negatives: new pending/active authorizations, rule/source_rule mutations, manifest/registry mismatches,
+        # and mixed build.rs or control-script edits all fail closed to full architecture + full Windows qualification.
+        negatives = (
+            ('new-pending-auth', consumed_manifest, [*consumed_entries, feat_entry('delta', 'pending')], None, None, {}),
+            ('new-active-auth', base_host.replace('["alpha","beta"]', '["alpha","beta","delta"]'),
+             [*base_entries, feat_entry('delta', 'active')], None, None, {}),
+            ('unapproved-manifest-feature', base_host.replace('["alpha","beta"]', '["beta","delta"]'),
+             consumed_entries, None, None, {}),
+            ('missing-manifest-retirement', base_host,
+             [no_default_entry, feat_entry('beta', 'active'), feat_entry('gamma', 'pending')], None, None, {}),
+            ('default-features-mismatch', consumed_manifest.replace('default-features=false,', ''),
+             consumed_entries, None, None, {}),
+            ('rules-changed', consumed_manifest, consumed_entries, [{'key': 'changed'}], None, {}),
+            ('source-rules-changed', consumed_manifest, consumed_entries, None, [{'key': 'changed'}], {}),
+            ('mixed-build-rs', consumed_manifest, consumed_entries, None, None,
+             {'crates/oasis7_runtime_host/build.rs': 'fn main() {}\n'}),
+            ('mixed-checker-py', consumed_manifest, consumed_entries, None, None,
+             {'scripts/cargo-dev-architecture.py': '# changed\n'}),
+        )
+        for name, manifest_body, reg_entries, rules, srules, extra_files in negatives:
+            with self.subTest(negative=name):
+                self.git('checkout', '-q', base)
+                self.write(path, manifest_body)
+                write_registry(reg_entries, rules=rules, source_rules=srules)
+                for extra_path, extra_body in extra_files.items():
+                    self.write(extra_path, extra_body)
+                cand = self.commit()
+                neg_plan = selector.select(enabled, base, cand, profile='pr-fast', policy_ref=base)
+                self.assertEqual(neg_plan['architecture']['mode'], 'full', name)
+                self.assertEqual(neg_plan['windows_qualification']['mode'], 'full', name)
+                self.assertNotIn('feature_policy_scope_version', neg_plan['architecture'], name)
 
 
     def test_workspace_member_manifest_and_internal_lock_edges_scope_and_include_lock_consumers(self):

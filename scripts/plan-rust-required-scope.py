@@ -675,6 +675,328 @@ def route_feature_registry_retirement(config, plan, owners, affected, graphs, co
     plan['reasons'].append('exact registry retirement; architecture builds retain old/new reverse and host consumers')
 
 
+def _extract_member_internal_feature_facts(pkg_name, directory, manifest_path, doc, ws_deps, by_dir):
+    """Project exact internal dependency feature facts for a single workspace member manifest."""
+    facts = set()
+    tables = [
+        ('normal', '<unconditional>', doc.get('dependencies', {})),
+        ('dev', '<unconditional>', doc.get('dev-dependencies', {})),
+        ('build', '<unconditional>', doc.get('build-dependencies', {})),
+    ]
+    target_map = doc.get('target')
+    if isinstance(target_map, dict):
+        for cfg_key, cfg_tbl in target_map.items():
+            if not isinstance(cfg_key, str) or not isinstance(cfg_tbl, dict):
+                return None
+            tables.append(('normal', cfg_key, cfg_tbl.get('dependencies', {})))
+            tables.append(('dev', cfg_key, cfg_tbl.get('dev-dependencies', {})))
+            tables.append(('build', cfg_key, cfg_tbl.get('build-dependencies', {})))
+    elif target_map is not None:
+        return None
+    for kind, target_cfg, tbl in tables:
+        if tbl is None:
+            continue
+        if not isinstance(tbl, dict):
+            return None
+        for alias, spec in tbl.items():
+            if not isinstance(alias, str) or not alias:
+                return None
+            if isinstance(spec, str):
+                continue
+            if not isinstance(spec, dict):
+                return None
+            pkg_key = spec.get('package', alias)
+            if not isinstance(pkg_key, str) or not pkg_key:
+                return None
+            if spec.get('workspace') is True:
+                wspec = ws_deps.get(pkg_key)
+                if not isinstance(wspec, dict) or 'path' not in wspec:
+                    continue
+                wpath = wspec['path']
+                if not isinstance(wpath, str) or not wpath or posixpath.isabs(wpath) or '\\' in wpath:
+                    return None
+                rel_dir = posixpath.normpath(wpath)
+                wdef = wspec.get('default-features', True)
+                sdef = spec.get('default-features', True)
+                if type(wdef) is not bool or type(sdef) is not bool:
+                    return None
+                uses_default = wdef and sdef
+                wfeats = wspec.get('features', [])
+                sfeats = spec.get('features', [])
+                if (not isinstance(wfeats, list) or not isinstance(sfeats, list)
+                        or any(not isinstance(v, str) or not v for v in (*wfeats, *sfeats))):
+                    return None
+                feats = list(dict.fromkeys([*wfeats, *sfeats]))
+            elif 'path' in spec:
+                spath = spec['path']
+                if not isinstance(spath, str) or not spath or posixpath.isabs(spath) or '\\' in spath:
+                    return None
+                rel_dir = posixpath.normpath(posixpath.join(directory, spath))
+                sdef = spec.get('default-features', True)
+                if type(sdef) is not bool:
+                    return None
+                uses_default = sdef
+                sfeats = spec.get('features', [])
+                if not isinstance(sfeats, list) or any(not isinstance(v, str) or not v for v in sfeats):
+                    return None
+                feats = list(dict.fromkeys(sfeats))
+            else:
+                continue
+            dep_member = by_dir.get(rel_dir)
+            if dep_member is None:
+                continue
+            if dep_member[0] != pkg_key:
+                return None
+            opt = spec.get('optional', False)
+            if type(opt) is not bool:
+                return None
+            edge = (pkg_name, manifest_path, dep_member[0], dep_member[1], kind, target_cfg, alias)
+            if opt:
+                facts.add(('internal-optional', *edge))
+            if not uses_default:
+                facts.add(('internal-no-default', *edge))
+            for feat in feats:
+                facts.add(('internal-dependency-feature', *edge, feat))
+    return facts
+
+
+def route_feature_policy_scope(config, plan, paths, affected, graphs, graph_refs,
+                               comparisons, source_inputs, member_manifests, *,
+                               additions=(), snapshot=None):
+    """Versioned routing for exact retired/pre-approved consumed feature_policy transitions.
+
+    Preserves full `--check-feature-policy`, all architecture graph/source rules,
+    every old or new reverse consumer of touched packages, proc-macro crates and
+    unreviewed/modified build.rs crates, while exempting SHA-256-verified
+    unchanged reviewed external-pin build.rs scripts and materializing the
+    matching independent Windows qualification package closure.
+    """
+    field = 'architecture_feature_policy_scope_version'
+    registry = 'scripts/cargo-dev-architecture.json'
+    architecture = plan.get('architecture', {})
+    unique_refs = list(dict.fromkeys(graph_refs or ()))
+    if (type(config.get(field)) is not int or config[field] != 1
+            or additions or snapshot is not None
+            or not graphs or not comparisons or len(graphs) != len(unique_refs)
+            or not paths or registry not in paths
+            or plan.get('local_inputs') is not None
+            or plan.get('scope') != 'targeted'
+            or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+            or architecture.get('mode') != 'full'
+            or plan.get('windows_qualification') != {'version': 1, 'mode': 'full', 'packages': []}
+            or not {'rust_baseline', 'cargo_tooling_contracts'}.issubset(plan.get('groups', ()))
+            or any(key in architecture for key in (
+                'build_policy', 'build_policy_version',
+                'test_profile_tiering', 'test_profile_tiering_version',
+                'registry_retirement_version', 'feature_policy_scope_version'))):
+        return False
+    try:
+        for ref in (plan['policy_sha'], plan['tested_sha']):
+            deployed = _strict_json_object(_git_regular_blob_bytes(ref, 'scripts/ci-required-scope.json'))
+            if type(deployed.get(field)) is not int or deployed[field] != 1:
+                return False
+        members_by_name = {
+            name: (directory, posixpath.join(directory, 'Cargo.toml'))
+            for name, (directory, _) in graphs[0][0].items() if directory
+        }
+        if not members_by_name:
+            return False
+        for manifests, _, embedded in graphs:
+            if {name: (directory, posixpath.join(directory, 'Cargo.toml'))
+                    for name, (directory, _) in manifests.items() if directory} != members_by_name:
+                return False
+            if (embedded.get('__symlink_sources__')
+                    or registry in embedded.get('__rust_data_readers__', {})
+                    or registry in embedded.get('__private_test_data_readers__', {})):
+                return False
+        by_dir = {directory: (name, mpath) for name, (directory, mpath) in members_by_name.items()}
+        python_inputs = python_control_inputs(config)
+        scoped_controls = config.get('scoped_control_paths', {})
+        for path in paths:
+            if path == registry or path in member_manifests:
+                continue
+            if (not path.endswith('.rs')
+                    or posixpath.basename(path) == 'build.rs'
+                    or path in scoped_controls
+                    or path in python_inputs
+                    or _matching_non_cargo_support_profiles(config, path)
+                    or any(fnmatch.fnmatchcase(path, pat) for pat in CONTROL)):
+                return False
+            for manifests, _, embedded in graphs:
+                member_dirs = {directory for directory, _ in manifests.values() if directory}
+                all_cdirs = sorted(
+                    {
+                        d for d in (*member_dirs, *embedded.get('__all_cargo_manifest_dirs__', ()))
+                        if isinstance(d, str) and d
+                    },
+                    key=len,
+                    reverse=True,
+                )
+                deepest = next((d for d in all_cdirs if path.startswith(d + '/')), None)
+                if deepest is None or deepest not in member_dirs:
+                    return False
+        if not source_inputs or any(resolve_commit(ref) not in source_inputs
+                                    for pair in comparisons for ref in pair):
+            return False
+        trusted_registry = _git_regular_blob_bytes(plan['policy_sha'], registry)
+        if trusted_registry is None:
+            return False
+        member_manifest_files = sorted(p for p in member_manifests if p != 'Cargo.lock')
+        all_reg_pairs = []
+        fact_owners = set()
+        saw_registry_delta = False
+        engine = _load_sibling_ci_engine()
+        for before, after in comparisons:
+            root_before = _git_regular_blob_bytes(before, 'Cargo.toml')
+            root_after = _git_regular_blob_bytes(after, 'Cargo.toml')
+            lock_before = _git_regular_blob_bytes(before, 'Cargo.lock')
+            lock_after = _git_regular_blob_bytes(after, 'Cargo.lock')
+            if (root_before is None or lock_before is None or lock_after is None
+                    or root_before != root_after):
+                return False
+            if lock_before != lock_after and 'Cargo.lock' not in member_manifests:
+                return False
+            root_doc = tomllib.loads(root_before.decode('utf-8'))
+            ws_table = root_doc.get('workspace')
+            if not isinstance(ws_table, dict) or ws_table.get('resolver') not in ('2', '3'):
+                return False
+            ws_deps = ws_table.get('dependencies', {})
+            if not isinstance(ws_deps, dict):
+                return False
+            old_reg = _git_regular_blob_bytes(before, registry)
+            new_reg = _git_regular_blob_bytes(after, registry)
+            if old_reg is None or new_reg is None:
+                return False
+            all_reg_pairs.append((old_reg, new_reg))
+            before_facts, after_facts = set(), set()
+            for mpath in member_manifest_files:
+                directory = posixpath.dirname(mpath)
+                owner_info = by_dir.get(directory)
+                if owner_info is None or owner_info[0] not in member_manifests[mpath][1]:
+                    return False
+                old_m = _git_regular_blob_bytes(before, mpath)
+                new_m = _git_regular_blob_bytes(after, mpath)
+                if old_m is None or new_m is None:
+                    return False
+                bf = _extract_member_internal_feature_facts(
+                    owner_info[0], directory, mpath, tomllib.loads(old_m.decode('utf-8')), ws_deps, by_dir)
+                af = _extract_member_internal_feature_facts(
+                    owner_info[0], directory, mpath, tomllib.loads(new_m.decode('utf-8')), ws_deps, by_dir)
+                if bf is None or af is None:
+                    return False
+                before_facts |= bf
+                after_facts |= af
+            actual_removed = before_facts - after_facts
+            actual_added = after_facts - before_facts
+            if old_reg == new_reg:
+                if actual_removed or actual_added:
+                    return False
+                continue
+            saw_registry_delta = True
+            pair_delta = engine.classify_feature_policy_delta(trusted_registry, [(old_reg, new_reg)])
+            if pair_delta is None:
+                return False
+            pair_retired, pair_consumed = set(pair_delta[0]), set(pair_delta[1])
+            for fact in (pair_retired | pair_consumed):
+                if (fact[0] not in ('internal-no-default', 'internal-dependency-feature')
+                        or fact[5] not in ('normal', 'dev')):
+                    return False
+                owner, owner_path, target_pkg, target_path = fact[1], fact[2], fact[3], fact[4]
+                if (members_by_name.get(owner) != (posixpath.dirname(owner_path), owner_path)
+                        or members_by_name.get(target_pkg) != (posixpath.dirname(target_path), target_path)
+                        or owner_path not in member_manifests
+                        or owner not in member_manifests[owner_path][1]):
+                    return False
+                fact_owners.add(owner)
+            if actual_removed != pair_retired or actual_added != pair_consumed:
+                return False
+        if not saw_registry_delta or engine.classify_feature_policy_delta(trusted_registry, all_reg_pairs) is None:
+            return False
+
+        exempt_build_packages = set()
+        ws_manifest_ver = config.get('workspace_member_cargo_manifest_scope_version')
+        if type(ws_manifest_ver) is int and ws_manifest_ver >= 3:
+            native_lock_producers = {
+                entry['package']
+                for entry in config.get('generated_inputs', ())
+                if isinstance(entry, dict) and isinstance(entry.get('package'), str)
+                and 'native-Cargo.lock' in entry.get('outputs', ())
+            }
+            lock_changed = 'Cargo.lock' in paths
+            all_refs = list(dict.fromkeys([
+                *(resolve_commit(r) for r in unique_refs),
+                *(resolve_commit(rev) for pair in comparisons for rev in pair),
+            ]))
+            unresolved_owners = set().union(*(
+                set(embedded.get('__unresolved_embed__', ()))
+                | set(embedded.get('__unresolved_rust_include_owners__', ()))
+                | set(embedded.get('__unresolved_rust_data_readers__', ()))
+                for _, _, embedded in graphs
+            ))
+            for entry in config.get('reviewed_member_build_scripts', ()):
+                if not (isinstance(entry, dict)
+                        and isinstance(entry.get('package'), str)
+                        and isinstance(entry.get('script'), str)
+                        and isinstance(entry.get('sha256'), str)):
+                    continue
+                pkg, rel_build, expected_sha = entry['package'], entry['script'], entry['sha256']
+                member_loc = members_by_name.get(pkg)
+                if member_loc is None or pkg in unresolved_owners:
+                    continue
+                pkg_dir, pkg_manifest = member_loc
+                if (rel_build != posixpath.join(pkg_dir, 'build.rs')
+                        or rel_build in paths
+                        or pkg_manifest in paths
+                        or (lock_changed and pkg in native_lock_producers)):
+                    continue
+                if any(manifests[pkg][1]['package'].get('build') is not None
+                       for manifests, _, _ in graphs if pkg in manifests):
+                    continue
+                if all((blob := _git_regular_blob_bytes(ref, rel_build)) is not None
+                       and hashlib.sha256(blob).hexdigest() == expected_sha
+                       for ref in all_refs):
+                    exempt_build_packages.add(pkg)
+
+        seeds = set(fact_owners) | set(affected) | set(architecture.get('packages', ()))
+        source_paths = set().union(*(info['sources'] for info in source_inputs.values()))
+        reverse = {}
+        for manifests, graph_reverse, embedded in graphs:
+            if embedded.get('__unresolved_embed__') or not seeds.issubset(manifests):
+                return False
+            possible_build_paths = source_paths | embedded.get('__symlink_sources__', set())
+            for package, (directory, manifest) in manifests.items():
+                build = manifest['package'].get('build')
+                lib = manifest.get('lib', {})
+                is_proc_macro = (
+                    lib.get('proc-macro') is True or lib.get('proc_macro') is True
+                    or 'proc-macro' in lib.get('crate-type', ())
+                    or 'proc-macro' in lib.get('crate_type', ())
+                )
+                has_build_script = (
+                    build is not False
+                    and (build is not None or posixpath.join(directory, 'build.rs') in possible_build_paths)
+                )
+                if is_proc_macro or (has_build_script and package not in exempt_build_packages):
+                    seeds.add(package)
+            for package, consumers in graph_reverse.items():
+                reverse.setdefault(package, set()).update(consumers)
+        if not seeds or not seeds.issubset(reverse):
+            return False
+        inputs = reverse_consumers(seeds, reverse)
+        if not inputs or inputs == set(reverse):
+            return False
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError, UnicodeError):
+        return False
+    scoped_packages = sorted(inputs)
+    architecture.update(mode='targeted', packages=scoped_packages, feature_policy_scope_version=1)
+    plan['windows_qualification'] = {'version': 1, 'mode': 'targeted', 'packages': scoped_packages}
+    plan['reasons'].append(
+        'scoped feature policy transition; architecture and Windows contracts retain '
+        'old/new reverse and unreviewed host consumers'
+    )
+    return True
+
+
 def _tracked_tree_paths(ref, *, repo=None):
     raw = git('ls-tree', '-r', '--name-only', '-z', ref, repo=repo)
     return tuple(entry.decode('utf-8', 'surrogateescape') for entry in raw.split(b'\0') if entry)
@@ -7268,6 +7590,7 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
         and 'build_policy' not in architecture and 'build_policy_version' not in architecture
         and 'test_profile_tiering' not in architecture and 'test_profile_tiering_version' not in architecture
         and 'registry_retirement_version' not in architecture
+        and 'feature_policy_scope_version' not in architecture
         and architecture['mode'] == 'targeted'
         and base_fast_source_guards
     )
@@ -8244,8 +8567,15 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                          scope_config_policy_changed=bool(scope_config_slice and scope_config_slice[1]),
                          member_manifest_paths=sorted(member_manifests))
         plan['windows_qualification'] = windows_qualification_contract(plan)
-        route_feature_registry_retirement(config, plan, retirement_owners, affected, graphs,
-                                          policy_comparisons, source_inputs)
+        if not route_feature_policy_scope(
+            config, plan, paths, affected, graphs, graph_refs,
+            policy_comparisons, source_inputs, member_manifests,
+            additions=additions, snapshot=snapshot,
+        ):
+            route_feature_registry_retirement(
+                config, plan, retirement_owners, affected, graphs,
+                policy_comparisons, source_inputs,
+            )
     return plan
 
 

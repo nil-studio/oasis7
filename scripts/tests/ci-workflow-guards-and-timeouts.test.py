@@ -876,6 +876,7 @@ class WindowsWalContract(unittest.TestCase):
             'crates/oasis7_runtime/Cargo.toml',
             'crates/oasis7_cas/src/lib.rs',
             'crates/oasis7_proto/src/orthogonal_intent/mod.rs',
+            'crates/oasis7_proto/Cargo.toml',
             'Cargo.lock',
             '.github/workflows/rust.yml',
             'crates/oasis7_runtime/src/process_lock.rs',
@@ -900,6 +901,12 @@ class WindowsWalContract(unittest.TestCase):
         full_arch = dict(legacy, architecture=dict(version=1, mode='full', packages=[]))
         targeted = dict(version=1, mode='targeted', packages=[])
         self.assertFalse(self.select(dict(full_arch, windows_qualification=targeted)))
+        scoped_fp = dict(
+            legacy,
+            architecture=dict(version=1, mode='targeted', packages=['unrelated'], feature_policy_scope_version=1),
+            windows_qualification=dict(version=1, mode='targeted', packages=['unrelated']),
+        )
+        self.assertFalse(self.select(scoped_fp, changed_files=['crates/oasis7_chain_runtime/Cargo.toml']))
         for invalid in (None, {}, dict(targeted, version=2), dict(targeted, version=True),
                         dict(targeted, packages=['x', 'x']), dict(targeted, extra=True),
                         dict(targeted, mode='full')):
@@ -1343,6 +1350,10 @@ class WindowsClientQualification(unittest.TestCase):
                 'production cfg changed; scoped package and platform coverage: crates/oasis7_world_service/src/membership.rs']),
             changed_files=['crates/oasis7_world_service/src/membership.rs'],
         ))
+        self.assertFalse(self.select(plan(['oasis7_chain_runtime']),
+                                     changed_files=['crates/oasis7_chain_runtime/Cargo.toml']))
+        self.assertFalse(self.select(plan(['oasis7_executable_image']),
+                                     changed_files=['crates/oasis7_executable_image/Cargo.toml']))
         # Fail closed on non-pr-fast, unavailable marker, or empty changed-files.txt
         self.assertTrue(self.select(plan(['oasis7_world_service'], profile='main-fast'),
                                     changed_files=['crates/oasis7_world_service/src/membership.rs']))
@@ -1350,6 +1361,118 @@ class WindowsClientQualification(unittest.TestCase):
                                     changed_files=['crates/oasis7_runtime/src/domains/monetary/settlement.rs']))
         self.assertTrue(self.select(plan(['oasis7_world_service']), changed_files=['# unavailable']))
         self.assertTrue(self.select(plan(['oasis7_world_service']), changed_files=[]))
+
+    def test_windows_client_package_inventory_covers_actual_workspace_cargo_closure(self):
+        import tomllib
+        code = self.code("python3 - <<'PY_WINDOWS_CLIENT_SELECT'\n", '          PY_WINDOWS_CLIENT_SELECT')
+        tree = ast.parse(code)
+        sets = {
+            node.targets[0].id: set(ast.literal_eval(node.value))
+            for node in tree.body
+            if isinstance(node, ast.Assign)
+            and len(node.targets) == 1
+            and isinstance(node.targets[0], ast.Name)
+            and node.targets[0].id in ('direct_client_packages', 'closure_extra_packages')
+        }
+        registered = sets['direct_client_packages'] | sets['closure_extra_packages']
+        self.assertTrue(sets['direct_client_packages'].isdisjoint(sets['closure_extra_packages']))
+        self.assertNotIn('oasis7_chain_runtime', registered)
+        self.assertNotIn('oasis7_executable_image', registered)
+
+        root_doc = tomllib.loads((ROOT / 'Cargo.toml').read_text(encoding='utf-8'))
+        ws_deps = root_doc['workspace']['dependencies']
+        members = {}
+        by_dir = {}
+        for rel_dir in root_doc['workspace']['members']:
+            doc = tomllib.loads((ROOT / rel_dir / 'Cargo.toml').read_text(encoding='utf-8'))
+            name = doc['package']['name']
+            members[name] = (rel_dir, doc)
+            by_dir[rel_dir] = name
+
+        def resolve_windows_closure(seed_specs):
+            reqs = {pkg: [use_def, set()] for pkg, use_def, _ in seed_specs}
+            dev_roots = {pkg for pkg, _, inc_dev in seed_specs if inc_dev}
+            while True:
+                prev = {p: (d, frozenset(f)) for p, (d, f) in reqs.items()}
+                for pkg in list(reqs):
+                    use_def, feats = reqs[pkg]
+                    rel_dir, doc = members[pkg]
+                    fmap = doc.get('features', {})
+                    rf = set(feats) | ({'default'} if use_def and 'default' in fmap else set())
+                    fq, dep_act, sub_f = list(rf), set(), {}
+                    while fq:
+                        f = fq.pop()
+                        for token in fmap.get(f, ()):
+                            if token.startswith('dep:'):
+                                dep_act.add(token[4:])
+                            elif '/' in token:
+                                alias, sub = token.split('/', 1)
+                                weak = alias.endswith('?')
+                                alias = alias.rstrip('?')
+                                if not weak:
+                                    dep_act.add(alias)
+                                sub_f.setdefault(alias, []).append((weak, sub))
+                            else:
+                                if token not in rf:
+                                    rf.add(token)
+                                    fq.append(token)
+                                dep_act.add(token)
+                        dep_act.add(f)
+                    tables = [doc.get('dependencies', {}), doc.get('build-dependencies', {})]
+                    if pkg in dev_roots:
+                        tables.append(doc.get('dev-dependencies', {}))
+                    for cfg_key, cfg_tbl in (doc.get('target') or {}).items():
+                        if 'unix' in cfg_key and 'windows' not in cfg_key:
+                            continue
+                        tables.extend((cfg_tbl.get('dependencies', {}), cfg_tbl.get('build-dependencies', {})))
+                        if pkg in dev_roots:
+                            tables.append(cfg_tbl.get('dev-dependencies', {}))
+                    for tbl in tables:
+                        for alias, spec in (tbl or {}).items():
+                            if not isinstance(spec, dict):
+                                continue
+                            opt = spec.get('optional', False) is True
+                            if opt and alias not in dep_act:
+                                continue
+                            pkg_key = spec.get('package', alias)
+                            if spec.get('workspace') is True:
+                                wspec = ws_deps.get(pkg_key)
+                                if not (isinstance(wspec, dict) and 'path' in wspec):
+                                    continue
+                                tpkg = by_dir[wspec['path']]
+                                d_def = wspec.get('default-features', True) and spec.get('default-features', True)
+                                d_feats = set(wspec.get('features', ())) | set(spec.get('features', ()))
+                            elif 'path' in spec:
+                                tdir = os.path.normpath(os.path.join(rel_dir, spec['path'])).replace('\\', '/')
+                                if tdir not in by_dir:
+                                    continue
+                                tpkg = by_dir[tdir]
+                                d_def = spec.get('default-features', True)
+                                d_feats = set(spec.get('features', ()))
+                            else:
+                                continue
+                            for weak, sf in sub_f.get(alias, ()):
+                                if not weak or (not opt or alias in dep_act):
+                                    d_feats.add(sf)
+                            entry = reqs.setdefault(tpkg, [False, set()])
+                            entry[0] = entry[0] or d_def
+                            entry[1] |= d_feats
+                if {p: (d, frozenset(f)) for p, (d, f) in reqs.items()} == prev:
+                    break
+            return set(reqs)
+
+        direct_closure = resolve_windows_closure([
+            (pkg, True, False) for pkg in self.packages
+        ])
+        full_closure = resolve_windows_closure([
+            ('oasis7_world_service', False, False),
+            *((pkg, True, True) for pkg in self.packages),
+        ])
+        self.assertTrue(direct_closure.issubset(sets['direct_client_packages']),
+                        sorted(direct_closure - sets['direct_client_packages']))
+        self.assertTrue(full_closure.issubset(registered), sorted(full_closure - registered))
+        self.assertNotIn('oasis7_chain_runtime', full_closure)
+        self.assertNotIn('oasis7_executable_image', full_closure)
 
     def test_independent_windows_contract_preserves_client_route(self):
         for packages in ([], ['other'], list(self.packages), ['oasis7_world_service']):
@@ -1362,6 +1485,13 @@ class WindowsClientQualification(unittest.TestCase):
         full_arch = dict(legacy, architecture=dict(version=1, mode='full', packages=[]))
         targeted = dict(version=1, mode='targeted', packages=[])
         self.assertFalse(self.select(dict(full_arch, windows_qualification=targeted)))
+        scoped_chain = dict(
+            legacy,
+            architecture=dict(version=1, mode='targeted', packages=['oasis7_chain_runtime'],
+                              feature_policy_scope_version=1),
+            windows_qualification=dict(version=1, mode='targeted', packages=['oasis7_chain_runtime']),
+        )
+        self.assertFalse(self.select(scoped_chain, changed_files=['crates/oasis7_chain_runtime/Cargo.toml']))
         for invalid in (None, {}, dict(targeted, version=2), dict(targeted, version=True),
                         dict(targeted, packages=[{}]), dict(targeted, extra=True),
                         dict(targeted, mode='full')):
