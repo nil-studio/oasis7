@@ -346,6 +346,7 @@ impl BlobProvider {
     ) -> Result<VerifiedAssetReadReceipt> {
         self.read_transport_mode(current, token, false, &mut CallbackSink(deliver))
     }
+    #[cfg(test)]
     pub(crate) fn read_transport_leased(
         &self,
         current: &impl CurrentWorld,

@@ -417,11 +417,10 @@ pub(crate) fn get_request(
         if fields.get("access-control-request-method") != Some(&"GET") {
             return Err(400);
         }
-        if let Some(headers) = fields.get("access-control-request-headers") {
-            if !compact_fields::RequestedHeaders::accepts(headers, compact_fields::HeaderList::Get)
-            {
-                return Err(400);
-            }
+        if let Some(headers) = fields.get("access-control-request-headers")
+            && !compact_fields::RequestedHeaders::accepts(headers, compact_fields::HeaderList::Get)
+        {
+            return Err(400);
         }
     }
     let raw = decode_header_hex(

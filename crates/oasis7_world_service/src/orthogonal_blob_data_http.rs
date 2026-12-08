@@ -342,7 +342,6 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             } else {
                 "Content-Type, X-Oasis7-Session-Certificate"
             };
-            drop(head);
             drop(bytes);
             read::no_extra(output)?;
             *started = true;
@@ -402,7 +401,6 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         } else {
             None
         };
-        drop(head);
         drop(bytes);
         let raw = match raw {
             Some(raw) => raw,
