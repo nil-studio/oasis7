@@ -2,7 +2,7 @@
 use crate::{
     orthogonal_auth::AuthorizedBlobRead,
     orthogonal_blob::{BlobProvider, CurrentWorld, TransportAdmission, UploadPermit},
-    orthogonal_blob_read_http::{self as read, BlobReadHttp, Head, Timed},
+    orthogonal_blob_read_http::{self as read, BlobReadHttp, Head, Timed, Transport},
 };
 use oasis7_client_api::{
     orthogonal_blob_upload::{
@@ -238,27 +238,37 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 socket,
                 deadline: Instant::now() + self.get.timeout,
             };
-            let mut started = false;
-            let mut cors = String::new();
-            if let Err(status) = self.serve(&mut output, &mut started, &mut cors)
-                && !started
-            {
-                write!(
-                    output,
-                    "HTTP/1.1 {status} Rejected\r\n{cors}Content-Length: 0\r\nConnection: close\r\n{}\r\n",
-                    if status == 429 {
-                        "Retry-After: 1\r\n"
-                    } else {
-                        ""
-                    }
-                )?;
-            }
-            Ok(())
+            self.serve_transport(&mut output)
         })();
         let closed = socket.shutdown(Shutdown::Both);
         result.and(closed)
     }
-    fn serve(&self, output: &mut Timed<'_>, started: &mut bool, cors: &mut String) -> Result<()> {
+    /// Shared application carrier; TLS/H2 must supply qualified storage and
+    /// terminal delivery themselves. This method does not mint that authority.
+    pub(crate) fn serve_transport(&self, output: &mut impl Transport) -> io::Result<()> {
+        let mut started = false;
+        let mut cors = String::new();
+        if let Err(status) = self.serve(output, &mut started, &mut cors)
+            && !started
+        {
+            write!(
+                output,
+                "HTTP/1.1 {status} Rejected\r\n{cors}Content-Length: 0\r\nConnection: close\r\n{}\r\n",
+                if status == 429 {
+                    "Retry-After: 1\r\n"
+                } else {
+                    ""
+                }
+            )?;
+        }
+        Ok(())
+    }
+    fn serve(
+        &self,
+        output: &mut impl Transport,
+        started: &mut bool,
+        cors: &mut String,
+    ) -> Result<()> {
         // Lazy expiry also precedes GET/OPTIONS, so stale pending tickets cannot deny a new flow.
         let admission = self.get.admit()?;
         self.cleanup()?;
@@ -467,7 +477,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
     }
     fn reply(
         &self,
-        output: &mut Timed<'_>,
+        output: &mut impl Transport,
         started: &mut bool,
         cors: &str,
         expected: &ExpectedStorageReply,

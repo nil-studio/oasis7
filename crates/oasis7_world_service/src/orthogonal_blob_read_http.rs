@@ -28,17 +28,35 @@ pub(crate) fn storage(error: BlobError) -> u16 {
         _ => 503,
     }
 }
+/// Carrier operations used by the single data-service authorization kernel.
+/// Implementations enforce the absolute deadline and inspect already pending
+/// input without consuming or accepting a second request.
+pub(crate) trait Transport: Read + Write {
+    fn remaining(&self) -> io::Result<Duration>;
+    fn reject_extra(&mut self) -> Result<()>;
+}
+
 pub(crate) struct Timed<'a> {
     pub(crate) socket: &'a mut TcpStream,
     pub(crate) deadline: Instant,
 }
-impl Timed<'_> {
-    pub(crate) fn remaining(&self) -> io::Result<Duration> {
+impl Transport for Timed<'_> {
+    fn remaining(&self) -> io::Result<Duration> {
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return Err(io::ErrorKind::TimedOut.into());
         }
         Ok(left)
+    }
+    fn reject_extra(&mut self) -> Result<()> {
+        self.socket.set_nonblocking(true).map_err(|_| 503_u16)?;
+        let extra = self.socket.peek(&mut [0]);
+        self.socket.set_nonblocking(false).map_err(|_| 503_u16)?;
+        match extra {
+            Ok(n) if n > 0 => Err(400),
+            Err(error) if error.kind() != io::ErrorKind::WouldBlock => Err(400),
+            _ => Ok(()),
+        }
     }
 }
 impl Read for Timed<'_> {
@@ -83,7 +101,7 @@ pub(crate) fn lower_hex(value: &str, limit: usize) -> Result<Vec<u8>> {
     }
     hex::decode(value).map_err(|_| 400_u16)
 }
-pub(crate) fn read_head(input: &mut Timed<'_>) -> Result<Vec<u8>> {
+pub(crate) fn read_head(input: &mut impl Transport) -> Result<Vec<u8>> {
     let mut bytes = Vec::with_capacity(HEADER_LIMIT);
     while !bytes.ends_with(b"\r\n\r\n") {
         if bytes.len() == HEADER_LIMIT {
@@ -253,18 +271,11 @@ pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
         options,
     })
 }
-fn request(input: &mut Timed<'_>, origins: &[String], cors: &mut String) -> Result<Request> {
+fn request(input: &mut impl Transport, origins: &[String], cors: &mut String) -> Result<Request> {
     get_request(parse_head(&read_head(input)?, origins, cors, false)?)
 }
-pub(crate) fn no_extra(input: &mut Timed<'_>) -> Result<()> {
-    input.socket.set_nonblocking(true).map_err(|_| 503_u16)?;
-    let extra = input.socket.peek(&mut [0]);
-    input.socket.set_nonblocking(false).map_err(|_| 503_u16)?;
-    match extra {
-        Ok(n) if n > 0 => Err(400),
-        Err(error) if error.kind() != io::ErrorKind::WouldBlock => Err(400),
-        _ => Ok(()),
-    }
+pub(crate) fn no_extra(input: &mut impl Transport) -> Result<()> {
+    input.reject_extra()
 }
 
 #[derive(Deserialize)]
@@ -387,14 +398,19 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         result.and(closed)
     }
 
-    fn serve(&self, output: &mut Timed<'_>, started: &mut bool, cors: &mut String) -> Result<()> {
+    fn serve(
+        &self,
+        output: &mut impl Transport,
+        started: &mut bool,
+        cors: &mut String,
+    ) -> Result<()> {
         let admission = self.admit()?;
         let request = request(output, &self.origins, cors)?;
         self.serve_read(output, started, cors, request, admission, false)
     }
     pub(crate) fn serve_read(
         &self,
-        output: &mut Timed<'_>,
+        output: &mut impl Transport,
         started: &mut bool,
         cors: &mut String,
         request: Request,

@@ -1,0 +1,188 @@
+//! Physical transport backing admitted against the existing parent pool.
+//! Element children retain their own owners; this crate never adopts bare
+//! element graphs or grants protocol, World or publication authority.
+use oasis7_proto::memory_budget::{
+    MemoryBudget, MemoryClass, MemoryLimitExceeded, MemoryReservation,
+};
+use std::{
+    alloc::{Layout, alloc, dealloc},
+    mem::{self, size_of},
+    ptr::{self, NonNull},
+    slice,
+};
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error<E> {
+    Work(E),
+    Memory {
+        cause: MemoryLimitExceeded,
+        class: MemoryClass,
+    },
+    Layout,
+    Allocator,
+    ReferenceCount,
+}
+
+struct Backing {
+    ptr: NonNull<u8>,
+    layout: Layout,
+    // Released only after the physical allocation has been freed.
+    _fee: MemoryReservation,
+}
+impl Backing {
+    fn allocate<E>(budget: &MemoryBudget, layout: Layout) -> Result<Self, Error<E>> {
+        let fee = budget
+            .reserve(layout.size(), MemoryClass::Ordinary)
+            .map_err(|cause| Error::Memory {
+                cause,
+                class: MemoryClass::Ordinary,
+            })?;
+        // SAFETY: nonzero valid Layout; no observing callbacks or fallible work
+        // occur between allocation and installing the owning Backing.
+        let ptr = NonNull::new(unsafe { alloc(layout) }).ok_or(Error::Allocator)?;
+        Ok(Self {
+            ptr,
+            layout,
+            _fee: fee,
+        })
+    }
+}
+impl Drop for Backing {
+    fn drop(&mut self) {
+        // SAFETY: pointer came from alloc with this exact layout, and Buffer
+        // destroys initialized elements before dropping this field.
+        unsafe { dealloc(self.ptr.as_ptr(), self.layout) };
+    }
+}
+
+/// Exact requested backing, with no bare Vec extraction or infallible growth.
+/// `T` must already own any dynamic children before it is passed to try_push.
+pub struct Buffer<T> {
+    ptr: NonNull<T>,
+    len: usize,
+    cap: usize,
+    backing: Option<Backing>,
+    budget: MemoryBudget,
+}
+// SAFETY: ownership is exclusive like Vec; shared access exposes only &[T].
+unsafe impl<T: Send> Send for Buffer<T> {}
+unsafe impl<T: Sync> Sync for Buffer<T> {}
+impl<T> Buffer<T> {
+    pub fn new(budget: &MemoryBudget) -> Self {
+        Self {
+            ptr: NonNull::dangling(),
+            len: 0,
+            cap: if size_of::<T>() == 0 { usize::MAX } else { 0 },
+            backing: None,
+            budget: budget.clone(),
+        }
+    }
+    pub fn len(&self) -> usize {
+        self.len
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+    pub fn capacity(&self) -> usize {
+        self.cap
+    }
+    pub fn as_slice(&self) -> &[T] {
+        // SAFETY: len initialized elements; dangling is valid for empty/ZST.
+        unsafe { slice::from_raw_parts(self.ptr.as_ptr(), self.len) }
+    }
+    pub fn as_mut_slice(&mut self) -> &mut [T] {
+        // SAFETY: exclusive owner and len initialized elements.
+        unsafe { slice::from_raw_parts_mut(self.ptr.as_ptr(), self.len) }
+    }
+    /// Checks only this buffer backing, never arbitrary element children.
+    pub fn backing_uses_budget(&self, budget: &MemoryBudget) -> bool {
+        self.budget.same_pool(budget)
+    }
+    pub fn try_reserve_exact<E>(
+        &mut self,
+        additional: usize,
+        mut work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<(), Error<E>> {
+        work(1, size_of::<Self>() as u64).map_err(Error::Work)?;
+        let needed = self.len.checked_add(additional).ok_or(Error::Layout)?;
+        if needed <= self.cap {
+            return Ok(());
+        }
+        let layout = Layout::array::<T>(needed).map_err(|_| Error::Layout)?;
+        let moved = self.len.checked_mul(size_of::<T>()).ok_or(Error::Layout)?;
+        // Relocation reads each old byte and writes each replacement byte.
+        let moved_work = moved.checked_mul(2).ok_or(Error::Layout)?;
+        work(1, moved_work as u64).map_err(Error::Work)?;
+        let next = Backing::allocate(&self.budget, layout)?;
+        let next_ptr = next.ptr.cast::<T>();
+        // SAFETY: distinct new allocation has space for all initialized values.
+        // This relocates owners; old storage is deallocated without dropping T.
+        unsafe { ptr::copy_nonoverlapping(self.ptr.as_ptr(), next_ptr.as_ptr(), self.len) };
+        let old = mem::replace(&mut self.backing, Some(next));
+        self.ptr = next_ptr;
+        self.cap = needed;
+        drop(old);
+        Ok(())
+    }
+    pub fn try_push<E>(
+        &mut self,
+        value: T,
+        mut work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<(), (Error<E>, T)> {
+        let Some(write_work) = size_of::<T>().checked_mul(2) else {
+            return Err((Error::Layout, value));
+        };
+        if let Err(error) = work(1, write_work as u64) {
+            return Err((Error::Work(error), value));
+        }
+        if let Err(error) = self.try_reserve_exact(1, work) {
+            return Err((error, value));
+        }
+        // SAFETY: capacity was admitted and len<cap, including checked ZST len.
+        unsafe { self.ptr.as_ptr().add(self.len).write(value) };
+        self.len += 1;
+        Ok(())
+    }
+}
+impl<T: Copy> Buffer<T> {
+    /// Copy into independently admitted backing. Source lifetime/qualification
+    /// belongs to its producer; returned storage owns only its actual backing.
+    pub fn try_extend_from_slice<E>(
+        &mut self,
+        source: &[T],
+        mut work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<(), Error<E>> {
+        let bytes = source
+            .len()
+            .checked_mul(size_of::<T>())
+            .ok_or(Error::Layout)?;
+        let copy_work = bytes.checked_mul(2).ok_or(Error::Layout)?;
+        work(1, copy_work as u64).map_err(Error::Work)?;
+        self.try_reserve_exact(source.len(), work)?;
+        // SAFETY: source cannot alias this exclusively borrowed Buffer through
+        // its safe slice API, and the destination capacity covers every copy.
+        unsafe {
+            ptr::copy_nonoverlapping(
+                source.as_ptr(),
+                self.ptr.as_ptr().add(self.len),
+                source.len(),
+            );
+        }
+        self.len += source.len();
+        Ok(())
+    }
+}
+
+impl<T> Drop for Buffer<T> {
+    fn drop(&mut self) {
+        // SAFETY: all len elements are initialized. Slice drop's unwind cleanup
+        // destroys remaining elements; then Backing frees storage before fee.
+        unsafe { ptr::drop_in_place(ptr::slice_from_raw_parts_mut(self.ptr.as_ptr(), self.len)) };
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+mod shared;
+pub use shared::Shared;

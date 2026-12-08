@@ -829,6 +829,21 @@ Browser 数据客户端复用 `BrowserOrthogonalSigner` 的唯一已校验分区
 
 生产端真实 Fetch 流必须走受信 HTTPS/H2或H3，HTTP1已知CL只是Native路径；测试以外部Chrome实际ALPN h2、跨chunk大对象、跨源CORS和实际BlobDataHttp/LocalCAS闭环。薄测试网关只作H2到已知CL协议适配，按背压转发、精确计数并保留最后一字节至H2 END_STREAM，防断流时下游提前认可EOF；fixture自签TLS信任设置、Node heap/HPACK/window均不构成production资格。生产gateway另须与同一8header/16slot/8MiB owner完成实际TLS/HPACK/codec峰值与Ordinary计费证明；外部proxy、第二池或裸MemoryReservation不能免除配额。完整控制Host/WAL/closedEpoch、默认renderer和Continue验收仍由原父项承接。
 
+#### Production gateway storage and carrier boundary (#8129)
+
+The production gateway uses one `BlobDataHttp` owner and one trusted TLS listener with ALPN `http/1.1` and `h2`. The Native socket entry and the TLS carriers call the same authorization, ticket, upload and GET kernel. A carrier provides absolute-deadline reads/writes and a protocol-specific pending-input check. A TCP `peek` does not inspect decrypted TLS bytes or an H2 stream; it is never reused as that proof. H2 normalization must retain duplicate/framing evidence until the existing strict request validation has accepted it.
+
+The root workspace owns `oasis7_transport_storage`. Its storage obtains the existing provider's Ordinary reservation before requesting a physical allocation and carries that non-clone reservation with the allocation. Growth funds the entire replacement while the old backing remains live. Elements own their children; moving an element transfers its existing owners, and freeing a backing never refunds an independently live child. Error and unwind destroy initialized values and physical backing before refunding their reservations. This is requested-allocation accounting, not a process RSS, kernel-buffer or native-stack bound.
+
+Controlled dependency changes preserve the locked rustls 0.23.46 and h2 0.4.15 protocol implementation under `vendor/`, with original provenance and licenses. They are WorldService-local path dependencies rather than a global crates.io patch. Original record, handshake, HPACK and frame grammar remains authoritative. A separate admission failure must survive parsing and be checked before entering a State; it must not become a successful empty parse or a fabricated peer protocol error. A failed allocation observer after a raw allocation is insufficient: each actual field, shared backing, type-erased root and retained crypto object must own its allocation lease.
+
+The initial server profile is TLS 1.3 with an explicitly supported cryptographic provider, certificate/signature and key-exchange set. Session tickets, early data, compression and arbitrary resolver/keylog callbacks may be disabled explicitly. That profile does not reduce the CAS object domain, Native/Browser business operations or concurrency. Its provider scratch, configuration, record fragments, typed parse, State transitions, HRR and encoded flights must be closed over all reachable error paths before it is admitted as production.
+
+The 16KiB wire-header limit, 24KiB per-header admission and TLS-record limits are different quantities. A source-derived physical overlap inequality must include the actual record backing, decoded header graph, shared/control roots, queue/window structures, crypto and configuration attribution. Eight header slots, sixteen shared IO slots and the existing 8MiB parent budget remain unchanged. Header-to-IO handoff transfers the existing permit and actual owners; it cannot retain the original full aggregate charge and add a second physical payer. A measured normal handshake is not the bound.
+
+HTTP/2 flow-control credit, queue removal and application EOF are not physical terminal delivery. The original CAS tail lease and IO slot remain alive until the corresponding TLS record containing H2 END_STREAM has completed its actual socket write. RST, GOAWAY, partial write, cancellation and unknown publication outcome cannot manufacture ACK, EOF or early GC eligibility. The complete result requires real Native H1 and external Chrome H2 against this same listener, malformed record/HPACK tests, sixteen mixed streams plus overflow refusal, revocation and GC at the last-write boundary, and refund to baseline after errors. Partial storage or codec tests do not satisfy that result.
+
+
 Trace refs：O7-REQ-a15a1b8e-8b7f-4c6a-9cb5-2f949730496c、O7-REQ-728f73a0-995a-4995-a2be-ae525a08dab1；实际实施与验证归 #8248/#8250，生产gateway归 #8129 后继。
 
 #### Windows正式Native CLI安全密钥消费

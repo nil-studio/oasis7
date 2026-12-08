@@ -16,6 +16,7 @@ members = [
     "crates/oasis7_world_incremental",
     "crates/oasis7_world_projection",
     "crates/oasis7_world_service",
+    "crates/oasis7_transport_storage",
     "crates/oasis7_chain_runtime",
     "crates/oasis7_legacy_viewer_host",
     "crates/oasis7_executable_image",
@@ -58,7 +59,7 @@ members = [
     "tools/wasm_build_suite",
     "tools/wasm_module_observe",
 ]
-exclude = ["vendor/snow-0.10.0", "vendor/if-watch-3.2.2", "vendor/libp2p-quic-0.15.0", "tools/oasis7-command-center", "docker/wasm-builder"]
+exclude = ["vendor/rustls-0.23.46", "vendor/snow-0.10.0", "vendor/if-watch-3.2.2", "vendor/libp2p-quic-0.15.0", "tools/oasis7-command-center", "docker/wasm-builder"]
 resolver = "2"
 
 # Shared values are opt-in; package versions and publication policy stay local.
