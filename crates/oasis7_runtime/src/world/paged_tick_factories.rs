@@ -6,6 +6,7 @@
 use super::super::read_view::{LatestMapFee, latest};
 use super::super::{Admitted, ControlPageContext, PagedActionError, Update};
 use super::agents::pay_lookup;
+use super::factory_service::ServiceRows;
 use crate::world::World;
 use crate::{DomainEvent, WorldState};
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
@@ -16,9 +17,10 @@ use oasis7_world_state::state::factory_durability_projection::{
 use std::collections::BTreeMap;
 
 pub(super) struct FactoryRows<'a> {
-    base: &'a World,
+    pub(super) base: &'a World,
     memory: MemoryBudget,
     durability: BTreeMap<String, Update<i64>>,
+    pub(super) service: ServiceRows,
     // The update keys/values above must drop before their physical BTree nodes.
     structure: LatestMapFee,
 }
@@ -26,15 +28,24 @@ pub(super) struct FactoryRows<'a> {
 pub(super) struct FactoryRead<'a> {
     factory: &'a FactoryState,
     durability_ppm: i64,
+    paused: bool,
 }
 
-impl FactoryRead<'_> {
-    pub(super) fn factory(&self) -> &FactoryState {
+impl<'a> FactoryRead<'a> {
+    pub(super) fn factory(&self) -> &'a FactoryState {
         self.factory
     }
 
     pub(super) fn durability_ppm(&self) -> i64 {
         self.durability_ppm
+    }
+
+    pub(super) fn production_status(&self) -> crate::FactoryProductionStatus {
+        if self.paused {
+            crate::FactoryProductionStatus::Paused
+        } else {
+            self.factory.production.status
+        }
     }
 
     pub(super) fn projection(&self) -> FactoryDurabilityProjection<'_> {
@@ -52,6 +63,7 @@ impl<'a> FactoryRows<'a> {
             base,
             memory: memory.clone(),
             durability: BTreeMap::new(),
+            service: ServiceRows::default(),
             structure: LatestMapFee::default(),
         }
     }
@@ -60,7 +72,7 @@ impl<'a> FactoryRows<'a> {
         std::ptr::eq(&self.base.state.factories, &state.factories)
     }
 
-    fn qualify<C: FnMut() -> bool>(
+    pub(super) fn qualify<C: FnMut() -> bool>(
         &self,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<(), PagedActionError> {
@@ -79,6 +91,10 @@ impl<'a> FactoryRows<'a> {
     ) -> Result<Option<FactoryRead<'_>>, PagedActionError> {
         ctx.contribute(|ctx| {
             self.qualify(ctx)?;
+            let service = self.service.get(factory_id, ctx)?;
+            if service.is_some_and(|service| service.retired()) {
+                return Ok(None);
+            }
 
             // Match the native reducer's outer-key lookup first. Durability
             // overlays cannot create a Factory or repair a mismatched ID.
@@ -97,7 +113,10 @@ impl<'a> FactoryRows<'a> {
             }
             Ok(Some(FactoryRead {
                 factory,
-                durability_ppm: update.map_or(factory.durability_ppm, |value| value.value),
+                paused: service.is_some_and(|row| row.paused()),
+                durability_ppm: service
+                    .and_then(|service| service.durability())
+                    .unwrap_or_else(|| update.map_or(factory.durability_ppm, |value| value.value)),
             }))
         })
     }
@@ -165,9 +184,9 @@ impl FactoryRows<'_> {
                 return Err(invalid());
             }
             for id in self.base.state.factories.keys() {
-                let read = self.read(id, ctx)?.ok_or(PagedActionError::Invalid(
-                    "tick factory projection missing row",
-                ))?;
+                let Some(read) = self.read(id, ctx)? else {
+                    continue;
+                };
                 ctx.charge_work(
                     1,
                     std::mem::size_of::<oasis7_world_state::state::TickFactoryFields<'_>>() as u64,

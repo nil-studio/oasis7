@@ -123,6 +123,10 @@ impl<C: FnMut() -> bool> PaidBuildAdmissionRead<C> for Latest<'_> {
         Ok(self.world.state.agents.contains_key(id))
     }
 
+    fn factory_retired(&self, _: &str, _: &mut ControlPageContext<'_, C>) -> PaidResult<bool> {
+        Ok(false)
+    }
+
     fn factory_occupied(&self, _: &str, _: &mut ControlPageContext<'_, C>) -> PaidResult<bool> {
         Ok(false)
     }

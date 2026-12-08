@@ -1,0 +1,484 @@
+use super::super::build_factory::tests::{POOL_SIZE, with_frame};
+use super::*;
+use crate::{
+    Action, FactoryProductionState, RejectReason, WorldError, WorldEventBody,
+    agent_cell::AgentCell,
+    world::{
+        World,
+        paged_actions::tests::{quota, work},
+    },
+};
+use oasis7_agent_api::world_action::GeoPos;
+use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack};
+use oasis7_world_state::{agent_state::AgentState, state::FactoryProductionSnapshot};
+use std::cell::Cell;
+
+const ID: &str = "service-factory";
+const BUILDER: &str = "service-builder";
+const MAX: usize = 1 << 20;
+
+fn world() -> World {
+    let mut world = World::new();
+    world.state.agents.insert(
+        BUILDER.into(),
+        AgentCell::new(AgentState::new(BUILDER, GeoPos::new(0, 0, 0)), 0),
+    );
+    let input = MaterialLedgerId::site("input");
+    world
+        .state
+        .material_ledgers
+        .insert(input.clone(), BTreeMap::from([("hardware_part".into(), 2)]));
+    world.state.material_ledgers.insert(
+        MaterialLedgerId::World,
+        BTreeMap::from([("hardware_part".into(), 5)]),
+    );
+    world.state.industry_progress.stage = IndustryStage::ScaleOut;
+    world.state.factories.insert(
+        ID.into(),
+        FactoryState {
+            factory_id: ID.into(),
+            site_id: "site".into(),
+            builder_agent_id: BUILDER.into(),
+            spec: FactoryModuleSpec {
+                factory_id: ID.into(),
+                display_name: "service".into(),
+                tier: 1,
+                tags: Vec::new(),
+                build_cost: vec![MaterialStack::new("ore", 2), MaterialStack::new("ore", 3)],
+                build_time_ticks: 1,
+                base_power_draw: 1,
+                recipe_slots: 1,
+                throughput_bps: 10_000,
+                maintenance_per_tick: 1,
+            },
+            input_ledger: input,
+            output_ledger: MaterialLedgerId::site("output"),
+            durability_ppm: 980_000,
+            production: FactoryProductionState {
+                completed_jobs: 4,
+                last_completed_recipe_id: Some("recipe".into()),
+                same_recipe_repeat_count: 3,
+                last_completed_canonical_snapshot: Some(FactoryProductionSnapshot {
+                    recipe_id: "recipe".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            },
+            site_authority_revision: None,
+            site_location_id: None,
+            location_anchor_revision: None,
+            construction_power_profile_key: None,
+            construction_power_profile_revision: None,
+            built_at: 0,
+        },
+    );
+    world
+}
+
+fn maintain() -> Action {
+    Action::MaintainFactory {
+        operator_agent_id: BUILDER.into(),
+        factory_id: ID.into(),
+        parts: 4,
+    }
+}
+fn pause() -> Action {
+    Action::PauseFactoryProduction {
+        requester_agent_id: BUILDER.into(),
+        factory_id: ID.into(),
+        reason: "  shared reason  ".into(),
+    }
+}
+fn recycle() -> Action {
+    Action::RecycleFactory {
+        operator_agent_id: BUILDER.into(),
+        factory_id: ID.into(),
+    }
+}
+
+#[test]
+fn latest_lifecycle_matches_hot_through_requested_fallback_pause_and_retirement() {
+    let mut source = world();
+    let rebuild = Action::BuildFactory {
+        builder_agent_id: BUILDER.into(),
+        site_id: "no site needed".into(),
+        spec: source.state.factories[ID].spec.clone(),
+    };
+    for action in [maintain(), maintain(), pause(), pause(), recycle(), rebuild] {
+        source.submit_action(action);
+    }
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            let now = frame.clock.time();
+            hot.state.time = now;
+            for index in 0..6 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let expected = hot.action_to_event(&front.original).unwrap();
+                let body = if index == 5 {
+                    frame
+                        .contribute_build_factory(&front, None, MAX, |_, _| Ok(true))
+                        .unwrap()
+                        .unwrap()
+                } else {
+                    frame
+                        .contribute_factory_service(&front, MAX, |_, _| Ok(true))
+                        .unwrap()
+                        .unwrap()
+                };
+                assert_eq!(expected, WorldEventBody::Domain(body.value().clone()));
+                hot.state.apply_domain_event(body.value(), now).unwrap();
+                if index == 0 {
+                    assert!(matches!(
+                        body.value(),
+                        DomainEvent::FactoryMaintained {
+                            consume_ledger: MaterialLedgerId::World,
+                            consumed_parts: 1,
+                            ..
+                        }
+                    ));
+                }
+                if index == 2 {
+                    assert!(
+                        matches!(body.value(), DomainEvent::FactoryProductionPaused { reason, .. } if reason == "  shared reason  ")
+                    );
+                    assert_eq!(
+                        frame.factories.service.progress,
+                        Some((hot.state.industry_progress.stage, now))
+                    );
+                    assert_eq!(hot.state.factories[ID].production.completed_jobs, 4);
+                }
+                if index == 5 {
+                    assert!(
+                        matches!(body.value(), DomainEvent::ActionRejected { reason: RejectReason::RuleDenied { notes }, .. } if notes == &["factory identity is retired: service-factory"])
+                    );
+                }
+            }
+            frame
+                .contribute(|ctx| {
+                    assert!(frame.factories.read(ID, ctx)?.is_none());
+                    let receipt = frame
+                        .factories
+                        .service
+                        .get(ID, ctx)?
+                        .unwrap()
+                        .receipt
+                        .as_ref()
+                        .unwrap();
+                    assert_eq!(**receipt, hot.state.factory_recycle_receipts[ID]);
+                    assert_eq!(
+                        receipt.recovered,
+                        vec![MaterialStack::new("ore", 1), MaterialStack::new("ore", 2)]
+                    );
+                    let output = MaterialLedgerId::site("output");
+                    assert_eq!(
+                        frame.materials.raw_balance(&output, "ore", ctx)?,
+                        hot.ledger_material_balance(&output, "ore")
+                    );
+                    assert_eq!(
+                        frame.materials.raw_balance(
+                            &MaterialLedgerId::World,
+                            "hardware_part",
+                            ctx
+                        )?,
+                        4
+                    );
+                    assert_eq!(frame.agents.read(BUILDER, ctx)?.unwrap().last_active(), now);
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(
+                frame.factories.base.state.factories[ID].durability_ppm,
+                980_000
+            );
+        },
+    );
+}
+
+#[test]
+fn discarded_and_cancelled_retirement_drops_the_paid_receipt_and_all_writes() {
+    let mut source = world();
+    source.submit_action(recycle());
+    let cancelled = Cell::new(false);
+    with_frame(
+        source,
+        || cancelled.get(),
+        |frame, memory| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let before = memory.used();
+            assert!(
+                frame
+                    .contribute_factory_service(&front, MAX, |_, _| Ok(false))
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(memory.used(), before);
+            assert!(
+                frame
+                    .contribute_factory_service(&front, MAX, |body, _| {
+                        assert!(matches!(body.value(), DomainEvent::FactoryRecycled { .. }));
+                        cancelled.set(true);
+                        Ok(true)
+                    })
+                    .is_err()
+            );
+            assert_eq!(memory.used(), before);
+            let mut io = quota();
+            let mut inspect =
+                ControlPageContext::new(memory, &mut io, work(), 100_000, || false).unwrap();
+            assert!(frame.factories.read(ID, &mut inspect).unwrap().is_some());
+            assert_eq!(
+                frame
+                    .materials
+                    .raw_balance(&MaterialLedgerId::site("output"), "ore", &mut inspect)
+                    .unwrap(),
+                0
+            );
+            assert!(frame.factories.service.progress.is_none());
+        },
+    );
+}
+
+#[test]
+fn raw_replay_distinguishes_preflight_from_normalized_world_overflow() {
+    let event = DomainEvent::FactoryRecycled {
+        operator_agent_id: BUILDER.into(),
+        factory_id: ID.into(),
+        recycle_ledger: MaterialLedgerId::World,
+        recovered: vec![MaterialStack::new("ore", 1)],
+        durability_ppm: 980_000,
+    };
+    for raw in [false, true] {
+        let mut world = world();
+        world
+            .state
+            .material_ledgers
+            .remove(&MaterialLedgerId::World);
+        if raw {
+            world.state.material_ledgers.insert(
+                MaterialLedgerId::World,
+                BTreeMap::from([("ore".into(), i64::MAX)]),
+            );
+        } else {
+            world.state.materials.insert("ore".into(), i64::MAX);
+        }
+        let before = serde_json::to_vec(world.state()).unwrap();
+        let error = world.state.apply_domain_event(&event, 1).unwrap_err();
+        assert!(
+            matches!(error, WorldError::ResourceBalanceInvalid { reason } if reason.starts_with(if raw {
+                "factory recycle material preflight failed: "
+            } else {
+                "factory recycle material add failed: "
+            }))
+        );
+        assert_eq!(serde_json::to_vec(world.state()).unwrap(), before);
+    }
+}
+
+#[test]
+fn retired_replay_only_prepares_world_normalization() {
+    let mut source = world();
+    source.submit_action(recycle());
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let event = frame
+                .contribute_factory_service(&front, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            frame
+                .contribute(|ctx| {
+                    let clone = prepare_writes(
+                        event.value(),
+                        frame.clock.time() + 1,
+                        MAX,
+                        ServiceView {
+                            actors: &frame.agents,
+                            factories: &frame.factories,
+                            materials: &frame.materials,
+                            ctx,
+                        },
+                    )?
+                    .unwrap();
+                    assert!(
+                        clone.fields.is_none() && clone.actor.is_none() && clone.progress.is_none()
+                    );
+                    Ok(())
+                })
+                .unwrap();
+        },
+    );
+}
+
+#[test]
+fn outer_recycle_reservation_does_not_change_historical_direct_replay() {
+    use crate::world_rules::tests::industrial_fixture::{industrial_fixture, reserve};
+    use oasis7_world_state::state::industry_transition::PreparedIndustryEvent;
+    let mut source = World::new();
+    source.state = industrial_fixture();
+    reserve(&mut source.state);
+    let mut raw = source.state.clone();
+    let factory = &raw.factories["assembly"];
+    let event = DomainEvent::FactoryRecycled {
+        operator_agent_id: factory.builder_agent_id.clone(),
+        factory_id: "assembly".into(),
+        recycle_ledger: factory.output_ledger.clone(),
+        recovered: Vec::new(),
+        durability_ppm: factory.durability_ppm,
+    };
+    assert!(
+        matches!(PreparedIndustryEvent::prepare(&raw, &event, raw.time),
+        Err(WorldError::ResourceBalanceInvalid { reason }) if reason == "factory_capacity_reserved_by_agent_order")
+    );
+    raw.apply_domain_event(&event, raw.time).unwrap();
+    assert!(raw.retired_factory_ids.contains("assembly"));
+    assert!(!raw.factories.contains_key("assembly"));
+
+    source.submit_action(Action::RecycleFactory {
+        operator_agent_id: "missing".into(),
+        factory_id: "assembly".into(),
+    });
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let event = frame
+                .contribute_factory_service(&front, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert!(
+                matches!(event.value(), DomainEvent::ActionRejected { reason: RejectReason::RuleDenied { notes }, .. } if notes == &["factory_capacity_reserved_by_agent_order"])
+            );
+        },
+    );
+}
+
+#[test]
+fn recycle_capacity_is_paid_before_the_acceptance_gate() {
+    use oasis7_proto::memory_budget::requested_btree_bytes;
+    let run = |available: Option<usize>| {
+        let mut source = world();
+        source.submit_action(recycle());
+        with_frame(
+            source,
+            || false,
+            |frame, memory| {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let filler = available.map(|available| {
+                    let remaining = POOL_SIZE - memory.used();
+                    memory
+                        .reserve(remaining - available, MemoryClass::Ordinary)
+                        .unwrap()
+                });
+                let before = memory.used();
+                let mut at_gate = 0;
+                let result = frame.contribute_factory_service(&front, MAX, |event, ctx| {
+                    assert!(matches!(event.value(), DomainEvent::FactoryRecycled { .. }));
+                    at_gate = ctx.memory_budget().used() - before;
+                    Ok(false)
+                });
+                assert_eq!(memory.used(), before);
+                assert!(frame.factories.service.rows.is_empty());
+                drop(filler);
+                (result.is_ok(), at_gate)
+            },
+        )
+    };
+    let (ok, at_gate) = run(None);
+    assert!(ok && at_gate > 0);
+    let scratch = requested_btree_bytes::<&str, i64>(2).unwrap();
+    assert_eq!(run(Some(at_gate + scratch)), (true, at_gate));
+    assert_eq!(run(Some(at_gate + scratch - 1)), (false, 0));
+}
+
+#[test]
+fn pending_recipe_rejects_pause_before_the_non_idle_guard() {
+    use crate::world_rules::tests::industrial_fixture::{advance, industrial_fixture, reserve};
+    let mut source = World::new();
+    source.state = industrial_fixture();
+    let order = reserve(&mut source.state);
+    advance(&mut source.state, &order, 11);
+    let factory = source.state.factories.get_mut("assembly").unwrap();
+    factory.production.status = crate::FactoryProductionStatus::Paused;
+    let actor = factory.builder_agent_id.clone();
+    assert!(
+        source
+            .state
+            .pending_recipe_jobs
+            .values()
+            .any(|job| job.factory_id == "assembly")
+    );
+    source.submit_action(Action::PauseFactoryProduction {
+        requester_agent_id: actor,
+        factory_id: "assembly".into(),
+        reason: "preserve pending".into(),
+    });
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let event = frame
+                .contribute_factory_service(&front, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert!(matches!(event.value(), DomainEvent::ActionRejected {
+            reason: RejectReason::FactoryBusy { factory_id, active_jobs: 1, .. }, ..
+        } if factory_id == "assembly"));
+            assert!(frame.factories.service.rows.is_empty());
+        },
+    );
+}
+
+#[test]
+fn wrong_operator_and_foreign_original_never_write_service_rows() {
+    use oasis7_proto::memory_budget::MemoryBudget;
+    let mut source = world();
+    source.state.agents.insert(
+        "other".into(),
+        AgentCell::new(AgentState::new("other", GeoPos::new(0, 0, 0)), 0),
+    );
+    source.submit_action(Action::MaintainFactory {
+        operator_agent_id: "other".into(),
+        factory_id: ID.into(),
+        parts: 1,
+    });
+    with_frame(
+        source,
+        || false,
+        |frame, memory| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let result = frame
+                .contribute_factory_service(&front, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert!(
+                matches!(result.value(), DomainEvent::ActionRejected { reason: RejectReason::RuleDenied { notes }, .. }
+            if notes == &["maintain factory denied: operator other is not builder service-builder"])
+            );
+            drop(result);
+            let foreign = MemoryBudget::new(4096, 0).unwrap();
+            let original = foreign
+                .reserve(4096, MemoryClass::Ordinary)
+                .unwrap()
+                .retain((*front.original).clone());
+            let foreign_front = FrontData { original };
+            let before = memory.used();
+            assert!(matches!(
+                frame.contribute_factory_service(&foreign_front, MAX, |_, _| unreachable!()),
+                Err(PagedActionError::Invalid(
+                    "tick Factory service original pool"
+                ))
+            ));
+            assert_eq!(memory.used(), before);
+            assert!(frame.factories.service.rows.is_empty());
+            drop(foreign_front);
+            assert_eq!(foreign.used(), 0);
+        },
+    );
+}

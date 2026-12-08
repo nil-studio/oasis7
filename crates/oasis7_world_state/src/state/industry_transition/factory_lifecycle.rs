@@ -1,6 +1,7 @@
 use super::factory_build_start::{
     FactoryBuildStart, FactoryBuildStartError, HotFactoryBuildSource, plan_factory_build_start,
 };
+use super::factory_service::{FactoryServiceChange, hot_service_plan};
 use super::*;
 
 fn refresh_progress_without_factory(
@@ -75,58 +76,8 @@ impl PreparedFactoryLifecycle {
                     recycle_receipt: None,
                 })
             }
-            DomainEvent::FactoryMaintained {
-                operator_agent_id,
-                factory_id,
-                consume_ledger,
-                consumed_parts,
-                durability_ppm,
-            } => Self::prepare_maintained(
-                state,
-                event,
-                now,
-                operator_agent_id,
-                factory_id,
-                consume_ledger,
-                *consumed_parts,
-                *durability_ppm,
-            ),
-            DomainEvent::FactoryRecycled {
-                operator_agent_id,
-                factory_id,
-                recycle_ledger,
-                recovered,
-                durability_ppm,
-            } => {
-                let receipt = FactoryRecycleReceiptV1 {
-                    operator_agent_id: operator_agent_id.clone(),
-                    factory_id: factory_id.clone(),
-                    recycle_ledger: recycle_ledger.clone(),
-                    recovered: recovered.clone(),
-                    durability_ppm: *durability_ppm,
-                };
-                if let Some(existing) = state.factory_recycle_receipts.get(factory_id)
-                    && existing != &receipt
-                {
-                    return Err(invalid(format!(
-                        "factory recycle conflicts with persisted receipt: factory_id={factory_id}"
-                    )));
-                }
-                Self::prepare_recycled(
-                    state,
-                    event,
-                    now,
-                    operator_agent_id,
-                    factory_id,
-                    recycle_ledger,
-                    recovered,
-                )
-                .map(|mut prepared| {
-                    if !state.retired_factory_ids.contains(factory_id) {
-                        prepared.recycle_receipt = Some((factory_id.clone(), receipt));
-                    }
-                    prepared
-                })
+            DomainEvent::FactoryMaintained { .. } | DomainEvent::FactoryRecycled { .. } => {
+                Self::prepare_service(state, event, now)
             }
             _ => Err(invalid(
                 "factory lifecycle preparation requires supported event",
@@ -326,197 +277,96 @@ impl PreparedFactoryLifecycle {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn prepare_maintained(
+    fn prepare_service(
         state: &WorldState,
         event: &DomainEvent,
         now: WorldTime,
-        operator: &str,
-        factory_id: &str,
-        ledger_id: &MaterialLedgerId,
-        parts: i64,
-        durability: i64,
     ) -> Result<Self, WorldError> {
-        if state.retired_factory_ids.contains(factory_id) {
-            return Err(invalid(format!(
-                "factory maintenance targets retired identity: factory_id={factory_id}"
-            )));
-        }
-        let mut factory = state.factories.get(factory_id).cloned().ok_or_else(|| {
-            invalid(format!(
-                "factory maintenance targets unknown factory: factory_id={factory_id}"
-            ))
-        })?;
-        if factory.builder_agent_id != operator {
-            return Err(invalid(format!(
-                "factory maintenance operator mismatch: factory_id={factory_id} operator={operator} builder={} ",
-                factory.builder_agent_id
-            )));
-        }
-        if parts <= 0 {
-            return Err(invalid(format!(
-                "factory maintenance consumed_parts must be positive: factory_id={factory_id} consumed_parts={parts}"
-            )));
-        }
-        if !(0..=1_000_000).contains(&durability) {
-            return Err(invalid(format!(
-                "factory maintenance durability is out of range: factory_id={factory_id} durability_ppm={durability}"
-            )));
-        }
-        let (mut materials, world) = normalized_materials(state);
-        let world_id = MaterialLedgerId::world();
-        let available = (if ledger_id == &world_id {
-            Some(&world)
-        } else {
-            state.material_ledgers.get(ledger_id)
-        })
-        .and_then(|v| v.get("hardware_part"))
-        .copied()
-        .unwrap_or(0);
-        if available < parts {
-            return Err(invalid(format!(
-                "factory maintenance consume failed: insufficient material hardware_part: requested={parts} available={available}"
-            )));
-        }
-        let mut ledgers = BTreeMap::from([(world_id.clone(), world)]);
-        if ledger_id != &world_id {
-            ledgers.insert(
-                ledger_id.clone(),
+        let plan = hot_service_plan(state, event)?;
+        let world_id = MaterialLedgerId::World;
+        let mut ledgers =
+            BTreeMap::from([(world_id.clone(), normalized_world_materials(state).clone())]);
+        if let Some(ledger) = plan.ledger {
+            let balances = ledgers.entry(ledger.clone()).or_insert_with(|| {
                 state
                     .material_ledgers
-                    .get(ledger_id)
+                    .get(ledger)
                     .cloned()
-                    .unwrap_or_default(),
-            );
-        }
-        remove_material_balance_for_ledger(&mut ledgers, ledger_id, "hardware_part", parts)
-            .map_err(|reason| invalid(format!("factory maintenance consume failed: {reason}")))?;
-        if ledger_id == &world_id {
-            materials = ledgers[&world_id].clone();
-        }
-        factory.durability_ppm = durability;
-        let agent = state.agents.get(operator).cloned().map(|mut cell| {
-            cell.last_active = now;
-            (operator.to_string(), cell)
-        });
-        Ok(Self {
-            event: event.clone(),
-            pending: None,
-            factory: Some((factory_id.to_string(), Some(factory))),
-            settled_id: None,
-            retired_insert: None,
-            pending_recipe_deletions: BTreeSet::new(),
-            ledgers,
-            materials,
-            agent,
-            progress: None,
-            construction_receipt: None,
-            recycle_receipt: None,
-        })
-    }
-
-    fn prepare_recycled(
-        state: &WorldState,
-        event: &DomainEvent,
-        now: WorldTime,
-        operator: &str,
-        factory_id: &str,
-        ledger_id: &MaterialLedgerId,
-        recovered: &[MaterialStack],
-    ) -> Result<Self, WorldError> {
-        let (mut materials, world) = normalized_materials(state);
-        if state.retired_factory_ids.contains(factory_id) {
-            return Ok(Self {
-                event: event.clone(),
-                pending: None,
-                factory: None,
-                settled_id: None,
-                retired_insert: None,
-                pending_recipe_deletions: BTreeSet::new(),
-                ledgers: BTreeMap::from([(MaterialLedgerId::world(), world)]),
-                materials,
-                agent: state
-                    .agents
-                    .get(operator)
-                    .cloned()
-                    .map(|cell| (operator.to_string(), cell)),
-                progress: None,
-                construction_receipt: None,
-                recycle_receipt: None,
+                    .unwrap_or_default()
             });
+            for (kind, amount) in plan.material_updates() {
+                if amount == 0 {
+                    balances.remove(kind);
+                } else {
+                    balances.insert(kind.to_owned(), amount);
+                }
+            }
         }
-        let factory = state.factories.get(factory_id).ok_or_else(|| {
-            invalid(format!(
-                "factory recycle targets unknown factory: factory_id={factory_id}"
-            ))
-        })?;
-        if factory.builder_agent_id != operator {
-            return Err(invalid(format!(
-                "factory recycle operator mismatch: factory_id={factory_id} operator={operator} builder={} ",
-                factory.builder_agent_id
-            )));
-        }
-        if state
-            .pending_recipe_jobs
-            .values()
-            .any(|job| job.factory_id == factory_id)
-        {
-            return Err(invalid(format!(
-                "factory recycle targets factory with active recipe: factory_id={factory_id}"
-            )));
-        }
-        preflight_material_balance_additions(&state.material_ledgers, ledger_id, recovered)
-            .map_err(|reason| {
-                invalid(format!(
-                    "factory recycle material preflight failed: {reason}"
-                ))
-            })?;
-        let world_id = MaterialLedgerId::world();
-        let mut ledgers = BTreeMap::from([(world_id.clone(), world)]);
-        if ledger_id != &world_id {
-            ledgers.insert(
-                ledger_id.clone(),
-                state
-                    .material_ledgers
-                    .get(ledger_id)
-                    .cloned()
-                    .unwrap_or_default(),
-            );
-        }
-        for stack in recovered {
-            add_material_balance_for_ledger(&mut ledgers, ledger_id, &stack.kind, stack.amount)
-                .map_err(|reason| {
-                    invalid(format!("factory recycle material add failed: {reason}"))
-                })?;
-        }
-        if ledger_id == &world_id {
-            materials = ledgers[&world_id].clone();
-        }
-        let agent = state.agents.get(operator).cloned().map(|mut cell| {
-            cell.last_active = now;
-            (operator.to_string(), cell)
-        });
-        let mut progress = state.industry_progress.clone();
-        refresh_progress_without_factory(state, &mut progress, now, factory_id);
-        let pending_recipe_deletions = state
-            .pending_recipe_jobs
-            .iter()
-            .filter(|(_, job)| job.factory_id == factory_id)
-            .map(|(id, _)| *id)
-            .collect();
+        let mut retired_insert = None;
+        let mut recycle_receipt = None;
+        let mut progress = None;
+        let factory = match plan.change {
+            FactoryServiceChange::Maintenance { id, durability } => {
+                let mut factory = state.factories[id].clone();
+                factory.durability_ppm = durability;
+                Some((id.to_owned(), Some(factory)))
+            }
+            FactoryServiceChange::Retire { id } => {
+                retired_insert = Some(id.to_owned());
+                let mut next = state.industry_progress.clone();
+                refresh_progress_without_factory(state, &mut next, now, id);
+                progress = Some(next);
+                let DomainEvent::FactoryRecycled {
+                    operator_agent_id,
+                    factory_id,
+                    recycle_ledger,
+                    recovered,
+                    durability_ppm,
+                } = event
+                else {
+                    unreachable!("recycle event");
+                };
+                recycle_receipt = Some((
+                    id.to_owned(),
+                    FactoryRecycleReceiptV1 {
+                        operator_agent_id: operator_agent_id.clone(),
+                        factory_id: factory_id.clone(),
+                        recycle_ledger: recycle_ledger.clone(),
+                        recovered: recovered.clone(),
+                        durability_ppm: *durability_ppm,
+                    },
+                ));
+                Some((id.to_owned(), None))
+            }
+            FactoryServiceChange::AlreadyRetired => None,
+            FactoryServiceChange::Pause { .. } => unreachable!("factory service pause reducer"),
+        };
         Ok(Self {
             event: event.clone(),
             pending: None,
-            factory: Some((factory_id.to_string(), None)),
+            factory,
             settled_id: None,
-            retired_insert: Some(factory_id.to_string()),
-            pending_recipe_deletions,
+            retired_insert,
+            // The admitted recycle has already proved that no recipe references this key.
+            pending_recipe_deletions: BTreeSet::new(),
+            materials: ledgers[&world_id].clone(),
             ledgers,
-            materials,
-            agent,
-            progress: Some(progress),
+            agent: match event {
+                DomainEvent::FactoryRecycled {
+                    operator_agent_id, ..
+                } if matches!(plan.change, FactoryServiceChange::AlreadyRetired) => {
+                    // Preserve the existing projection carrier without updating activity.
+                    state
+                        .agents
+                        .get(operator_agent_id)
+                        .cloned()
+                        .map(|cell| (operator_agent_id.clone(), cell))
+                }
+                _ => plan.operator.and_then(|id| touched_agent(state, id, now)),
+            },
+            progress,
             construction_receipt: None,
-            recycle_receipt: None,
+            recycle_receipt,
         })
     }
 

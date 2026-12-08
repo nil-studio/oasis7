@@ -48,14 +48,7 @@ impl PreparedRecipeLifecycle {
                 ..
             } => {
                 let factory = state.factories.get(factory_id).cloned().map(|mut value| {
-                    value.production.status = FactoryProductionStatus::Paused;
-                    value.production.current_job_id = None;
-                    value.production.current_recipe_id = None;
-                    value.production.current_blocker_kind = None;
-                    value.production.current_blocker_detail = None;
-                    value.production.last_completed_recipe_id = None;
-                    value.production.same_recipe_repeat_count = 0;
-                    value.production.last_completed_canonical_snapshot = None;
+                    super::factory_service::pause_factory_fields(&mut value.production);
                     (factory_id.clone(), value)
                 });
                 let mut progress = state.industry_progress.clone();
