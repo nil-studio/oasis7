@@ -69,9 +69,10 @@ impl Outbound {
     // cannot improve delivery; it would only occupy the paced FIFO.
     fn pending(&self, peer: &PeerId, digest: &str) -> bool {
         self.in_flight.get(peer).is_some_and(|d| d == digest)
-            || self.queues.get(peer).is_some_and(|queue| {
-                queue.iter().any(|parcel| parcel.digest == digest)
-            })
+            || self
+                .queues
+                .get(peer)
+                .is_some_and(|queue| queue.iter().any(|parcel| parcel.digest == digest))
     }
 
     fn take_next(&mut self, peer: &PeerId) -> Option<Arc<Parcel>> {

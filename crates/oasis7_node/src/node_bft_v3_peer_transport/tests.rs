@@ -342,4 +342,3 @@ fn pending_public_retransmissions_are_coalesced_per_route_without_renewing_deadl
         assert_eq!(state.queues[&a][1].digest, state.queues[&b][0].digest);
     }
 }
-
