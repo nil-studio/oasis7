@@ -1809,6 +1809,85 @@ pub(crate) fn replication_network_error_should_keep_timeout_over_provider_gap() 
         self.assertIn('not found', res_missing[0]['reason'])
 
 
+class TrustedRuntimeSeedReferencesTests(unittest.TestCase):
+    def setUp(self):
+        self.tokenize = checker._load_rust_tokenizer(HERE.parent)
+        # The real candidate check separately proves these fixed reference
+        # sites exist; fixtures exercise rejection rather than mirror business.
+        self.client = 'crates/oasis7_client_api/src/consensus_action_wire.rs'
+        self.seed = 'crates/oasis7_client_api/src/consensus_action_wire_strict.rs'
+        self.service = 'crates/oasis7_world_service/src/consensus_action_payload_strict.rs'
+        self.sources = {
+            self.client: '''
+mod runtime_envelope_strict_impl_v1;
+pub use runtime_envelope_strict_impl_v1::decode_strict_runtime_envelope_v1;
+pub mod trusted_runtime_envelope_seed_v1 {
+    pub use super::runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1;
+}
+''',
+            self.seed: '''
+pub fn read_runtime_envelope_in_frame_v1(frame: &mut Frame, span: Span) {}
+pub fn decode_strict_runtime_envelope_v1() {
+    decode_budgeted_cbor_root(bytes, memory, work, cancelled, maximum, read_runtime_envelope_in_frame_v1,)
+}
+''',
+            self.service: '''
+use oasis7_client_api::consensus_action_wire::{
+    ConsensusActionPayloadBody as SharedBody,
+    trusted_runtime_envelope_seed_v1::read_runtime_envelope_in_frame_v1,
+};
+fn runtime_root() {
+    let runtime = read_runtime_envelope_in_frame_v1(frame, span)?;
+}
+''',
+        }
+
+    def inspect(self, sources):
+        return checker.inspect_runtime_seed_references(sources.items(), self.tokenize)
+
+    def test_real_candidate_and_valid_reference_set(self):
+        self.assertEqual([r['status'] for r in self.inspect(self.sources)], ['pass'])
+        actual = checker.inspect_runtime_seed_rule(HERE.parent)
+        self.assertEqual([r['status'] for r in actual], ['pass'])
+        self.assertEqual(actual[0]['checked_references'], 7)
+
+    def test_extra_direct_alias_glob_reexports_and_same_file_calls_fail_closed(self):
+        cases = [
+            ('other/src/lib.rs', 'fn bad() { read_runtime_envelope_in_frame_v1(f, s); }'),
+            ('other/src/lib.rs', 'use a::trusted_runtime_envelope_seed_v1 as bypass;'),
+            ('other/src/lib.rs', 'pub use a::trusted_runtime_envelope_seed_v1::*;'),
+            ('other/src/lib.rs', 'pub use a::read_runtime_envelope_in_frame_v1 as bypass;'),
+            ('other/src/lib.rs', 'use a::r#trusted_runtime_envelope_seed_v1 as bypass;'),
+            (self.service, 'fn bad() { let runtime = read_runtime_envelope_in_frame_v1(frame, span)?; }'),
+            (self.seed, 'fn bad() { let escape = read_runtime_envelope_in_frame_v1; }'),
+            (self.client, 'pub use runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1;'),
+            (self.client, 'pub use runtime_envelope_strict_impl_v1::*;'),
+        ]
+        for path, added in cases:
+            with self.subTest(path=path, added=added):
+                sources = dict(self.sources)
+                sources[path] = sources.get(path, '') + '\n' + added
+                self.assertTrue(any(r['status'] == 'violation' for r in self.inspect(sources)))
+
+    def test_reviewed_reference_cannot_be_relocated_or_replaced_by_glob(self):
+        sources = dict(self.sources)
+        sources[self.service] = sources[self.service].replace('fn runtime_root()', 'fn other_root()')
+        self.assertTrue(any(r['status'] == 'violation' for r in self.inspect(sources)))
+        sources = dict(self.sources)
+        sources[self.client] = sources[self.client].replace(
+            'pub use super::runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1;',
+            'pub use super::runtime_envelope_strict_impl_v1::*;')
+        self.assertTrue(any(r['status'] == 'violation' for r in self.inspect(sources)))
+
+    def test_comments_and_plain_strings_do_not_count_as_rust_references(self):
+        sources = dict(self.sources)
+        sources['other/src/lib.rs'] = '''
+// read_runtime_envelope_in_frame_v1
+fn note() { let _ = "trusted_runtime_envelope_seed_v1"; }
+'''
+        self.assertEqual([r['status'] for r in self.inspect(sources)], ['pass'])
+
+
 def load_tests(loader, standard_tests, pattern):
     sys.modules.setdefault('_cargo_dev_arch_base_tests', sys.modules[__name__])
     tiering_path = Path(__file__).resolve().with_name('cargo-dev-architecture-tiering.test.py')

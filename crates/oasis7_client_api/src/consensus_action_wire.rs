@@ -163,6 +163,12 @@ pub use layout::{
 // Dark #8337: native strict candidate; wire into the complete owner or retire.
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "consensus_action_wire_strict.rs"]
-mod strict;
+mod runtime_envelope_strict_impl_v1;
 #[cfg(not(target_arch = "wasm32"))]
-pub use strict::decode_strict_runtime_envelope_v1;
+pub use runtime_envelope_strict_impl_v1::decode_strict_runtime_envelope_v1;
+// Dark #8337: repository-restricted construction glue, not a consumer API.
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub mod trusted_runtime_envelope_seed_v1 {
+    pub use super::runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1;
+}
