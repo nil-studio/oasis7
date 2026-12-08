@@ -11,7 +11,7 @@ use std::mem::size_of;
 #[path = "organization_registration_reducer.rs"]
 mod reducer;
 pub(super) use reducer::{
-    borrowed_owner, check_approval, counterparty_external, select_registration,
+    borrowed_owner, check_approval, counterparty_external, own_owner, select_registration,
 };
 
 #[derive(Debug)]

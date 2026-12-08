@@ -94,7 +94,7 @@ pub(in super::super) fn fixture() -> WorldState {
     state
 }
 
-fn attach_estate(state: &mut WorldState) {
+pub(in super::super) fn attach_estate(state: &mut WorldState) {
     // Persisted keys need not match the embedded asset id sort order.
     let mut rules = WorldRulesStateV1::default();
     for (key, id) in [("first", "z-asset"), ("second", "a-asset")] {
