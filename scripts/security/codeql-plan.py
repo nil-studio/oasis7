@@ -58,6 +58,12 @@ ISSUE_METADATA_INPUTS = {
 # Exact non-Rust/non-Markdown files in fixed vendor patches. Neighboring or
 # version-bumped paths remain unregistered and fail closed until reviewed.
 VENDOR_RUST_METADATA_INPUTS = {
+    'vendor/rustls-0.23.46/.cargo_vcs_info.json',
+    'vendor/rustls-0.23.46/.clippy.toml',
+    'vendor/rustls-0.23.46/Cargo.toml.orig',
+    'vendor/rustls-0.23.46/LICENSE-APACHE',
+    'vendor/rustls-0.23.46/LICENSE-ISC',
+    'vendor/rustls-0.23.46/LICENSE-MIT',
     'vendor/snow-0.10.0/Cargo.toml.orig',
     'vendor/snow-0.10.0/LICENSE-APACHE',
     'vendor/snow-0.10.0/LICENSE-MIT',
@@ -72,6 +78,8 @@ VENDOR_RUST_METADATA_INPUTS = {
 }
 
 VENDOR_PROVENANCE_INPUTS = {
+    'vendor/rustls-0.23.46/local-patch-sha256.json',
+    'vendor/rustls-0.23.46/upstream-source-sha256.json',
     'vendor/snow-0.10.0/upstream-source-sha256.json',
     'vendor/if-watch-3.2.2/upstream-source-sha256.json',
     'vendor/libp2p-quic-0.15.0/local-patch-sha256.json',
@@ -444,7 +452,8 @@ def _classify_path(
         add('javascript-repo', path)
     elif path.startswith('.github/workflows/') or name in ('action.yml', 'action.yaml'):
         add('actions-repo', path)
-    elif path in ('scripts/ci-required-scope.json', 'scripts/cargo-dev-architecture.json'):
+    elif path in ('scripts/ci-required-scope.json', 'scripts/cargo-dev-architecture.json',
+                  'scripts/ci-rustls-0.23.46-originals.json'):
         # Fixed CI policies consumed by the Python planning/architecture
         # tools and rust.yml's selection or execution. This is not a blanket
         # JSON registration; possible Rust consumers are still added below.
