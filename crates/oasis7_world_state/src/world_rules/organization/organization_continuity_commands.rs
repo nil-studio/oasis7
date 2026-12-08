@@ -1,6 +1,6 @@
 use super::*;
 #[path = "organization_continuity_availability_commands.rs"]
-mod availability_commands;
+pub(super) mod availability_commands;
 #[path = "organization_continuity_case_commands.rs"]
 mod case_commands;
 #[path = "organization_continuity_handoff_commands.rs"]

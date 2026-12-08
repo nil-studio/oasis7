@@ -607,9 +607,7 @@
       "target_kind": "lib",
       "target_name": "oasis7_world_service",
       "default_features": false,
-      "features": [
-        "test_tier_required"
-      ],
+      "features": [],
       "cases": [
         "gameplay::qualification_tests::collect_data_qualification_is_unique_subject_bound_and_read_only",
         "formal_read_error::tests::native_absence_is_distinct_from_invalid_diagnostics",

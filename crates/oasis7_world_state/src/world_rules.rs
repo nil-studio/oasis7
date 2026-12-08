@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 mod authority;
+mod availability_work;
 pub mod ordinary_starter;
 pub use authority::verify_world_rule_authority;
 pub use ordinary_starter::*;
@@ -127,6 +128,9 @@ impl PreparedWorldRule {
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
+        if let Some(availability) = Self::prepare_hot_availability(state, event, now) {
+            return availability;
+        }
         let DomainEvent::WorldRuleCommitted {
             action_id,
             actor_id,

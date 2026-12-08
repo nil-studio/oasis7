@@ -61,7 +61,9 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
         };
     }
 
-    let mut unique_incoming = BTreeMap::<u64, (String, String, usize)>::new();
+    // The index lives only until validation and accounting finish. Borrow
+    // the original actions instead of allocating duplicate identity strings.
+    let mut unique_incoming = BTreeMap::<u64, &NodeConsensusAction>::new();
     for action in &incoming {
         if let Err(err) = action.validate() {
             if incoming_already_reserved {
@@ -70,9 +72,9 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
             return Err(node_consensus_error(err));
         }
         match unique_incoming.get(&action.action_id) {
-            Some((payload_hash, submitter_player_id, _))
-                if payload_hash == &action.payload_hash
-                    && submitter_player_id == &action.submitter_player_id => {}
+            Some(existing)
+                if existing.payload_hash == action.payload_hash
+                    && existing.submitter_player_id == action.submitter_player_id => {}
             Some(_) => {
                 if incoming_already_reserved {
                     release_action_payload_bytes(queue_bytes, incoming_bytes);
@@ -85,14 +87,7 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
                 });
             }
             None => {
-                unique_incoming.insert(
-                    action.action_id,
-                    (
-                        action.payload_hash.clone(),
-                        action.submitter_player_id.clone(),
-                        action.payload_cbor.len(),
-                    ),
-                );
+                unique_incoming.insert(action.action_id, action);
             }
         }
     }
@@ -156,8 +151,8 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
     let unique_new_bytes = match unique_incoming
         .iter()
         .filter(|(action_id, _)| !pending.contains_key(action_id))
-        .try_fold(0usize, |total, (_, (_, _, bytes))| {
-            total.checked_add(*bytes)
+        .try_fold(0usize, |total, (_, action)| {
+            total.checked_add(action.payload_cbor.len())
         }) {
         Some(bytes) => bytes,
         None => {
@@ -184,6 +179,7 @@ pub(super) fn merge_pending_consensus_actions_with_budget(
         reserve_action_payload_bytes(queue_bytes, max_queue_bytes, unique_new_bytes)?;
     }
 
+    drop(unique_incoming);
     for action in incoming {
         pending.entry(action.action_id).or_insert(action);
     }

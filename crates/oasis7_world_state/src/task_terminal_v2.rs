@@ -1,5 +1,7 @@
 //! Permanent typed terminal facts. Not an installation or signature authority.
-use oasis7_agent_api::game::{GameTaskClosedV2, GameTaskRevokeAndCloseV2};
+use oasis7_agent_api::game::{
+    GameTaskClosedV2, GameTaskRevokeAndCloseV2, task_cleanup_fence_work, task_cleanup_plan_work,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -57,7 +59,7 @@ impl TaskTerminalIndexV2 {
                 break;
             };
             let p = &record.original.request;
-            plan_work(p, work)?;
+            task_cleanup_plan_work(p, work).map_err(TaskTerminalValidationError::Callback)?;
             p.validate()
                 .map_err(TaskTerminalValidationError::Metadata)?;
             let c = &record.closed;
@@ -73,8 +75,10 @@ impl TaskTerminalIndexV2 {
                 step(work, left.len() as u64)?;
                 step(work, right.len() as u64)?;
             }
-            fence_work(&c.initial_fence, work)?;
-            fence_work(&p.permitted_branches.exact_initial_active, work)?;
+            task_cleanup_fence_work(&c.initial_fence, work)
+                .map_err(TaskTerminalValidationError::Callback)?;
+            task_cleanup_fence_work(&p.permitted_branches.exact_initial_active, work)
+                .map_err(TaskTerminalValidationError::Callback)?;
             if record.schema_revision != 2
                 || record.committed_height == 0
                 || record.committed_at_unix_ms == 0
@@ -104,113 +108,6 @@ fn step<E>(
     bytes: u64,
 ) -> Result<(), TaskTerminalValidationError<E>> {
     work(1, bytes).map_err(TaskTerminalValidationError::Callback)
-}
-// The AgentAPI validators reached here contain only fixed fields and trim/hex
-// scans. Exhaustive patterns bind this admission to their actual field graph;
-// adding a field must update the contract instead of silently escaping it.
-fn plan_work<E>(
-    p: &GameTaskRevokeAndCloseV2,
-    work: &mut impl FnMut(u64, u64) -> Result<(), E>,
-) -> Result<(), TaskTerminalValidationError<E>> {
-    use oasis7_agent_api::game::{GameOwnStopIntentV2, GameTaskCloseConditionsV2};
-    step(work, 0)?;
-    let GameTaskRevokeAndCloseV2 {
-        api_revision: _,
-        client_operation_id,
-        custody_account_id,
-        termination_plan_digest,
-        permitted_branches,
-        signer_public_key,
-        signer_generation: _,
-        signer_nonce: _,
-        revoke_generation: _,
-        revoke_nonce: _,
-        cleanup_until_ms: _,
-    } = p;
-    let GameTaskCloseConditionsV2 {
-        exact_initial_active,
-        own_stop_intent,
-    } = permitted_branches;
-    fence_work(exact_initial_active, work)?;
-    for text in [
-        client_operation_id,
-        custody_account_id,
-        termination_plan_digest,
-        signer_public_key,
-    ] {
-        step(work, text.len() as u64)?;
-    }
-    if let Some(intent) = own_stop_intent {
-        let GameOwnStopIntentV2 {
-            operation_id,
-            intent_digest,
-        } = intent;
-        step(work, operation_id.len() as u64)?;
-        step(work, intent_digest.len() as u64)?;
-    }
-    Ok(())
-}
-fn fence_work<E>(
-    f: &oasis7_agent_api::game::GameTaskFenceV1,
-    work: &mut impl FnMut(u64, u64) -> Result<(), E>,
-) -> Result<(), TaskTerminalValidationError<E>> {
-    use oasis7_agent_api::game::{GameExecutorBindingV1, GameGoalReferenceV1, GameTaskFenceV1};
-    step(work, 0)?;
-    let GameTaskFenceV1 {
-        world_id,
-        genesis_digest,
-        branch_id,
-        reorg_epoch: _,
-        agent_id,
-        owner_binding,
-        owner_generation: _,
-        owner_public_key,
-        task_id,
-        task_revision: _,
-        task_status: _,
-        latest_goal_revision: _,
-        active_goal_revision: _,
-        active_goal_reference,
-        executor_epoch: _,
-        executor_binding,
-    } = f;
-    for text in [
-        world_id,
-        genesis_digest,
-        branch_id,
-        agent_id,
-        owner_binding,
-        owner_public_key,
-        task_id,
-    ] {
-        step(work, text.len() as u64)?;
-    }
-    if let Some(reference) = active_goal_reference {
-        let GameGoalReferenceV1 {
-            goal_revision: _,
-            goal_ref,
-            prepare_operation_id,
-            publish_operation_id,
-            activation_committed_height: _,
-        } = reference;
-        step(work, 0)?;
-        for text in [goal_ref, prepare_operation_id, publish_operation_id] {
-            step(work, text.len() as u64)?;
-        }
-    }
-    if let Some(binding) = executor_binding {
-        let GameExecutorBindingV1 {
-            executor_id,
-            executor_public_key,
-            delegation_generation: _,
-            executor_epoch: _,
-        } = binding;
-        step(work, 0)?;
-        for text in [executor_id, executor_public_key] {
-            step(work, text.len() as u64)?;
-        }
-    }
-    Ok(())
 }
 #[cfg(test)]
 mod tests {
@@ -279,6 +176,31 @@ pub(crate) fn terminal_work_fixture() -> TaskTerminalIndexV2 {
 #[cfg(test)]
 mod work_tests {
     use super::*;
+    #[test]
+    fn shared_plan_work_preserves_exact_callback_sequence_and_failure() {
+        let index = terminal_work_fixture();
+        let request = &index.records["task"].original.request;
+        let expected = [0, 0, 5, 7, 4, 5, 5, 64, 4, 0, 8, 64, 5, 7, 64, 64, 4, 64];
+        let mut trace = Vec::new();
+        task_cleanup_plan_work(request, &mut |v, b| {
+            assert_eq!(v, 1);
+            trace.push(b);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        assert_eq!(trace, expected);
+        for stop in 0..expected.len() {
+            let mut calls = 0;
+            let error = task_cleanup_plan_work(request, &mut |v, b| {
+                assert_eq!((v, b), (1, expected[calls]));
+                calls += 1;
+                if calls == stop + 1 { Err(stop) } else { Ok(()) }
+            });
+            assert_eq!(error, Err(stop));
+            assert_eq!(calls, stop + 1);
+        }
+    }
+
     #[test]
     fn actual_context_cancellation_is_preserved_before_plan_scans() {
         use crate::control_page_cbor::{ControlPageContext, ControlPageError};

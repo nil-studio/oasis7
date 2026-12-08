@@ -42,6 +42,20 @@ PREFERRED_MIRRORS = (
     'http://azure.archive.ubuntu.com/ubuntu/\tpriority:4\n').encode()
 
 
+# Match complete GitHub-hosted lists, including the published AWS default
+# and the regional mirror observed on the ordinary Linux runner.
+MIRROR_PREFERENCES = {
+    RUNNER_MIRRORS: PREFERRED_MIRRORS,
+    CANONICAL_FIRST_MIRRORS: PREFERRED_MIRRORS,
+}
+AZURE_ARCHIVE = b'http://azure.archive.ubuntu.com/ubuntu/'
+for region in ('us-east-2', 'us-west-2'):
+    aws_archive = f'http://{region}.ec2.archive.ubuntu.com/ubuntu/'.encode()
+    MIRROR_PREFERENCES[RUNNER_MIRRORS.replace(AZURE_ARCHIVE, aws_archive)] = (
+        PREFERRED_MIRRORS.replace(AZURE_ARCHIVE, aws_archive)
+    )
+
+
 def prepare_runner_mirrors(path):
     """Prefer an independently hosted Ubuntu mirror; preserve source trust and fallbacks."""
     try:
@@ -53,9 +67,10 @@ def prepare_runner_mirrors(path):
         if not stat.S_ISREG(before.st_mode):
             raise RuntimeError('APT mirror list is not a regular file')
         content = stream.read(4097)
-    if content == PREFERRED_MIRRORS:
+    if content in MIRROR_PREFERENCES.values():
         return 'already_preferred'
-    if content not in (RUNNER_MIRRORS, CANONICAL_FIRST_MIRRORS):
+    preferred = MIRROR_PREFERENCES.get(content)
+    if preferred is None:
         return 'unchanged_unrecognized'
     temporary = None
     try:
@@ -63,7 +78,7 @@ def prepare_runner_mirrors(path):
             temporary = Path(stream.name)
             os.fchown(stream.fileno(), before.st_uid, before.st_gid)
             os.fchmod(stream.fileno(), stat.S_IMODE(before.st_mode))
-            stream.write(PREFERRED_MIRRORS)
+            stream.write(preferred)
         current = path.stat(follow_symlinks=False)
         identity = lambda info: (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns)
         if not stat.S_ISREG(current.st_mode) or identity(current) != identity(before):

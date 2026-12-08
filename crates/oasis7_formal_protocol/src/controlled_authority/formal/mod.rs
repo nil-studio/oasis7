@@ -34,7 +34,7 @@ pub mod durable_set_bootstrap;
 pub use durable_set_bootstrap::*;
 pub mod full_sync_issuer;
 pub use full_sync_issuer::*;
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 pub mod test_fixtures;
 #[cfg(test)]
 mod tests;

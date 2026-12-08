@@ -236,20 +236,14 @@ pub fn require_continuity_governance(
     require_governance(state, actor, proposal_key, &outer)
 }
 
-// Every availability channel and interval is independently bound by the signed preimage.
-#[allow(clippy::too_many_arguments)]
-pub fn validate_availability_certificate(
-    state: &WorldState,
-    registration: &OrganizationRegistrationV1,
-    world_binding: &str,
-    from: u64,
-    through: u64,
-    world_writes: bool,
-    notice: bool,
-    remedy: bool,
-    certificate: &GovernanceFinalityCertificate,
-) -> Result<(), WorldError> {
-    let payload_binding = (
+/// Every availability channel and interval is independently bound by this preimage.
+pub(super) fn availability_certificate_preimage<'a>(
+    registration: &'a OrganizationRegistrationV1,
+    world_binding: &'a str,
+    (from, through): (u64, u64),
+    (world_writes, notice, remedy): (bool, bool, bool),
+) -> impl Serialize + 'a {
+    (
         "oasis7.organization-continuity.availability.v1",
         world_binding,
         &registration.registration_receipt,
@@ -261,14 +255,27 @@ pub fn validate_availability_certificate(
         world_writes,
         notice,
         remedy,
-    );
-    let manifest_hash = crate::util::hash_json(&payload_binding)?;
-    let proposal_id = u64::from_str_radix(&manifest_hash[..16], 16)
-        .map_err(|_| invalid("organization_availability_proposal_id_invalid"))?;
-    if certificate.proposal_id != proposal_id {
-        return Err(invalid("organization_availability_proposal_id_mismatch"));
-    }
-    verify_world_rule_authority(state, &manifest_hash, through, certificate)
+    )
+}
+
+pub(super) fn manifest_source_receipt_matches(
+    receipt: &super::super::super::WorldRuleReceiptV1,
+    organization_id: &str,
+    deposit: &super::super::OrganizationEstateDepositV1,
+) -> bool {
+    receipt.result_id == deposit.id
+        && matches!(
+            &receipt.command,
+            WorldRuleCommandV1::DepositOrganizationEstate {
+                organization_id: id,
+                material,
+                amount,
+                held_in_trust,
+            } if id == organization_id
+                && material == &deposit.material
+                && *amount == deposit.amount
+                && *held_in_trust == deposit.held_in_trust
+        )
 }
 
 pub fn manifest_for_organization(
@@ -282,21 +289,11 @@ pub fn manifest_for_organization(
         .values()
         .filter(|deposit| deposit.organization_id == organization_id)
     {
-        if !rules.requests.values().any(|receipt| {
-            receipt.result_id == deposit.id
-                && matches!(
-                    &receipt.command,
-                    WorldRuleCommandV1::DepositOrganizationEstate {
-                        organization_id: id,
-                        material,
-                        amount,
-                        held_in_trust,
-                    } if id == organization_id
-                        && material == &deposit.material
-                        && *amount == deposit.amount
-                        && *held_in_trust == deposit.held_in_trust
-                )
-        }) {
+        if !rules
+            .requests
+            .values()
+            .any(|receipt| manifest_source_receipt_matches(receipt, organization_id, deposit))
+        {
             return Err(invalid("organization_manifest_source_receipt_missing"));
         }
         if deposit.id.is_empty()
@@ -327,8 +324,9 @@ pub fn manifest_root_for_organization(
     state: &WorldState,
     registration: &OrganizationRegistrationV1,
 ) -> Result<String, WorldError> {
-    let rules = state.world_rules.as_ref().cloned().unwrap_or_default();
-    let assets = manifest_for_organization(state, &rules, &registration.organization_id)?;
+    let empty = WorldRulesStateV1::default();
+    let rules = state.world_rules.as_ref().unwrap_or(&empty);
+    let assets = manifest_for_organization(state, rules, &registration.organization_id)?;
     manifest_commitment_root(&assets)
 }
 
