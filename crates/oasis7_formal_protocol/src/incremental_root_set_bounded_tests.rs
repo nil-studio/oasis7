@@ -46,7 +46,10 @@ fn bounded_root_set_digest_cold_cache() {
             if calls == 0 {
                 assert_eq!(memory.used(), 0);
             } else {
-                assert_eq!(memory.used(), 64 * 1024);
+                // The final digest pass borrows only the exact retained Vec;
+                // all canonical codec scratch has already been refunded.
+                assert!(memory.used() == 64 * 1024 || memory.used() < 1024);
+                assert!(memory.used() > 0);
             }
             calls += 1;
             Ok(())
@@ -187,4 +190,87 @@ fn bounded_root_set_digest_invalid_metadata_and_panic_release_scratch() {
     assert!(result.is_err());
     assert_eq!(calls.get(), 193);
     assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn bounded_canonical_bytes_exact_original_and_retained_capacity() {
+    for nonempty in [false, true] {
+        for world in ["w".to_string(), "é".repeat(128)] {
+            let mut roots = RootSetV1::empty(world, [3; 32]).unwrap();
+            roots.height = u64::MAX;
+            roots.simulation_tick = 31;
+            if nonempty {
+                for (i, root) in roots.state.iter_mut().enumerate() {
+                    root.node_root = hex::encode(blake3::hash(&[i as u8]).as_bytes());
+                    root.leaf_count = i as u64 + 1;
+                }
+            }
+            let expected = roots.canonical_bytes().unwrap();
+            let memory = MemoryBudget::new(64 * 1024, 0).unwrap();
+            let bytes = roots
+                .canonical_bytes_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| {
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(bytes.as_slice(), expected.as_slice());
+            assert_eq!(bytes.capacity(), bytes.len());
+            assert_eq!(memory.used(), bytes.capacity());
+            assert_eq!(bytes.reserved_bytes(), bytes.capacity());
+            drop(bytes);
+            assert_eq!(memory.used(), 0);
+        }
+    }
+}
+
+#[test]
+fn bounded_canonical_bytes_n_minus_one_and_n_admission() {
+    let roots = RootSetV1::empty("root-wire".into(), [4; 32]).unwrap();
+    for available in [64 * 1024 - 1, 64 * 1024] {
+        let memory = MemoryBudget::new(available, 0).unwrap();
+        let result =
+            roots.canonical_bytes_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| {
+                Ok(())
+            });
+        if available < 64 * 1024 {
+            assert!(matches!(result, Err(ExecutionError::Memory(_))));
+        } else {
+            let bytes = result.unwrap();
+            assert_eq!(memory.used(), bytes.capacity());
+            drop(bytes);
+        }
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn bounded_canonical_bytes_cancellation_preserves_cause_and_refunds_every_phase() {
+    let roots = RootSetV1::empty("root-wire".into(), [4; 32]).unwrap();
+    let memory = MemoryBudget::new(64 * 1024, 0).unwrap();
+    let mut total = 0;
+    drop(
+        roots
+            .canonical_bytes_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| {
+                total += 1;
+                Ok(())
+            })
+            .unwrap(),
+    );
+    for stop in 1..=total {
+        let mut calls = 0;
+        let result =
+            roots.canonical_bytes_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| {
+                calls += 1;
+                if calls == stop {
+                    Err(ExecutionError::ResourceLimited("wire cancelled"))
+                } else {
+                    Ok(())
+                }
+            });
+        assert!(matches!(
+            result,
+            Err(ExecutionError::ResourceLimited("wire cancelled"))
+        ));
+        assert_eq!(calls, stop);
+        assert_eq!(memory.used(), 0);
+    }
 }

@@ -22,3 +22,6 @@ pub mod issuer_evidence_server;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod stage_s1_snapshot_source;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod stage_s1_original_frame;

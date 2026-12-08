@@ -158,6 +158,21 @@ impl RootSetV1 {
         class: MemoryClass,
         work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
     ) -> Result<[u8; 32], ExecutionError> {
+        let bytes = self.canonical_bytes_bounded_with_work(memory, class, work)?;
+        work(1, bytes.len() as u64)?;
+        Ok(*blake3::hash(&bytes).as_bytes())
+    }
+
+    /// The existing canonical codec under a bounded parent phase. The returned
+    /// physical Vec retains its exact capacity fee after scratch is destroyed.
+    /// This DATA operation neither initializes the global empty-root cache nor
+    /// qualifies an execution parent or publication permission.
+    pub fn canonical_bytes_bounded_with_work(
+        &self,
+        memory: &MemoryBudget,
+        class: MemoryClass,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+    ) -> Result<ReservedValue<Vec<u8>>, ExecutionError> {
         work(1, 0)?;
         if self.world_id.is_empty()
             || self.world_id.len() > 256
@@ -168,7 +183,7 @@ impl RootSetV1 {
         // At most 257 64-byte hex strings, a geometric Vec<String> backing,
         // one marker/branch encoder, and <=1024-byte root/hex codec scratch.
         // No value table or caller-controlled graph is covered by this phase.
-        let _phase = memory.reserve(64 * 1024, class)?;
+        let mut phase = memory.reserve(64 * 1024, class)?;
         let empty = {
             let state = std::cell::RefCell::new((&mut *work, None));
             let meter = |bytes: usize| {
@@ -213,8 +228,15 @@ impl RootSetV1 {
             }
             Err(error) => return Err(error),
         };
-        work(1, bytes.len() as u64)?;
-        Ok(*blake3::hash(&bytes).as_bytes())
+        // No scratch may outlive the refund: all temporary codec errors have
+        // been consumed above; the complete transient hash table dies here.
+        drop(empty);
+        let capacity = bytes.capacity();
+        if capacity != bytes.len() {
+            return Err(ExecutionError::Invalid("canonical root Vec capacity"));
+        }
+        let output = phase.split(capacity).map_err(ExecutionError::Invalid)?;
+        Ok(output.retain(bytes))
     }
 
     /// The bounded candidate consumer already verified the Core and initialized
