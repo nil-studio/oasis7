@@ -97,9 +97,9 @@ impl TaskCleanupSubmitV2 {
         // formatted input. Admit their String and the returned refusal before
         // invoking the original predicates. Keep their pinned AST unchanged.
         const SHAPE_ERROR_BYTES: usize = 256;
-        let layout = std::mem::size_of::<Error<A::Charge>>()
-            .max(std::mem::size_of::<super::PaidServiceProtocolRefusalV1<A::Charge>>())
-            + SHAPE_ERROR_BYTES;
+        let layout = std::mem::size_of::<Error<A::Charge>>().max(std::mem::size_of::<
+            super::PaidServiceProtocolRefusalV1<A::Charge>,
+        >()) + SHAPE_ERROR_BYTES;
         source.charge_work(1, layout as u64).map_err(Error::Work)?;
         let fee = source.reserve(layout).map_err(Error::Work)?;
         if let Err(reason) = self.validate() {
