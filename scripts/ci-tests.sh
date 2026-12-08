@@ -2435,6 +2435,8 @@ run_rust_baseline() {
       export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"
       cd "$stage"
       run_cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring,tls12 --lib
+      run_cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring --lib
+      run_cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --lib
     )
   fi
   run_oasis7_required_clippy_for_group rust_baseline
