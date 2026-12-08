@@ -571,9 +571,18 @@ mod borrowed_transfer_tests {
             format!("{}g0", "00".repeat(4096)),
         ];
         for raw in cases {
-            assert_eq!(decode_fixed_signing_hex::<2>(&raw, "key"), legacy::<2>(&raw));
-            assert_eq!(decode_fixed_signing_hex::<32>(&raw, "key"), legacy::<32>(&raw));
-            assert_eq!(decode_fixed_signing_hex::<64>(&raw, "key"), legacy::<64>(&raw));
+            assert_eq!(
+                decode_fixed_signing_hex::<2>(&raw, "key"),
+                legacy::<2>(&raw)
+            );
+            assert_eq!(
+                decode_fixed_signing_hex::<32>(&raw, "key"),
+                legacy::<32>(&raw)
+            );
+            assert_eq!(
+                decode_fixed_signing_hex::<64>(&raw, "key"),
+                legacy::<64>(&raw)
+            );
         }
     }
 
