@@ -879,6 +879,8 @@ class SelectionPart5(unittest.TestCase):
         Path('scripts/ci-tests.sh').chmod(0o755)
         normalizer = 'scripts/ci-rust-cache-toolchains.py'
         self.write(normalizer, '# Trusted toolchain setup.\n')
+        formatter = 'scripts/ci-workspace-rustfmt.py'
+        self.write(formatter, '# Trusted workspace formatter.\n')
         self.write('.github/workflows/rust.yml', 'name: Trusted PR workflow\n')
         self.write('.github/workflows/rust-full.yml', 'name: Trusted full workflow\n')
         self.write('.github/actions/setup-linux-mold/setup.py', '# Trusted linker setup.\n')
@@ -1057,6 +1059,7 @@ class SelectionPart5(unittest.TestCase):
 
         for path in (
             normalizer,
+            formatter,
             '.github/workflows/rust.yml',
             '.github/actions/setup-linux-mold/setup.py',
             '.cargo/config.toml',
@@ -1230,6 +1233,9 @@ class SelectionPart5(unittest.TestCase):
              'sole Linux WorldService path dependency'),
             ('candidate cache setup before qualification',
              lambda: self.write(normalizer, '# Candidate toolchain setup.\n'),
+             'baseline workflow inputs differ from trusted policy'),
+            ('candidate formatter before qualification',
+             lambda: self.write(formatter, '# Candidate workspace formatter.\n'),
              'baseline workflow inputs differ from trusted policy'),
             ('wrong driver profile',
              lambda: self.write('scripts/ci-tests.sh', driver.replace(' --lib', ' --lib --no-run')),
