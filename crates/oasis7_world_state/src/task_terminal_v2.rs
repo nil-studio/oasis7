@@ -177,6 +177,37 @@ pub(crate) fn terminal_work_fixture() -> TaskTerminalIndexV2 {
 mod work_tests {
     use super::*;
     #[test]
+    fn shared_plan_work_preserves_exact_callback_sequence_and_failure() {
+        let index = terminal_work_fixture();
+        let request = &index.records["task"].original.request;
+        let expected = [
+            0, 0, 5, 7, 4, 5, 5, 64, 4, 0, 8, 64, 5, 7, 64, 64, 4, 64,
+        ];
+        let mut trace = Vec::new();
+        task_cleanup_plan_work(request, &mut |v, b| {
+            assert_eq!(v, 1);
+            trace.push(b);
+            Ok::<_, ()>(())
+        })
+        .unwrap();
+        assert_eq!(trace, expected);
+        for stop in 0..expected.len() {
+            let mut calls = 0;
+            let error = task_cleanup_plan_work(request, &mut |v, b| {
+                assert_eq!((v, b), (1, expected[calls]));
+                calls += 1;
+                if calls == stop + 1 {
+                    Err(stop)
+                } else {
+                    Ok(())
+                }
+            });
+            assert_eq!(error, Err(stop));
+            assert_eq!(calls, stop + 1);
+        }
+    }
+
+    #[test]
     fn actual_context_cancellation_is_preserved_before_plan_scans() {
         use crate::control_page_cbor::{ControlPageContext, ControlPageError};
         use oasis7_formal_protocol::incremental_value::{ValueIoBudget, ValueTreeError};
