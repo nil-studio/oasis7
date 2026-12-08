@@ -954,6 +954,13 @@ class SelectionPart5(unittest.TestCase):
             with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
                 selector.select(config, good, self.commit(), profile='pr-fast')
 
+        with self.subTest(case='outer driver changes cannot qualify follow-up patches'):
+            self.git('reset', '--hard', good)
+            self.write('scripts/ci-tests.sh', driver + '\nextra_helper() {\n  :\n}\n')
+            write_local_patch(archived['src/patched.rs'] + 'pub fn compiled_body() {}\n')
+            with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+
         with self.subTest(case='matching unpinned preparers cannot qualify follow-up patches'):
             self.git('reset', '--hard', good)
             self.write(preparer_path, 'print("other tree")\n')
@@ -1005,6 +1012,9 @@ class SelectionPart5(unittest.TestCase):
             ('skipped cargo execution',
              lambda: self.write('scripts/ci-tests.sh',
                                 driver.replace('  run cargo "$@"', '  true')),
+             'absent from the Linux Rust baseline driver'),
+            ('outer driver changes',
+             lambda: self.write('scripts/ci-tests.sh', driver + '\nextra_helper() {\n  :\n}\n'),
              'absent from the Linux Rust baseline driver'),
             ('unisolated fixture preparer invocation',
              lambda: self.write('scripts/ci-tests.sh', driver.replace('run python3 -I ', 'run python3 ')),

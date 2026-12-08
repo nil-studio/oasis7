@@ -4170,35 +4170,25 @@ def _scoped_rustls_consumer(source, root_manifest, *, repo=None):
 
 
 def _driver_executes_scoped_rustls_tests(policy_ref, candidate_driver, *, production=False, repo=None):
-    """Match one additive block at the same reachable baseline driver entry."""
+    """Attest the complete trusted driver with only the Rustls test block added."""
     policy_driver_raw = _git_regular_blob_bytes(policy_ref, 'scripts/ci-tests.sh', repo=repo)
     if policy_driver_raw is None:
         return False
-    policy_driver = policy_driver_raw.decode('utf-8')
-
-    def body(driver, name):
-        start = f'\n{name}() {{\n'
-        if driver.count(start) != 1:
-            return None
-        block, end, _ = driver.split(start, 1)[1].partition('\n}\n')
-        return block + '\n' if end else None
-
-    wrappers = ('run_group', 'run_cargo', 'run')
-    for name in wrappers:
-        trusted = body(policy_driver, name)
-        if trusted is None or body(candidate_driver, name) != trusted:
-            return False
-    expected = body(policy_driver, 'run_rust_baseline')
+    expected = policy_driver_raw.decode('utf-8')
+    start = '\nrun_rust_baseline() {\n'
     anchor = '  unset GITHUB_TOKEN GH_TOKEN\n'
-    if expected is None or expected.count(anchor) != 1:
+    if expected.count(start) != 1 or expected.count(anchor) != 1:
+        return False
+    baseline, end, _ = expected.split(start, 1)[1].partition('\n}\n')
+    if not end or anchor not in baseline + '\n':
         return False
     for block in (_SCOPED_RUSTLS_CHECKS_DRIVER, _SCOPED_RUSTLS_DRIVER):
         expected = expected.replace(anchor + block, anchor)
-    candidate = body(candidate_driver, 'run_rust_baseline')
     accepted = [_SCOPED_RUSTLS_CHECKS_DRIVER] if production else [
         _SCOPED_RUSTLS_CHECKS_DRIVER, _SCOPED_RUSTLS_DRIVER]
-    return (any(candidate_driver.count(block) == 1 and candidate == expected.replace(anchor, anchor + block)
-                for block in accepted)
+    # Top-level shell definitions and initialization can change dispatch or
+    # command resolution without touching any selected function body.
+    return (any(candidate_driver == expected.replace(anchor, anchor + block) for block in accepted)
             and _driver_executes_vendor_manifest_tests(candidate_driver, _SCOPED_RUSTLS))
 
 
