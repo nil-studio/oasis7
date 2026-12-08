@@ -1,11 +1,16 @@
-//! Test-only facade for the staged Formal signed-fixture migration.
+//! Test-only signed Formal fixtures instantiated from the single source owner.
 //! Production crates must not depend on this package outside their explicit
-//! test-only boundaries. The authoritative fixture and frozen bytes remain in
-//! Formal Protocol until the final cutover.
+//! test-only boundaries.
 #![forbid(unsafe_code)]
 
-pub use oasis7_formal_protocol::controlled_authority::formal::test_fixtures as fixtures;
-pub use oasis7_formal_protocol::incremental_runtime_history_manifest::FROZEN_GEN_RUNTIME_HISTORY_V1;
+use oasis7_formal_protocol::{
+    controlled_authority, incremental_execution, incremental_history, incremental_state,
+    native_environment,
+};
+pub use oasis7_formal_fixture_source::FROZEN_GEN_RUNTIME_HISTORY_V1;
+pub mod fixtures {
+    oasis7_formal_fixture_source::define_fixtures!();
+}
 
 #[cfg(test)]
 mod tests {
@@ -33,7 +38,16 @@ mod tests {
         );
         assert_eq!(
             FROZEN_GEN_RUNTIME_HISTORY_V1,
-            history::FROZEN_GEN_RUNTIME_HISTORY_V1
+            oasis7_formal_fixture_source::FROZEN_GEN_RUNTIME_HISTORY_V1
         );
+        assert_eq!(
+            blake3::hash(FROZEN_GEN_RUNTIME_HISTORY_V1).to_hex().as_str(),
+            "ffc0e98cb457c19c444bb7077776e4ed0dc114fe234f79dba454e55615f37cfe"
+        );
+        let manifest = history::RuntimeHistoryManifestV1::from_canonical_bytes(
+            FROZEN_GEN_RUNTIME_HISTORY_V1,
+        )
+        .unwrap();
+        assert_eq!(manifest.canonical_bytes().unwrap(), *FROZEN_GEN_RUNTIME_HISTORY_V1);
     }
 }
