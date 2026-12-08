@@ -145,7 +145,8 @@ fn deposit_exists(
     }
     for stage in read.activity {
         meter.charge(1, key.len())?;
-        if let OrganizationActivityStage::EstateDeposit { key: earlier } = stage
+        if let OrganizationActivityStage::EstateDeposit { key: earlier }
+        | OrganizationActivityStage::EstateDepositSource { key: earlier, .. } = stage
             && *earlier == key
         {
             return Ok(true);

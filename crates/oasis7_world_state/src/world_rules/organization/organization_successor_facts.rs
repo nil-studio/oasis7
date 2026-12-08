@@ -234,11 +234,7 @@ pub(super) fn current_owner<'a>(
     candidate: &str,
     meter: &mut Meter<'_>,
 ) -> Result<Option<ResolvedAgentOwnerView<'a>>> {
-    Ok(facts.read.world.resolved_agent_owner_view_with_rules(
-        facts.manifest_rules,
-        candidate,
-        &mut meter.work,
-    )?)
+    Ok(facts.read.owner(facts.manifest_rules, candidate, meter)?)
 }
 
 pub(super) fn member_since(

@@ -34,8 +34,7 @@ fn listed(
 }
 
 fn actor_exists(facts: CaseFacts<'_>, id: &str, meter: &mut Meter<'_>) -> Result<bool> {
-    meter.lookup(facts.read.world.agents.len(), id.len())?;
-    Ok(facts.read.world.agents.contains_key(id))
+    Ok(facts.read.actor_present(id, meter)?)
 }
 
 fn blocked(facts: CaseFacts<'_>, id: &str, meter: &mut Meter<'_>) -> Result<bool> {
