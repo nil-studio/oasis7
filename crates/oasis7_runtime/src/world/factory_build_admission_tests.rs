@@ -3,11 +3,11 @@ use crate::{
     Action, AgentLocationAuthorityV1, FactoryConstructionPowerMode,
     FactoryConstructionPowerProfileV1, FactoryProfileV1, FactorySiteAuthorityV1, LocationAnchorV1,
     World,
-    world::paged_actions::tests::{quota, work},
 };
 use oasis7_agent_api::world_action::GeoPos;
+use oasis7_formal_protocol::incremental_value::ValueIoBudget;
 use oasis7_proto::memory_budget::MemoryBudget;
-use oasis7_wasm_abi::MaterialStack;
+use oasis7_wasm_abi::{CanonicalCborWorkV1, MaterialStack};
 use std::cell::Cell;
 
 const BUILDER: &str = "builder";
@@ -153,8 +153,19 @@ impl<C: FnMut() -> bool> PaidBuildAdmissionRead<C> for Latest<'_> {
 
 fn paid(read: &Latest<'_>, request: BuildRequest<'_>) -> DomainEvent {
     let memory = MemoryBudget::new(LIMIT, 0).unwrap();
-    let mut io = quota();
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), LIMIT, || false).unwrap();
+    let mut io = ValueIoBudget {
+        nodes_remaining: 1024,
+        read_bytes_remaining: LIMIT as u64,
+        write_bytes_remaining: LIMIT as u64,
+    };
+    let work = CanonicalCborWorkV1 {
+        visits_remaining: LIMIT as u64,
+        bytes_remaining: LIMIT as u64,
+        max_depth: 64,
+        max_map_keys: 256,
+        max_key_bytes: 4096,
+    };
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work, LIMIT as u64, || false).unwrap();
     let owned = prepare_paid_build_admission(
         &read.world.state,
         read.world.state.time,
