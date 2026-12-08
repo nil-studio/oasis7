@@ -158,13 +158,19 @@ fn signed_cleanup_v2_requires_synchronized_canonical_cutover() {
     )
     .unwrap();
     let canonical = paid.as_slice();
-    assert_eq!(canonical, encode_canonical_cbor(&envelope).unwrap().as_slice());
+    assert_eq!(
+        canonical,
+        encode_canonical_cbor(&envelope).unwrap().as_slice()
+    );
     assert_eq!(memory.used(), paid.reserved_bytes());
     assert_ne!(old.as_slice(), canonical);
     assert_ne!(blake3::hash(&old), blake3::hash(canonical));
     let decoded: ConsensusActionPayloadEnvelope = serde_cbor::from_slice(canonical).unwrap();
     assert_eq!(decoded, envelope);
-    assert_eq!(encode_canonical_cbor(&decoded).unwrap().as_slice(), canonical);
+    assert_eq!(
+        encode_canonical_cbor(&decoded).unwrap().as_slice(),
+        canonical
+    );
     let ConsensusActionPayloadBody::WorldCleanupV2 { request: decoded } = decoded.body else {
         panic!("expected full cleanup request");
     };

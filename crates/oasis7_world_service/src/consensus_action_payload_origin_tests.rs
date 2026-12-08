@@ -270,7 +270,9 @@ fn canonical_producer_candidate_preserves_complete_typed_payloads() {
             envelope
         );
         assert_eq!(
-            oasis7_wasm_abi::encode_canonical_cbor(&decoded).unwrap().as_slice(),
+            oasis7_wasm_abi::encode_canonical_cbor(&decoded)
+                .unwrap()
+                .as_slice(),
             canonical
         );
         // A different wire representation must not silently replace an

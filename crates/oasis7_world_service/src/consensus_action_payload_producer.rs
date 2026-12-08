@@ -1,8 +1,6 @@
 //! Dark #8337: replacement canonical producer for the concrete envelope.
 use super::ConsensusActionPayloadEnvelope;
-use oasis7_proto::memory_budget::{
-    MemoryBudget, MemoryClass, MemoryReservation, ReservedValue,
-};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
 use oasis7_wasm_abi::{
     CanonicalCborAllocator, CanonicalCborStreamContextV1, CanonicalCborStreamError,
     CanonicalCborWorkV1, stream_canonical_cbor_v1,
@@ -89,8 +87,11 @@ pub fn encode_paid_canonical_consensus_payload_v1(
         max_map_keys: work.max_map_keys,
         max_key_bytes: work.max_key_bytes,
     };
-    let mut context =
-        CanonicalCborStreamContextV1::new(&allocator, std::mem::replace(work, placeholder), cancelled);
+    let mut context = CanonicalCborStreamContextV1::new(
+        &allocator,
+        std::mem::replace(work, placeholder),
+        cancelled,
+    );
     let result = (|| {
         let mut output = BoundedOutput {
             maximum,
@@ -100,9 +101,9 @@ pub fn encode_paid_canonical_consensus_payload_v1(
         };
         encode(envelope, &mut context, &mut output)?;
         let length = output.length;
-        let charge = length
-            .checked_add(std::mem::size_of::<Vec<u8>>())
-            .ok_or(CanonicalCborStreamError::ResourceLimited("consensus output size"))?;
+        let charge = length.checked_add(std::mem::size_of::<Vec<u8>>()).ok_or(
+            CanonicalCborStreamError::ResourceLimited("consensus output size"),
+        )?;
         let fee = allocator.reserve(charge)?;
         let mut bytes = Vec::new();
         bytes.try_reserve_exact(length).map_err(|_| {
