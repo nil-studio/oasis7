@@ -9,7 +9,7 @@ mod indexed_input;
 #[path = "paged_command_input.rs"]
 pub(in crate::world) mod input;
 #[path = "paged_command_json.rs"]
-mod json;
+pub(in crate::world) mod json;
 #[path = "paged_mixed.rs"]
 pub(in crate::world) mod mixed;
 #[path = "paged_mixed_authorization.rs"]

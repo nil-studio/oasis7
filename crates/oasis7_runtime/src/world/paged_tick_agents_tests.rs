@@ -31,7 +31,10 @@ fn registration_and_movement_read_latest_fields_and_reregistration_resets_move()
     let current = rows.read("new", &mut ctx).unwrap().unwrap();
     assert_eq!(current.position(), first);
     assert_eq!(current.last_active(), 9);
-    assert_eq!(current.cell.mailbox.front(), Some(&registered_event));
+    assert_eq!(
+        current.mailbox().get(0, &mut ctx).unwrap(),
+        Some(&registered_event)
+    );
     assert_eq!(
         rows.plan_movement("new", second, &[], &mut ctx).unwrap(),
         MovementPlan::Move {
@@ -50,9 +53,10 @@ fn registration_and_movement_read_latest_fields_and_reregistration_resets_move()
         rows.read("new", &mut ctx)
             .unwrap()
             .unwrap()
-            .cell
-            .mailbox
-            .is_empty()
+            .mailbox()
+            .len(&mut ctx)
+            .unwrap()
+            == 0
     );
     assert_eq!(
         rows.read("new", &mut ctx).unwrap().unwrap().position(),
@@ -145,5 +149,63 @@ fn registration_allocation_failure_poison_prevents_reading_an_earlier_candidate(
     assert!(rows.read("first", &mut ctx).is_err());
     drop(rows);
     drop(ctx);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn shared_recipient_route_matches_native_fifo_for_distinct_equal_and_missing_actors() {
+    let mut base = World::new();
+    for id in ["a", "b"] {
+        base.state.agents.insert(
+            id.into(),
+            AgentCell::new(
+                crate::agent_state::AgentState::new(id, GeoPos::new(0, 0, 0)),
+                0,
+            ),
+        );
+    }
+    let mut hot = base.clone();
+    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let mut rows = AgentRows::new(&base);
+    for (from, to) in [("a", "b"), ("a", "a"), ("absent", "b")] {
+        for grant in [true, false] {
+            let event = if grant {
+                crate::DomainEvent::DataAccessGranted {
+                    owner_agent_id: from.into(),
+                    grantee_agent_id: to.into(),
+                }
+            } else {
+                crate::DomainEvent::DataAccessRevoked {
+                    owner_agent_id: from.into(),
+                    grantee_agent_id: to.into(),
+                }
+            };
+            hot.state.route_domain_event(&event);
+            rows.route_mailbox_data(&event, 1 << 20, &mut ctx).unwrap();
+        }
+    }
+    for id in ["a", "b"] {
+        let read = rows.read(id, &mut ctx).unwrap().unwrap();
+        let mut cursor = read.mailbox().cursor();
+        let mut expected = hot.state.agents[id].mailbox.iter();
+        loop {
+            let actual = cursor.next(&mut ctx).unwrap();
+            let original = expected.next();
+            assert_eq!(actual, original);
+            if original.is_none() {
+                break;
+            }
+        }
+    }
+    assert!(
+        base.state
+            .agents
+            .values()
+            .all(|cell| cell.mailbox.is_empty())
+    );
+    drop(ctx);
+    drop(rows);
     assert_eq!(memory.used(), 0);
 }

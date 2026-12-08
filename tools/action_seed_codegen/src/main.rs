@@ -6,12 +6,14 @@ use std::{
     path::{Path, PathBuf},
 };
 use syn::{Fields, GenericArgument, Item, PathArguments, Type};
+mod action_json_profile;
 mod bindings;
 mod emitter;
 mod fixtures;
 mod model_fields;
 mod owned_graph;
 mod registration;
+mod prepare_profile;
 mod rule_json;
 mod wire_profile;
 
@@ -943,6 +945,8 @@ fn produce_all(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
     let _owned_bootstrap = owned_graph::bootstrap(root, check, inspect)?;
     produce(root, check, inspect)?;
     if !inspect {
+        action_json_profile::produce(root, check)?;
+        prepare_profile::produce(root, check)?;
         rule_json::produce(root, check)?;
         owned_graph::produce(root, check)?;
     }

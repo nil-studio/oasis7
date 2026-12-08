@@ -53,6 +53,7 @@ const MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS: u64 = 2;
 const STARTER_OC_CLAIM_AMOUNT: u64 = 100_000_000;
 
 mod action_to_event_core;
+pub(super) use action_to_event_core::{RegistrationPlan, registration_plan};
 pub(super) mod action_to_event_economy;
 mod action_to_event_gameplay;
 mod action_to_event_gameplay_meta;

@@ -49,6 +49,7 @@ pub enum PagedActionError {
     Unsupported(&'static str),
     Effects(PagedEffectFailure),
     Worker(crate::world::capability_authorization_command_stage::PaidCommandWorkerFailure),
+    RuleWorker(super::paid_rule_worker::PaidRuleWorkerFailure),
 }
 impl From<ControlPageError> for PagedActionError {
     fn from(e: ControlPageError) -> Self {
@@ -547,3 +548,15 @@ mod raw_command_worker_tests;
 #[cfg(test)]
 #[path = "paged_mixed_frame_tests.rs"]
 mod mixed_frame_tests;
+
+#[cfg(test)]
+#[path = "paid_rule_worker_tests.rs"]
+mod rule_worker_tests;
+
+#[cfg(test)]
+#[path = "paid_rule_preparation_tests.rs"]
+mod rule_preparation_tests;
+
+#[cfg(test)]
+#[path = "paid_rule_action_tests.rs"]
+mod rule_action_tests;

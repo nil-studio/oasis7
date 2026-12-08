@@ -62,7 +62,7 @@ unsafe impl GlobalAlloc for CountingAllocator {
 #[global_allocator]
 static TEST_ALLOCATOR: CountingAllocator = CountingAllocator;
 
-fn count_native_install_allocations(install: impl FnOnce()) -> usize {
+pub(in crate::world) fn count_native_install_allocations(install: impl FnOnce()) -> usize {
     TRACK_ALLOCATIONS.with(|tracking| tracking.set(false));
     ALLOCATION_COUNT.with(|count| count.set(0));
     TRACK_ALLOCATIONS.with(|tracking| tracking.set(true));
@@ -180,7 +180,7 @@ fn registration_move_installs_without_allocation_and_next_rows_read_canonical_ce
     assert_eq!(read.position(), next);
     assert_eq!(read.last_active(), 10);
     assert_eq!(
-        read.cell.mailbox.front(),
+        read.mailbox().get(0, &mut ctx).unwrap(),
         Some(&registered_event("new", registered))
     );
     drop(next_rows);
@@ -325,7 +325,7 @@ fn low_memory_aborts_before_candidate_can_be_installed() {
 }
 
 #[test]
-fn key_reservation_failure_after_registration_take_poisons_and_forbids_retry() {
+fn actor_preparation_reservation_failure_poisons_and_forbids_retry() {
     let limit = 128 << 10;
     let world = World::new();
     let before = serde_cbor::to_vec(&world.state).unwrap();
@@ -338,20 +338,20 @@ fn key_reservation_failure_after_registration_take_poisons_and_forbids_retry() {
     drop(staging);
 
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
-    let bytes_before_key = std::mem::size_of::<PreparedAgentFields>()
+    let remaining_for_prepare = std::mem::size_of::<PreparedAgentFields>()
         + std::mem::size_of::<Update<AgentCell>>()
         + "new".len()
         - 1;
     let available = limit - memory.used();
-    assert!(available > bytes_before_key);
+    assert!(available > remaining_for_prepare);
     let before_prepare = memory.used();
     let blocker = memory
-        .reserve(available - bytes_before_key, MemoryClass::Ordinary)
+        .reserve(available - remaining_for_prepare, MemoryClass::Ordinary)
         .unwrap();
 
     let error = PreparedAgentFields::prepare(rows, &AgentFieldAllocations::default(), &mut ctx)
         .err()
-        .expect("registration key reservation unexpectedly succeeded");
+        .expect("actor preparation reservation unexpectedly succeeded");
     assert!(matches!(error, PagedActionError::Execution(_)));
     assert!(ctx.is_poisoned());
 
@@ -371,4 +371,181 @@ fn key_reservation_failure_after_registration_take_poisons_and_forbids_retry() {
     );
     drop(ctx);
     assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn sparse_mailbox_base_fifo_two_ticks_and_reregistration_install_without_allocation() {
+    let mut world = World::new();
+    let pos = GeoPos::new(1, 2, 3);
+    let first = registered_event("base", pos);
+    let mut cell = AgentCell::new(AgentState::new("base", pos), 0);
+    cell.mailbox.reserve(8);
+    cell.mailbox.push_back(first.clone());
+    world.state.agents.insert("base".into(), cell);
+    let memory = MemoryBudget::new(32 << 20, 0).unwrap();
+    let mut allocations = AgentFieldAllocations::default();
+    for tick in 0..3 {
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let mut rows = AgentRows::new(&world);
+        if tick == 2 {
+            stage_registration(&mut rows, "base", GeoPos::new(8, 8, 8), &mut ctx);
+        }
+        let event = crate::DomainEvent::AgentMoved {
+            agent_id: "base".into(),
+            from: pos,
+            to: GeoPos::new(tick, 0, 0),
+        };
+        assert!(
+            rows.append_mailbox_data("base", &event, 1 << 20, &mut ctx)
+                .unwrap()
+        );
+        let read = rows.read("base", &mut ctx).unwrap().unwrap();
+        let expected_len = if tick == 2 { 2 } else { tick as usize + 2 };
+        assert_eq!(read.mailbox().len(&mut ctx).unwrap(), expected_len);
+        assert_eq!(
+            read.mailbox().get(expected_len - 1, &mut ctx).unwrap(),
+            Some(&event)
+        );
+        if tick < 2 {
+            assert_eq!(read.mailbox().get(0, &mut ctx).unwrap(), Some(&first));
+        }
+        let prepared = PreparedAgentFields::prepare(rows, &allocations, &mut ctx).unwrap();
+        drop(ctx);
+        assert_eq!(
+            count_native_install_allocations(|| prepared.install(&mut world, &mut allocations)),
+            0
+        );
+        assert_eq!(world.state.agents["base"].mailbox.len(), expected_len);
+        assert_eq!(world.state.agents["base"].mailbox.back(), Some(&event));
+        if tick == 2 {
+            assert_eq!(
+                world.state.agents["base"].mailbox.front(),
+                Some(&registered_event("base", GeoPos::new(8, 8, 8)))
+            );
+        }
+        assert!(memory.used() > 0);
+    }
+    drop(world);
+    drop(allocations);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn mailbox_pending_drop_and_failed_prepare_do_not_mutate_base_or_retire_canonical_graph() {
+    let mut world = World::new();
+    let pos = GeoPos::new(0, 0, 0);
+    world.state.agents.insert(
+        "base".into(),
+        AgentCell::new(AgentState::new("base", pos), 0),
+    );
+    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    let mut allocations = AgentFieldAllocations::default();
+    let event = registered_event("base", pos);
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let mut rows = AgentRows::new(&world);
+    rows.append_mailbox_data("base", &event, 1 << 20, &mut ctx)
+        .unwrap();
+    let prepared = PreparedAgentFields::prepare(rows, &allocations, &mut ctx).unwrap();
+    drop(ctx);
+    prepared.install(&mut world, &mut allocations);
+    let baseline = memory.used();
+    let before = serde_cbor::to_vec(&world.state).unwrap();
+    for prepare in [false, true] {
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let mut rows = AgentRows::new(&world);
+        rows.append_mailbox_data("base", &event, 1 << 20, &mut ctx)
+            .unwrap();
+        if prepare {
+            let pending = PreparedAgentFields::prepare(rows, &allocations, &mut ctx).unwrap();
+            drop(pending);
+        } else {
+            drop(rows);
+        }
+        drop(ctx);
+        assert_eq!(memory.used(), baseline);
+        assert_eq!(serde_cbor::to_vec(&world.state).unwrap(), before);
+    }
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let mut rows = AgentRows::new(&world);
+    rows.append_mailbox_data("base", &event, 1 << 20, &mut ctx)
+        .unwrap();
+    drop(ctx);
+    let mut exhausted = work();
+    exhausted.visits_remaining = 0;
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut io, exhausted, 1_000_000, || false).unwrap();
+    assert!(PreparedAgentFields::prepare(rows, &allocations, &mut ctx).is_err());
+    assert!(ctx.is_poisoned());
+    drop(ctx);
+    assert_eq!(memory.used(), baseline);
+    assert_eq!(serde_cbor::to_vec(&world.state).unwrap(), before);
+    drop(world);
+    drop(allocations);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn mailbox_cancel_foreign_pool_and_unwind_preserve_canonical_source() {
+    let mut world = World::new();
+    let pos = GeoPos::new(1, 2, 3);
+    world.state.agents.insert(
+        "base".into(),
+        AgentCell::new(AgentState::new("base", pos), 0),
+    );
+    let before = serde_cbor::to_vec(&world.state).unwrap();
+    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    let foreign = MemoryBudget::new(16 << 20, 0).unwrap();
+    let allocations = AgentFieldAllocations::default();
+    let event = registered_event("base", pos);
+    for mode in 0..3 {
+        let cancelled = Cell::new(false);
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || cancelled.get())
+                .unwrap();
+        let mut rows = AgentRows::new(&world);
+        rows.append_mailbox_data("base", &event, 1 << 20, &mut ctx)
+            .unwrap();
+        match mode {
+            0 => {
+                cancelled.set(true);
+                assert!(PreparedAgentFields::prepare(rows, &allocations, &mut ctx).is_err());
+                assert!(ctx.is_poisoned());
+                drop(ctx);
+            }
+            1 => {
+                drop(ctx);
+                let mut io = quota();
+                let mut other =
+                    ControlPageContext::new(&foreign, &mut io, work(), 1_000_000, || false)
+                        .unwrap();
+                assert!(matches!(
+                    PreparedAgentFields::prepare(rows, &allocations, &mut other),
+                    Err(PagedActionError::Invalid("tick mailbox delta pool"))
+                ));
+                assert!(other.is_poisoned());
+                drop(other);
+            }
+            _ => {
+                let pending = PreparedAgentFields::prepare(rows, &allocations, &mut ctx).unwrap();
+                drop(ctx);
+                assert!(
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+                        let _owned = pending;
+                        panic!("drop prepared mailbox before P");
+                    }))
+                    .is_err()
+                );
+            }
+        }
+        assert_eq!(serde_cbor::to_vec(&world.state).unwrap(), before);
+        assert_eq!(memory.used(), 0);
+        assert_eq!(foreign.used(), 0);
+    }
 }

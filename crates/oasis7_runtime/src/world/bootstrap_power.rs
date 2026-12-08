@@ -8,10 +8,123 @@ use super::super::{
     WorldError, util,
 };
 use super::World;
+use super::module_runtime::ModuleSelectionSources;
 
 const M1_BOOTSTRAP_WASM_MAX_MEM_BYTES: u64 = 64 * 1024 * 1024;
 const M1_BOOTSTRAP_WASM_MAX_GAS: u64 = 2_000_000;
+pub(in crate::world) const M1_STORAGE_MOVEMENT_ERA_REASON: &str = "M1 storage 0.2.0 requires event era 0; movement needs a qualified-outcome version and approved migration";
 
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::world) enum M1StorageMovementEraCheckFailure<E> {
+    Work(E),
+    RequiresEraZero,
+}
+
+fn charge_era_work<E, F>(
+    charge: &mut F,
+    visits: u64,
+    bytes: u64,
+) -> Result<(), M1StorageMovementEraCheckFailure<E>>
+where
+    F: FnMut(u64, u64) -> Result<(), E>,
+{
+    charge(visits, bytes).map_err(M1StorageMovementEraCheckFailure::Work)
+}
+
+fn charge_era_string_compare<E, F>(
+    charge: &mut F,
+    left: &str,
+    right: &str,
+) -> Result<(), M1StorageMovementEraCheckFailure<E>>
+where
+    F: FnMut(u64, u64) -> Result<(), E>,
+{
+    let bytes = u64::try_from(left.len().max(right.len()))
+        .unwrap_or(u64::MAX)
+        .saturating_mul(2);
+    charge_era_work(charge, 1, bytes)
+}
+
+fn charge_era_active_lookup<E, F>(
+    charge: &mut F,
+    count: usize,
+    key: &str,
+) -> Result<(), M1StorageMovementEraCheckFailure<E>>
+where
+    F: FnMut(u64, u64) -> Result<(), E>,
+{
+    let height = (usize::BITS - count.max(1).leading_zeros()) as u64;
+    let visits = (height + 2) * 12;
+    let bytes = visits
+        .saturating_mul(u64::try_from(key.len()).unwrap_or(u64::MAX))
+        .saturating_mul(2);
+    charge_era_work(charge, visits, bytes)
+}
+
+/// Shared borrowed predicate for Hot and the paid ordinary movement precheck.
+/// The caller supplies the era and the latest selection view from its actual
+/// Stage; this helper does not substitute a base World view.
+pub(in crate::world) fn validate_m1_storage_movement_event_era_from_sources<E, F>(
+    event_era: u64,
+    sources: ModuleSelectionSources<'_>,
+    mut charge: F,
+) -> Result<(), M1StorageMovementEraCheckFailure<E>>
+where
+    F: FnMut(u64, u64) -> Result<(), E>,
+{
+    if event_era == 0 {
+        return Ok(());
+    }
+
+    let mut has_instances = false;
+    let mut active_v2_instance = false;
+    let mut instances = sources.instances.values();
+    loop {
+        // Charge the iterator step before it visits an entry, including its
+        // terminal `None`, so cancellation and limits precede every scan.
+        charge_era_work(&mut charge, 1, 0)?;
+        let Some(instance) = instances.next() else {
+            break;
+        };
+        charge_era_string_compare(&mut charge, &instance.module_id, M1_STORAGE_POWER_MODULE_ID)?;
+        if instance.module_id == M1_STORAGE_POWER_MODULE_ID {
+            has_instances = true;
+            if instance.active {
+                charge_era_string_compare(
+                    &mut charge,
+                    &instance.module_version,
+                    M1_STORAGE_POWER_MODULE_VERSION,
+                )?;
+                active_v2_instance |= instance.module_version == M1_STORAGE_POWER_MODULE_VERSION;
+            }
+        }
+    }
+
+    let active_v2 = if has_instances {
+        active_v2_instance
+    } else {
+        charge_era_active_lookup(
+            &mut charge,
+            sources.registry.active.len(),
+            M1_STORAGE_POWER_MODULE_ID,
+        )?;
+        match sources.registry.active.get(M1_STORAGE_POWER_MODULE_ID) {
+            Some(version) => {
+                charge_era_string_compare(&mut charge, version, M1_STORAGE_POWER_MODULE_VERSION)?;
+                version == M1_STORAGE_POWER_MODULE_VERSION
+            }
+            None => false,
+        }
+    };
+    if active_v2 {
+        return Err(M1StorageMovementEraCheckFailure::RequiresEraZero);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "bootstrap_power_movement_era_tests.rs"]
+mod era_check_tests;
 #[cfg(all(test, feature = "wasmtime", feature = "test_tier_full"))]
 #[path = "m1_movement_era_tests.rs"]
 mod era_tests;
@@ -33,34 +146,24 @@ impl World {
     pub(in crate::world) fn validate_m1_storage_movement_event_era(
         &self,
     ) -> Result<(), WorldError> {
-        if self.next_event_id_era == 0 {
-            return Ok(());
-        }
-        // Explicit instances suppress the manifest-only singleton, including
-        // when all instances are inactive. Match the actual routing selection.
-        let mut has_instances = false;
-        let mut active_v2_instance = false;
-        for instance in self.state.module_instances.values() {
-            if instance.module_id == M1_STORAGE_POWER_MODULE_ID {
-                has_instances = true;
-                active_v2_instance |=
-                    instance.active && instance.module_version == M1_STORAGE_POWER_MODULE_VERSION;
-            }
-        }
-        let active_v2 = if has_instances {
-            active_v2_instance
-        } else {
-            self.module_registry
-                .active
-                .get(M1_STORAGE_POWER_MODULE_ID)
-                .is_some_and(|version| version == M1_STORAGE_POWER_MODULE_VERSION)
+        let sources = ModuleSelectionSources {
+            registry: &self.module_registry,
+            instances: &self.state.module_instances,
+            installed_targets: &self.state.installed_module_targets,
         };
-        if active_v2 {
-            return Err(WorldError::ModuleChangeInvalid {
-                reason: "M1 storage 0.2.0 requires event era 0; movement needs a qualified-outcome version and approved migration".into(),
-            });
+        match validate_m1_storage_movement_event_era_from_sources(
+            self.next_event_id_era,
+            sources,
+            |_, _| Ok::<_, std::convert::Infallible>(()),
+        ) {
+            Ok(()) => Ok(()),
+            Err(M1StorageMovementEraCheckFailure::RequiresEraZero) => {
+                Err(WorldError::ModuleChangeInvalid {
+                    reason: M1_STORAGE_MOVEMENT_ERA_REASON.to_owned(),
+                })
+            }
+            Err(M1StorageMovementEraCheckFailure::Work(never)) => match never {},
         }
-        Ok(())
     }
 
     pub(super) fn validate_m1_storage_activation(

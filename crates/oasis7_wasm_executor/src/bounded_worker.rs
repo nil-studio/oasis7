@@ -25,7 +25,10 @@ pub use executable::WorkerExecutableV1;
 mod handshake;
 #[path = "bounded_worker_regex.rs"]
 mod regex_batch;
-pub use regex_batch::{RegexProbeV1, RegexResultsV1, RegexWorkerErrorV1};
+pub use regex_batch::{
+    REGEX_RESPONSE_HEADER_BYTES_V2, RegexDiagnosticV2, RegexProbeV1, RegexResultsV1,
+    RegexWorkerErrorV1, RegexWorkerErrorV2,
+};
 
 pub struct WorkerLimitsV1 {
     pub address_space_bytes: u64,
@@ -388,6 +391,52 @@ fn run_shared_with_work<A, T: serde::Serialize, C: FnMut() -> bool>(
     cancelled: &mut C,
     work: &mut impl FnMut(u64, u64) -> bool,
 ) -> Result<Option<ModuleCallFailure>, ModuleCallFailure> {
+    run_shared_response(
+        host,
+        r,
+        payload,
+        WorkerResponseTarget::Raw(sink),
+        protocol,
+        cancelled,
+        work,
+    )
+}
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+#[cfg(feature = "wasmtime")]
+trait FramedWorkerResponse {
+    fn receive(
+        &mut self,
+        input: &mut std::fs::File,
+        length: u64,
+        cancelled: &mut dyn FnMut() -> bool,
+        work: &mut dyn FnMut(u64, u64) -> bool,
+    ) -> Result<(), ModuleCallFailure>;
+}
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+enum WorkerResponseTarget<'a> {
+    Raw(&'a mut dyn ModuleRawOutputSinkV1),
+    #[cfg(feature = "wasmtime")]
+    Framed(&'a mut dyn FramedWorkerResponse),
+}
+#[cfg(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+fn run_shared_response<A, T: serde::Serialize, C: FnMut() -> bool>(
+    host: &BoundedWorkerSandboxV1<'_, A>,
+    r: &ModuleCallRequest,
+    payload: &T,
+    target: WorkerResponseTarget<'_>,
+    protocol: WorkerProtocolV1<'_>,
+    cancelled: &mut C,
+    work: &mut impl FnMut(u64, u64) -> bool,
+) -> Result<Option<ModuleCallFailure>, ModuleCallFailure> {
     let WorkerProtocolV1 {
         mode,
         request_max,
@@ -513,6 +562,8 @@ fn run_shared_with_work<A, T: serde::Serialize, C: FnMut() -> bool>(
             "--oasis7-native-bound-worker-v1"
         } else if mode == Some("--oasis7-native-bound-regex-worker-v1") {
             "--oasis7-native-bound-regex-worker-v1"
+        } else if mode == Some("--oasis7-native-bound-regex-worker-v2") {
+            "--oasis7-native-bound-regex-worker-v2"
         } else {
             "--oasis7-wasm-worker-v1"
         })
@@ -523,6 +574,7 @@ fn run_shared_with_work<A, T: serde::Serialize, C: FnMut() -> bool>(
         *mode != "--oasis7-wasm-worker-handshake-v1"
             && *mode != "--oasis7-native-bound-worker-v1"
             && *mode != "--oasis7-native-bound-regex-worker-v1"
+            && *mode != "--oasis7-native-bound-regex-worker-v2"
     }) {
         command.arg(mode);
     }
@@ -680,7 +732,8 @@ fn run_shared_with_work<A, T: serde::Serialize, C: FnMut() -> bool>(
                 )
             })?
             .len()
-            != length + 9
+            .checked_sub(9)
+            != Some(length)
     {
         return Err(failure(
             r,
@@ -742,6 +795,17 @@ fn run_shared_with_work<A, T: serde::Serialize, C: FnMut() -> bool>(
             detail,
         }));
     }
+    #[cfg(feature = "wasmtime")]
+    let sink = match target {
+        WorkerResponseTarget::Framed(receiver) => {
+            return receiver
+                .receive(&mut result, length, cancelled, work)
+                .map(|()| None);
+        }
+        WorkerResponseTarget::Raw(sink) => sink,
+    };
+    #[cfg(not(feature = "wasmtime"))]
+    let WorkerResponseTarget::Raw(sink) = target;
     if !work(1, length) {
         return Err(failure(
             r,

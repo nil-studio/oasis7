@@ -14,15 +14,22 @@ use std::collections::BTreeMap;
 
 #[path = "paged_tick_actor_install.rs"]
 mod install;
+#[path = "paged_tick_mailbox.rs"]
+mod mailbox;
+#[cfg(test)]
+pub(super) use install::count_native_install_allocations;
 pub(super) use install::{AgentFieldAllocations, PreparedAgentFields};
+use mailbox::{MailboxDelta, MailboxRead};
 
 pub(super) struct AgentRows<'a> {
     base: &'a World,
     registered: BTreeMap<String, Update<OwnedRegisteredAgent>>,
     values: BTreeMap<String, Update<PreparedAgentMove>>,
+    mailboxes: BTreeMap<String, Update<MailboxDelta>>,
     // The actual nodes and keys above must die before their reservations.
     registered_structure: LatestMapFee,
     structure: LatestMapFee,
+    mailbox_structure: LatestMapFee,
 }
 
 #[cfg(test)]
@@ -32,9 +39,13 @@ mod tests;
 pub(super) struct AgentRead<'a> {
     cell: &'a AgentCell,
     movement: Option<&'a PreparedAgentMove>,
+    mailbox: MailboxRead<'a>,
 }
 
 impl AgentRead<'_> {
+    pub(super) fn mailbox(&self) -> &MailboxRead<'_> {
+        &self.mailbox
+    }
     pub(super) fn position(&self) -> GeoPos {
         self.movement.map_or(self.cell.state.pos, |m| m.pos)
     }
@@ -68,8 +79,10 @@ impl<'a> AgentRows<'a> {
             base,
             registered: BTreeMap::new(),
             values: BTreeMap::new(),
+            mailboxes: BTreeMap::new(),
             registered_structure: LatestMapFee::default(),
             structure: LatestMapFee::default(),
+            mailbox_structure: LatestMapFee::default(),
         }
     }
 
@@ -95,9 +108,11 @@ impl<'a> AgentRows<'a> {
             return Ok(None);
         };
         pay_lookup(self.values.len(), id, ctx)?;
+        pay_lookup(self.mailboxes.len(), id, ctx)?;
         Ok(Some(AgentRead {
             cell,
             movement: self.values.get(id).map(|update| &update.value),
+            mailbox: MailboxRead::new(&cell.mailbox, self.mailboxes.get(id).map(|v| &v.value)),
         }))
     }
 
@@ -138,13 +153,85 @@ impl<'a> AgentRows<'a> {
             // movement result must not override its new position/activity.
             pay_lookup(self.values.len(), id, ctx)?;
             drop(self.values.remove_entry(id));
+            pay_lookup(self.mailboxes.len(), id, ctx)?;
+            drop(self.mailboxes.remove_entry(id));
             Ok(())
         })
     }
 
-    /// DATA routing for an actual new-cell candidate. False only means that
-    /// the event is not handled by this registration map; unchanged-base
-    /// mailbox routing must be handled separately by the complete tick.
+    /// Append DATA for an explicitly selected real recipient. The publication
+    /// caller must use the original routing kernel to select every recipient.
+    pub(super) fn append_mailbox_data<C: FnMut() -> bool>(
+        &mut self,
+        id: &str,
+        event: &crate::DomainEvent,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool, PagedActionError> {
+        ctx.contribute(|ctx| {
+            if self.cell(id, ctx)?.is_none() {
+                return Ok(false);
+            }
+            pay_lookup(self.mailboxes.len(), id, ctx)?;
+            if let Some(delta) = self.mailboxes.get_mut(id) {
+                delta.value.append(event, maximum, ctx)?;
+            } else {
+                let mut delta = MailboxDelta::new(maximum, ctx)?;
+                delta.append(event, maximum, ctx)?;
+                let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+                let update = Update::new(id, Admitted::new(delta, marker), ctx)?;
+                latest(
+                    &mut self.mailboxes,
+                    &mut self.mailbox_structure,
+                    update,
+                    ctx,
+                )?;
+            }
+            Ok(true)
+        })
+    }
+
+    /// Route every original recipient, in original order, using the shared
+    /// WorldState kernel. Absent cells remain original no-op recipients.
+    pub(super) fn route_mailbox_data<C: FnMut() -> bool>(
+        &mut self,
+        event: &crate::DomainEvent,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(), PagedActionError> {
+        ctx.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            // The two original routing callbacks share only short, stack-local
+            // context loans; neither calls back while holding the other's loan.
+            let context = std::cell::RefCell::new(ctx);
+            oasis7_world_state::state::try_visit_domain_event_mailbox_recipients(
+                event,
+                |id| {
+                    let mut ctx = context.borrow_mut();
+                    ctx.charge_work(1, 0)?;
+                    self.append_mailbox_data(id, event, maximum, &mut ctx)?;
+                    Ok::<_, PagedActionError>(())
+                },
+                |left, right| {
+                    let bytes =
+                        left.len()
+                            .checked_add(right.len())
+                            .ok_or(PagedActionError::Invalid(
+                                "tick mailbox recipient comparison work",
+                            ))?;
+                    let bytes = u64::try_from(bytes).map_err(|_| {
+                        PagedActionError::Invalid("tick mailbox recipient comparison work")
+                    })?;
+                    context.borrow_mut().charge_work(1, bytes)?;
+                    Ok::<_, PagedActionError>(())
+                },
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Existing registration-only DATA consumer. Its original singleton source
+    /// is retained; general publication must use explicit recipient routing.
     pub(super) fn try_registered_mailbox_append<C: FnMut() -> bool>(
         &mut self,
         event: &crate::DomainEvent,
@@ -156,12 +243,10 @@ impl<'a> AgentRows<'a> {
                 return Ok(false);
             };
             pay_lookup(self.registered.len(), id, ctx)?;
-            let Some(cell) = self.registered.get_mut(id) else {
+            if !self.registered.contains_key(id) {
                 return Ok(false);
-            };
-            let event = ctx.clone_tick_domain_event_graph(event, maximum)?;
-            cell.value.append_mailbox(ctx, event, maximum)?;
-            Ok(true)
+            }
+            self.append_mailbox_data(id, event, maximum, ctx)
         })
     }
 

@@ -67,6 +67,17 @@ pub(super) fn plan_movement(
     }
 }
 
+/// One original diagnostic template for Hot formatting and paid admission.
+pub(super) fn with_forbidden_movement_note<T>(
+    to: GeoPos,
+    consume: impl FnOnce(fmt::Arguments<'_>) -> T,
+) -> T {
+    consume(format_args!(
+        "move denied by gameplay forbidden_location_ids: {}:{}:{}",
+        to.x_cm, to.y_cm, to.z_cm
+    ))
+}
+
 #[cfg(test)]
 #[path = "movement_plan_tests.rs"]
 mod tests;
