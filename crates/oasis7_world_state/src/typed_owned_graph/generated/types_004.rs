@@ -646,11 +646,43 @@ decision:oasis7_wasm_abi::ProductValidationDecision,
 failure_detail:Option<String>,
 });
 
+// Source: crates/oasis7_world_state/src/governance.rs :: Proposal
+owned_struct!(crate::governance::Proposal,{
+id:u64,
+author:String,
+base_manifest_hash:String,
+manifest:crate::manifest::Manifest,
+patch:Option<crate::manifest::ManifestPatch>,
+queued_at_tick:Option<u64>,
+not_before_tick:Option<u64>,
+activate_epoch:Option<u64>,
+timelock_ticks:u64,
+status:crate::governance::ProposalStatus,
+});
+
 // Source: crates/oasis7_world_state/src/governance.rs :: ProposalDecision
 owned_enum!(crate::governance::ProposalDecision,{
 Approve,
 Reject{
 reason:String,
+},
+});
+
+// Source: crates/oasis7_world_state/src/governance.rs :: ProposalStatus
+owned_enum!(crate::governance::ProposalStatus,{
+Proposed,
+Shadowed{
+manifest_hash:String,
+},
+Approved{
+manifest_hash:String,
+approver:String,
+},
+Rejected{
+reason:String,
+},
+Applied{
+manifest_hash:String,
 },
 });
 
@@ -810,37 +842,4 @@ SourceTreasuryBucket,
 owned_struct!(oasis7_agent_api::world_entity::RobotBodySpec,{
 kind:String,
 height_cm:i64,
-});
-
-// Source: crates/oasis7_world_state/src/snapshot.rs :: RollbackEvent
-owned_struct!(crate::snapshot::RollbackEvent,{
-snapshot_hash:String,
-snapshot_journal_len:usize,
-prior_journal_len:usize,
-reason:String,
-rollback_ticket:String,
-on_call_approver:String,
-governance_approver:String,
-on_call_authority_id:String,
-governance_authority_id:String,
-authorization_nonce:String,
-});
-
-// Source: crates/oasis7_agent_api/src/world_action/industrial_work.rs :: RootOperationV1
-owned_struct!(oasis7_agent_api::world_action::RootOperationV1,{
-owner_binding_digest:String,
-allowed_dispositions:Vec<oasis7_agent_api::world_action::IndustrialDispositionV1>,
-output_ledger:oasis7_agent_api::world_action::MaterialLedgerId,
-terminal_capacities:std::collections::BTreeMap<String, u64>,
-started_job_id:Option<u64>,
-root_ref:oasis7_agent_api::world_action::IndustrialRefV1,
-owner_id:String,
-factory_id:String,
-pinned_recipe_id:String,
-accepted_batches:u32,
-pinned_profile_digest:String,
-causal_digest:String,
-work:u64,
-first_sink:bool,
-slots:std::collections::BTreeMap<String, oasis7_agent_api::world_action::IndustrialInputSlotV1>,
 });

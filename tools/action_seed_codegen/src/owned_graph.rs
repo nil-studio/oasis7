@@ -180,6 +180,7 @@ fn render(model: &Model) -> Result<BTreeMap<String, String>, String> {
     let mut chunk = String::new();
     for name in model.closure_from(&[
         "WorldEvent",
+        "Proposal",
         "Action",
         "RuleDecision",
         "ModuleCallInput",
@@ -382,6 +383,7 @@ fn render_parts_blocks(model: &Model) -> Result<Vec<String>, String> {
     // creating an unpaid heap graph. Other declarations are candidates;
     // actual construction edges below determine the emitted Parts.
     let construction_roots = [
+        "Proposal",
         "Manifest",
         "ModuleCallInput",
         "EffectIntent",

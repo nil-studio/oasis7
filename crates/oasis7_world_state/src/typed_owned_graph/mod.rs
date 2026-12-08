@@ -15,6 +15,8 @@ mod effect_intent;
 mod industrial;
 pub use effect_intent::OwnedTickEffectIntent;
 mod module_values;
+mod proposal;
+pub use proposal::OwnedTickProposal;
 mod world_manifest;
 pub use module_values::{
     OwnedTickModuleAdmissionFreeze, OwnedTickModuleInstallTarget, OwnedTickModuleInstance,

@@ -935,6 +935,97 @@ impl ProductValidationDeliveryCursorParts {
         }
     }
 }
+pub struct ProposalParts<'a> {
+    pub id: u64,
+    pub author: &'a str,
+    pub base_manifest_hash: &'a str,
+    pub manifest: ManifestParts<'a>,
+    pub patch: &'a Option<crate::manifest::ManifestPatch>,
+    pub queued_at_tick: &'a Option<u64>,
+    pub not_before_tick: &'a Option<u64>,
+    pub activate_epoch: &'a Option<u64>,
+    pub timelock_ticks: u64,
+    pub status: ProposalStatusParts<'a>,
+}
+impl<'a> ProposalParts<'a> {
+    pub(in crate::control_page_cbor::typed_owned_graph) fn allocation(
+        &self,
+        w: &mut Work<'_, '_, impl FnMut() -> bool>,
+        d: usize,
+    ) -> Result<usize> {
+        w.visit(d)?;
+        let Self {
+            id,
+            author,
+            base_manifest_hash,
+            manifest,
+            patch,
+            queued_at_tick,
+            not_before_tick,
+            activate_epoch,
+            timelock_ticks,
+            status,
+        } = self;
+        let n = 0usize;
+        let n = add(n, part_measure!(id, scalar, w, d + 1)?)?;
+        let n = add(n, part_measure!(author, text, w, d + 1)?)?;
+        let n = add(n, part_measure!(base_manifest_hash, text, w, d + 1)?)?;
+        let n = add(n, part_measure!(manifest, nested_parts, w, d + 1)?)?;
+        let n = add(n, part_measure!(patch, graph, w, d + 1)?)?;
+        let n = add(n, part_measure!(queued_at_tick, graph, w, d + 1)?)?;
+        let n = add(n, part_measure!(not_before_tick, graph, w, d + 1)?)?;
+        let n = add(n, part_measure!(activate_epoch, graph, w, d + 1)?)?;
+        let n = add(n, part_measure!(timelock_ticks, scalar, w, d + 1)?)?;
+        let n = add(n, part_measure!(status, nested_parts, w, d + 1)?)?;
+        Ok(n)
+    }
+    pub(in crate::control_page_cbor::typed_owned_graph) fn build(
+        self,
+    ) -> crate::governance::Proposal {
+        crate::governance::Proposal {
+            id: part_build!(self.id, scalar),
+            author: part_build!(self.author, text),
+            base_manifest_hash: part_build!(self.base_manifest_hash, text),
+            manifest: part_build!(self.manifest, nested_parts),
+            patch: part_build!(self.patch, graph),
+            queued_at_tick: part_build!(self.queued_at_tick, graph),
+            not_before_tick: part_build!(self.not_before_tick, graph),
+            activate_epoch: part_build!(self.activate_epoch, graph),
+            timelock_ticks: part_build!(self.timelock_ticks, scalar),
+            status: part_build!(self.status, nested_parts),
+        }
+    }
+}
+impl<'a> ProposalParts<'a> {
+    pub fn borrow_fields(source: &'a crate::governance::Proposal) -> Self {
+        Self {
+            id: source.id,
+            author: source.author.as_str(),
+            base_manifest_hash: source.base_manifest_hash.as_str(),
+            manifest: ManifestParts::borrow_fields(&source.manifest),
+            patch: (&source.patch),
+            queued_at_tick: (&source.queued_at_tick),
+            not_before_tick: (&source.not_before_tick),
+            activate_epoch: (&source.activate_epoch),
+            timelock_ticks: source.timelock_ticks,
+            status: ProposalStatusParts::borrow_fields(&source.status),
+        }
+    }
+}
+tick_enum_parts!(ProposalStatusParts,crate::governance::ProposalStatus,{
+Proposed,
+Shadowed{manifest_hash:(&'a str,text,text),},
+Approved{manifest_hash:(&'a str,text,text),approver:(&'a str,text,text),},
+Rejected{reason:(&'a str,text,text),},
+Applied{manifest_hash:(&'a str,text,text),},
+});
+tick_enum_parts_from!(ProposalStatusParts,crate::governance::ProposalStatus,{
+Proposed,Shadowed{manifest_hash=>manifest_hash.as_str(),
+},Approved{manifest_hash=>manifest_hash.as_str(),
+approver=>approver.as_str(),
+},Rejected{reason=>reason.as_str(),
+},Applied{manifest_hash=>manifest_hash.as_str(),
+},});
 tick_enum_parts!(RejectReasonParts,oasis7_agent_api::world_quote::RejectReason,{
 AgentAlreadyExists{agent_id:(&'a str,text,text),},
 AgentNotFound{agent_id:(&'a str,text,text),},
@@ -973,80 +1064,3 @@ active_jobs=>*active_jobs,
 recipe_slots=>*recipe_slots,
 },RuleDenied{notes=>TickTextList::Strings(notes),
 },});
-pub struct RollbackEventParts<'a> {
-    pub snapshot_hash: &'a str,
-    pub snapshot_journal_len: usize,
-    pub prior_journal_len: usize,
-    pub reason: &'a str,
-    pub rollback_ticket: &'a str,
-    pub on_call_approver: &'a str,
-    pub governance_approver: &'a str,
-    pub on_call_authority_id: &'a str,
-    pub governance_authority_id: &'a str,
-    pub authorization_nonce: &'a str,
-}
-impl<'a> RollbackEventParts<'a> {
-    pub(in crate::control_page_cbor::typed_owned_graph) fn allocation(
-        &self,
-        w: &mut Work<'_, '_, impl FnMut() -> bool>,
-        d: usize,
-    ) -> Result<usize> {
-        w.visit(d)?;
-        let Self {
-            snapshot_hash,
-            snapshot_journal_len,
-            prior_journal_len,
-            reason,
-            rollback_ticket,
-            on_call_approver,
-            governance_approver,
-            on_call_authority_id,
-            governance_authority_id,
-            authorization_nonce,
-        } = self;
-        let n = 0usize;
-        let n = add(n, part_measure!(snapshot_hash, text, w, d + 1)?)?;
-        let n = add(n, part_measure!(snapshot_journal_len, scalar, w, d + 1)?)?;
-        let n = add(n, part_measure!(prior_journal_len, scalar, w, d + 1)?)?;
-        let n = add(n, part_measure!(reason, text, w, d + 1)?)?;
-        let n = add(n, part_measure!(rollback_ticket, text, w, d + 1)?)?;
-        let n = add(n, part_measure!(on_call_approver, text, w, d + 1)?)?;
-        let n = add(n, part_measure!(governance_approver, text, w, d + 1)?)?;
-        let n = add(n, part_measure!(on_call_authority_id, text, w, d + 1)?)?;
-        let n = add(n, part_measure!(governance_authority_id, text, w, d + 1)?)?;
-        let n = add(n, part_measure!(authorization_nonce, text, w, d + 1)?)?;
-        Ok(n)
-    }
-    pub(in crate::control_page_cbor::typed_owned_graph) fn build(
-        self,
-    ) -> crate::snapshot::RollbackEvent {
-        crate::snapshot::RollbackEvent {
-            snapshot_hash: part_build!(self.snapshot_hash, text),
-            snapshot_journal_len: part_build!(self.snapshot_journal_len, scalar),
-            prior_journal_len: part_build!(self.prior_journal_len, scalar),
-            reason: part_build!(self.reason, text),
-            rollback_ticket: part_build!(self.rollback_ticket, text),
-            on_call_approver: part_build!(self.on_call_approver, text),
-            governance_approver: part_build!(self.governance_approver, text),
-            on_call_authority_id: part_build!(self.on_call_authority_id, text),
-            governance_authority_id: part_build!(self.governance_authority_id, text),
-            authorization_nonce: part_build!(self.authorization_nonce, text),
-        }
-    }
-}
-impl<'a> RollbackEventParts<'a> {
-    pub fn borrow_fields(source: &'a crate::snapshot::RollbackEvent) -> Self {
-        Self {
-            snapshot_hash: source.snapshot_hash.as_str(),
-            snapshot_journal_len: source.snapshot_journal_len,
-            prior_journal_len: source.prior_journal_len,
-            reason: source.reason.as_str(),
-            rollback_ticket: source.rollback_ticket.as_str(),
-            on_call_approver: source.on_call_approver.as_str(),
-            governance_approver: source.governance_approver.as_str(),
-            on_call_authority_id: source.on_call_authority_id.as_str(),
-            governance_authority_id: source.governance_authority_id.as_str(),
-            authorization_nonce: source.authorization_nonce.as_str(),
-        }
-    }
-}

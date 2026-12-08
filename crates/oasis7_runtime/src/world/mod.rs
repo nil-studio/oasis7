@@ -92,6 +92,7 @@ pub(crate) use runtime_support::SharedFormalHistoryReader;
 mod gameplay_layer;
 mod gameplay_loop;
 mod governance;
+pub(crate) mod governance_proposal_transition;
 mod governance_authorization;
 mod governance_bft_parent;
 mod governance_bootstrap_finality_key_rotation;

@@ -23,6 +23,8 @@ mod manifest_publication;
 mod module_instance_prepare;
 #[path = "paged_tick_module_instance_publication.rs"]
 mod module_instance_publication;
+#[path = "paged_tick_proposal_prepare.rs"]
+mod proposal_prepare;
 
 #[path = "paged_tick_agents.rs"]
 mod agents;
