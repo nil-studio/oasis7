@@ -1,5 +1,8 @@
 //! Dark #8337: complete strict Cleanup V2 catalog root, not authority.
-use super::{ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope, IgnoredSidePayloadV1};
+use super::{
+    ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope, IgnoredSidePayloadV1,
+    runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1,
+};
 use crate::{
     action_seed::ActionSeedDecode,
     world_service::{SignedReadRequest, WorldIdentity, task_cleanup_v2::TaskCleanupSubmitV2},
@@ -111,5 +114,68 @@ pub fn decode_paid_cleanup_consensus_payload_v1(
         cancelled,
         maximum,
         cleanup_root,
+    )
+}
+
+/// Dark #8337: the two fully represented native catalog bodies share one
+/// charged root. The classification is structural and grants no authority.
+/// No second decoding attempt is made on a malformed or unsupported body.
+fn native_catalog_root(
+    frame: &mut DecodeFrame<'_, '_>,
+    span: CborSpan,
+) -> DecodeResult<CleanupPayloadEnvelopeV1> {
+    let [_, _, _, body] = frame.fields(
+        span,
+        ["version", "gameplay_submission_origin", "auth", "body"],
+        None,
+        0,
+    )?;
+    let (tag, _, _) = frame.tag(
+        body.ok_or(DecodeError::Invalid)?,
+        "adjacent",
+        "type",
+        "data",
+        1,
+        None,
+    )?;
+    frame.comparisons(2, tag.0.len())?;
+    match tag.0 {
+        "world_cleanup_v2" => cleanup_root(frame, span),
+        "runtime_action" => {
+            let runtime = read_runtime_envelope_in_frame_v1(frame, span)?;
+            let ConsensusActionPayloadBody::RuntimeAction { action } = runtime.body else {
+                return Err(DecodeError::Invalid);
+            };
+            Ok(ConsensusActionPayloadEnvelope {
+                version: runtime.version,
+                gameplay_submission_origin: runtime.gameplay_submission_origin,
+                auth: runtime.auth,
+                body: ConsensusActionPayloadBody::RuntimeAction { action },
+            })
+        }
+        _ => Err(DecodeError::Invalid),
+    }
+}
+
+/// Dark #8337: fixed native catalog admission; integrate into actual Node/Host
+/// or retire. RuntimeAction and Cleanup V2 are fully represented; Simulator
+/// and direct legacy WorldServiceIntent remain outside this entry.
+pub fn decode_paid_native_catalog_v1(
+    raw: &ReservedValue<Vec<u8>>,
+    memory: &MemoryBudget,
+    work: &mut CanonicalCborWorkV1,
+    cancelled: &mut dyn FnMut() -> bool,
+    maximum: usize,
+) -> DecodeResult<PaidValue<CleanupPayloadEnvelopeV1>> {
+    if !raw.uses_budget(memory) || raw.reserved_bytes() < raw.capacity() {
+        return Err(DecodeError::Memory);
+    }
+    decode_budgeted_cbor_root(
+        raw.as_slice(),
+        memory,
+        work,
+        cancelled,
+        maximum,
+        native_catalog_root,
     )
 }

@@ -1456,6 +1456,13 @@ _RUNTIME_SEED_REFERENCES = {
             bytes, memory, work, cancelled, maximum, read_runtime_envelope_in_frame_v1,
         )'''),
     ),
+    'crates/oasis7_client_api/src/consensus_action_wire_cleanup.rs': (
+        (None, '''use super::{
+            ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope, IgnoredSidePayloadV1,
+            runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1,
+        };'''),
+        ('native_catalog_root', 'let runtime = read_runtime_envelope_in_frame_v1(frame, span)?;'),
+    ),
     'crates/oasis7_world_service/src/consensus_action_payload_strict.rs': (
         (None, '''use oasis7_client_api::consensus_action_wire::{
             ConsensusActionPayloadBody as SharedBody,

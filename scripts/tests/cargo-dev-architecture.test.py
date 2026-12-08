@@ -1817,6 +1817,7 @@ class TrustedRuntimeSeedReferencesTests(unittest.TestCase):
         self.client = 'crates/oasis7_client_api/src/consensus_action_wire.rs'
         self.seed = 'crates/oasis7_client_api/src/consensus_action_wire_strict.rs'
         self.service = 'crates/oasis7_world_service/src/consensus_action_payload_strict.rs'
+        self.catalog = 'crates/oasis7_client_api/src/consensus_action_wire_cleanup.rs'
         self.sources = {
             self.client: '''
 mod runtime_envelope_strict_impl_v1;
@@ -1829,6 +1830,15 @@ pub mod trusted_runtime_envelope_seed_v1 {
 pub fn read_runtime_envelope_in_frame_v1(frame: &mut Frame, span: Span) {}
 pub fn decode_strict_runtime_envelope_v1() {
     decode_budgeted_cbor_root(bytes, memory, work, cancelled, maximum, read_runtime_envelope_in_frame_v1,)
+}
+''',
+            self.catalog: '''
+use super::{
+    ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope, IgnoredSidePayloadV1,
+    runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1,
+};
+fn native_catalog_root() {
+    let runtime = read_runtime_envelope_in_frame_v1(frame, span)?;
 }
 ''',
             self.service: '''
@@ -1849,7 +1859,7 @@ fn runtime_root() {
         self.assertEqual([r['status'] for r in self.inspect(self.sources)], ['pass'])
         actual = checker.inspect_runtime_seed_rule(HERE.parent)
         self.assertEqual([r['status'] for r in actual], ['pass'])
-        self.assertEqual(actual[0]['checked_references'], 7)
+        self.assertEqual(actual[0]['checked_references'], 9)
 
     def test_extra_direct_alias_glob_reexports_and_same_file_calls_fail_closed(self):
         cases = [
@@ -1860,6 +1870,7 @@ fn runtime_root() {
             ('other/src/lib.rs', 'use a::r#trusted_runtime_envelope_seed_v1 as bypass;'),
             (self.service, 'fn bad() { let runtime = read_runtime_envelope_in_frame_v1(frame, span)?; }'),
             (self.seed, 'fn bad() { let escape = read_runtime_envelope_in_frame_v1; }'),
+            (self.catalog, 'fn bad() { let runtime = read_runtime_envelope_in_frame_v1(frame, span)?; }'),
             (self.client, 'pub use runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1;'),
             (self.client, 'pub use runtime_envelope_strict_impl_v1::*;'),
         ]

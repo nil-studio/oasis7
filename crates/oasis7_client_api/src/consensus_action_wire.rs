@@ -178,4 +178,7 @@ pub mod trusted_runtime_envelope_seed_v1 {
 #[path = "consensus_action_wire_cleanup.rs"]
 mod cleanup;
 #[cfg(not(target_arch = "wasm32"))]
-pub use cleanup::{CleanupPayloadEnvelopeV1, decode_paid_cleanup_consensus_payload_v1};
+pub use cleanup::{
+    CleanupPayloadEnvelopeV1, decode_paid_cleanup_consensus_payload_v1,
+    decode_paid_native_catalog_v1,
+};
