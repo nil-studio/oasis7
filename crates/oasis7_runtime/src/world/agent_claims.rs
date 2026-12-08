@@ -303,7 +303,7 @@ fn reclaim_bond_settlement(
 #[cfg(test)]
 impl World {
     pub(crate) fn append_legacy_claim_fixture(&mut self, owner: &str, target: &str) {
-        let q = agent_claim_quote(
+        let q = crate::agent_claim_quote(
             self.state
                 .reputation_scores
                 .get(owner)
