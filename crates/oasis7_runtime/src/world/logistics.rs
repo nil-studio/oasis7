@@ -12,7 +12,7 @@ use super::{LogisticsSlaMetrics, World};
 
 #[path = "logistics_route_source.rs"]
 pub(super) mod route_source;
-use route_source::{PathInput, RequestedRoutes, path_cost, requested_path, unmetered};
+use route_source::{PathInput, RequestedRoutes, RouteSource, path_cost, requested_path, unmetered};
 
 pub(in crate::world) struct PreparedDueMaterialTransits {
     pub(in crate::world) bodies: Vec<WorldEventBody>,
@@ -556,10 +556,8 @@ impl World {
             .as_ref()
             .map(|plan| {
                 plan.route_ids.iter().all(|route_id| {
-                    self.state
-                        .logistics_routes
-                        .get(route_id)
-                        .is_some_and(|route| route_available_for_amount(route, amount))
+                    self.route(route_id)
+                        .is_some_and(|route| route.is_available(amount))
                 })
             })
             .unwrap_or(false);
