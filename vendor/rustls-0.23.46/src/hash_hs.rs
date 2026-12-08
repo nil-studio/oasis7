@@ -9,6 +9,54 @@ use crate::msgs::enums::HashAlgorithm;
 use crate::msgs::handshake::HandshakeMessagePayload;
 use crate::msgs::message::{Message, MessagePayload};
 
+enum TranscriptContext {
+    #[cfg(feature = "ring")]
+    Ring(::ring::digest::Context),
+    Provider(Box<dyn hash::Context>),
+}
+
+impl TranscriptContext {
+    fn start(provider: &'static dyn hash::Hash) -> Self {
+        #[cfg(feature = "ring")]
+        if let Some(context) = crate::crypto::ring::inline_transcript_hash(provider) {
+            return Self::Ring(context);
+        }
+        Self::Provider(provider.start())
+    }
+
+    fn update(&mut self, bytes: &[u8]) {
+        match self {
+            #[cfg(feature = "ring")]
+            Self::Ring(context) => context.update(bytes),
+            Self::Provider(context) => context.update(bytes),
+        }
+    }
+
+    fn finish(self) -> hash::Output {
+        match self {
+            #[cfg(feature = "ring")]
+            Self::Ring(context) => hash::Output::new(context.finish().as_ref()),
+            Self::Provider(context) => context.finish(),
+        }
+    }
+
+    fn fork_finish(&self) -> hash::Output {
+        match self {
+            #[cfg(feature = "ring")]
+            Self::Ring(context) => hash::Output::new(context.clone().finish().as_ref()),
+            Self::Provider(context) => context.fork_finish(),
+        }
+    }
+
+    fn fork(&self) -> Self {
+        match self {
+            #[cfg(feature = "ring")]
+            Self::Ring(context) => Self::Ring(context.clone()),
+            Self::Provider(context) => Self::Provider(context.fork()),
+        }
+    }
+}
+
 /// Early stage buffering of handshake payloads.
 ///
 /// Before we know the hash algorithm to use to verify the handshake, we just buffer the messages.
@@ -54,7 +102,7 @@ impl HandshakeHashBuffer {
         provider: &'static dyn hash::Hash,
         extra: &[u8],
     ) -> hash::Output {
-        let mut ctx = provider.start();
+        let mut ctx = TranscriptContext::start(provider);
         ctx.update(&self.buffer);
         ctx.update(extra);
         ctx.finish()
@@ -62,7 +110,7 @@ impl HandshakeHashBuffer {
 
     /// We now know what hash function the verify_data will use.
     pub(crate) fn start_hash(self, provider: &'static dyn hash::Hash) -> HandshakeHash {
-        let mut ctx = provider.start();
+        let mut ctx = TranscriptContext::start(provider);
         ctx.update(&self.buffer);
         HandshakeHash {
             provider,
@@ -84,7 +132,7 @@ impl HandshakeHashBuffer {
 /// This is disabled in cases where client auth is not possible.
 pub(crate) struct HandshakeHash {
     provider: &'static dyn hash::Hash,
-    ctx: Box<dyn hash::Context>,
+    ctx: TranscriptContext,
 
     /// buffer for client-auth.
     client_auth: Option<Vec<u8>>,
@@ -147,7 +195,7 @@ impl HandshakeHash {
     pub(crate) fn rollup_for_hrr(&mut self) {
         let ctx = &mut self.ctx;
 
-        let old_ctx = mem::replace(ctx, self.provider.start());
+        let old_ctx = mem::replace(ctx, TranscriptContext::start(self.provider));
         let old_hash = old_ctx.finish();
         let digest = old_hash.as_ref();
         let mut message = [0; 4 + hash::Output::MAX_LEN];
@@ -189,6 +237,64 @@ impl Clone for HandshakeHash {
     }
 }
 
+#[cfg(all(test, feature = "ring"))]
+#[test]
+fn inline_ring_transcripts_preserve_provider_identity_and_independent_forks() {
+    use crate::crypto::hash::Hash;
+    use crate::crypto::ring::hash::{SHA256, SHA384};
+
+    struct CustomHash(u8);
+
+    impl Hash for CustomHash {
+        fn start(&self) -> Box<dyn hash::Context> {
+            let mut context = SHA256.start();
+            context.update(&[self.0]);
+            context
+        }
+
+        fn hash(&self, bytes: &[u8]) -> hash::Output {
+            let mut context = self.start();
+            context.update(bytes);
+            context.finish()
+        }
+
+        fn output_len(&self) -> usize {
+            SHA256.output_len()
+        }
+
+        fn algorithm(&self) -> HashAlgorithm {
+            SHA256.algorithm()
+        }
+    }
+
+    for provider in [&SHA256, &SHA384] {
+        let mut transcript = HandshakeHashBuffer::new().start_hash(provider);
+        assert!(matches!(transcript.ctx, TranscriptContext::Ring(_)));
+        transcript.add(b"first");
+        assert_eq!(
+            transcript
+                .hash_given(b"second")
+                .as_ref(),
+            provider.hash(b"firstsecond").as_ref()
+        );
+        assert_eq!(
+            transcript.current_hash().as_ref(),
+            provider.hash(b"first").as_ref()
+        );
+    }
+
+    static CUSTOM: CustomHash = CustomHash(7);
+    let mut transcript = HandshakeHashBuffer::new().start_hash(&CUSTOM);
+    assert!(matches!(transcript.ctx, TranscriptContext::Provider(_)));
+    transcript.add(b"first");
+    assert_eq!(
+        transcript
+            .hash_given(b"second")
+            .as_ref(),
+        CUSTOM.hash(b"firstsecond").as_ref()
+    );
+}
+
 #[cfg(test)]
 #[macro_rules_attribute::apply(test_for_each_provider)]
 mod tests {
@@ -222,8 +328,8 @@ mod tests {
         for algorithm in [&SHA256, &SHA384] {
             let first_hello = b"first ClientHello";
             let old_hash = algorithm.hash(first_hello);
-            let expected = HandshakeMessagePayload::build_handshake_hash(old_hash.as_ref())
-                .get_encoding();
+            let expected =
+                HandshakeMessagePayload::build_handshake_hash(old_hash.as_ref()).get_encoding();
 
             let mut buffer = HandshakeHashBuffer::new();
             buffer.set_client_auth_enabled();
@@ -231,7 +337,10 @@ mod tests {
             transcript.add(first_hello);
             transcript.rollup_for_hrr();
 
-            assert_eq!(transcript.current_hash().as_ref(), algorithm.hash(&expected).as_ref());
+            assert_eq!(
+                transcript.current_hash().as_ref(),
+                algorithm.hash(&expected).as_ref()
+            );
             let retained = transcript.client_auth.unwrap();
             assert_eq!(&retained[..first_hello.len()], first_hello);
             assert_eq!(&retained[first_hello.len()..], &expected);

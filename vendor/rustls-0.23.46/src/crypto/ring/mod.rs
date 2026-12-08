@@ -26,6 +26,24 @@ pub(crate) mod ticketer;
 pub(crate) mod tls12;
 pub(crate) mod tls13;
 
+/// Select inline transcript storage only for ring's exact built-in providers.
+pub(crate) fn inline_transcript_hash(
+    provider: &'static dyn crate::crypto::hash::Hash,
+) -> Option<ring_like::digest::Context> {
+    use ring_like::digest;
+
+    // Compare the provider's data address, independent of vtable duplication.
+    let address = (provider as *const dyn crate::crypto::hash::Hash).cast::<()>();
+    let algorithm = if address == core::ptr::addr_of!(hash::SHA256).cast::<()>() {
+        &digest::SHA256
+    } else if address == core::ptr::addr_of!(hash::SHA384).cast::<()>() {
+        &digest::SHA384
+    } else {
+        return None;
+    };
+    Some(digest::Context::new(algorithm))
+}
+
 /// A `CryptoProvider` backed by the [*ring*] crate.
 ///
 /// [*ring*]: https://github.com/briansmith/ring
