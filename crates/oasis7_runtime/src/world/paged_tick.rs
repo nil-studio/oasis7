@@ -52,6 +52,8 @@ mod materials;
 mod product_validation;
 #[path = "paged_tick_proposal_prepare.rs"]
 mod proposal_prepare;
+#[path = "paged_tick_starter_claims.rs"]
+mod starter_claims;
 
 struct FrontData {
     original: ReservedValue<ActionEnvelope>,
@@ -81,6 +83,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     products: product_validation::ProductRows<'frame>,
     governance: governance_rows::GovernanceRows<'frame>,
     contracts: economic_contracts::ContractRows<'frame>,
+    starter_claims: starter_claims::StarterRows<'frame>,
     _fee: MemoryReservation,
 }
 
@@ -158,6 +161,7 @@ where
             products: product_validation::ProductRows::new(&state.world.state, &state.memory),
             governance,
             contracts: economic_contracts::ContractRows::new(&state.world.state, &state.memory),
+            starter_claims: starter_claims::StarterRows::new(&state.world.state, &state.memory),
             _fee: fee,
         })
     }
