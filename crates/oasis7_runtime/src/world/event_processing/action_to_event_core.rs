@@ -6,6 +6,21 @@ use super::*;
 #[path = "action_to_event_core_main_token.rs"]
 mod action_to_event_core_main_token;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::world) enum RegistrationPlan {
+    AlreadyExists,
+    Register,
+}
+
+/// Classify the actual latest existence fact; this produces no authority.
+pub(in crate::world) fn registration_plan(exists: bool) -> RegistrationPlan {
+    if exists {
+        RegistrationPlan::AlreadyExists
+    } else {
+        RegistrationPlan::Register
+    }
+}
+
 impl World {
     pub(super) fn select_material_consume_ledger_with_world_fallback(
         &self,
@@ -18,7 +33,6 @@ impl World {
             MaterialLedgerId::world()
         }
     }
-
 
     fn ensure_restricted_starter_claim_admin(&self, issuer_account_id: &str) -> Result<(), String> {
         let registry = self
@@ -56,53 +70,61 @@ impl World {
     ) -> Result<WorldEventBody, WorldError> {
         match action {
             Action::RegisterAgent { agent_id, pos } => {
-                if self.state.agents.contains_key(agent_id) {
-                    Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                        action_id,
-                        reason: RejectReason::AgentAlreadyExists {
+                match registration_plan(self.state.agents.contains_key(agent_id)) {
+                    RegistrationPlan::AlreadyExists => {
+                        Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
+                            action_id,
+                            reason: RejectReason::AgentAlreadyExists {
+                                agent_id: agent_id.clone(),
+                            },
+                        }))
+                    }
+                    RegistrationPlan::Register => {
+                        Ok(WorldEventBody::Domain(DomainEvent::AgentRegistered {
+                            registration_contract_version: 1,
                             agent_id: agent_id.clone(),
-                        },
-                    }))
-                } else {
-                    Ok(WorldEventBody::Domain(DomainEvent::AgentRegistered {
-                        registration_contract_version: 1,
-                        agent_id: agent_id.clone(),
-                        pos: *pos,
-                    }))
+                            pos: *pos,
+                        }))
+                    }
                 }
             }
-            Action::MoveAgent { agent_id, to } => match self.state.agents.get(agent_id) {
-                Some(cell) => {
-                    let target_location_id = format!("{}:{}:{}", to.x_cm, to.y_cm, to.z_cm);
-                    if self
-                        .state
-                        .gameplay_policy
-                        .forbidden_location_ids
-                        .iter()
-                        .any(|value| value == &target_location_id)
-                    {
-                        return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
+            Action::MoveAgent { agent_id, to } => {
+                use super::super::movement_plan::{MovementPlan, plan_movement};
+                match plan_movement(
+                    self.state.agents.get(agent_id).map(|cell| cell.state.pos),
+                    *to,
+                    &self.state.gameplay_policy.forbidden_location_ids,
+                ) {
+                    MovementPlan::MissingAgent => {
+                        Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
+                            action_id,
+                            reason: RejectReason::AgentNotFound {
+                                agent_id: agent_id.clone(),
+                            },
+                        }))
+                    }
+                    MovementPlan::Forbidden => {
+                        Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                             action_id,
                             reason: RejectReason::RuleDenied {
-                                notes: vec![format!(
-                                    "move denied by gameplay forbidden_location_ids: {target_location_id}"
-                                )],
+                                notes: vec![
+                                    super::super::movement_plan::with_forbidden_movement_note(
+                                        *to,
+                                        std::fmt::format,
+                                    ),
+                                ],
                             },
-                        }));
+                        }))
                     }
-                    Ok(WorldEventBody::Domain(DomainEvent::AgentMoved {
-                        agent_id: agent_id.clone(),
-                        from: cell.state.pos,
-                        to: *to,
-                    }))
+                    MovementPlan::Move { from, to } => {
+                        Ok(WorldEventBody::Domain(DomainEvent::AgentMoved {
+                            agent_id: agent_id.clone(),
+                            from,
+                            to,
+                        }))
+                    }
                 }
-                None => Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
-                    action_id,
-                    reason: RejectReason::AgentNotFound {
-                        agent_id: agent_id.clone(),
-                    },
-                })),
-            },
+            }
             Action::QueryObservation { agent_id } => {
                 if self.state.agents.contains_key(agent_id) {
                     Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
