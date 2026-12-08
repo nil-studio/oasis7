@@ -116,7 +116,7 @@ pub struct CollectDataAuthorizationV1<'a> {
 pub fn verify_authorization_with_work_v1<A: oasis7_wasm_abi::CapabilityCanonicalWorkV1>(
     request: CollectDataAuthorizationV1<'_>,
     source: &A,
-) -> Result<(), crate::player_auth::work::PlayerAuthWorkErrorV1<A::Charge>> {
+) -> Result<(), crate::player_auth::PlayerAuthWorkErrorV1<A::Charge>> {
     let mut phase = crate::player_auth::work::Phase::new(source)?;
     verify_authorization_in_phase_v1(
         request.operation,
@@ -153,7 +153,7 @@ pub(crate) fn encode_authorization_payload_in_phase_v1<
     public_key: &str,
     nonce: u64,
     phase: &mut crate::player_auth::work::Phase<'_, A>,
-) -> Result<Vec<u8>, crate::player_auth::work::PlayerAuthWorkErrorV1<A::Charge>> {
+) -> Result<Vec<u8>, crate::player_auth::PlayerAuthWorkErrorV1<A::Charge>> {
     crate::player_auth::work::encode_in_phase(
         &SigningEnvelope {
             version: AUTH_PAYLOAD_VERSION,
@@ -183,7 +183,7 @@ pub(crate) fn verify_authorization_in_phase_v1<A: oasis7_wasm_abi::CapabilityCan
     nonce: u64,
     signature: &str,
     phase: &mut crate::player_auth::work::Phase<'_, A>,
-) -> Result<(), crate::player_auth::work::PlayerAuthWorkErrorV1<A::Charge>> {
+) -> Result<(), crate::player_auth::PlayerAuthWorkErrorV1<A::Charge>> {
     let public = phase.decode::<32>(public_key, "collect_data public key")?;
     let Some(signature) = signature.strip_prefix(AUTH_SIGNATURE_PREFIX) else {
         return phase.fail("auth signature is not awviewauth:v1");
