@@ -252,7 +252,7 @@ impl<'a> ClaimAcquisitionRead<'a> {
 
 fn insert_target<'a>(
     targets: &mut BTreeSet<&'a str>,
-    target: &str,
+    target: &'a str,
     scratch: &mut Option<MemoryReservation>,
     meter: &mut Meter<'_>,
 ) -> Result<()> {
