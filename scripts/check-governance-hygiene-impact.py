@@ -33,7 +33,9 @@ SKIP_DOC_DIR_PARTS = frozenset({"archive", "evidence", "node_modules", "target",
 ACTIVE_ROOT_DOCS = frozenset({"README.md", "README.en.md", "AGENTS.md", "human.md", "testing-manual.md"})
 ACTIVE_DOC_PREFIXES = ("doc/", ".agents/", "skills/")
 
-INLINE_CODE_RE = re.compile(r"`([^`\n]+)`")
+INLINE_CODE_RE = re.compile(
+    r"(?<![\\`])(?:\\\\)*(?P<ticks>`+)(?!`)(?P<code>.*?)(?<!`)(?P=ticks)(?!`)"
+)
 HTML_COMMENT_RE = re.compile(r"<!--[\s\S]*?-->")
 FENCED_BLOCK_RE = re.compile(r"(?m)^ {0,3}(`{3,}|~{3,}).*?^ {0,3}\1[ \t]*$", re.DOTALL)
 MD_LINK_RE = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?\s*\)")
@@ -44,6 +46,23 @@ EXPLICIT_PATH_TOKEN_RE = re.compile(
     r"|scripts/[A-Za-z0-9_./-]+"
     r"|\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml"
     r")(?::\d+(?:-\d+)?)?(?:#[A-Za-z0-9_.-]+)?$"
+)
+HISTORICAL_PATH_PREFIX_RE = re.compile(
+    r"(?:已退役|已删除|已下线|已拆解|历史|前身|(?<![\w])原|(?<![依仍照])旧)"
+    r"(?:的)?(?:脚本|路径|入口|文件|目录|工作流|包|测试|薄包装|兼容壳|受跟踪)?"
+    r"(?:调用)?[ \t:：（(]*$"
+    r"|\b(?:legacy|retired|removed|superseded|deleted|older)"
+    r"(?:[ \t]+(?:script|path|entry(?: point)?|file|directory|workflow|package))?[ \t:：]*$",
+    re.I,
+)
+HISTORICAL_PATH_SUFFIX_RE = re.compile(
+    r"^[ \t]*(?:[（(，,][ \t]*)?(?:已(?:随|由|按)[ \t]*[`#0-9]+[ \t]*(?:退役|移除|删除|下线)"
+    r"|已(?:退役|移除|删除|下线|拆解)|历史路径已迁出|的旧调用|对应单测已随[ \t]*[`#0-9]+[ \t]*移除"
+    r"|历史聚合|历史兼容伞包|兼容伞包退役"
+    r"|[0-9]{4}-[0-9]{2}-[0-9]{2}[ \t]+基线已拆解"
+    r"|(?:manual[ \t]+)?workflow[ \t]+(?:was|is|has been)[ \t]+(?:retired|removed|superseded|deleted)\b"
+    r"|(?:(?:was|is|has been)[ \t]+)?(?:retired|removed|superseded|deleted)\b)",
+    re.I,
 )
 CARGO_PKG_RE = re.compile(r"\bcargo\s+(?:test|check|build|run|clippy|bench)\b[^\n`]*?\s(?:-p|--package)\s+([A-Za-z0-9_-]+)")
 PLACEHOLDER_CHARS = frozenset("*?[]{}<>$")
@@ -184,32 +203,47 @@ def _scan_line_for_doc_findings(
     workspace_packages: dict[str, str],
     seen: set[tuple[str, int, str, str]],
     findings: list[dict[str, object]],
+    deleted_paths: set[str] | None,
 ) -> None:
-    if re.search(r"已退役|已删除|已下线|已拆解|历史|前身|旧|示例|例如|retired|removed|superseded|deleted|legacy", line, re.I):
-        return
-    spans = [line] if in_fence else [m.group(1).strip() for m in INLINE_CODE_RE.finditer(line)]
-    for span in spans:
-        if not span or _is_placeholder_token(span):
+    spans = [(line, 0, len(line))] if in_fence else [
+        (match.group("code").strip(), match.start(), match.end())
+        for match in INLINE_CODE_RE.finditer(line)
+    ]
+    for span, start, end in spans:
+        if not span or (deleted_paths is None and _is_placeholder_token(span)):
             continue
-        token = span.strip().rstrip(".,;:)")
+        token = span.strip()
+        if deleted_paths is None:
+            token = token.rstrip(".,;:)")
         m_path = EXPLICIT_PATH_TOKEN_RE.match(token)
-        if m_path:
+        if m_path and not (
+            HISTORICAL_PATH_PREFIX_RE.search(line[:start])
+            or HISTORICAL_PATH_SUFFIX_RE.match(line[end:])
+        ):
             candidate = m_path.group("path").rstrip("/")
-            if not _is_placeholder_token(candidate) and not _path_exists_in_repo(
-                candidate, repo_root, tracked_paths, tracked_dirs
-            ):
-                key = (rel_doc, lineno, "DOC_MISSING_REPO_PATH", candidate)
+            if deleted_paths is None:
+                missing = not _is_placeholder_token(candidate) and not _path_exists_in_repo(
+                    candidate, repo_root, tracked_paths, tracked_dirs
+                )
+                rule_id = "DOC_MISSING_REPO_PATH"
+            else:
+                missing = candidate in deleted_paths
+                rule_id = "DOC_DELETED_REPO_PATH_REFERENCED"
+            if missing:
+                key = (rel_doc, lineno, rule_id, candidate)
                 if key not in seen:
                     seen.add(key)
                     findings.append(
                         {
                             "path": rel_doc,
                             "line": lineno,
-                            "rule_id": "DOC_MISSING_REPO_PATH",
+                            "rule_id": rule_id,
                             "target": candidate,
                             "fix": f"Replace or remove stale repository path `{candidate}` in active doc.",
                         }
                     )
+        if deleted_paths is not None:
+            continue
         for m_pkg in CARGO_PKG_RE.finditer(span):
             pkg = m_pkg.group(1)
             if not _is_placeholder_token(pkg) and pkg not in workspace_packages:
@@ -235,6 +269,7 @@ def check_explicit_doc_paths(
     workspace_packages: dict[str, str] | None = None,
     allowed_lines_by_doc: dict[str, set[int]] | None = None,
     doc_text_reader: object | None = None,
+    deleted_paths: set[str] | None = None,
 ) -> list[dict[str, object]]:
     """Deterministically verify unambiguous backtick repo paths and `-p <pkg>` references."""
     repo_root = repo_root.resolve()
@@ -276,6 +311,8 @@ def check_explicit_doc_paths(
                 elif marker[0] == in_fence[0] and len(marker) >= len(in_fence) and not line[fence_match.end():].strip():
                     in_fence = None
                 continue
+            if deleted_paths is not None and in_fence is not None:
+                continue
             if allowed_lines is not None and lineno not in allowed_lines:
                 continue
             _scan_line_for_doc_findings(
@@ -289,6 +326,7 @@ def check_explicit_doc_paths(
                 workspace_packages,
                 seen,
                 findings,
+                deleted_paths,
             )
     return findings
 
@@ -317,8 +355,9 @@ def check_diff_added_doc_paths(
     tracked_paths: set[str] | None = None,
     workspace_packages: dict[str, str] | None = None,
     include_local_worktree: bool = False,
+    check_deleted_references: bool = False,
 ) -> list[dict[str, object]]:
-    """Single-tree diff check: inspect only added/modified lines in active `.md` files."""
+    """Check added doc lines and optionally reverse-check paths removed by the diff."""
     repo_root = repo_root.resolve()
     _git(repo_root, "rev-parse", "--verify", f"{base_oid}^{{commit}}")
     _git(repo_root, "rev-parse", "--verify", f"{head_oid}^{{commit}}")
@@ -397,9 +436,46 @@ def check_diff_added_doc_paths(
                     if total > 0:
                         added_lines.setdefault(rel, set()).update(range(1, total + 1))
 
+    deleted_findings: list[dict[str, object]] = []
+    if check_deleted_references:
+        end_refs = [] if include_local_worktree else [head_oid]
+        removed = _git(
+            repo_root, "diff", "--no-renames", "--diff-filter=D", "--name-only", "-z",
+            merge_base, *end_refs, "--",
+        )
+        deleted_paths = {
+            path for path in removed.split("\0")
+            if EXPLICIT_PATH_TOKEN_RE.fullmatch(path)
+        }
+        if deleted_paths:
+            # Git reports file deletions, so infer directories that also disappeared.
+            deleted_paths.update(_build_tracked_dirs(deleted_paths))
+            deleted_paths.difference_update(effective_paths)
+            deleted_paths.difference_update(_build_tracked_dirs(effective_paths))
+            if deleted_paths:
+                if include_local_worktree:
+                    active_docs = _list_active_docs(repo_root, effective_paths)
+                else:
+                    entries = _git(repo_root, "ls-tree", "-r", "-z", head_oid)
+                    active_docs = [
+                        path for entry in entries.split("\0") if entry
+                        for metadata, path in [entry.split("\t", 1)]
+                        if metadata.startswith(("100644 blob ", "100755 blob "))
+                        and is_active_doc_path(path)
+                    ]
+                deleted_findings = check_explicit_doc_paths(
+                    repo_root,
+                    active_docs,
+                    tracked_paths=effective_paths,
+                    workspace_packages={},
+                    doc_text_reader=reader,
+                    deleted_paths=deleted_paths,
+                )
+
     if not added_lines:
-        return []
-    return check_explicit_doc_paths(
+        return deleted_findings
+    deleted_locations = {(f["path"], f["line"], f["target"]) for f in deleted_findings}
+    added_findings = check_explicit_doc_paths(
         repo_root,
         sorted(added_lines),
         tracked_paths=effective_paths,
@@ -407,6 +483,9 @@ def check_diff_added_doc_paths(
         allowed_lines_by_doc=added_lines,
         doc_text_reader=reader,
     )
+    return deleted_findings + [
+        f for f in added_findings if (f["path"], f["line"], f["target"]) not in deleted_locations
+    ]
 
 
 def format_finding_line(finding: dict[str, object]) -> str:

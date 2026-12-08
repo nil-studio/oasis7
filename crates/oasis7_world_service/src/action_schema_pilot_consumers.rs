@@ -3,11 +3,10 @@
 //! No duplicate seed or generator; no execution authority or physical CAS claim.
 use crate::consensus_action_payload::{
     ConsensusActionPayloadEnvelope, decode_consensus_action_payload_envelope,
+    decode_paid_runtime_consensus_payload_v1,
 };
 use oasis7_agent_api::world_action::Action;
-use oasis7_client_api::consensus_action_wire::{
-    ConsensusPayloadBodyViewV1, decode_strict_runtime_envelope_v1,
-};
+use oasis7_client_api::consensus_action_wire::ConsensusPayloadBodyViewV1;
 use oasis7_formal_protocol::incremental_execution::{
     AuthorityBinding, ExecutionParent, ExecutionTransaction, RootSetV1, TransactionLimits,
 };
@@ -284,22 +283,15 @@ fn charged_network_bytes(memory: &MemoryBudget, bytes: &[u8]) -> ReservedValue<V
 fn verify_strict_network(expected: &ConsensusActionPayloadEnvelope, bytes: &[u8]) {
     let memory = MemoryBudget::new(128 << 20, 0).unwrap();
     let raw = charged_network_bytes(&memory, bytes);
-    let paid = decode_strict_runtime_envelope_v1(
-        raw.as_slice(),
+    let paid = decode_paid_runtime_consensus_payload_v1(
+        &raw,
         &memory,
         &mut work(),
         &mut || false,
         128 << 20,
     )
     .unwrap();
-    let actual = paid.value();
-    assert_eq!(actual.version, expected.version);
-    assert_eq!(
-        actual.gameplay_submission_origin,
-        expected.gameplay_submission_origin
-    );
-    assert_eq!(actual.auth, expected.auth);
-    assert_eq!(actual.body.runtime_action(), expected.body.runtime_action());
+    assert_eq!(paid.value(), expected);
     assert!(paid.uses_budget(&memory));
     assert_eq!(memory.used(), raw.reserved_bytes() + paid.reserved_bytes());
     drop(paid);
@@ -312,8 +304,8 @@ fn reject_strict_network(bytes: &[u8]) {
     let memory = MemoryBudget::new(128 << 20, 0).unwrap();
     let raw = charged_network_bytes(&memory, bytes);
     assert!(matches!(
-        decode_strict_runtime_envelope_v1(
-            raw.as_slice(),
+        decode_paid_runtime_consensus_payload_v1(
+            &raw,
             &memory,
             &mut work(),
             &mut || false,

@@ -109,7 +109,11 @@ fn authorization(
     }
 }
 
-fn runtime_root(
+/// Reviewed in-frame composition seam for the concrete WorldService root (#8337).
+/// The caller must keep the value inside its charged root construction; this
+/// child alone has neither a paid owner nor canonical verification.
+#[doc(hidden)]
+pub fn read_runtime_envelope_in_frame_v1(
     frame: &mut DecodeFrame<'_, '_>,
     span: CborSpan,
 ) -> DecodeResult<RuntimePayloadProjectionV1> {
@@ -196,7 +200,14 @@ pub fn decode_strict_runtime_envelope_v1(
     cancelled: &mut dyn FnMut() -> bool,
     maximum: usize,
 ) -> DecodeResult<PaidValue<RuntimePayloadProjectionV1>> {
-    decode_budgeted_cbor_root(bytes, memory, work, cancelled, maximum, runtime_root)
+    decode_budgeted_cbor_root(
+        bytes,
+        memory,
+        work,
+        cancelled,
+        maximum,
+        read_runtime_envelope_in_frame_v1,
+    )
 }
 
 #[cfg(test)]

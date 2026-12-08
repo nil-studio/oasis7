@@ -817,10 +817,19 @@ class TemporaryCryptoRootPairProbe(unittest.TestCase):
             rustc=subprocess.check_output(['rustc', '-vV'], cwd=root, env=env, text=True),
             scope='current_graph_diagnostic_not_exact_unit_or_cost')), flush=True)
 
+        resolved_once = False
+
         def tree(options, *extra):
-            command = ['cargo', 'tree', '--locked', '--offline', *options, *extra]
-            result = subprocess.run(command, cwd=root, env=env, text=True,
-                                    capture_output=True, timeout=45)
+            nonlocal resolved_once
+            command = ['cargo', 'tree', '--locked', *options, *extra]
+            result = subprocess.run([*command, '--offline'], cwd=root, env=env,
+                                    text=True, capture_output=True, timeout=45)
+            if (result.returncode and not resolved_once
+                    and 'offline mode' in result.stderr.lower()):
+                resolved_once = True
+                print('crypto_pair_resolve=one_bounded_locked_online_attempt', flush=True)
+                result = subprocess.run(command, cwd=root, env=env, text=True,
+                                        capture_output=True, timeout=150)
             self.assertEqual(result.returncode, 0, result.stderr[-4000:])
             return result.stdout.splitlines()
 

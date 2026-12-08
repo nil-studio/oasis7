@@ -141,6 +141,7 @@ PYTHON_CONTROL_CONTRACT_VERSION = 1
 ADDITIVE_GOVERNANCE_REGISTRATION_VERSION = 1
 ORDINARY_DYNAMIC_PARTITION_VERSION = 1
 ORDINARY_UNIVERSAL_SHARDING_VERSION = 1
+ORDINARY_UNCONDITIONAL_TEST_POLICY_VERSION = 1
 CONTRACT_JOB_CONSOLIDATION_VERSION = 5
 CONTRACT_JOB_CONSOLIDATION_VERSIONS = (1, 2, 3, 4, 5, 6)
 ORDINARY_SCOPE_CONFIG_SLICE_VERSION = 2
@@ -2550,6 +2551,11 @@ def validate_config(config):
                 or config['ordinary_universal_sharding_version'] != ORDINARY_UNIVERSAL_SHARDING_VERSION
                 or config.get('fast_scope_version') != FAST_PLAN_VERSION):
             raise ValueError('invalid ordinary universal sharding capability')
+    if 'ordinary_unconditional_test_policy_version' in config:
+        if (type(config['ordinary_unconditional_test_policy_version']) is not int
+                or config['ordinary_unconditional_test_policy_version'] != ORDINARY_UNCONDITIONAL_TEST_POLICY_VERSION
+                or config.get('fast_scope_version') != FAST_PLAN_VERSION):
+            raise ValueError('invalid ordinary unconditional test policy capability')
     if 'contract_job_consolidation_version' in config or 'group_jobs' in config:
         overrides = config.get('group_jobs')
         if (type(config.get('contract_job_consolidation_version')) is not int
@@ -5797,9 +5803,21 @@ COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS = ['controls', 'native-0', 'native
 COMPACT_ORDINARY_NON_RUNTIME_BUDGET_MS = 60000
 
 
+def _has_unconditional_ordinary_test_policy(plan):
+    return (
+        isinstance(plan, dict)
+        and type(plan.get('ordinary_unconditional_test_policy_version')) is int
+        and plan['ordinary_unconditional_test_policy_version'] == ORDINARY_UNCONDITIONAL_TEST_POLICY_VERSION
+        and plan.get('scope') == 'targeted'
+        and plan.get('execution_profile') in ('pr-fast', 'main-fast')
+        and plan.get('test_policy_changed') is True
+    )
+
+
 def targeted_ordinary_artifact_partitions(plan, config=None):
     dynamic = (plan.get('ordinary_dynamic_partition_version') == ORDINARY_DYNAMIC_PARTITION_VERSION
-               and plan.get('scope') == 'targeted' and plan.get('test_policy_changed') is False
+               and plan.get('scope') == 'targeted'
+               and (plan.get('test_policy_changed') is False or _has_unconditional_ordinary_test_policy(plan))
                and isinstance(plan.get('ordinary_harness_costs'), dict)
                and isinstance(plan.get('oasis7_required_packages'), list))
     caps = _effective_caps(config)
@@ -5829,14 +5847,18 @@ def _ordinary_packages_support_universal_v2(config, packages):
 def _ordinary_runtime_full_requires_host_docker(plan, config=None):
     caps = _effective_caps(config)
     risk_targets = plan.get('ordinary_risk_targets')
+    effective_policy_full = (
+        plan.get('test_policy_changed') is True
+        and not _has_unconditional_ordinary_test_policy(plan)
+    )
     if caps is None:
         return bool(
-            (plan.get('test_policy_changed') is True and plan.get('oasis7_required_packages'))
+            (effective_policy_full and plan.get('oasis7_required_packages'))
             or (isinstance(risk_targets, list) and any(
                 isinstance(target, dict) and target.get('target_kind') == 'lib' for target in risk_targets))
         )
     docker_pkgs = _load_sibling_ci_engine().derive_fixture_owner_packages(caps, 'builtin_test_modules')
-    if (plan.get('test_policy_changed') is True
+    if (effective_policy_full
             and isinstance(plan.get('oasis7_required_packages'), list)
             and bool(docker_pkgs.intersection(plan['oasis7_required_packages']))):
         return True
@@ -6213,8 +6235,12 @@ def add_ordinary_scale_contract(config, plan, paths, path_affected, comparisons,
         return
     owners = {target['package'] for target in targets}
     relevant = [path for path in paths if owners.intersection(path_affected.get(path, ()))]
-    if (plan['scope'] == 'targeted' and not plan['test_policy_changed']
-            and not plan.get('fast_plan_exceptions')):
+    if (plan['scope'] == 'targeted'
+            and ((not plan['test_policy_changed'] and not plan.get('fast_plan_exceptions'))
+                 or (_has_unconditional_ordinary_test_policy(plan)
+                     and plan.get('fast_plan_exceptions') == [
+                         'test execution policy changed; full features and independent retirement review required'
+                     ]))):
         effective_relevant = [
             path for path in relevant
             if not scale_path_unrelated_to_targets(path, targets, comparisons, source_inputs)
@@ -6235,13 +6261,14 @@ def _ordinary_host_docker_wasm_fixture_needs(config, plan):
     caps = _caps_of(config)
     risk_targets = plan.get('ordinary_risk_targets')
     if caps is None:
-        policy_changed = plan.get('test_policy_changed') is not False
+        policy_changed = (plan.get('test_policy_changed') is not False
+                          and not _has_unconditional_ordinary_test_policy(plan))
         has_risk = risk_targets is not None
         return (policy_changed or has_risk, policy_changed or has_risk)
     builtin_owners = engine.derive_fixture_owner_packages(caps, 'builtin_test_modules')
     preview_owners = engine.derive_fixture_owner_packages(caps, 'provider_preview_wasm')
     selected_ord_set = set(plan.get('oasis7_required_packages') or ())
-    if plan.get('test_policy_changed') is False:
+    if plan.get('test_policy_changed') is False or _has_unconditional_ordinary_test_policy(plan):
         policy_needs_builtin = False
         policy_needs_preview = False
     elif plan.get('test_policy_changed') is True:
@@ -6335,7 +6362,8 @@ def complete_ordinary_partitions(config, plan):
             if universal_v2:
                 plan['ordinary_universal_sharding_version'] = ORDINARY_UNIVERSAL_SHARDING_VERSION
             if (config.get('ordinary_dynamic_partition_version') == ORDINARY_DYNAMIC_PARTITION_VERSION
-                    and plan['scope'] == 'targeted' and plan.get('test_policy_changed') is False
+                    and plan['scope'] == 'targeted'
+                    and (plan.get('test_policy_changed') is False or _has_unconditional_ordinary_test_policy(plan))
                     and 'ordinary_harness_costs' in plan
                     and tested_source_supports_capability(plan, 'ordinary_dynamic_partition_version',
                                                           ORDINARY_DYNAMIC_PARTITION_VERSION)):
@@ -6545,7 +6573,7 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
         builtin_owners = engine.derive_fixture_owner_packages(caps, 'builtin_test_modules')
         preview_owners = engine.derive_fixture_owner_packages(caps, 'provider_preview_wasm')
         selected_ord_set = set(plan.get('oasis7_required_packages') or ())
-        if plan.get('test_policy_changed') is False:
+        if plan.get('test_policy_changed') is False or _has_unconditional_ordinary_test_policy(plan):
             policy_needs_builtin = False
             policy_needs_preview = False
             policy_needs_docker_fixture = False
@@ -6615,7 +6643,7 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
             not unregistered_added
             and type(plan.get('fast_plan_version')) is int and plan['fast_plan_version'] == 1
             and plan.get('execution_profile') in ('pr-fast', 'main-fast')
-            and plan.get('test_policy_changed') is False
+            and (plan.get('test_policy_changed') is False or _has_unconditional_ordinary_test_policy(plan))
             and plan.get('scope') != 'explicit-full'
             and 'ordinary_full_fast_targets' not in plan
             and risk_targets is None
@@ -6674,7 +6702,8 @@ def materialize_execution_contracts(config, plan, *, policy_owner_packages=None)
     req_fixtures = sorted({
         fx for pkg in selected_ord
         for fx in ((caps or {}).get(pkg, {}).get('host_docker_wasm_fixtures') or ())
-    }) if (not engine_eligible or plan.get('scope') in ('full', 'explicit-full') or plan.get('test_policy_changed')) else []
+    }) if (not engine_eligible or plan.get('scope') in ('full', 'explicit-full')
+           or (plan.get('test_policy_changed') and not _has_unconditional_ordinary_test_policy(plan))) else []
     if caps is not None and build_eligible and not inline_build_eligible:
         needed_deferred = set()
         if policy_needs_builtin or risk_needs_builtin:
@@ -7218,55 +7247,14 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                                           if not reason.startswith('necessary Formal risk suites: ')])
         plan['reasons'].append('heavy Formal process tests run only in complete profiles: '
                                'periodic-full and candidate-full')
-    add_ordinary_scale_contract(config, plan, paths, path_affected, comparisons or [(base, source)], source_inputs or {})
-    plan['reasons'] = list(dict.fromkeys(plan['reasons']))
-    complete_ordinary_partitions(config, plan)
-    actual_extra_groups = set(plan['groups']) - required_groups
-    actual_consumer_groups = {
-        group: sorted(package for package in affected - inputs
-                      if group in config['package_groups'].get(package, ()))
-        for group in sorted(actual_extra_groups)
-    }
-    artifact_consumer_extra_groups = (
-        set(config.get('artifact_consumer_extra_groups', ())) or set(_ARTIFACT_CONSUMER_EXTRA_GROUPS)
-    )
-    actual_native_consumers = (
-        actual_extra_groups <= {'consensus', 'distfs', 'net', 'node'}
-        and all(actual_consumer_groups.values())
-        and not any(actual_extra_groups.intersection(groups) for groups in path_rules.values())
-    )
-    actual_artifact_consumers = (
-        actual_extra_groups <= artifact_consumer_extra_groups
-        and all(actual_consumer_groups.values())
-        and not any(actual_extra_groups.intersection(groups) for groups in path_rules.values())
-    )
-    wasm_packages = plan.get('oasis7_required_wasm_packages')
-    policy_wasm_set = wasm_pkgs
-    expected_closure_wasm = set(inputs) & policy_wasm_set
-    for info in (source_inputs or {}).values():
-        present_inputs = inputs.intersection(info.get('manifests', ()))
-        if present_inputs:
-            expected_closure_wasm.update(
-                reverse_consumers(present_inputs, info.get('reverse', {})) & policy_wasm_set
-            )
-    portable_wasm_covered = (
-        isinstance(wasm_packages, list)
-        and wasm_packages == sorted(set(wasm_packages))
-        and set(wasm_packages) <= policy_wasm_set
-    )
-    is_v2_native_only = actual_native_consumers and not wasm_packages
     required_ord = set(plan.get('oasis7_required_packages', ()))
     direct_ordinary_inputs = inputs & required_ord
     extra_inputs = inputs - required_ord
     test_policy_only_exc = 'test execution policy changed; full features and independent retirement review required'
-    base_arch_fast_guards = (
-        config.get('architecture_artifact_build_policy_version') == ARCHITECTURE_ARTIFACT_BUILD_POLICY_VERSION
-        and 'build_policy' not in architecture and 'build_policy_version' not in architecture
-        and 'test_profile_tiering' not in architecture and 'test_profile_tiering_version' not in architecture
-        and 'registry_retirement_version' not in architecture
-        and plan['scope'] == 'targeted'
+    clean_no_test_policy = not plan['test_policy_changed'] and not plan['fast_plan_exceptions']
+    base_fast_source_guards = (
+        plan['scope'] == 'targeted'
         and plan.get('execution_profile') in ('pr-fast', 'main-fast')
-        and architecture['mode'] == 'targeted'
         and paths and not additions and not conservative
         and not scoped_production_cfg and not member_manifest_paths
         and not plan['formal_suites']
@@ -7275,12 +7263,19 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                     or path.endswith(('/Cargo.toml', '/Cargo.lock', '/build.rs')) for path in paths)
         and not any(fnmatch.fnmatchcase(path, pattern) for path in paths for pattern in CONTROL)
     )
-    clean_no_test_policy = not plan['test_policy_changed'] and not plan['fast_plan_exceptions']
+    base_arch_fast_guards = (
+        config.get('architecture_artifact_build_policy_version') == ARCHITECTURE_ARTIFACT_BUILD_POLICY_VERSION
+        and 'build_policy' not in architecture and 'build_policy_version' not in architecture
+        and 'test_profile_tiering' not in architecture and 'test_profile_tiering_version' not in architecture
+        and 'registry_retirement_version' not in architecture
+        and architecture['mode'] == 'targeted'
+        and base_fast_source_guards
+    )
     arch_pairs_ok = False
     arch_proof_pairs = list(comparisons or [(base, source)])
     arch_all_paths = list(paths)
     arch_source_inputs = dict(source_inputs or {})
-    if base_arch_fast_guards:
+    if base_fast_source_guards and (base_arch_fast_guards or not clean_no_test_policy):
         arch_pairs_ok = True
         if not _LOCAL_INPUT_TREES.get():
             try:
@@ -7321,14 +7316,15 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
                                 }
             except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError):
                 arch_pairs_ok = False
-    arch_paths_clean = (
-        base_arch_fast_guards
+    fast_source_paths_clean = (
+        base_fast_source_guards
         and arch_pairs_ok
         and bool(arch_all_paths)
         and not any(path in ('Cargo.toml', 'Cargo.lock', 'build.rs')
                     or path.endswith(('/Cargo.toml', '/Cargo.lock', '/build.rs')) for path in arch_all_paths)
         and not any(fnmatch.fnmatchcase(path, pattern) for path in arch_all_paths for pattern in CONTROL)
     )
+    arch_paths_clean = base_arch_fast_guards and fast_source_paths_clean
 
     def _paths_strictly_in_direct_ordinary(info_dict, check_paths):
         dirs_map = info_dict.get('directories', {})
@@ -7357,7 +7353,7 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
 
     uncond_test_policy = False
     if (not clean_no_test_policy
-            and arch_paths_clean
+            and fast_source_paths_clean
             and not scope_config_policy_changed
             and plan.get('test_policy_changed') is True
             and plan.get('fast_plan_exceptions') == [test_policy_only_exc]
@@ -7452,6 +7448,59 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             uncond_test_policy = uncond_ok
         except (OSError, subprocess.CalledProcessError, ValueError, UnicodeError, KeyError, TypeError):
             uncond_test_policy = False
+    if (config.get('ordinary_unconditional_test_policy_version') == ORDINARY_UNCONDITIONAL_TEST_POLICY_VERSION
+            and uncond_test_policy
+            and 'oasis7_required' in plan['groups']
+            and plan.get('ordinary_execution') != 'inline'
+            and not {'fast_execution_version', 'ordinary_partition_version',
+                     'ordinary_fast_targets', 'ordinary_full_fast_targets'}.intersection(plan)
+            and bool(direct_ordinary_inputs)
+            and bool(arch_source_inputs)
+            and all(_paths_strictly_in_direct_ordinary(info, arch_all_paths)
+                    for info in arch_source_inputs.values())
+            and tested_source_supports_capability(
+                plan, 'ordinary_unconditional_test_policy_version',
+                ORDINARY_UNCONDITIONAL_TEST_POLICY_VERSION)):
+        plan['ordinary_unconditional_test_policy_version'] = ORDINARY_UNCONDITIONAL_TEST_POLICY_VERSION
+        plan['reasons'].append('proven unconditional/#[cfg(test)] ordinary test edits retain container image, '
+                               'test_tier_required features, and Viewer snapshot reuse')
+    add_ordinary_scale_contract(config, plan, paths, path_affected, comparisons or [(base, source)], source_inputs or {})
+    plan['reasons'] = list(dict.fromkeys(plan['reasons']))
+    complete_ordinary_partitions(config, plan)
+    actual_extra_groups = set(plan['groups']) - required_groups
+    actual_consumer_groups = {
+        group: sorted(package for package in affected - inputs
+                      if group in config['package_groups'].get(package, ()))
+        for group in sorted(actual_extra_groups)
+    }
+    artifact_consumer_extra_groups = (
+        set(config.get('artifact_consumer_extra_groups', ())) or set(_ARTIFACT_CONSUMER_EXTRA_GROUPS)
+    )
+    actual_native_consumers = (
+        actual_extra_groups <= {'consensus', 'distfs', 'net', 'node'}
+        and all(actual_consumer_groups.values())
+        and not any(actual_extra_groups.intersection(groups) for groups in path_rules.values())
+    )
+    actual_artifact_consumers = (
+        actual_extra_groups <= artifact_consumer_extra_groups
+        and all(actual_consumer_groups.values())
+        and not any(actual_extra_groups.intersection(groups) for groups in path_rules.values())
+    )
+    wasm_packages = plan.get('oasis7_required_wasm_packages')
+    policy_wasm_set = wasm_pkgs
+    expected_closure_wasm = set(inputs) & policy_wasm_set
+    for info in (source_inputs or {}).values():
+        present_inputs = inputs.intersection(info.get('manifests', ()))
+        if present_inputs:
+            expected_closure_wasm.update(
+                reverse_consumers(present_inputs, info.get('reverse', {})) & policy_wasm_set
+            )
+    portable_wasm_covered = (
+        isinstance(wasm_packages, list)
+        and wasm_packages == sorted(set(wasm_packages))
+        and set(wasm_packages) <= policy_wasm_set
+    )
+    is_v2_native_only = actual_native_consumers and not wasm_packages
     common_arch_fast_guards = base_arch_fast_guards and clean_no_test_policy
     base_ordinary_artifact_guards = (
         base_arch_fast_guards
