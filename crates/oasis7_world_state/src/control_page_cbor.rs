@@ -35,6 +35,8 @@ const PHASE_BYTES: usize = 512 << 10;
 const DOMAIN: &[u8] = b"oasis7.control-queue.v1\0";
 #[path = "control_cbor_output.rs"]
 mod paid_output;
+#[path = "control_collect_data_signature.rs"]
+mod collect_data_signature;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ControlFamilyV1 {
     PendingActions,
