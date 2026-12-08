@@ -7,7 +7,9 @@ use std::{
 };
 
 mod cloning;
+mod event_ownership;
 pub use cloning::{OwnedTickAction, OwnedTickDomainEvent, OwnedTickEnvelope};
+pub use event_ownership::{OwnedTickEffectIntent, OwnedTickEvent, TickEventMeta};
 mod primitives;
 
 fn overflow() -> ControlPageError {
@@ -127,19 +129,260 @@ macro_rules! owned_enum {
     };
 }
 
-// dark: #8599. The generator's full index replaces these declarations when Parts land.
-#[path = "generated/types_000.rs"]
-mod types_000;
-#[path = "generated/types_001.rs"]
-mod types_001;
-#[path = "generated/types_002.rs"]
-mod types_002;
-#[path = "generated/types_003.rs"]
-mod types_003;
-#[path = "generated/types_004.rs"]
-mod types_004;
-#[path = "generated/types_005.rs"]
-mod types_005;
+fn text(value: &str, work: &mut Work<'_, '_, impl FnMut() -> bool>, depth: usize) -> Result<usize> {
+    work.scan(1, value.len(), depth)?;
+    Ok(value.len())
+}
+
+fn text_bytes(
+    value: &[u8],
+    work: &mut Work<'_, '_, impl FnMut() -> bool>,
+    depth: usize,
+) -> Result<usize> {
+    work.scan(1, value.len(), depth)?;
+    Ok(value.len())
+}
+// dark: #8599. The remaining generated constructors are wired in slice 5.
+#[allow(
+    dead_code,
+    reason = "The generated ModuleContext constructor is wired in #8599 slice 5"
+)]
+fn measure_optional_bytes(
+    value: Option<&[u8]>,
+    work: &mut Work<'_, '_, impl FnMut() -> bool>,
+    depth: usize,
+) -> Result<usize> {
+    work.visit(depth)?;
+    match value {
+        Some(value) => text_bytes(value, work, depth + 1),
+        None => Ok(0),
+    }
+}
+// dark: #8599. The remaining generated constructors are wired in slice 5.
+#[allow(
+    dead_code,
+    reason = "The generated ModuleContext constructor is wired in #8599 slice 5"
+)]
+fn build_optional_bytes(value: Option<&[u8]>) -> Option<Vec<u8>> {
+    value.map(<[u8]>::to_vec)
+}
+
+/// Borrow either an already funded String slice or literal strings without
+/// constructing a Vec<String> before admission. No fee or authority is implied.
+#[derive(Clone, Copy)]
+pub enum TickTextList<'a> {
+    Strings(&'a [String]),
+    Texts(&'a [&'a str]),
+}
+impl TickTextList<'_> {
+    fn allocation(
+        &self,
+        work: &mut Work<'_, '_, impl FnMut() -> bool>,
+        depth: usize,
+    ) -> Result<usize> {
+        let len = match self {
+            Self::Strings(v) => v.len(),
+            Self::Texts(v) => v.len(),
+        };
+        work.scan(add(len, 1)?, 0, depth)?;
+        let mut bytes = mul(len, size_of::<String>())?;
+        match self {
+            Self::Strings(v) => {
+                for s in *v {
+                    bytes = add(bytes, text(s, work, depth + 1)?)?;
+                }
+            }
+            Self::Texts(v) => {
+                for s in *v {
+                    bytes = add(bytes, text(s, work, depth + 1)?)?;
+                }
+            }
+        }
+        Ok(bytes)
+    }
+    fn build(self) -> Vec<String> {
+        match self {
+            Self::Strings(v) => v.to_vec(),
+            Self::Texts(v) => {
+                let mut out = Vec::with_capacity(v.len());
+                for s in v {
+                    out.push((*s).to_owned());
+                }
+                out
+            }
+        }
+    }
+}
+macro_rules! part_measure {
+    ($v:expr,nested_parts,$w:expr,$d:expr) => {
+        $v.allocation($w, $d)
+    };
+    ($v:expr,optional_text,$w:expr,$d:expr) => {{
+        $w.visit($d)?;
+        match $v {
+            Some(value) => text(value, $w, $d + 1),
+            None => Ok(0),
+        }
+    }};
+    ($v:expr,optional_bytes,$w:expr,$d:expr) => {
+        measure_optional_bytes(*$v, $w, $d)
+    };
+    ($v:expr,bytes,$w:expr,$d:expr) => {
+        text_bytes($v, $w, $d)
+    };
+    ($v:expr,scalar,$w:expr,$d:expr) => {{
+        let _ = $v;
+        $w.visit($d)?;
+        Ok::<usize, ControlPageError>(0)
+    }};
+    ($v:expr,optional_graph,$w:expr,$d:expr) => {{
+        $w.visit($d)?;
+        match $v {
+            Some(value) => children::<false, _, _>(*value, $w, $d + 1),
+            None => Ok(0),
+        }
+    }};
+    ($v:expr,text,$w:expr,$d:expr) => {
+        text($v, $w, $d)
+    };
+    ($v:expr,texts,$w:expr,$d:expr) => {
+        $v.allocation($w, $d)
+    };
+    ($v:expr,graph,$w:expr,$d:expr) => {
+        children::<false, _, _>(*$v, $w, $d)
+    };
+}
+macro_rules! part_build {
+    ($v:expr,nested_parts) => {
+        $v.build()
+    };
+    ($v:expr,optional_text) => {
+        $v.map(str::to_owned)
+    };
+    ($v:expr,optional_bytes) => {
+        build_optional_bytes($v)
+    };
+    ($v:expr,bytes) => {
+        $v.to_vec()
+    };
+    ($v:expr,scalar) => {
+        $v
+    };
+    ($v:expr,optional_graph) => {
+        $v.cloned()
+    };
+    ($v:expr,text) => {
+        $v.to_owned()
+    };
+    ($v:expr,texts) => {
+        $v.build()
+    };
+    ($v:expr,graph) => {
+        Clone::clone($v)
+    };
+}
+macro_rules! tick_enum_parts {
+    (
+        $parts:ident, $($ty:ident)::+,
+        {$( $variant:ident $({$($field:ident: ($view:ty, $measure:ident, $build:ident),)*})?, )*}
+    ) => {
+        pub enum $parts<'a> {
+            $( $variant $({$($field: $view,)*})?, )*
+        }
+
+        impl $parts<'_> {
+            pub(in crate::control_page_cbor::typed_owned_graph) fn allocation(
+                &self,
+                walk: &mut Work<'_, '_, impl FnMut() -> bool>,
+                depth: usize,
+            ) -> Result<usize> {
+                walk.visit(depth)?;
+                match self {
+                    $(
+                        Self::$variant $({$($field,)*})? => {
+                            let bytes = 0;
+                            $($(
+                                let bytes = add(bytes, part_measure!($field, $measure, walk, add(depth, 1)?)?)?;
+                            )*)?
+                            Ok(bytes)
+                        }
+                    )*
+                }
+            }
+
+            pub(in crate::control_page_cbor::typed_owned_graph) fn build(self) -> $($ty)::+ {
+                type Target = $($ty)::+;
+                match self {
+                    $(
+                        Self::$variant $({$($field,)*})? => {
+                            Target::$variant $({$($field: part_build!($field, $build),)*})?
+                        }
+                    )*
+                }
+            }
+        }
+    };
+}
+
+macro_rules! tick_enum_parts_from {
+    ($parts:ident, $ty:path, {$( $variant:ident $({$($field:ident => $value:expr,)*})?, )*}) => {
+        impl<'a> $parts<'a> {
+            pub fn borrow_fields(source: &'a $ty) -> Self {
+                type Source = $ty;
+                match source {
+                    $( Source::$variant $({$($field,)*})? => Self::$variant $({$($field: $value,)*})?, )*
+                }
+            }
+        }
+    };
+}
+
+macro_rules! tick_body_parts {
+    ({$($variant:ident: $payload:ty,)*}) => {
+        pub enum WorldEventBodyParts<'a> {
+            $($variant($payload),)*
+        }
+
+        impl WorldEventBodyParts<'_> {
+            pub(in crate::control_page_cbor::typed_owned_graph) fn allocation(
+                &self,
+                walk: &mut Work<'_, '_, impl FnMut() -> bool>,
+                depth: usize,
+            ) -> Result<usize> {
+                walk.visit(depth)?;
+                match self {
+                    $(Self::$variant(payload) => payload.allocation(walk, add(depth, 1)?),)*
+                }
+            }
+
+            pub(in crate::control_page_cbor::typed_owned_graph) fn build(self) -> crate::world_event::WorldEventBody {
+                match self {
+                    $(Self::$variant(payload) => crate::world_event::WorldEventBody::$variant(payload.build()),)*
+                }
+            }
+        }
+
+        impl<'a> WorldEventBodyParts<'a> {
+            pub fn borrow_fields(source: &'a crate::world_event::WorldEventBody) -> Self {
+                match source {
+                    $(
+                        crate::world_event::WorldEventBody::$variant(payload) => {
+                            Self::$variant(<$payload>::borrow_fields(payload))
+                        }
+                    )*
+                }
+            }
+        }
+    };
+}
+
+// dark: #8599. The remaining generated constructors are wired in slice 5.
+#[allow(
+    dead_code,
+    reason = "Generated Agent, Module and Proposal Parts are wired in #8599 slice 5"
+)]
+mod generated;
+pub use generated::*;
 
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     /// Measure dynamic allocations for cloning an already-owned JSON value.
