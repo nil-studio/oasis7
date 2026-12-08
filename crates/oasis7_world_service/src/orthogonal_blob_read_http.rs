@@ -20,6 +20,8 @@ mod head_fields;
 mod head_hex;
 #[path = "orthogonal_blob_header_admission.rs"]
 mod header_admission;
+#[path = "orthogonal_blob_header_framing.rs"]
+pub(crate) mod header_framing;
 #[path = "orthogonal_blob_origin_match.rs"]
 mod origin_match;
 #[path = "orthogonal_blob_request_line.rs"]
@@ -28,11 +30,11 @@ use head_fields::HeadFields;
 use head_hex::HexField;
 use header_admission::HeaderPool;
 pub(crate) use header_admission::{Admission, HeaderBytes};
+use header_framing::{HEADER_LIMIT, HeaderFraming, HeaderProgress};
 use origin_match::{MAX_ORIGINS, OriginMatch};
 use request_line::RequestLine;
 pub(crate) use request_line::{BlobMethod, BlobRoute};
 
-const HEADER_LIMIT: usize = 16384;
 const HEADER_CHARGE: usize = 24 * 1024;
 /// Same-parent startup admission for configuration and eight complete header/wait slots.
 pub const HTTP_ADMISSION_BYTES: usize = 8192 + 8 * HEADER_CHARGE + 16 * 4096;
@@ -287,10 +289,10 @@ pub(crate) fn read_head(
     let mut bytes = admission
         .bytes(HEADER_LIMIT, |_, _| input.remaining().map(|_| ()))
         .map_err(transport_storage_status)?;
-    while !bytes.ends_with(b"\r\n\r\n") {
-        if bytes.len() == HEADER_LIMIT {
-            return Err(413);
-        }
+    let mut framing = HeaderFraming::new();
+    loop {
+        // The current Read contract cannot return bytes to the transport.
+        // Future record carriers can send the full slice to HeaderFraming.
         let mut byte = [0];
         input.read_exact(&mut byte).map_err(|e| {
             if matches!(
@@ -305,8 +307,13 @@ pub(crate) fn read_head(
         bytes
             .push(byte[0], |_, _| input.remaining().map(|_| ()))
             .map_err(transport_storage_status)?;
+        match framing.feed(&byte).1 {
+            HeaderProgress::Incomplete => {}
+            HeaderProgress::Complete => return Ok(bytes),
+            HeaderProgress::InvalidUtf8 => return Err(400),
+            HeaderProgress::TooLarge => return Err(413),
+        }
     }
-    Ok(bytes)
 }
 pub(crate) struct Head<'a> {
     pub(crate) method: BlobMethod,

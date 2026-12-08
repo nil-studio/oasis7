@@ -75,3 +75,30 @@ fn eight_actual_slots_fund_wire_and_decoded_headers_from_the_same_credit() {
     drop(server);
     assert_eq!(f.budget.used(), INDEX_BYTES);
 }
+
+#[test]
+fn native_header_read_leaves_the_body_from_the_same_write() {
+    let f = Storage::with_extra(Fixture::new(), HTTP_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[61; 32]);
+    let server = http(&f, &f.current, &signer);
+    let mut slot = HeaderScope::new();
+    slot.admission = Some(server.admit().unwrap());
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    let head = b"POST /v1/blobs/upload HTTP/1.1\r\nHost: localhost\r\nContent-Length: 6\r\n\r\n";
+    let body = b"\xff\r\n\r\n\x80";
+    let mut wire = head.to_vec();
+    wire.extend_from_slice(body);
+    client.write_all(&wire).unwrap();
+
+    let (mut peer, _) = listener.accept().unwrap();
+    let mut input = Timed {
+        socket: &mut peer,
+        deadline: Instant::now() + Duration::from_secs(2),
+    };
+    let buffer = read_head(&mut input, &slot).unwrap();
+    assert_eq!(&*buffer, head);
+    let mut actual = [0; 6];
+    input.read_exact(&mut actual).unwrap();
+    assert_eq!(&actual, body);
+}
