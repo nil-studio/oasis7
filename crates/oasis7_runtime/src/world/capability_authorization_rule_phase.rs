@@ -134,6 +134,22 @@ impl PaidRuleOutcome {
         })
     }
 
+    #[cfg(test)]
+    pub(in crate::world) fn with_general_for_test<C: FnMut() -> bool>(
+        mut self,
+        decision: &RuleDecision,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> std::result::Result<Self, PagedActionError> {
+        self.general = Some(merge(
+            decision.action_id,
+            std::iter::once(decision),
+            maximum,
+            ctx,
+        )?);
+        Ok(self)
+    }
+
     pub(in crate::world) fn uses_budget(
         &self,
         budget: &oasis7_proto::memory_budget::MemoryBudget,
