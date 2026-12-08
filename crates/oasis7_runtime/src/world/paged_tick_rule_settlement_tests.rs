@@ -190,9 +190,9 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     let mut worker = RawCommandWorker {
         executable: WorkerExecutableV1::FixturePath(Path::new("no-module-selected")),
         limits: WorkerLimitsV1 {
-            address_space_bytes: MAX,
-            max_request_bytes: MAX,
-            max_output_bytes: MAX,
+            address_space_bytes: MAX as u64,
+            max_request_bytes: MAX as u64,
+            max_output_bytes: MAX as u64,
             wall_time_ms: 1000,
         },
         cancelled: &cancelled,
