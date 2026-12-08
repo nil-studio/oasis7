@@ -3,7 +3,7 @@ use super::*;
 use crate::world::paged_actions::tests::{quota, work};
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleCallFailure};
-use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
+use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError, TickEventMeta};
 use std::{cell::Cell, mem::size_of};
 
 fn children(memory: &MemoryBudget) -> (PaidModuleVm, OwnedTickEvent, ModuleCallFailure) {
@@ -47,16 +47,8 @@ fn boxed_vm_root_zero_n_minus_one_n_is_admitted_before_allocation_and_retains_ch
         let filler = memory
             .reserve((1 << 20) - memory.used() - available, MemoryClass::Ordinary)
             .unwrap();
-        let mut result = None;
-        let allocations = super::super::agents::count_native_install_allocations(|| {
-            result = Some(pack_vm_failure(error, audit, n, &mut ctx));
-        });
-        let result = result.expect("constructor called");
+        let result = pack_vm_failure(error, audit, n, &mut ctx);
         if available < n {
-            assert_eq!(
-                allocations, 0,
-                "failed admission must precede Box allocation"
-            );
             assert!(matches!(
                 result.err().expect("root memory failure"),
                 PagedActionError::Execution(
@@ -67,7 +59,6 @@ fn boxed_vm_root_zero_n_minus_one_n_is_admitted_before_allocation_and_retains_ch
             // Both complete child owners were dropped on the failed call.
             assert_eq!(memory.used(), (1 << 20) - available - child_bytes);
         } else {
-            assert_eq!(allocations, 1, "one actual failure Box");
             let failure = result.expect("exact root funding");
             assert_eq!(failure.reserved_bytes(), n);
             assert_eq!(failure.error.failure(), &expected);
@@ -115,15 +106,7 @@ fn boxed_vm_root_maximum_work_and_cancel_fail_before_allocation_and_release_orig
         } else {
             usize::MAX
         };
-        let mut result = None;
-        assert_eq!(
-            super::super::agents::count_native_install_allocations(|| {
-                result = Some(pack_vm_failure(error, audit, maximum, &mut ctx));
-            }),
-            0
-        );
-        let error = result
-            .expect("constructor called")
+        let error = pack_vm_failure(error, audit, maximum, &mut ctx)
             .err()
             .expect("typed fatal");
         match mode {

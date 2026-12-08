@@ -3,7 +3,7 @@
 use super::{
     CommandControl, CommandEffectBackend, IndexedCommandControl, ModuleTraceOwner,
     TrustedCommandStage,
-    module_rule_input::{decimal_id, read_paid_reducer_state},
+    module_rule_input::{decimal_id, read_staged_reducer_state},
 };
 use crate::world::economy_product_validation::write_product_validation_event_trace_id;
 use crate::world::module_runtime_labels::{module_kind_label, module_role_label};
@@ -15,7 +15,7 @@ use crate::world::paged_actions::commands::authorization::tick::{
 use oasis7_formal_protocol::incremental_state::MerkleNodeReader;
 use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueNodeWriter};
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
-use oasis7_wasm_abi::ModuleManifest;
+use oasis7_wasm_abi::{ModuleKind, ModuleManifest};
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, ModuleCallCallerParts, ModuleCallOriginParts, ModuleContextParts,
     OwnedTickEvent,
@@ -165,13 +165,16 @@ impl<'a> EventInputCache<'a> {
         let input = control.with_io(|tx, _, _, ctx| {
             tx.contribute(|_| {
                 ctx.contribute(|ctx| {
-                    let state = read_paid_reducer_state(
-                        stage,
-                        request.manifest,
-                        request.instance_id,
-                        ctx,
-                        read_reducer_state,
-                    )?;
+                    let state = if request.manifest.kind == ModuleKind::Reducer {
+                        let key = request.instance_id;
+                        let value = match read_staged_reducer_state(stage, key, ctx)? {
+                            Some(state) => Some(state),
+                            None => read_reducer_state(key, ctx)?,
+                        };
+                        Some(value.unwrap_or(&[]))
+                    } else {
+                        None
+                    };
                     let input = ctx.complete_tick_module_call_input(
                         owned_context,
                         Some(

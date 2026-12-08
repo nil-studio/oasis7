@@ -223,13 +223,16 @@ pub(in crate::world) fn prepare_action_rule_input<
         tx.contribute(|_| {
             ctx.contribute(|ctx| {
                 ctx.qualify_owned_control_allocations()?;
-                let state = read_paid_reducer_state(
-                    stage,
-                    request.manifest,
-                    request.instance_id,
-                    ctx,
-                    read_instance_state,
-                )?;
+                let state = if request.manifest.kind == ModuleKind::Reducer {
+                    let key = request.instance_id;
+                    let value = match read_staged_reducer_state(stage, key, ctx)? {
+                        Some(state) => Some(state),
+                        None => read_instance_state(key, ctx)?,
+                    };
+                    Some(value.unwrap_or(&[]))
+                } else {
+                    None
+                };
                 let input = ctx.complete_tick_module_call_input(
                     owned_context,
                     event.as_ref().map(|bytes| bytes.as_slice()),
@@ -245,20 +248,12 @@ pub(in crate::world) fn prepare_action_rule_input<
     Ok((ModuleTraceOwner::Paid(trace), input))
 }
 
-/// The active Stage shadows the earlier prefix, only for reducer invocations.
-pub(super) fn read_paid_reducer_state<'a, C: FnMut() -> bool>(
-    stage: &'a TrustedCommandStage<'_>,
-    manifest: &ModuleManifest,
+/// Meter the private Stage lookup before borrowing its current reducer bytes.
+pub(super) fn read_staged_reducer_state<'stage, C: FnMut() -> bool>(
+    stage: &'stage TrustedCommandStage<'_>,
     key: &str,
     ctx: &mut ControlPageContext<'_, C>,
-    read_prefix: impl FnOnce(
-        &str,
-        &mut ControlPageContext<'_, C>,
-    ) -> Result<Option<&'a [u8]>, PagedActionError>,
-) -> Result<Option<&'a [u8]>, PagedActionError> {
-    if manifest.kind != ModuleKind::Reducer {
-        return Ok(None);
-    }
+) -> Result<Option<&'stage [u8]>, PagedActionError> {
     let height = usize::BITS - stage.module_states.len().max(1).leading_zeros();
     let probes = (u64::from(height) + 2) * 12;
     let bytes = probes
@@ -267,11 +262,7 @@ pub(super) fn read_paid_reducer_state<'a, C: FnMut() -> bool>(
             "ordinary module state lookup work",
         ))?;
     ctx.charge_work(probes, bytes)?;
-    let state = match stage.module_states.get(key) {
-        Some(state) => Some(state.as_slice()),
-        None => read_prefix(key, ctx)?,
-    };
-    Ok(Some(state.unwrap_or(&[])))
+    Ok(stage.module_states.get(key).map(Vec::as_slice))
 }
 
 pub(super) fn stage_lookup_error<R, W, C>(
