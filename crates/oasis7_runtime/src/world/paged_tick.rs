@@ -56,6 +56,9 @@ mod materials;
 pub(in crate::world) mod module_read_view;
 #[path = "paged_tick_module_selection.rs"]
 pub(in crate::world) mod module_selection;
+// dark: #8600
+#[path = "paged_tick_organization_deposit_action.rs"]
+mod organization_deposit_action;
 #[path = "paged_tick_product_validation.rs"]
 mod product_validation;
 // dark: #8600
