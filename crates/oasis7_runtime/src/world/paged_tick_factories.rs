@@ -7,6 +7,7 @@ use super::super::{Admitted, ControlPageContext, PagedActionError, Update};
 use super::agents::pay_lookup;
 use super::build_factory::MapGrowth;
 use super::factory_service::ServiceRows;
+use super::recipe_rows::{RecipeProduction, RecipeRows};
 use crate::world::World;
 use crate::{DomainEvent, WorldState};
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
@@ -21,6 +22,7 @@ pub(super) struct FactoryRows<'a> {
     memory: MemoryBudget,
     durability: BTreeMap<String, Update<i64>>,
     pub(super) service: ServiceRows,
+    pub(super) recipes: RecipeRows,
     // The update keys/values above must drop before their physical BTree nodes.
     structure: Option<MemoryReservation>,
 }
@@ -29,6 +31,7 @@ pub(super) struct FactoryRead<'a> {
     factory: &'a FactoryState,
     durability_ppm: i64,
     paused: bool,
+    recipe: Option<RecipeProduction>,
 }
 
 impl<'a> FactoryRead<'a> {
@@ -41,11 +44,24 @@ impl<'a> FactoryRead<'a> {
     }
 
     pub(super) fn production_status(&self) -> crate::FactoryProductionStatus {
-        if self.paused {
+        if self.recipe.is_some() {
+            crate::FactoryProductionStatus::Running
+        } else if self.paused {
             crate::FactoryProductionStatus::Paused
         } else {
             self.factory.production.status
         }
+    }
+
+    pub(super) fn recipe_production(&self) -> Option<RecipeProduction> {
+        self.recipe
+    }
+
+    pub(super) fn active_jobs(&self) -> u16 {
+        self.recipe
+            .map_or(self.factory.production.active_jobs, |recipe| {
+                recipe.active_jobs
+            })
     }
 
     pub(super) fn projection(&self) -> FactoryDurabilityProjection<'_> {
@@ -64,6 +80,7 @@ impl<'a> FactoryRows<'a> {
             memory: memory.clone(),
             durability: BTreeMap::new(),
             service: ServiceRows::default(),
+            recipes: RecipeRows::default(),
             structure: None,
         }
     }
@@ -114,6 +131,7 @@ impl<'a> FactoryRows<'a> {
             Ok(Some(FactoryRead {
                 factory,
                 paused: service.is_some_and(|row| row.paused()),
+                recipe: self.recipes.production(factory_id, ctx)?,
                 durability_ppm: update.map_or(factory.durability_ppm, |value| value.value),
             }))
         })
