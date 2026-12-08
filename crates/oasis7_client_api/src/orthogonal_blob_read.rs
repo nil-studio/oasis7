@@ -27,6 +27,74 @@ fn closed_world<'de, D: serde::Deserializer<'de>>(
         genesis_digest: value.genesis_digest,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ed25519_dalek::SigningKey;
+
+    #[test]
+    fn metadata_preserves_strict_trust_raw_binding_and_closed_wire_shape() {
+        let world = WorldIdentity {
+            world_id: "world".into(),
+            genesis_digest: "genesis".into(),
+        };
+        let secret = hex::encode([7; 32]);
+        let key = hex::encode(SigningKey::from_bytes(&[7; 32]).verifying_key().to_bytes());
+        let other = hex::encode(SigningKey::from_bytes(&[8; 32]).verifying_key().to_bytes());
+        let new = |key, raw: &[u8]| ExpectedReadMetadata::new(world.clone(), key, raw, [1; 32], 32);
+        let make = || new(key.clone(), b"original").unwrap();
+        let expected = make();
+        let signed = expected.sign(u64::MAX, &secret).unwrap();
+        assert_eq!(
+            expected.verify(&signed).unwrap().current_tick.get(),
+            u64::MAX
+        );
+        for field in 0..5 {
+            let mut different = make();
+            match field {
+                0 => different.world.world_id.push('x'),
+                1 => different.world.genesis_digest.push('x'),
+                2 => different.key = other.clone(),
+                3 => different.cid = [2; 32],
+                _ => different.length += 1,
+            }
+            assert!(different.verify(&signed).is_err(), "binding {field}");
+        }
+        assert!(
+            new(key.clone(), b"original ")
+                .unwrap()
+                .verify(&signed)
+                .is_err()
+        );
+        assert!(expected.sign(1, &hex::encode([8; 32])).is_err());
+        let mut weak = [0; 32];
+        weak[0] = 1;
+        assert!(new(hex::encode(weak), b"original").is_err());
+        assert!(new(key.clone(), b"").is_err());
+        assert!(new(key, &vec![0; 4097]).is_err());
+        assert!(
+            expected
+                .verify(&vec![b' '; MAX_METADATA_BYTES + 1])
+                .is_err()
+        );
+        let original: serde_json::Value = serde_json::from_slice(&signed).unwrap();
+        for field in 0..3 {
+            let mut wire = original.clone();
+            match field {
+                0 => wire["extra"] = true.into(),
+                1 => wire["payload"]["world"]["extra"] = true.into(),
+                _ => wire["payload"]["current_tick"] = "0".into(),
+            }
+            assert!(
+                expected
+                    .verify(&serde_json::to_vec(&wire).unwrap())
+                    .is_err(),
+                "closed/tampered wire {field}"
+            );
+        }
+    }
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReadMetadata {

@@ -216,6 +216,19 @@ impl BlobProvider {
         token: &AuthorizedBlobRead,
         mut deliver: impl FnMut(&[u8]) -> io::Result<()>,
     ) -> Result<VerifiedAssetReadReceipt> {
+        self.read_transport(current, token, |part| match part {
+            Some(bytes) => deliver(bytes),
+            None => Ok(()),
+        })
+    }
+    /// `None` is emitted only after verified EOF and final current authority.
+    /// Retain the single network slot through the transport's final write.
+    pub(crate) fn read_transport(
+        &self,
+        current: &impl CurrentWorld,
+        token: &AuthorizedBlobRead,
+        mut deliver: impl FnMut(Option<&[u8]>) -> io::Result<()>,
+    ) -> Result<VerifiedAssetReadReceipt> {
         let check = || {
             current.with_current(|a| {
                 if a.identity() != &self.identity {
@@ -240,13 +253,14 @@ impl BlobProvider {
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
             // The canonical World borrow has ended before slow socket IO begins.
-            deliver(bytes)
+            deliver(Some(bytes))
         });
         if let Some(error) = denied {
             return Err(error);
         }
         let receipt = result?;
         check()?;
+        deliver(None).map_err(stream)?;
         Ok(receipt)
     }
     /// Owner-only maintenance: drains active publications/leases in the real scope.
