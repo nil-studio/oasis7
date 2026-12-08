@@ -18,6 +18,7 @@ struct Carrier<'a> {
     mode: Mode,
     credit: Option<OrdinaryReservation>,
     parts: usize,
+    bytes: usize,
     finished: usize,
     aborted: usize,
     funded_cleanup: bool,
@@ -38,8 +39,9 @@ impl ReadTransportSink for Carrier<'_> {
         );
         Ok(())
     }
-    fn part(&mut self, _: &[u8]) -> io::Result<()> {
+    fn part(&mut self, chunk: &[u8]) -> io::Result<()> {
         self.parts += 1;
+        self.bytes += chunk.len();
         match self.mode {
             Mode::Revoked => self.fixture.revoke(),
             Mode::BodyError => return Err(io::ErrorKind::BrokenPipe.into()),
@@ -84,6 +86,7 @@ fn concrete_transport_keeps_the_read_phase_on_completion_failure_and_unwind() {
             mode,
             credit: None,
             parts: 0,
+            bytes: 0,
             finished: 0,
             aborted: 0,
             funded_cleanup: false,
@@ -112,11 +115,17 @@ fn concrete_transport_keeps_the_read_phase_on_completion_failure_and_unwind() {
         );
         assert_eq!(sink.finished, usize::from(reached_terminal), "{mode:?}");
         assert_eq!(sink.funded_terminal, reached_terminal, "{mode:?}");
-        assert_eq!(
-            sink.parts,
-            usize::from(!matches!(mode, Mode::RefusePhase)),
-            "{mode:?}"
-        );
+        match mode {
+            Mode::RefusePhase => assert_eq!((sink.parts, sink.bytes), (0, 0)),
+            Mode::Revoked | Mode::BodyError => {
+                assert_eq!(sink.parts, 1);
+                assert!((1..=data.len()).contains(&sink.bytes));
+            }
+            _ => {
+                assert!(sink.parts > 0);
+                assert_eq!(sink.bytes, data.len(), "{mode:?}");
+            }
+        }
         assert_eq!(sink.aborted, 1, "{mode:?}");
         assert!(sink.funded_cleanup, "{mode:?}");
         assert!(sink.credit.is_none(), "{mode:?}");
