@@ -28,10 +28,7 @@ windows-sys = { version = "0.61.2", features = ["Win32_Storage_FileSystem"] }
 
 [features]
 test_tier_full = []
-test-support = ["oasis7_formal_protocol/test-support"]
-
-[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
-oasis7_formal_protocol = { path = "../oasis7_formal_protocol", features = ["test-support"] }
+test-support = []
 
 [[test]]
 name = "pr_fast_reducers"
