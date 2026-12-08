@@ -1,8 +1,48 @@
 use super::*;
 use crate::AgentActivityV1;
 use crate::agent_state::BodyModuleSlot;
+use oasis7_agent_api::world_action::GeoPos;
 use serde::Serialize;
 use serde::ser::{SerializeMap, SerializeStruct};
+
+mod body_fields;
+pub use body_fields::{
+    BodyInterfaceConsumptionError, BodyScalarChange, PreparedBodyScalarFields,
+    apply_body_scalar_fields, prepare_body_scalar_fields,
+};
+
+/// The two fields changed by the original AgentMoved state transition.
+/// The caller supplies its actual current cell; this carries no actor authority.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PreparedAgentMove {
+    pub pos: GeoPos,
+    pub last_active: WorldTime,
+}
+
+/// Prepare a move without copying the cell's persistent children.
+/// Missing agents retain the original silent no-op behavior.
+pub fn prepare_agent_move(
+    current: Option<&AgentCell>,
+    to: GeoPos,
+    now: WorldTime,
+) -> Option<PreparedAgentMove> {
+    current.map(|_| PreparedAgentMove {
+        pos: to,
+        last_active: now,
+    })
+}
+
+/// Validate the original registration contract without constructing a cell.
+/// This shared predicate conveys neither action eligibility nor publication.
+pub fn registration_contract_rejection(version: u8, agent_id: &str) -> Option<&'static str> {
+    if version > 1 {
+        Some("unsupported_registration_contract")
+    } else if version == 1 && agent_id.starts_with("industrial:") {
+        Some("industrial_identity_requires_delivery")
+    } else {
+        None
+    }
+}
 
 #[derive(Debug)]
 pub struct PreparedCorePolicyEvent {
@@ -54,22 +94,26 @@ impl PreparedCorePolicyEvent {
                 pos,
                 registration_contract_version,
             } => {
-                if *registration_contract_version > 1 {
-                    return Err(invalid("unsupported_registration_contract"));
-                }
-                if *registration_contract_version == 1 && agent_id.starts_with("industrial:") {
-                    return Err(invalid("industrial_identity_requires_delivery"));
+                if let Some(reason) =
+                    registration_contract_rejection(*registration_contract_version, agent_id)
+                {
+                    return Err(invalid(reason));
                 }
                 let mut cell = AgentCell::new(AgentState::new(agent_id, *pos), now);
                 cell.activity = Some(AgentActivityV1::idle(now));
                 prepared.agent = Some((agent_id.clone(), cell));
             }
             DomainEvent::AgentMoved { agent_id, to, .. } => {
-                prepared.agent = state.agents.get(agent_id).cloned().map(|mut cell| {
-                    cell.state.pos = *to;
-                    cell.last_active = now;
-                    (agent_id.clone(), cell)
-                });
+                let current = state.agents.get(agent_id);
+                prepared.agent =
+                    current
+                        .zip(prepare_agent_move(current, *to, now))
+                        .map(|(cell, moved)| {
+                            let mut cell = cell.clone();
+                            cell.state.pos = moved.pos;
+                            cell.last_active = moved.last_active;
+                            (agent_id.clone(), cell)
+                        });
             }
             DomainEvent::ActionAccepted { actor_id, .. } => {
                 prepared.agent = unchanged_agent(state, actor_id);
@@ -80,14 +124,25 @@ impl PreparedCorePolicyEvent {
             }
             DomainEvent::BodyAttributesUpdated { agent_id, view, .. } => {
                 let mut cell = required_agent(state, agent_id)?;
-                cell.state.body_view = view.clone();
-                cell.last_active = now;
+                let fields = prepare_body_scalar_fields(
+                    Some(&cell.state.body_view),
+                    BodyScalarChange::Replace(view),
+                    now,
+                )
+                .expect("required agent exists before body scalar preparation");
+                apply_body_scalar_fields(&mut cell.state.body_view, &mut cell.last_active, fields);
                 prepared.agent = Some((agent_id.clone(), cell));
             }
             DomainEvent::BodyAttributesRejected { agent_id, .. }
             | DomainEvent::BodyInterfaceExpandRejected { agent_id, .. } => {
                 let mut cell = required_agent(state, agent_id)?;
-                cell.last_active = now;
+                let fields = prepare_body_scalar_fields(
+                    Some(&cell.state.body_view),
+                    BodyScalarChange::Touch,
+                    now,
+                )
+                .expect("required agent exists before body scalar preparation");
+                apply_body_scalar_fields(&mut cell.state.body_view, &mut cell.last_active, fields);
                 prepared.agent = Some((agent_id.clone(), cell));
             }
             DomainEvent::BodyInterfaceExpanded {
@@ -99,14 +154,18 @@ impl PreparedCorePolicyEvent {
                 slot_type,
             } => {
                 let mut cell = required_agent(state, agent_id)?;
-                cell.state
+                let consumption = match cell
+                    .state
                     .body_state
-                    .consume_interface_module_item(consumed_item_id)
-                    .map_err(|reason| WorldError::ResourceBalanceInvalid {
-                        reason: format!(
-                            "consume interface module item failed for {agent_id}: {reason}"
-                        ),
-                    })?;
+                    .consume_interface_module_item_with_work(consumed_item_id, |_, _| {
+                        Ok::<(), core::convert::Infallible>(())
+                    }) {
+                    Ok(result) => result,
+                    Err(never) => match never {},
+                };
+                consumption.map_err(|reason| WorldError::ResourceBalanceInvalid {
+                    reason: BodyInterfaceConsumptionError { agent_id, reason }.to_string(),
+                })?;
                 cell.state.body_state.slot_capacity = *slot_capacity;
                 cell.state.body_state.expansion_level = *expansion_level;
                 if !cell
@@ -389,3 +448,15 @@ impl<K: Ord + Serialize, V: Serialize> Serialize for SparseMap<'_, K, V> {
         map.end()
     }
 }
+
+#[cfg(test)]
+#[path = "core_policy_move_tests.rs"]
+mod move_tests;
+
+#[cfg(test)]
+#[path = "core_policy_registration_tests.rs"]
+mod registration_tests;
+
+#[cfg(test)]
+#[path = "core_policy_transition/body_fields_tests.rs"]
+mod body_fields_tests;

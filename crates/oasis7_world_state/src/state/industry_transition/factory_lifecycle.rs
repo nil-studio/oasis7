@@ -80,7 +80,8 @@ impl PreparedFactoryLifecycle {
             } => {
                 let (materials, world) = normalized_materials(state);
                 let factory = state.factories.get(factory_id).cloned().map(|mut value| {
-                    value.durability_ppm = (*durability_ppm).clamp(0, 1_000_000);
+                    value.durability_ppm = super::super::factory_durability_projection::
+                        normalized_factory_durability_ppm(*durability_ppm);
                     (factory_id.clone(), Some(value))
                 });
                 Ok(Self {

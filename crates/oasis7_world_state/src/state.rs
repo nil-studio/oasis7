@@ -54,6 +54,7 @@ mod body_projection;
 mod command_projection;
 pub mod core_policy_transition;
 mod factory_authority;
+pub mod factory_durability_projection;
 pub mod profile_governance_validation;
 pub(crate) use factory_authority::canonical_factory_profile_matches_spec;
 mod formal_retention_projection;
@@ -74,7 +75,12 @@ mod starter_industrial;
 #[path = "state_defaults.rs"]
 mod state_defaults;
 pub mod support;
+mod tick_projection;
 mod world_state_deserialize;
+
+#[cfg(test)]
+#[path = "domain_event_mailbox_recipients_tests.rs"]
+mod domain_event_mailbox_recipients_tests;
 
 pub use self::starter_industrial::{
     IndustryProgressState, STARTER_ASSEMBLER_FACTORY_ID, STARTER_INDUSTRIAL_COMPLETION_BOUNDARY,
@@ -90,6 +96,7 @@ pub use command_projection::{
 };
 pub use logistics_path_authority::LogisticsPathAuthorityV1;
 pub use projection::{BodyOverlay, WorldStateProjection};
+pub use tick_projection::{TickAgentFields, TickFactoryFields, TickStateOverlay};
 
 pub use self::industry_state::{
     AgentLocationAuthorityV1, FACTORY_BUILD_STARTED_MODERN_VERSION, FactoryBuildPowerObligationV1,
@@ -476,6 +483,50 @@ pub struct ModuleReleaseManifestMappingState {
     pub created_at: WorldTime,
     #[serde(default)]
     pub updated_at: WorldTime,
+}
+
+/// Visit the canonical mailbox recipients for a domain event in delivery
+/// order. This is routing DATA only: it does not require that an actor exists
+/// or grant permission to mutate one. The comparison callback runs after the
+/// first recipient and before deduplicating the second recipient.
+pub fn try_visit_domain_event_mailbox_recipients<E>(
+    event: &DomainEvent,
+    mut visit_recipient: impl FnMut(&str) -> Result<(), E>,
+    mut before_dedup_compare: impl FnMut(&str, &str) -> Result<(), E>,
+) -> Result<(), E> {
+    match event {
+        DomainEvent::ResourceTransferred {
+            from_agent_id,
+            to_agent_id,
+            ..
+        } => {
+            visit_recipient(from_agent_id)?;
+            before_dedup_compare(from_agent_id, to_agent_id)?;
+            if from_agent_id != to_agent_id {
+                visit_recipient(to_agent_id)?;
+            }
+        }
+        DomainEvent::DataAccessGranted {
+            owner_agent_id,
+            grantee_agent_id,
+        }
+        | DomainEvent::DataAccessRevoked {
+            owner_agent_id,
+            grantee_agent_id,
+        } => {
+            visit_recipient(owner_agent_id)?;
+            before_dedup_compare(owner_agent_id, grantee_agent_id)?;
+            if owner_agent_id != grantee_agent_id {
+                visit_recipient(grantee_agent_id)?;
+            }
+        }
+        _ => {
+            if let Some(agent_id) = event.agent_id() {
+                visit_recipient(agent_id)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The mutable state of the world.
@@ -1022,46 +1073,18 @@ impl WorldState {
     }
 
     pub fn route_domain_event(&mut self, event: &DomainEvent) {
-        match event {
-            DomainEvent::ResourceTransferred {
-                from_agent_id,
-                to_agent_id,
-                ..
-            } => {
-                if let Some(cell) = self.agents.get_mut(from_agent_id) {
-                    cell.mailbox.push_back(event.clone());
-                }
-                if from_agent_id != to_agent_id
-                    && let Some(cell) = self.agents.get_mut(to_agent_id)
-                {
-                    cell.mailbox.push_back(event.clone());
-                }
-            }
-            DomainEvent::DataAccessGranted {
-                owner_agent_id,
-                grantee_agent_id,
-            }
-            | DomainEvent::DataAccessRevoked {
-                owner_agent_id,
-                grantee_agent_id,
-            } => {
-                if let Some(cell) = self.agents.get_mut(owner_agent_id) {
-                    cell.mailbox.push_back(event.clone());
-                }
-                if owner_agent_id != grantee_agent_id
-                    && let Some(cell) = self.agents.get_mut(grantee_agent_id)
-                {
-                    cell.mailbox.push_back(event.clone());
-                }
-            }
-            _ => {
-                let Some(agent_id) = event.agent_id() else {
-                    return;
-                };
+        match try_visit_domain_event_mailbox_recipients(
+            event,
+            |agent_id| {
                 if let Some(cell) = self.agents.get_mut(agent_id) {
                     cell.mailbox.push_back(event.clone());
                 }
-            }
+                Ok::<_, std::convert::Infallible>(())
+            },
+            |_, _| Ok::<_, std::convert::Infallible>(()),
+        ) {
+            Ok(()) => {}
+            Err(never) => match never {},
         }
     }
 }

@@ -9,7 +9,7 @@ impl Serialize for WorldState {
         serialize_world_state(
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, serializer,
+            None, None, serializer,
         )
     }
 }
@@ -19,6 +19,48 @@ impl Serialize for WorldStateProjection<'_> {
     where
         S: serde::Serializer,
     {
+        if let Some(tick) = self.tick_overlay.as_ref()
+            && (!tick.agents.windows(2).all(|pair| pair[0].id < pair[1].id)
+                || tick.factories.is_some_and(|rows| {
+                    rows.len() != self.state.factories.len()
+                        || rows
+                            .iter()
+                            .zip(&self.state.factories)
+                            .any(|(row, (id, factory))| {
+                                row.id != id || !std::ptr::eq(row.factory, factory)
+                            })
+                })
+                || self.body_overlay.is_some()
+                || self.world_rule_overlay.is_some()
+                || self.command_agent_resources.is_some()
+                || self
+                    .command_overlay
+                    .as_ref()
+                    .is_some_and(|command| !command.agents.is_empty())
+                || self.module_instance_overlay.is_some()
+                || self.module_release_overlay.is_some()
+                || self.module_marketplace_overlay.is_some()
+                || self.economy_data_overlay.is_some()
+                || self.economic_contract_overlay.is_some()
+                || self.alliance_war_overlay.is_some()
+                || self.governance_meta_overlay.is_some()
+                || self.core_policy_overlay.is_some()
+                || self.industry_overlay.is_some()
+                || self.power_redemption_overlay.is_some()
+                || self.node_points_settlement_overlay.is_some()
+                || self.main_token_monetary_overlay.is_some()
+                || self.main_token_governance_monetary_overlay.is_some()
+                || self.main_token_restricted_claim_overlay.is_some()
+                || self.starter_oc_claim_overlay.is_some()
+                || self.agent_claim_light_lifecycle_overlay.is_some()
+                || self.agent_claim_economic_overlay.is_some()
+                || self.agent_claim_terminal_overlay.is_some()
+                || self.industry_history_overlay.is_some())
+        {
+            return Err(serde::ser::Error::custom(
+                "conflicting tick field projections",
+            ));
+        }
         if let Some(overlay) = self.body_overlay.as_ref()
             && overlay.requires_body_target()
             && !self.state.agents.contains_key(&overlay.agent_id)
@@ -68,6 +110,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.agent_claim_terminal_overlay,
             self.product_validation_delivery_cursor,
             self.industry_history_overlay,
+            self.tick_overlay.as_ref(),
             serializer,
         )
     }
