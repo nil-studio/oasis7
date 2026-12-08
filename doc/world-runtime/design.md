@@ -199,6 +199,14 @@ World 的会话权威视图从当前注册表读取原证书、epoch、key、sco
    - 每隔 `K` 个 Tick（默认 `1,000` Ticks），Tick 主线程调用 `snapshot_view()` 在 `< 1 ms` 内切出只读 `SnapshotView` 与 `DedupTable` 克隆，交由后台低优先级线程拆分为 `256 KiB` 内容寻址块写入 `oasis7_cas`。
    - 全部块刷盘后，生成 `CheckpointManifest { tick, leader_epoch, state_root, dedup_table_cid, world_chunk_cids, module_store_cid, wal_next_offset }`，通过 `write tmp -> fsync -> atomic rename` 原子覆盖 `LATEST_CHECKPOINT`，并异步清理早于保留策略水位的旧 WAL 段。历史完整事件与账单明细按 `10,000` Ticks 区间独立归档为只读分段，绝不驻留热状态树。
 
+#### 现行 Chain Host 文件发布耐久边界（#7865）
+
+现行 `oasis7_chain_runtime::host::runtime_file_io::write_bytes_atomic` 被执行桥状态、检查点 manifest 与 `checkpoints/latest.json` 的生产写入共同消费。此路径不是新的 Stage S1 `CommandWal`/Host，也不将桥状态缓存当作提交权威。Unix 的成功返回要求临时文件完整写入并 `sync_all`，同父目录 rename 后同步实际父目录及其所有祖先；调用者先创建的检查点层级也必须包含在该 namespace 屏障内。文件同步失败不替换原目的；rename 后的任何同步失败是发布状态未知，必须向上传播，不能回滚可见新原件、当成未发生或在该函数内盲重试。检查点调用链只有收到成功后才能继续后续退休动作。
+
+Windows 保留原合法可写路径与标准 rename 接受域，增加实际文件 `sync_all`；本路径不因此获得 Unix 目录 fsync 或掉电 namespace 证明，也不假借 `PrivateDirectory` 资格。将来需要这种更强前提的消费者必须持有独立、真实的 namespace 能力，不可仅凭此函数的 `Ok(())` 授予 Stage S1 检查点退休或 GC 权限。未支持目录同步的 Unix 文件系统以实际错误拒绝确认，不伪造成功。
+
+进程中断验收通过真实检查点 publisher、原 CAS Snapshot/Journal、Host writer lock 与新 PID 原件重建消费该路径；覆盖临时文件写完、文件同步、rename、namespace 同步及成功返回后五个窗口，并验证第二写者被拒。该验收只证明受测进程故障边界，不把 `SIGKILL` 结果冒充断电实验或物理设备遵守同步的证明。实际 Stage S1 WAL/guard、Host ledger、完整混合 E、ACK 和 CheckpointWorker 的验收仍由 #7865/#7990 承接。
+
 <a id="des-runtime-trusted-ack-anchor-v1"></a>
 #### 4.2.1 可信 ACK 边界与分段 guard
 仅LATEST检查点tick不能证明最新ACK；旧WAL原语的外部floor参数测试不证明生产来源。生产恢复必须读取同world完整身份、同已发布inventory及当前segment所绑定的持久guard，缺失/撕裂/不匹配不默认0、不枚举目录猜head、不退回较旧guard。此设计依赖已验证的平台文件/目录durability及独占writer合同；不声称抵抗把全部已同步介质一致回滚的设备失约。新segment元数据显式版本化，既有32B O7W1帧不改，旧无guard原语只可在显式可信floor模式使用，不作为新生产profile自动兼容。

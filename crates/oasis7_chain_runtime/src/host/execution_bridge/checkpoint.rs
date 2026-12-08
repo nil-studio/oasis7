@@ -1148,3 +1148,7 @@ pub(super) use record_io::{
     load_execution_bridge_record, persist_execution_bridge_record,
     persist_execution_bridge_record_only,
 };
+
+#[cfg(all(test, unix))]
+#[path = "checkpoint_publication_process_tests.rs"]
+mod publication_process_tests;
