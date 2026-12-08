@@ -433,6 +433,7 @@ impl<'a> OrganizationRows<'a> {
                         event,
                         &self.base.state,
                         &views.activity,
+                        actors,
                         maximum,
                         ctx,
                     )?;
@@ -726,6 +727,7 @@ impl MailboxTarget {
         event: &DomainEvent,
         base: &WorldState,
         activity: &[OrganizationActivityStage<'_>],
+        actors: Option<&AgentRows<'_>>,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     ) -> Result<Option<Self>> {
@@ -753,7 +755,12 @@ impl MailboxTarget {
                         .get_key_value(id)
                         .map(|(key, row)| (key.as_str(), row.mailbox.len()))
                 };
-                if let Some((key, source_len)) = row {
+                if let Some((key, mut source_len)) = row {
+                    if let Some(actors) = actors
+                        && let Some(current) = actors.read(key, &mut ctx)?
+                    {
+                        source_len = current.mailbox().len(&mut ctx)?;
+                    }
                     if target.is_some() {
                         return Err(invalid());
                     }

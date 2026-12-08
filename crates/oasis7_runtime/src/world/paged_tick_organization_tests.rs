@@ -514,6 +514,18 @@ fn accepted_actor_registration_lends_live_authority_and_mailbox_destination() {
     actors
         .contribute_registration(ACTOR, GeoPos::new(0, 0, 0), 1, CAP, &mut ctx)
         .unwrap();
+    let earlier = DomainEvent::ActionAccepted {
+        action_id: 9,
+        action_kind: "earlier-action".into(),
+        actor_id: ACTOR.into(),
+        eta_ticks: 0,
+        notes: Vec::new(),
+    };
+    assert!(
+        actors
+            .append_mailbox_data(ACTOR, &earlier, CAP, &mut ctx)
+            .unwrap()
+    );
     let mut organization = OrganizationRows::new(&world, fence(1), &mut ctx).unwrap();
     assert_rejected(
         organization.prepare(&enabled, 4, CAP, &mut ctx).unwrap(),
@@ -538,6 +550,7 @@ fn accepted_actor_registration_lends_live_authority_and_mailbox_destination() {
     drop(actors);
     let sealed = organization.seal(CAP, &mut ctx).unwrap();
     world.state.agents.insert(ACTOR.into(), registered.unwrap());
+    world.state.route_domain_event(&earlier);
     let mut expected = world.state.clone();
     hot(&mut expected, &enabled, 4);
     let mut published = pool.reserve(0, MemoryClass::Ordinary).unwrap();
@@ -546,7 +559,7 @@ fn accepted_actor_registration_lends_live_authority_and_mailbox_destination() {
         .unwrap();
     assert_eq!(
         world.state.agents[ACTOR].mailbox.iter().collect::<Vec<_>>(),
-        vec![&enabled]
+        vec![&earlier, &enabled]
     );
     assert_eq!(
         serde_cbor::to_vec(&world.state).unwrap(),
