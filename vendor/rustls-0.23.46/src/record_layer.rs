@@ -1,10 +1,77 @@
 use alloc::boxed::Box;
 use core::cmp::min;
 
-use crate::crypto::cipher::{InboundOpaqueMessage, MessageDecrypter, MessageEncrypter};
+use crate::crypto::cipher::{
+    AeadKey, InboundOpaqueMessage, Iv, MessageDecrypter, MessageEncrypter,
+};
+#[cfg(feature = "ring")]
+use crate::crypto::ring::{
+    self,
+    tls13::{Tls13MessageDecrypter, Tls13MessageEncrypter},
+};
 use crate::error::Error;
 use crate::log::trace;
 use crate::msgs::message::{InboundPlainMessage, OutboundOpaqueMessage, OutboundPlainMessage};
+use crate::tls13::Tls13CipherSuite;
+
+// The inline variant is intentionally the size of an expanded Ring key.
+#[allow(clippy::large_enum_variant)]
+pub(crate) enum RecordEncrypter {
+    Boxed(Box<dyn MessageEncrypter>),
+    #[cfg(feature = "ring")]
+    Ring(Tls13MessageEncrypter),
+}
+
+impl RecordEncrypter {
+    pub(crate) fn for_tls13(suite: &Tls13CipherSuite, key: AeadKey, iv: Iv) -> Self {
+        #[cfg(feature = "ring")]
+        if let Some(algorithm) = ring::inline_tls13_aead(suite) {
+            return Self::Ring(algorithm.encrypter(key, iv));
+        }
+        Self::Boxed(suite.aead_alg.encrypter(key, iv))
+    }
+
+    fn cipher(&self) -> &dyn MessageEncrypter {
+        match self {
+            Self::Boxed(cipher) => cipher.as_ref(),
+            #[cfg(feature = "ring")]
+            Self::Ring(cipher) => cipher,
+        }
+    }
+
+    fn cipher_mut(&mut self) -> &mut dyn MessageEncrypter {
+        match self {
+            Self::Boxed(cipher) => cipher.as_mut(),
+            #[cfg(feature = "ring")]
+            Self::Ring(cipher) => cipher,
+        }
+    }
+}
+
+#[allow(clippy::large_enum_variant)]
+pub(crate) enum RecordDecrypter {
+    Boxed(Box<dyn MessageDecrypter>),
+    #[cfg(feature = "ring")]
+    Ring(Tls13MessageDecrypter),
+}
+
+impl RecordDecrypter {
+    pub(crate) fn for_tls13(suite: &Tls13CipherSuite, key: AeadKey, iv: Iv) -> Self {
+        #[cfg(feature = "ring")]
+        if let Some(algorithm) = ring::inline_tls13_aead(suite) {
+            return Self::Ring(algorithm.decrypter(key, iv));
+        }
+        Self::Boxed(suite.aead_alg.decrypter(key, iv))
+    }
+
+    fn cipher_mut(&mut self) -> &mut dyn MessageDecrypter {
+        match self {
+            Self::Boxed(cipher) => cipher.as_mut(),
+            #[cfg(feature = "ring")]
+            Self::Ring(cipher) => cipher,
+        }
+    }
+}
 
 #[derive(PartialEq)]
 enum DirectionState {
@@ -20,8 +87,8 @@ enum DirectionState {
 
 /// Record layer that tracks decryption and encryption keys.
 pub(crate) struct RecordLayer {
-    message_encrypter: Box<dyn MessageEncrypter>,
-    message_decrypter: Box<dyn MessageDecrypter>,
+    message_encrypter: RecordEncrypter,
+    message_decrypter: RecordDecrypter,
     write_seq_max: u64,
     write_seq: u64,
     read_seq: u64,
@@ -39,8 +106,8 @@ impl RecordLayer {
     /// Create new record layer with no keys.
     pub(crate) fn new() -> Self {
         Self {
-            message_encrypter: <dyn MessageEncrypter>::invalid(),
-            message_decrypter: <dyn MessageDecrypter>::invalid(),
+            message_encrypter: RecordEncrypter::Boxed(<dyn MessageEncrypter>::invalid()),
+            message_decrypter: RecordDecrypter::Boxed(<dyn MessageDecrypter>::invalid()),
             write_seq_max: 0,
             write_seq: 0,
             read_seq: 0,
@@ -49,6 +116,12 @@ impl RecordLayer {
             decrypt_state: DirectionState::Invalid,
             trial_decryption_len: None,
         }
+    }
+
+    #[cfg(all(test, feature = "ring"))]
+    pub(crate) fn has_inline_tls13_keys(&self) -> bool {
+        matches!(self.message_encrypter, RecordEncrypter::Ring(_))
+            && matches!(self.message_decrypter, RecordDecrypter::Ring(_))
     }
 
     /// Decrypt a TLS message.
@@ -80,6 +153,7 @@ impl RecordLayer {
         let encrypted_len = encr.payload.len();
         match self
             .message_decrypter
+            .cipher_mut()
             .decrypt(encr, self.read_seq)
         {
             Ok(plaintext) => {
@@ -110,6 +184,7 @@ impl RecordLayer {
     ) -> OutboundOpaqueMessage {
         let seq = self.take_write_sequence();
         self.message_encrypter
+            .cipher_mut()
             .encrypt(plain, seq)
             .unwrap()
     }
@@ -121,6 +196,7 @@ impl RecordLayer {
     ) -> usize {
         let seq = self.take_write_sequence();
         self.message_encrypter
+            .cipher_mut()
             .encrypt_to(plain, seq, output)
             .unwrap()
     }
@@ -135,11 +211,7 @@ impl RecordLayer {
 
     /// Prepare to use the given `MessageEncrypter` for future message encryption.
     /// It is not used until you call `start_encrypting`.
-    pub(crate) fn prepare_message_encrypter(
-        &mut self,
-        cipher: Box<dyn MessageEncrypter>,
-        max_messages: u64,
-    ) {
+    pub(crate) fn prepare_message_encrypter(&mut self, cipher: RecordEncrypter, max_messages: u64) {
         self.message_encrypter = cipher;
         self.write_seq = 0;
         self.write_seq_max = min(SEQ_SOFT_LIMIT, max_messages);
@@ -148,7 +220,7 @@ impl RecordLayer {
 
     /// Prepare to use the given `MessageDecrypter` for future message decryption.
     /// It is not used until you call `start_decrypting`.
-    pub(crate) fn prepare_message_decrypter(&mut self, cipher: Box<dyn MessageDecrypter>) {
+    pub(crate) fn prepare_message_decrypter(&mut self, cipher: RecordDecrypter) {
         self.message_decrypter = cipher;
         self.read_seq = 0;
         self.decrypt_state = DirectionState::Prepared;
@@ -170,18 +242,14 @@ impl RecordLayer {
 
     /// Set and start using the given `MessageEncrypter` for future outgoing
     /// message encryption.
-    pub(crate) fn set_message_encrypter(
-        &mut self,
-        cipher: Box<dyn MessageEncrypter>,
-        max_messages: u64,
-    ) {
+    pub(crate) fn set_message_encrypter(&mut self, cipher: RecordEncrypter, max_messages: u64) {
         self.prepare_message_encrypter(cipher, max_messages);
         self.start_encrypting();
     }
 
     /// Set and start using the given `MessageDecrypter` for future incoming
     /// message decryption.
-    pub(crate) fn set_message_decrypter(&mut self, cipher: Box<dyn MessageDecrypter>) {
+    pub(crate) fn set_message_decrypter(&mut self, cipher: RecordDecrypter) {
         self.prepare_message_decrypter(cipher);
         self.start_decrypting();
         self.trial_decryption_len = None;
@@ -192,7 +260,7 @@ impl RecordLayer {
     /// 0-RTT is attempted but rejected by the server.
     pub(crate) fn set_message_decrypter_with_trial_decryption(
         &mut self,
-        cipher: Box<dyn MessageDecrypter>,
+        cipher: RecordDecrypter,
         max_length: usize,
     ) {
         self.prepare_message_decrypter(cipher);
@@ -240,6 +308,7 @@ impl RecordLayer {
 
     pub(crate) fn encrypted_len(&self, payload_len: usize) -> usize {
         self.message_encrypter
+            .cipher()
             .encrypted_payload_len(payload_len)
     }
 
@@ -289,6 +358,47 @@ const SEQ_HARD_LIMIT: u64 = 0xffff_ffff_ffff_fffeu64;
 mod tests {
     use super::*;
 
+    #[cfg(feature = "ring")]
+    #[test]
+    fn only_exact_ring_tls13_suites_use_inline_record_keys() {
+        use crate::CipherSuiteCommon;
+
+        for suite in ring::ALL_CIPHER_SUITES
+            .iter()
+            .filter_map(|suite| suite.tls13())
+        {
+            let key = || AeadKey::from([1; AeadKey::MAX_LEN]).with_length(suite.aead_alg.key_len());
+            let iv = || Iv::from([2; 12]);
+            assert!(matches!(
+                RecordEncrypter::for_tls13(suite, key(), iv()),
+                RecordEncrypter::Ring(_),
+            ));
+            assert!(matches!(
+                RecordDecrypter::for_tls13(suite, key(), iv()),
+                RecordDecrypter::Ring(_),
+            ));
+
+            let provider_suite = Tls13CipherSuite {
+                common: CipherSuiteCommon {
+                    suite: suite.common.suite,
+                    hash_provider: suite.common.hash_provider,
+                    confidentiality_limit: suite.common.confidentiality_limit,
+                },
+                hkdf_provider: suite.hkdf_provider,
+                aead_alg: suite.aead_alg,
+                quic: None,
+            };
+            assert!(matches!(
+                RecordEncrypter::for_tls13(&provider_suite, key(), iv()),
+                RecordEncrypter::Boxed(_),
+            ));
+            assert!(matches!(
+                RecordDecrypter::for_tls13(&provider_suite, key(), iv()),
+                RecordDecrypter::Boxed(_),
+            ));
+        }
+    }
+
     #[test]
     fn pre_encrypt_action_checks_limits() {
         let action = |write_seq_max, write_seq, add| {
@@ -337,7 +447,8 @@ mod tests {
 
         // Preparing the record layer should update the decrypt state, but shouldn't affect whether it
         // has decrypted.
-        record_layer.prepare_message_decrypter(Box::new(PassThroughDecrypter));
+        record_layer
+            .prepare_message_decrypter(RecordDecrypter::Boxed(Box::new(PassThroughDecrypter)));
         assert!(matches!(
             record_layer.decrypt_state,
             DirectionState::Prepared
@@ -366,7 +477,7 @@ mod tests {
 
         // Resetting the record layer message decrypter (as if a key update occurred) should reset
         // the read_seq number, but not our knowledge of whether we have decrypted previously.
-        record_layer.set_message_decrypter(Box::new(PassThroughDecrypter));
+        record_layer.set_message_decrypter(RecordDecrypter::Boxed(Box::new(PassThroughDecrypter)));
         assert!(matches!(record_layer.decrypt_state, DirectionState::Active));
         assert_eq!(record_layer.read_seq, 0);
         assert!(record_layer.has_decrypted());

@@ -45,6 +45,27 @@ pub(crate) fn inline_transcript_hash(
     Some(digest::Context::new(algorithm))
 }
 
+/// Select in-place storage only for the exact built-in Ring TLS 1.3 suites.
+pub(crate) fn inline_tls13_aead(suite: &crate::Tls13CipherSuite) -> Option<tls13::AeadAlgorithm> {
+    use ring_like::aead;
+
+    let algorithm = if core::ptr::eq(suite, tls13::TLS13_AES_128_GCM_SHA256_INTERNAL) {
+        &aead::AES_128_GCM
+    } else if core::ptr::eq(suite, tls13::TLS13_CHACHA20_POLY1305_SHA256_INTERNAL) {
+        &aead::CHACHA20_POLY1305
+    } else if core::ptr::eq(
+        suite,
+        tls13::TLS13_AES_256_GCM_SHA384
+            .tls13()
+            .unwrap(),
+    ) {
+        &aead::AES_256_GCM
+    } else {
+        return None;
+    };
+    Some(tls13::AeadAlgorithm(algorithm))
+}
+
 /// A `CryptoProvider` backed by the [*ring*] crate.
 ///
 /// [*ring*]: https://github.com/briansmith/ring

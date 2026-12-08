@@ -196,6 +196,16 @@ mod tests {
         use crate::unbuffered::{ConnectionState, EncryptError, record_wire_len};
 
         let (mut client, mut server) = unbuffered_tls13_pair();
+        #[cfg(feature = "ring")]
+        let expected_inline_keys = crate::crypto::ring::inline_tls13_aead(
+            server.negotiated_cipher_suite().unwrap().tls13().unwrap(),
+        )
+        .is_some();
+        #[cfg(feature = "ring")]
+        {
+            let record_layer = &server.core.common_state.record_layer;
+            assert_eq!(record_layer.has_inline_tls13_keys(), expected_inline_keys);
+        }
         let mut inbound = Vec::new();
         client.refresh_traffic_keys().unwrap();
         client.write_tls(&mut inbound).unwrap();
@@ -215,6 +225,11 @@ mod tests {
         };
         assert_eq!(close, [0x5a; 64]);
         assert!(!server.has_sent_close_notify);
+        #[cfg(feature = "ring")]
+        {
+            let record_layer = &server.core.common_state.record_layer;
+            assert_eq!(record_layer.has_inline_tls13_keys(), expected_inline_keys);
+        }
         let ConnectionState::WriteTraffic(mut traffic) =
             server.process_tls_records_borrowed(&mut []).state.unwrap()
         else {

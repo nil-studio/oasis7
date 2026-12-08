@@ -22,6 +22,8 @@ use crate::msgs::message::{
     PlainMessage,
 };
 use crate::record_layer::PreEncryptAction;
+#[cfg(feature = "tls12")]
+use crate::record_layer::{RecordDecrypter, RecordEncrypter};
 use crate::suites::{PartiallyExtractedSecrets, SupportedCipherSuite};
 #[cfg(feature = "tls12")]
 use crate::tls12::ConnectionSecrets;
@@ -566,14 +568,14 @@ impl CommonState {
         let (dec, enc) = secrets.make_cipher_pair(side);
         self.record_layer
             .prepare_message_encrypter(
-                enc,
+                RecordEncrypter::Boxed(enc),
                 secrets
                     .suite()
                     .common
                     .confidentiality_limit,
             );
         self.record_layer
-            .prepare_message_decrypter(dec);
+            .prepare_message_decrypter(RecordDecrypter::Boxed(dec));
     }
 
     pub(crate) fn missing_extension(&mut self, why: PeerMisbehaved) -> Error {

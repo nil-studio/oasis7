@@ -85,11 +85,11 @@ struct Chacha20Poly1305Aead(AeadAlgorithm);
 
 impl Tls13AeadAlgorithm for Chacha20Poly1305Aead {
     fn encrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageEncrypter> {
-        self.0.encrypter(key, iv)
+        Box::new(self.0.encrypter(key, iv))
     }
 
     fn decrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageDecrypter> {
-        self.0.decrypter(key, iv)
+        Box::new(self.0.decrypter(key, iv))
     }
 
     fn key_len(&self) -> usize {
@@ -113,11 +113,11 @@ struct Aes256GcmAead(AeadAlgorithm);
 
 impl Tls13AeadAlgorithm for Aes256GcmAead {
     fn encrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageEncrypter> {
-        self.0.encrypter(key, iv)
+        Box::new(self.0.encrypter(key, iv))
     }
 
     fn decrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageDecrypter> {
-        self.0.decrypter(key, iv)
+        Box::new(self.0.decrypter(key, iv))
     }
 
     fn key_len(&self) -> usize {
@@ -141,11 +141,11 @@ struct Aes128GcmAead(AeadAlgorithm);
 
 impl Tls13AeadAlgorithm for Aes128GcmAead {
     fn encrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageEncrypter> {
-        self.0.encrypter(key, iv)
+        Box::new(self.0.encrypter(key, iv))
     }
 
     fn decrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageDecrypter> {
-        self.0.decrypter(key, iv)
+        Box::new(self.0.decrypter(key, iv))
     }
 
     fn key_len(&self) -> usize {
@@ -166,23 +166,23 @@ impl Tls13AeadAlgorithm for Aes128GcmAead {
 }
 
 // common encrypter/decrypter/key_len items for above Tls13AeadAlgorithm impls
-struct AeadAlgorithm(&'static aead::Algorithm);
+pub(crate) struct AeadAlgorithm(pub(crate) &'static aead::Algorithm);
 
 impl AeadAlgorithm {
-    fn encrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageEncrypter> {
+    pub(crate) fn encrypter(&self, key: AeadKey, iv: Iv) -> Tls13MessageEncrypter {
         // safety: the caller arranges that `key` is `key_len()` in bytes, so this unwrap is safe.
-        Box::new(Tls13MessageEncrypter {
+        Tls13MessageEncrypter {
             enc_key: aead::LessSafeKey::new(aead::UnboundKey::new(self.0, key.as_ref()).unwrap()),
             iv,
-        })
+        }
     }
 
-    fn decrypter(&self, key: AeadKey, iv: Iv) -> Box<dyn MessageDecrypter> {
+    pub(crate) fn decrypter(&self, key: AeadKey, iv: Iv) -> Tls13MessageDecrypter {
         // safety: the caller arranges that `key` is `key_len()` in bytes, so this unwrap is safe.
-        Box::new(Tls13MessageDecrypter {
+        Tls13MessageDecrypter {
             dec_key: aead::LessSafeKey::new(aead::UnboundKey::new(self.0, key.as_ref()).unwrap()),
             iv,
-        })
+        }
     }
 
     fn key_len(&self) -> usize {
@@ -190,12 +190,12 @@ impl AeadAlgorithm {
     }
 }
 
-struct Tls13MessageEncrypter {
+pub(crate) struct Tls13MessageEncrypter {
     enc_key: aead::LessSafeKey,
     iv: Iv,
 }
 
-struct Tls13MessageDecrypter {
+pub(crate) struct Tls13MessageDecrypter {
     dec_key: aead::LessSafeKey,
     iv: Iv,
 }
