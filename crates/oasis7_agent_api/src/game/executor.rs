@@ -27,12 +27,16 @@ pub struct GameExecutorBindingV1 {
 }
 impl GameExecutorBindingV1 {
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_shape().map_err(str::to_owned)
+    }
+
+    pub(crate) fn validate_shape(&self) -> Result<(), &'static str> {
         if !identity(&self.executor_id)
             || !key(&self.executor_public_key)
             || self.delegation_generation.0 == 0
             || self.executor_epoch.0 == 0
         {
-            return Err("invalid executor binding".into());
+            return Err("invalid executor binding");
         }
         Ok(())
     }
@@ -81,6 +85,10 @@ impl GameTaskFenceV1 {
         }
     }
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_shape().map_err(str::to_owned)
+    }
+
+    pub(crate) fn validate_shape(&self) -> Result<(), &'static str> {
         if self.owner_generation.0 == 0
             || self.task_revision.0 == 0
             || !key(&self.owner_public_key)
@@ -95,31 +103,31 @@ impl GameTaskFenceV1 {
             .iter()
             .any(|v| !identity(v))
         {
-            return Err("invalid task fence identity".into());
+            return Err("invalid task fence identity");
         }
         match &self.active_goal_reference {
             Some(r) => {
-                r.validate()?;
+                r.validate_shape()?;
                 if r.goal_revision != self.active_goal_revision
                     || self.latest_goal_revision.0 < self.active_goal_revision.0
                 {
-                    return Err("invalid task goal fence".into());
+                    return Err("invalid task goal fence");
                 }
             }
             None if self.active_goal_revision.0 == 0 && self.latest_goal_revision.0 == 0 => (),
-            None => return Err("missing task goal fence".into()),
+            None => return Err("missing task goal fence"),
         }
         match &self.executor_binding {
             Some(b) => {
-                b.validate()?;
+                b.validate_shape()?;
                 if b.executor_epoch != self.executor_epoch
                     || self.task_status != GameTaskStatusV1::Active
                 {
-                    return Err("invalid task executor fence".into());
+                    return Err("invalid task executor fence");
                 }
             }
             None if self.task_status == GameTaskStatusV1::Suspended => (),
-            None => return Err("missing task executor fence".into()),
+            None => return Err("missing task executor fence"),
         }
         Ok(())
     }

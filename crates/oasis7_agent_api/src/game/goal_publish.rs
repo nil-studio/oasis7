@@ -72,13 +72,17 @@ pub struct GameGoalReferenceV1 {
 }
 impl GameGoalReferenceV1 {
     pub fn validate(&self) -> Result<(), String> {
+        self.validate_shape().map_err(str::to_owned)
+    }
+
+    pub(crate) fn validate_shape(&self) -> Result<(), &'static str> {
         if self.goal_revision.0 == 0
             || self.activation_committed_height.0 == 0
             || !reference(&self.goal_ref)
             || !identity(&self.prepare_operation_id)
             || !identity(&self.publish_operation_id)
         {
-            return Err("invalid canonical goal reference".into());
+            return Err("invalid canonical goal reference");
         }
         Ok(())
     }

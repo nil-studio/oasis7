@@ -19,8 +19,12 @@ pub struct TaskCleanupSubmitV2 {
 }
 impl TaskCleanupSubmitV2 {
     pub fn validate(&self) -> Result<(), String> {
-        self.expected_world.validate().map_err(|e| e.to_string())?;
-        self.original.request.validate()?;
+        self.validate_shape().map_err(str::to_owned)
+    }
+
+    fn validate_shape(&self) -> Result<(), &'static str> {
+        self.expected_world.validate().map_err(|e| e.0)?;
+        self.original.request.validate_shape()?;
         let f = &self
             .original
             .request
@@ -31,7 +35,7 @@ impl TaskCleanupSubmitV2 {
             || self.expected_world.genesis_digest != f.genesis_digest
             || self.original.subject_public_key != f.owner_public_key
         {
-            return Err("cleanup v2 world/Owner mismatch".into());
+            return Err("cleanup v2 world/Owner mismatch");
         }
         Ok(())
     }
@@ -43,6 +47,54 @@ impl TaskCleanupSubmitV2 {
             &self.original.request,
             &self.original.subject_public_key,
             &self.original.signature_hex,
+        )
+    }
+    /// Dark #8337: same shape and strict signature checks as the original
+    /// entry, with continuous caller work and charged refusals/scratch.
+    /// No current World authority or execution admission is established.
+    pub fn verify_owner_signature_with_work_v1<A: oasis7_wasm_abi::CapabilityCanonicalWorkV1>(
+        &self,
+        source: &A,
+    ) -> Result<(), super::ServiceAuthorityWorkErrorV1<A::Charge>> {
+        use super::ServiceAuthorityWorkErrorV1 as Error;
+        use oasis7_wasm_abi::CanonicalCborStreamError;
+        if !source.is_metered() {
+            return Err(Error::Work(CanonicalCborStreamError::Invalid(
+                "cleanup signature requires metered source",
+            )));
+        }
+        source.charge_work(1, 0).map_err(Error::Work)?;
+        // Reuse the exact owner-side work inventory for all plan validators.
+        // World identity is a separate pair of trim scans; the binding
+        // comparisons below must charge both original strings as well.
+        for text in [&self.expected_world.world_id, &self.expected_world.genesis_digest] {
+            source.charge_work(1, text.len() as u64).map_err(Error::Work)?;
+        }
+        oasis7_agent_api::game::task_cleanup_plan_work(
+            &self.original.request,
+            &mut |visits, bytes| source.charge_work(visits, bytes),
+        )
+        .map_err(Error::Work)?;
+        let fence = &self.original.request.permitted_branches.exact_initial_active;
+        for (left, right) in [
+            (&self.expected_world.world_id, &fence.world_id),
+            (&self.expected_world.genesis_digest, &fence.genesis_digest),
+            (&self.original.subject_public_key, &fence.owner_public_key),
+        ] {
+            source.charge_work(1, left.len() as u64).map_err(Error::Work)?;
+            source.charge_work(1, right.len() as u64).map_err(Error::Work)?;
+        }
+        if let Err(reason) = self.validate_shape() {
+            return Err(Error::Protocol(super::service_protocol_refusal_with_work_v1(
+                source, reason,
+            )?));
+        }
+        super::private_goal::verify_owner_signature_strict_with_work_v1(
+            oasis7_agent_api::game::GAME_TASK_CLEANUP_DOMAIN_V2,
+            &self.original.request,
+            &self.original.subject_public_key,
+            &self.original.signature_hex,
+            source,
         )
     }
     pub fn original_digest(&self) -> Result<String, String> {
