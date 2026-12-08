@@ -203,6 +203,7 @@ pub use rollback::{rollback_affected_census_digest, rollback_journal_commitment}
 mod rules;
 mod scheduling;
 mod snapshot;
+mod starter_claim_admission;
 mod step;
 mod movement_plan;
 pub(crate) mod step_staged_clock;
