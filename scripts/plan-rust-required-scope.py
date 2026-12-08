@@ -354,6 +354,10 @@ class TestPolicyError(ValueError):
     """An ignored test needs a trusted real execution path, not just a new tag."""
 
 
+class ScopedRustlsTopologyError(TestPolicyError):
+    """An invalid scoped Cargo route must fail closed, even during a full run."""
+
+
 def git(*args, repo=None):
     return subprocess.check_output(['git', *(['-C', str(repo)] if repo is not None else []), *args],
                                    stderr=subprocess.DEVNULL)
@@ -2180,7 +2184,7 @@ def cargo_graph(ref, generated_inputs=(), *, source_cache=None, policy_ref=None,
             # Keep the real WorldService edge in the graph without declaring
             # this deliberately excluded standalone crate a workspace member.
             if directory not in {posixpath.normpath(entry) for entry in excludes}:
-                raise ValueError('scoped Rustls is not excluded from the Cargo workspace')
+                raise ScopedRustlsTopologyError('scoped Rustls is not excluded from the Cargo workspace')
             _scoped_rustls_consumer(ref, root, policy_ref or ref, repo=repo)
         elif path != 'Cargo.toml' and (not any(fnmatch.fnmatchcase(directory, m.rstrip('/')) for m in members)
                                     or any(fnmatch.fnmatchcase(directory, e.rstrip('/')) for e in excludes)):
@@ -2189,7 +2193,7 @@ def cargo_graph(ref, generated_inputs=(), *, source_cache=None, policy_ref=None,
         package = manifest.get('package')
         if directory == _SCOPED_RUSTLS and (not package or package.get('name') != 'rustls'
                                             or package.get('version') != '0.23.46'):
-            raise ValueError('scoped Rustls manifest identity mismatch')
+            raise ScopedRustlsTopologyError('scoped Rustls manifest identity mismatch')
         if not package:
             continue
         if package.get('edition') == {'workspace': True}:
@@ -4148,15 +4152,19 @@ def _scoped_rustls_consumer(source, root_manifest, policy_ref, *, repo=None):
         raw = _git_regular_blob_bytes(policy_ref, 'scripts/ci-required-scope.json', repo=repo)
         consumer = _strict_json_object(raw).get('scoped_rustls_consumer') if raw is not None else None
     except (OSError, subprocess.CalledProcessError, ValueError, UnicodeError) as error:
-        raise TestPolicyError('invalid trusted scoped Rustls consumer declaration') from error
+        raise ScopedRustlsTopologyError('invalid trusted scoped Rustls consumer declaration') from error
     if (not isinstance(consumer, dict) or set(consumer) != {'manifest', 'package'}
             or not all(isinstance(value, str) and value for value in consumer.values())):
-        raise TestPolicyError('missing trusted scoped Rustls consumer declaration')
+        raise ScopedRustlsTopologyError('missing trusted scoped Rustls consumer declaration')
 
+    if root_manifest.get('replace'):
+        raise ScopedRustlsTopologyError('scoped Rustls cannot coexist with root Cargo replacements')
     for registry in root_manifest.get('patch', {}).values():
-        if any(name == 'rustls' or (isinstance(spec, dict) and spec.get('package') == 'rustls')
-               for name, spec in registry.items()):
-            raise TestPolicyError('scoped Rustls cannot override the root registry package')
+        for name, spec in registry.items():
+            dep_path = spec.get('path') if isinstance(spec, dict) else None
+            if (name == 'rustls' or (isinstance(spec, dict) and spec.get('package') == 'rustls')
+                    or (isinstance(dep_path, str) and posixpath.normpath(dep_path) == _SCOPED_RUSTLS)):
+                raise ScopedRustlsTopologyError('scoped Rustls cannot override the root registry package')
 
     # TOML may encode a path using Unicode escapes. Enumerate manifests by
     # their committed paths and compare decoded dependencies, never raw text.
@@ -4168,7 +4176,7 @@ def _scoped_rustls_consumer(source, root_manifest, policy_ref, *, repo=None):
         path = raw_path.decode('utf-8', 'surrogateescape')
         mode, kind, oid = identity.split()
         if kind != b'blob' or mode not in (b'100644', b'100755'):
-            raise TestPolicyError(f'non-regular scoped Rustls consumer manifest: {path}')
+            raise ScopedRustlsTopologyError(f'non-regular scoped Rustls consumer manifest: {path}')
         manifests.append((path, oid))
     source_cache = GitSourceCache(repo=repo)
     source_cache.load(oid for _, oid in manifests)
@@ -4178,7 +4186,7 @@ def _scoped_rustls_consumer(source, root_manifest, policy_ref, *, repo=None):
         try:
             manifest = tomllib.loads(source_cache.blobs[oid].decode())
         except (ValueError, UnicodeError) as error:
-            raise TestPolicyError(f'invalid scoped Rustls consumer manifest: {path}') from error
+            raise ScopedRustlsTopologyError(f'invalid scoped Rustls consumer manifest: {path}') from error
         tables = [(None, manifest), ('workspace', manifest.get('workspace', {}))]
         tables.extend(manifest.get('target', {}).items())
         for target, table in tables:
@@ -4193,7 +4201,7 @@ def _scoped_rustls_consumer(source, root_manifest, policy_ref, *, repo=None):
                                         target, kind, name, spec))
     if matches != [(consumer['manifest'], consumer['package'], _SCOPED_RUSTLS_TARGET,
                     'dependencies', _SCOPED_RUSTLS_ALIAS, _SCOPED_RUSTLS_DEPENDENCY)]:
-        raise TestPolicyError('scoped Rustls requires the sole Linux WorldService path dependency')
+        raise ScopedRustlsTopologyError('scoped Rustls requires the sole Linux WorldService path dependency')
 
 
 def _driver_executes_scoped_rustls_tests(policy_ref, candidate_driver, *, production=False, repo=None):
@@ -8627,6 +8635,8 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                         'private_test_input_inventory': graph[2].get('__private_test_input_inventory__', False),
                         'all_cargo_dirs': graph[2].get('__all_cargo_manifest_dirs__', ()),
                     }
+            except ScopedRustlsTopologyError:
+                raise
             except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
                 # Keep usable graphs to establish ownership even when another
                 # registered input cannot be parsed. Uncertainty is not registration.
@@ -8808,6 +8818,8 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
         if governance_registrations and (affected or chosen - {'baseline', 'workflow_governance'}):
             full = True
             reasons.append('diagnostic registration mixed with product or other validation inputs')
+    except ScopedRustlsTopologyError:
+        raise
     except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
         full = True
         reasons.append('uncertain Git/dependency inputs: ' + str(error))

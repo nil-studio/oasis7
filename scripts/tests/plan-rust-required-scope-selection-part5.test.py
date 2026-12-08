@@ -992,6 +992,17 @@ class SelectionPart5(unittest.TestCase):
                 with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
                     selector.select(config, good, self.commit(), profile='pr-fast')
 
+        replacement = f'\n[replace]\n"rustls:0.23.46"={{path="{directory}"}}\n'
+        with self.subTest(case='a follow-up cannot redirect another registry consumer'):
+            self.git('reset', '--hard', good)
+            self.write('Cargo.toml', root_manifest + replacement)
+            bad_topology = self.commit()
+            with self.assertRaisesRegex(selector.TestPolicyError, 'root Cargo replacements'):
+                selector.select(config, good, bad_topology, profile='pr-fast')
+            write_local_patch(archived['src/patched.rs'] + 'pub fn compiled_body() {}\n')
+            with self.assertRaisesRegex(selector.TestPolicyError, 'root Cargo replacements'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+
         with self.subTest(case='even a body-only patch needs the trusted harness'):
             self.git('reset', '--hard', good)
             self.write('scripts/ci-tests.sh', policy_driver)
@@ -1036,6 +1047,9 @@ class SelectionPart5(unittest.TestCase):
              lambda: self.write('Cargo.toml', root_manifest +
                                 f'\n[patch.crates-io]\nrustls={{path="{directory}"}}\n'),
              'root Cargo patch'),
+            ('root replacement',
+             lambda: self.write('Cargo.toml', root_manifest + replacement),
+             'root Cargo replacements'),
             ('wider platform',
              lambda: self.write(consumer, consumer_manifest.replace('cfg(target_os = "linux")', 'cfg(unix)')),
              'sole Linux WorldService path dependency'),
