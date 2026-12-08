@@ -408,6 +408,11 @@ pub fn encode_consensus_action_payload(
         .map_err(|err| format!("encode consensus action payload envelope failed: {err}"))
 }
 
+// Dark #8337: paid canonical producer, not yet connected to ingress.
+#[path = "consensus_action_payload_producer.rs"]
+mod producer;
+pub use producer::encode_paid_canonical_consensus_payload_v1;
+
 // Dark #8337: full paid RuntimeAction root, not yet connected to ingress.
 #[path = "consensus_action_payload_strict.rs"]
 mod strict;
