@@ -191,3 +191,25 @@ fn known_fields_and_long_ignored_values_keep_original_native_meaning() {
         assert_eq!(cors, old_cors);
     }
 }
+
+#[test]
+fn long_cors_origin_is_rendered_from_the_retained_config() {
+    let prefix = "https://";
+    let origins = vec![format!("{prefix}{}", "a".repeat(8192 - prefix.len()))];
+    let origin = origins[0].as_str();
+    let wire = format!(
+        "OPTIONS /v1/blobs/{} HTTP/1.1\r\nHost: localhost\r\nOrigin: {origin}\r\n\r\n",
+        "0".repeat(64),
+    );
+
+    for data in [false, true] {
+        let mut cors = Cors::default();
+        let head = parse_borrowed_head(wire.as_bytes(), &origins, &mut cors, data).unwrap();
+        assert_eq!(head.fields.get("origin").copied(), Some(origin));
+        assert!(std::ptr::eq(cors.0.unwrap(), origin));
+
+        let mut legacy_cors = String::new();
+        legacy_parse_head(wire.as_bytes(), &origins, &mut legacy_cors, data).unwrap();
+        assert_eq!(cors.to_string(), legacy_cors);
+    }
+}

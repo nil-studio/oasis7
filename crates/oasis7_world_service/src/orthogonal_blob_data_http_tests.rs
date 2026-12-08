@@ -828,7 +828,9 @@ fn stored_ack_callback_keeps_only_real_tail_lease_and_slot_across_physical_write
 }
 #[test]
 fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
-    use crate::orthogonal_blob_read_http::Transport as _;
+    const PAYLOAD_BYTE: u8 = 0xa5;
+    const PAYLOAD_LEN: usize = 1024;
+
     struct Tail<'a> {
         f: &'a Storage,
         payload_written: std::sync::atomic::AtomicBool,
@@ -858,7 +860,7 @@ fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
         }
     }
     let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
-    let data = vec![82; 1024];
+    let data = vec![PAYLOAD_BYTE; PAYLOAD_LEN];
     f.upload(&data);
     let signer = SigningKey::from_bytes(&[31; 32]);
     let current = Tail {
@@ -877,11 +879,12 @@ fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
     )
     .unwrap();
     // Identify the actual post-payload authorization check from successful socket
-    // writes, not from financial credit: that credit now survives until footer IO.
+    // writes. The non-ASCII payload byte cannot occur in the HTTP framing or
+    // hex metadata, even when multiple chunks split the stored payload.
     struct PayloadSocket<'a> {
         inner: crate::orthogonal_blob_read_http::Timed<'a>,
         written: &'a std::sync::atomic::AtomicBool,
-        consecutive: usize,
+        payload_bytes: usize,
     }
     impl Read for PayloadSocket<'_> {
         fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
@@ -891,11 +894,12 @@ fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
     impl Write for PayloadSocket<'_> {
         fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
             let n = self.inner.write(bytes)?;
-            for byte in &bytes[..n] {
-                self.consecutive = if *byte == 82 { self.consecutive + 1 } else { 0 };
-                if self.consecutive == 1024 {
-                    self.written.store(true, Ordering::Release);
-                }
+            self.payload_bytes += bytes[..n]
+                .iter()
+                .filter(|&&byte| byte == PAYLOAD_BYTE)
+                .count();
+            if self.payload_bytes == PAYLOAD_LEN {
+                self.written.store(true, Ordering::Release);
             }
             Ok(n)
         }
@@ -944,9 +948,11 @@ fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
                     deadline: std::time::Instant::now() + Duration::from_secs(2),
                 },
                 written,
-                consecutive: 0,
+                payload_bytes: 0,
             };
-            http.serve_transport(&mut output)
+            http.serve_transport(&mut output)?;
+            assert_eq!(output.payload_bytes, PAYLOAD_LEN);
+            Ok::<_, std::io::Error>(())
         });
         client.write_all(&get_wire(&f, &data)).unwrap();
         let mut response = Vec::new();

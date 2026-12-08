@@ -12,7 +12,7 @@ use oasis7_client_api::{
     orthogonal_control::PRESIGN_PATH,
 };
 use std::{
-    io::{self, Read, Write},
+    io,
     net::{Shutdown, TcpStream},
     sync::{Condvar, Mutex},
     time::{Duration, Instant},
