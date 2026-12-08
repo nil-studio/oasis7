@@ -7,7 +7,9 @@ use std::io;
 
 use kernel::KernelConnection;
 
-use crate::common_state::{CommonState, Context, DEFAULT_BUFFER_LIMIT, IoState, State};
+use crate::common_state::{
+    BorrowedPlaintext, CommonState, Context, DEFAULT_BUFFER_LIMIT, IoState, State,
+};
 use crate::enums::{AlertDescription, ContentType, ProtocolVersion};
 use crate::error::{Error, PeerMisbehaved};
 use crate::log::trace;
@@ -820,6 +822,7 @@ impl<'a, Data> From<&'a mut ConnectionCommon<Data>> for Context<'a, Data> {
             common: &mut conn.core.common_state,
             data: &mut conn.core.data,
             sendable_plaintext: Some(&mut conn.sendable_plaintext),
+            borrowed_plaintext: None,
         }
     }
 }
@@ -938,7 +941,7 @@ impl<Data> ConnectionCore<Data> {
                 break;
             };
 
-            match self.process_msg(msg, state, Some(sendable_plaintext)) {
+            match self.process_msg(msg, state, Some(sendable_plaintext), None) {
                 Ok(new) => state = new,
                 Err(e) => {
                     self.state = Err(e.clone());
@@ -1172,6 +1175,7 @@ impl<Data> ConnectionCore<Data> {
         msg: InboundPlainMessage<'_>,
         state: Box<dyn State<Data>>,
         sendable_plaintext: Option<&mut ChunkVecBuffer>,
+        borrowed_plaintext: Option<&mut BorrowedPlaintext>,
     ) -> Result<Box<dyn State<Data>>, Error> {
         // Drop CCS messages during handshake in TLS1.3
         if msg.typ == ContentType::ChangeCipherSpec
@@ -1212,8 +1216,13 @@ impl<Data> ConnectionCore<Data> {
             return Ok(state);
         }
 
-        self.common_state
-            .process_main_protocol(msg, state, &mut self.data, sendable_plaintext)
+        self.common_state.process_main_protocol(
+            msg,
+            state,
+            &mut self.data,
+            sendable_plaintext,
+            borrowed_plaintext,
+        )
     }
 
     pub(crate) fn dangerous_extract_secrets(self) -> Result<ExtractedSecrets, Error> {
