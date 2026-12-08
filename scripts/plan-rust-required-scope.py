@@ -3879,27 +3879,30 @@ _SCOPED_RUSTLS_DEPENDENCY = {
     'default-features': False,
     'features': ['std', 'ring'],
 }
+_SCOPED_RUSTLS_ENTRY = 'ci_python="$(bash "$driver_dir/find-python-with-module.sh" tomllib)"\n'
 _SCOPED_RUSTLS_DRIVER = (
-    '  if [[ "$(uname -s)" == Linux && -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then\n'
-    '    (\n'
-    '      local stage\n'
-    '      stage=$(mktemp -d)\n'
-    '      trap \'rm -rf -- "$stage"\' EXIT\n'
-    f'      run python3 -I ./{_SCOPED_RUSTLS_FIXTURES} "$stage"\n'
-    '      export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"\n'
-    '      cd "$stage"\n'
-    '      run_cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+    'if [[ "$tier" == required && "$group" == rust_baseline && "$(uname -s)" == Linux '
+    '&& -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then\n'
+    '  (\n'
+    '    unset GITHUB_TOKEN GH_TOKEN\n'
+    '    cd "$repo_root"\n'
+    '    stage=$(mktemp -d)\n'
+    '    trap \'rm -rf -- "$stage"\' EXIT\n'
+    f'    python3 -I ./{_SCOPED_RUSTLS_FIXTURES} "$stage"\n'
+    '    export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"\n'
+    '    cd "$stage"\n'
+    '    env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
     '--no-default-features --features std,ring,tls12 --lib\n'
-    '    )\n'
-    '  fi\n'
+    '  )\n'
+    'fi\n'
 )
 _SCOPED_RUSTLS_UNIT_FEATURES = ('std', 'ring', 'tls12')
 _SCOPED_RUSTLS_CHECK_FEATURES = (('std', 'ring'), ())
 _SCOPED_RUSTLS_CHECKS_DRIVER = _SCOPED_RUSTLS_DRIVER.replace(
-    '    )\n', ''.join(
-        '      run_cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+    '  )\n', ''.join(
+        '    env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
         '--no-default-features' + (' --features ' + ','.join(features) if features else '') + ' --lib\n'
-        for features in _SCOPED_RUSTLS_CHECK_FEATURES) + '    )\n')
+        for features in _SCOPED_RUSTLS_CHECK_FEATURES) + '  )\n')
 
 
 def _is_shell_ident(name):
@@ -4176,20 +4179,16 @@ def _driver_executes_scoped_rustls_tests(policy_ref, candidate_driver, *, produc
     if policy_driver_raw is None:
         return False
     expected = policy_driver_raw.decode('utf-8')
-    start = '\nrun_rust_baseline() {\n'
-    anchor = '  unset GITHUB_TOKEN GH_TOKEN\n'
-    if expected.count(start) != 1 or expected.count(anchor) != 1:
-        return False
-    baseline, end, _ = expected.split(start, 1)[1].partition('\n}\n')
-    if not end or anchor not in baseline + '\n':
+    anchor = _SCOPED_RUSTLS_ENTRY
+    if expected.count(anchor) != 1:
         return False
     for block in (_SCOPED_RUSTLS_CHECKS_DRIVER, _SCOPED_RUSTLS_DRIVER):
-        expected = expected.replace(anchor + block, anchor)
+        expected = expected.replace(block + anchor, anchor)
     accepted = [_SCOPED_RUSTLS_CHECKS_DRIVER] if production else [
         _SCOPED_RUSTLS_CHECKS_DRIVER, _SCOPED_RUSTLS_DRIVER]
-    # Top-level shell definitions and initialization can change dispatch or
-    # command resolution without touching any selected function body.
-    return (any(candidate_driver == expected.replace(anchor, anchor + block) for block in accepted)
+    # Qualification runs before Python discovery and before the driver sources
+    # Viewer helpers from the candidate tree.
+    return (any(candidate_driver == expected.replace(anchor, block + anchor) for block in accepted)
             and _driver_executes_vendor_manifest_tests(candidate_driver, _SCOPED_RUSTLS))
 
 

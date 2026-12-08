@@ -855,12 +855,15 @@ class SelectionPart5(unittest.TestCase):
         self.write(pin_path, json.dumps({
             'crate_archive_sha256': archive_hash, 'files_sha256': hashes(archived),
         }))
+        qualification_entry = 'ci_python="$(bash "$driver_dir/find-python-with-module.sh" tomllib)"\n'
+        sourced_helper = 'source "$driver_dir/viewer-dependency-preflight.sh"\n'
         policy_driver = ('#!/usr/bin/env bash\n'
                          'run() {\n  "$@"\n}\n'
                          'run_cargo() {\n  run cargo "$@"\n}\n'
                          'run_rust_baseline() {\n  unset GITHUB_TOKEN GH_TOKEN\n}\n'
                          'run_group() {\n  case "$1" in\n'
-                         '    rust_baseline) run_rust_baseline ;;\n  esac\n}\n')
+                         '    rust_baseline) run_rust_baseline ;;\n  esac\n}\n'
+                         + qualification_entry + sourced_helper)
         self.write('scripts/ci-tests.sh', policy_driver)
         Path('scripts/ci-tests.sh').chmod(0o755)
         policy = self.commit()
@@ -872,19 +875,21 @@ class SelectionPart5(unittest.TestCase):
             'bounded_rustls = { package = "rustls", path = "../../vendor/rustls-0.23.46", '
             'default-features = false, features = ["std", "ring"] }\n'
         )
-        driver = policy_driver.replace('  unset GITHUB_TOKEN GH_TOKEN\n', (
-            '  unset GITHUB_TOKEN GH_TOKEN\n'
-            '  if [[ "$(uname -s)" == Linux && -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then\n'
-            '    (\n'
-            '      local stage\n'
-            '      stage=$(mktemp -d)\n'
-            '      trap \'rm -rf -- "$stage"\' EXIT\n'
-            '      run python3 -I ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"\n'
-            '      export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"\n'
-            '      cd "$stage"\n'
-            '      run_cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
-            '--no-default-features --features std,ring,tls12 --lib\n    )\n  fi\n'
-        ))
+        qualification = (
+            'if [[ "$tier" == required && "$group" == rust_baseline && "$(uname -s)" == Linux '
+            '&& -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then\n'
+            '  (\n'
+            '    unset GITHUB_TOKEN GH_TOKEN\n'
+            '    cd "$repo_root"\n'
+            '    stage=$(mktemp -d)\n'
+            '    trap \'rm -rf -- "$stage"\' EXIT\n'
+            '    python3 -I ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"\n'
+            '    export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"\n'
+            '    cd "$stage"\n'
+            '    env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+            '--no-default-features --features std,ring,tls12 --lib\n  )\nfi\n'
+        )
+        driver = policy_driver.replace(qualification_entry, qualification + qualification_entry)
 
         def write_candidate(files=archived):
             self.write('Cargo.toml', root_manifest)
@@ -988,12 +993,12 @@ class SelectionPart5(unittest.TestCase):
             with self.assertRaisesRegex(selector.TestPolicyError, 'lacks a proven execution tuple'):
                 selector.select(config, good, self.commit(), profile='pr-fast')
             checks = (
-                '      run_cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+                '    env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
                 '--no-default-features --features std,ring --lib\n'
-                '      run_cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+                '    env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
                 '--no-default-features --lib\n'
             )
-            self.write('scripts/ci-tests.sh', driver.replace('    )\n  fi\n', checks + '    )\n  fi\n'))
+            self.write('scripts/ci-tests.sh', driver.replace('  )\nfi\n', checks + '  )\nfi\n'))
             selector.select(config, good, self.commit(), profile='pr-fast')
 
         for case, mutate, reason in (
@@ -1013,7 +1018,10 @@ class SelectionPart5(unittest.TestCase):
              lambda: self.write('scripts/ci-tests.sh', driver.replace(' --lib', ' --lib --no-run')),
              'absent from the Linux Rust baseline driver'),
             ('unreachable driver',
-             lambda: self.write('scripts/ci-tests.sh', driver.replace('  if [[', '  return 0\n  if [[')),
+             lambda: self.write('scripts/ci-tests.sh', driver.replace('if [[', 'exit 0\nif [[')),
+             'absent from the Linux Rust baseline driver'),
+            ('qualification moved after candidate initialization',
+             lambda: self.write('scripts/ci-tests.sh', policy_driver + qualification),
              'absent from the Linux Rust baseline driver'),
             ('skipped dispatcher',
              lambda: self.write('scripts/ci-tests.sh',
@@ -1027,7 +1035,7 @@ class SelectionPart5(unittest.TestCase):
              lambda: self.write('scripts/ci-tests.sh', driver + '\nextra_helper() {\n  :\n}\n'),
              'absent from the Linux Rust baseline driver'),
             ('unisolated fixture preparer invocation',
-             lambda: self.write('scripts/ci-tests.sh', driver.replace('run python3 -I ', 'run python3 ')),
+             lambda: self.write('scripts/ci-tests.sh', driver.replace('python3 -I ', 'python3 ')),
              'absent from the Linux Rust baseline driver'),
             ('missing fixtures driver',
              lambda: Path(preparer_path).unlink(),
