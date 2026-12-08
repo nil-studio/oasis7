@@ -6,6 +6,7 @@ pub mod factory_build_start;
 mod factory_lifecycle;
 pub mod factory_service;
 mod logistics_topology;
+pub mod material_replay;
 mod material_transfer;
 mod material_transit;
 mod recipe_lifecycle;

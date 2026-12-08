@@ -6,94 +6,59 @@ impl PreparedMaterialTransfer {
         event: &DomainEvent,
         now: WorldTime,
     ) -> Result<Self, WorldError> {
-        let DomainEvent::MaterialTransferred {
-            transfer_id,
-            requester_agent_id,
-            from_ledger,
-            to_ledger,
-            kind,
-            amount,
-            distance_km,
-            priority,
-            route_id,
-        } = event
-        else {
-            return Err(invalid(
-                "material transfer preparation requires a supported event",
-            ));
-        };
-        let receipt = transfer_id.map(|id| MaterialTransferReceiptV1 {
-            transfer_id: id,
-            requester_agent_id: requester_agent_id.clone(),
-            from_ledger: from_ledger.clone(),
-            to_ledger: to_ledger.clone(),
-            kind: kind.clone(),
-            amount: *amount,
-            distance_km: *distance_km,
-            priority: *priority,
-            route_id: route_id.clone(),
-        });
-        if let Some(receipt) = receipt.as_ref()
-            && let Some(existing) = state
-                .direct_material_transfer_receipts
-                .get(&receipt.transfer_id)
-        {
-            if existing == receipt {
-                let (materials, world) = normalized_materials(state);
-                return Ok(Self {
-                    event: event.clone(),
-                    ledgers: BTreeMap::from([(MaterialLedgerId::world(), world)]),
-                    materials,
-                    completed_route: None,
-                    receipt: None,
-                    agent: state
-                        .agents
-                        .get(requester_agent_id)
-                        .cloned()
-                        .map(|cell| (requester_agent_id.clone(), cell)),
-                });
-            }
-            return Err(invalid(format!(
-                "direct material transfer receipt mismatch: transfer_id={}",
-                receipt.transfer_id
-            )));
-        }
-        let world_id = MaterialLedgerId::world();
-        let (_, world) = normalized_materials(state);
-        let mut all_ledgers = BTreeMap::from([(world_id.clone(), world)]);
-        for ledger_id in [from_ledger, to_ledger] {
-            if ledger_id != &world_id {
-                all_ledgers.insert(
-                    ledger_id.clone(),
-                    state
-                        .material_ledgers
-                        .get(ledger_id)
-                        .cloned()
-                        .unwrap_or_default(),
-                );
-            }
-        }
-        preflight_material_balance_additions(
-            &all_ledgers,
-            to_ledger,
-            &[MaterialStack::new(kind.clone(), *amount)],
+        let transfer = material_replay::DirectTransferReplay::from_event(event)
+            .ok_or_else(|| invalid("material transfer preparation requires a supported event"))?;
+        use material_replay::DirectTransferPlan;
+        let plan = material_replay::plan_direct_material_transfer(
+            &mut material_replay::HotMaterialReplay(state),
+            transfer,
         )
-        .map_err(|r| invalid(format!("material transfer add preflight failed: {r}")))?;
-        remove_material_balance_for_ledger(&mut all_ledgers, from_ledger, kind, *amount)
-            .map_err(|r| invalid(format!("material transfer remove failed: {r}")))?;
-        add_material_balance_for_ledger(&mut all_ledgers, to_ledger, kind, *amount)
-            .map_err(|r| invalid(format!("material transfer add failed: {r}")))?;
-        let materials = all_ledgers
-            .get(&MaterialLedgerId::world())
-            .cloned()
-            .unwrap_or_default();
+        .map_err(material_replay::hot_replay_error)?;
+        let world_id = MaterialLedgerId::world();
+        let world = normalized_world_materials(state).clone();
+        let mut ledgers = BTreeMap::from([(world_id.clone(), world)]);
+        let DirectTransferPlan::Apply {
+            source,
+            destination,
+        } = plan
+        else {
+            return Ok(Self {
+                event: event.clone(),
+                materials: ledgers[&world_id].clone(),
+                ledgers,
+                completed_route: None,
+                receipt: None,
+                agent: state
+                    .agents
+                    .get(transfer.actor)
+                    .cloned()
+                    .map(|cell| (transfer.actor.into(), cell)),
+            });
+        };
+        for id in [transfer.from, transfer.to] {
+            ledgers
+                .entry(id.clone())
+                .or_insert_with(|| state.material_ledgers.get(id).cloned().unwrap_or_default());
+        }
+        material_replay::write_material_balance(
+            ledgers.get_mut(transfer.from).expect("selected source"),
+            transfer.kind,
+            source,
+        );
+        material_replay::write_material_balance(
+            ledgers.get_mut(transfer.to).expect("selected destination"),
+            transfer.kind,
+            destination,
+        );
         Ok(Self {
             event: event.clone(),
-            ledgers: all_ledgers,
-            materials,
-            completed_route: route_id.clone(),
-            receipt: receipt.map(|r| (r.transfer_id, r)),
-            agent: touched_agent(state, requester_agent_id, now),
+            materials: ledgers[&world_id].clone(),
+            ledgers,
+            completed_route: transfer.route_id.map(str::to_owned),
+            receipt: transfer
+                .receipt()
+                .map(|receipt| (receipt.transfer_id, receipt)),
+            agent: touched_agent(state, transfer.actor, now),
         })
     }
     pub fn matches(&self, event: &DomainEvent) -> bool {
