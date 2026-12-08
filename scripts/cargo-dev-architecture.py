@@ -1046,6 +1046,13 @@ def tree_nodes(output, packages):
                 candidates = [p for p in candidates if str(Path(p['manifest_path']).parent) == path]
             elif path.startswith(('http', 'git')):
                 candidates = [p for p in candidates if p['source'] and path.split('#')[0] in p['source']]
+        elif len(candidates) > 1:
+            # Cargo omits the default crates.io source from {p}; local and
+            # non-default sources are printed next to their version.
+            candidates = [p for p in candidates if p['source'] in {
+                'registry+https://github.com/rust-lang/crates.io-index',
+                'sparse+https://index.crates.io/',
+            }]
         if len(candidates) != 1:
             raise InspectionError(f'ambiguous or absent Cargo identity: {line}')
         depth = int(depth)

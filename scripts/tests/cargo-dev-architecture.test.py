@@ -307,6 +307,26 @@ class CargoBoundaries(unittest.TestCase):
         with self.assertRaises(checker.InspectionError):
             checker.tree_nodes('not a graph', [])
 
+        registry = {
+            'id': 'registry rustls test identity',
+            'name': 'rustls', 'version': '0.23.46',
+            'source': 'registry+https://github.com/rust-lang/crates.io-index',
+            'manifest_path': str(self.root / 'cache/rustls-0.23.46/Cargo.toml'),
+        }
+        vendor_path = self.root / 'vendor/rustls-0.23.46'
+        vendor = dict(registry, id='local rustls test identity', source=None,
+                      manifest_path=str(vendor_path / 'Cargo.toml'))
+        fixture = f'0rustls v0.23.46 ({vendor_path})|ring,std\n1rustls v0.23.46|std,tls12 (*)'
+        nodes = checker.tree_nodes(fixture, [vendor, registry])
+        self.assertEqual([(node[0]['id'], node[2]) for node in nodes], [
+            (vendor['id'], ['ring', 'std']), (registry['id'], ['std', 'tls12']),
+        ])
+        self.assertEqual([entry['id'] for entry in nodes[1][1]], [vendor['id'], registry['id']])
+        extra_registry = dict(registry, id='second default registry identity')
+        with self.assertRaisesRegex(checker.InspectionError, 'ambiguous or absent Cargo identity'):
+            checker.tree_nodes(fixture, [vendor, registry, extra_registry])
+
+
     def test_legacy_host_scope_does_not_ban_foreign_target_declaration(self):
         self.package('root', "[target.'cfg(target_arch = \"wasm32\")'.dependencies]\nforbidden={path=\"../forbidden\"}\n")
         self.rule['forbidden'][0]['version'] = '0.1.0'
