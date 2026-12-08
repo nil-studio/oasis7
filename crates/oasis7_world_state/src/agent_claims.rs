@@ -361,19 +361,51 @@ pub fn split_agent_claim_bond_refund(
     claim_bond_locked_liquid_amount: u64,
     consumed_bond_amount: u64,
 ) -> Result<AgentClaimFundingSplit, String> {
+    checked_claim_bond_refund(
+        claim_bond_locked_restricted_amount,
+        claim_bond_locked_liquid_amount,
+        consumed_bond_amount,
+    )
+    .map_err(|reason| reason.to_string())
+}
+
+#[derive(Debug)]
+pub(crate) enum ClaimBondRefundFailure {
+    ProvenanceOverflow { restricted: u64, liquid: u64 },
+    ConsumedExceedsLocked { consumed: u64, locked: u64 },
+}
+
+impl std::fmt::Display for ClaimBondRefundFailure {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ProvenanceOverflow { restricted, liquid } => write!(
+                out,
+                "agent claim bond provenance overflow: restricted={restricted} liquid={liquid}"
+            ),
+            Self::ConsumedExceedsLocked { consumed, locked } => write!(
+                out,
+                "agent claim consumed bond exceeds locked amount: consumed={consumed} locked={locked}"
+            ),
+        }
+    }
+}
+
+pub(crate) fn checked_claim_bond_refund(
+    claim_bond_locked_restricted_amount: u64,
+    claim_bond_locked_liquid_amount: u64,
+    consumed_bond_amount: u64,
+) -> Result<AgentClaimFundingSplit, ClaimBondRefundFailure> {
     let locked_bond_amount = claim_bond_locked_restricted_amount
         .checked_add(claim_bond_locked_liquid_amount)
-        .ok_or_else(|| {
-            format!(
-                "agent claim bond provenance overflow: restricted={} liquid={}",
-                claim_bond_locked_restricted_amount, claim_bond_locked_liquid_amount
-            )
+        .ok_or(ClaimBondRefundFailure::ProvenanceOverflow {
+            restricted: claim_bond_locked_restricted_amount,
+            liquid: claim_bond_locked_liquid_amount,
         })?;
     if consumed_bond_amount > locked_bond_amount {
-        return Err(format!(
-            "agent claim consumed bond exceeds locked amount: consumed={} locked={}",
-            consumed_bond_amount, locked_bond_amount
-        ));
+        return Err(ClaimBondRefundFailure::ConsumedExceedsLocked {
+            consumed: consumed_bond_amount,
+            locked: locked_bond_amount,
+        });
     }
     let restricted_consumed = claim_bond_locked_restricted_amount.min(consumed_bond_amount);
     let liquid_consumed = consumed_bond_amount.saturating_sub(restricted_consumed);
