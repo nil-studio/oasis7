@@ -3889,6 +3889,10 @@ _SCOPED_RUSTLS_WORKFLOW_INPUTS = (
     'rust-toolchain.toml',
     'scripts/ci-rust-cache-toolchains.py',
     'scripts/ci-workspace-rustfmt.py',
+    'scripts/find-python-with-module.sh',
+    'scripts/viewer-dependency-preflight.sh',
+    'scripts/ci-test-artifacts.py',
+    'scripts/ci-required-scope.json',
 )
 _SCOPED_RUSTLS_FIXTURES = 'scripts/ci-prepare-linux-gateway-rustls-fixtures.py'
 _SCOPED_RUSTLS_FIXTURES_SHA256 = '3ebf06994b4cdc20298c59a432d31a0bd869771ef586698ec58197603e99fce0'
@@ -3900,7 +3904,7 @@ _SCOPED_RUSTLS_DEPENDENCY = {
     'default-features': False,
     'features': ['std', 'ring'],
 }
-_SCOPED_RUSTLS_ENTRY = 'ci_python="$(bash "$driver_dir/find-python-with-module.sh" tomllib)"\n'
+_SCOPED_RUSTLS_ENTRY = '  run_cargo fetch --locked\n'
 _SCOPED_RUSTLS_UNIT_FEATURES = ('std', 'ring', 'tls12')
 _SCOPED_RUSTLS_RELEASE_FEATURES = ('std', 'ring')
 _SCOPED_RUSTLS_DEV_CHECK_FEATURES = (_SCOPED_RUSTLS_RELEASE_FEATURES, ())
@@ -4224,13 +4228,16 @@ def _driver_executes_scoped_rustls_tests(policy_ref, candidate_driver, *, requir
     anchor = _SCOPED_RUSTLS_ENTRY
     if expected.count(anchor) != 1:
         return False
-    for block in (_SCOPED_RUSTLS_CHECKS_DRIVER, _SCOPED_RUSTLS_DRIVER):
-        expected = expected.replace(block + anchor, anchor)
-    accepted = [_SCOPED_RUSTLS_CHECKS_DRIVER] if require_dev_checks else [
-        _SCOPED_RUSTLS_CHECKS_DRIVER, _SCOPED_RUSTLS_DRIVER]
-    # Qualification runs before Python discovery and before the driver sources
-    # Viewer helpers from the candidate tree.
-    return (any(candidate_driver == expected.replace(anchor, block + anchor) for block in accepted)
+    blocks = tuple(
+        ''.join('  ' + line for line in block.splitlines(keepends=True))
+        for block in (_SCOPED_RUSTLS_CHECKS_DRIVER, _SCOPED_RUSTLS_DRIVER)
+    )
+    for block in blocks:
+        expected = expected.replace(anchor + block, anchor)
+    accepted = blocks[:1] if require_dev_checks else blocks
+    # The trusted Rust baseline validates the execution plan and fetches the
+    # locked workspace before running the exact isolated qualification.
+    return (any(candidate_driver == expected.replace(anchor, anchor + block) for block in accepted)
             and _driver_executes_vendor_manifest_tests(candidate_driver, _SCOPED_RUSTLS))
 
 
