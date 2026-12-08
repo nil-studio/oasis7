@@ -87,10 +87,6 @@ fn coherence_refresh_target_valid(
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(
-    not(any(test, feature = "test_tier_required")),
-    expect(dead_code, reason = "coherence trace fields are consumed only by test-tier diagnostics")
-)]
 pub(super) struct WorldServiceCoherenceTraceContext {
     pub(super) caller_phase: &'static str,
     pub(super) request_kind: &'static str,
@@ -572,7 +568,13 @@ fn prepare_world_service_update_with_trace_context(
     deadline: Option<Instant>,
     trace_context: WorldServiceCoherenceTraceContext,
 ) -> Result<PreparedChainLinkedRuntimeUpdate, ViewerRuntimeLiveServerError> {
-    let _ = trace_context;
+    // The coherence diagnostic is test-tier only; keep its call context
+    // explicit in production without suppressing dead-code checks.
+    let _ = (
+        trace_context.caller_phase,
+        trace_context.request_kind,
+        trace_context.session_fence,
+    );
     if config.formal_read_trust.is_some() {
         return formal_refresh::prepare_formal_refresh(
             config,
