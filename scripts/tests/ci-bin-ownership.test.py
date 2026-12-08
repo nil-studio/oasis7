@@ -709,8 +709,13 @@ class Ownership(unittest.TestCase):
         self.assertEqual(
             cli['dev-dependencies']['oasis7_world_service'],
             {'path': '../oasis7_world_service', 'default-features': False,
-             'features': ['test_tier_required', 'wasmtime']},
+             'features': ['wasmtime']},
         )
+        ops = manifest('oasis7_ops_tools')
+        self.assertIn('oasis7_simulator/test_tier_required', ops['features']['test_tier_required'])
+        self.assertNotIn('oasis7_world_service/test_tier_required', ops['features']['test_tier_required'])
+        self.assertIn('oasis7_world_service/test_tier_full', ops['features']['test_tier_full'])
+        self.assertIn('oasis7_world_service/wasmtime', ops['features']['wasmtime'])
         for spec in (cli, *cli.get('target', {}).values()):
             for kind in ('dependencies', 'build-dependencies'):
                 resolved = {
