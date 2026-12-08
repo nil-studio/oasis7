@@ -283,7 +283,6 @@ where
                     .map_err(stage_error)?;
                 let mut projection = WorldStateProjection::borrowed(validation.state())
                     .with_command_overlay(CommandStateOverlay {
-                        time: Some(clock.time()),
                         module_states: fields.module_states,
                         resources: fields.treasury,
                         agents: fields.legacy_agents,
