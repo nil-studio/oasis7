@@ -20,7 +20,17 @@ where
         action_id: u64,
         maximum: usize,
     ) -> Result<u64, PagedActionError> {
-        let event = self.prepare_core_actor_event(body, action_id, maximum)?;
+        let body = self.preflight_core_actor_body_owned(body, maximum)?;
+        self.publish_preflighted_core_actor_body(body, action_id, maximum)
+    }
+
+    pub(super) fn publish_preflighted_core_actor_body(
+        &mut self,
+        body: super::core_preflight::PreflightedCoreActorBody,
+        action_id: u64,
+        maximum: usize,
+    ) -> Result<u64, PagedActionError> {
+        let event = self.wrap_preflighted_core_actor_event(body, action_id, maximum)?;
         let Some(mut stage) = self.commands.stage.take() else {
             return self.control.with_io(|tx, _, _, ctx| {
                 tx.contribute(|_| {

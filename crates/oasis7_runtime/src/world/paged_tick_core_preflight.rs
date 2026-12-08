@@ -9,6 +9,10 @@ use oasis7_proto::memory_budget::MemoryClass;
 use oasis7_world_state::state::core_policy_transition::registration_contract_rejection;
 use std::mem::size_of;
 
+/// The original registration preflight has completed before Accepted is built.
+/// Only this module constructs the carrier; no event ID is allocated here.
+pub(super) struct PreflightedCoreActorBody(OwnedCoreActorBody);
+
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
 where
     R: MerkleNodeReader + ValueNodeReader + Send + Sync,
@@ -23,7 +27,25 @@ where
         action_id: u64,
         maximum: usize,
     ) -> Result<oasis7_world_state::control_page_cbor::OwnedTickEvent, PagedActionError> {
+        let body = self.preflight_core_actor_body_owned(body, maximum)?;
+        self.wrap_preflighted_core_actor_event(body, action_id, maximum)
+    }
+
+    pub(super) fn preflight_core_actor_body_owned(
+        &self,
+        body: OwnedCoreActorBody,
+        maximum: usize,
+    ) -> Result<PreflightedCoreActorBody, PagedActionError> {
         self.preflight_core_actor_body(&body, maximum)?;
+        Ok(PreflightedCoreActorBody(body))
+    }
+
+    pub(super) fn wrap_preflighted_core_actor_event(
+        &self,
+        body: PreflightedCoreActorBody,
+        action_id: u64,
+        maximum: usize,
+    ) -> Result<oasis7_world_state::control_page_cbor::OwnedTickEvent, PagedActionError> {
         let Some(stage) = self.commands.stage.as_ref() else {
             return self.control.with_io(|tx, _, _, ctx| {
                 tx.contribute(|_| {
@@ -35,7 +57,7 @@ where
         let cause = crate::CausedBy::Action(action_id);
         let meta = stage.current_event_metadata(Some(&cause));
         self.control.with_io(|tx, _, _, ctx| {
-            tx.contribute(|_| ctx.contribute(|ctx| body.into_tick_event(meta, maximum, ctx)))
+            tx.contribute(|_| ctx.contribute(|ctx| body.0.into_tick_event(meta, maximum, ctx)))
         })
     }
 

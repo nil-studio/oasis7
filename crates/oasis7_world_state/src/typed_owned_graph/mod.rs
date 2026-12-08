@@ -158,6 +158,9 @@ pub struct OwnedTickEnvelope {
     _fee: MemoryReservation,
 }
 impl OwnedTickEnvelope {
+    pub fn uses_budget(&self, memory: &oasis7_proto::memory_budget::MemoryBudget) -> bool {
+        self._fee.uses_budget(memory)
+    }
     pub fn envelope(&self) -> &crate::events::ActionEnvelope {
         self.value.as_ref().expect("owned tick envelope")
     }

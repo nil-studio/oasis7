@@ -261,6 +261,9 @@ mod governance;
 #[path = "paged_tick_core_actions.rs"]
 mod core_actions;
 
+#[path = "paged_tick_actor_dispatch.rs"]
+mod actor_dispatch;
+
 #[path = "paged_tick_materials.rs"]
 mod materials;
 
