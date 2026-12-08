@@ -1,6 +1,6 @@
 //! Original Rule result and fee order at the private ordinary Tick FIFO.
 use super::{
-    FrontData, TickFrame, action_outcome::PreparedActionOutcome, actor_dispatch::PreparedActorBody,
+    FrontData, PublishedActionResult, TickFrame, action_outcome::PreparedActionOutcome, actor_dispatch::PreparedActorBody,
     rule_frame::TickRulePrefix,
 };
 use crate::world::capability_authorization_command_stage::rule_phase::{
@@ -18,15 +18,10 @@ use oasis7_formal_protocol::{
 use oasis7_world_state::control_page_cbor::{ControlPageError, OwnedTickEnvelope};
 use std::collections::BTreeMap;
 
-pub(super) struct PublishedRuleRejection {
-    pub(super) event_id: u64,
-    pub(super) index: usize,
-}
-
 pub(super) struct SettledRuleAction<'front> {
     pub(super) final_action: Option<OwnedTickEnvelope>,
     pub(super) movement: Option<PreparedActorBody<'front>>,
-    pub(super) rejection: Option<PublishedRuleRejection>,
+    pub(super) rejection: Option<PublishedActionResult>,
 }
 
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
@@ -77,7 +72,7 @@ where
         front: &'front FrontData,
         build: impl FnOnce(&mut Self) -> Result<PreparedActionOutcome<'front>, PagedActionError>,
         maximum: usize,
-    ) -> Result<PublishedRuleRejection, PagedActionError> {
+    ) -> Result<PublishedActionResult, PagedActionError> {
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
@@ -88,8 +83,8 @@ where
             .as_ref()
             .expect("paid Rule rejection Stage")
             .private_event_count();
-        let event_id = self.publish_action_outcome(front, event, maximum)?;
-        Ok(PublishedRuleRejection { event_id, index })
+        let id = self.publish_action_outcome(front, event, maximum)?;
+        Ok(PublishedActionResult { id, index })
     }
 
     fn settle_front_rule<'front>(

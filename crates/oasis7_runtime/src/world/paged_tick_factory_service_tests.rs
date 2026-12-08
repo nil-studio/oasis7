@@ -573,3 +573,82 @@ fn maintenance_and_native_depreciation_share_one_current_durability() {
         },
     );
 }
+
+#[test]
+fn selected_factory_results_keep_original_accepted_and_native_lifecycle_journal() {
+    let mut source = world();
+    let actions: Vec<Action> = serde_json::from_str(include_str!(
+        "../../../oasis7_agent_api/src/world_action/test_data/action_serde_legacy_v1/action-all-variants-v1.json"
+    ))
+    .unwrap();
+    let original = actions
+        .into_iter()
+        .find(|action| matches!(action, Action::ClaimAgent { .. }))
+        .unwrap();
+    for action in [original, pause(), recycle(), maintain()] {
+        source.submit_action(action);
+    }
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            for index in 0..4 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let rewritten = (index == 0).then(|| {
+                    frame
+                        .contribute(|ctx| {
+                            Ok(ctx.clone_override_action_envelope(
+                                &maintain(),
+                                front.original.id,
+                                MAX,
+                            )?)
+                        })
+                        .unwrap()
+                });
+                let final_action = rewritten
+                    .as_ref()
+                    .map_or(&*front.original, OwnedTickEnvelope::envelope);
+                let expected = hot.action_to_event(final_action).unwrap();
+                hot.preflight_domain_event(&expected).unwrap();
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let expected = hot
+                    .append_event(expected, Some(CausedBy::Action(front.original.id)))
+                    .unwrap();
+                let published = frame
+                    .publish_factory_service(&front, rewritten.as_ref(), MAX)
+                    .unwrap()
+                    .unwrap();
+                let stage = frame.commands.stage.as_ref().unwrap();
+                let events = stage.indexed_lifecycle_fields_for_test().2;
+                assert_eq!(events[published.index].id, expected);
+                assert_eq!(published.id, expected);
+                assert_eq!(events, hot.journal.events.as_slice());
+            }
+            frame
+                .contribute(|ctx| {
+                    assert!(frame.factories.read(ID, ctx)?.is_none());
+                    assert_eq!(
+                        frame
+                            .factories
+                            .service
+                            .get(ID, ctx)?
+                            .unwrap()
+                            .receipt
+                            .as_deref(),
+                        hot.state.factory_recycle_receipts.get(ID)
+                    );
+                    let actor = frame.agents.read(BUILDER, ctx)?.unwrap();
+                    let expected = &hot.state.agents[BUILDER];
+                    assert_eq!(actor.last_active(), expected.last_active);
+                    assert_eq!(actor.mailbox().len(ctx)?, expected.mailbox.len());
+                    for (index, body) in expected.mailbox.iter().enumerate() {
+                        assert_eq!(actor.mailbox().get(index, ctx)?, Some(body));
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        },
+    );
+}

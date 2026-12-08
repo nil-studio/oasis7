@@ -113,6 +113,11 @@ mod state_root;
 #[path = "paged_tick_threat_heatmap.rs"]
 mod threat_heatmap;
 
+pub(super) struct PublishedActionResult {
+    pub(super) id: u64,
+    pub(super) index: usize,
+}
+
 struct FrontData {
     original: ReservedValue<ActionEnvelope>,
 }

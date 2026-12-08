@@ -149,7 +149,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
             Some(CausedBy::Action(front.original.id)),
         )
         .unwrap();
-    assert_eq!(result.event_id, expected);
+    assert_eq!(result.id, expected);
 
     let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
     let denied = decision(
@@ -177,7 +177,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
             Some(CausedBy::Action(front.original.id)),
         )
         .unwrap();
-    assert_eq!(result.event_id, expected);
+    assert_eq!(result.id, expected);
     let stage = frame.commands.stage.as_ref().unwrap();
     let (_, paid_treasury, paid_events) = stage.indexed_lifecycle_fields_for_test();
     assert_eq!(paid_events[result.index].id, expected);
