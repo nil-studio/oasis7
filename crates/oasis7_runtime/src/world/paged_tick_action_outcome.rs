@@ -1,0 +1,204 @@
+//! Preserve the original action's Accepted and Rejected journal results.
+use super::{FrontData, TickFrame};
+use crate::world::capability_authorization_command_stage::{
+    rule_fee::PaidRuleFeeRejection, rule_phase::PaidRuleOutcome,
+};
+use crate::world::{
+    World, module_runtime_labels::action_kind_label, paged_actions::PagedActionError,
+    step::ACCEPTED_ACTION_NOTE,
+};
+use crate::{CausedBy, DomainEvent, RuleVerdict};
+use oasis7_formal_protocol::{
+    incremental_state::MerkleNodeReader,
+    incremental_value::{ValueNodeReader, ValueNodeWriter},
+};
+use oasis7_world_state::control_page_cbor::{
+    DomainEventParts, OwnedTickEvent, RejectReasonParts, TickEventMeta, TickTextList,
+    WorldEventBodyParts,
+};
+
+impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    fn prepare_outcome(
+        &mut self,
+        front: &FrontData,
+        body: DomainEventParts<'_>,
+        maximum: usize,
+    ) -> Result<OwnedTickEvent, PagedActionError> {
+        self.ensure_tick_journal_stage()?;
+        let stage = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted outcome Stage");
+        let cause = CausedBy::Action(front.original.id);
+        let meta = TickEventMeta {
+            caused_by: Some(&cause),
+            ..stage.module_event_metadata()
+        };
+        self.contribute(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(1, 0)?;
+            if !front.original.uses_budget(ctx.memory_budget()) {
+                return Err(PagedActionError::Invalid("outcome original pool"));
+            }
+            Ok(ctx.construct_tick_event_parts(meta, WorldEventBodyParts::Domain(body), maximum)?)
+        })
+    }
+
+    pub(super) fn prepare_front_accepted(
+        &mut self,
+        front: &FrontData,
+        maximum: usize,
+    ) -> Result<Option<OwnedTickEvent>, PagedActionError> {
+        let emit = self.contribute(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(3, 0)?;
+            if !front.original.uses_budget(ctx.memory_budget()) {
+                return Err(PagedActionError::Invalid("outcome original pool"));
+            }
+            Ok(World::should_emit_action_accepted(&front.original.action))
+        })?;
+        if !emit {
+            return Ok(None);
+        }
+        let action = &front.original.action;
+        self.prepare_outcome(
+            front,
+            DomainEventParts::ActionAccepted {
+                action_id: front.original.id,
+                action_kind: action_kind_label(action),
+                actor_id: action.actor_id().unwrap_or("system"),
+                eta_ticks: 0,
+                notes: TickTextList::Texts(&[ACCEPTED_ACTION_NOTE]),
+            },
+            maximum,
+        )
+        .map(Some)
+    }
+
+    pub(super) fn prepare_fee_rejected(
+        &mut self,
+        front: &FrontData,
+        failure: &PaidRuleFeeRejection,
+        maximum: usize,
+    ) -> Result<OwnedTickEvent, PagedActionError> {
+        self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            if !failure._fee.uses_budget(ctx.memory_budget()) {
+                return Err(PagedActionError::Invalid("outcome fee rejection pool"));
+            }
+            Ok(())
+        })?;
+        self.prepare_outcome(
+            front,
+            DomainEventParts::ActionRejected {
+                action_id: front.original.id,
+                reason: RejectReasonParts::borrow_fields(&failure.reason),
+            },
+            maximum,
+        )
+    }
+
+    pub(super) fn prepare_rule_denied(
+        &mut self,
+        front: &FrontData,
+        outcome: &PaidRuleOutcome,
+        maximum: usize,
+    ) -> Result<OwnedTickEvent, PagedActionError> {
+        self.contribute(|ctx| {
+            ctx.charge_work(2, 0)?;
+            if !outcome.uses_budget(ctx.memory_budget())
+                || outcome.decision().action_id != front.original.id
+                || outcome.decision().verdict != RuleVerdict::Deny
+            {
+                return Err(PagedActionError::Invalid(
+                    "Rule denial outcome source/phase",
+                ));
+            }
+            Ok(())
+        })?;
+        self.prepare_outcome(
+            front,
+            DomainEventParts::ActionRejected {
+                action_id: front.original.id,
+                reason: RejectReasonParts::RuleDenied {
+                    notes: TickTextList::Strings(&outcome.decision().notes),
+                },
+            },
+            maximum,
+        )
+    }
+
+    pub(super) fn publish_action_outcome(
+        &mut self,
+        front: &FrontData,
+        event: OwnedTickEvent,
+        maximum: usize,
+    ) -> Result<u64, PagedActionError> {
+        self.ensure_tick_journal_stage()?;
+        let control = self.control;
+        let stage = self
+            .commands
+            .stage
+            .as_mut()
+            .expect("admitted outcome Stage");
+        let agents = &mut self.agents;
+        let materials = &mut self.materials;
+        stage.append_indexed_action_outcome_using(control, front.original.id, event, |body| {
+            let prepared = control.with_io(|tx, _, _, ctx| {
+                tx.contribute(|_| {
+                    ctx.contribute(|ctx| {
+                        if !front.original.uses_budget(ctx.memory_budget()) {
+                            return Err(PagedActionError::Invalid("outcome original pool"));
+                        }
+                        let DomainEvent::ActionAccepted {
+                            action_kind,
+                            actor_id,
+                            eta_ticks,
+                            notes,
+                            ..
+                        } = body
+                        else {
+                            return Ok(None);
+                        };
+                        let action = &front.original.action;
+                        let expected_kind = action_kind_label(action);
+                        let expected_actor = action.actor_id().unwrap_or("system");
+                        let bytes = action_kind
+                            .len()
+                            .checked_add(actor_id.len())
+                            .and_then(|size| size.checked_add(notes.first().map_or(0, String::len)))
+                            .ok_or(PagedActionError::Invalid("action outcome comparison work"))?;
+                        ctx.charge_work(6, bytes as u64)?;
+                        if !World::should_emit_action_accepted(action)
+                            || action_kind != expected_kind
+                            || actor_id != expected_actor
+                            || *eta_ticks != 0
+                            || notes.as_slice() != [ACCEPTED_ACTION_NOTE]
+                        {
+                            return Err(PagedActionError::Invalid(
+                                "accepted original action identity",
+                            ));
+                        }
+                        let normalization = materials.prepare_normalization(maximum, ctx)?;
+                        agents.route_mailbox_data(body, maximum, ctx)?;
+                        Ok(Some(normalization))
+                    })
+                })
+            })?;
+            if let Some(prepared) = prepared {
+                prepared.apply();
+            }
+            Ok(())
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "paged_tick_action_outcome_tests.rs"]
+mod tests;
