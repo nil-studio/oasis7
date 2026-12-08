@@ -75,6 +75,11 @@ mod module_event;
 #[path = "capability_authorization_module_hot_target.rs"]
 mod module_hot_target;
 
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_rule_output.rs"]
+pub(in crate::world) mod rule_output;
+
 fn metering_units(bytes: u64) -> i64 {
     if bytes == 0 {
         return 0;
