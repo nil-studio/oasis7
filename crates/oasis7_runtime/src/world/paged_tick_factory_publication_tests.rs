@@ -125,6 +125,8 @@ fn private_factory_publication_matches_hot_events_fields_and_roots_without_insta
                 agents: &frame.agents,
                 materials: &frame.materials,
                 factories: &frame.factories,
+                modules: &frame.modules,
+                maximum_projection: 8 << 20,
             },
             frame.clock,
             &control,

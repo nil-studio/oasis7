@@ -3,6 +3,7 @@
 use super::agents::AgentRows;
 use super::factories::FactoryRows;
 use super::materials::MaterialRows;
+use super::module_read_view::ModuleRows;
 use crate::world::capability_authorization_command_stage::{
     IndexedCommandControl, TrustedCommandStage,
 };
@@ -58,6 +59,8 @@ pub(super) struct TickRootRows<'a, 'base> {
     pub(super) agents: &'a AgentRows<'base>,
     pub(super) materials: &'a MaterialRows<'base>,
     pub(super) factories: &'a FactoryRows<'base>,
+    pub(super) modules: &'a ModuleRows<'base>,
+    pub(super) maximum_projection: usize,
 }
 
 pub(super) fn prefix_state_root<R, W, C>(
@@ -76,17 +79,20 @@ where
         agents,
         materials,
         factories,
+        modules,
+        maximum_projection,
     } = rows;
     let fields = stage.indexed_state_root_fields(control)?;
     control.with_io(|tx, _, _, ctx| {
         tx.contribute(|_| {
             ctx.contribute(|ctx| {
                 ctx.qualify_owned_control_allocations()?;
-                ctx.charge_work(6, 0)?;
+                ctx.charge_work(7, 0)?;
                 if !std::ptr::eq(world, fields.base)
                     || !std::ptr::eq(world, agents.projection_base())
                     || !materials.projection_base_matches(&world.state)
                     || !factories.projection_base_matches(&world.state)
+                    || !modules.projection_base_matches(world)
                     || fields.now != clock.time()
                 {
                     return Err(PagedActionError::Invalid("tick root source fields differ"));
@@ -94,6 +100,7 @@ where
                 let agents = agents.projection(fields.agent_resources, ctx)?;
                 let material_view = materials.projection(ctx)?;
                 let factories = factories.projection(ctx)?;
+                let modules = modules.projection(maximum_projection, ctx)?;
                 // Each serialization validates the exact outer-key sequence and
                 // original borrowed row pointer; pay both passes before hashing.
                 ctx.charge_work(2 * (factories.rows.len() as u64 + 1), 0)?;
@@ -186,7 +193,8 @@ where
                         agents: &agents.rows,
                         materials: material_view,
                         factories: Some(&factories.rows),
-                    });
+                    })
+                    .with_tick_module_fields(modules.fields());
                 let result = super::super::super::fields::hash_projection(world, &projection, ctx);
                 validation.finish(result).map_err(stage_error)
             })

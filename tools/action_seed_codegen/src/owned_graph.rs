@@ -1,6 +1,9 @@
 //! Typed storage-graph admission from the one source Model. No wire grammar.
 use super::{Decl, Model};
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 use syn::{Field, Fields};
 
 const INCOMPLETE: &str =
@@ -159,6 +162,7 @@ fn render(model: &Model) -> Result<BTreeMap<String, String>, String> {
         "AgentIndustrialOrderV1",
         "ModuleRecord",
         "ModuleInstanceState",
+        "ModuleAdmissionFreeze",
     ])? {
         let (path, decl) = &model.types[&name];
         audit(model, &name, decl)?;
@@ -344,18 +348,21 @@ fn render_parts_blocks(model: &Model) -> Result<Vec<String>, String> {
         }
         payloads.insert(name, canonical);
     }
+    let body_payload_roots = payloads.keys().cloned().collect::<Vec<_>>();
     // Actual first-construction roots determine the nested Parts inventory.
     // Rejected action events also construct RejectReason from borrowed input;
     // keep that entire source enum in the generated inventory rather than
     // requiring callers to materialize an unfunded intermediate graph.
     // Scalar-only leaves (currently ModuleLimits) can be borrowed without
-    // creating an unpaid heap graph; every other declaration gets Parts.
+    // creating an unpaid heap graph. Other declarations are candidates;
+    // actual construction edges below determine the emitted Parts.
     let construction_roots = [
         "ModuleCallInput",
         "EffectIntent",
         "RejectReason",
         "ModuleRecord",
         "ModuleInstanceState",
+        "ModuleAdmissionFreeze",
         "ModuleInstallTarget",
     ];
     let mut nested = BTreeMap::new();
@@ -398,6 +405,45 @@ fn render_parts_blocks(model: &Model) -> Result<Vec<String>, String> {
             payloads.insert(name, ty);
         }
     }
+    // A schema closure includes borrowed Vec/Option/map children whose Graph
+    // is consumed directly. Emit Parts only along actual nested_parts edges;
+    // mere membership in the type closure does not construct a child Parts.
+    let mut needed = BTreeSet::new();
+    let mut pending = body_payload_roots;
+    pending.extend(construction_roots.iter().map(|name| (*name).to_owned()));
+    while let Some(name) = pending.pop() {
+        if !needed.insert(name.clone()) {
+            continue;
+        }
+        let (path, decl) = &model.types[&name];
+        let kinds = if nested.contains_key(&model.name(&name)?.replace(' ', "")) {
+            &nested
+        } else {
+            &nested_roots
+        };
+        let fields: Vec<&Field> = match decl {
+            Decl::Struct(st) => st.fields.iter().collect(),
+            Decl::Enum(en) => en
+                .variants
+                .iter()
+                .flat_map(|variant| variant.fields.iter())
+                .collect(),
+        };
+        for field in fields {
+            let (_, kind, _) = part_kind(model, path, field, kinds)?;
+            if kind == "nested_parts" {
+                let canonical = model.ty_at(path, &field.ty)?.replace(' ', "");
+                let parts = &kinds[&canonical];
+                pending.push(
+                    parts
+                        .strip_suffix("Parts")
+                        .ok_or("nested Parts suffix")?
+                        .to_owned(),
+                );
+            }
+        }
+    }
+    payloads.retain(|name, _| needed.contains(name));
     let mut lifetimes = BTreeMap::new();
     for name in payloads.keys() {
         let (path, decl) = &model.types[name];

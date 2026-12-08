@@ -8,6 +8,7 @@ use std::{
 use syn::{Fields, GenericArgument, Item, PathArguments, Type};
 mod action_json_profile;
 mod bindings;
+mod bounded_debug;
 mod emitter;
 mod fixtures;
 mod industrial_profile;
@@ -396,6 +397,7 @@ impl Model {
             "crates/oasis7_world_state/src/snapshot.rs",
             "crates/oasis7_world_state/src/state.rs",
             "crates/oasis7_world_state/src/state/industry_state.rs",
+            "crates/oasis7_world_state/src/state/module_admission_freeze.rs",
             "crates/oasis7_world_state/src/world_rules/industrial.rs",
             "crates/oasis7_world_state/src/agent_cell.rs",
             "crates/oasis7_world_state/src/agent_state.rs",
@@ -502,7 +504,12 @@ impl Model {
                     format!("crate::effect::{n}")
                 } else if p == "crates/oasis7_world_state/src/capability_authorization.rs" {
                     format!("crate::capability_authorization::{n}")
-                } else if p == "crates/oasis7_world_state/src/state/industry_state.rs" {
+                } else if [
+                    "crates/oasis7_world_state/src/state/industry_state.rs",
+                    "crates/oasis7_world_state/src/state/module_admission_freeze.rs",
+                ]
+                .contains(&p)
+                {
                     format!("crate::state::{n}")
                 } else if let Some(file) = p.strip_prefix("crates/oasis7_world_state/src/") {
                     let module = file
@@ -658,7 +665,8 @@ impl Model {
 }
 
 fn closed_model(root: &Path) -> Result<(Model, String), String> {
-    let model = Model::load(root)?;
+    let mut model = Model::load(root)?;
+    let bounded_debug_types = bounded_debug::qualify(&mut model)?;
     // Resolve every generated outlet and field before checking the explicit
     // semantic contracts. A changed binding is never approved by regeneration.
     let source = model.generate()?;
@@ -669,6 +677,7 @@ fn closed_model(root: &Path) -> Result<(Model, String), String> {
         let (path, _) = &model.types[&name];
         closed.insert(model.graph.definition(path, &name)?);
     }
+    closed.extend(bounded_debug_types);
     model.graph.audit_closed_effects(closed)?;
     Ok((model, source))
 }
@@ -716,6 +725,16 @@ fn run() -> Result<(), String> {
         .find(|a| !a.starts_with("--"))
         .map(PathBuf::from)
         .unwrap_or(std::env::current_dir().map_err(|e| e.to_string())?);
+    if args.iter().any(|a| {
+        matches!(
+            a.as_str(),
+            "--inspect-registration-contracts"
+                | "--inspect-wire-graph"
+                | "--inspect-wire-contracts"
+        )
+    }) {
+        bounded_debug::validate(&root)?;
+    }
     if args.iter().any(|a| a == "--inspect-registration-contracts") {
         if args
             .iter()

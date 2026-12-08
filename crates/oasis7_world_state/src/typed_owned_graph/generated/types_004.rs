@@ -11,6 +11,16 @@ gameplay:Option<oasis7_wasm_abi::GameplayContract>,
 declarations:oasis7_wasm_abi::ModuleSchemaDeclarations,
 });
 
+// Source: crates/oasis7_world_state/src/state/module_admission_freeze.rs :: ModuleAdmissionFreeze
+owned_struct!(crate::state::ModuleAdmissionFreeze,{
+module_id:String,
+module_version:String,
+wasm_hash:String,
+rollback_proposal_id:u64,
+source_release_request_id:Option<u64>,
+reason:String,
+});
+
 // Source: crates/oasis7_wasm_abi/src/lib.rs :: ModuleArtifactIdentity
 owned_struct!(oasis7_wasm_abi::ModuleArtifactIdentity,{
 source_hash:String,
@@ -833,13 +843,4 @@ causal_digest:String,
 work:u64,
 first_sink:bool,
 slots:std::collections::BTreeMap<String, oasis7_agent_api::world_action::IndustrialInputSlotV1>,
-});
-
-// Source: crates/oasis7_world_state/src/rules.rs :: RuleDecision
-owned_struct!(crate::rules::RuleDecision,{
-action_id:u64,
-verdict:crate::rules::RuleVerdict,
-override_action:Option<oasis7_agent_api::world_action::Action>,
-cost:crate::rules::ResourceDelta,
-notes:Vec<String>,
 });

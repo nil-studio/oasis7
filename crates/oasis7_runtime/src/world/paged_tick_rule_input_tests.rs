@@ -1,10 +1,10 @@
-use super::module_read_view::ModuleReadView;
 use super::*;
 use crate::world::capability_authorization_command_stage::{
     ModuleCallFailureForTarget, ModuleCallTarget, ModuleTraceOwner, ModuleVmFailureView,
     RawCommandWorker, TrustedCommandStage, execute_module_call_for_target,
     module_target::{PaidModuleCallTarget, PaidModuleSources},
 };
+use crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView;
 use crate::world::paged_actions::tests::{
     Pages, bootstrap, limits, owner_world, pages, parent, quota, work,
 };

@@ -254,7 +254,7 @@ fn later_rule_fee_reads_module_charge_overlay_and_preserves_aggregate_fee() {
                 output: &output,
             },
             RuntimeChargeSources {
-                modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(&owner.state().world),
+                modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(owner_world(&owner)),
                 treasury: &treasury,
             },
             |_| Ok(Some(&stock)),

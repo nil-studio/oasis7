@@ -16,7 +16,8 @@ mod industrial;
 pub use effect_intent::OwnedTickEffectIntent;
 mod module_values;
 pub use module_values::{
-    OwnedTickModuleInstallTarget, OwnedTickModuleInstance, OwnedTickModuleRecord,
+    OwnedTickModuleAdmissionFreeze, OwnedTickModuleInstallTarget, OwnedTickModuleInstance,
+    OwnedTickModuleRecord,
 };
 mod module_manifest;
 pub use module_manifest::OwnedTickModuleManifest;

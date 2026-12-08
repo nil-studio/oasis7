@@ -150,7 +150,7 @@ fn module_map_empty_terminal_equal_comparison_and_hot_delta_are_gated() {
     let mut cursor = view.iter(&mut q).unwrap();
     q.visits = 1;
     assert_eq!(cursor.next(&mut q, check_owned), Ok(None));
-    let base = BTreeMap::from([("equal".into(), "base".into())]);
+    let base: BTreeMap<String, String> = BTreeMap::from([("equal".into(), "base".into())]);
     let (delta, nodes) = build_delta(&memory, &[("equal", Some("owned"))]);
     let view = ModuleReadMap::new(
         &base,
@@ -185,7 +185,8 @@ fn module_map_empty_terminal_equal_comparison_and_hot_delta_are_gated() {
 fn module_map_rejects_foreign_nodes_key_row_and_additional_owned_fee() {
     let memory = MemoryBudget::new(8 << 20, 0).unwrap();
     let foreign = MemoryBudget::new(8 << 20, 0).unwrap();
-    let base = BTreeMap::from([("same".into(), "must-not-fallback".into())]);
+    let base: BTreeMap<String, String> =
+        BTreeMap::from([("same".into(), "must-not-fallback".into())]);
     for mode in 0..4 {
         let (mut delta, nodes) = build_delta(&memory, &[("same", Some("owned"))]);
         let (mut other, other_nodes) = build_delta(&foreign, &[("same", Some("foreign"))]);

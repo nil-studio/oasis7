@@ -951,53 +951,6 @@ impl<'a> EffectReceiptParts<'a> {
         }
     }
 }
-pub struct GameplayContractParts<'a> {
-    pub kind: &'a oasis7_wasm_abi::GameplayModuleKind,
-    pub game_modes: TickTextList<'a>,
-    pub min_players: u16,
-    pub max_players: &'a Option<u16>,
-}
-impl<'a> GameplayContractParts<'a> {
-    pub(in crate::control_page_cbor::typed_owned_graph) fn allocation(
-        &self,
-        w: &mut Work<'_, '_, impl FnMut() -> bool>,
-        d: usize,
-    ) -> Result<usize> {
-        w.visit(d)?;
-        let Self {
-            kind,
-            game_modes,
-            min_players,
-            max_players,
-        } = self;
-        let n = 0usize;
-        let n = add(n, part_measure!(kind, graph, w, d + 1)?)?;
-        let n = add(n, part_measure!(game_modes, texts, w, d + 1)?)?;
-        let n = add(n, part_measure!(min_players, scalar, w, d + 1)?)?;
-        let n = add(n, part_measure!(max_players, graph, w, d + 1)?)?;
-        Ok(n)
-    }
-    pub(in crate::control_page_cbor::typed_owned_graph) fn build(
-        self,
-    ) -> oasis7_wasm_abi::GameplayContract {
-        oasis7_wasm_abi::GameplayContract {
-            kind: part_build!(self.kind, graph),
-            game_modes: part_build!(self.game_modes, texts),
-            min_players: part_build!(self.min_players, scalar),
-            max_players: part_build!(self.max_players, graph),
-        }
-    }
-}
-impl<'a> GameplayContractParts<'a> {
-    pub fn borrow_fields(source: &'a oasis7_wasm_abi::GameplayContract) -> Self {
-        Self {
-            kind: (&source.kind),
-            game_modes: TickTextList::Strings(&source.game_modes),
-            min_players: source.min_players,
-            max_players: (&source.max_players),
-        }
-    }
-}
 tick_enum_parts!(GovernanceEventParts,crate::governance::GovernanceEvent,{
 Proposed{proposal_id:(u64,scalar,scalar),author:(&'a str,text,text),base_manifest_hash:(&'a str,text,text),manifest:(&'a crate::manifest::Manifest,graph,graph),patch:(&'a Option<crate::manifest::ManifestPatch>,graph,graph),},
 ShadowReport{proposal_id:(u64,scalar,scalar),manifest_hash:(&'a str,text,text),},
@@ -1020,3 +973,125 @@ ValidatorAdmissionApproved{authorization:(&'a Option<oasis7_agent_api::world_act
 ValidatorAdmissionActivated{authorization:(&'a Option<oasis7_agent_api::world_action::GovernanceAuthorizedActionV1>,graph,graph),controller_account_id:(&'a str,text,text),candidate_id:(&'a str,text,text),activation_epoch:(u64,scalar,scalar),},
 ValidatorAdmissionRevoked{authorization:(&'a Option<oasis7_agent_api::world_action::GovernanceAuthorizedActionV1>,graph,graph),controller_account_id:(&'a str,text,text),candidate_id:(&'a str,text,text),node_id:(&'a str,text,text),revoked_at_epoch:(u64,scalar,scalar),reason:(&'a str,text,text),},
 });
+tick_enum_parts_from!(GovernanceEventParts,crate::governance::GovernanceEvent,{
+Proposed{proposal_id=>*proposal_id,
+author=>author.as_str(),
+base_manifest_hash=>base_manifest_hash.as_str(),
+manifest=>manifest,
+patch=>patch,
+},ShadowReport{proposal_id=>*proposal_id,
+manifest_hash=>manifest_hash.as_str(),
+},Approved{proposal_id=>*proposal_id,
+approver=>approver.as_str(),
+decision=>decision,
+},Queued{proposal_id=>*proposal_id,
+manifest_hash=>manifest_hash.as_str(),
+queued_at_tick=>*queued_at_tick,
+not_before_tick=>*not_before_tick,
+activate_epoch=>*activate_epoch,
+timelock_ticks=>*timelock_ticks,
+},Applied{proposal_id=>*proposal_id,
+manifest_hash=>manifest_hash.as_deref(),
+consensus_height=>consensus_height,
+threshold=>threshold,
+signer_node_ids=>TickTextList::Strings(signer_node_ids),
+},FinalityEpochSnapshotSet{snapshot=>snapshot,
+previous=>previous,
+},FinalityEpochSnapshotRemoved{epoch_id=>*epoch_id,
+snapshot=>snapshot,
+},EmergencyBrakeActivated{initiator=>initiator.as_str(),
+reason=>reason.as_str(),
+active_until_tick=>*active_until_tick,
+threshold=>*threshold,
+signer_node_ids=>TickTextList::Strings(signer_node_ids),
+},EmergencyBrakeReleased{initiator=>initiator.as_str(),
+reason=>reason.as_str(),
+threshold=>*threshold,
+signer_node_ids=>TickTextList::Strings(signer_node_ids),
+},EmergencyVetoed{proposal_id=>*proposal_id,
+initiator=>initiator.as_str(),
+reason=>reason.as_str(),
+threshold=>*threshold,
+signer_node_ids=>TickTextList::Strings(signer_node_ids),
+},IdentityPenaltyApplied{penalty_id=>*penalty_id,
+target_agent_id=>target_agent_id.as_str(),
+evidence_hash=>evidence_hash.as_str(),
+initiator=>initiator.as_str(),
+reason=>reason.as_str(),
+slash_stake=>*slash_stake,
+appeal_deadline_tick=>*appeal_deadline_tick,
+threshold=>*threshold,
+signer_node_ids=>TickTextList::Strings(signer_node_ids),
+},IdentityPenaltyAppealed{penalty_id=>*penalty_id,
+appellant=>appellant.as_str(),
+reason=>reason.as_str(),
+},IdentityPenaltyResolved{penalty_id=>*penalty_id,
+resolver=>resolver.as_str(),
+accepted=>*accepted,
+reason=>reason.as_str(),
+},RestrictedStarterClaimAdminRegistryUpdated{controller_account_id=>controller_account_id.as_str(),
+previous_admin_account_ids=>TickTextList::Strings(previous_admin_account_ids),
+next_admin_account_ids=>TickTextList::Strings(next_admin_account_ids),
+},BootstrapFinalityKeyRotated{authorization=>authorization,
+},ValidatorFinalityKeyRotated{authorization=>authorization,
+},ValidatorAdmissionSubmitted{authorization=>authorization,
+controller_account_id=>controller_account_id.as_str(),
+candidate_id=>candidate_id.as_str(),
+node_id=>node_id.as_str(),
+finality_signer_public_key=>finality_signer_public_key.as_str(),
+stake=>*stake,
+operator_owner=>operator_owner.as_str(),
+public_manifest_hash=>public_manifest_hash.as_str(),
+requested_at_epoch=>*requested_at_epoch,
+},ValidatorAdmissionApproved{authorization=>authorization,
+controller_account_id=>controller_account_id.as_str(),
+candidate_id=>candidate_id.as_str(),
+approved_at_epoch=>*approved_at_epoch,
+},ValidatorAdmissionActivated{authorization=>authorization,
+controller_account_id=>controller_account_id.as_str(),
+candidate_id=>candidate_id.as_str(),
+activation_epoch=>*activation_epoch,
+},ValidatorAdmissionRevoked{authorization=>authorization,
+controller_account_id=>controller_account_id.as_str(),
+candidate_id=>candidate_id.as_str(),
+node_id=>node_id.as_str(),
+revoked_at_epoch=>*revoked_at_epoch,
+reason=>reason.as_str(),
+},});
+pub struct ManifestUpdateParts<'a> {
+    pub manifest: &'a crate::manifest::Manifest,
+    pub manifest_hash: &'a str,
+}
+impl<'a> ManifestUpdateParts<'a> {
+    pub(in crate::control_page_cbor::typed_owned_graph) fn allocation(
+        &self,
+        w: &mut Work<'_, '_, impl FnMut() -> bool>,
+        d: usize,
+    ) -> Result<usize> {
+        w.visit(d)?;
+        let Self {
+            manifest,
+            manifest_hash,
+        } = self;
+        let n = 0usize;
+        let n = add(n, part_measure!(manifest, graph, w, d + 1)?)?;
+        let n = add(n, part_measure!(manifest_hash, text, w, d + 1)?)?;
+        Ok(n)
+    }
+    pub(in crate::control_page_cbor::typed_owned_graph) fn build(
+        self,
+    ) -> crate::manifest::ManifestUpdate {
+        crate::manifest::ManifestUpdate {
+            manifest: part_build!(self.manifest, graph),
+            manifest_hash: part_build!(self.manifest_hash, text),
+        }
+    }
+}
+impl<'a> ManifestUpdateParts<'a> {
+    pub fn borrow_fields(source: &'a crate::manifest::ManifestUpdate) -> Self {
+        Self {
+            manifest: (&source.manifest),
+            manifest_hash: source.manifest_hash.as_str(),
+        }
+    }
+}

@@ -157,6 +157,8 @@ fn whole_factory_prologue_matches_hot_snapshot_order_fields_events_and_prefix_ro
                 agents: &frame.agents,
                 materials: &frame.materials,
                 factories: &frame.factories,
+                modules: &frame.modules,
+                maximum_projection: 8 << 20,
             },
             frame.clock,
             &control,

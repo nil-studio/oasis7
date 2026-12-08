@@ -1,3 +1,5 @@
+mod tick_modules;
+pub use tick_modules::TickModuleStateFields;
 mod governance;
 use super::body_projection::AgentMapProjection;
 pub use super::body_projection::BodyOverlay;
@@ -19,6 +21,7 @@ pub struct WorldStateProjection<'a> {
     body_overlay: Option<BodyOverlay>,
     command_overlay: Option<CommandStateOverlay<'a>>,
     tick_overlay: Option<TickStateOverlay<'a>>,
+    tick_module_fields: Option<TickModuleStateFields<'a>>,
     command_agent_resources: Option<&'a BTreeMap<String, CommandAgentResourceUpdate>>,
     module_visual_entities_overlay:
         Option<&'a BTreeMap<String, ModuleVisualEntity>>,
@@ -85,6 +88,7 @@ impl<'a> WorldStateProjection<'a> {
             body_overlay: None,
             command_overlay: None,
             tick_overlay: None,
+            tick_module_fields: None,
             command_agent_resources: None,
             module_visual_entities_overlay: None,
             module_instance_overlay: None,
@@ -256,6 +260,11 @@ impl<'a> WorldStateProjection<'a> {
         updates: &'a BTreeMap<String, CommandAgentResourceUpdate>,
     ) -> Self {
         self.command_agent_resources = Some(updates);
+        self
+    }
+
+    pub fn with_tick_module_fields(mut self, fields: TickModuleStateFields<'a>) -> Self {
+        self.tick_module_fields = Some(fields);
         self
     }
 

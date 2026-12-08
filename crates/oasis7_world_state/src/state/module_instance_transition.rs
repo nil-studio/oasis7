@@ -7,6 +7,15 @@ mod instance_plan;
 pub use instance_plan::{
     ModuleInstancePlan, ModuleInstancePlanFailure, ModuleInstancePlanView, ModuleInstanceRequest,
 };
+#[path = "module_instance_transition/action_fee_plan.rs"]
+mod action_fee_plan;
+pub use action_fee_plan::{
+    ModuleActionFeeFailure, ModuleActionFeePlan, ModuleActionFeeRequest, ModuleActionFeeWork,
+    prepare_module_action_fee_plan,
+};
+#[cfg(test)]
+#[path = "module_instance_transition/action_fee_plan_tests.rs"]
+mod action_fee_plan_tests;
 #[cfg(test)]
 #[path = "module_instance_transition/instance_plan_tests.rs"]
 mod instance_plan_tests;
@@ -160,40 +169,33 @@ impl WorldState {
         fee_amount: i64,
         now: WorldTime,
     ) -> Result<(AgentCell, BTreeMap<ResourceKind, i64>), WorldError> {
-        if fee_amount < 0 {
-            return Err(WorldError::ResourceBalanceInvalid {
-                reason: format!("module action fee must be >= 0, got {}", fee_amount),
-            });
-        }
-        let mut cell = self
-            .agents
-            .get(agent_id)
-            .ok_or_else(|| WorldError::AgentNotFound {
-                agent_id: agent_id.to_string(),
-            })?
-            .clone();
-        let mut resources = BTreeMap::new();
-        if fee_amount > 0 {
-            cell.state
-                .resources
-                .remove(fee_kind, fee_amount)
-                .map_err(|err| WorldError::ResourceBalanceInvalid {
-                    reason: format!(
-                        "module action fee debit failed: agent={} kind={:?} amount={} err={:?}",
-                        agent_id, fee_kind, fee_amount, err
-                    ),
-                })?;
-            resources.insert(
+        let mut cell = None;
+        let planned = prepare_module_action_fee_plan(
+            ModuleActionFeeRequest {
+                agent_id,
                 fee_kind,
-                self.resources
-                    .get(&fee_kind)
-                    .copied()
-                    .unwrap_or(0)
-                    .saturating_add(fee_amount),
-            );
-        }
-        cell.last_active = now;
-        Ok((cell, resources))
+                fee_amount,
+                now,
+            },
+            |_| Ok::<_, std::convert::Infallible>(()),
+            |id| {
+                let Some(source) = self.agents.get(id) else {
+                    return Ok(None);
+                };
+                // Preserve the original full-cell clone phase: after the
+                // nonnegative check and actor lookup, before debit validation.
+                cell = Some(source.clone());
+                Ok(Some(&source.state.resources))
+            },
+            |kind| Ok(self.resources.get(&kind).copied().unwrap_or(0)),
+        );
+        let plan = match planned {
+            Ok(Ok(plan)) => plan,
+            Ok(Err(failure)) => return Err(failure.into_world_error()),
+            Err(never) => match never {},
+        };
+        let cell = cell.expect("a successful module action fee has an actor cell");
+        action_fee_plan::apply_hot_module_action_fee_plan(cell, plan)
     }
 
     pub fn prepare_module_instance_event(

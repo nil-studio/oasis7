@@ -1,7 +1,7 @@
 //! Actual original routing/error oracle; not a full tick or worker-success claim.
-use super::module_read_view::ModuleReadView;
 use super::*;
 use crate::world::capability_authorization_command_stage::ModuleBusinessFailureView;
+use crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView;
 use crate::world::paged_actions::tests::{bootstrap, limits, pages, parent, quota, work};
 use crate::{DomainEvent, World, WorldEvent, WorldEventBody};
 use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;

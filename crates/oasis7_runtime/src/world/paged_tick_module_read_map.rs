@@ -1,4 +1,4 @@
-//! Borrowed reads for the six native module maps. DATA only, no selection authority.
+//! Borrowed reads for the native module maps. DATA only, no selection authority.
 use crate::world::paged_actions::commands::authorization::Update;
 use crate::world::paged_actions::commands::authorization::read_view::LatestMapFee;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryReservation};

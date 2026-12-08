@@ -313,6 +313,108 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
     }
 }
 
+/// Complete original value; graph is destroyed before its actual fee.
+pub struct OwnedTickModuleAdmissionFreeze {
+    value: Option<crate::state::ModuleAdmissionFreeze>,
+    fee: MemoryReservation,
+}
+impl OwnedTickModuleAdmissionFreeze {
+    pub fn value(&self) -> &crate::state::ModuleAdmissionFreeze {
+        self.value.as_ref().expect("owned module value")
+    }
+    pub fn uses_budget(&self, budget: &oasis7_proto::memory_budget::MemoryBudget) -> bool {
+        self.fee.uses_budget(budget)
+    }
+    /// Only an unread empty prepared slot; all checks precede the move.
+    pub fn prepare_into_slot(
+        mut self,
+        slot: &mut Option<crate::state::ModuleAdmissionFreeze>,
+        fee: &mut MemoryReservation,
+    ) -> Result<()> {
+        if slot.is_some() {
+            return Err(ControlPageError::Invalid(
+                "module value destination not empty",
+            ));
+        }
+        fee.merge(&mut self.fee)
+            .map_err(ControlPageError::Invalid)?;
+        *slot = self.value.take();
+        Ok(())
+    }
+}
+impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    pub fn clone_tick_module_admission_freeze_graph(
+        &mut self,
+        source: &crate::state::ModuleAdmissionFreeze,
+        maximum: usize,
+    ) -> Result<OwnedTickModuleAdmissionFreeze> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let dynamic = children::<false, _, _>(
+                source,
+                &mut Work {
+                    ctx,
+                    fresh_empty_trees: false,
+                },
+                0,
+            )?;
+            let fee = reserve(
+                ctx,
+                add(size_of::<crate::state::ModuleAdmissionFreeze>(), dynamic)?,
+                maximum,
+            )?;
+            Ok(OwnedTickModuleAdmissionFreeze {
+                value: Some(source.clone()),
+                fee,
+            })
+        })
+    }
+    pub fn construct_tick_module_admission_freeze(
+        &mut self,
+        parts: ModuleAdmissionFreezeParts<'_>,
+        maximum: usize,
+    ) -> Result<OwnedTickModuleAdmissionFreeze> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let dynamic = parts.allocation(
+                &mut Work {
+                    ctx,
+                    fresh_empty_trees: false,
+                },
+                0,
+            )?;
+            let fee = reserve(
+                ctx,
+                add(size_of::<crate::state::ModuleAdmissionFreeze>(), dynamic)?,
+                maximum,
+            )?;
+            Ok(OwnedTickModuleAdmissionFreeze {
+                value: Some(parts.build()),
+                fee,
+            })
+        })
+    }
+    /// Visits actual retained storage only, never reserves an unknown source.
+    pub fn visit_tick_module_admission_freeze_drop_source(
+        &mut self,
+        source: &crate::state::ModuleAdmissionFreeze,
+        depth: usize,
+    ) -> Result<()> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let _ = children::<true, _, _>(
+                source,
+                &mut Work {
+                    ctx,
+                    fresh_empty_trees: false,
+                },
+                depth,
+            )?;
+            Ok(())
+        })
+    }
+}
+
 #[cfg(test)]
 #[path = "module_values_tests.rs"]
 mod tests;

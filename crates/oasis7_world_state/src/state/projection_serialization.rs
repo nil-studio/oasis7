@@ -9,7 +9,7 @@ impl Serialize for WorldState {
         serialize_world_state(
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, None, serializer,
+            None, None, None, serializer,
         )
     }
 }
@@ -19,6 +19,18 @@ impl Serialize for WorldStateProjection<'_> {
     where
         S: serde::Serializer,
     {
+        if let Some(modules) = self.tick_module_fields.as_ref() {
+            if self.module_instance_overlay.is_some() || self.module_marketplace_overlay.is_some() {
+                return Err(serde::ser::Error::custom(
+                    "conflicting tick module field projections",
+                ));
+            }
+            if !modules.ordered_keys() {
+                return Err(serde::ser::Error::custom(
+                    "tick module field keys must be strictly ordered",
+                ));
+            }
+        }
         if let Some(tick) = self.tick_overlay.as_ref()
             && (!tick.agents.windows(2).all(|pair| pair[0].id < pair[1].id)
                 || tick.factories.is_some_and(|rows| {
@@ -110,6 +122,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.product_validation_delivery_cursor,
             self.industry_history_overlay,
             self.tick_overlay.as_ref(),
+            self.tick_module_fields.as_ref(),
             serializer,
         )
     }

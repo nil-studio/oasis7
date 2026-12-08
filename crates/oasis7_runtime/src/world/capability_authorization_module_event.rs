@@ -61,6 +61,7 @@ enum EventDomain {
     ActionOutcome(u64),
     CoreActor(u64),
     BodyUpdate(u64),
+    ModuleInstance(u64),
     FactoryDepreciation,
 }
 impl EventDomain {
@@ -98,6 +99,17 @@ impl EventDomain {
                     && matches!(
                         &event.body,
                         WorldEventBody::Domain(crate::DomainEvent::FactoryDurabilityChanged { .. })
+                    )
+            }
+            Self::ModuleInstance(action_id) => {
+                event.caused_by == Some(crate::CausedBy::Action(*action_id))
+                    && matches!(
+                        &event.body,
+                        WorldEventBody::Domain(
+                            crate::DomainEvent::ModuleInstalled { .. }
+                                | crate::DomainEvent::ModuleUpgraded { .. }
+                                | crate::DomainEvent::ModuleRollbackApplied { .. }
+                        )
                     )
             }
             Self::BodyUpdate(action_id) => {
@@ -351,6 +363,32 @@ impl TrustedCommandStage<'_> {
         )
     }
 
+    /// The enclosing Frame prepares the original fee, instance, materials,
+    /// admission freeze and schedule before accepting this private candidate.
+    /// This port only stores the three lifecycle domains with their exact
+    /// action cause; it grants no action admission or partial Ready.
+    pub(in crate::world) fn append_indexed_module_instance_event_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        precheck: impl FnOnce(&Self, &crate::WorldEvent) -> Result<(), PagedActionError>,
+        apply: impl FnOnce(&mut Self, &WorldEventBody) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_indexed_event_in_domain(
+            io,
+            event,
+            EventDomain::ModuleInstance(action_id),
+            precheck,
+            apply,
+        )
+    }
+
     fn append_indexed_event_in_domain<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -480,3 +518,7 @@ mod tests;
 #[cfg(test)]
 #[path = "capability_authorization_body_domain_tests.rs"]
 mod body_domain_tests;
+
+#[cfg(test)]
+#[path = "capability_authorization_module_instance_domain_tests.rs"]
+mod module_instance_domain_tests;

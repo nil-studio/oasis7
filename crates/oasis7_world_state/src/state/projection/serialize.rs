@@ -58,6 +58,7 @@ pub(super) fn serialize_world_state<S>(
         &super::industry_history_transition::PreparedIndustryHistoryEvent,
     >,
     tick_overlay: Option<&TickStateOverlay<'_>>,
+    tick_module_fields: Option<&TickModuleStateFields<'_>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -235,6 +236,16 @@ where
                 .unwrap_or(&state.module_visual_entities)
                 .is_empty(),
         );
+    // Legacy base_field_count already accounts for the base freeze field.
+    // A complete native selection may introduce its first freeze or remove
+    // the last one, so replace that exact presence bit without changing any
+    // unrelated optional-field rule.
+    let field_count = if let Some(modules) = tick_module_fields {
+        field_count - usize::from(!state.module_admission_freezes.is_empty())
+            + usize::from(modules.has_freezes())
+    } else {
+        field_count
+    };
     let mut output = serializer.serialize_struct("WorldState", field_count)?;
     serialize_prefix(
         &mut output,
@@ -716,11 +727,19 @@ where
     if let Some(overlay) = module_marketplace_overlay {
         overlay.serialize_market_fields(state, &mut output)?;
     } else {
-        output.serialize_field("module_artifact_owners", &state.module_artifact_owners)?;
+        if let Some(modules) = tick_module_fields {
+            modules.serialize_owners(&mut output)?;
+        } else {
+            output.serialize_field("module_artifact_owners", &state.module_artifact_owners)?;
+        }
         output.serialize_field("module_artifact_listings", &state.module_artifact_listings)?;
         output.serialize_field("module_artifact_bids", &state.module_artifact_bids)?;
     }
-    serialize_module_instance_projection(state, module_instance_overlay, &mut output)?;
+    if let Some(modules) = tick_module_fields {
+        modules.serialize_instances(&mut output)?;
+    } else {
+        serialize_module_instance_projection(state, module_instance_overlay, &mut output)?;
+    }
     if let Some(overlay) = module_release_overlay {
         output.serialize_field(
             "module_release_requests",
@@ -763,7 +782,9 @@ where
             &state.module_release_role_bindings,
         )?;
     }
-    if let Some(overlay) = module_instance_overlay {
+    if let Some(modules) = tick_module_fields {
+        modules.serialize_targets(&mut output)?;
+    } else if let Some(overlay) = module_instance_overlay {
         overlay.serialize_target_fields(state, &mut output)?;
     } else {
         output.serialize_field("installed_module_targets", &state.installed_module_targets)?;

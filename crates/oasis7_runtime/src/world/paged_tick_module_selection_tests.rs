@@ -5,7 +5,6 @@ use crate::world::paged_actions::tests::{quota, work};
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::ModuleRecord;
 use oasis7_world_state::state::ModuleInstanceState;
-use std::collections::BTreeMap;
 
 fn legacy(world: &World) -> Result<Vec<ActiveModuleInvocation>, WorldError> {
     let mut invocations = Vec::new();

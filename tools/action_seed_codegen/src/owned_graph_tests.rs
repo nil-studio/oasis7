@@ -518,3 +518,86 @@ fn module_lifecycle_roots_reject_manual_clone_and_render_complete_parts() {
         assert!(blocks.contains(name));
     }
 }
+
+#[test]
+fn admission_freeze_new_storage_is_covered_by_graph_and_parts() {
+    let mut model = load_model();
+    let (_, Decl::Struct(st)) = model.types.get_mut("ModuleAdmissionFreeze").unwrap() else {
+        panic!("freeze struct")
+    };
+    let mut field: Field = syn::Field::parse_named
+        .parse_str("pub future_storage: String")
+        .unwrap();
+    field.attrs.push(syn::parse_quote!(#[serde(skip)]));
+    let Fields::Named(fields) = &mut st.fields else {
+        panic!("named")
+    };
+    fields.named.push(field);
+    let graph = render(&model)
+        .unwrap()
+        .values()
+        .cloned()
+        .collect::<String>();
+    assert!(graph.contains("future_storage:String"));
+    let parts = render_parts(&model).unwrap();
+    assert!(parts.contains("pub future_storage:&'a str"));
+    assert!(parts.contains("part_measure!(future_storage,text,w,d+1)"));
+    assert!(parts.contains("future_storage:part_build!(self.future_storage,text)"));
+    model.manual_clone.insert("ModuleAdmissionFreeze".into());
+    assert!(render(&model).unwrap_err().contains("Clone/clone_from"));
+}
+
+#[test]
+fn parts_follow_actual_construction_edges_not_borrowed_container_closure() {
+    let mut model = load_model();
+    let parts = render_parts(&model).unwrap();
+    for unused in [
+        "GameplayContractParts",
+        "ModuleArtifactIdentityParts",
+        "ModuleCommandDeclarationParts",
+        "ModuleSubscriptionParts",
+    ] {
+        assert!(
+            !parts.contains(&format!("pub struct {unused}")),
+            "unused borrowed child {unused}"
+        );
+    }
+    // A formerly optional borrowed graph becomes a real direct construction
+    // dependency. Its complete Parts must now be emitted without a whitelist.
+    let (_, Decl::Struct(manifest)) = model.types.get_mut("ModuleManifest").unwrap() else {
+        panic!("manifest")
+    };
+    manifest
+        .fields
+        .iter_mut()
+        .find(|field| {
+            field
+                .ident
+                .as_ref()
+                .is_some_and(|id| id == "artifact_identity")
+        })
+        .unwrap()
+        .ty = syn::parse_quote!(ModuleArtifactIdentity);
+    let parts = render_parts(&model).unwrap();
+    assert!(parts.contains("pub struct ModuleArtifactIdentityParts"));
+}
+
+#[test]
+fn admission_freeze_actual_model_uses_the_public_state_outlet() {
+    let model = load_model();
+    assert_eq!(
+        model.types["ModuleAdmissionFreeze"].0,
+        Path::new("crates/oasis7_world_state/src/state/module_admission_freeze.rs")
+    );
+    assert_eq!(
+        model.name("ModuleAdmissionFreeze").unwrap(),
+        "crate::state::ModuleAdmissionFreeze"
+    );
+    let closure = model.closure_from(&["ModuleAdmissionFreeze"]).unwrap();
+    assert!(closure.contains("ModuleAdmissionFreeze"));
+    assert!(
+        render_parts(&model)
+            .unwrap()
+            .contains("ModuleAdmissionFreezeParts")
+    );
+}

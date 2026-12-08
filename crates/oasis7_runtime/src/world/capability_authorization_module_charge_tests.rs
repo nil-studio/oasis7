@@ -147,7 +147,7 @@ fn ordinary_charge_matches_both_hot_producers_and_original_event_fields() {
                 output: &output,
             },
             RuntimeChargeSources {
-                modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(&owner.state().world),
+                modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(owner_world(&owner)),
                 treasury: &treasury,
             },
             |id| {
@@ -202,7 +202,7 @@ fn ordinary_charge_latest_patch_insufficient_is_vm_data_and_empty_sources_skip()
                     output: &output,
                 },
                 RuntimeChargeSources {
-                    modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(&owner.state().world),
+                    modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(owner_world(&owner)),
                     treasury: &treasury,
                 },
                 |_| Ok(Some(&stock)),
@@ -222,7 +222,7 @@ fn ordinary_charge_latest_patch_insufficient_is_vm_data_and_empty_sources_skip()
             output: &output,
         },
         RuntimeChargeSources {
-            modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(&owner.state().world),
+            modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(owner_world(&owner)),
             treasury: &treasury,
         },
         |_| Ok(Some(&stock)),
@@ -239,7 +239,7 @@ fn ordinary_charge_latest_patch_insufficient_is_vm_data_and_empty_sources_skip()
     assert_eq!(stage.events.len(), events);
     assert!(!backend.with_io(|_, _, _, ctx| ctx.is_poisoned()));
     for missing_agent in [false, true] {
-        let mut source_world = owner.state().world.clone();
+        let mut source_world = owner_world(&owner).clone();
         if !missing_agent {
             source_world.state.module_artifact_owners.clear();
         }
@@ -282,7 +282,7 @@ fn ordinary_charge_latest_patch_insufficient_is_vm_data_and_empty_sources_skip()
                 output: &output,
             },
             RuntimeChargeSources {
-                modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(&owner.state().world),
+                modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(owner_world(&owner)),
                 treasury: &treasury,
             },
             |_| Ok(Some(&fresh)),
@@ -337,7 +337,7 @@ fn ordinary_charge_resource_or_cancel_failure_never_installs_fields_or_event() {
                 output: &output,
             },
             RuntimeChargeSources {
-                modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(&owner.state().world),
+                modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(owner_world(&owner)),
                 treasury: &treasury,
             },
             |_| Ok(Some(&stock)),
@@ -468,7 +468,7 @@ fn indexed_charge_event_then_ordinary_charge_share_counter_and_latest_stock() {
                 output: &output,
             },
             RuntimeChargeSources {
-                modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(&owner.state().world),
+                modules: crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView::base(owner_world(&owner)),
                 treasury: &treasury,
             },
             |_| Ok(Some(&stock)),

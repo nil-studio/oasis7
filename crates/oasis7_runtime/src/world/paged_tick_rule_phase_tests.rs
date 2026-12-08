@@ -1,9 +1,9 @@
 //! Component/real empty-route banks, not a full tick or worker-success claim.
-use super::module_read_view::ModuleReadView;
 use super::*;
 use crate::RuleDecisionMergeError;
 use crate::world::World;
 use crate::world::capability_authorization_command_stage::ModuleVmFailureView;
+use crate::world::paged_actions::commands::authorization::tick::module_read_view::ModuleReadView;
 use crate::world::paged_actions::{
     PagedActionWorld,
     tests::{Pages, bootstrap, limits, pages, parent, quota, work},
@@ -623,7 +623,7 @@ fn policy_inputs_match_original<R, W, C>(
             "cap.height",
         )
         .unwrap_or_else(|_| panic!("Hot policy input"));
-    let mut target = PaidModuleCallTarget::new(paid, control, sources.modules(), 8 << 20).unwrap();
+    let mut target = PaidModuleCallTarget::new(paid, control, sources.modules, 8 << 20).unwrap();
     let actual = target
         .prepare_policy_hook_input_for_call(
             "rule.height",

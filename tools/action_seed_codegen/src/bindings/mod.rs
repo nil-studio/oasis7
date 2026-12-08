@@ -15,6 +15,7 @@ mod effects;
 mod locked;
 mod lookup;
 use lookup::{LookupHitCache, LookupMissDepsCache};
+mod bounded_debug;
 mod macro_imports;
 mod method_scope;
 mod registration;
@@ -104,6 +105,7 @@ pub(super) struct Graph {
     candidates: RefCell<Vec<BTreeMap<String, String>>>,
     semantic_nodes: RefCell<BTreeSet<String>>,
     effect_types: RefCell<BTreeSet<Identity>>,
+    bounded_debug_types: RefCell<BTreeSet<Identity>>,
     effect_methods: RefCell<BTreeMap<String, BTreeSet<String>>>,
     pinned_macro_sources: RefCell<BTreeSet<(String, String)>>,
     lookup_miss_cache: RefCell<BTreeSet<(String, String, bool, bool)>>,
@@ -300,6 +302,7 @@ impl Graph {
             candidates: RefCell::new(Vec::new()),
             semantic_nodes: RefCell::new(BTreeSet::new()),
             effect_types: RefCell::new(BTreeSet::new()),
+            bounded_debug_types: RefCell::new(BTreeSet::new()),
             effect_methods: RefCell::new(BTreeMap::new()),
             pinned_macro_sources: RefCell::new(BTreeSet::new()),
             lookup_miss_cache: RefCell::new(BTreeSet::new()),

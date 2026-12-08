@@ -148,3 +148,79 @@ fn module_record_parts_preserve_complete_manifest_and_move_fee_lifetime() {
     drop(fee);
     assert_eq!(memory.used(), 0);
 }
+
+fn freeze() -> crate::state::ModuleAdmissionFreeze {
+    crate::state::ModuleAdmissionFreeze {
+        module_id: "module".into(),
+        module_version: "v2".into(),
+        wasm_hash: "hash".into(),
+        rollback_proposal_id: 7,
+        source_release_request_id: Some(9),
+        reason: "rollback".into(),
+    }
+}
+#[test]
+fn admission_freeze_exact_clone_budget_and_complete_parts_transfer() {
+    use crate::state::ModuleAdmissionFreeze;
+    let n = size_of::<ModuleAdmissionFreeze>() + 6 + 2 + 4 + 8;
+    for available in [0, n - 1, n] {
+        let memory = MemoryBudget::new(1024 + available, 0).unwrap();
+        let mut q = quota();
+        let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 100000, || false).unwrap();
+        let mut source = freeze();
+        source.reason.reserve(1024);
+        let result = ctx.clone_tick_module_admission_freeze_graph(&source, n);
+        if available < n {
+            assert!(result.is_err());
+            assert!(ctx.is_poisoned());
+            assert_eq!(memory.used(), 1024);
+        } else {
+            let owner = result.unwrap();
+            assert_eq!(owner.value(), &freeze());
+            drop(source);
+            drop(ctx);
+            assert_eq!(memory.used(), n);
+            drop(owner);
+            assert_eq!(memory.used(), 0);
+        }
+    }
+    let memory = MemoryBudget::new(4 << 20, 0).unwrap();
+    let mut q = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 100000, || false).unwrap();
+    let source = freeze();
+    let owner = ctx
+        .construct_tick_module_admission_freeze(
+            ModuleAdmissionFreezeParts::borrow_fields(&source),
+            n,
+        )
+        .unwrap();
+    ctx.visit_tick_module_admission_freeze_drop_source(owner.value(), 0)
+        .unwrap();
+    let foreign = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut wrong = foreign.reserve(0, MemoryClass::Ordinary).unwrap();
+    let other = ctx
+        .clone_tick_module_admission_freeze_graph(&source, n)
+        .unwrap();
+    let mut empty = None;
+    assert!(other.prepare_into_slot(&mut empty, &mut wrong).is_err());
+    assert!(empty.is_none());
+    let mut occupied = Some(freeze());
+    let mut fee = memory.reserve(0, MemoryClass::Ordinary).unwrap();
+    assert!(owner.prepare_into_slot(&mut occupied, &mut fee).is_err());
+    assert_eq!(occupied, Some(freeze()));
+    assert_eq!(fee.bytes(), 0);
+    let owner = ctx
+        .construct_tick_module_admission_freeze(
+            ModuleAdmissionFreezeParts::borrow_fields(&source),
+            n,
+        )
+        .unwrap();
+    let mut slot = None;
+    owner.prepare_into_slot(&mut slot, &mut fee).unwrap();
+    drop(ctx);
+    assert_eq!(slot, Some(source));
+    assert_eq!(fee.bytes(), n);
+    drop(slot);
+    drop(fee);
+    assert_eq!(memory.used(), 0);
+}

@@ -115,6 +115,8 @@ fn successive_real_expansions_and_depleted_rejection_match_hot_events_and_comple
                 agents: &frame.agents,
                 materials: &frame.materials,
                 factories: &frame.factories,
+                modules: &frame.modules,
+                maximum_projection: 8 << 20,
             },
             frame.clock,
             &control,

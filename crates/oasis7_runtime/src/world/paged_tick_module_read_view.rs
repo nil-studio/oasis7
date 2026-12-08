@@ -7,13 +7,15 @@ use oasis7_agent_api::world_action::ModuleInstallTarget;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use oasis7_wasm_abi::ModuleRecord;
 use oasis7_world_state::control_page_cbor::{
-    ControlPageContext, OwnedTickModuleInstallTarget, OwnedTickModuleInstance,
-    OwnedTickModuleRecord,
+    ControlPageContext, OwnedTickModuleAdmissionFreeze, OwnedTickModuleInstallTarget,
+    OwnedTickModuleInstance, OwnedTickModuleRecord,
 };
-use oasis7_world_state::state::ModuleInstanceState;
+use oasis7_world_state::state::{ModuleAdmissionFreeze, ModuleInstanceState};
 use std::{collections::BTreeMap, sync::Arc};
 #[path = "paged_tick_module_read_map.rs"]
 mod map;
+#[path = "paged_tick_module_projection.rs"]
+mod projection;
 pub(in crate::world) use map::ReadBudget;
 use map::{ModuleReadDelta, ModuleReadIter, ModuleReadMap};
 
@@ -22,6 +24,7 @@ type Instances = BTreeMap<String, Update<Option<OwnedTickModuleInstance>>>;
 type Targets = BTreeMap<String, Update<Option<OwnedTickModuleInstallTarget>>>;
 type Text = BTreeMap<String, Update<Option<String>>>;
 type Blobs = BTreeMap<String, Update<Option<Vec<u8>>>>;
+type Freezes = BTreeMap<String, Update<Option<OwnedTickModuleAdmissionFreeze>>>;
 
 pub(super) struct ModuleRows<'a> {
     base: &'a World,
@@ -31,9 +34,10 @@ pub(super) struct ModuleRows<'a> {
     targets: Targets,
     artifacts: Blobs,
     owners: Text,
+    freezes: Freezes,
     next_instance_id: u64,
     // Actual maps and their values die before node funding.
-    structures: [LatestMapFee; 6],
+    structures: [LatestMapFee; 7],
     memory: MemoryBudget,
 }
 /// Borrow the actual storage carrier; a shared base Arc can be reused without
@@ -85,6 +89,16 @@ fn record_pool<Q: ReadBudget>(
 }
 fn instance_pool<Q: ReadBudget>(
     value: &OwnedTickModuleInstance,
+    budget: &mut Q,
+) -> Result<(), Q::Error> {
+    budget.work(1, 0)?;
+    let valid = budget
+        .memory_budget()
+        .is_some_and(|memory| value.uses_budget(memory));
+    check_pool(valid, budget)
+}
+fn freeze_pool<Q: ReadBudget>(
+    value: &OwnedTickModuleAdmissionFreeze,
     budget: &mut Q,
 ) -> Result<(), Q::Error> {
     budget.work(1, 0)?;
@@ -189,6 +203,35 @@ impl<'a> ModuleReadView<'a> {
             OwnedTickModuleInstallTarget::value,
         )
     }
+    fn owners(self) -> ModuleReadMap<'a, String, String, str> {
+        ModuleReadMap::new(
+            &self.world().state.module_artifact_owners,
+            self.rows().map(|r| ModuleReadDelta {
+                map: &r.owners,
+                nodes: &r.structures[5],
+            }),
+            String::as_str,
+            String::as_str,
+        )
+    }
+    fn freezes(
+        self,
+    ) -> ModuleReadMap<
+        'a,
+        ModuleAdmissionFreeze,
+        OwnedTickModuleAdmissionFreeze,
+        ModuleAdmissionFreeze,
+    > {
+        ModuleReadMap::new(
+            &self.world().state.module_admission_freezes,
+            self.rows().map(|r| ModuleReadDelta {
+                map: &r.freezes,
+                nodes: &r.structures[6],
+            }),
+            identity,
+            OwnedTickModuleAdmissionFreeze::value,
+        )
+    }
     pub(in crate::world) fn record<Q: ReadBudget>(
         self,
         key: &str,
@@ -267,17 +310,17 @@ impl<'a> ModuleReadView<'a> {
         budget: &mut Q,
     ) -> Result<Option<&'a str>, Q::Error> {
         self.check(budget)?;
-        ModuleReadMap::new(
-            &self.world().state.module_artifact_owners,
-            self.rows().map(|r| ModuleReadDelta {
-                map: &r.owners,
-                nodes: &r.structures[5],
-            }),
-            String::as_str,
-            String::as_str,
-        )
-        .get(key, budget, no_extra_fee)
+        self.owners().get(key, budget, no_extra_fee)
     }
+    pub(in crate::world) fn admission_freeze<Q: ReadBudget>(
+        self,
+        key: &str,
+        budget: &mut Q,
+    ) -> Result<Option<&'a ModuleAdmissionFreeze>, Q::Error> {
+        self.check(budget)?;
+        self.freezes().get(key, budget, freeze_pool)
+    }
+
     pub(in crate::world) fn next_instance_id<Q: ReadBudget>(
         self,
         budget: &mut Q,
@@ -303,6 +346,29 @@ impl<'a> ModuleReadView<'a> {
         self.check(budget)?;
         Ok(ActiveModuleIter(self.active().iter(budget)?))
     }
+    pub(in crate::world) fn iter_targets<Q: ReadBudget>(
+        self,
+        budget: &mut Q,
+    ) -> Result<ModuleTargetIter<'a>, Q::Error> {
+        self.check(budget)?;
+        Ok(ModuleTargetIter(self.targets().iter(budget)?))
+    }
+
+    pub(in crate::world) fn iter_artifact_owners<Q: ReadBudget>(
+        self,
+        budget: &mut Q,
+    ) -> Result<ModuleOwnerIter<'a>, Q::Error> {
+        self.check(budget)?;
+        Ok(ModuleOwnerIter(self.owners().iter(budget)?))
+    }
+
+    pub(in crate::world) fn iter_admission_freezes<Q: ReadBudget>(
+        self,
+        budget: &mut Q,
+    ) -> Result<ModuleFreezeIter<'a>, Q::Error> {
+        self.check(budget)?;
+        Ok(ModuleFreezeIter(self.freezes().iter(budget)?))
+    }
 }
 pub(in crate::world) struct ModuleInstanceIter<'a>(
     ModuleReadIter<'a, ModuleInstanceState, OwnedTickModuleInstance, ModuleInstanceState>,
@@ -325,6 +391,45 @@ impl<'a> ActiveModuleIter<'a> {
     }
 }
 
+pub(in crate::world) struct ModuleTargetIter<'a>(
+    ModuleReadIter<'a, ModuleInstallTarget, OwnedTickModuleInstallTarget, ModuleInstallTarget>,
+);
+impl<'a> ModuleTargetIter<'a> {
+    pub(in crate::world) fn next<Q: ReadBudget>(
+        &mut self,
+        budget: &mut Q,
+    ) -> Result<Option<(&'a str, &'a ModuleInstallTarget)>, Q::Error> {
+        self.0.next(budget, target_pool)
+    }
+}
+
+pub(in crate::world) struct ModuleOwnerIter<'a>(ModuleReadIter<'a, String, String, str>);
+impl<'a> ModuleOwnerIter<'a> {
+    pub(in crate::world) fn next<Q: ReadBudget>(
+        &mut self,
+        budget: &mut Q,
+    ) -> Result<Option<(&'a str, &'a str)>, Q::Error> {
+        self.0.next(budget, no_extra_fee)
+    }
+}
+
+pub(in crate::world) struct ModuleFreezeIter<'a>(
+    ModuleReadIter<
+        'a,
+        ModuleAdmissionFreeze,
+        OwnedTickModuleAdmissionFreeze,
+        ModuleAdmissionFreeze,
+    >,
+);
+impl<'a> ModuleFreezeIter<'a> {
+    pub(in crate::world) fn next<Q: ReadBudget>(
+        &mut self,
+        budget: &mut Q,
+    ) -> Result<Option<(&'a str, &'a ModuleAdmissionFreeze)>, Q::Error> {
+        self.0.next(budget, freeze_pool)
+    }
+}
+
 impl<'a> ModuleRows<'a> {
     pub(super) fn new<C: FnMut() -> bool>(
         base: &'a World,
@@ -332,9 +437,9 @@ impl<'a> ModuleRows<'a> {
     ) -> Result<Self, PagedActionError> {
         ctx.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
-            // Six empty maps and six funding slots are constructed here;
+            // Seven empty maps and seven funding slots are constructed here;
             // the original counter, base reference and pool handle are copied.
-            ctx.charge_work(1 + 7 * 6, std::mem::size_of::<Self>() as u64)?;
+            ctx.charge_work(1 + 7 * 7, std::mem::size_of::<Self>() as u64)?;
             Ok(Self {
                 base,
                 records: BTreeMap::new(),
@@ -343,11 +448,22 @@ impl<'a> ModuleRows<'a> {
                 targets: BTreeMap::new(),
                 artifacts: BTreeMap::new(),
                 owners: BTreeMap::new(),
+                freezes: BTreeMap::new(),
                 next_instance_id: base.state.next_module_instance_id,
                 structures: std::array::from_fn(|_| LatestMapFee::default()),
                 memory: ctx.memory_budget().clone(),
             })
         })
+    }
+    pub(super) fn projection_base_matches(&self, world: &World) -> bool {
+        std::ptr::eq(self.base, world)
+    }
+    pub(super) fn projection<C: FnMut() -> bool>(
+        &self,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<projection::ModuleProjection<'_>, PagedActionError> {
+        projection::ModuleProjection::prepare(self.view(), maximum, ctx)
     }
     pub(super) fn view(&self) -> ModuleReadView<'_> {
         ModuleReadView::latest(self)
@@ -457,6 +573,31 @@ impl ModuleRows<'_> {
     }
 }
 impl ModuleRows<'_> {
+    /// Preserve the original rollback entry.or_insert rule: the first marker
+    /// for an outer key survives repeated rollbacks in this same Frame.
+    pub(super) fn contribute_first_freeze<C: FnMut() -> bool>(
+        &mut self,
+        key: &str,
+        value: OwnedTickModuleAdmissionFreeze,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool, PagedActionError> {
+        ctx.contribute(|ctx| {
+            self.check(ctx)?;
+            ctx.charge_work(1, 0)?;
+            if !value.uses_budget(ctx.memory_budget()) {
+                return Err(PagedActionError::Invalid("module freeze value pool"));
+            }
+            if self.view().admission_freeze(key, ctx)?.is_some() {
+                ctx.visit_tick_module_admission_freeze_drop_source(value.value(), 0)?;
+                return Ok(false);
+            }
+            let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+            let update = Update::new(key, Admitted::new(Some(value), marker), ctx)?;
+            latest(&mut self.freezes, &mut self.structures[6], update, ctx)?;
+            Ok(true)
+        })
+    }
+
     pub(super) fn contribute_next_instance_id<C: FnMut() -> bool>(
         &mut self,
         value: u64,
@@ -617,3 +758,7 @@ impl<C: FnMut() -> bool> ReadBudget for ControlPageContext<'_, C> {
 #[cfg(test)]
 #[path = "paged_tick_module_read_view_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "paged_tick_module_root_tests.rs"]
+mod root_tests;
