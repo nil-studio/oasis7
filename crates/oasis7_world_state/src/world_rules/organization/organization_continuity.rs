@@ -32,6 +32,13 @@ pub use availability::{
 };
 use availability_manifest::availability_manifest_root;
 
+#[path = "organization_registration.rs"]
+mod registration;
+pub use registration::{
+    OrganizationRegistrationChange, OrganizationRegistrationDelta, OrganizationRegistrationMember,
+    OwnedOrganizationRegistrationDelta,
+};
+
 #[path = "organization_continuity_types.rs"]
 mod types;
 pub use types::*;

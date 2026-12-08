@@ -3,45 +3,61 @@ use super::{WorldRulesStateV1, WorldState, invalid};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+use crate::world_rules::availability_work::{self, Meter, allocation_limit};
+use oasis7_proto::memory_budget::{MemoryReservation, requested_btree_bytes};
+
+type Deposit = super::super::OrganizationEstateDepositV1;
+
+pub(super) struct Manifest<'a> {
+    rows: BTreeMap<(&'a str, usize), &'a Deposit>,
+    _fee: Option<MemoryReservation>,
+}
+
+impl<'a> Manifest<'a> {
+    pub(super) fn rows(&self) -> impl ExactSizeIterator<Item = &'a Deposit> + '_ {
+        self.rows.values().copied()
+    }
+}
+
+impl Serialize for Manifest<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        let mut sequence = serializer.serialize_seq(Some(self.rows.len()))?;
+        for row in self.rows() {
+            sequence.serialize_element(&(
+                &row.id,
+                &row.id,
+                &row.organization_id,
+                &row.contributor_id,
+                &row.material,
+                row.amount,
+                row.held_in_trust,
+            ))?;
+        }
+        sequence.end()
+    }
+}
+
 pub(super) fn availability_manifest_root(
     state: &WorldState,
     rules: Option<&WorldRulesStateV1>,
     organization_id: &str,
-    meter: &mut crate::world_rules::availability_work::Meter<'_>,
-) -> crate::world_rules::availability_work::Result<(
-    String,
-    Option<oasis7_proto::memory_budget::MemoryReservation>,
-)> {
-    use crate::world_rules::availability_work::allocation_limit;
-    use oasis7_proto::memory_budget::requested_btree_bytes;
-    type Deposit = super::super::OrganizationEstateDepositV1;
-    type Index<'a> = BTreeMap<(&'a str, usize), &'a Deposit>;
+    meter: &mut Meter<'_>,
+) -> availability_work::Result<(String, Option<MemoryReservation>)> {
+    let manifest = read_manifest(state, rules, organization_id, meter)?;
+    meter.hash_json(&manifest)
+}
 
-    struct Manifest<'a> {
-        rows: Index<'a>,
-    }
-    impl Serialize for Manifest<'_> {
-        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            use serde::ser::SerializeSeq;
-            let mut sequence = serializer.serialize_seq(Some(self.rows.len()))?;
-            for row in self.rows.values() {
-                sequence.serialize_element(&(
-                    &row.id,
-                    &row.id,
-                    &row.organization_id,
-                    &row.contributor_id,
-                    &row.material,
-                    row.amount,
-                    row.held_in_trust,
-                ))?;
-            }
-            sequence.end()
-        }
-    }
-
+pub(super) fn read_manifest<'a>(
+    state: &WorldState,
+    rules: Option<&'a WorldRulesStateV1>,
+    organization_id: &str,
+    meter: &mut Meter<'_>,
+) -> availability_work::Result<Manifest<'a>> {
     let Some(rules) = rules else {
-        return meter.hash_json(&Manifest {
+        return Ok(Manifest {
             rows: BTreeMap::new(),
+            _fee: None,
         });
     };
     // Validate in legacy map order. Sorting by deposit id, not its enclosing
@@ -96,5 +112,5 @@ pub(super) fn availability_manifest_root(
         }
     }
     meter.scan(rows.len())?;
-    meter.hash_json(&Manifest { rows })
+    Ok(Manifest { rows, _fee })
 }
