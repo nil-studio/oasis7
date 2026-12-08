@@ -11,9 +11,16 @@ use std::{
     collections::HashMap,
     io::{self, Read, Write},
     net::{Shutdown, TcpStream},
-    sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
+
+#[path = "orthogonal_blob_head_hex.rs"]
+mod head_hex;
+#[path = "orthogonal_blob_header_admission.rs"]
+mod header_admission;
+use head_hex::HexField;
+pub(crate) use header_admission::Admission;
+use header_admission::{HeaderPool, WireBuffer};
 
 const HEADER_LIMIT: usize = 16384;
 const HEADER_CHARGE: usize = 24 * 1024;
@@ -21,10 +28,18 @@ const HEADER_CHARGE: usize = 24 * 1024;
 pub const HTTP_ADMISSION_BYTES: usize = 8192 + 8 * HEADER_CHARGE + 16 * 4096;
 pub(crate) type Result<T> = std::result::Result<T, u16>;
 pub(crate) fn storage(error: BlobError) -> u16 {
-    match error {
-        BlobError::Authority(_) => 403,
-        BlobError::Retention(RetentionError::Backpressure) => 429,
-        BlobError::Retention(RetentionError::MissingBlob) => 422,
+    storage_failure(crate::orthogonal_blob::ReadFailure::Blob(&error))
+}
+pub(crate) fn storage_failure(error: crate::orthogonal_blob::ReadFailure<'_>) -> u16 {
+    use crate::orthogonal_blob::ReadFailure;
+    let retained = match error {
+        ReadFailure::Blob(BlobError::Authority(_)) => return 403,
+        ReadFailure::Blob(BlobError::Retention(error)) | ReadFailure::Retention(error) => error,
+        ReadFailure::Blob(_) => return 503,
+    };
+    match retained {
+        RetentionError::Backpressure => 429,
+        RetentionError::MissingBlob => 422,
         _ => 503,
     }
 }
@@ -35,6 +50,17 @@ pub(crate) trait Transport: Read + Write {
     fn remaining(&self) -> io::Result<Duration>;
     fn deadline_mut(&mut self) -> &mut Instant;
     fn reject_extra(&mut self) -> Result<()>;
+    /// Enter the actual read phase before the original decoder allocates.
+    /// A TLS implementation transfers its physical source before returning.
+    fn begin_read_phase(
+        &mut self,
+        phase: &mut oasis7_cas::verified_retention::OrdinaryPhase,
+    ) -> io::Result<()>;
+    /// Flush the final TLS record/close notification to the real socket.
+    fn finish_response(&mut self) -> io::Result<()>;
+    /// No IO; destroy the actual flow and its backing owners. Idempotent.
+    fn abort_response(&mut self);
+    fn can_respond(&self) -> bool;
 }
 
 pub(crate) struct Timed<'a> {
@@ -42,6 +68,19 @@ pub(crate) struct Timed<'a> {
     pub(crate) deadline: Instant,
 }
 impl Transport for Timed<'_> {
+    fn begin_read_phase(
+        &mut self,
+        _: &mut oasis7_cas::verified_retention::OrdinaryPhase,
+    ) -> io::Result<()> {
+        Ok(())
+    }
+    fn finish_response(&mut self) -> io::Result<()> {
+        self.flush()
+    }
+    fn abort_response(&mut self) {}
+    fn can_respond(&self) -> bool {
+        true
+    }
     fn deadline_mut(&mut self) -> &mut Instant {
         &mut self.deadline
     }
@@ -78,12 +117,71 @@ impl Write for Timed<'_> {
         self.socket.flush()
     }
 }
-pub(crate) struct Admission<'a> {
-    count: &'a AtomicUsize,
+/// No-IO cleanup remains inside the caller's header/phase/slot lifetime,
+/// including a rejection, a disabled writer after admission failure, and unwind.
+pub(crate) fn with_transport_cleanup<T: Transport, R>(
+    output: &mut T,
+    run: impl FnOnce(&mut T) -> R,
+) -> R {
+    struct Cleanup<'a, T: Transport>(&'a mut T);
+    impl<T: Transport> Drop for Cleanup<'_, T> {
+        fn drop(&mut self) {
+            self.0.abort_response();
+        }
+    }
+    let cleanup = Cleanup(output);
+    run(cleanup.0)
 }
-impl Drop for Admission<'_> {
-    fn drop(&mut self) {
-        self.count.fetch_sub(1, Ordering::AcqRel);
+/// The physical flow dies inside the caller's lease/slot scope on success,
+/// IO error and unwind. No delivery assertion is inferred from a callback flag.
+pub(crate) fn finish_output<T: Transport>(
+    output: &mut T,
+    write: impl FnOnce(&mut T) -> io::Result<()>,
+) -> io::Result<()> {
+    with_transport_cleanup(output, |output| {
+        write(output)?;
+        output.finish_response()
+    })
+}
+
+/// Header admission outlives inner parsing/authorization errors and their
+/// actual rejection write. IO handoff takes this same owner, never a new slot.
+fn header_storage_status(error: oasis7_transport_storage::Error<io::Error>) -> u16 {
+    match error {
+        oasis7_transport_storage::Error::Work(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+            ) =>
+        {
+            408
+        }
+        _ => 503,
+    }
+}
+pub(crate) struct HeaderScope<'a> {
+    pub(crate) terminal_error: Option<io::Error>,
+    pub(crate) admission: Option<Admission<'a>>,
+}
+/// Response text is destroyed before its associated header slot is retired.
+pub(crate) struct HeaderResponse<'a> {
+    pub(crate) cors: String,
+    pub(crate) scope: HeaderScope<'a>,
+}
+impl HeaderResponse<'_> {
+    pub(crate) fn new() -> Self {
+        Self {
+            cors: String::new(),
+            scope: HeaderScope::new(),
+        }
+    }
+}
+impl HeaderScope<'_> {
+    pub(crate) fn new() -> Self {
+        Self {
+            admission: None,
+            terminal_error: None,
+        }
     }
 }
 pub(crate) struct Request {
@@ -92,20 +190,29 @@ pub(crate) struct Request {
     pub(crate) certificate: Vec<u8>,
     pub(crate) options: bool,
 }
-pub(super) fn is_lower_hex_byte(byte: u8) -> bool {
-    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
-}
 pub(crate) fn lower_hex(value: &str, limit: usize) -> Result<Vec<u8>> {
-    if value.len() > limit * 2 {
-        return Err(413);
+    // Preserve validation before the original Vec allocation. The incremental
+    // collector uses this identical decoder but writes directly to paid bytes.
+    let length = HexField::validate(value.as_bytes(), limit)?;
+    let mut bytes = Vec::with_capacity(length);
+    let mut decoder = HexField::new(limit);
+    for byte in value.bytes() {
+        match decoder.feed(byte, |byte| {
+            bytes.push(byte);
+            Ok::<(), std::convert::Infallible>(())
+        }) {
+            Ok(()) => {}
+            Err(never) => match never {},
+        }
     }
-    if !value.len().is_multiple_of(2) || !value.bytes().all(is_lower_hex_byte) {
-        return Err(400);
-    }
-    hex::decode(value).map_err(|_| 400_u16)
+    decoder.finish()?;
+    Ok(bytes)
 }
-pub(crate) fn read_head(input: &mut impl Transport) -> Result<Vec<u8>> {
-    let mut bytes = Vec::with_capacity(HEADER_LIMIT);
+pub(crate) fn read_head(input: &mut impl Transport, scope: &HeaderScope<'_>) -> Result<WireBuffer> {
+    let admission = scope.admission.as_ref().ok_or(503_u16)?;
+    let mut bytes = admission
+        .wire(|_, _| input.remaining().map(|_| ()))
+        .map_err(header_storage_status)?;
     while !bytes.ends_with(b"\r\n\r\n") {
         if bytes.len() == HEADER_LIMIT {
             return Err(413);
@@ -121,7 +228,9 @@ pub(crate) fn read_head(input: &mut impl Transport) -> Result<Vec<u8>> {
                 400_u16
             }
         })?;
-        bytes.push(byte[0]);
+        bytes
+            .push(byte[0], |_, _| input.remaining().map(|_| ()))
+            .map_err(header_storage_status)?;
     }
     Ok(bytes)
 }
@@ -288,8 +397,13 @@ pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
         options,
     })
 }
-fn request(input: &mut impl Transport, origins: &[String], cors: &mut String) -> Result<Request> {
-    get_request(parse_head(&read_head(input)?, origins, cors, false)?)
+fn request(
+    input: &mut impl Transport,
+    origins: &[String],
+    cors: &mut String,
+    scope: &HeaderScope<'_>,
+) -> Result<Request> {
+    get_request(parse_head(&read_head(input, scope)?, origins, cors, false)?)
 }
 pub(crate) fn no_extra(input: &mut impl Transport) -> Result<()> {
     input.reject_extra()
@@ -327,7 +441,7 @@ pub struct BlobReadHttp<'a, C> {
     pub(crate) key: String,
     pub(crate) origins: Vec<String>,
     pub(crate) timeout: Duration,
-    headers: AtomicUsize,
+    headers: HeaderPool,
     _memory: MemoryReservation,
 }
 impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
@@ -339,8 +453,8 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         origins: Vec<String>,
         timeout: Duration,
     ) -> std::result::Result<Self, String> {
-        let memory = provider
-            .reserve_transport(HTTP_ADMISSION_BYTES)
+        let mut memory = provider
+            .reserve_transport_ordinary(HTTP_ADMISSION_BYTES)
             .map_err(|_| "HTTP admission budget")?;
         let configuration = origins.iter().fold(
             key.capacity()
@@ -361,6 +475,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         {
             return Err("invalid download HTTP configuration".into());
         }
+        let headers = HeaderPool::new(provider, &mut memory)?;
         Ok(Self {
             provider,
             current,
@@ -368,23 +483,16 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
             key,
             origins,
             timeout,
-            headers: AtomicUsize::new(0),
-            _memory: memory,
+            headers,
+            _memory: memory.downgrade(),
         })
     }
     #[cfg(test)]
     pub(crate) fn active_headers(&self) -> usize {
-        self.headers.load(Ordering::Acquire)
+        self.headers.active()
     }
     pub(crate) fn admit(&self) -> Result<Admission<'_>> {
-        self.headers
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < 8).then_some(n + 1)
-            })
-            .map_err(|_| 429_u16)?;
-        Ok(Admission {
-            count: &self.headers,
-        })
+        self.headers.admit()
     }
     pub fn serve_connection(&self, socket: &mut TcpStream) -> io::Result<()> {
         let result = (|| {
@@ -394,36 +502,47 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
                 deadline: Instant::now() + self.timeout,
             };
             let mut started = false;
-            let mut cors = String::new();
-            let result = self.serve(&mut timed, &mut started, &mut cors);
-            if let Err(status) = result
-                && !started
-            {
-                write!(
-                    timed,
-                    "HTTP/1.1 {status} Rejected\r\n{cors}Content-Length: 0\r\nConnection: close\r\n{}\r\n",
-                    if status == 429 {
-                        "Retry-After: 1\r\n"
-                    } else {
-                        ""
-                    }
-                )?;
-            }
-            Ok(())
+            let mut response = HeaderResponse::new();
+            with_transport_cleanup(&mut timed, |timed| {
+                let result =
+                    self.serve(timed, &mut started, &mut response.cors, &mut response.scope);
+                if let Some(error) = response.scope.terminal_error.take() {
+                    return Err(error);
+                }
+                if let Err(status) = result
+                    && !started
+                    && timed.can_respond()
+                {
+                    finish_output(timed, |timed| {
+                        write!(
+                            timed,
+                            "HTTP/1.1 {status} Rejected\r\n{}Content-Length: 0\r\nConnection: close\r\n{}\r\n",
+                            response.cors,
+                            if status == 429 {
+                                "Retry-After: 1\r\n"
+                            } else {
+                                ""
+                            }
+                        )
+                    })?;
+                }
+                Ok(())
+            })
         })();
         let closed = socket.shutdown(Shutdown::Both);
         result.and(closed)
     }
 
-    fn serve(
-        &self,
+    fn serve<'s>(
+        &'s self,
         output: &mut impl Transport,
         started: &mut bool,
         cors: &mut String,
+        header: &mut HeaderScope<'s>,
     ) -> Result<()> {
-        let admission = self.admit()?;
-        let request = request(output, &self.origins, cors)?;
-        self.serve_read(output, started, cors, request, admission, false)
+        header.admission = Some(self.admit()?);
+        let request = request(output, &self.origins, cors, header)?;
+        self.serve_read(output, started, cors, request, header, false)
     }
     pub(crate) fn serve_read(
         &self,
@@ -431,13 +550,13 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         started: &mut bool,
         cors: &mut String,
         request: Request,
-        admission: Admission<'_>,
+        header: &mut HeaderScope<'_>,
         retain_tail: bool,
     ) -> Result<()> {
         no_extra(output)?;
         if request.options {
             *started = true;
-            write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: GET\r\nAccess-Control-Allow-Headers: X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|_| 408_u16)?;
+            finish_output(output, |output| write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: GET\r\nAccess-Control-Allow-Headers: X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")).map_err(|_| 408_u16)?;
             return Ok(());
         }
         // Validate the closed fixed-size shape before the existing authority's
@@ -473,45 +592,97 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         let secret = zeroize::Zeroizing::new(hex::encode(self.signer.to_bytes()));
         let metadata = expected.sign(tick, &secret).map_err(|_| 503_u16)?;
         drop(secret);
-        let mut metadata = Some(hex::encode(metadata));
+        let metadata = Some(hex::encode(metadata));
         drop(expected);
         drop(request);
-        let mut admission = Some(admission);
-        let mut deliver = |part: Option<&[u8]>| {
-            let Some(bytes) = part else {
-                drop(metadata.take());
-                drop(admission.take());
-                *cors = String::new();
-                if !*started {
-                    return Err(io::ErrorKind::InvalidData.into());
-                }
-                return output.write_all(b"0\r\n\r\n");
-            };
-            if bytes.is_empty() {
-                return Ok(());
-            }
-            // The real provider has now acquired its slot and full workspace.
-            drop(admission.take());
-            if let Some(metadata) = metadata.take() {
-                *started = true;
-                write!(
-                    output,
-                    "HTTP/1.1 200 OK\r\n{cors}Access-Control-Expose-Headers: X-Oasis7-Blob-Metadata\r\nX-Oasis7-Blob-Metadata: {metadata}\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
-                )?;
-            }
-            write!(output, "{:x}\r\n", bytes.len())?;
-            output.write_all(bytes)?;
-            output.write_all(b"\r\n")
+        let mut sink = HttpReadSink {
+            output,
+            started,
+            cors,
+            metadata,
+            admission: &mut header.admission,
+            terminal_error: &mut header.terminal_error,
         };
         if retain_tail {
             self.provider
-                .read_transport_leased(self.current, &token, &mut deliver)
+                .read_transport_leased_with_sink(self.current, &token, &mut sink)
         } else {
             self.provider
-                .read_transport(self.current, &token, &mut deliver)
+                .read_transport_with_sink(self.current, &token, &mut sink)
         }
         .map_err(storage)?;
         Ok(())
+    }
+}
+
+struct HttpReadSink<'a, 's, T: Transport> {
+    output: &'a mut T,
+    started: &'a mut bool,
+    cors: &'a mut String,
+    metadata: Option<String>,
+    admission: &'a mut Option<Admission<'s>>,
+    terminal_error: &'a mut Option<io::Error>,
+}
+impl<T: Transport> crate::orthogonal_blob::ReadTransportSink for HttpReadSink<'_, '_, T> {
+    fn begin_phase(
+        &mut self,
+        phase: &mut oasis7_cas::verified_retention::OrdinaryPhase,
+    ) -> io::Result<()> {
+        self.output.begin_read_phase(phase)
+    }
+    fn part(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        // IO phase admission and physical source handoff preceded this part.
+        // Keep the original header-slot release at the first actual payload.
+        drop(self.admission.take());
+        if let Some(metadata) = self.metadata.take() {
+            *self.started = true;
+            write!(
+                self.output,
+                "HTTP/1.1 200 OK\r\n{}Access-Control-Expose-Headers: X-Oasis7-Blob-Metadata\r\nX-Oasis7-Blob-Metadata: {metadata}\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n",
+                self.cors
+            )?;
+        }
+        write!(self.output, "{:x}\r\n", bytes.len())?;
+        self.output.write_all(bytes)?;
+        self.output.write_all(b"\r\n")
+    }
+    fn finish(&mut self) -> io::Result<()> {
+        drop(self.metadata.take());
+        if !*self.started {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        finish_output(self.output, |output| output.write_all(b"0\r\n\r\n"))?;
+        drop(self.admission.take());
+        *self.cors = String::new();
+        Ok(())
+    }
+    fn failed(&mut self, failure: crate::orthogonal_blob::ReadFailure<'_>) {
+        if *self.started || !self.output.can_respond() {
+            return;
+        }
+        let status = storage_failure(failure);
+        *self.started = true;
+        let result = finish_output(self.output, |output| {
+            write!(
+                output,
+                "HTTP/1.1 {status} Rejected\r\n{}Content-Length: 0\r\nConnection: close\r\n{}\r\n",
+                self.cors,
+                if status == 429 {
+                    "Retry-After: 1\r\n"
+                } else {
+                    ""
+                }
+            )
+        });
+        if let Err(error) = result {
+            *self.terminal_error = Some(error);
+        }
+    }
+    fn abort(&mut self) {
+        self.output.abort_response();
     }
 }
 

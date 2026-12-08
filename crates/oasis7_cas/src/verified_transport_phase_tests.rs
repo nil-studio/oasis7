@@ -128,3 +128,84 @@ fn failed_final_write_and_unwind_release_the_completed_owner_without_poisoning_s
         assert_eq!(scope.expire(601).unwrap(), 1);
     }
 }
+
+struct AbortOrder<'a> {
+    scope: &'a VerifiedAssetScope,
+    mode: u8,
+    aborts: usize,
+    leases_at_abort: usize,
+    failed: bool,
+}
+impl VerifiedAssetReadSink for AbortOrder<'_> {
+    fn begin_phase(&mut self, _: &mut OrdinaryPhase) -> std::io::Result<()> {
+        if self.mode == 0 {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
+        if self.mode == 1 {
+            panic!("intentional begin unwind");
+        }
+        Ok(())
+    }
+    fn deliver(&mut self, _: OwnedVerifiedChunk) -> std::io::Result<()> {
+        if self.mode == 2 {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        panic!("intentional deliver unwind");
+    }
+    fn failed(&mut self, _: &RetentionError) {
+        self.failed = true;
+    }
+    fn abort_phase(&mut self) {
+        // No assertions during unwind: record the real scope state and check
+        // it afterwards, so a failing invariant cannot cause a second panic.
+        self.aborts = self.aborts.saturating_add(1);
+        self.leases_at_abort = self
+            .scope
+            .core
+            .state
+            .lock()
+            .map(|state| state.leases)
+            .unwrap_or(usize::MAX);
+    }
+}
+#[test]
+fn decoder_sink_error_and_unwind_cleanup_precede_the_actual_asset_lease_drop() {
+    for mode in 0..4 {
+        let f = Fixture::new();
+        let scope = f.create().unwrap();
+        let (lease, asset) = leased_data(&f, &scope);
+        let mut sink = AbortOrder {
+            scope: &scope,
+            mode,
+            aborts: 0,
+            leases_at_abort: 0,
+            failed: false,
+        };
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            lease.stream_to_completion_with_sink(&asset, &mut sink)
+        }));
+        if mode == 0 || mode == 2 {
+            assert!(result.unwrap().is_err());
+            assert!(sink.failed);
+        } else {
+            assert!(result.is_err());
+            assert!(!sink.failed);
+        }
+        assert_eq!(sink.aborts, 1, "mode {mode}");
+        assert_eq!(sink.leases_at_abort, 1, "mode {mode}");
+        assert_eq!(scope.core.state.lock().unwrap().leases, 0);
+        assert_eq!(f.budget.used(), INDEX_BYTES);
+        // Delivery failures remain separate from immutable-CAS corruption.
+        let mut lease = scope
+            .lease_assets(
+                &{
+                    let mut refs = BlobRefList::default();
+                    refs.push(asset).unwrap();
+                    refs
+                },
+                0,
+            )
+            .unwrap();
+        lease.stream_verified_asset(&asset, |_| Ok(())).unwrap();
+    }
+}

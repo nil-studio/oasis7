@@ -1,0 +1,57 @@
+//! Actual Native wire buffers, original parser, real sockets and parent budget.
+//! This does not qualify a TLS record/crypto peak.
+use super::*;
+use crate::orthogonal_blob_read_http::{HeaderScope, Timed, parse_head, read_head};
+#[test]
+fn eight_actual_slots_hold_full_wire_headers_and_reuse_only_released_backing_credit() {
+    let f = Storage::with_extra(Fixture::new(), HTTP_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[61; 32]);
+    let server = http(&f, &f.current, &signer);
+    let baseline = f.budget.used();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut wire = b"GET /not-a-blob HTTP/1.1\r\nHost: localhost\r\nOrigin: https://viewer.example\r\nX-Ignored: ".to_vec();
+    wire.resize(16384 - 4, b'x');
+    wire.extend_from_slice(b"\r\n\r\n");
+    let mut slots = Vec::new();
+    let mut buffers = Vec::new();
+    for _ in 0..8 {
+        let mut slot = HeaderScope::new();
+        slot.admission = Some(server.admit().unwrap());
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        client.write_all(&wire).unwrap();
+        let (mut peer, _) = listener.accept().unwrap();
+        let mut input = Timed {
+            socket: &mut peer,
+            deadline: Instant::now() + Duration::from_secs(2),
+        };
+        let buffer = read_head(&mut input, &slot).unwrap();
+        assert_eq!(&*buffer, wire.as_slice());
+        let mut cors = String::new();
+        let head = parse_head(&buffer, &server.origins, &mut cors, true).unwrap();
+        assert_eq!(head.method, "GET");
+        assert_eq!(
+            cors,
+            "Access-Control-Allow-Origin: https://viewer.example\r\nVary: Origin\r\n"
+        );
+        drop(head);
+        buffers.push(buffer);
+        slots.push(slot);
+        assert_eq!(f.budget.used(), baseline);
+    }
+    assert_eq!(server.active_headers(), 8);
+    assert!(matches!(server.admit(), Err(429)));
+    // Releasing a financial source handle alone is not used as proof that its
+    // actual old bytes disappeared. Production does this value-first order.
+    drop(buffers.pop().unwrap());
+    drop(slots.pop().unwrap());
+    assert_eq!(server.active_headers(), 7);
+    let replacement = server.admit().unwrap();
+    assert_eq!(server.active_headers(), 8);
+    drop(replacement);
+    drop(buffers);
+    drop(slots);
+    assert_eq!(server.active_headers(), 0);
+    assert_eq!(f.budget.used(), baseline);
+    drop(server);
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+}

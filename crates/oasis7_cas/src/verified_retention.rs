@@ -18,7 +18,9 @@ mod lease_store;
 mod owner;
 #[path = "verified_read.rs"]
 mod read;
-pub use read::{CompletedAssetRead, OwnedVerifiedChunk, VerifiedAssetReadReceipt};
+pub use read::{
+    CompletedAssetRead, OwnedVerifiedChunk, VerifiedAssetReadReceipt, VerifiedAssetReadSink,
+};
 pub const MAX_VERIFIED_BLOBS: usize = 8192;
 pub const INDEX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ASSET_LEASES: usize = 128;

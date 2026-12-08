@@ -1015,3 +1015,6 @@ fn stored_ack_io_error_and_unwind_release_the_actual_tail_without_retracting_sto
         assert_eq!(f.provider.expire(1000).unwrap(), 1);
     }
 }
+
+#[path = "orthogonal_blob_gateway_terminal_tests.rs"]
+mod gateway_terminal;

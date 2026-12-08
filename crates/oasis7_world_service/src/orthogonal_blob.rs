@@ -1,4 +1,6 @@
 //! Real CAS consumers. HTTP framing and authoritative gameplay commits are separate owners.
+#[path = "orthogonal_blob_read_sink.rs"]
+mod read_sink;
 use crate::orthogonal_auth::{AuthorizedBlob, AuthorizedBlobRead, WorldAuthority};
 use oasis7_cas::{LocalCasStore, bao_stream::BaoVerifiedStreamWriter, verified_retention::*};
 use oasis7_client_api::world_service::WorldIdentity;
@@ -6,6 +8,8 @@ use oasis7_proto::{
     memory_budget::{MemoryBudget, MemoryReservation},
     orthogonal_intent::{BlobKind, BlobRef, BlobRefList, world_wire_id},
 };
+use read_sink::{CallbackSink, CheckedSink};
+pub(crate) use read_sink::{ReadFailure, ReadTransportSink};
 use std::{
     io,
     sync::{
@@ -109,6 +113,32 @@ impl BlobProvider {
             .budget
             .reserve(bytes, oasis7_proto::memory_budget::MemoryClass::Ordinary)
             .map_err(|_| RetentionError::Backpressure.into())
+    }
+    pub(crate) fn reserve_transport_ordinary(
+        &self,
+        bytes: usize,
+    ) -> Result<oasis7_proto::memory_budget::OrdinaryReservation> {
+        self.transfers
+            .0
+            .budget
+            .reserve_ordinary(bytes)
+            .map_err(|_| RetentionError::Backpressure.into())
+    }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn transport_account(
+        &self,
+        credit: oasis7_proto::memory_budget::OrdinaryReservation,
+    ) -> std::result::Result<
+        oasis7_transport_storage::Account,
+        oasis7_transport_storage::Error<std::convert::Infallible>,
+    > {
+        // Startup has a fixed eight-control allocation bound, not an
+        // attacker-selected allocation loop or an arbitrary Work exemption.
+        oasis7_transport_storage::Account::from_ordinary_credit(
+            &self.transfers.0.budget,
+            credit,
+            |_, _| Ok(()),
+        )
     }
     pub fn create_new(
         store: LocalCasStore,
@@ -314,7 +344,7 @@ impl BlobProvider {
         token: &AuthorizedBlobRead,
         deliver: impl FnMut(Option<&[u8]>) -> io::Result<()>,
     ) -> Result<VerifiedAssetReadReceipt> {
-        self.read_transport_mode(current, token, false, deliver)
+        self.read_transport_mode(current, token, false, &mut CallbackSink(deliver))
     }
     pub(crate) fn read_transport_leased(
         &self,
@@ -322,14 +352,30 @@ impl BlobProvider {
         token: &AuthorizedBlobRead,
         deliver: impl FnMut(Option<&[u8]>) -> io::Result<()>,
     ) -> Result<VerifiedAssetReadReceipt> {
-        self.read_transport_mode(current, token, true, deliver)
+        self.read_transport_mode(current, token, true, &mut CallbackSink(deliver))
+    }
+    pub(crate) fn read_transport_with_sink(
+        &self,
+        current: &impl CurrentWorld,
+        token: &AuthorizedBlobRead,
+        sink: &mut impl ReadTransportSink,
+    ) -> Result<VerifiedAssetReadReceipt> {
+        self.read_transport_mode(current, token, false, sink)
+    }
+    pub(crate) fn read_transport_leased_with_sink(
+        &self,
+        current: &impl CurrentWorld,
+        token: &AuthorizedBlobRead,
+        sink: &mut impl ReadTransportSink,
+    ) -> Result<VerifiedAssetReadReceipt> {
+        self.read_transport_mode(current, token, true, sink)
     }
     fn read_transport_mode(
         &self,
         current: &impl CurrentWorld,
         token: &AuthorizedBlobRead,
         retain_tail: bool,
-        mut deliver: impl FnMut(Option<&[u8]>) -> io::Result<()>,
+        sink: &mut impl ReadTransportSink,
     ) -> Result<VerifiedAssetReadReceipt> {
         let check = || {
             current.with_current(|a| {
@@ -355,35 +401,41 @@ impl BlobProvider {
         } else {
             None
         };
+        // Declared after the real slot: every armed cleanup runs before that
+        // slot can be returned, including an unwind in a concrete writer.
+        let mut checked = CheckedSink::new(sink, &check);
+        if let Some(lease) = lease {
+            let result = lease.stream_to_completion_with_sink(&asset, &mut checked);
+            if let Some(error) = checked.take_denied() {
+                return Err(error);
+            }
+            let completion = match result {
+                Ok(value) => value,
+                Err(error) => {
+                    let error = BlobError::from(error);
+                    checked.fail_blob(&error);
+                    return Err(error);
+                }
+            };
+            checked.check_final()?;
+            return completion.finish(|| checked.finish()).map_err(stream);
+        }
+        // Preserve the original unleased callback entry; production data HTTP
+        // uses the leased sink path above. It does not gain a tail/phase claim.
         let mut denied = None;
-        let mut output = |bytes: &[u8]| {
+        let result = self.scope.stream_verified_asset(&asset, tick, |bytes| {
             if let Err(error) = check() {
                 denied = Some(error);
                 return Err(io::ErrorKind::PermissionDenied.into());
             }
-            // The canonical World borrow has ended before slow socket IO begins.
-            deliver(Some(bytes))
-        };
-        if let Some(lease) = lease {
-            let result = lease.stream_to_completion(&asset, &mut output);
-            if let Some(error) = denied {
-                return Err(error);
-            }
-            let completion = result?;
-            check()?;
-            // The original decoder, lease and same 512KiB phase survive the
-            // actual terminal callback. The shared TransferSlot is still held
-            // outside it. A TLS carrier must release its real flow backings
-            // inside this callback before it returns; this is not an ACK flag.
-            return completion.finish(|| deliver(None)).map_err(stream);
-        }
-        let result = self.scope.stream_verified_asset(&asset, tick, &mut output);
+            checked.sink_part(bytes)
+        });
         if let Some(error) = denied {
             return Err(error);
         }
         let receipt = result?;
         check()?;
-        deliver(None).map_err(stream)?;
+        checked.finish_unscoped().map_err(stream)?;
         Ok(receipt)
     }
     /// Owner-only maintenance: drains active publications/leases in the real scope.

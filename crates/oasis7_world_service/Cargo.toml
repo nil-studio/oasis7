@@ -5,6 +5,7 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
+oasis7_transport_storage = { path = "../oasis7_transport_storage" }
 oasis7_cas = { path = "../oasis7_cas" }
 oasis7_world_state = { path = "../oasis7_world_state" }
 oasis7_world_projection = { path = "../oasis7_world_projection" }

@@ -269,3 +269,6 @@ fn eof_callback_keeps_real_shared_slot_and_releases_after_failure() {
 mod concurrency;
 #[path = "orthogonal_blob_read_http_late_tests.rs"]
 mod late;
+
+#[path = "orthogonal_blob_header_slot_tests.rs"]
+mod header_slots;

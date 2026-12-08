@@ -516,3 +516,7 @@ mod http;
 
 #[path = "orthogonal_blob_data_http_tests.rs"]
 mod data_http;
+
+#[cfg(target_os = "linux")]
+#[path = "orthogonal_blob_read_sink_tests.rs"]
+mod read_sink;

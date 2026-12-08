@@ -1,0 +1,134 @@
+//! Actual eight startup-credit owners; no per-connection budget is created.
+#[cfg(target_os = "linux")]
+use super::HEADER_CHARGE;
+use super::{HEADER_LIMIT, Result};
+use crate::orthogonal_blob::BlobProvider;
+use oasis7_proto::memory_budget::OrdinaryReservation;
+#[cfg(target_os = "linux")]
+use oasis7_transport_storage::{Account, Buffer};
+use std::{
+    io,
+    ops::Deref,
+    sync::atomic::{AtomicUsize, Ordering},
+};
+
+const SLOTS: usize = 8;
+const ALL: usize = (1 << SLOTS) - 1;
+pub(super) struct HeaderPool {
+    occupied: AtomicUsize,
+    #[cfg(target_os = "linux")]
+    accounts: [Account; SLOTS],
+}
+impl HeaderPool {
+    pub(super) fn new(
+        provider: &BlobProvider,
+        credit: &mut OrdinaryReservation,
+    ) -> std::result::Result<Self, &'static str> {
+        #[cfg(target_os = "linux")]
+        let accounts = {
+            let mut accounts = std::array::from_fn::<_, SLOTS, _>(|_| None);
+            for slot in &mut accounts {
+                let source = credit
+                    .split(HEADER_CHARGE)
+                    .map_err(|_| "HTTP header credit")?;
+                *slot = Some(
+                    provider
+                        .transport_account(source)
+                        .map_err(|_| "HTTP header account")?,
+                );
+            }
+            accounts.map(|value| value.expect("eight initialized header sources"))
+        };
+        #[cfg(not(target_os = "linux"))]
+        let _ = (provider, credit);
+        Ok(Self {
+            occupied: AtomicUsize::new(0),
+            #[cfg(target_os = "linux")]
+            accounts,
+        })
+    }
+    pub(super) fn admit(&self) -> Result<Admission<'_>> {
+        let previous = self
+            .occupied
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |mask| {
+                let free = (!mask) & ALL;
+                (free != 0).then(|| mask | (1 << free.trailing_zeros()))
+            })
+            .map_err(|_| 429_u16)?;
+        let bit = 1 << (((!previous) & ALL).trailing_zeros());
+        Ok(Admission { pool: self, bit })
+    }
+    #[cfg(test)]
+    pub(super) fn active(&self) -> usize {
+        self.occupied.load(Ordering::Acquire).count_ones() as usize
+    }
+}
+/// A real occupied slot in this HTTP owner's fixed pool. Fields are private;
+/// neither a caller bit nor an arbitrary reservation can manufacture one.
+pub(crate) struct Admission<'a> {
+    pool: &'a HeaderPool,
+    bit: usize,
+}
+impl Drop for Admission<'_> {
+    fn drop(&mut self) {
+        self.pool.occupied.fetch_and(!self.bit, Ordering::AcqRel);
+    }
+}
+impl Admission<'_> {
+    pub(super) fn wire(
+        &self,
+        mut work: impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> std::result::Result<WireBuffer, oasis7_transport_storage::Error<io::Error>> {
+        #[cfg(target_os = "linux")]
+        {
+            let account =
+                self.pool.accounts[self.bit.trailing_zeros() as usize].try_clone(&mut work)?;
+            let mut buffer = Buffer::from_account(account);
+            buffer.try_reserve_exact(HEADER_LIMIT, work)?;
+            Ok(WireBuffer::Physical(buffer))
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            // Preserve the old Native path. Darwin std Mutex storage is not
+            // qualified by the Linux inline-control profile.
+            work(1, HEADER_LIMIT as u64).map_err(oasis7_transport_storage::Error::Work)?;
+            Ok(WireBuffer::Legacy(Vec::with_capacity(HEADER_LIMIT)))
+        }
+    }
+}
+pub(crate) enum WireBuffer {
+    #[cfg(target_os = "linux")]
+    Physical(Buffer<u8>),
+    #[cfg(not(target_os = "linux"))]
+    Legacy(Vec<u8>),
+}
+impl Deref for WireBuffer {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Physical(buffer) => buffer.as_slice(),
+            #[cfg(not(target_os = "linux"))]
+            Self::Legacy(buffer) => buffer,
+        }
+    }
+}
+impl WireBuffer {
+    pub(super) fn push(
+        &mut self,
+        byte: u8,
+        work: impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> std::result::Result<(), oasis7_transport_storage::Error<io::Error>> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Physical(buffer) => buffer.try_push(byte, work).map_err(|(error, _)| error),
+            #[cfg(not(target_os = "linux"))]
+            Self::Legacy(buffer) => {
+                let mut work = work;
+                work(1, 1).map_err(oasis7_transport_storage::Error::Work)?;
+                buffer.push(byte);
+                Ok(())
+            }
+        }
+    }
+}

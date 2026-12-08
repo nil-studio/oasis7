@@ -247,40 +247,57 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
     /// terminal delivery themselves. This method does not mint that authority.
     pub(crate) fn serve_transport(&self, output: &mut impl Transport) -> io::Result<()> {
         let mut started = false;
-        let mut cors = String::new();
-        if let Err(status) = self.serve(output, &mut started, &mut cors)
-            && !started
-        {
-            write!(
+        let mut response = read::HeaderResponse::new();
+        read::with_transport_cleanup(output, |output| {
+            let result = self.serve(
                 output,
-                "HTTP/1.1 {status} Rejected\r\n{cors}Content-Length: 0\r\nConnection: close\r\n{}\r\n",
-                if status == 429 {
-                    "Retry-After: 1\r\n"
-                } else {
-                    ""
-                }
-            )?;
-        }
-        Ok(())
+                &mut started,
+                &mut response.cors,
+                &mut response.scope,
+            );
+            if let Some(error) = response.scope.terminal_error.take() {
+                return Err(error);
+            }
+            if let Err(status) = result
+                && !started
+                && output.can_respond()
+            {
+                read::finish_output(output, |output| {
+                    write!(
+                        output,
+                        "HTTP/1.1 {status} Rejected\r\n{}Content-Length: 0\r\nConnection: close\r\n{}\r\n",
+                        response.cors,
+                        if status == 429 {
+                            "Retry-After: 1\r\n"
+                        } else {
+                            ""
+                        }
+                    )
+                })?;
+            }
+            Ok(())
+        })
     }
-    fn serve(
-        &self,
+    fn serve<'s>(
+        &'s self,
         output: &mut impl Transport,
         started: &mut bool,
         cors: &mut String,
+        header: &mut read::HeaderScope<'s>,
     ) -> Result<()> {
         // Lazy expiry also precedes GET/OPTIONS, so stale pending tickets cannot deny a new flow.
-        let admission = self.get.admit()?;
+        header.admission = Some(self.get.admit()?);
         self.cleanup()?;
-        let bytes = read::read_head(output)?;
+        let bytes = read::read_head(output, header)?;
         let head = read::parse_head(&bytes, &self.get.origins, cors, true)?;
         if head.path != PRESIGN_PATH && head.path != UPLOAD_PATH {
             let request = read::get_request(head)?;
             drop(bytes);
             return self
                 .get
-                .serve_read(output, started, cors, request, admission, true);
+                .serve_read(output, started, cors, request, header, true);
         }
+        let admission = &mut header.admission;
         if head.method == "OPTIONS" {
             preflight(&head)?;
             let allowed = if head.path == UPLOAD_PATH {
@@ -292,7 +309,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             drop(bytes);
             read::no_extra(output)?;
             *started = true;
-            write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: {allowed}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|_| 408_u16)?;
+            read::finish_output(output, |output| write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: {allowed}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")).map_err(|_| 408_u16)?;
             return Ok(());
         }
         if head.method != "POST" {
@@ -399,7 +416,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 .provider
                 .start_upload(self.get.current, permit)
                 .map_err(read::storage)?;
-            drop(admission);
+            drop(admission.take());
             let total = authority.request().byte_len;
             let depth = depth(total);
             let chunks = (total as usize).div_ceil(CHUNK_BYTES);
@@ -439,7 +456,6 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 .map_err(read::storage)?;
             claim.finish(Phase::Completed)?;
         } else {
-            let mut admission = Some(admission);
             match self
                 .get
                 .provider
@@ -500,12 +516,14 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         }
         output.remaining()?;
         *started = true;
-        write!(
-            output,
-            "HTTP/1.1 200 OK\r\n{cors}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-            bytes.len()
-        )?;
-        output.write_all(&bytes)
+        read::finish_output(output, |output| {
+            write!(
+                output,
+                "HTTP/1.1 200 OK\r\n{cors}Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                bytes.len()
+            )?;
+            output.write_all(&bytes)
+        })
     }
 }
 fn random() -> std::result::Result<[u8; 32], String> {
