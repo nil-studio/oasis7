@@ -233,6 +233,70 @@ class NativeLibraryComplementCfg(_ScopeFixtureBase):
                     selector.select(config, base, head, profile='pr-fast')
 
 
+class NativeTransportStorageCfg(_ScopeFixtureBase):
+    PACKAGE = 'oasis7_transport_storage'
+    ROOT = 'crates/oasis7_transport_storage/src/lib.rs'
+    LEAF = 'crates/oasis7_transport_storage/src/account.rs'
+
+    def fixture(self, gate='all(test, target_os = "linux")', registered=True):
+        # The production Account's prepaid source is Linux-only because its
+        # pinned std Mutex storage is inline there. Keep this actual cfg rather
+        # than making it portable to bypass the selector.
+        trusted = json.loads((HERE / 'ci-required-scope.json').read_text())
+        self.assertIn(self.PACKAGE, trusted['native_default_test_packages'])
+        config = self.fast_config()
+        config['native_default_test_packages'] = (
+            trusted['native_default_test_packages'] if registered else [])
+        config['groups'].append('workspace_support')
+        config['resources']['workspace_support'] = []
+        config['package_groups'][self.PACKAGE] = ['workspace_support']
+        config['package_capabilities_version'] = trusted['package_capabilities_version']
+        config['package_capabilities'] = {
+            package: {'ordinary_package': True} for package in ('core', 'consumer', 'other')}
+        config['package_capabilities'][self.PACKAGE] = copy.deepcopy(
+            trusted['package_capabilities'][self.PACKAGE])
+        for package in config['oasis7_required_wasm_packages']:
+            config['package_capabilities'][package]['required_wasm_build'] = True
+        if not registered:
+            config['package_capabilities'].pop(self.PACKAGE)
+            config['package_groups'][self.PACKAGE] = ['other']
+        config['package_capabilities'] = dict(sorted(config['package_capabilities'].items()))
+        self.write('crates/oasis7_transport_storage/Cargo.toml',
+                   '[package]\nname="oasis7_transport_storage"\nversion="0.1.0"\n')
+        self.write(self.ROOT, 'mod account;\n')
+        self.write(self.LEAF, '')
+        base = self.commit()
+        self.write(self.LEAF,
+                   '#[cfg(' + gate + ')]\nmod tests { #[test] fn prepaid_credit() {} }\n')
+        return config, base, self.commit()
+
+    def test_registered_native_storage_selects_its_linux_account_banks(self):
+        config, base, head = self.fixture()
+        plan = selector.select(config, base, head, profile='pr-fast')
+        self.assertIn('workspace_support', plan['groups'], plan['reasons'])
+        self.assertIn(self.PACKAGE, plan['workspace_support_profiles'])
+        self.assertIn(self.PACKAGE,
+                      plan['workspace_support_execution_contract']['partitions']['other'])
+        self.assertNotIn(self.PACKAGE, plan.get('oasis7_required_packages', ()))
+
+    def test_unregistered_native_storage_does_not_gain_linux_target_knowledge(self):
+        config, base, head = self.fixture(registered=False)
+        # Native target knowledge comes from the imported trusted baseline,
+        # not a source-side policy field. Reproduce the pre-registration
+        # inventory instead of treating the empty caller list as a revocation.
+        old_inventory = selector.NATIVE_DEFAULT_TEST_PACKAGES - {self.PACKAGE}
+        with patch.object(selector, 'NATIVE_DEFAULT_TEST_PACKAGES', old_inventory):
+            with self.assertRaisesRegex(selector.TestPolicyError,
+                                        'validated test feature combinations'):
+                selector.select(config, base, head, profile='pr-fast')
+
+    def test_native_storage_registration_does_not_authorize_unknown_cfg(self):
+        config, base, head = self.fixture('all(test, target_os = "linux", unknown)')
+        with self.assertRaisesRegex(selector.TestPolicyError,
+                                    'validated test feature combinations'):
+            selector.select(config, base, head, profile='pr-fast')
+
+
 class LocalStatementCfgOwners(unittest.TestCase):
     PATH = 'crates/oasis7_chain_runtime/src/host/execution_bridge/tests/qa_conformance/application_stream_boundaries.rs'
     BEFORE = ('#[test] fn existing() {}\n'
