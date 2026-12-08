@@ -309,7 +309,7 @@ pub fn split_agent_claim_spend(
         .map_err(|failure| failure.to_string())
 }
 
-fn checked_claim_spend(
+pub(crate) fn checked_claim_spend(
     slot_index: u8,
     liquid_balance: u64,
     restricted_balance: u64,

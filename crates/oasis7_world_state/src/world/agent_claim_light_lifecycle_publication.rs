@@ -161,50 +161,13 @@ impl PreparedAgentClaimLightLifecycle {
                 .apply(&mut claim);
                 activity.last_active = now;
             }
-            DomainEvent::AgentClaimEnteredGrace {
-                delinquent_since_epoch,
-                grace_deadline_epoch,
-                upkeep_arrears_amount,
-                ..
-            } => {
-                if claim.claim_owner_id != *claimer_agent_id {
-                    return Err(invalid(format!(
-                        "agent claim grace owner mismatch: target={} owner={} claimer={}",
-                        target_agent_id, claim.claim_owner_id, claimer_agent_id
-                    )));
-                }
-                if *upkeep_arrears_amount == 0 {
-                    return Err(invalid(format!(
-                        "agent claim grace arrears must be positive: target={target_agent_id}"
-                    )));
-                }
-                if *grace_deadline_epoch < *delinquent_since_epoch {
-                    return Err(invalid(format!(
-                        "agent claim grace epoch mismatch: target={} delinquent={} deadline={}",
-                        target_agent_id, delinquent_since_epoch, grace_deadline_epoch
-                    )));
-                }
-                claim.delinquent_since_epoch = Some(*delinquent_since_epoch);
-                claim.grace_deadline_epoch = Some(*grace_deadline_epoch);
-            }
-            DomainEvent::AgentClaimIdleWarning {
-                warning_emitted_at_epoch,
-                forced_reclaim_at_epoch,
-                ..
-            } => {
-                if claim.claim_owner_id != *claimer_agent_id {
-                    return Err(invalid(format!(
-                        "agent claim idle warning owner mismatch: target={} owner={} claimer={}",
-                        target_agent_id, claim.claim_owner_id, claimer_agent_id
-                    )));
-                }
-                if *forced_reclaim_at_epoch < *warning_emitted_at_epoch {
-                    return Err(invalid(format!(
-                        "agent claim idle warning epoch mismatch: target={} warning={} forced={}",
-                        target_agent_id, warning_emitted_at_epoch, forced_reclaim_at_epoch
-                    )));
-                }
-                claim.idle_warning_emitted_at_epoch = Some(*warning_emitted_at_epoch);
+            DomainEvent::AgentClaimEnteredGrace { .. }
+            | DomainEvent::AgentClaimIdleWarning { .. } => {
+                super::agent_claim_nonterminal_replay::prepare_claim_grace_or_warning(
+                    event, &claim,
+                )
+                .map_err(|reason| invalid(reason.to_string()))?
+                .apply(&mut claim);
             }
             _ => unreachable!("event kind checked above"),
         }
