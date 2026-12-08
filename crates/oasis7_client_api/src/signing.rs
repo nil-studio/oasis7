@@ -67,24 +67,7 @@ impl MainTokenTransfer {
     }
 
     pub fn signature_prefix(&self) -> &'static str {
-        if self.uses_v2_context() {
-            MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX
-        } else {
-            MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V1_PREFIX
-        }
-    }
-
-    fn uses_v2_context(&self) -> bool {
-        self.chain_id.is_some()
-            || self.network_id.is_some()
-            || self.tx_version.is_some()
-            || self.tx_type.is_some()
-            || self.valid_until_unix_ms.is_some()
-            || self
-                .asset_id
-                .as_deref()
-                .is_some_and(|value| value != "main_token")
-            || self.memo.is_some()
+        MainTokenTransferSigningData::from(self).signature_prefix()
     }
 }
 
@@ -168,8 +151,8 @@ enum MainTokenTransferAction<'a> {
     TransferMainToken(MainTokenTransferSigningData<'a>),
 }
 
-#[derive(Debug, Serialize)]
-struct MainTokenTransferSigningData<'a> {
+#[derive(Debug, Clone, Copy, Serialize)]
+pub(super) struct MainTokenTransferSigningData<'a> {
     from_account_id: &'a str,
     to_account_id: &'a str,
     amount: u64,
@@ -198,19 +181,9 @@ struct MainTokenTransferSigningData<'a> {
     client_request_id: Option<&'a str>,
 }
 
-pub fn build_main_token_transfer_signing_payload(
-    transfer: &MainTokenTransfer,
-    account_id: &str,
-    signer_public_key_hex: &str,
-) -> Result<Vec<u8>, ClientSigningError> {
-    let account_id = normalize_required(account_id, "main token auth account_id")?;
-    let public_key = normalize_public_key(signer_public_key_hex)?;
-    let envelope = MainTokenTransferSigningEnvelope {
-        version: MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION,
-        operation: "transfer_main_token",
-        account_id: account_id.as_str(),
-        public_key: public_key.as_str(),
-        action: MainTokenTransferAction::TransferMainToken(MainTokenTransferSigningData {
+impl<'a> From<&'a MainTokenTransfer> for MainTokenTransferSigningData<'a> {
+    fn from(transfer: &'a MainTokenTransfer) -> Self {
+        Self {
             from_account_id: transfer.from_account_id.as_str(),
             to_account_id: transfer.to_account_id.as_str(),
             amount: transfer.amount,
@@ -226,7 +199,94 @@ pub fn build_main_token_transfer_signing_payload(
             fee_asset_id: transfer.fee_asset_id.as_deref(),
             application_payload_hash: transfer.application_payload_hash.as_deref(),
             client_request_id: transfer.client_request_id.as_deref(),
-        }),
+
+        }
+    }
+}
+
+impl<'a> MainTokenTransferSigningData<'a> {
+    pub(super) fn from_runtime_action(action: &'a oasis7_agent_api::world_action::Action) -> Option<Self> {
+        let oasis7_agent_api::world_action::Action::TransferMainToken {
+            from_account_id,
+            to_account_id,
+            amount,
+            nonce,
+            asset_id,
+            memo,
+            chain_id,
+            network_id,
+            tx_version,
+            tx_type,
+            valid_until_unix_ms,
+            max_fee,
+            fee_asset_id,
+            application_payload_hash,
+            client_request_id,
+        } = action
+        else {
+            return None;
+        };
+        Some(Self {
+            from_account_id: from_account_id.as_str(),
+            to_account_id: to_account_id.as_str(),
+            amount: *amount,
+            nonce: *nonce,
+            asset_id: asset_id.as_deref(),
+            memo: memo.as_deref(),
+            chain_id: chain_id.as_deref(),
+            network_id: network_id.as_deref(),
+            tx_version: *tx_version,
+            tx_type: tx_type.as_deref(),
+            valid_until_unix_ms: *valid_until_unix_ms,
+            max_fee: *max_fee,
+            fee_asset_id: fee_asset_id.as_deref(),
+            application_payload_hash: application_payload_hash.as_deref(),
+            client_request_id: client_request_id.as_deref(),
+        })
+    }
+
+    pub(super) fn signature_prefix(&self) -> &'static str {
+        if self.uses_v2_context() {
+            MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX
+        } else {
+            MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V1_PREFIX
+        }
+    }
+
+    fn uses_v2_context(&self) -> bool {
+        self.chain_id.is_some()
+            || self.network_id.is_some()
+            || self.tx_version.is_some()
+            || self.tx_type.is_some()
+            || self.valid_until_unix_ms.is_some()
+            || self
+                .asset_id
+                .is_some_and(|value| value != "main_token")
+            || self.memo.is_some()
+    }
+}
+
+pub fn build_main_token_transfer_signing_payload(
+    transfer: &MainTokenTransfer,
+    account_id: &str,
+    signer_public_key_hex: &str,
+) -> Result<Vec<u8>, ClientSigningError> {
+    build_transfer_signing_payload_borrowed(transfer.into(), account_id, signer_public_key_hex)
+}
+
+pub(super) fn build_transfer_signing_payload_borrowed(
+    transfer: MainTokenTransferSigningData<'_>,
+    account_id: &str,
+    signer_public_key_hex: &str,
+) -> Result<Vec<u8>, ClientSigningError> {
+    let account_id = normalize_required(account_id, "main token auth account_id")?;
+    let public_key = normalize_public_key(signer_public_key_hex)?;
+    let envelope = MainTokenTransferSigningEnvelope {
+        version: MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION,
+        operation: "transfer_main_token",
+        account_id: account_id.as_str(),
+        public_key: public_key.as_str(),
+        action: MainTokenTransferAction::TransferMainToken(transfer),
     };
     serde_json::to_vec(&envelope).map_err(|err| {
         ClientSigningError::InvalidRequest(format!(
@@ -257,6 +317,15 @@ pub fn sign_main_token_transfer(
     signer_public_key_hex: &str,
     signer_private_key_hex: &str,
 ) -> Result<MainTokenActionAuthProof, ClientSigningError> {
+    sign_transfer_borrowed(transfer.into(), account_id, signer_public_key_hex, signer_private_key_hex)
+}
+
+pub(super) fn sign_transfer_borrowed(
+    transfer: MainTokenTransferSigningData<'_>,
+    account_id: &str,
+    signer_public_key_hex: &str,
+    signer_private_key_hex: &str,
+) -> Result<MainTokenActionAuthProof, ClientSigningError> {
     let account_id = normalize_required(account_id, "main token auth account_id")?;
     let public_key = normalize_public_key(signer_public_key_hex)?;
     if transfer.from_account_id.trim() != account_id {
@@ -280,7 +349,7 @@ pub fn sign_main_token_transfer(
             "main token auth signer public key does not match private key: expected={expected_public_key} actual={public_key}"
         )));
     }
-    let payload = build_main_token_transfer_signing_payload(
+    let payload = build_transfer_signing_payload_borrowed(
         transfer,
         account_id.as_str(),
         public_key.as_str(),
@@ -354,6 +423,13 @@ pub fn verify_main_token_transfer_signature(
     transfer: &MainTokenTransfer,
     proof: &MainTokenActionAuthProof,
 ) -> Result<VerifiedMainTokenActionAuth, ClientSigningError> {
+    verify_transfer_borrowed(transfer.into(), proof)
+}
+
+pub(super) fn verify_transfer_borrowed(
+    transfer: MainTokenTransferSigningData<'_>,
+    proof: &MainTokenActionAuthProof,
+) -> Result<VerifiedMainTokenActionAuth, ClientSigningError> {
     if proof.scheme != MainTokenActionAuthScheme::Ed25519 {
         return Err(ClientSigningError::InvalidRequest(
             "main token transfer verification requires ed25519 proof".into(),
@@ -394,7 +470,7 @@ pub fn verify_main_token_transfer_signature(
             "parse main token auth public key failed: {err}"
         ))
     })?;
-    let payload = build_main_token_transfer_signing_payload(
+    let payload = build_transfer_signing_payload_borrowed(
         transfer,
         account_id.as_str(),
         public_key.as_str(),
