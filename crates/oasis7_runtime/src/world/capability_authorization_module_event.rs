@@ -48,6 +48,7 @@ enum Domain {
     Rule(u64),
     ActionOverride(u64),
     StageS1Authority(u64),
+    GovernedRegistry,
 }
 
 impl Domain {
@@ -58,7 +59,9 @@ impl Domain {
             | Self::ActionOverride(action_id) => {
                 event.caused_by == Some(CausedBy::Action(action_id))
             }
-            Self::Ordinary | Self::Charge | Self::StageS1Authority(_) => event.caused_by.is_none(),
+            Self::Ordinary | Self::Charge | Self::StageS1Authority(_) | Self::GovernedRegistry => {
+                event.caused_by.is_none()
+            }
         }
     }
 
@@ -73,6 +76,7 @@ impl Domain {
                     | WorldEventBody::ModuleCallFailed(_)
             ),
             Self::Charge => matches!(body, WorldEventBody::ModuleRuntimeCharged(_)),
+            Self::GovernedRegistry => matches!(body, WorldEventBody::ModuleEvent(_)),
             Self::StageS1Authority(commit_tick) => matches!(
                 body,
                 WorldEventBody::CapabilityAuthorization(
@@ -264,6 +268,31 @@ impl TrustedCommandStage<'_> {
             Domain::ActionOverride(action_id),
             |_, _| Ok(()),
             |_, _| Ok(()),
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_governed_module_event_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&mut Self, &ModuleEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::GovernedRegistry,
+            |_, _| Ok(()),
+            |stage, body| {
+                let WorldEventBody::ModuleEvent(event) = body else {
+                    return Err(PagedActionError::Invalid("governed module event body"));
+                };
+                apply(stage, event)
+            },
         )
     }
 
