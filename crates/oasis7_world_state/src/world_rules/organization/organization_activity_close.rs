@@ -10,7 +10,7 @@ use std::mem::size_of;
 
 #[path = "organization_activity_close_facts.rs"]
 mod facts;
-pub(super) use facts::{activity_watermark, latest_contract};
+pub(super) use facts::{activity_watermark, catalogue_size, latest_contract};
 
 /// Borrow earlier accepted effects. The settlement producer owns the contract,
 /// receipt and pause decisions. This view does not produce those facts.
@@ -18,6 +18,12 @@ pub(super) use facts::{activity_watermark, latest_contract};
 pub enum OrganizationActivityStage<'a> {
     Registration(&'a OrganizationRegistrationDelta),
     Close(&'a OrganizationActivityCloseDelta),
+    Case(&'a OrganizationCaseDelta),
+    /// An accepted update at the authoritative continuity asset map key.
+    Asset {
+        key: &'a str,
+        row: &'a OrganizationManifestAssetV1,
+    },
     EconomicContract {
         key: &'a str,
         row: &'a EconomicContractState,
@@ -324,7 +330,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 let Some(_key) = prepare_commit(read, input, &mut meter)? else {
                     return Ok(None);
                 };
-                check_organization_binding(read, input, organization_id, &mut meter)?;
+                check_organization_binding(read, input, Some(organization_id), &mut meter)?;
                 if *through_world_tick != now {
                     return Err(invalid("organization_activity_close_not_current_tick").into());
                 }
@@ -365,4 +371,4 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 
 #[cfg(test)]
 #[path = "organization_activity_close_tests.rs"]
-mod tests;
+pub(super) mod tests;

@@ -1,8 +1,6 @@
 use super::*;
 #[path = "organization_continuity_availability_commands.rs"]
 pub(super) mod availability_commands;
-#[path = "organization_continuity_case_commands.rs"]
-mod case_commands;
 #[path = "organization_continuity_handoff_commands.rs"]
 mod handoff_commands;
 #[path = "organization_continuity_registration_commands.rs"]
@@ -18,12 +16,15 @@ pub fn apply_continuity_command(
     continuity: &mut OrganizationContinuityStateV1,
     actor: &str,
     key: &str,
-    command: &Command,
+    outer: &WorldRuleCommandV1,
     now: u64,
     world_binding: &str,
     is_system_event: bool,
     ledgers: &mut BTreeMap<MaterialLedgerId, BTreeMap<String, i64>>,
 ) -> Result<String, WorldError> {
+    let WorldRuleCommandV1::OrganizationContinuity { command } = outer else {
+        unreachable!("organization continuity command")
+    };
     if world_binding.trim().is_empty() {
         return Err(invalid("world_binding_required"));
     }
@@ -71,9 +72,9 @@ pub fn apply_continuity_command(
         Command::OpenDormancyCase { .. }
         | Command::OpenVoluntaryCase { .. }
         | Command::AdvancePhase { .. }
-        | Command::PublishNotice { .. } => case_commands::apply_continuity_case_command(
-            state, rules, continuity, actor, key, command, now,
-        ),
+        | Command::PublishNotice { .. } => {
+            cases::apply_hot_case(state, rules, continuity, actor, key, outer, now)
+        }
         Command::SubmitSuccessor { .. } | Command::CommitHandoff { .. } => {
             handoff_commands::apply_continuity_handoff_command(
                 state, continuity, actor, key, command, now,

@@ -155,9 +155,10 @@ fn validate_owners<'a>(
     Ok((owners, fee))
 }
 
-fn check_approval(
+pub(in super::super) fn check_approval(
     read: OrganizationAvailabilityRead<'_>,
-    request: RegistrationRequest<'_>,
+    actor: &str,
+    command: &WorldRuleCommandV1,
     proposal: &str,
     meter: &mut Meter<'_>,
 ) -> Result<()> {
@@ -165,7 +166,7 @@ fn check_approval(
     let proposal = read
         .governance_proposal(proposal, meter)?
         .ok_or_else(|| invalid("governance_proposal_missing"))?;
-    let wire = crate::util::measure_json_with_work_v1(request.command, meter.work)?;
+    let wire = crate::util::measure_json_with_work_v1(command, meter.work)?;
     // The closed native binding clones the command, clears the proposal key,
     // constructs typed JSON and prefixes its String. The source JSON bounds
     // string payloads and token counts for this allocation profile.
@@ -178,9 +179,9 @@ fn check_approval(
         wire.saturating_mul(12),
         scratch
             .saturating_add(proposal.description.len())
-            .saturating_add(request.actor.len()),
+            .saturating_add(actor.len()),
     )?;
-    crate::world_rules::require_governance_binding(proposal, request.actor, request.command)?;
+    crate::world_rules::require_governance_binding(proposal, actor, command)?;
     Ok(())
 }
 
@@ -293,7 +294,13 @@ fn enable(
         return Err(invalid("organization_charter_binding_mismatch").into());
     }
     let (owners, _owner_scratch_fee) = validate_owners(read, alliance, &parsed, meter)?;
-    check_approval(read, request, governance_proposal_key, meter)?;
+    check_approval(
+        read,
+        request.actor,
+        request.command,
+        governance_proposal_key,
+        meter,
+    )?;
     let manifest = read_manifest(read.world, read.rules, organization_id, meter)?;
     let asset_count = manifest.rows().len();
     if asset_count > MAX_ASSETS_PER_REGISTRATION {
@@ -495,20 +502,8 @@ fn register_activity(
         return Err(denied().into());
     }
     let continuity = read.rules.map(|rules| &rules.organization_continuity);
-    if let Some(continuity) = continuity {
-        meter.scan(continuity.cases.len())?;
-        for case in continuity.cases.values() {
-            meter.charge(1, organization_id.len())?;
-            if case.organization_id == *organization_id
-                && !matches!(
-                    case.phase,
-                    OrganizationContinuityPhaseV1::Resolved
-                        | OrganizationContinuityPhaseV1::Cancelled
-                )
-            {
-                return Err(denied().into());
-            }
-        }
+    if cases::has_open_case(read, continuity, organization_id, meter)? {
+        return Err(denied().into());
     }
     let contract = activity_close::latest_contract(read, contract_id, meter)?
         .ok_or_else(|| invalid("organization_activity_contract_missing"))?;
@@ -557,7 +552,13 @@ fn register_activity(
     {
         return Err(invalid("organization_activity_counterparty_not_external").into());
     }
-    check_approval(read, request, governance_proposal_key, meter)?;
+    check_approval(
+        read,
+        request.actor,
+        request.command,
+        governance_proposal_key,
+        meter,
+    )?;
 
     let watermark = activity_close::activity_watermark(read, registration, organization_id, meter)?;
     let start_observation = watermark
