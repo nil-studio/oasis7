@@ -11,16 +11,23 @@ use std::mem::size_of;
 
 #[path = "organization_case_facts.rs"]
 mod facts;
+#[path = "organization_continuity_handoff_commands.rs"]
+mod handoff;
 #[path = "organization_continuity_case_commands.rs"]
 mod reducer;
+#[path = "organization_successor_facts.rs"]
+mod successor_facts;
 use facts::CaseFacts;
 pub(super) use facts::{CaseView, for_each_case, has_open_case};
+pub(super) use handoff::hot_candidate_still_qualified;
 
 #[derive(Debug)]
 pub enum OrganizationCaseChange {
     Open(Box<OrganizationContinuityCaseV1>),
     Notice(OrganizationNoticeChange),
     Advance(OrganizationPhaseChange),
+    Successor(OrganizationSuccessorChange),
+    Handoff(OrganizationHandoffChange),
 }
 
 #[derive(Debug)]
@@ -41,6 +48,24 @@ pub struct OrganizationPhaseChange {
     pub candidate_window_starts_at_clock: Option<u64>,
     pub protection_ends_at_clock: Option<u64>,
     pub resumed_activity_receipt: Option<String>,
+    pub stage_receipt: String,
+}
+
+#[derive(Debug)]
+pub struct OrganizationSuccessorChange {
+    pub candidate_key: String,
+    pub candidate: Box<OrganizationSuccessorCandidateV1>,
+    pub revision: u64,
+    pub stage_receipt: String,
+}
+
+#[derive(Debug)]
+pub struct OrganizationHandoffChange {
+    pub previous_candidate_id: Option<String>,
+    pub candidate_id: String,
+    pub scope_refs: BTreeSet<String>,
+    pub expires_at_clock: u64,
+    pub revision: u64,
     pub stage_receipt: String,
 }
 
@@ -114,6 +139,37 @@ impl OrganizationCaseChange {
                 }
                 row.stage_receipts.push(change.stage_receipt);
             }
+            Self::Successor(change) => {
+                let row = continuity
+                    .cases
+                    .get_mut(&key)
+                    .expect("validated successor case");
+                row.candidates
+                    .insert(change.candidate_key, *change.candidate);
+                row.revision = change.revision;
+                row.stage_receipts.push(change.stage_receipt);
+            }
+            Self::Handoff(change) => {
+                let row = continuity
+                    .cases
+                    .get_mut(&key)
+                    .expect("validated handoff case");
+                if let Some(previous) = change.previous_candidate_id.as_deref()
+                    && let Some(previous) = row.candidates.get_mut(previous)
+                {
+                    previous.appointed = false;
+                }
+                row.candidates
+                    .get_mut(&change.candidate_id)
+                    .expect("validated successor")
+                    .appointed = true;
+                row.handoff_candidate_id = Some(change.candidate_id);
+                row.handoff_scope_refs = change.scope_refs;
+                row.handoff_expires_at_clock = Some(change.expires_at_clock);
+                row.phase = OrganizationContinuityPhaseV1::Protected;
+                row.revision = change.revision;
+                row.stage_receipts.push(change.stage_receipt);
+            }
         }
     }
 }
@@ -136,9 +192,10 @@ impl<'a> CaseRequest<'a> {
 
     fn case_key(self) -> &'a str {
         match self.subject() {
-            Command::AdvancePhase { case_id, .. } | Command::PublishNotice { case_id, .. } => {
-                case_id
-            }
+            Command::AdvancePhase { case_id, .. }
+            | Command::PublishNotice { case_id, .. }
+            | Command::SubmitSuccessor { case_id, .. }
+            | Command::CommitHandoff { case_id, .. } => case_id,
             _ => self.key,
         }
     }
@@ -146,6 +203,8 @@ impl<'a> CaseRequest<'a> {
     fn result_id(self) -> &'a str {
         match self.subject() {
             Command::AdvancePhase { case_id, .. } => case_id,
+            Command::SubmitSuccessor { candidate_id, .. }
+            | Command::CommitHandoff { candidate_id, .. } => candidate_id,
             _ => self.key,
         }
     }
@@ -174,6 +233,8 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                         | Command::OpenVoluntaryCase { .. }
                         | Command::AdvancePhase { .. }
                         | Command::PublishNotice { .. }
+                        | Command::SubmitSuccessor { .. }
+                        | Command::CommitHandoff { .. }
                 )
             }) else {
                 return Ok(Err(
@@ -203,7 +264,9 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                         organization_id, ..
                     } => Some(organization_id.as_str()),
                     Command::AdvancePhase { case_id, .. }
-                    | Command::PublishNotice { case_id, .. } => facts
+                    | Command::PublishNotice { case_id, .. }
+                    | Command::SubmitSuccessor { case_id, .. }
+                    | Command::CommitHandoff { case_id, .. } => facts
                         .get_case(case_id, &mut meter)?
                         .map(|case| case.row.organization_id.as_str()),
                     _ => unreachable!("filtered organization case command"),
@@ -325,3 +388,7 @@ pub(super) fn apply_hot_case(
 #[cfg(test)]
 #[path = "organization_cases_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "organization_successor_tests.rs"]
+mod successor_tests;

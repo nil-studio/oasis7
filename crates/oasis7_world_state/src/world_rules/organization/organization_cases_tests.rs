@@ -11,7 +11,7 @@ use registration::tests::{
 
 const LIMIT: usize = 1 << 24;
 
-fn install_case(world: &mut WorldState, delta: OrganizationCaseDelta) {
+pub(super) fn install_case(world: &mut WorldState, delta: OrganizationCaseDelta) {
     let rules = world.world_rules.as_mut().unwrap();
     delta
         .change
