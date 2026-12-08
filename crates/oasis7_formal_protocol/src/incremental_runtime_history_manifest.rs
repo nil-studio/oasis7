@@ -157,9 +157,9 @@ impl RuntimeHistoryManifestV1 {
 }
 
 // Frozen from the original WorldState writer; shared by signed endpoint fixtures.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 pub const FROZEN_GEN_RUNTIME_HISTORY_V1: &[u8; RUNTIME_HISTORY_MANIFEST_BYTES_V1] =
-    include_bytes!("../tests/fixtures/runtime_history/gen.bin");
+    oasis7_formal_fixture_source::FROZEN_GEN_RUNTIME_HISTORY_V1;
 
 #[cfg(test)]
 #[path = "incremental_runtime_history_manifest_tests.rs"]
