@@ -314,19 +314,24 @@ impl PreparedProposal {
                     },
                 )
                 .map_err(VoteReplayError::into_world_error)?;
-                let mut next = state.governance_votes.get(proposal_key).cloned().unwrap_or_else(
-                    || GovernanceVoteState {
+                let mut next = state
+                    .governance_votes
+                    .get(proposal_key)
+                    .cloned()
+                    .unwrap_or_else(|| GovernanceVoteState {
                         proposal_key: proposal_key.clone(),
                         votes_by_agent: BTreeMap::new(),
                         tallies: BTreeMap::new(),
                         total_weight: 0,
                         last_updated_at: now,
-                    },
-                );
+                    });
                 if let Some(change) = plan.previous_tally {
                     match change.amount {
                         Some(value) => {
-                            *next.tallies.get_mut(change.option).expect("planned previous tally") = value;
+                            *next
+                                .tallies
+                                .get_mut(change.option)
+                                .expect("planned previous tally") = value;
                         }
                         None => {
                             next.tallies.remove(change.option);
