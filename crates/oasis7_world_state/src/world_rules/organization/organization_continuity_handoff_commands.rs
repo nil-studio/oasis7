@@ -217,7 +217,7 @@ pub(super) fn submit(
     ))
 }
 
-fn still_qualified(
+pub(super) fn still_qualified(
     facts: CaseFacts<'_>,
     registration: &OrganizationRegistrationV1,
     case: CaseView<'_>,
@@ -262,32 +262,6 @@ fn still_qualified(
         (listed(registration, id, meter)? && facts.controller(registration, id, meter)?)
             || member_qualified(facts, registration, case, id, meter)?,
     )
-}
-
-pub(in super::super) fn hot_candidate_still_qualified(
-    state: &WorldState,
-    continuity: &OrganizationContinuityStateV1,
-    registration: &OrganizationRegistrationV1,
-    case: &OrganizationContinuityCaseV1,
-    candidate: &OrganizationSuccessorCandidateV1,
-    clock: u64,
-) -> bool {
-    still_qualified(
-        CaseFacts {
-            read: OrganizationAvailabilityRead::from_world(state),
-            continuity: Some(continuity),
-            manifest_rules: state.world_rules.as_ref(),
-        },
-        registration,
-        CaseView::from_row(case),
-        candidate,
-        clock,
-        &mut Meter {
-            work: &mut |_, _| Ok(()),
-            memory: None,
-        },
-    )
-    .unwrap_or(false)
 }
 
 fn next_candidate<'a>(
