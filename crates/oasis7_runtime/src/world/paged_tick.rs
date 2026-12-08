@@ -58,6 +58,9 @@ pub(in crate::world) mod module_read_view;
 pub(in crate::world) mod module_selection;
 #[path = "paged_tick_product_validation.rs"]
 mod product_validation;
+// dark: #8600
+#[path = "paged_tick_organization.rs"]
+mod organization;
 #[path = "paged_tick_proposal_prepare.rs"]
 mod proposal_prepare;
 #[path = "paged_tick_recipe.rs"]
@@ -94,6 +97,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     governance: governance_rows::GovernanceRows<'frame>,
     contracts: economic_contracts::ContractRows<'frame>,
     modules: module_read_view::ModuleRows<'frame>,
+    organization: organization::OrganizationRows<'frame>,
     claims: claims::ClaimRows<'frame>,
     _fee: MemoryReservation,
 }
@@ -109,7 +113,7 @@ where
         control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
     ) -> Result<Self, PagedActionError> {
         let state = owner.state();
-        let (clock, governance, modules, fee) = control.with_io(|tx, source, _, ctx| {
+        let (clock, governance, modules, organization, fee) = control.with_io(|tx, source, _, ctx| {
             tx.contribute(|tx| {
                 ctx.contribute(|ctx| {
                     ctx.qualify_owned_control_allocations()?;
@@ -150,10 +154,16 @@ where
                         .reserve(size_of::<Self>(), MemoryClass::Ordinary)?;
                     let governance = governance_rows::GovernanceRows::new(&state.world, ctx)?;
                     let modules = module_read_view::ModuleRows::new(&state.world, ctx)?;
+                    let organization = organization::OrganizationRows::new(
+                        &state.world,
+                        tx.parent_fence(),
+                        ctx,
+                    )?;
                     Ok((
                         TickClockDelta::ordinary_after(state.world.state.time),
                         governance,
                         modules,
+                        organization,
                         fee,
                     ))
                 })
@@ -175,6 +185,7 @@ where
             governance,
             contracts: economic_contracts::ContractRows::new(&state.world.state, &state.memory),
             modules,
+            organization,
             claims: claims::ClaimRows::new(&state.world.state, &state.memory),
             _fee: fee,
         })
