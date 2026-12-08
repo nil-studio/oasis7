@@ -14,7 +14,8 @@ import sys
 # __pycache__ files before cache_begin that a clean consumer cannot restore.
 sys.dont_write_bytecode = True
 
-BINS = ("oasis7_chain_runtime", "oasis7_game_launcher", "oasis7_viewer_live", "oasis7_game_client")
+BINS = ("oasis7_chain_runtime", "oasis7_game_launcher", "oasis7_viewer_live",
+        "oasis7_local_server", "oasis7_game_client")
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("ecs_skill_release", ROOT / "scripts/package-ecs-skills.py")
 skills = importlib.util.module_from_spec(spec)

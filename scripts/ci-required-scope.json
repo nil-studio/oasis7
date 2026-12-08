@@ -172,6 +172,9 @@
       "oasis7_world_service"
     ]
   },
+  "ordinary_required_companions": {
+    "oasis7_chain_runtime": {"host_api": ["oasis7_local_server"]}
+  },
   "ordinary_harness_costs": {
     "version": 1,
     "fallback_ms": 60000,

@@ -3785,6 +3785,13 @@ def annotate_ordinary_companion_executables(binaries):
                 and entry.get('target_kind') == ['test']
                 and (set(entry.get('tests', ())) - set(entry.get('ignored_tests', ())))):
             tests_by_pkg.setdefault(pkg, []).append((logical, entry))
+    required_companions = _load_scope_config().get('ordinary_required_companions', {})
+    for pkg, tests in tests_by_pkg.items():
+        available = {entry.get('target') for _, entry in companions_by_pkg.get(pkg, ())}
+        for _, test in tests:
+            required = required_companions.get(pkg, {}).get(test.get('target'), ())
+            if missing := set(required) - available:
+                raise ValueError(f"missing Cargo companion for {pkg}/{test['target']}: {', '.join(sorted(missing))}")
     for pkg, companions in companions_by_pkg.items():
         cwd_rel = companions[0][1].get('cwd')
         if not isinstance(cwd_rel, str):

@@ -13,7 +13,7 @@ printf '<!doctype html><script type="module" src="./viewer.js"></script>\n' >"$T
 printf 'export const viewer = true;\n' >"$TMP/web/viewer.js"
 printf 'import "./viewer.js";\n' >"$TMP/web/software_safe.js"
 printf '<!doctype html>\n' >"$TMP/launcher/index.html"
-for binary in oasis7_game_launcher oasis7_web_launcher oasis7_viewer_live oasis7_chain_runtime oasis7_client_launcher; do
+for binary in oasis7_game_launcher oasis7_web_launcher oasis7_viewer_live oasis7_local_server oasis7_chain_runtime oasis7_client_launcher; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$TMP/cache/debug/$binary"
   chmod +x "$TMP/cache/debug/$binary"
 done
@@ -53,6 +53,7 @@ TEST_CACHE="$TMP/cache" TEST_CALLS="$TMP/calls" bash "$TMP/repo/scripts/build-ga
   --web-dist "$TMP/web" --web-launcher-dist "$TMP/launcher" >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; exit 1; }
 cmp "$TMP/calls-before" "$TMP/calls"
 cmp "$TMP/native/bin/oasis7_viewer_live" "$TMP/assembled/bin/oasis7_viewer_live"
+cmp "$TMP/native/bin/oasis7_local_server" "$TMP/assembled/bin/oasis7_local_server"
 # Existing verified native stage can assemble a canonical-only Viewer without
 # rebuilding native binaries; a compat alias in prebuilt input must fail.
 canonical_web="$TMP/canonical-web"
