@@ -320,6 +320,7 @@ fn outer_recycle_reservation_does_not_change_historical_direct_replay() {
     use oasis7_world_state::state::industry_transition::PreparedIndustryEvent;
     let mut source = World::new();
     source.state = industrial_fixture();
+    source.state.time = 0;
     reserve(&mut source.state);
     let mut raw = source.state.clone();
     let factory = &raw.factories["assembly"];
@@ -398,24 +399,48 @@ fn recycle_capacity_is_paid_before_the_acceptance_gate() {
 
 #[test]
 fn pending_recipe_rejects_pause_before_the_non_idle_guard() {
-    use crate::world_rules::tests::industrial_fixture::{advance, industrial_fixture, reserve};
-    let mut source = World::new();
-    source.state = industrial_fixture();
-    let order = reserve(&mut source.state);
-    advance(&mut source.state, &order, 11);
-    let factory = source.state.factories.get_mut("assembly").unwrap();
+    use oasis7_agent_api::world_action::ResourceKind;
+    let mut source = world();
+    source
+        .state
+        .agents
+        .get_mut(BUILDER)
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 1)
+        .unwrap();
+    let factory = &source.state.factories[ID];
+    let started = DomainEvent::RecipeStarted {
+        emergency_power_obligation: None,
+        committed_recipe_origin: None,
+        job_id: 100,
+        requester_agent_id: BUILDER.into(),
+        factory_id: ID.into(),
+        recipe_id: "recipe".into(),
+        accepted_batches: 1,
+        consume: vec![MaterialStack::new("hardware_part", 1)],
+        produce: vec![MaterialStack::new("ore", 1)],
+        byproducts: Vec::new(),
+        power_required: 1,
+        power_owner_agent_id: Some(BUILDER.into()),
+        duration_ticks: 2,
+        consume_ledger: factory.input_ledger.clone(),
+        output_ledger: factory.output_ledger.clone(),
+        bottleneck_tags: Vec::new(),
+        market_quotes: Vec::new(),
+        logistics_route_ids: Vec::new(),
+        logistics_path_ids: Vec::new(),
+        ready_at: 2,
+    };
+    source.state.apply_domain_event(&started, 0).unwrap();
+    let factory = source.state.factories.get_mut(ID).unwrap();
+    factory.production.active_jobs = 0;
     factory.production.status = crate::FactoryProductionStatus::Paused;
-    let actor = factory.builder_agent_id.clone();
-    assert!(
-        source
-            .state
-            .pending_recipe_jobs
-            .values()
-            .any(|job| job.factory_id == "assembly")
-    );
+    assert_eq!(source.state.pending_recipe_jobs[&100].factory_id, ID);
     source.submit_action(Action::PauseFactoryProduction {
-        requester_agent_id: actor,
-        factory_id: "assembly".into(),
+        requester_agent_id: BUILDER.into(),
+        factory_id: ID.into(),
         reason: "preserve pending".into(),
     });
     with_frame(
@@ -429,7 +454,7 @@ fn pending_recipe_rejects_pause_before_the_non_idle_guard() {
                 .unwrap();
             assert!(matches!(event.value(), DomainEvent::ActionRejected {
             reason: RejectReason::FactoryBusy { factory_id, active_jobs: 1, .. }, ..
-        } if factory_id == "assembly"));
+        } if factory_id == ID));
             assert!(frame.factories.service.rows.is_empty());
         },
     );
