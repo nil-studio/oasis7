@@ -2,9 +2,14 @@ use super::super::build_factory::tests::{POOL_SIZE, with_frame};
 use super::*;
 use crate::{
     GovernanceExecutionPolicy, MainTokenAccountBalance, MainTokenSupplyState, WorldEventBody,
-    agent_cell::AgentCell, world::World,
+    agent_cell::AgentCell,
+    world::{
+        World,
+        paged_actions::tests::{quota, work},
+    },
 };
 use oasis7_agent_api::world_action::GeoPos;
+use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_world_state::agent_state::AgentState;
 use std::cell::Cell;
 
@@ -12,6 +17,19 @@ const OWNER: &str = "owner";
 const FIRST: &str = "first-target";
 const SECOND: &str = "second-target";
 const MAX: usize = 1 << 20;
+
+fn inspect_claim_rows(
+    memory: &MemoryBudget,
+    inspect: impl FnOnce(&mut ControlPageContext<'_, fn() -> bool>) -> Result<()>,
+) {
+    // A refused paid Tick can permanently abort its original transaction.
+    // Inspect detached rows with a fresh context qualified for the same pool.
+    let mut io = quota();
+    let never_cancel: fn() -> bool = || false;
+    let mut ctx =
+        ControlPageContext::new(memory, &mut io, work(), 1_000_000, never_cancel).unwrap();
+    inspect(&mut ctx).unwrap();
+}
 
 fn claim(id: &str) -> AgentClaimState {
     serde_json::from_value(serde_json::json!({
@@ -353,16 +371,13 @@ fn exact_budget_and_final_cancellation_discard_both_due_bodies_and_money() {
                     });
                 assert_eq!(memory.used(), before);
                 drop(filler);
-                stopped.set(false);
-                frame
-                    .contribute(|ctx| {
-                        assert!(frame.claims.accepted_raw(FIRST, ctx)?.is_none());
-                        assert_eq!(frame.claims.last_epoch(ctx)?, 0);
-                        assert!(frame.starter_claims.accepted_account(OWNER, ctx)?.is_none());
-                        assert!(frame.materials.projection(ctx)?.is_none());
-                        Ok(())
-                    })
-                    .unwrap();
+                inspect_claim_rows(memory, |ctx| {
+                    assert!(frame.claims.accepted_raw(FIRST, ctx)?.is_none());
+                    assert_eq!(frame.claims.last_epoch(ctx)?, 0);
+                    assert!(frame.starter_claims.accepted_account(OWNER, ctx)?.is_none());
+                    assert!(frame.materials.projection(ctx)?.is_none());
+                    Ok(())
+                });
                 (result.is_ok(), at_gate)
             },
         )
