@@ -1304,6 +1304,7 @@ def inspect(root, config, builds=True, selected=None, plan=None):
                 except InspectionError as error:
                     results.append(dict(scope, status='inspection_error', reason=str(error), command=command))
     results.extend(inspect_source_rules(root, config))
+    results.extend(inspect_runtime_seed_rule(root))
     return {'evidence': evidence, 'timings': timings, 'commands': commands, 'results': results}
 
 
@@ -1433,6 +1434,104 @@ def _scan_function_body(body_tokens, rule):
                 and body_tokens[idx + 2][1].removeprefix('r#') == 'to_string'):
             findings.append({'construct': 'ToString::to_string', 'line': line, 'reason': 'forbidden method call'})
     return findings, gaps
+
+
+# #8337: only reviewed roots may mention this bare construction seam. Keep
+# this registry at root-call granularity, never at Action variant granularity.
+_RUNTIME_SEED_NAMES = frozenset({
+    'trusted_runtime_envelope_seed_v1', 'read_runtime_envelope_in_frame_v1',
+})
+_RUNTIME_SEED_REFERENCES = {
+    'crates/oasis7_client_api/src/consensus_action_wire.rs': (
+        (None, '''pub mod trusted_runtime_envelope_seed_v1 {
+            pub use super::strict::read_runtime_envelope_in_frame_v1;
+        }'''),
+    ),
+    'crates/oasis7_client_api/src/consensus_action_wire_strict.rs': (
+        (None, 'pub fn read_runtime_envelope_in_frame_v1('),
+        ('decode_strict_runtime_envelope_v1', '''decode_budgeted_cbor_root(
+            bytes, memory, work, cancelled, maximum, read_runtime_envelope_in_frame_v1,
+        )'''),
+    ),
+    'crates/oasis7_world_service/src/consensus_action_payload_strict.rs': (
+        (None, '''use oasis7_client_api::consensus_action_wire::{
+            ConsensusActionPayloadBody as SharedBody,
+            trusted_runtime_envelope_seed_v1::read_runtime_envelope_in_frame_v1,
+        };'''),
+        ('runtime_root', 'let runtime = read_runtime_envelope_in_frame_v1(frame, span)?;'),
+    ),
+}
+
+
+def inspect_runtime_seed_references(sources, tokenize):
+    """Reject additional references, including aliases and explicit/glob exports.
+
+    The bare seed lives in a dedicated module: any import of that module
+    (including a glob or rename) must mention its restricted identifier.
+    This is a repository source rule, not a Rust allocator sandbox or a proof
+    about arbitrary external proc-macro expansions.
+    """
+    context = dict(rule='trusted-runtime-envelope-seed', view='source_rule', level='error',
+                   upstream='doc/world-runtime/design-architecture-and-migration.md#runtime-action-schema-and-execution')
+    findings = []
+    active = False
+    observed = set()
+    for path, source in sources:
+        if not any(name in source for name in _RUNTIME_SEED_NAMES):
+            continue
+        tokens, closing = tokenize(source)
+        values = [v.removeprefix('r#') if k == 'identifier' else v for k, v, _ in tokens]
+        refs = {i for i, (k, v, _) in enumerate(tokens)
+                if k == 'identifier' and v.removeprefix('r#') in _RUNTIME_SEED_NAMES}
+        if not refs:
+            continue
+        active = True
+        permitted = set()
+        entries = _RUNTIME_SEED_REFERENCES.get(path, ())
+        functions = _extract_top_level_functions(tokens, closing) if entries else []
+        for index, (function, fragment) in enumerate(entries):
+            pattern, _ = tokenize(fragment)
+            wanted = [v for _, v, _ in pattern]
+            matches = []
+            for i in range(len(values) - len(wanted) + 1):
+                if values[i:i + len(wanted)] != wanted:
+                    continue
+                if function is not None and not any(
+                        name == function and start < i and i + len(wanted) <= end
+                        for name, _, start, end in functions):
+                    continue
+                matches.append(i)
+            if len(matches) != 1:
+                findings.append(dict(context, status='violation', file=path,
+                                     reason=f'expected exactly one reviewed reference: {fragment.strip()}'))
+                continue
+            start = matches[0]
+            permitted.update(refs.intersection(range(start, start + len(wanted))))
+            observed.add((path, index))
+        for i in sorted(refs - permitted):
+            findings.append(dict(context, status='violation', file=path, line=tokens[i][2],
+                                 construct=values[i], reason='unreviewed trusted seed reference'))
+    if not active:
+        return []
+    for path, entries in _RUNTIME_SEED_REFERENCES.items():
+        for index, _ in enumerate(entries):
+            if (path, index) not in observed:
+                findings.append(dict(context, status='violation', file=path,
+                                     reason='missing reviewed runtime seed reference'))
+    return findings or [dict(context, status='pass', checked_references=len(observed))]
+
+
+def inspect_runtime_seed_rule(root):
+    # Read the candidate checkout, not just changed paths. Git's tracked and
+    # non-ignored source inventory also includes new files in local checks.
+    paths = sorted(set(run(root, ['git', 'ls-files', '-z', '--cached', '--others',
+                                  '--exclude-standard', '--', '*.rs']).split('\0')) - {''})
+    def sources():
+        for path in paths:
+            candidate = root / path
+            if candidate.is_file():
+                yield path, candidate.read_text(encoding='utf-8')
+    return inspect_runtime_seed_references(sources(), _load_rust_tokenizer(root))
 
 
 def inspect_source_rules(root, config):
