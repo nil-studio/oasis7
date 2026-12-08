@@ -4,7 +4,11 @@ use super::super::super::{
     TickConsensusRecord, WorldError, WorldEvent, WorldEventBody, WorldEventId,
 };
 use super::super::World;
+use super::super::governance_proposal_transition::{
+    ProposalTransitionInput, ProposalTransitionPlan, plan_proposal_transition,
+};
 use super::PreparedEventStateDelta;
+use std::convert::Infallible;
 
 pub(crate) struct PreparedGovernanceApprovalPublication {
     pub(in crate::world::event_processing) proposal_id: ProposalId,
@@ -51,112 +55,12 @@ pub(super) fn prepare(
     world: &World,
     body: &WorldEventBody,
 ) -> Result<Option<PreparedEventStateDelta>, WorldError> {
+    if let WorldEventBody::Governance(event) = body
+        && let Some(prepared) = prepare_hot_proposal_event(world, event)?
+    {
+        return Ok(Some(prepared));
+    }
     match body {
-        WorldEventBody::Governance(
-            event @ GovernanceEvent::Approved {
-                proposal_id,
-                approver,
-                decision,
-            },
-        ) => {
-            let proposal =
-                world
-                    .proposals
-                    .get(proposal_id)
-                    .ok_or(WorldError::ProposalNotFound {
-                        proposal_id: *proposal_id,
-                    })?;
-            let next = prepare_approved_proposal(proposal, *proposal_id, approver, decision)?;
-            Ok(Some(PreparedEventStateDelta::GovernanceProposalStatus {
-                event: event.clone(),
-                proposal_id: *proposal_id,
-                next,
-            }))
-        }
-        WorldEventBody::Governance(
-            event @ GovernanceEvent::Queued {
-                proposal_id,
-                manifest_hash,
-                queued_at_tick,
-                not_before_tick,
-                activate_epoch,
-                timelock_ticks,
-            },
-        ) => {
-            let proposal =
-                world
-                    .proposals
-                    .get(proposal_id)
-                    .ok_or(WorldError::ProposalNotFound {
-                        proposal_id: *proposal_id,
-                    })?;
-            let next = prepare_queued_proposal(
-                proposal,
-                *proposal_id,
-                manifest_hash,
-                *queued_at_tick,
-                *not_before_tick,
-                *activate_epoch,
-                *timelock_ticks,
-            )?;
-            Ok(Some(PreparedEventStateDelta::GovernanceProposalStatus {
-                event: event.clone(),
-                proposal_id: *proposal_id,
-                next,
-            }))
-        }
-        WorldEventBody::Governance(
-            event @ GovernanceEvent::Applied {
-                proposal_id,
-                manifest_hash,
-                ..
-            },
-        ) => {
-            let proposal =
-                world
-                    .proposals
-                    .get(proposal_id)
-                    .ok_or(WorldError::ProposalNotFound {
-                        proposal_id: *proposal_id,
-                    })?;
-            let next = prepare_applied_proposal(proposal, *proposal_id, manifest_hash)?;
-            Ok(Some(PreparedEventStateDelta::GovernanceProposalStatus {
-                event: event.clone(),
-                proposal_id: *proposal_id,
-                next,
-            }))
-        }
-        WorldEventBody::Governance(GovernanceEvent::Proposed {
-            proposal_id,
-            author,
-            base_manifest_hash,
-            manifest,
-            patch,
-        }) => {
-            let (next, next_proposal_id, next_proposal_id_era) = world.prepare_governance_proposal(
-                *proposal_id,
-                author,
-                base_manifest_hash,
-                manifest,
-                patch,
-            );
-            Ok(Some(PreparedEventStateDelta::GovernanceProposal {
-                proposal_id: *proposal_id,
-                next,
-                next_proposal_id,
-                next_proposal_id_era,
-            }))
-        }
-        WorldEventBody::Governance(GovernanceEvent::ShadowReport {
-            proposal_id,
-            manifest_hash,
-        }) => {
-            let next = world.prepare_governance_proposal_shadow(*proposal_id, manifest_hash)?;
-            Ok(Some(PreparedEventStateDelta::GovernanceProposalShadow {
-                proposal_id: *proposal_id,
-                next,
-            }))
-        }
         WorldEventBody::Governance(GovernanceEvent::IdentityPenaltyApplied {
             penalty_id,
             target_agent_id,
@@ -273,29 +177,91 @@ pub(super) fn prepare(
     }
 }
 
+fn prepare_hot_proposal_event(
+    world: &World,
+    event: &GovernanceEvent,
+) -> Result<Option<PreparedEventStateDelta>, WorldError> {
+    let mut no_work_failure = |_| Ok::<(), Infallible>(());
+    let input = match ProposalTransitionInput::from_event(event, &mut no_work_failure) {
+        Ok(Some(input)) => input,
+        Ok(None) => return Ok(None),
+        Err(never) => match never {},
+    };
+    let proposal_id = input.proposal_id();
+    let previous = match input {
+        ProposalTransitionInput::Proposed { .. } => None,
+        _ => world.proposals.get(&proposal_id),
+    };
+    let plan = plan_hot_proposal_transition(
+        input,
+        previous,
+        world.next_proposal_id,
+        world.next_proposal_id_era,
+    )?;
+    match input {
+        ProposalTransitionInput::Proposed { proposal_id, .. } => {
+            let allocator_update = plan
+                .allocator_update()
+                .expect("Proposed transition advances allocator");
+            Ok(Some(PreparedEventStateDelta::GovernanceProposal {
+                proposal_id,
+                next: plan.fields.into_hot_proposal(),
+                next_proposal_id: allocator_update.next_proposal_id,
+                next_proposal_id_era: allocator_update.next_proposal_id_era,
+            }))
+        }
+        ProposalTransitionInput::ShadowReport { proposal_id, .. } => {
+            Ok(Some(PreparedEventStateDelta::GovernanceProposalShadow {
+                proposal_id,
+                next: plan.fields.into_hot_proposal(),
+            }))
+        }
+        ProposalTransitionInput::Approved { proposal_id, .. }
+        | ProposalTransitionInput::Queued { proposal_id, .. }
+        | ProposalTransitionInput::Applied { proposal_id, .. } => {
+            Ok(Some(PreparedEventStateDelta::GovernanceProposalStatus {
+                event: event.clone(),
+                proposal_id,
+                next: plan.fields.into_hot_proposal(),
+            }))
+        }
+    }
+}
+
+fn plan_hot_proposal_transition<'a>(
+    input: ProposalTransitionInput<'a>,
+    previous: Option<&'a Proposal>,
+    next_proposal_id: ProposalId,
+    next_proposal_id_era: u64,
+) -> Result<ProposalTransitionPlan<'a>, WorldError> {
+    match plan_proposal_transition(
+        input,
+        previous,
+        next_proposal_id,
+        next_proposal_id_era,
+        |_| Ok::<(), Infallible>(()),
+    ) {
+        Ok(Ok(plan)) => Ok(plan),
+        Ok(Err(failure)) => Err(failure.into_hot_world_error()),
+        Err(never) => match never {},
+    }
+}
+
 pub(crate) fn prepare_applied_proposal(
     proposal: &Proposal,
     proposal_id: ProposalId,
     manifest_hash: &Option<String>,
 ) -> Result<Proposal, WorldError> {
-    let ProposalStatus::Approved {
-        manifest_hash: approved_hash,
-        ..
-    } = &proposal.status
-    else {
-        return Err(WorldError::ProposalInvalidState {
+    let plan = plan_hot_proposal_transition(
+        ProposalTransitionInput::Applied {
             proposal_id,
-            expected: "approved".to_string(),
-            found: proposal.status.label(),
-        });
-    };
-    let mut next = proposal.clone();
-    next.status = ProposalStatus::Applied {
-        manifest_hash: manifest_hash
-            .clone()
-            .unwrap_or_else(|| approved_hash.clone()),
-    };
-    Ok(next)
+            manifest_hash: manifest_hash.as_deref(),
+        },
+        Some(proposal),
+        0,
+        0,
+    )?;
+    Ok(plan.fields.into_hot_proposal())
 }
 
 pub(crate) fn prepare_approved_proposal(
@@ -304,32 +270,17 @@ pub(crate) fn prepare_approved_proposal(
     approver: &str,
     decision: &ProposalDecision,
 ) -> Result<Proposal, WorldError> {
-    let mut next = proposal.clone();
-    match decision {
-        ProposalDecision::Approve => {
-            let ProposalStatus::Shadowed { manifest_hash } = &proposal.status else {
-                return Err(WorldError::ProposalInvalidState {
-                    proposal_id,
-                    expected: "shadowed".to_string(),
-                    found: proposal.status.label(),
-                });
-            };
-            next.status = ProposalStatus::Approved {
-                manifest_hash: manifest_hash.clone(),
-                approver: approver.to_string(),
-            };
-        }
-        ProposalDecision::Reject { reason } => {
-            next.queued_at_tick = None;
-            next.not_before_tick = None;
-            next.activate_epoch = None;
-            next.timelock_ticks = 0;
-            next.status = ProposalStatus::Rejected {
-                reason: reason.clone(),
-            };
-        }
-    }
-    Ok(next)
+    let plan = plan_hot_proposal_transition(
+        ProposalTransitionInput::Approved {
+            proposal_id,
+            approver,
+            decision,
+        },
+        Some(proposal),
+        0,
+        0,
+    )?;
+    Ok(plan.fields.into_hot_proposal())
 }
 
 pub(crate) fn prepare_queued_proposal(
@@ -341,91 +292,23 @@ pub(crate) fn prepare_queued_proposal(
     activate_epoch: u64,
     timelock_ticks: u64,
 ) -> Result<Proposal, WorldError> {
-    let ProposalStatus::Approved {
-        manifest_hash: approved_hash,
-        ..
-    } = &proposal.status
-    else {
-        return Err(WorldError::ProposalInvalidState {
+    let plan = plan_hot_proposal_transition(
+        ProposalTransitionInput::Queued {
             proposal_id,
-            expected: "approved".to_string(),
-            found: proposal.status.label(),
-        });
-    };
-    if approved_hash != manifest_hash {
-        return Err(WorldError::GovernancePolicyInvalid {
-            reason: format!(
-                "queued manifest hash drift: proposal_id={} approved={} queued={}",
-                proposal_id, approved_hash, manifest_hash
-            ),
-        });
-    }
-    if not_before_tick < queued_at_tick {
-        return Err(WorldError::GovernancePolicyInvalid {
-            reason: format!(
-                "invalid queued timeline: proposal_id={} queued_at={} not_before={}",
-                proposal_id, queued_at_tick, not_before_tick
-            ),
-        });
-    }
-    let mut next = proposal.clone();
-    next.queued_at_tick = Some(queued_at_tick);
-    next.not_before_tick = Some(not_before_tick);
-    next.activate_epoch = Some(activate_epoch);
-    next.timelock_ticks = timelock_ticks;
-    Ok(next)
+            manifest_hash,
+            queued_at_tick,
+            not_before_tick,
+            activate_epoch,
+            timelock_ticks,
+        },
+        Some(proposal),
+        0,
+        0,
+    )?;
+    Ok(plan.fields.into_hot_proposal())
 }
 
 impl World {
-    pub(super) fn prepare_governance_proposal(
-        &self,
-        proposal_id: ProposalId,
-        author: &str,
-        base_manifest_hash: &str,
-        manifest: &super::super::super::Manifest,
-        patch: &Option<super::super::super::ManifestPatch>,
-    ) -> (Proposal, ProposalId, u64) {
-        let proposal = Proposal {
-            id: proposal_id,
-            author: author.to_string(),
-            base_manifest_hash: base_manifest_hash.to_string(),
-            manifest: manifest.clone(),
-            patch: patch.clone(),
-            queued_at_tick: None,
-            not_before_tick: None,
-            activate_epoch: None,
-            timelock_ticks: 0,
-            status: ProposalStatus::Proposed,
-        };
-        let (allocated, next_proposal_id, next_proposal_id_era) =
-            Self::preview_next_proposal_id(self.next_proposal_id, self.next_proposal_id_era);
-        let (next_proposal_id, next_proposal_id_era) = if allocated == proposal_id {
-            (next_proposal_id, next_proposal_id_era)
-        } else {
-            (
-                self.next_proposal_id.max(proposal_id.saturating_add(1)),
-                self.next_proposal_id_era,
-            )
-        };
-        (proposal, next_proposal_id, next_proposal_id_era)
-    }
-
-    pub(super) fn prepare_governance_proposal_shadow(
-        &self,
-        proposal_id: ProposalId,
-        manifest_hash: &str,
-    ) -> Result<Proposal, WorldError> {
-        let mut proposal = self
-            .proposals
-            .get(&proposal_id)
-            .cloned()
-            .ok_or(WorldError::ProposalNotFound { proposal_id })?;
-        proposal.status = ProposalStatus::Shadowed {
-            manifest_hash: manifest_hash.to_string(),
-        };
-        Ok(proposal)
-    }
-
     pub(in crate::world::event_processing) fn prepare_governance_approval(
         &self,
         approved_event: GovernanceEvent,

@@ -101,6 +101,7 @@ mod governance_history_snapshot;
 mod governance_identity_penalty;
 #[cfg(test)]
 mod governance_proposal_status_publication_transaction_regressions;
+mod governance_proposal_transition;
 pub(crate) mod governance_publication;
 pub(crate) mod governance_registry_publication;
 pub use governance_history_snapshot::{
