@@ -137,6 +137,13 @@ fn public_vote_uses_two_noise_tcp_swarms_and_nonblocking_queue() {
         NodeBftLibp2pPeerTransportV3::new(a.clone(), context(), vec![b.peer_id().to_string()])
             .is_err()
     );
+    // A received final chunk may precede completion of the sender's
+    // pacing/ACK cycle. Wait for the original route attempt to finish before
+    // explicitly requesting retransmission to the restarted receiver.
+    wait(|| {
+        let state = tb.outbound.0.lock().unwrap();
+        state.queues[&a.peer_id()].is_empty() && !state.in_flight.contains_key(&a.peer_id())
+    });
     drop(ta);
     let rebuilt =
         NodeBftLibp2pPeerTransportV3::new(a.clone(), context(), vec![b.peer_id().to_string()])
@@ -263,4 +270,75 @@ fn public_partial_capacity_is_global_and_per_peer() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn pending_public_retransmissions_are_coalesced_per_route_without_renewing_deadlines() {
+    let a = PeerId::random();
+    let b = PeerId::random();
+    let c = context();
+    // No sender threads: exercise the actual enqueue and sender dequeue
+    // state deterministically, including a deliberately stalled route.
+    let transport = NodeBftLibp2pPeerTransportV3 {
+        context_digest: context_digest(&c).unwrap(),
+        context: c,
+        peers: vec![a, b],
+        inbox: Arc::new(Mutex::new(Inbox::new())),
+        outbound: Arc::new((
+            Mutex::new(Outbound {
+                queues: [(a, VecDeque::new()), (b, VecDeque::new())].into(),
+                in_flight: BTreeMap::new(),
+                stop: false,
+            }),
+            Condvar::new(),
+        )),
+        counters: Arc::new(Counters {
+            bytes: AtomicUsize::new(0),
+            count: AtomicUsize::new(0),
+        }),
+        workers: Vec::new(),
+        registration: None,
+        errors: Arc::new(Mutex::new(VecDeque::new())),
+    };
+    let message = vote();
+    transport.enqueue(&[a], &message).unwrap();
+    let original = {
+        let state = transport.outbound.0.lock().unwrap();
+        state.queues[&a][0].clone()
+    };
+    for _ in 0..256 {
+        transport.broadcast_public(&message).unwrap();
+    }
+    let active = {
+        let mut state = transport.outbound.0.lock().unwrap();
+        assert_eq!(state.queues[&a].len(), 1);
+        assert_eq!(state.queues[&b].len(), 1);
+        assert!(Arc::ptr_eq(&state.queues[&a][0], &original));
+        assert_eq!(state.queues[&a][0].deadline, original.deadline);
+        state.take_next(&a).unwrap()
+    };
+    for _ in 0..256 {
+        transport.broadcast_public(&message).unwrap();
+    }
+    // An in-flight repeat is suppressed, but new proposal traffic is not.
+    transport.broadcast_public(&proposal()).unwrap();
+    {
+        let state = transport.outbound.0.lock().unwrap();
+        assert_eq!(state.queues[&a].len(), 1);
+        assert_eq!(state.queues[&b].len(), 2);
+        assert_eq!(state.in_flight[&a], active.digest);
+        assert_eq!(state.queues[&a][0].digest, state.queues[&b][1].digest);
+        assert_eq!(transport.counters.count.load(Ordering::Acquire), 3);
+    }
+    // Completion, including failure, releases only A's route identity.
+    transport.outbound.0.lock().unwrap().finish(&a);
+    drop(active);
+    drop(original);
+    transport.broadcast_public(&message).unwrap();
+    {
+        let state = transport.outbound.0.lock().unwrap();
+        assert_eq!(state.queues[&a].len(), 2);
+        assert_eq!(state.queues[&b].len(), 2);
+        assert_eq!(state.queues[&a][1].digest, state.queues[&b][0].digest);
+    }
 }

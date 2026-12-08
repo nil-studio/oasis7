@@ -60,7 +60,30 @@ impl Drop for Parcel {
 }
 struct Outbound {
     queues: BTreeMap<PeerId, VecDeque<Arc<Parcel>>>,
+    in_flight: BTreeMap<PeerId, String>,
     stop: bool,
+}
+impl Outbound {
+    // Retransmission is still allowed after an attempt finishes. While the
+    // exact parcel is queued or in flight, another copy on the same route
+    // cannot improve delivery; it would only occupy the paced FIFO.
+    fn pending(&self, peer: &PeerId, digest: &str) -> bool {
+        self.in_flight.get(peer).is_some_and(|d| d == digest)
+            || self
+                .queues
+                .get(peer)
+                .is_some_and(|queue| queue.iter().any(|parcel| parcel.digest == digest))
+    }
+
+    fn take_next(&mut self, peer: &PeerId) -> Option<Arc<Parcel>> {
+        let parcel = self.queues.get_mut(peer)?.pop_front()?;
+        self.in_flight.insert(*peer, parcel.digest.clone());
+        Some(parcel)
+    }
+
+    fn finish(&mut self, peer: &PeerId) {
+        self.in_flight.remove(peer);
+    }
 }
 /// Public plane only. Configured peer IDs are routes, not voting authority.
 pub struct NodeBftLibp2pPeerTransportV3 {
@@ -99,6 +122,7 @@ impl NodeBftLibp2pPeerTransportV3 {
         let outbound = Arc::new((
             Mutex::new(Outbound {
                 queues: peers.iter().map(|p| (*p, VecDeque::new())).collect(),
+                in_flight: BTreeMap::new(),
                 stop: false,
             }),
             Condvar::new(),
@@ -180,19 +204,29 @@ impl NodeBftLibp2pPeerTransportV3 {
             .0
             .lock()
             .map_err(|_| "public send queue poisoned")?;
-        if q.stop
-            || self.counters.count.load(Ordering::Acquire) >= 128
-            || bytes.len() > MEMORY.saturating_sub(self.counters.bytes.load(Ordering::Acquire))
-        {
+        if q.stop {
             return Err("public outbound capacity".into());
         }
         if targets.iter().any(|p| !q.queues.contains_key(p)) {
             return Err("public peer route unavailable".into());
         }
+        let digest = message_digest(&self.context_digest, &bytes);
+        let targets: Vec<_> = targets
+            .iter()
+            .filter(|peer| !q.pending(peer, &digest))
+            .collect();
+        if targets.is_empty() {
+            return Ok(());
+        }
+        if self.counters.count.load(Ordering::Acquire) >= 128
+            || bytes.len() > MEMORY.saturating_sub(self.counters.bytes.load(Ordering::Acquire))
+        {
+            return Err("public outbound capacity".into());
+        }
         self.counters.bytes.fetch_add(bytes.len(), Ordering::AcqRel);
         self.counters.count.fetch_add(1, Ordering::AcqRel);
         let parcel = Arc::new(Parcel {
-            digest: message_digest(&self.context_digest, &bytes),
+            digest,
             bytes,
             deadline: Instant::now() + TTL,
             counters: self.counters.clone(),
@@ -271,7 +305,7 @@ fn sender(
                 if state.stop {
                     return;
                 };
-                if let Some(p) = state.queues.get_mut(&peer).and_then(VecDeque::pop_front) {
+                if let Some(p) = state.take_next(&peer) {
                     break p;
                 };
                 state = match q.1.wait(state) {
@@ -280,7 +314,16 @@ fn sender(
                 };
             }
         };
-        if let Err(reason) = send(&network, peer, &parcel, &q, &context)
+        let result = send(&network, peer, &parcel, &q, &context);
+        // Publish completion for both successful and failed sends. The next
+        // periodic retransmission may then create a new attempt, never extend
+        // the deadline of the original one.
+        if let Ok(mut state) = q.0.lock() {
+            state.finish(&peer);
+        } else {
+            return;
+        }
+        if let Err(reason) = result
             && let Ok(mut e) = errors.lock()
         {
             if e.len() >= 128 {
