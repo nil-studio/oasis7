@@ -165,7 +165,7 @@ fn native_material_custody_and_deposit_share_the_last_accepted_raw_cell() {
 }
 
 #[test]
-fn exact_custody_replay_with_a_missing_actor_does_not_refund_again() {
+fn exact_custody_replay_with_a_missing_actor_rejects_without_refunding_again() {
     let (mut source, event, _) = custody_fixture();
     let ledger = MaterialLedgerId::agent(OWNER);
     source
@@ -174,21 +174,27 @@ fn exact_custody_replay_with_a_missing_actor_does_not_refund_again() {
     source.state.agents.remove(OWNER);
     let expected = source.state.material_ledgers[&ledger]["ore"];
     let mut native = source.clone();
-    native
+    let native_error = native
         .append_event(WorldEventBody::Domain(event.clone()), None)
-        .unwrap();
+        .unwrap_err();
+    assert!(
+        matches!(&native_error, WorldError::ResourceBalanceInvalid { reason } if reason == "actor_not_found")
+    );
     assert_eq!(native.state.material_ledgers[&ledger]["ore"], expected);
 
     with_frame(
         source,
         || false,
         |frame, _| {
-            let result = frame
-                .contribute_recorded_organization_custody(&event, &[], MAX, |_, _| Ok(true))
+            let Some(Err(result)) = frame
+                .contribute_recorded_organization_custody(&event, &[], MAX, |_, _| {
+                    panic!("native actor rejection precedes event admission")
+                })
                 .unwrap()
-                .unwrap()
-                .unwrap();
-            assert_eq!(result.value(), &event);
+            else {
+                panic!("expected actor rejection");
+            };
+            assert_eq!(format!("{:?}", &*result), format!("{native_error:?}"));
             frame
                 .contribute(|ctx| {
                     assert!(frame.organization.entries.is_empty());
@@ -204,6 +210,7 @@ fn exact_custody_replay_with_a_missing_actor_does_not_refund_again() {
 #[test]
 fn custody_can_install_its_estate_at_raw_zero_without_a_second_credit() {
     let (mut source, event, _) = custody_fixture();
+    let mailbox_before = source.state.agents[OWNER].mailbox.clone();
     let owner = MaterialLedgerId::agent(OWNER);
     let mut native = source.clone();
     let hot_rows = native.state.material_ledgers.get_mut(&owner).unwrap();
@@ -266,12 +273,13 @@ fn custody_can_install_its_estate_at_raw_zero_without_a_second_credit() {
         expected
     );
     assert_eq!(source.state.material_ledgers[&owner]["ore"], 12);
-    assert!(source.state.agents[OWNER].mailbox.is_empty());
+    assert_eq!(source.state.agents[OWNER].mailbox, mailbox_before);
 }
 
 #[test]
 fn late_custody_cancellation_leaves_no_credit_receipt_or_mailbox() {
     let (source, event, _) = custody_fixture();
+    let mailbox_before = source.state.agents[OWNER].mailbox.clone();
     let cancel = Cell::new(false);
     with_frame(
         source,
@@ -296,17 +304,12 @@ fn late_custody_cancellation_leaves_no_credit_receipt_or_mailbox() {
                     .unwrap()
                     .is_empty()
             );
-            assert_eq!(
-                frame
-                    .agents
-                    .read(OWNER, &mut ctx)
-                    .unwrap()
-                    .unwrap()
-                    .mailbox()
-                    .len(&mut ctx)
-                    .unwrap(),
-                0
-            );
+            let actor = frame.agents.read(OWNER, &mut ctx).unwrap().unwrap();
+            let mailbox = actor.mailbox();
+            assert_eq!(mailbox.len(&mut ctx).unwrap(), mailbox_before.len());
+            for (index, event) in mailbox_before.iter().enumerate() {
+                assert_eq!(mailbox.get(index, &mut ctx).unwrap(), Some(event));
+            }
         },
     );
 }
