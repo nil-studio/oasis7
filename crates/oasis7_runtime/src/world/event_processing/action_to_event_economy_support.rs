@@ -1,5 +1,4 @@
 use super::*;
-use oasis7_wasm_abi::FactoryModuleSpec;
 
 impl World {
     pub(crate) fn schedule_recipe_local_scarcity_delay_for_quote(
@@ -365,48 +364,6 @@ pub(super) fn industry_stage_label(stage: crate::IndustryStage) -> &'static str 
 }
 
 pub(crate) use oasis7_world_state::world::pure_helpers::recipe_preferred_tags_compatible;
-
-pub(super) fn normalized_factory_tags(tags: &[String]) -> Vec<String> {
-    let normalized: BTreeSet<String> = tags
-        .iter()
-        .map(|tag| tag.trim().to_ascii_lowercase())
-        .filter(|tag| !tag.is_empty())
-        .collect();
-    normalized.into_iter().collect()
-}
-
-pub(super) fn factory_profile_matches_spec(
-    profile: &crate::FactoryProfileV1,
-    spec: &FactoryModuleSpec,
-) -> Result<(), String> {
-    if profile.factory_id != spec.factory_id {
-        return Err(format!(
-            "factory profile identity mismatch: profile={} spec={}",
-            profile.factory_id, spec.factory_id
-        ));
-    }
-    if profile.tier != spec.tier {
-        return Err(format!(
-            "factory profile tier mismatch: factory_id={} profile={} spec={}",
-            spec.factory_id, profile.tier, spec.tier
-        ));
-    }
-    if profile.recipe_slots != spec.recipe_slots {
-        return Err(format!(
-            "factory profile recipe_slots mismatch: factory_id={} profile={} spec={}",
-            spec.factory_id, profile.recipe_slots, spec.recipe_slots
-        ));
-    }
-    if normalized_factory_tags(&profile.tags) != normalized_factory_tags(&spec.tags) {
-        return Err(format!(
-            "factory profile tags mismatch: factory_id={} profile={:?} spec={:?}",
-            spec.factory_id,
-            normalized_factory_tags(&profile.tags),
-            normalized_factory_tags(&spec.tags)
-        ));
-    }
-    Ok(())
-}
 
 pub(super) fn resolve_recipe_bottleneck_tags(
     recipe_profile: Option<&crate::RecipeProfileV1>,
