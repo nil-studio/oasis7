@@ -500,6 +500,16 @@ fn paid_settlement_publishes_terminal_stock_and_windows_and_releases_same_tick_q
             assert_eq!(read.pair_last(CREATOR, PEER)?, Some(now));
             Ok(())
         }).unwrap();
+        // A stock-only change cannot shadow a later native Actor touch.
+        frame.contribute_movement(PEER, GeoPos::new(1, 2, 3)).unwrap();
+        frame.contribute(|ctx| {
+            assert_eq!(frame.agents.read(PEER, ctx)?.unwrap().last_active(), now);
+            assert_eq!(
+                frame.agents.latest_actor_stock(PEER, ResourceKind::Data, ctx)?,
+                Some(hot.state.agents[PEER].state.resources.get(ResourceKind::Data))
+            );
+            Ok(())
+        }).unwrap();
         let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
         let expected = hot.action_to_event(&front.original).unwrap();
         let event = frame.contribute_contract_open_or_accept(&front, MAX, |_, _| Ok(true)).unwrap().unwrap();
@@ -598,13 +608,6 @@ fn funded_atomic_settlement_publishes_the_real_bound_receipt_or_integrity_pause(
         with_frame(source, || false, |frame, _| {
             let now = frame.clock.time();
             hot.state.time = now;
-            // A stock-only change cannot shadow a later native Actor touch.
-            frame.contribute_movement(PEER, GeoPos::new(1, 2, 3)).unwrap();
-            frame.contribute(|ctx| {
-                assert_eq!(frame.agents.read(PEER, ctx)?.unwrap().last_active(), now);
-                assert_eq!(frame.agents.latest_actor_stock(PEER, ResourceKind::Data, ctx)?, Some(25));
-                Ok(())
-            }).unwrap();
             let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
             let expected = hot.action_to_event(&front.original).unwrap();
             let event = frame.contribute_contract_settlement(&front, &[], MAX, |_, _| Ok(true)).unwrap().unwrap();
