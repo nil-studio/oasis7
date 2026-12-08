@@ -4,6 +4,7 @@ use crate::{DomainEvent, WorldState};
 use oasis7_agent_api::world_action::MaterialLedgerId;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 use oasis7_world_state::control_page_cbor::{ControlPageContext, OwnedTickNormalizedMaterials};
+use oasis7_world_state::state::{TickMaterialCellEdit, TickMaterialLedgerEdits};
 use std::{collections::BTreeMap, mem::size_of};
 #[path = "paged_tick_build_materials.rs"]
 mod build_materials;
@@ -14,6 +15,7 @@ pub(super) use transit_materials::PreparedTransitMaterials;
 
 type Balances = BTreeMap<String, i64>;
 type Ledgers = BTreeMap<MaterialLedgerId, Balances>;
+type AmountEdits = BTreeMap<String, TickMaterialCellEdit>;
 type Result<T> = std::result::Result<T, PagedActionError>;
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid("tick material arithmetic")
