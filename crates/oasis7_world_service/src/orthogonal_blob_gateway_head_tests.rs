@@ -1,6 +1,19 @@
 //! Frozen pre-gateway parser oracle: preserve global UTF8/Origin precedence.
 use super::*;
 use std::collections::HashMap;
+const LEGACY_FIELDS: [&str; 11] = [
+    "host",
+    "content-length",
+    "transfer-encoding",
+    "content-encoding",
+    "origin",
+    "x-oasis7-signed-request",
+    "x-oasis7-session-certificate",
+    "x-oasis7-upload-token",
+    "access-control-request-method",
+    "access-control-request-headers",
+    "content-type",
+];
 struct LegacyHead<'a> {
     method: &'a str,
     path: &'a str,
@@ -53,19 +66,6 @@ fn legacy_parse_head<'a>(
             return Err(405);
         }
     }
-    let known = [
-        "host",
-        "content-length",
-        "transfer-encoding",
-        "content-encoding",
-        "origin",
-        "x-oasis7-signed-request",
-        "x-oasis7-session-certificate",
-        "x-oasis7-upload-token",
-        "access-control-request-method",
-        "access-control-request-headers",
-        "content-type",
-    ];
     let mut fields = HashMap::new();
     for line in lines {
         let (name, value) = line.split_once(':').ok_or(400_u16)?;
@@ -77,7 +77,9 @@ fn legacy_parse_head<'a>(
         {
             return Err(400);
         }
-        if let Some(name) = known.iter().find(|known| name.eq_ignore_ascii_case(known))
+        if let Some(name) = LEGACY_FIELDS
+            .iter()
+            .find(|known| name.eq_ignore_ascii_case(known))
             && (data || *name != "content-type")
             && fields
                 .insert(*name, value.strip_prefix(' ').unwrap_or(value))
@@ -191,7 +193,7 @@ fn assert_split_head_matches(
             "split {split}"
         );
         let mut cors = Cors::default();
-        let actual = parse_head_with_origin(head, &scan, data, |origin| cors.0 = origin);
+        let actual = scan.finish(head, data, |origin| cors.0 = origin);
         assert_eq!(
             actual.as_ref().err(),
             expected.as_ref().err(),
@@ -216,6 +218,14 @@ fn assert_split_head_matches(
                 let mut bytes = [0; 32];
                 hex::decode_to_slice(cid, &mut bytes).unwrap();
                 assert_eq!(actual.route, BlobRoute::Read(bytes));
+            }
+            for key in LEGACY_FIELDS {
+                let field = actual.fields.get(key).copied();
+                let original = expected.fields.get(key).copied();
+                assert_eq!(field, original, "{key}, split {split}");
+                if let (Some(field), Some(original)) = (field, original) {
+                    assert!(std::ptr::eq(field, original), "{key}, split {split}");
+                }
             }
         }
     }
@@ -292,19 +302,7 @@ fn known_fields_and_long_ignored_values_keep_original_native_meaning() {
             (head.method, head.route),
             (BlobMethod::Get, BlobRoute::Read(legacy_cid))
         );
-        for key in [
-            "host",
-            "content-length",
-            "transfer-encoding",
-            "content-encoding",
-            "origin",
-            "x-oasis7-signed-request",
-            "x-oasis7-session-certificate",
-            "x-oasis7-upload-token",
-            "access-control-request-method",
-            "access-control-request-headers",
-            "content-type",
-        ] {
+        for key in LEGACY_FIELDS {
             assert_eq!(head.fields.get(key), old.fields.get(key));
         }
         assert_eq!(cors, old_cors);
@@ -330,5 +328,53 @@ fn long_cors_origin_is_rendered_from_the_retained_config() {
         let mut legacy_cors = String::new();
         legacy_parse_head(wire.as_bytes(), &origins, &mut legacy_cors, data).unwrap();
         assert_eq!(cors.to_string(), legacy_cors);
+    }
+}
+
+#[test]
+fn streamed_field_ranges_match_frozen_native_grammar_at_every_split() {
+    let origins = ["https://viewer.example".to_owned()];
+    let request = format!("GET /v1/blobs/{} HTTP/1.1", "ab".repeat(32));
+    let origin = "Origin: https://viewer.example\r\n";
+    let all_retained = [
+        "hOsT: localhost",
+        "Content-Length:0",
+        "Content-Encoding: identity",
+        "X-Oasis7-Signed-Request:",
+        "X-Oasis7-Session-Certificate: ",
+        "X-Oasis7-Upload-Token:  two spaces ",
+        "Access-Control-Request-Method: GET",
+        "Access-Control-Request-Headers: a, b",
+        "CoNtEnT-tYpE: abc:def",
+        "X-!#$%&'*+-.^_`|~: first:second",
+        "Host-alias: ignored",
+        "Content-Type-Suffix: ignored",
+    ]
+    .join("\r\n");
+    for data in [false, true] {
+        for fields in [
+            all_retained.as_str(),
+            "Host: x\r\nHost: y",
+            "Host:",
+            "Host: ",
+            "Host:  ",
+            "Host: x\r\nContent-Encoding: identity ",
+            "Host: x\r\nContent-Encoding:  identity",
+            "Host: x\r\nTransfer-Encoding:",
+            "Host: x\r\nTransfer-Encoding: chunked\r\nContent-Encoding: identity",
+            "Host: x\r\nContent-Type: a\r\ncONTENT-tYPE: b",
+            "Host: x\r\nContent-Type: a\r\ncONTENT-tYPE: \tb",
+            "Host: x\r\nHost : ignored",
+            "Host: x\r\n:empty-name",
+            "Host: x\r\nContent-Encodin",
+            "Host: x\r\nUnknown\r: header",
+            "Host: x\r\nUnknown: val\r\r",
+            "Host: x\r\nUnknown: val\n",
+            "Host: x\r\nUnknown: \u{7f}",
+            "Host: x\r\nUnknown: ü",
+        ] {
+            let head = format!("{request}\r\n{fields}\r\n{origin}\r\n");
+            assert_split_head_matches(head.as_bytes(), &origins, data, 0..=head.len() + 4);
+        }
     }
 }

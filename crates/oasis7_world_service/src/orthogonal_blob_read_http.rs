@@ -290,7 +290,7 @@ pub(crate) struct WireHead<'o> {
 
 impl<'o> WireHead<'o> {
     pub(crate) fn parse(&self, cors: &mut Cors<'o>, data: bool) -> Result<Head<'_>> {
-        parse_head_with_origin(&self.bytes, &self.scan, data, |origin| cors.0 = origin)
+        self.scan.finish(&self.bytes, data, |origin| cors.0 = origin)
     }
 
     #[cfg(test)]
@@ -339,18 +339,6 @@ pub(crate) struct Head<'a> {
     pub(crate) route: BlobRoute,
     pub(crate) fields: HeadFields<'a>,
 }
-fn field_parts(line: &str) -> Result<(&str, &str)> {
-    let (name, value) = line.split_once(':').ok_or(400_u16)?;
-    if name.is_empty()
-        || !name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
-        || !value.bytes().all(|b| (32..=126).contains(&b))
-    {
-        return Err(400);
-    }
-    Ok((name, value))
-}
 #[cfg(test)]
 pub(crate) fn parse_head<'a>(
     bytes: &'a [u8],
@@ -359,7 +347,7 @@ pub(crate) fn parse_head<'a>(
     data: bool,
 ) -> Result<Head<'a>> {
     let scan = scan_test_head(bytes, origins)?;
-    parse_head_with_origin(bytes, &scan, data, |origin| {
+    scan.finish(bytes, data, |origin| {
         if let Some(origin) = origin {
             *cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
         }
@@ -373,7 +361,7 @@ pub(crate) fn parse_borrowed_head<'a, 'o>(
     data: bool,
 ) -> Result<Head<'a>> {
     let scan = scan_test_head(bytes, origins)?;
-    parse_head_with_origin(bytes, &scan, data, |origin| cors.0 = origin)
+    scan.finish(bytes, data, |origin| cors.0 = origin)
 }
 #[cfg(test)]
 fn scan_test_head<'o>(bytes: &[u8], origins: &'o [String]) -> Result<HeadScan<'o>> {
@@ -383,41 +371,6 @@ fn scan_test_head<'o>(bytes: &[u8], origins: &'o [String]) -> Result<HeadScan<'o
         return Err(400);
     }
     Ok(scan)
-}
-fn parse_head_with_origin<'a, 'o>(
-    bytes: &'a [u8],
-    scan: &HeadScan<'o>,
-    data: bool,
-    accept_origin: impl FnOnce(Option<&'o str>),
-) -> Result<Head<'a>> {
-    let (method, route) = scan.finish(data, accept_origin)?;
-    // The completed scan already checked UTF-8. Borrow the safe string view
-    // for the existing field pass.
-    let text = std::str::from_utf8(bytes.strip_suffix(b"\r\n\r\n").ok_or(400_u16)?)
-        .map_err(|_| 400_u16)?;
-    let mut fields = HeadFields::new();
-    for line in text.split("\r\n").skip(1) {
-        let (name, value) = field_parts(line)?;
-        if fields
-            .insert_native(name, value.strip_prefix(' ').unwrap_or(value), data)
-            .is_some()
-        {
-            return Err(400);
-        }
-    }
-    if fields.get("host").is_none_or(|v| v.is_empty())
-        || fields.contains_key("transfer-encoding")
-        || fields
-            .get("content-encoding")
-            .is_some_and(|v| *v != "identity")
-    {
-        return Err(400);
-    }
-    Ok(Head {
-        method,
-        route,
-        fields,
-    })
 }
 pub(crate) fn get_request(
     head: Head<'_>,
