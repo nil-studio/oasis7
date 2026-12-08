@@ -2,10 +2,11 @@ use super::*;
 use crate::agent_cell::AgentCell;
 use crate::world::World;
 use crate::world::capability_authorization_command_stage::IndexedCommandControl;
-use crate::world::paged_actions::tests::{Pages, bootstrap, limits, pages, parent, quota, work};
+use crate::world::paged_actions::PagedActionWorld;
+use crate::world::paged_actions::tests::{Pages, limits, pages, parent, quota, work};
 use crate::{RejectReason, WorldEventBody};
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
-use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
+use oasis7_formal_protocol::incremental_execution::{ExecutionTransaction, RootSetV1};
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_wasm_abi::{FactoryModuleSpec, FactoryProfileV1, MaterialStack};
 use oasis7_world_state::{
@@ -15,7 +16,7 @@ use oasis7_world_state::{
         FactorySiteAuthorityV1, LocationAnchorV1,
     },
 };
-use std::cell::Cell;
+use std::{cell::Cell, sync::Arc};
 
 const BUILDER: &str = "build-actor";
 const SITE: &str = "build-site";
@@ -125,7 +126,22 @@ pub(in super::super) fn with_frame<C: FnMut() -> bool, T>(
     let memory = MemoryBudget::new(POOL_SIZE, 0).unwrap();
     let pages = pages(&memory);
     let mut sink = pages.clone();
-    let owner = bootstrap(world, &pages);
+    let owner = {
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let mut roots = RootSetV1::empty("owner".into(), [9; 32]).unwrap();
+        roots.simulation_tick = world.state.time;
+        PagedActionWorld::bootstrap(
+            Box::new(world),
+            &roots,
+            Arc::new(pages.clone()),
+            &mut sink,
+            &mut ctx,
+        )
+        .map_err(|(_, error)| error)
+        .unwrap()
+    };
     let owner = {
         let mut io = quota();
         let mut ctx =
