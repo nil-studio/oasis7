@@ -10,6 +10,7 @@ pub mod formal_projection;
 pub mod governance_audit_report;
 pub mod orthogonal_response;
 pub mod provider;
+pub mod runtime_action_auth;
 pub mod signing;
 pub mod world_service;
 pub mod world_service_full_sync;
