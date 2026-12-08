@@ -316,6 +316,7 @@ fn legacy_outer_key_only_selects_the_embedded_registration_for_pause() {
     fund(&mut base);
     start_source(&mut base, "contract-a", 5);
     let legacy = registered(&base).clone();
+    let legacy_pause = legacy.activity_evidence_paused_reason.clone();
     let rows = &mut continuity_mut(&mut base).registrations;
     rows.insert("00-legacy-index".into(), legacy);
     rows.get_mut("org").unwrap().activity_sources.clear();
@@ -338,10 +339,44 @@ fn legacy_outer_key_only_selects_the_embedded_registration_for_pause() {
         .unwrap()
         .install(continuity_mut(&mut base));
     assert_eq!(continuity(&base), continuity(&expected));
-    assert!(
-        continuity(&base).registrations["00-legacy-index"]
-            .activity_evidence_paused_reason
-            .is_none()
+    assert_eq!(
+        continuity(&base).registrations["00-legacy-index"].activity_evidence_paused_reason,
+        legacy_pause,
     );
     assert!(continuity(&base).activity_receipts.is_empty());
+}
+
+#[test]
+fn repeated_paid_integrity_pause_is_sparse_for_staged_and_retained_sources() {
+    let mut base = setup();
+    fund(&mut base);
+    start_source(&mut base, "contract-a", 5);
+    base.economic_contracts.get_mut("contract-a").unwrap().description.push('!');
+    let expected = settle(&base, "world");
+    let contract = &expected.economic_contracts["contract-a"];
+    let pool = MemoryBudget::new(LIMIT, 0).unwrap();
+    let paid = stage_observation(&base, contract, Some("world"), LIMIT, &pool, || false)
+        .unwrap()
+        .unwrap();
+    assert!(matches!(paid.change().stages().next(), Some(OrganizationActivityStage::Settlement {
+        paused_reason: Some(PAUSE), ..
+    })));
+
+    let mut quota = io();
+    let mut ctx = ControlPageContext::new(&pool, &mut quota, work(), 1 << 20, || false).unwrap();
+    let earlier = [paid.change().stages().next().unwrap()];
+    assert!(ctx.prepare_atomic_settlement_observation(
+        OrganizationAvailabilityRead::from_world(&base).with_staged_activity(&earlier),
+        contract, 5, Some("world"), 0,
+    ).unwrap().is_none());
+
+    let mut fee = pool.reserve(0, MemoryClass::Ordinary).unwrap();
+    paid.transfer_into(&mut fee).unwrap().install(continuity_mut(&mut base));
+    assert!(stage_observation(&base, contract, Some("world"), 0, &pool, || false)
+        .unwrap().is_none());
+    assert_eq!(continuity(&base), continuity(&expected));
+
+    let mut hot = continuity(&base).clone();
+    assert!(hot.record_atomic_exchange_settlement(&base, contract, 5, Some("world")).unwrap());
+    assert_eq!(&hot, continuity(&base));
 }

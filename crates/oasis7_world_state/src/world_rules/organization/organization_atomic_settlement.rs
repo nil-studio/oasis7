@@ -129,6 +129,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                     contract,
                     now,
                     world_binding,
+                    record_repeated_pause: false,
                 },
                 &mut meter,
                 &mut funding,
@@ -161,6 +162,7 @@ pub(super) fn observe_hot(
             contract,
             now,
             world_binding,
+            record_repeated_pause: true,
         },
         &mut meter,
         &mut Funding::hot(),
@@ -178,6 +180,7 @@ struct Settlement<'a> {
     contract: &'a EconomicContractState,
     now: u64,
     world_binding: Option<&'a str>,
+    record_repeated_pause: bool,
 }
 
 impl Settlement<'_> {
@@ -392,6 +395,14 @@ fn select_effect(
             },
         }
     } else {
+        // The Hot observer historically reports a matched invalid source as
+        // changed. The paid state needs ownership only for a different value.
+        if !settlement.record_repeated_pause
+            && activity_close::activity_watermark(read, registration, organization_id, meter)?.pause
+                == Some(PAUSE)
+        {
+            return Ok(None);
+        }
         funding.add(
             meter,
             checked_sum(&[node, organization_id.len(), PAUSE.len()])?,

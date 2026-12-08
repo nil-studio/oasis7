@@ -42,7 +42,7 @@ pub(in super::super) fn activity_watermark<'a>(
     registration: &'a OrganizationRegistrationV1,
     organization_id: &str,
     meter: &mut Meter<'_>,
-) -> Result<ActivityWatermark<'a>> {
+) -> std::result::Result<ActivityWatermark<'a>, ControlPageError> {
     let mut current = ActivityWatermark {
         observation_started: registration.activity_observation_started_at_world_tick,
         pause: registration.activity_evidence_paused_reason.as_deref(),
