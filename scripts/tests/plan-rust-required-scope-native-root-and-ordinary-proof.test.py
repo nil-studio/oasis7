@@ -1409,6 +1409,158 @@ class ArchitectureBuildTieringContracts(_ScopeFixtureBase):
         )
         self.assertEqual(widened_clean_plan['architecture'].get('build_policy_version'), 6)
         self.assertEqual(widened_clean_plan['architecture'].get('build_policy'), 'ordinary-targets')
+        self.assertEqual(widened_clean_plan.get('ordinary_unconditional_test_policy_version'), 1)
+
+    def test_ordinary_unconditional_test_policy_v1_preserves_container_required_features_and_fails_closed(self):
+        for bad_ver in (0, 2, True, '1', None):
+            cfg_bad = json.loads((HERE / 'ci-required-scope.json').read_text())
+            cfg_bad['ordinary_unconditional_test_policy_version'] = bad_ver
+            with self.assertRaisesRegex(ValueError, 'invalid ordinary unconditional test policy capability'):
+                selector.validate_config(cfg_bad)
+
+        config, _ = self.tiering_fixture()
+        self.write(
+            'crates/oasis7_runtime/Cargo.toml',
+            '[package]\nname="oasis7_runtime"\nversion="0.1.0"\n'
+            '[features]\ndefault=[]\nwasmtime=[]\ntest_tier_required=[]\ntest_tier_full=["test_tier_required"]\n',
+        )
+        self.write(
+            'crates/oasis7_runtime/src/lib.rs',
+            'pub fn run_v() -> u64 { 1 }\n'
+            '#[cfg(test)]\nmod tests {\n    #[test]\n    fn old_runtime_case() {}\n}\n'
+            '#[cfg(all(test, feature = "test_tier_full"))]\nmod full_tests {\n    #[test]\n    fn full_only() {}\n}\n',
+        )
+        self.write(
+            'crates/oasis7_runtime/tests/incremental_full_scales.rs',
+            '#[test]\nfn scale_smoke() {}\n',
+        )
+        self.write(
+            'crates/oasis7_runtime/tests/unrelated_smoke.rs',
+            '#[test]\nfn old_smoke() {}\n',
+        )
+        self.write(
+            'crates/oasis7_formal_protocol/src/lib.rs',
+            '#[cfg(test)]\nmod tests { #[test] fn old_proto_case() {} }\n'
+            'pub fn proto_v() -> u64 { 1 }\n',
+        )
+        base = self.commit()
+
+        # 1a. Unconditional #[test] rename in crates/oasis7_runtime/src/lib.rs:
+        #     emits ordinary_unconditional_test_policy_version=1, keeps candidate_container_eligible=True,
+        #     zero host_docker_partitions, zero deferred/required WASM fixtures, while retaining test-only scale risk target!
+        self.write(
+            'crates/oasis7_runtime/src/lib.rs',
+            'pub fn run_v() -> u64 { 1 }\n'
+            '#[cfg(test)]\nmod tests {\n    #[test]\n    fn renamed_runtime_case() {}\n}\n'
+            '#[cfg(all(test, feature = "test_tier_full"))]\nmod full_tests {\n    #[test]\n    fn full_only() {}\n}\n',
+        )
+        rt_head = self.commit()
+        rt_plan = selector.select(config, base, rt_head, profile='pr-fast')
+        self.assertIs(rt_plan['test_policy_changed'], True)
+        self.assertEqual(rt_plan.get('ordinary_unconditional_test_policy_version'), 1)
+        self.assertNotIn('ordinary_fast_targets', rt_plan)
+        self.assertIn('ordinary_risk_targets', rt_plan)
+        rt_contract = rt_plan['ordinary_execution_contract']
+        self.assertIs(rt_contract['candidate_container_eligible'], True)
+        self.assertIs(rt_contract['build_container_eligible'], True)
+        self.assertEqual(rt_contract['host_docker_partitions'], [])
+        self.assertEqual(rt_contract['required_host_docker_wasm_fixtures'], [])
+        self.assertEqual(rt_contract['deferred_host_docker_wasm_fixtures'], [])
+        self.assertFalse(selector._ordinary_runtime_full_requires_host_docker(rt_plan, config))
+        self.assertEqual(selector._ordinary_host_docker_wasm_fixture_needs(config, rt_plan), (False, False))
+
+        # 1b. Unconditional #[test] rename in an unrelated integration test (tests/unrelated_smoke.rs)
+        #     unlocks scale_path_unrelated_to_targets and omits ordinary_risk_targets too!
+        self.git('reset', '--hard', base)
+        self.write(
+            'crates/oasis7_runtime/tests/unrelated_smoke.rs',
+            '#[test]\nfn renamed_smoke() {}\n',
+        )
+        unrelated_rt_plan = selector.select(config, base, self.commit(), profile='pr-fast')
+        self.assertEqual(unrelated_rt_plan.get('ordinary_unconditional_test_policy_version'), 1)
+        self.assertNotIn('ordinary_risk_targets', unrelated_rt_plan)
+        self.assertEqual(unrelated_rt_plan['ordinary_partitions'], ['native-0', 'native-1', 'native-2', 'native-3'])
+        self.git('reset', '--hard', rt_head)
+
+        # 2. Mixed-version safety: when tested_sha scripts/ci-required-scope.json lacks capability (or BASE config lacks it),
+        #    ordinary_unconditional_test_policy_version is withheld and conservative host-Docker fixtures remain active.
+        legacy_cfg = {k: v for k, v in config.items() if k != 'ordinary_unconditional_test_policy_version'}
+        legacy_base_plan = selector.select(legacy_cfg, base, rt_head, profile='pr-fast')
+        self.assertNotIn('ordinary_unconditional_test_policy_version', legacy_base_plan)
+        self.assertIs(legacy_base_plan['ordinary_execution_contract']['candidate_container_eligible'], False)
+        self.assertEqual(
+            legacy_base_plan['ordinary_execution_contract']['deferred_host_docker_wasm_fixtures'],
+            ['builtin_test_modules'],
+        )
+
+        self.write('scripts/ci-required-scope.json', json.dumps(legacy_cfg))
+        old_tested_head = self.commit()
+        mixed_tested_plan = selector.select(config, base, old_tested_head, profile='pr-fast')
+        self.assertNotIn('ordinary_unconditional_test_policy_version', mixed_tested_plan)
+
+        # 3. Real #[cfg(feature = "test_tier_full")] test edit fails closed: withholds capability and keeps Docker fixtures.
+        self.git('reset', '--hard', base)
+        self.write(
+            'crates/oasis7_runtime/src/lib.rs',
+            'pub fn run_v() -> u64 { 1 }\n'
+            '#[cfg(test)]\nmod tests {\n    #[test]\n    fn old_runtime_case() {}\n}\n'
+            '#[cfg(all(test, feature = "test_tier_full"))]\nmod full_tests {\n'
+            '    #[test]\n    fn full_only() {}\n    #[test]\n    fn added_full_only() {}\n}\n',
+        )
+        full_cfg_plan = selector.select(config, base, self.commit(), profile='pr-fast')
+        self.assertIs(full_cfg_plan['test_policy_changed'], True)
+        self.assertNotIn('ordinary_unconditional_test_policy_version', full_cfg_plan)
+        self.assertIs(full_cfg_plan['ordinary_execution_contract']['candidate_container_eligible'], False)
+        self.assertEqual(
+            full_cfg_plan['ordinary_execution_contract']['deferred_host_docker_wasm_fixtures'],
+            ['builtin_test_modules'],
+        )
+
+        # 4. Pure workspace_support unconditional test edit does NOT emit ordinary_unconditional_test_policy_version.
+        self.git('reset', '--hard', base)
+        self.write(
+            'crates/oasis7_wasm_executor/src/lib.rs',
+            'pub fn exec_v() -> u64 { 1 }\n#[cfg(test)] mod t { #[test] fn sup_case() {} }\n',
+        )
+        sup_only_plan = selector.select(config, base, self.commit(), profile='pr-fast')
+        self.assertIs(sup_only_plan['test_policy_changed'], True)
+        self.assertNotIn('ordinary_unconditional_test_policy_version', sup_only_plan)
+
+        # 5. Multi-package ordinary unconditional test rename exceeding the 60s compact budget keeps 4 shards native-0..3
+        #    while confining host_docker_partitions solely to native-0 (iws_legacy_workload owner) with zero deferred WASM fixtures!
+        self.git('reset', '--hard', base)
+        self.write(
+            'crates/oasis7_formal_protocol/src/lib.rs',
+            '#[cfg(test)]\nmod tests { #[test] fn renamed_proto_case() {} }\n'
+            'pub fn proto_v() -> u64 { 1 }\n',
+        )
+        multi_ord_plan = selector.select(config, base, self.commit(), profile='pr-fast')
+        self.assertEqual(multi_ord_plan.get('ordinary_unconditional_test_policy_version'), 1)
+        self.assertNotIn('ordinary_dynamic_partition_version', multi_ord_plan)
+        self.assertEqual(multi_ord_plan['ordinary_partitions'], ['native-0', 'native-1', 'native-2', 'native-3'])
+        self.assertEqual(multi_ord_plan['ordinary_execution_contract']['host_docker_partitions'], ['native-0'])
+        self.assertEqual(multi_ord_plan['ordinary_execution_contract']['deferred_host_docker_wasm_fixtures'], [])
+
+        # 6. Lightweight non-excluded multi-harness package (oasis7_ops_tools, 5 harnesses = 490 ms <= 60s)
+        #    unlocks compact 2-shard native-0..1 scheduling under ordinary_unconditional_test_policy_version=1!
+        self.git('reset', '--hard', base)
+        self.write(
+            'crates/oasis7_ops_tools/Cargo.toml',
+            '[package]\nname="oasis7_ops_tools"\nversion="0.1.0"\n',
+        )
+        self.write(
+            'crates/oasis7_ops_tools/src/lib.rs',
+            'pub fn ops_v() -> u64 { 1 }\n#[cfg(test)] mod tests { #[test] fn old_ops() {} }\n',
+        )
+        ops_base = self.commit()
+        self.write(
+            'crates/oasis7_ops_tools/src/lib.rs',
+            'pub fn ops_v() -> u64 { 1 }\n#[cfg(test)] mod tests { #[test] fn renamed_ops() {} }\n',
+        )
+        compact_plan = selector.select(config, ops_base, self.commit(), profile='pr-fast')
+        self.assertEqual(compact_plan.get('ordinary_unconditional_test_policy_version'), 1)
+        self.assertEqual(compact_plan.get('ordinary_dynamic_partition_version'), 1)
+        self.assertEqual(compact_plan['ordinary_partitions'], ['native-0', 'native-1'])
 
 
 if __name__ == '__main__':

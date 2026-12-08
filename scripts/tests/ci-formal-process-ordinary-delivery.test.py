@@ -1385,6 +1385,122 @@ class UniversalSplittableLibShardingTests(unittest.TestCase):
                     if other != host_owner:
                         self.assertNotIn('required-executable-oasis7_chain_runtime-bin-oasis7_chain_runtime', layout[other])
 
+    def test_ordinary_unconditional_test_policy_v1_keeps_required_features_viewer_reuse_and_rejects_forgery(self):
+        cfg = json.loads((HERE / 'ci-required-scope.json').read_text(encoding='utf-8'))
+        exc = 'test execution policy changed; full features and independent retirement review required'
+        base_plan = {
+            'fast_plan_version': 1,
+            'execution_profile': 'pr-fast',
+            'scope': 'targeted',
+            'groups': ['baseline', 'rust_baseline', 'oasis7_required'],
+            'oasis7_required_packages': ['oasis7_runtime', 'oasis7_legacy_viewer_host'],
+            'oasis7_required_wasm_packages': [],
+            'test_policy_changed': True,
+            'test_policy_paths': ['crates/oasis7_runtime/src/tests.rs'],
+            'fast_plan_exceptions': [exc],
+            'formal_suites': [],
+            'formal_shards': [],
+            'formal_full_profiles_only_version': 1,
+            'formal_deferred_ordinary_cases': {},
+            'ordinary_artifact_partition_version': 2,
+            'ordinary_artifact_delivery_version': 2,
+            'ordinary_universal_sharding_version': 1,
+            'ordinary_unconditional_test_policy_version': 1,
+            'ordinary_controls_in_rust_baseline_version': 1,
+            'ordinary_clippy_group': 'rust_baseline',
+            'ordinary_wasm_group': 'rust_baseline',
+            'ordinary_partitions': ['native-0', 'native-1', 'native-2', 'native-3'],
+            'ordinary_harness_costs': cfg['ordinary_harness_costs'],
+            'risk_test_inventory_version': 1,
+            'ordinary_risk_targets': cfg['ordinary_scale_contract']['targets'],
+            'ordinary_execution_contract': {
+                'version': 1,
+                'mode': 'artifact-v2',
+                'supports_universal_v2': True,
+                'candidate_container_eligible': True,
+                'build_container_eligible': True,
+                'host_docker_partitions': [],
+                'selected_packages': ['oasis7_legacy_viewer_host', 'oasis7_runtime'],
+                'artifact_partitions': ['native-0', 'native-1', 'native-2', 'native-3'],
+                'partitions': ['native-0', 'native-1', 'native-2', 'native-3'],
+                'logical_harness_aliases': {'oasis7_runtime': 'oasis7-runtime-lib'},
+                'required_wasm_packages': [],
+                'required_host_docker_wasm_fixtures': [],
+                'deferred_host_docker_wasm_fixtures': [],
+                'deferred_cases': {},
+                'delegated_clippy': [],
+            },
+        }
+        validated = artifacts.fast_plan(base_plan)
+        self.assertIsNotNone(validated)
+        self.assertEqual(artifacts._policy_expanded_packages(base_plan), frozenset())
+        feats = artifacts.package_features(base_plan['oasis7_required_packages'], base_plan)
+        self.assertIn('oasis7_runtime/test_tier_required', feats)
+        self.assertNotIn('oasis7_runtime/test_tier_full', feats)
+        self.assertNotIn('oasis7_runtime/wasmtime', feats)
+        self.assertIn('oasis7_legacy_viewer_host/test_tier_required', feats)
+        self.assertNotIn('oasis7_legacy_viewer_host/test_tier_full', feats)
+        self.assertNotIn('oasis7_legacy_viewer_host/viewer_live_integration', feats)
+        # Scale risk supplement remains intact instead of being dropped as "already expanded".
+        self.assertEqual(
+            artifacts.ordinary_risk_supplements(base_plan),
+            cfg['ordinary_scale_contract']['targets'],
+        )
+        self.assertTrue(artifacts.reuse_ordinary_viewer_snapshot(base_plan))
+        self.assertFalse(artifacts._is_full_tier_ordinary_binary({'package': 'oasis7_runtime'}, base_plan))
+        self.assertFalse(artifacts._ordinary_runtime_full_requires_host_docker(base_plan))
+        self.assertEqual(
+            artifacts.ordinary_harness_timeout_seconds(
+                base_plan, 'native-3', {'package': 'oasis7_runtime', 'target_kind': ['lib']}
+            ),
+            artifacts.ORDINARY_FAST_NATIVE_HARNESS_TIMEOUT_SECONDS,
+        )
+
+        # Compact 2-shard layout is accepted under ordinary_dynamic_partition_version=1 + unconditional test policy.
+        compact = copy.deepcopy(base_plan)
+        compact['oasis7_required_packages'] = ['oasis7_formal_protocol', 'oasis7_consensus', 'oasis7_cas']
+        compact['test_policy_paths'] = ['crates/oasis7_formal_protocol/src/lib.rs']
+        compact['ordinary_dynamic_partition_version'] = 1
+        compact['ordinary_partitions'] = ['native-0', 'native-1']
+        compact['ordinary_execution_contract']['selected_packages'] = sorted(compact['oasis7_required_packages'])
+        compact['ordinary_execution_contract']['artifact_partitions'] = ['native-0', 'native-1']
+        compact['ordinary_execution_contract']['partitions'] = ['native-0', 'native-1']
+        del compact['risk_test_inventory_version']
+        del compact['ordinary_risk_targets']
+        self.assertIsNotNone(artifacts.fast_plan(compact))
+        self.assertEqual(
+            artifacts.targeted_ordinary_artifact_partitions(compact),
+            artifacts.COMPACT_TARGETED_ORDINARY_ARTIFACT_PARTITIONS,
+        )
+
+        # Forged or malformed plans fail closed in validate_unconditional_test_policy_capability.
+        bad_mutations = [
+            {'ordinary_unconditional_test_policy_version': 2},
+            {'ordinary_unconditional_test_policy_version': True},
+            {'scope': 'full'},
+            {'execution_profile': 'periodic-full'},
+            {'test_policy_changed': False},
+            {'fast_plan_exceptions': []},
+            {'fast_plan_exceptions': [exc, 'shared control or uncertain impact; original necessary groups retained']},
+            {'test_policy_paths': []},
+            {'test_policy_paths': ['crates/oasis7_runtime/Cargo.toml']},
+            {'test_policy_paths': ['crates/oasis7_runtime/build.rs']},
+            {'test_policy_paths': ['../crates/oasis7_runtime/src/tests.rs']},
+            {'ordinary_execution': 'inline'},
+            {'ordinary_fast_targets': []},
+        ]
+        for mut in bad_mutations:
+            forged = copy.deepcopy(base_plan)
+            forged.update(mut)
+            with self.subTest(mut=mut), self.assertRaisesRegex(
+                ValueError, 'invalid ordinary unconditional test policy capability'
+            ):
+                artifacts.fast_plan(forged)
+
+        with patch.object(artifacts, '_load_scope_config', return_value={}):
+            with self.assertRaisesRegex(ValueError, 'invalid ordinary unconditional test policy capability'):
+                artifacts.fast_plan(base_plan)
+
 
 if __name__ == '__main__':
     unittest.main()
