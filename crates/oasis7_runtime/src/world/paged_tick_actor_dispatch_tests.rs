@@ -98,8 +98,12 @@ fn actual_actor_branch_preserves_original_accepted_and_latest_cross_family_resul
             .pending_actions
             .push_back(original(index as u64 + 1, action));
     }
+    // The real bootstrap moves the original queue into the indexed owner.
+    // Retain its independent fixture copy for the original Hot queue consumer.
+    let hot_pending = world.pending_actions.clone();
     let owner = owner(world, &p);
     let mut hot = owner.state().world.clone();
+    hot.pending_actions = hot_pending;
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
     let mut tx = ExecutionTransaction::begin(

@@ -80,8 +80,12 @@ fn actual_front_rule_pass_matches_hot_then_joins_latest_actor_publication() {
             .pending_actions
             .push_back(envelope(index as u64 + 1, action));
     }
+    // The real bootstrap moves the original queue into the indexed owner.
+    // Retain its independent fixture copy for the original Hot queue consumer.
+    let hot_pending = world.pending_actions.clone();
     let owner = owner(world, &p);
     let mut hot = owner.state().world.clone();
+    hot.pending_actions = hot_pending;
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
     let mut tx = ExecutionTransaction::begin(
@@ -154,6 +158,38 @@ fn actual_front_rule_pass_matches_hot_then_joins_latest_actor_publication() {
                 .publish_actor_dispatch(&front, prepared, 8 << 20)
                 .unwrap(),
             expected_id
+        );
+        assert_eq!(
+            frame
+                .commands
+                .stage
+                .as_ref()
+                .unwrap()
+                .indexed_events_for_test(),
+            hot.journal.events.as_slice()
+        );
+        let result_index = frame
+            .commands
+            .stage
+            .as_ref()
+            .unwrap()
+            .indexed_published_event_count(&control)
+            .unwrap()
+            - 1;
+        let expected_result = hot.journal.events.last().unwrap().clone();
+        let expected_invocations = hot
+            .route_action_to_modules_with_stage_and_event(
+                &front.original,
+                oasis7_wasm_abi::ModuleSubscriptionStage::PostAction,
+                Some(&expected_result),
+                &mut MustNotCall,
+            )
+            .unwrap();
+        assert_eq!(
+            frame
+                .run_front_post_action(&front, None, Some(result_index), &mut worker(), 8 << 20,)
+                .unwrap_or_else(|_| panic!("actual Frame PostAction route")),
+            expected_invocations
         );
         assert_eq!(
             frame
