@@ -28,3 +28,6 @@ mod fence_identity;
 mod owned_lock;
 
 mod local_files;
+
+// dark: #8601
+mod anchored_cold_read;

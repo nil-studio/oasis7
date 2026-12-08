@@ -200,6 +200,27 @@ pub(super) fn scan_segment(
     file: &mut File,
     options: ScanOptions,
     work: &mut ScanWork<'_>,
+    apply: impl FnMut(WalFrame, [u8; HEADER_BYTES], u64) -> io::Result<()>,
+) -> io::Result<SegmentScan> {
+    scan_segment_using(file, options, work, None, apply)
+}
+/// The borrowed callback cannot detach the frame from its physical buffer fee.
+pub(super) fn scan_segment_paid(
+    file: &mut File,
+    options: ScanOptions,
+    work: &mut ScanWork<'_>,
+    memory: &oasis7_proto::memory_budget::MemoryBudget,
+    mut apply: impl FnMut(&WalFrame, [u8; HEADER_BYTES], u64) -> io::Result<()>,
+) -> io::Result<SegmentScan> {
+    scan_segment_using(file, options, work, Some(memory), |frame, header, end| {
+        apply(&frame, header, end)
+    })
+}
+fn scan_segment_using(
+    file: &mut File,
+    options: ScanOptions,
+    work: &mut ScanWork<'_>,
+    memory: Option<&oasis7_proto::memory_budget::MemoryBudget>,
     mut apply: impl FnMut(WalFrame, [u8; HEADER_BYTES], u64) -> io::Result<()>,
 ) -> io::Result<SegmentScan> {
     let ScanOptions {
@@ -270,6 +291,10 @@ pub(super) fn scan_segment(
             return Err(io::Error::other("WAL recovery work exhausted"));
         }
         *work.bytes -= size as u64;
+        let _payload_fee = memory
+            .map(|memory| memory.reserve(size, oasis7_proto::memory_budget::MemoryClass::Ordinary))
+            .transpose()
+            .map_err(io::Error::other)?;
         let mut payload = vec![0; size];
         file.read_exact(&mut payload)?;
         if crc32c(&[&payload]) != u32::from_le_bytes(h[8..12].try_into().unwrap()) {
