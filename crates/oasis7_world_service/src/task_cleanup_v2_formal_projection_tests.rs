@@ -104,3 +104,61 @@ fn cleanup_v2_actual_closed_world_preserves_versioned_formal_publication() {
     crate::formal_read_service::FormalReadPublication::new(closed_anchor, closed.clone()).unwrap();
     assert!(crate::game_task::current_control(&closed, "agent").is_err());
 }
+
+#[test]
+fn signed_cleanup_v2_requires_synchronized_canonical_cutover() {
+    use crate::consensus_action_payload::{
+        ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope,
+        decode_consensus_action_payload_envelope,
+    };
+    use oasis7_client_api::world_service::{WorldIdentity, task_cleanup_v2::TaskCleanupSubmitV2};
+    use oasis7_wasm_abi::encode_canonical_cbor;
+
+    let (_, original, _) = formal_fixture::fixture();
+    let fence = &original.request.permitted_branches.exact_initial_active;
+    let request = TaskCleanupSubmitV2 {
+        api_revision: 2,
+        expected_world: WorldIdentity {
+            world_id: fence.world_id.clone(),
+            genesis_digest: fence.genesis_digest.clone(),
+        },
+        original,
+    };
+    request.verify_owner_signature().unwrap();
+    let original_digest = request.original_digest().unwrap();
+    let old = crate::correlation::encode_cleanup_consensus_v2(&request).unwrap();
+    let envelope = ConsensusActionPayloadEnvelope {
+        version: 1,
+        gameplay_submission_origin: None,
+        auth: None,
+        body: ConsensusActionPayloadBody::WorldCleanupV2 {
+            request: request.clone(),
+        },
+    };
+    assert_eq!(
+        decode_consensus_action_payload_envelope(&old).unwrap(),
+        envelope
+    );
+
+    let canonical = encode_canonical_cbor(&envelope).unwrap();
+    assert_ne!(old, canonical);
+    assert_ne!(blake3::hash(&old), blake3::hash(&canonical));
+    let decoded: ConsensusActionPayloadEnvelope = serde_cbor::from_slice(&canonical).unwrap();
+    assert_eq!(decoded, envelope);
+    assert_eq!(encode_canonical_cbor(&decoded).unwrap(), canonical);
+    let ConsensusActionPayloadBody::WorldCleanupV2 { request: decoded } = decoded.body else {
+        panic!("expected full cleanup request");
+    };
+    decoded.verify_owner_signature().unwrap();
+    assert_eq!(decoded.original, request.original);
+    assert_eq!(decoded.original_digest().unwrap(), original_digest);
+
+    // The current production decoder compares the exact legacy encoder
+    // bytes for this signed catalog. Typed equivalence alone is not enough
+    // to switch either producer or consumer independently.
+    assert!(decode_consensus_action_payload_envelope(&canonical).is_err());
+    assert_eq!(
+        crate::correlation::encode_cleanup_consensus_v2(&request).unwrap(),
+        old
+    );
+}
