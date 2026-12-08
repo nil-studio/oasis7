@@ -38,7 +38,7 @@ impl OwnedTickDomainEvent {
     }
 }
 
-fn reserve(
+pub(super) fn reserve(
     ctx: &ControlPageContext<'_, impl FnMut() -> bool>,
     bytes: usize,
     maximum: usize,

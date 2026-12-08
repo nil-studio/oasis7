@@ -537,6 +537,77 @@ class CargoBoundaries(unittest.TestCase):
                    'architecture': {**plan['architecture'], 'source': unsupported, 'tested': unsupported}}
         inspect(invalid, 'full')
 
+    def test_feature_policy_scope_contract_requires_both_committed_versions_and_windows_alignment(self):
+        self.write('.gitignore', '/target/\n')
+        self.command('cargo', 'generate-lockfile', '--offline')
+        field = 'architecture_feature_policy_scope_version'
+        path = 'scripts/ci-required-scope.json'
+
+        def commit(message):
+            self.command('git', 'add', '.')
+            self.command('git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture',
+                         'commit', '-qm', message)
+            return self.command('git', 'rev-parse', 'HEAD').strip()
+
+        self.write(path, '{}')
+        legacy = commit('legacy')
+        self.write(path, json.dumps({field: 1}))
+        policy = commit('policy support')
+        self.write('other/src/lib.rs', 'pub fn fixture() {}\n')
+        tested = commit('tested support')
+        plan = {
+            'scope': 'targeted', 'execution_profile': 'pr-fast',
+            'groups': ['baseline', 'rust_baseline', 'cargo_tooling_contracts'],
+            'policy_sha': policy, 'source_sha': tested, 'tested_sha': tested,
+            'windows_qualification': {'version': 1, 'mode': 'targeted', 'packages': ['other']},
+            'architecture': {'version': 1, 'mode': 'targeted', 'packages': ['other'],
+                             'source': tested, 'tested': tested, 'feature_policy_scope_version': 1},
+        }
+        config = dict(revision=1, rules=[self.rule])
+
+        def inspect(candidate, expected):
+            report = checker.inspect(self.root, config, plan=candidate)
+            self.assertEqual(report['evidence']['selection']['mode'], expected, report)
+            self.assertFalse(self.violations(report))
+            self.assertEqual(report['timings']['graph_profiles'], 1)
+            self.assertEqual(report['timings']['build_profiles'], int(expected == 'full'))
+            if expected == 'full':
+                self.assertEqual(report['evidence']['selection']['reason'],
+                                 'unsupported feature policy scope contract')
+            return report
+
+        inspect(plan, 'targeted')
+        for arch_change in (
+                {'feature_policy_scope_version': 2}, {'feature_policy_scope_version': True},
+                {'registry_retirement_version': 1}, {'build_policy_version': 1},
+                {'build_policy': 'ordinary-targets'},
+                {'test_profile_tiering_version': 1}, {'test_profile_tiering': 'defer-full-tests'},
+                {'packages': []}, {'packages': ['unknown']}, {'packages': ['other', 'other']},
+                {'packages': ['root', 'other']}, {'source': legacy}, {'tested': policy}):
+            with self.subTest(architecture=arch_change):
+                invalid = copy.deepcopy(plan)
+                invalid['architecture'].update(arch_change)
+                if 'packages' in arch_change and arch_change['packages'] == ['root', 'other']:
+                    invalid['windows_qualification'] = {'version': 1, 'mode': 'targeted', 'packages': ['root', 'other']}
+                inspect(invalid, 'full')
+        for plan_change in (
+                {'policy_sha': legacy}, {'tested_sha': policy}, {'source_sha': legacy},
+                {'scope': 'full'}, {'execution_profile': 'periodic-full'},
+                {'groups': ['rust_baseline']},
+                {'windows_qualification': {'version': 1, 'mode': 'full', 'packages': []}},
+                {'windows_qualification': {'version': 1, 'mode': 'targeted', 'packages': ['root']}},
+                {'windows_qualification': {'version': 2, 'mode': 'targeted', 'packages': ['other']}}):
+            with self.subTest(plan=plan_change):
+                inspect({**plan, **plan_change}, 'full')
+        missing_win = copy.deepcopy(plan)
+        missing_win.pop('windows_qualification')
+        inspect(missing_win, 'full')
+        self.write(path, json.dumps({field: 2}))
+        unsupported = commit('unsupported tested version')
+        invalid = {**plan, 'source_sha': unsupported, 'tested_sha': unsupported,
+                   'architecture': {**plan['architecture'], 'source': unsupported, 'tested': unsupported}}
+        inspect(invalid, 'full')
+
     def test_exact_profile_check_dedup_preserves_graphs_and_failed_builds(self):
         self.write('.gitignore', '/target/\n')
         self.rule['profiles'] = [
@@ -1817,6 +1888,7 @@ class TrustedRuntimeSeedReferencesTests(unittest.TestCase):
         self.client = 'crates/oasis7_client_api/src/consensus_action_wire.rs'
         self.seed = 'crates/oasis7_client_api/src/consensus_action_wire_strict.rs'
         self.service = 'crates/oasis7_world_service/src/consensus_action_payload_strict.rs'
+        self.catalog = 'crates/oasis7_client_api/src/consensus_action_wire_cleanup.rs'
         self.sources = {
             self.client: '''
 mod runtime_envelope_strict_impl_v1;
@@ -1829,6 +1901,15 @@ pub mod trusted_runtime_envelope_seed_v1 {
 pub fn read_runtime_envelope_in_frame_v1(frame: &mut Frame, span: Span) {}
 pub fn decode_strict_runtime_envelope_v1() {
     decode_budgeted_cbor_root(bytes, memory, work, cancelled, maximum, read_runtime_envelope_in_frame_v1,)
+}
+''',
+            self.catalog: '''
+use super::{
+    ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope, IgnoredSidePayloadV1,
+    runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1,
+};
+fn native_catalog_root() {
+    let runtime = read_runtime_envelope_in_frame_v1(frame, span)?;
 }
 ''',
             self.service: '''
@@ -1849,7 +1930,7 @@ fn runtime_root() {
         self.assertEqual([r['status'] for r in self.inspect(self.sources)], ['pass'])
         actual = checker.inspect_runtime_seed_rule(HERE.parent)
         self.assertEqual([r['status'] for r in actual], ['pass'])
-        self.assertEqual(actual[0]['checked_references'], 7)
+        self.assertEqual(actual[0]['checked_references'], 9)
 
     def test_extra_direct_alias_glob_reexports_and_same_file_calls_fail_closed(self):
         cases = [
@@ -1860,6 +1941,7 @@ fn runtime_root() {
             ('other/src/lib.rs', 'use a::r#trusted_runtime_envelope_seed_v1 as bypass;'),
             (self.service, 'fn bad() { let runtime = read_runtime_envelope_in_frame_v1(frame, span)?; }'),
             (self.seed, 'fn bad() { let escape = read_runtime_envelope_in_frame_v1; }'),
+            (self.catalog, 'fn bad() { let runtime = read_runtime_envelope_in_frame_v1(frame, span)?; }'),
             (self.client, 'pub use runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1;'),
             (self.client, 'pub use runtime_envelope_strict_impl_v1::*;'),
         ]

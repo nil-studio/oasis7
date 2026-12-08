@@ -41,6 +41,7 @@ def registry_retirement_supported(root, plan, architecture, members, tested_head
             or architecture['registry_retirement_version'] != 1
             or type(architecture.get('version')) is not int or architecture['version'] != 1
             or architecture.get('mode') != 'targeted'
+            or 'feature_policy_scope_version' in architecture
             or 'build_policy' in architecture or 'build_policy_version' in architecture
             or 'test_profile_tiering' in architecture or 'test_profile_tiering_version' in architecture
             or plan.get('scope') != 'targeted'
@@ -64,6 +65,59 @@ def registry_retirement_supported(root, plan, architecture, members, tested_head
         return False
     path = 'scripts/ci-required-scope.json'
     field = 'architecture_registry_retirement_version'
+    try:
+        for ref in {plan['policy_sha'], tested_head}:
+            entry = run(root, ['git', 'ls-tree', ref, '--', path]).strip()
+            if not re.fullmatch(r'100644 blob [0-9a-f]{40}\t' + re.escape(path), entry):
+                return False
+            config = json.loads(run(root, ['git', 'show', f'{ref}:{path}']))
+            if (not isinstance(config, dict) or type(config.get(field)) is not int
+                    or config[field] != 1):
+                return False
+    except (InspectionError, OSError, ValueError, TypeError):
+        return False
+    return True
+
+
+def feature_policy_scope_supported(root, plan, architecture, members, tested_head):
+    """Validate compatibility of the trusted planner's versioned feature-policy scope route.
+
+    Unknown, malformed, mixed-capability or un-deployed contracts must retain
+    the complete architecture matrix without ordinary-build or tiering deferrals.
+    """
+    if 'feature_policy_scope_version' not in architecture:
+        return True
+    qualification = plan.get('windows_qualification')
+    inputs = architecture.get('packages')
+    groups = plan.get('groups')
+    if (type(architecture['feature_policy_scope_version']) is not int
+            or architecture['feature_policy_scope_version'] != 1
+            or type(architecture.get('version')) is not int or architecture['version'] != 1
+            or architecture.get('mode') != 'targeted'
+            or 'registry_retirement_version' in architecture
+            or 'build_policy' in architecture or 'build_policy_version' in architecture
+            or 'test_profile_tiering' in architecture or 'test_profile_tiering_version' in architecture
+            or plan.get('scope') != 'targeted'
+            or plan.get('execution_profile') not in ('pr-fast', 'main-fast')
+            or not isinstance(inputs, list) or not inputs
+            or any(not isinstance(p, str) for p in inputs)
+            or inputs != sorted(set(inputs))
+            or not set(inputs).issubset({p['name'] for p in members})
+            or not isinstance(qualification, dict)
+            or type(qualification.get('version')) is not int
+            or qualification != {'version': 1, 'mode': 'targeted', 'packages': inputs}
+            or not isinstance(groups, list) or any(not isinstance(g, str) for g in groups)
+            or not {'rust_baseline', 'cargo_tooling_contracts'}.issubset(groups)):
+        return False
+    for key in ('source', 'tested', 'policy'):
+        value = plan.get(key + '_sha')
+        if not isinstance(value, str) or not re.fullmatch(r'[0-9a-f]{40}', value):
+            return False
+    if (architecture.get('tested') != tested_head or plan['tested_sha'] != tested_head
+            or architecture.get('source') != plan['source_sha']):
+        return False
+    path = 'scripts/ci-required-scope.json'
+    field = 'architecture_feature_policy_scope_version'
     try:
         for ref in {plan['policy_sha'], tested_head}:
             entry = run(root, ['git', 'ls-tree', ref, '--', path]).strip()
@@ -416,6 +470,7 @@ def ordinary_target_build_policy(root, plan, architecture, packages, members, *,
     if (architecture.get('build_policy') != 'ordinary-targets'
             or type(architecture.get('version')) is not int or architecture['version'] != 1
             or architecture.get('mode') != 'targeted'
+            or 'feature_policy_scope_version' in architecture
             or (version in (5, 6) and ('registry_retirement_version' in architecture
                                        or 'test_profile_tiering' in architecture
                                        or 'test_profile_tiering_version' in architecture))):
@@ -711,6 +766,7 @@ def test_profile_tiering_policy(root, plan, architecture, members, *, clean=True
     if (architecture.get('test_profile_tiering') != 'defer-full-tests'
             or 'build_policy' in architecture or 'build_policy_version' in architecture
             or 'registry_retirement_version' in architecture
+            or 'feature_policy_scope_version' in architecture
             or type(architecture.get('version')) is not int or architecture['version'] != 1
             or architecture.get('mode') != 'targeted'):
         raise InspectionError('invalid defer-full-tests architecture policy')
@@ -1108,13 +1164,15 @@ def inspect(root, config, builds=True, selected=None, plan=None):
     if not isinstance(architecture, dict):
         raise InspectionError('invalid architecture plan')
     retirement_supported = registry_retirement_supported(root, plan, architecture, members, tested_head)
+    feature_scope_supported = feature_policy_scope_supported(root, plan, architecture, members, tested_head)
+    scope_supported = retirement_supported and feature_scope_supported
     rule_roots = {identity['name'] for rule in config['rules'] for identity in rule['roots']}
-    ordinary_targets = retirement_supported and ordinary_target_build_policy(
+    ordinary_targets = scope_supported and ordinary_target_build_policy(
         root, plan, architecture, packages, members, clean=not evidence['tracked_changes'],
         rule_roots=rule_roots)
-    defer_full_tests = retirement_supported and test_profile_tiering_policy(
+    defer_full_tests = scope_supported and test_profile_tiering_policy(
         root, plan, architecture, members, clean=not evidence['tracked_changes'])
-    targeted = retirement_supported and architecture.get('version') == 1 and architecture.get('mode') == 'targeted'
+    targeted = scope_supported and architecture.get('version') == 1 and architecture.get('mode') == 'targeted'
     if targeted:
         if (not isinstance(architecture.get('packages'), list) or
                 any(not isinstance(p, str) for p in architecture['packages'])):
@@ -1140,9 +1198,10 @@ def inspect(root, config, builds=True, selected=None, plan=None):
                              'build_policy': 'ordinary-targets' if ordinary_targets else 'profile-matrix',
                              'test_profile_tiering': 'defer-full-tests' if defer_full_tests else 'complete',
                              'reason': ('trusted input/profile graph intersection' if targeted else
+                                        'unsupported feature policy scope contract' if not feature_scope_supported else
                                         'unsupported registry retirement contract' if not retirement_supported else
                                         'full or no compatible trusted plan')}
-    covered_builds = (set() if ordinary_targets or not retirement_supported
+    covered_builds = (set() if ordinary_targets or not scope_supported
                       else covered_ordinary_build_identities(root, plan, host, clean=not evidence['tracked_changes']))
     timings = {'graph_seconds': 0.0, 'build_seconds': 0.0, 'graph_profiles': 0, 'build_profiles': 0,
                'deferred_build_profiles': 0, 'deduplicated_build_profiles': 0}
@@ -1455,6 +1514,13 @@ _RUNTIME_SEED_REFERENCES = {
         ('decode_strict_runtime_envelope_v1', '''decode_budgeted_cbor_root(
             bytes, memory, work, cancelled, maximum, read_runtime_envelope_in_frame_v1,
         )'''),
+    ),
+    'crates/oasis7_client_api/src/consensus_action_wire_cleanup.rs': (
+        (None, '''use super::{
+            ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope, IgnoredSidePayloadV1,
+            runtime_envelope_strict_impl_v1::read_runtime_envelope_in_frame_v1,
+        };'''),
+        ('native_catalog_root', 'let runtime = read_runtime_envelope_in_frame_v1(frame, span)?;'),
     ),
     'crates/oasis7_world_service/src/consensus_action_payload_strict.rs': (
         (None, '''use oasis7_client_api::consensus_action_wire::{

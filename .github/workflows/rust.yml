@@ -675,6 +675,7 @@ jobs:
               return (
                   path in ('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.github/workflows/rust.yml',
                            'crates/oasis7_runtime/src/lib.rs', 'crates/oasis7_runtime/Cargo.toml')
+                  or path.endswith('/Cargo.toml')
                   or path.startswith(('.cargo/', 'crates/oasis7_cas/', 'crates/oasis7_local_wal/',
                                       'crates/oasis7_runtime/src/stage_s1/',
                                       'crates/oasis7_runtime/src/tests/stage_s1_',
@@ -728,12 +729,14 @@ jobs:
               'oasis7_client_storage', 'oasis7_game_client', 'oasis7_client_cli',
               'oasis7_private_fs', 'oasis7_domain_types', 'oasis7_proto',
               'oasis7_client_api', 'oasis7_agent_api', 'oasis7_wasm_abi',
-              'oasis7_formal_protocol', 'oasis7_observability', 'oasis7_viewer_codec',
+              'oasis7_bft_protocol', 'oasis7_formal_protocol',
+              'oasis7_observability', 'oasis7_viewer_codec',
           }
           closure_extra_packages = {
-              'oasis7_agent_harness', 'oasis7_cas', 'oasis7_chain_runtime',
-              'oasis7_consensus', 'oasis7_distfs', 'oasis7_executable_image',
-              'oasis7_hosted_access', 'oasis7_model_provider', 'oasis7_net',
+              'oasis7_agent_harness', 'oasis7_cas',
+              'oasis7_consensus', 'oasis7_distfs',
+              'oasis7_hosted_access', 'oasis7_legacy_viewer_host', 'oasis7_local_wal',
+              'oasis7_model_provider', 'oasis7_net',
               'oasis7_node', 'oasis7_protected_bft', 'oasis7_runtime', 'oasis7_runtime_host',
               'oasis7_simulator', 'oasis7_wasm_executor', 'oasis7_wasm_materializer',
               'oasis7_wasm_router', 'oasis7_wasm_store', 'oasis7_world_incremental',
@@ -757,6 +760,7 @@ jobs:
                       'crates/oasis7_client_api/',
                       'crates/oasis7_agent_api/',
                       'crates/oasis7_wasm_abi/',
+                      'crates/oasis7_bft_protocol/',
                       'crates/oasis7_formal_protocol/',
                       'crates/oasis7_observability/',
                       'crates/oasis7_viewer_codec/',
