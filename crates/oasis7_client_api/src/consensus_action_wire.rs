@@ -166,3 +166,6 @@ pub use layout::{
 mod strict;
 #[cfg(not(target_arch = "wasm32"))]
 pub use strict::decode_strict_runtime_envelope_v1;
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub use strict::read_runtime_envelope_in_frame_v1;
