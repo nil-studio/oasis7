@@ -1,7 +1,7 @@
 //! Native original-byte closure only; the fixture executable is never run.
 use super::*;
+use oasis7_formal_fixture_support::fixtures::incremental::setup_with_native;
 use oasis7_formal_protocol::{
-    controlled_authority::formal::test_fixtures::incremental::setup_with_native,
     incremental_material::verify_native_environment,
     native_environment::{
         NativeEnvironmentChunkV1, NativeEnvironmentComponentV1, NativeEnvironmentRole,

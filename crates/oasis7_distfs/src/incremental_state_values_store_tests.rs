@@ -1,6 +1,6 @@
 use super::*;
+use oasis7_formal_fixture_support::fixtures::incremental::{genesis_config, setup_with_state};
 use oasis7_formal_protocol::{
-    controlled_authority::formal::test_fixtures::incremental::{genesis_config, setup_with_state},
     incremental_execution::RootSetV1,
     incremental_material::{WrittenValueBudget, verify_state_values, verify_written_values},
     incremental_state::{StateDeltaV1, StateScanBudget, StateWriteV1},

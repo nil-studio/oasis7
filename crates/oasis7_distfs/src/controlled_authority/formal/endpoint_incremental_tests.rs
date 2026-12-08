@@ -5,10 +5,9 @@ use crate::incremental_page_store::{
     IncrementalPageStore, PageCompression, PageIoBudget,
     objects::{IncrementalObjectStore, ObjectIo},
 };
+use oasis7_formal_fixture_support::fixtures::incremental as iws;
 use oasis7_formal_protocol::controlled_authority::formal::{
-    bounded_context::{FormalBoundedContextV1, FormalBoundedWorkV1},
-    initial_activation_input_bytes,
-    test_fixtures::incremental as iws,
+    bounded_context::{FormalBoundedContextV1, FormalBoundedWorkV1}, initial_activation_input_bytes,
 };
 use oasis7_formal_protocol::incremental_value::ValueIoBudget;
 use oasis7_formal_protocol::native_environment::*;
@@ -269,9 +268,8 @@ fn signed_gen_catalogs(case: GenCase) {
     );
     // Bind the real endpoint directories before signing the activation and
     // preparing its original history; a synthetic fingerprint cannot open it.
-    use oasis7_formal_protocol::controlled_authority::formal::{
-        self as formal, test_fixtures as signed_fixture,
-    };
+    use oasis7_formal_fixture_support::fixtures as signed_fixture;
+    use oasis7_formal_protocol::controlled_authority::formal;
     use oasis7_formal_protocol::incremental_execution::{ExecutionFactKindV1, ExecutionFactRefV1};
     use oasis7_formal_protocol::incremental_history::{CatalogRootV1, HeaderPreparation};
     let mut certificate = setup.certificate.clone();
@@ -307,9 +305,8 @@ fn signed_gen_catalogs(case: GenCase) {
     let authority = formal::verify_initial_activation(&certificate, &trust).unwrap();
     let input = initial_activation_input_bytes(&certificate).unwrap();
     let input_id = digest(&input);
-    use oasis7_formal_protocol::incremental_runtime_history_manifest::{
-        FROZEN_GEN_RUNTIME_HISTORY_V1, RuntimeHistoryManifestV1,
-    };
+    use oasis7_formal_fixture_support::FROZEN_GEN_RUNTIME_HISTORY_V1;
+    use oasis7_formal_protocol::incremental_runtime_history_manifest::RuntimeHistoryManifestV1;
     let mut runtime =
         RuntimeHistoryManifestV1::from_canonical_bytes(FROZEN_GEN_RUNTIME_HISTORY_V1).unwrap();
     runtime.roots = setup.roots.digest().unwrap();
