@@ -156,23 +156,7 @@ impl<'scope> AssetLease<'scope> {
         asset: &BlobRef,
         sink: &mut impl VerifiedAssetReadSink,
     ) -> Result<CompletedAssetRead<'scope>> {
-        let mut guarded = SinkPhase {
-            sink,
-            active: false,
-        };
-        let (receipt, phase) = match self.stream_sink_complete(asset, None, || false, &mut guarded)
-        {
-            Ok(value) => value,
-            Err(error) => {
-                if guarded.active {
-                    guarded.failed(&error);
-                }
-                // guarded drops before self: physical cleanup precedes the
-                // actual asset lease release, including callback unwind.
-                return Err(error);
-            }
-        };
-        guarded.active = false;
+        let (receipt, phase) = self.stream_sink_complete(asset, None, || false, sink)?;
         Ok(CompletedAssetRead {
             receipt,
             lease: self,
@@ -233,62 +217,78 @@ impl<'scope> AssetLease<'scope> {
         let scope = self.ticket.core.index.retained();
         drop(scope.lock()?);
         let mut phase = self.ticket.phase()?;
-        sink.begin_phase(&mut phase).map_err(storage)?;
-        let output = owned::OutputSlot::new(&mut phase.workspace)?;
-        let hash = hex::encode(asset.cid);
-        let input = scope
-            .core
-            .store
-            .blob_path(&hash)
-            .and_then(|path| crate::store::open_existing_blob(&path).map_err(Into::into));
-        let input = match input {
-            Ok(Some(file)) => file,
-            result => {
-                scope.require_recovery();
-                return Err(match result {
-                    Ok(None) => Error::MissingBlob,
-                    Err(error) => storage(error),
-                    Ok(Some(_)) => unreachable!(),
-                });
-            }
+        // The physical sink guard must die before the read phase on every
+        // path. Keep it local to the scope that acquired the actual phase.
+        let mut guarded = SinkPhase {
+            sink,
+            active: false,
         };
-        let mut delivery_failed = false;
-        let decoded = verify_online_with(&hash, input, asset.byte_len, |reader| {
-            loop {
-                let mut buffer = output
-                    .take(deadline, &cancelled)
-                    .inspect_err(|_| delivery_failed = true)?;
-                // Decoder/storage errors retain their fail-closed classification.
-                let size = reader.read(&mut buffer.bytes[..])?;
-                if size == 0 {
-                    break;
+        let decoded = (|| {
+            guarded.begin_phase(&mut phase).map_err(storage)?;
+            let output = owned::OutputSlot::new(&mut phase.workspace)?;
+            let hash = hex::encode(asset.cid);
+            let input = scope
+                .core
+                .store
+                .blob_path(&hash)
+                .and_then(|path| crate::store::open_existing_blob(&path).map_err(Into::into));
+            let input = match input {
+                Ok(Some(file)) => file,
+                result => {
+                    scope.require_recovery();
+                    return Err(match result {
+                        Ok(None) => Error::MissingBlob,
+                        Err(error) => storage(error),
+                        Ok(Some(_)) => unreachable!(),
+                    });
                 }
-                owned::check(deadline, &cancelled).inspect_err(|_| delivery_failed = true)?;
-                sink.deliver(owned::OwnedVerifiedChunk::new(buffer, size, &output))
-                    .inspect_err(|_| delivery_failed = true)?;
-            }
-            owned::check(deadline, &cancelled).inspect_err(|_| delivery_failed = true)
-        });
-        match decoded {
-            Ok(((), receipt)) if receipt.decoded_bytes == asset.byte_len as usize => {
-                drop(scope.lock()?);
-                owned::check(deadline, &cancelled).map_err(storage)?;
-                Ok((
-                    VerifiedAssetReadReceipt {
+            };
+            let mut delivery_failed = false;
+            let decoded = verify_online_with(&hash, input, asset.byte_len, |reader| {
+                loop {
+                    let mut buffer = output
+                        .take(deadline, &cancelled)
+                        .inspect_err(|_| delivery_failed = true)?;
+                    // Decoder/storage errors retain their fail-closed classification.
+                    let size = reader.read(&mut buffer.bytes[..])?;
+                    if size == 0 {
+                        break;
+                    }
+                    owned::check(deadline, &cancelled).inspect_err(|_| delivery_failed = true)?;
+                    guarded
+                        .deliver(owned::OwnedVerifiedChunk::new(buffer, size, &output))
+                        .inspect_err(|_| delivery_failed = true)?;
+                }
+                owned::check(deadline, &cancelled).inspect_err(|_| delivery_failed = true)
+            });
+            match decoded {
+                Ok(((), receipt)) if receipt.decoded_bytes == asset.byte_len as usize => {
+                    drop(scope.lock()?);
+                    owned::check(deadline, &cancelled).map_err(storage)?;
+                    Ok(VerifiedAssetReadReceipt {
                         cid: asset.cid,
                         byte_len: asset.byte_len,
-                    },
-                    phase,
-                ))
+                    })
+                }
+                Err(OnlineDecodeError::Window(_)) => Err(Error::MaintenanceRequired),
+                Err(OnlineDecodeError::Other(error)) if delivery_failed => Err(storage(error)),
+                result => {
+                    scope.require_recovery();
+                    Err(match result {
+                        Err(OnlineDecodeError::Other(error)) => storage(error),
+                        _ => Error::Invalid,
+                    })
+                }
             }
-            Err(OnlineDecodeError::Window(_)) => Err(Error::MaintenanceRequired),
-            Err(OnlineDecodeError::Other(error)) if delivery_failed => Err(storage(error)),
-            result => {
-                scope.require_recovery();
-                Err(match result {
-                    Err(OnlineDecodeError::Other(error)) => storage(error),
-                    _ => Error::Invalid,
-                })
+        })();
+        match decoded {
+            Ok(receipt) => {
+                guarded.active = false;
+                Ok((receipt, phase))
+            }
+            Err(error) => {
+                guarded.failed(&error);
+                Err(error)
             }
         }
     }

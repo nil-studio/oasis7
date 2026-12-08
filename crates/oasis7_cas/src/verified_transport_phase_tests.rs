@@ -134,6 +134,8 @@ struct AbortOrder<'a> {
     mode: u8,
     aborts: usize,
     leases_at_abort: usize,
+    budget: &'a MemoryBudget,
+    bytes_at_abort: usize,
     failed: bool,
 }
 impl VerifiedAssetReadSink for AbortOrder<'_> {
@@ -159,6 +161,7 @@ impl VerifiedAssetReadSink for AbortOrder<'_> {
         // No assertions during unwind: record the real scope state and check
         // it afterwards, so a failing invariant cannot cause a second panic.
         self.aborts = self.aborts.saturating_add(1);
+        self.bytes_at_abort = self.budget.used();
         self.leases_at_abort = self
             .scope
             .core
@@ -169,7 +172,7 @@ impl VerifiedAssetReadSink for AbortOrder<'_> {
     }
 }
 #[test]
-fn decoder_sink_error_and_unwind_cleanup_precede_the_actual_asset_lease_drop() {
+fn decoder_sink_error_and_unwind_cleanup_precede_the_actual_phase_and_lease_drop() {
     for mode in 0..4 {
         let f = Fixture::new();
         let scope = f.create().unwrap();
@@ -179,6 +182,8 @@ fn decoder_sink_error_and_unwind_cleanup_precede_the_actual_asset_lease_drop() {
             mode,
             aborts: 0,
             leases_at_abort: 0,
+            budget: &f.budget,
+            bytes_at_abort: 0,
             failed: false,
         };
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -193,6 +198,10 @@ fn decoder_sink_error_and_unwind_cleanup_precede_the_actual_asset_lease_drop() {
         }
         assert_eq!(sink.aborts, 1, "mode {mode}");
         assert_eq!(sink.leases_at_abort, 1, "mode {mode}");
+        assert!(
+            sink.bytes_at_abort > INDEX_BYTES + TICKET_CONTROL_BYTES,
+            "mode {mode} released the phase before the sink"
+        );
         assert_eq!(scope.core.state.lock().unwrap().leases, 0);
         assert_eq!(f.budget.used(), INDEX_BYTES);
         // Delivery failures remain separate from immutable-CAS corruption.
