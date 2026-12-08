@@ -2140,7 +2140,7 @@ class GitSourceCache:
         return self.rust_inputs[oid]
 
 
-def cargo_graph(ref, generated_inputs=(), *, source_cache=None, repo=None):
+def cargo_graph(ref, generated_inputs=(), *, source_cache=None, policy_ref=None, repo=None):
     """Resolve workspace path edges including dev/build/target and renamed dependencies.
 
     Optional dependencies are included conservatively, so no feature combination is lost.
@@ -2181,7 +2181,7 @@ def cargo_graph(ref, generated_inputs=(), *, source_cache=None, repo=None):
             # this deliberately excluded standalone crate a workspace member.
             if directory not in {posixpath.normpath(entry) for entry in excludes}:
                 raise ValueError('scoped Rustls is not excluded from the Cargo workspace')
-            _scoped_rustls_consumer(ref, root, repo=repo)
+            _scoped_rustls_consumer(ref, root, policy_ref or ref, repo=repo)
         elif path != 'Cargo.toml' and (not any(fnmatch.fnmatchcase(directory, m.rstrip('/')) for m in members)
                                     or any(fnmatch.fnmatchcase(directory, e.rstrip('/')) for e in excludes)):
             continue
@@ -3868,7 +3868,6 @@ _HEX64_RE = re.compile(r'^[0-9a-f]{64}$')
 _SCOPED_RUSTLS = 'vendor/rustls-0.23.46'
 _SCOPED_RUSTLS_PIN = 'scripts/ci-rustls-0.23.46-originals.json'
 _SCOPED_RUSTLS_CRATE_SHA256 = '48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf'
-_SCOPED_RUSTLS_CONSUMER = 'crates/oasis7_world_service/Cargo.toml'
 _SCOPED_RUSTLS_FIXTURES = 'scripts/ci-prepare-linux-gateway-rustls-fixtures.py'
 _SCOPED_RUSTLS_FIXTURES_SHA256 = '3ebf06994b4cdc20298c59a432d31a0bd869771ef586698ec58197603e99fce0'
 _SCOPED_RUSTLS_TARGET = 'cfg(target_os = "linux")'
@@ -4133,8 +4132,17 @@ def _driver_executes_vendor_manifest_tests(driver_text, vendor_prefix):
     return False
 
 
-def _scoped_rustls_consumer(source, root_manifest, *, repo=None):
-    """Require one literal Linux WorldService path, never a root override."""
+def _scoped_rustls_consumer(source, root_manifest, policy_ref, *, repo=None):
+    """Require the single consumer declared in trusted CI policy."""
+    try:
+        raw = _git_regular_blob_bytes(policy_ref, 'scripts/ci-required-scope.json', repo=repo)
+        consumer = _strict_json_object(raw).get('scoped_rustls_consumer') if raw is not None else None
+    except (OSError, subprocess.CalledProcessError, ValueError, UnicodeError) as error:
+        raise TestPolicyError('invalid trusted scoped Rustls consumer declaration') from error
+    if (not isinstance(consumer, dict) or set(consumer) != {'manifest', 'package'}
+            or not all(isinstance(value, str) and value for value in consumer.values())):
+        raise TestPolicyError('missing trusted scoped Rustls consumer declaration')
+
     for registry in root_manifest.get('patch', {}).values():
         if any(name == 'rustls' or (isinstance(spec, dict) and spec.get('package') == 'rustls')
                for name, spec in registry.items()):
@@ -4168,7 +4176,7 @@ def _scoped_rustls_consumer(source, root_manifest, *, repo=None):
                     ) == _SCOPED_RUSTLS:
                         matches.append((path, manifest.get('package', {}).get('name'),
                                         target, kind, name, spec))
-    if matches != [(_SCOPED_RUSTLS_CONSUMER, 'oasis7_world_service', _SCOPED_RUSTLS_TARGET,
+    if matches != [(consumer['manifest'], consumer['package'], _SCOPED_RUSTLS_TARGET,
                     'dependencies', _SCOPED_RUSTLS_ALIAS, _SCOPED_RUSTLS_DEPENDENCY)]:
         raise TestPolicyError('scoped Rustls requires the sole Linux WorldService path dependency')
 
@@ -4320,7 +4328,7 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, sc
         if scoped_dir in patched_by_dir:
             raise TestPolicyError('scoped Rustls cannot be a root Cargo patch')
         if scoped_rustls:
-            _scoped_rustls_consumer(source, root_toml, repo=repo)
+            _scoped_rustls_consumer(source, root_toml, policy_ref or base, repo=repo)
             patched_by_dir[scoped_dir] = 'rustls'
     bound_dirs = {d: ps for d, ps in new_dirs.items() if d in patched_by_dir}
     if not bound_dirs:
@@ -8530,7 +8538,8 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
         source_cache = GitSourceCache(private_test_contract=private_scan)
         for ref in dict.fromkeys(graph_refs):
             try:
-                graph = cargo_graph(ref, config.get('generated_inputs', []), source_cache=source_cache)
+                graph = cargo_graph(ref, config.get('generated_inputs', []), source_cache=source_cache,
+                                    policy_ref=policy_ref or base)
                 graphs.append(graph)
                 sources = graph[2].pop('__rust_sources__', {})
                 if profile is not None:

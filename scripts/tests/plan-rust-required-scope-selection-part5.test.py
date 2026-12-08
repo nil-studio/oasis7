@@ -650,7 +650,7 @@ class SelectionPart5(unittest.TestCase):
         Path('crates/oasis7_agent_harness/src/lib.rs').unlink()
         head = self.commit()
 
-        def graph_for(ref, generated_inputs=(), *, source_cache=None):
+        def graph_for(ref, generated_inputs=(), *, source_cache=None, policy_ref=None):
             return ((old_manifests, old_reverse, {}) if ref == base
                     else (new_manifests, new_reverse, {}))
 
@@ -866,6 +866,7 @@ class SelectionPart5(unittest.TestCase):
                          + qualification_entry + sourced_helper)
         self.write('scripts/ci-tests.sh', policy_driver)
         Path('scripts/ci-tests.sh').chmod(0o755)
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
         policy = self.commit()
         root_manifest = (f'[workspace]\nmembers=["crates/*"]\nexclude=["{directory}"]\n'
                          '[workspace.dependencies]\ncore={path="crates/core"}\n')
@@ -914,10 +915,9 @@ class SelectionPart5(unittest.TestCase):
         self.assertEqual(bootstrap(good), {f'{directory}/{name}' for name in archived if name.endswith('.rs')})
         self.assertEqual(selector.patched_vendor_bootstrap_sources(
             policy, good, [f'{directory}/src/lib.rs']), set())
-        config = json.loads((HERE / 'ci-required-scope.json').read_text())
         for package in ('core', 'consumer', 'other'):
             config['package_groups'][package] = ['oasis7_required']
-        self.assertEqual(selector.cargo_graph(good)[1]['rustls'], {'oasis7_world_service'})
+        self.assertEqual(selector.cargo_graph(good, policy_ref=policy)[1]['rustls'], {'oasis7_world_service'})
         plan = selector.select(config, policy, good, profile='pr-fast')
         self.assertTrue({'rust_baseline', 'oasis7_required'}.issubset(plan['groups']))
 
@@ -938,6 +938,16 @@ class SelectionPart5(unittest.TestCase):
                                               f'{directory}/src/test_macros.rs'})
         self.assertEqual(selector.patched_vendor_bootstrap_sources(
             good, patched, [f'{directory}/src/patched.rs'], policy_ref=policy, scoped_rustls=True), set())
+
+        with self.subTest(case='candidate policy cannot authorize a different consumer'):
+            self.git('reset', '--hard', good)
+            other_manifest = 'crates/other/Cargo.toml'
+            Path(consumer).write_text(consumer_manifest.split('[target.', 1)[0])
+            self.write(other_manifest, consumer_manifest.replace('oasis7_world_service', 'other'))
+            proposed = {**config, 'scoped_rustls_consumer': {'package': 'other', 'manifest': other_manifest}}
+            self.write('scripts/ci-required-scope.json', json.dumps(proposed))
+            with self.assertRaisesRegex(selector.TestPolicyError, 'sole Linux WorldService path dependency'):
+                bootstrap(self.commit())
 
         with self.subTest(case='ordinary test route through the pinned provider macro'):
             self.git('reset', '--hard', good)
