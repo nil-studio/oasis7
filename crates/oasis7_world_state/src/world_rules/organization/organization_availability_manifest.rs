@@ -1,5 +1,5 @@
 use super::helpers::manifest_source_receipt_matches;
-use super::{WorldRulesStateV1, WorldState, invalid};
+use super::{OrganizationAvailabilityRead, WorldRulesStateV1, invalid};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
@@ -9,7 +9,7 @@ use oasis7_proto::memory_budget::{MemoryReservation, requested_btree_bytes};
 type Deposit = super::super::OrganizationEstateDepositV1;
 
 pub(super) struct Manifest<'a> {
-    rows: BTreeMap<(&'a str, usize), &'a Deposit>,
+    rows: BTreeMap<(&'a str, &'a str), &'a Deposit>,
     _fee: Option<MemoryReservation>,
 }
 
@@ -39,40 +39,31 @@ impl Serialize for Manifest<'_> {
 }
 
 pub(super) fn availability_manifest_root(
-    state: &WorldState,
+    read: OrganizationAvailabilityRead<'_>,
     rules: Option<&WorldRulesStateV1>,
     organization_id: &str,
     meter: &mut Meter<'_>,
 ) -> availability_work::Result<(String, Option<MemoryReservation>)> {
-    let manifest = read_manifest(state, rules, organization_id, meter)?;
+    let manifest = read_manifest(read, rules, organization_id, meter)?;
     meter.hash_json(&manifest)
 }
 
 pub(super) fn read_manifest<'a>(
-    state: &WorldState,
+    read: OrganizationAvailabilityRead<'a>,
     rules: Option<&'a WorldRulesStateV1>,
     organization_id: &str,
     meter: &mut Meter<'_>,
 ) -> availability_work::Result<Manifest<'a>> {
-    let Some(rules) = rules else {
-        return Ok(Manifest {
-            rows: BTreeMap::new(),
-            _fee: None,
-        });
-    };
-    // Validate in legacy map order. Sorting by deposit id, not its enclosing
-    // map key, and breaking ties by that order reproduces the original stable
-    // sort even when the persisted keys and embedded ids differ.
-    meter.scan(rules.organization_estate.len())?;
+    // Validate in authoritative outer-key order, then serialize by the
+    // embedded deposit ID with ties in the original stable outer-key order.
     let mut count = 0usize;
-    for deposit in rules.organization_estate.values() {
+    read.for_each_deposit(rules, meter, |_, deposit, meter| {
         meter.charge(1, organization_id.len())?;
         if deposit.organization_id != organization_id {
-            continue;
+            return Ok(false);
         }
-        meter.scan(rules.requests.len())?;
         let mut matched = false;
-        for receipt in rules.requests.values() {
+        read.for_each_receipt(rules, meter, |_, receipt, meter| {
             meter.charge(
                 1,
                 deposit
@@ -81,36 +72,34 @@ pub(super) fn read_manifest<'a>(
                     .saturating_add(deposit.material.len())
                     .saturating_add(organization_id.len()),
             )?;
-            if manifest_source_receipt_matches(receipt, organization_id, deposit) {
-                matched = true;
-                break;
-            }
-        }
+            matched = manifest_source_receipt_matches(receipt, organization_id, deposit);
+            Ok(matched)
+        })?;
         if !matched {
             return Err(invalid("organization_manifest_source_receipt_missing").into());
         }
-        meter.lookup(state.agents.len(), deposit.contributor_id.len())?;
         if deposit.id.is_empty()
             || deposit.material.is_empty()
             || deposit.amount <= 0
-            || !state.agents.contains_key(&deposit.contributor_id)
+            || !read.actor_present(&deposit.contributor_id, meter)?
         {
             return Err(invalid("organization_manifest_asset_source_invalid").into());
         }
         count += 1;
-    }
+        Ok(false)
+    })?;
     let _fee = meter.reserve(
-        requested_btree_bytes::<(&str, usize), &Deposit>(count).ok_or_else(allocation_limit)?,
+        requested_btree_bytes::<(&str, &str), &Deposit>(count).ok_or_else(allocation_limit)?,
     )?;
     let mut rows = BTreeMap::new();
-    meter.scan(rules.organization_estate.len())?;
-    for (precedence, deposit) in rules.organization_estate.values().enumerate() {
+    read.for_each_deposit(rules, meter, |key, deposit, meter| {
         meter.charge(1, organization_id.len())?;
         if deposit.organization_id == organization_id {
-            meter.lookup(rows.len(), deposit.id.len())?;
-            rows.insert((deposit.id.as_str(), precedence), deposit);
+            meter.lookup(rows.len(), deposit.id.len().saturating_add(key.len()))?;
+            rows.insert((deposit.id.as_str(), key), deposit);
         }
-    }
+        Ok(false)
+    })?;
     meter.scan(rows.len())?;
     Ok(Manifest { rows, _fee })
 }

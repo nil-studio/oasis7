@@ -1,6 +1,8 @@
 //! Canonical owner resolution for primary and claim-backed industrial subjects.
 
 use crate::WorldState;
+use crate::gameplay_state::{AgentClaimState, StarterOcClaimState};
+use crate::world_rules::{AgentIndustrialPhaseV1, WorldRulesStateV1};
 
 fn work_bytes(lengths: &[usize]) -> u64 {
     let total = lengths.iter().copied().fold(0usize, usize::saturating_add);
@@ -202,140 +204,206 @@ impl WorldState {
         self.resolved_agent_owner_view_with_rules(self.world_rules.as_ref(), agent, charge)
     }
 
-    pub(crate) fn resolved_agent_owner_view_with_rules<E>(
-        &self,
-        rules: Option<&crate::world_rules::WorldRulesStateV1>,
+    pub(crate) fn resolved_agent_owner_view_with_rules<'a, E>(
+        &'a self,
+        rules: Option<&'a WorldRulesStateV1>,
         agent: &str,
         charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
-    ) -> Result<Option<ResolvedAgentOwnerView<'_>>, E> {
-        lookup_work(charge, self.agents.len(), agent)?;
-        if !self.agents.contains_key(agent) {
-            return Ok(None);
-        }
-        if !Self::is_manufactured_agent_with_rules(rules, agent, charge)? {
-            return self.primary_owner_view(agent, charge);
-        }
-
-        let Some(rules) = rules else {
-            return Ok(None);
-        };
-        tree_iteration_work(charge, rules.agent_orders.len())?;
-        let mut delivered = false;
-        for order in rules.agent_orders.values() {
-            charge(1, work_bytes(&[order.target_agent_id.len(), agent.len()]))?;
-            if order.target_agent_id == agent
-                && order.delivered_at.is_some()
-                && order.phase == crate::world_rules::AgentIndustrialPhaseV1::Delivered
-            {
-                delivered = true;
-                break;
-            }
-        }
-        if !delivered {
-            return Ok(None);
-        }
-
-        lookup_work(charge, self.agent_claims.len(), agent)?;
-        let Some(claim) = self.agent_claims.get(agent) else {
-            return Ok(None);
-        };
-        let Some(source) = claim.control_source.as_ref() else {
-            return Ok(None);
-        };
-        charge(
-            2,
-            work_bytes(&[
-                claim.target_agent_id.len(),
-                agent.len(),
-                claim.claim_owner_id.len(),
-                source.root_agent_id.len(),
-            ]),
-        )?;
-        if claim.target_agent_id != agent || claim.claim_owner_id != source.root_agent_id {
-            return Ok(None);
-        }
-        charge(1, work_bytes(&[source.acquired_event_digest.len()]))?;
-        if source.acquired_event_digest.len() != 64 || source.acquisition_sequence == 0 {
-            return Ok(None);
-        }
-        lookup_work(charge, self.agent_claim_acquisition_sequences.len(), agent)?;
-        if self.agent_claim_acquisition_sequences.get(agent) != Some(&source.acquisition_sequence) {
-            return Ok(None);
-        }
-        lookup_work(charge, self.starter_oc_claims.len(), &source.root_agent_id)?;
-        let Some(root) = self.starter_oc_claims.get(&source.root_agent_id) else {
-            return Ok(None);
-        };
-        charge(
-            5,
-            work_bytes(&[
-                root.agent_id.len(),
-                source.root_agent_id.len(),
-                root.player_id.len(),
-                source.player_id.len(),
-            ]),
-        )?;
-        if root.agent_id != source.root_agent_id
-            || root.player_id != source.player_id
-            || root.claimed_at != source.root_claimed_at
-            || root.player_id.is_empty()
-        {
-            return Ok(None);
-        }
-        lookup_work(charge, self.agents.len(), &source.root_agent_id)?;
-        if !self.agents.contains_key(&source.root_agent_id) {
-            return Ok(None);
-        }
-        charge(
-            1,
-            work_bytes(&[root.public_key.as_ref().map_or(0, String::len)]),
-        )?;
-        let Some(public_key) = root.public_key.as_deref().filter(|key| !key.is_empty()) else {
-            return Ok(None);
-        };
-        Ok(Some(ResolvedAgentOwnerView {
-            primary_agent_id: &source.root_agent_id,
-            player_id: &source.player_id,
-            public_key: Some(public_key),
-            source_id: ResolvedAgentOwnerSourceId::Manufactured {
-                acquired_event_digest: &source.acquired_event_digest,
+    ) -> Result<Option<ResolvedAgentOwnerView<'a>>, E> {
+        resolve_agent_owner_view(
+            &mut RetainedAgentOwnerRead {
+                world: self,
+                rules,
+                charge,
             },
-            generation: source.acquisition_sequence,
-        }))
+            agent,
+        )
+    }
+}
+
+pub(crate) trait AgentOwnerRead<'a> {
+    type Error;
+    fn charge(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error>;
+    fn actor_present(&mut self, actor: &str) -> Result<bool, Self::Error>;
+    fn manufactured(&mut self, actor: &str, delivered: bool) -> Result<bool, Self::Error>;
+    fn claim(&mut self, actor: &str) -> Result<Option<&'a AgentClaimState>, Self::Error>;
+    fn acquisition_sequence(&mut self, actor: &str) -> Result<Option<u64>, Self::Error>;
+    fn starter(
+        &mut self,
+        actor: &str,
+    ) -> Result<Option<(&'a str, &'a StarterOcClaimState)>, Self::Error>;
+}
+
+struct RetainedAgentOwnerRead<'a, 'm, F> {
+    world: &'a WorldState,
+    rules: Option<&'a WorldRulesStateV1>,
+    charge: &'m mut F,
+}
+
+impl<'a, E, F: FnMut(u64, u64) -> Result<(), E>> AgentOwnerRead<'a>
+    for RetainedAgentOwnerRead<'a, '_, F>
+{
+    type Error = E;
+
+    fn charge(&mut self, visits: u64, bytes: u64) -> Result<(), E> {
+        (self.charge)(visits, bytes)
     }
 
-    fn primary_owner_view<E>(
-        &self,
-        agent: &str,
-        charge: &mut impl FnMut(u64, u64) -> Result<(), E>,
-    ) -> Result<Option<ResolvedAgentOwnerView<'_>>, E> {
-        lookup_work(charge, self.starter_oc_claims.len(), agent)?;
-        let Some((agent_key, root)) = self.starter_oc_claims.get_key_value(agent) else {
+    fn actor_present(&mut self, actor: &str) -> Result<bool, E> {
+        lookup_work(self.charge, self.world.agents.len(), actor)?;
+        Ok(self.world.agents.contains_key(actor))
+    }
+
+    fn manufactured(&mut self, actor: &str, delivered: bool) -> Result<bool, E> {
+        if !delivered {
+            return WorldState::is_manufactured_agent_with_rules(self.rules, actor, self.charge);
+        }
+        let Some(rules) = self.rules else {
+            return Ok(false);
+        };
+        tree_iteration_work(self.charge, rules.agent_orders.len())?;
+        for order in rules.agent_orders.values() {
+            self.charge(1, work_bytes(&[order.target_agent_id.len(), actor.len()]))?;
+            if order.target_agent_id == actor
+                && order.delivered_at.is_some()
+                && order.phase == AgentIndustrialPhaseV1::Delivered
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn claim(&mut self, actor: &str) -> Result<Option<&'a AgentClaimState>, E> {
+        lookup_work(self.charge, self.world.agent_claims.len(), actor)?;
+        Ok(self.world.agent_claims.get(actor))
+    }
+
+    fn acquisition_sequence(&mut self, actor: &str) -> Result<Option<u64>, E> {
+        lookup_work(
+            self.charge,
+            self.world.agent_claim_acquisition_sequences.len(),
+            actor,
+        )?;
+        Ok(self
+            .world
+            .agent_claim_acquisition_sequences
+            .get(actor)
+            .copied())
+    }
+
+    fn starter(&mut self, actor: &str) -> Result<Option<(&'a str, &'a StarterOcClaimState)>, E> {
+        lookup_work(self.charge, self.world.starter_oc_claims.len(), actor)?;
+        Ok(self
+            .world
+            .starter_oc_claims
+            .get_key_value(actor)
+            .map(|(key, row)| (key.as_str(), row)))
+    }
+}
+
+/// The actual authority rules are common to retained and earlier accepted
+/// state files. In either source the outer keys are authoritative.
+pub(crate) fn resolve_agent_owner_view<'a, R: AgentOwnerRead<'a>>(
+    read: &mut R,
+    agent: &str,
+) -> Result<Option<ResolvedAgentOwnerView<'a>>, R::Error> {
+    if !read.actor_present(agent)? {
+        return Ok(None);
+    }
+    if !read.manufactured(agent, false)? {
+        let Some((key, root)) = read.starter(agent)? else {
             return Ok(None);
         };
-        charge(
+        read.charge(
             2,
             work_bytes(&[
                 root.agent_id.len(),
-                agent_key.len(),
+                key.len(),
                 agent.len(),
                 root.player_id.len(),
             ]),
         )?;
-        if root.agent_id != agent_key.as_str() || root.player_id.is_empty() {
+        if root.agent_id != key || root.player_id.is_empty() {
             return Ok(None);
         }
-        Ok(Some(ResolvedAgentOwnerView {
-            primary_agent_id: agent_key,
+        return Ok(Some(ResolvedAgentOwnerView {
+            primary_agent_id: key,
             player_id: &root.player_id,
             public_key: root.public_key.as_deref(),
             source_id: ResolvedAgentOwnerSourceId::Starter {
-                agent_id: agent_key,
+                agent_id: key,
                 claimed_at: root.claimed_at,
             },
             generation: 1,
-        }))
+        }));
     }
+    if !read.manufactured(agent, true)? {
+        return Ok(None);
+    }
+    let Some(claim) = read.claim(agent)? else {
+        return Ok(None);
+    };
+    let Some(source) = claim.control_source.as_ref() else {
+        return Ok(None);
+    };
+    read.charge(
+        2,
+        work_bytes(&[
+            claim.target_agent_id.len(),
+            agent.len(),
+            claim.claim_owner_id.len(),
+            source.root_agent_id.len(),
+        ]),
+    )?;
+    if claim.target_agent_id != agent || claim.claim_owner_id != source.root_agent_id {
+        return Ok(None);
+    }
+    read.charge(1, work_bytes(&[source.acquired_event_digest.len()]))?;
+    if source.acquired_event_digest.len() != 64 || source.acquisition_sequence == 0 {
+        return Ok(None);
+    }
+    if read.acquisition_sequence(agent)? != Some(source.acquisition_sequence) {
+        return Ok(None);
+    }
+    let Some((_, root)) = read.starter(&source.root_agent_id)? else {
+        return Ok(None);
+    };
+    read.charge(
+        5,
+        work_bytes(&[
+            root.agent_id.len(),
+            source.root_agent_id.len(),
+            root.player_id.len(),
+            source.player_id.len(),
+        ]),
+    )?;
+    if root.agent_id != source.root_agent_id
+        || root.player_id != source.player_id
+        || root.claimed_at != source.root_claimed_at
+        || root.player_id.is_empty()
+    {
+        return Ok(None);
+    }
+    if !read.actor_present(&source.root_agent_id)? {
+        return Ok(None);
+    }
+    read.charge(
+        1,
+        work_bytes(&[root.public_key.as_ref().map_or(0, String::len)]),
+    )?;
+    let Some(public_key) = root.public_key.as_deref().filter(|key| !key.is_empty()) else {
+        return Ok(None);
+    };
+    Ok(Some(ResolvedAgentOwnerView {
+        primary_agent_id: &source.root_agent_id,
+        player_id: &source.player_id,
+        public_key: Some(public_key),
+        source_id: ResolvedAgentOwnerSourceId::Manufactured {
+            acquired_event_digest: &source.acquired_event_digest,
+        },
+        generation: source.acquisition_sequence,
+    }))
 }
 
 #[cfg(test)]

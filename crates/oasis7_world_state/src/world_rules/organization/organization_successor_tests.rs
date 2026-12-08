@@ -12,7 +12,7 @@ const MEMBER: &str = "member";
 pub(super) const NOW: u64 = 12;
 const LIMIT: usize = 1 << 24;
 
-fn delivered(order_id: &str) -> AgentIndustrialOrderV1 {
+pub(in super::super) fn delivered(order_id: &str) -> AgentIndustrialOrderV1 {
     let quote = AgentManufacturingQuoteV1 {
         policy_version: 1,
         recipe_id: "agent-recipe".into(),

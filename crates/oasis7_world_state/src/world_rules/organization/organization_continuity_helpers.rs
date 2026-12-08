@@ -19,15 +19,16 @@ pub fn parse_charter(raw: &str) -> Result<OrganizationContinuityCharterV1, World
 }
 
 pub(super) fn validate_charter_role_shape(
-    state: &WorldState,
     alliance: &crate::AllianceState,
     charter: &OrganizationContinuityCharterV1,
-) -> Result<(), WorldError> {
+    mut actor_present: impl FnMut(&str) -> crate::world_rules::availability_work::Result<bool>,
+) -> crate::world_rules::availability_work::Result<()> {
     let members = alliance
         .members
         .iter()
         .map(String::as_str)
         .collect::<BTreeSet<_>>();
+    let invalid_shape = || invalid("organization_charter_authority_or_residual_rule_invalid");
     if alliance.members.is_empty()
         || members.len() != alliance.members.len()
         || charter.appointment_authorities.is_empty()
@@ -37,24 +38,25 @@ pub(super) fn validate_charter_role_shape(
             .appointment_authorities
             .iter()
             .any(|id| !members.contains(id.as_str()))
-        || charter
-            .remedy_adjudicators
-            .iter()
-            .any(|id| !state.agents.contains_key(id))
-        || charter
-            .designated_successors
-            .iter()
-            .any(|id| !state.agents.contains_key(id))
-        || charter
-            .neutral_maintainers
-            .iter()
-            .any(|id| !state.agents.contains_key(id))
-        || charter
-            .residual_share_bps
-            .keys()
-            .map(String::as_str)
-            .collect::<BTreeSet<_>>()
-            != members
+    {
+        return Err(invalid_shape().into());
+    }
+    for id in charter
+        .remedy_adjudicators
+        .iter()
+        .chain(&charter.designated_successors)
+        .chain(&charter.neutral_maintainers)
+    {
+        if !actor_present(id)? {
+            return Err(invalid_shape().into());
+        }
+    }
+    if charter
+        .residual_share_bps
+        .keys()
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>()
+        != members
         || charter
             .residual_share_bps
             .values()
@@ -63,9 +65,7 @@ pub(super) fn validate_charter_role_shape(
             .sum::<u32>()
             != 10_000
     {
-        return Err(invalid(
-            "organization_charter_authority_or_residual_rule_invalid",
-        ));
+        return Err(invalid_shape().into());
     }
     Ok(())
 }
