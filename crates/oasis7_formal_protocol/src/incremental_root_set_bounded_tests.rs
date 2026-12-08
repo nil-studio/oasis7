@@ -17,7 +17,6 @@ fn bounded_root_set_digest_cold_cache() {
             .env("O7_BOUNDED_ROOT_EMPTY", &roots.state[0].node_root)
             .env("O7_BOUNDED_ROOT_EXPECTED", hex::encode(roots.digest().unwrap()))
             .env("O7_BOUNDED_ROOT_WIRE",hex::encode(roots.canonical_bytes().unwrap()))
-            .env("O7_BOUNDED_ROOT_WIRE_LEN", roots.canonical_bytes().unwrap().len().to_string())
             .output()
             .unwrap();
         let stdout = String::from_utf8(output.stdout).unwrap();
@@ -42,10 +41,6 @@ fn bounded_root_set_digest_cold_cache() {
         }),
     };
     let memory = MemoryBudget::new(64 * 1024, 0).unwrap();
-    let expected_len: usize = std::env::var("O7_BOUNDED_ROOT_WIRE_LEN")
-        .unwrap()
-        .parse()
-        .unwrap();
     let wire = hex::decode(std::env::var("O7_BOUNDED_ROOT_WIRE").unwrap()).unwrap();
     let decoded = RootSetV1::from_canonical_bytes_bounded_with_work(
         &wire,
@@ -62,21 +57,24 @@ fn bounded_root_set_digest_cold_cache() {
     assert!(!StateRootV1::empty_cache_is_initialized());
     drop(decoded);
     assert_eq!(memory.used(), 0);
-    let mut fees = Vec::new();
+    let encoded = roots
+        .canonical_bytes_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| Ok(()))
+        .unwrap();
+    assert_eq!(&*encoded, &wire);
+    assert_eq!(memory.used(), wire.len());
+    assert!(!StateRootV1::empty_cache_is_initialized());
+    drop(encoded);
+    assert_eq!(memory.used(), 0);
+
+    let mut calls = 0;
     let digest = roots
         .digest_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| {
-            fees.push(memory.used());
+            assert_eq!(memory.used(), if calls == 0 { 0 } else { 64 * 1024 });
+            calls += 1;
             Ok(())
         })
         .unwrap();
-    assert!(
-        fees.len() > 256,
-        "empty hashes must consume continuing work"
-    );
-    assert_eq!(fees[0], 0);
-    assert_eq!(*fees.last().unwrap(), expected_len);
-    assert!(fees[1..fees.len() - 1].iter().all(|fee| *fee == 64 * 1024));
-    assert_eq!(fees.iter().filter(|fee| **fee == expected_len).count(), 1);
+    assert!(calls > 256, "empty hashes must consume continuing work");
     assert_eq!(memory.used(), 0);
     assert!(!StateRootV1::empty_cache_is_initialized());
     assert_eq!(
