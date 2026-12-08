@@ -832,7 +832,7 @@ class SelectionPart5(unittest.TestCase):
         preparer_pin.start()
         self.addCleanup(preparer_pin.stop)
         archived = {
-            'Cargo.toml': ('[package]\nname="rustls"\nversion="0.23.46"\n'
+            'Cargo.toml': ('[package]\nname="rustls"\nversion="0.23.46"\nedition="2021"\n'
                            '[features]\nstd=[]\nring=[]\ntls12=[]\nhidden=[]\n'),
             'Cargo.lock': 'version = 4\n',
             'build.rs': 'fn main() {}\n',
@@ -849,8 +849,10 @@ class SelectionPart5(unittest.TestCase):
                                '    if true {} else {}\n}\n'),
             'src/macro_fixture.rs': (
                 'macro_rules! dormant { () => { pub fn opaque() -> u8 { 1 } }; }\n'
+                'macro_rules! debug { ($($arg:tt)*) => {} }\n'
                 '#[cfg(feature = "hidden")]\n'
                 'dormant!();\n'
+                'pub fn resume() { debug!("Resuming session"); }\n'
             ),
             'src/test_macros.rs': (
                 'macro_rules! test_for_each_provider {\n'
@@ -1010,10 +1012,39 @@ class SelectionPart5(unittest.TestCase):
                               macro_path)
             with self.assertRaisesRegex(selector.TestPolicyError, 'macro definition lacks a proven expansion route'):
                 selector.select(config, good, self.commit(), profile='pr-fast')
+        with self.subTest(case='type-checked absolute core macros and ordinary negation'):
             self.git('reset', '--hard', good)
             write_local_patch(archived['src/patched.rs'].replace(
-                'anchored() {}', 'anchored() { assert!(matches!(Some(1), Some(1))); }'))
+                'anchored() {}', 'anchored() { if !(false) {} ::core::assert!(::core::matches!(Some(1), Some(1))); }'))
             selector.select(config, good, self.commit(), profile='pr-fast')
+
+        for proposed in (
+            'debug!("Resuming session {}", undefined_logging_value);',
+            'debug!("Resuming session", ::core::assert_eq!(undefined_logging_value, 1));',
+            'debug!{ "Resuming session" };',
+            '',
+        ):
+            with self.subTest(case='unexpanded macro arguments may neither change nor disappear', proposed=proposed):
+                self.git('reset', '--hard', good)
+                macro_path = 'src/macro_fixture.rs'
+                write_local_patch(archived[macro_path].replace('debug!("Resuming session");', proposed), macro_path)
+                with self.assertRaisesRegex(selector.TestPolicyError, 'macro invocation lacks a proven expansion route'):
+                    selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='names resembling core macros are not expansion proof'):
+            for invocation in ('assert_eq!(2, 2)', 'core::assert_eq!(2, 2)', 'fake::core::assert_eq!(2, 2)',
+                               '::core::assert_eq!(debug!(2), 2)'):
+                self.git('reset', '--hard', good)
+                write_local_patch(archived['src/patched.rs'].replace(
+                    'anchored() {}', f'anchored() {{ {invocation}; }}'))
+                with self.assertRaisesRegex(selector.TestPolicyError, 'macro invocation lacks a proven expansion route'):
+                    selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='extern-prelude core cannot be rebound, even without a local macro call'):
+            self.git('reset', '--hard', good)
+            write_local_patch('extern crate self as r#core;\n' + archived['src/patched.rs'])
+            with self.assertRaisesRegex(selector.TestPolicyError, 'core macro path has an unproved extern crate binding'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
 
         with self.subTest(case='deletions use original ownership and cfg'):
             self.git('reset', '--hard', good)
@@ -1072,7 +1103,8 @@ class SelectionPart5(unittest.TestCase):
                 self.git('reset', '--hard', good)
                 self.write(f'{directory}/src/included.rs', 'pub fn mounted() {}\n')
                 write_local_patch(archived['src/patched.rs'] + directive)
-                with self.assertRaisesRegex(selector.TestPolicyError, 'explicit module mount changed|source include is unproved'):
+                with self.assertRaisesRegex(selector.TestPolicyError,
+                                            'explicit module mount changed|macro invocation lacks a proven expansion route'):
                     selector.select(config, good, self.commit(), profile='pr-fast')
 
         with self.subTest(case='even a body-only patch needs the trusted harness'):

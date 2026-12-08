@@ -5519,12 +5519,67 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 definitions.append(tuple((kind, value) for kind, value, _ in tokens[start:closing[body] + 1]))
         return definitions
 
-    def scoped_rustls_body_proves(path, before, after, *, original=False):
+    scoped_rustls_core_path = None
+
+    def scoped_rustls_core_path_is_unambiguous():
+        nonlocal scoped_rustls_core_path
+        if scoped_rustls_core_path is None:
+            scoped_rustls_core_path = True
+            for other, raw in sources.items():
+                if not scoped_rustls_source(other) or b'extern' not in raw or b'core' not in raw:
+                    continue
+                other_tokens, _ = rust_source_inputs(raw.decode('utf-8', 'replace'), return_tokens=True)
+                names = tuple(value.removeprefix('r#') for _, value, _ in other_tokens)
+                if any(names[index:index + 3] == ('extern', 'crate', 'core')
+                       or (names[index:index + 2] == ('extern', 'crate')
+                           and names[index + 3:index + 5] == ('as', 'core'))
+                       for index in range(len(names))):
+                    scoped_rustls_core_path = False
+                    break
+        return scoped_rustls_core_path
+
+    def scoped_rustls_unproved_invocations(source_text, info):
+        tokens, closing = info[7:9]
+        values = tuple(value for _, value, _ in tokens)
+        edition = source_inputs['manifests']['rustls']['package'].get('edition')
+        invocations = []
+        for opening in sorted(closing):
+            name = opening - 2
+            if name < 0 or values[opening - 1] != '!' or tokens[name][0] != 'identifier':
+                continue
+            # These keywords can immediately precede a negated expression.
+            if values[name] in {'if', 'while', 'match', 'in', 'return', 'break', 'yield'}:
+                continue
+            start = name
+            while start >= 2 and values[start - 2:start] == (':', ':'):
+                start -= 2
+                if start and tokens[start - 1][0] == 'identifier':
+                    start -= 1
+                else:
+                    break
+            # Require a standalone absolute core path at a normal expression
+            # boundary. These macros type-check their arguments. Unknown
+            # nested invocations are still checked.
+            if (edition == '2021' and values[start:name] == (':', ':', 'core', ':', ':')
+                    and (not start or values[start - 1] in {'{', '}', '(', '[', ';', ',', '='})
+                    and values[name] in {'assert', 'assert_eq', 'assert_ne', 'matches'}):
+                continue
+            invocations.append(source_text[tokens[start][2]:tokens[closing[opening]][2] + 1])
+        return invocations
+
+    def scoped_rustls_body_proves(path, before, after, original_text, candidate_text, *, original=False):
         # A compiled definition is no evidence that its expansion ran in any
         # attested profile. Compare whole definitions before aligning bodies;
         # repeated tokens elsewhere cannot hide an altered matcher or arm.
         if scoped_rustls_macro_definitions(before) != scoped_rustls_macro_definitions(after):
             raise TestPolicyError('scoped Rustls macro definition lacks a proven expansion route: ' + path)
+        if not scoped_rustls_core_path_is_unambiguous():
+            raise TestPolicyError('scoped Rustls core macro path has an unproved extern crate binding: ' + path)
+        # Invocation text can be discarded by expansion, even in a compiled
+        # item. Compare exact spans in both trees before aligning Rust tokens.
+        if (scoped_rustls_unproved_invocations(original_text, before)
+                != scoped_rustls_unproved_invocations(candidate_text, after)):
+            raise TestPolicyError('scoped Rustls macro invocation lacks a proven expansion route: ' + path)
         previous, current = [tuple((kind, value) for kind, value, _ in info[7])
                              for info in (before, after)]
         positions = []
@@ -6444,7 +6499,7 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         for path in rust_paths:
             before, after = source_at(source, path), source_at(base, path)
             if before != after and not scoped_rustls_body_proves(
-                    path, attributes(before, True), attributes(after, True), original=True):
+                    path, attributes(before, True), attributes(after, True), before, after, original=True):
                 raise TestPolicyError('removed scoped Rustls code lacks a proven original execution tuple: ' + path)
         return [], False, []
 
@@ -6573,7 +6628,7 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             if any(kind == 'identifier' and value.removeprefix('r#') == 'include'
                    for kind, value, _ in after[7]):
                 raise TestPolicyError('scoped Rustls source include is unproved: ' + path)
-            if not scoped_rustls_body_proves(path, before, after):
+            if not scoped_rustls_body_proves(path, before, after, source_at(base, path), source_at(source, path)):
                 raise TestPolicyError('scoped Rustls body lacks a proven execution tuple: ' + path)
             added_attrs.update((attribute, owner) for attribute, owner in after_attrs - before_attrs
                                if attribute[0] in ('cfg', 'cfg_attr'))
