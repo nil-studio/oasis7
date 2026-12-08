@@ -134,18 +134,24 @@ pub(super) fn material_transit_priority_for_kind(
     world: &World,
     kind: &str,
 ) -> MaterialTransitPriority {
-    if let Some(profile) = world.material_profile(kind) {
+    material_transit_priority_for_state(&world.state, kind)
+}
+
+pub(super) fn material_transit_priority_for_state(
+    state: &crate::WorldState,
+    kind: &str,
+) -> MaterialTransitPriority {
+    if let Some(profile) = state.material_profiles.get(kind) {
         return match profile.default_priority {
             MaterialDefaultPriority::Urgent => MaterialTransitPriority::Urgent,
             MaterialDefaultPriority::Standard => MaterialTransitPriority::Standard,
         };
     }
-
-    let normalized = kind.to_ascii_lowercase();
-    if MATERIAL_TRANSIT_URGENT_KEYWORDS
-        .iter()
-        .any(|keyword| normalized.contains(keyword))
-    {
+    if MATERIAL_TRANSIT_URGENT_KEYWORDS.iter().any(|keyword| {
+        kind.as_bytes()
+            .windows(keyword.len())
+            .any(|candidate| candidate.eq_ignore_ascii_case(keyword.as_bytes()))
+    }) {
         MaterialTransitPriority::Urgent
     } else {
         MaterialTransitPriority::Standard
