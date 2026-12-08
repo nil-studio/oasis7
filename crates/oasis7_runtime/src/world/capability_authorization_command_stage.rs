@@ -69,6 +69,11 @@ pub(super) use module_call_ports::{
 
 // dark: #8600
 #[allow(dead_code)]
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_module_rule_input.rs"]
+pub(in crate::world) mod module_rule_input;
+
 #[path = "capability_authorization_module_event.rs"]
 mod module_event;
 
