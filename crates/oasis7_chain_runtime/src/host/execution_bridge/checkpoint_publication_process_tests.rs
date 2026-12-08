@@ -42,6 +42,10 @@ impl Drop for Process {
 }
 fn checkpoint(root: &Path, height: u64) -> ExecutionCheckpointManifest {
     let mut world = World::new();
+    world.submit_action(oasis7_runtime::Action::RegisterAgent {
+        agent_id: "process-recovery-actor".into(),
+        pos: oasis7_agent_api::world_action::GeoPos::new(1, 2, 3),
+    });
     for _ in 0..height {
         world.step().unwrap();
     }
