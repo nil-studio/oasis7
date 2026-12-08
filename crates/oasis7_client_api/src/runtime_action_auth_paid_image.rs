@@ -103,7 +103,9 @@ fn encode<T: Serialize, A: CapabilityCanonicalWorkV1>(
         .try_reserve_exact(n)
         .map_err(|_| Error::ResourceLimited("main token signing image allocation"))?;
     if bytes.capacity() != n {
-        return Err(Error::ResourceLimited("main token signing image exact capacity"));
+        return Err(Error::ResourceLimited(
+            "main token signing image exact capacity",
+        ));
     }
     let mut output = Sink {
         source,
@@ -133,7 +135,9 @@ pub fn build_paid_main_token_signing_image_v1<A: CapabilityCanonicalWorkV1>(
     source: &A,
 ) -> Result<PaidMainTokenSigningImageV1<A::Charge>, Error> {
     if !source.is_metered() {
-        return Err(Error::Invalid("main token signing image requires metered source"));
+        return Err(Error::Invalid(
+            "main token signing image requires metered source",
+        ));
     }
     source.charge_work(1, 0)?;
     if !main_token_action_auth_required(action) {
@@ -338,15 +342,12 @@ mod tests {
         let key = [7; 32];
         let source = Meter::new(usize::MAX, usize::MAX);
         drop(
-            build_paid_main_token_signing_image_v1(&action, "source", &key, 4096, &source)
-                .unwrap(),
+            build_paid_main_token_signing_image_v1(&action, "source", &key, 4096, &source).unwrap(),
         );
         for fail_at in 1..=source.calls.get() {
             let stopped = Meter::new(usize::MAX, fail_at);
             assert!(matches!(
-                build_paid_main_token_signing_image_v1(
-                    &action, "source", &key, 4096, &stopped,
-                ),
+                build_paid_main_token_signing_image_v1(&action, "source", &key, 4096, &stopped,),
                 Err(Error::Cancelled)
             ));
             assert_eq!(stopped.calls.get(), fail_at);
