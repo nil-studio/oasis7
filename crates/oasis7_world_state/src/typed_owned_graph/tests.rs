@@ -285,3 +285,165 @@ fn generated_domain_event_clone_keeps_nested_mailbox_notes_funded() {
     drop(owned);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn event_parts_pay_for_cause_and_notes_before_construction() {
+    use crate::events::CausedBy;
+    use crate::world_event::{WorldEvent, WorldEventBody};
+
+    let cause = CausedBy::Effect {
+        intent_id: "cause".into(),
+    };
+    let notes = ["one", "二"];
+    let bytes = size_of::<WorldEvent>() + 2 * size_of::<String>() + 5 + 10 + 3 + "二".len();
+    for allowance in [bytes - 1, bytes] {
+        let memory = MemoryBudget::new(1024 + allowance, 0).unwrap();
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(80, 80, 8), 0, || false).unwrap();
+        let result = ctx.construct_tick_domain_event(
+            TickEventMeta {
+                id: 7,
+                time: 9,
+                caused_by: Some(&cause),
+            },
+            DomainEventParts::ActionAccepted {
+                action_id: 3,
+                action_kind: "query",
+                actor_id: "agent",
+                eta_ticks: 0,
+                notes: TickTextList::Texts(&notes),
+            },
+            bytes,
+        );
+        if allowance < bytes {
+            assert!(result.is_err());
+            assert!(ctx.is_poisoned());
+            assert_eq!(memory.used(), 1024);
+            continue;
+        }
+        let event = result.unwrap();
+        drop(ctx);
+        assert_eq!(memory.used(), bytes);
+        assert_eq!(event.value().id, 7);
+        assert_eq!(event.value().time, 9);
+        assert_eq!(event.value().caused_by.as_ref(), Some(&cause));
+        let WorldEventBody::Domain(crate::events::DomainEvent::ActionAccepted {
+            notes: actual,
+            ..
+        }) = &event.value().body
+        else {
+            panic!("expected a domain event");
+        };
+        assert_eq!(actual, &notes);
+        drop(event);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn event_transfer_preserves_funding_and_rejects_foreign_sources() {
+    use crate::world_event::{WorldEvent, WorldEventBody};
+    use oasis7_proto::memory_budget::MemoryClass;
+
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let foreign = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(80, 80, 8), 0, || false).unwrap();
+    let source = WorldEvent {
+        id: 7,
+        time: 9,
+        caused_by: None,
+        body: WorldEventBody::ModuleStateUpdated(oasis7_wasm_abi::ModuleStateUpdate {
+            module_id: "module".into(),
+            trace_id: "trace".into(),
+            state: vec![0, 1, 255],
+        }),
+    };
+    let maximum = ctx.tick_event_retained_allocation(&source).unwrap();
+    let backing = memory
+        .reserve(size_of::<WorldEvent>(), MemoryClass::Ordinary)
+        .unwrap();
+    let baseline = memory.used();
+    let mut rows = Vec::with_capacity(1);
+    let mut aggregate = foreign.reserve(0, MemoryClass::Ordinary).unwrap();
+    let wrong_budget = ctx.clone_tick_event_graph(&source, maximum).unwrap();
+    assert!(wrong_budget.append_into(&mut rows, &mut aggregate).is_err());
+    assert!(rows.is_empty());
+    assert_eq!(memory.used(), baseline);
+
+    let event = ctx.clone_tick_event_graph(&source, maximum).unwrap();
+    assert!(event.uses_budget(&memory));
+    let mut aggregate = backing;
+    event.append_into(&mut rows, &mut aggregate).unwrap();
+    assert_eq!(rows.as_slice(), &[source]);
+    drop(ctx);
+    assert_eq!(memory.used(), aggregate.bytes());
+    drop(rows);
+    drop(aggregate);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn checked_work_shortfall_cannot_build_effect_intent() {
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(80, 2, 8), 0, || false).unwrap();
+    let params = Value::String("nested JSON".into());
+    let parts = EffectIntentParts {
+        birth_era: &Some(7),
+        intent_id: "i",
+        kind: "k",
+        params: &params,
+        cap_ref: "c",
+        origin: EffectOriginParts::Module {
+            module_id: "module",
+        },
+    };
+    let baseline = memory.used();
+    assert!(ctx.construct_tick_effect_intent(parts, usize::MAX).is_err());
+    assert!(ctx.is_poisoned());
+    assert_eq!(memory.used(), baseline);
+}
+
+#[test]
+fn effect_intent_parts_pay_for_all_origin_shapes() {
+    let origins = [
+        (EffectOriginParts::Reducer { name: "reducer" }, 7),
+        (EffectOriginParts::Plan { name: "plan" }, 4),
+        (
+            EffectOriginParts::Module {
+                module_id: "module",
+            },
+            6,
+        ),
+        (EffectOriginParts::System, 0),
+    ];
+    let params = Value::String("payload".into());
+    for (origin, origin_bytes) in origins {
+        let bytes = size_of::<crate::effect::EffectIntent>() + 3 + 7 + origin_bytes;
+        let memory = MemoryBudget::new(1024 + bytes, 0).unwrap();
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(80, 80, 8), 0, || false).unwrap();
+        let owned = ctx
+            .construct_tick_effect_intent(
+                EffectIntentParts {
+                    birth_era: &Some(7),
+                    intent_id: "i",
+                    kind: "k",
+                    params: &params,
+                    cap_ref: "c",
+                    origin,
+                },
+                bytes,
+            )
+            .unwrap();
+        drop(ctx);
+        assert_eq!(owned.intent().params, params);
+        assert_eq!(owned.intent().birth_era, Some(7));
+        assert_eq!(memory.used(), bytes);
+        drop(owned);
+        assert_eq!(memory.used(), 0);
+    }
+}
