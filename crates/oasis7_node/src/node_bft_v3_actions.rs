@@ -44,11 +44,7 @@ pub(super) fn validate_single_action(action: &NodeConsensusAction) -> Result<(),
     }
     Ok(())
 }
-pub(super) fn select_prefix(
-    mut actions: Vec<NodeConsensusAction>,
-    engine_limit: usize,
-) -> Result<Vec<NodeConsensusAction>, NodeError> {
-    actions.sort_by_key(|a| a.action_id);
+fn prefix_count(actions: &[NodeConsensusAction], engine_limit: usize) -> Result<usize, NodeError> {
     let mut count = 0usize;
     let mut bytes = 0usize;
     for action in actions
@@ -71,6 +67,15 @@ pub(super) fn select_prefix(
     if !actions.is_empty() && count == 0 {
         validate_single_action(&actions[0])?;
     }
+    Ok(count)
+}
+#[cfg(test)]
+fn select_prefix(
+    mut actions: Vec<NodeConsensusAction>,
+    engine_limit: usize,
+) -> Result<Vec<NodeConsensusAction>, NodeError> {
+    actions.sort_by_key(|a| a.action_id);
+    let count = prefix_count(&actions, engine_limit)?;
     actions.truncate(count);
     Ok(actions)
 }
@@ -95,7 +100,8 @@ pub(super) fn select_current(
     // Another submitter may already own a reservation while waiting for this
     // queue lock. Release only removed payloads, preserving that reservation.
     crate::consensus_support::release_action_payload_bytes(pending_bytes, released);
-    select_prefix(pending.clone(), engine_limit)
+    let count = prefix_count(pending, engine_limit)?;
+    Ok(pending[..count].to_vec())
 }
 #[cfg(test)]
 #[path = "node_bft_v3_governance_queue_tests.rs"]

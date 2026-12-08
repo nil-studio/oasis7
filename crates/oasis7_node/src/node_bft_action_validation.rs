@@ -25,6 +25,28 @@ pub(super) fn reject_conflicting_queue_id(
     Ok(found_exact)
 }
 
+// All fallible validation and proposal copies are complete before changing the
+// queue. Exact duplicates were checked above, so keep the first original for
+// each selected ID rather than replacing its payload allocation with a clone.
+fn retain_selected_originals(
+    pending: &mut Vec<NodeConsensusAction>,
+    selected: &[NodeConsensusAction],
+) {
+    pending.sort_by_key(|action| action.action_id);
+    let mut selected = selected.iter().peekable();
+    pending.retain(|action| {
+        if selected
+            .peek()
+            .is_some_and(|next| next.action_id == action.action_id)
+        {
+            let _ = selected.next();
+            true
+        } else {
+            false
+        }
+    });
+}
+
 impl NodeRuntime {
     /// Apply the selected profile's stateful admission before generic payload
     /// authentication and the legacy-only governance preflight.
@@ -97,7 +119,7 @@ impl NodeRuntime {
         pending_bytes: &AtomicUsize,
         hook: &dyn NodeExecutionHook,
     ) -> Result<(Vec<NodeConsensusAction>, Vec<u64>), NodeError> {
-        let mut ordered = pending.clone();
+        let mut ordered: Vec<_> = pending.iter().collect();
         ordered.sort_by_key(|action| action.action_id);
         for pair in ordered.windows(2) {
             if pair[0].action_id == pair[1].action_id && pair[0] != pair[1] {
@@ -129,11 +151,11 @@ impl NodeRuntime {
                 continue;
             }
             if crate::node_runtime_core::retain_governance_action_for_proposal(
-                &action,
+                action,
                 Some(hook),
                 &mut highwater,
             ) {
-                selected.push(action);
+                selected.push((*action).clone());
             } else {
                 released_bytes = released_bytes
                     .checked_add(action.payload_cbor.len())
@@ -143,7 +165,7 @@ impl NodeRuntime {
                 rejected.push(action.action_id);
             }
         }
-        *pending = selected.clone();
+        retain_selected_originals(pending, &selected);
         release_action_payload_bytes(pending_bytes, released_bytes);
         Ok((selected, rejected))
     }
@@ -154,7 +176,7 @@ impl NodeRuntime {
         hook: &mut dyn NodeExecutionHook,
         schedule: &oasis7_consensus::tendermint_v2::BftHeightProposerScheduleV2,
     ) -> Result<(Vec<NodeConsensusAction>, Vec<u64>), NodeError> {
-        let mut ordered = pending.clone();
+        let mut ordered: Vec<_> = pending.iter().collect();
         ordered.sort_by_key(|action| action.action_id);
         for pair in ordered.windows(2) {
             if pair[0].action_id == pair[1].action_id && pair[0] != pair[1] {
@@ -191,14 +213,12 @@ impl NodeRuntime {
                 continue;
             }
 
-            let mut candidate = selected.clone();
-            candidate.push(action.clone());
+            selected.push((*action).clone());
             if hook
-                .validate_bft_v2_action_batch(schedule, &candidate)
-                .is_ok()
+                .validate_bft_v2_action_batch(schedule, &selected)
+                .is_err()
             {
-                selected.push(action);
-            } else {
+                drop(selected.pop());
                 released_bytes = released_bytes
                     .checked_add(action.payload_cbor.len())
                     .ok_or_else(|| NodeError::Consensus {
@@ -207,7 +227,7 @@ impl NodeRuntime {
                 rejected.push(action.action_id);
             }
         }
-        *pending = selected.clone();
+        retain_selected_originals(pending, &selected);
         release_action_payload_bytes(pending_bytes, released_bytes);
         Ok((selected, rejected))
     }
