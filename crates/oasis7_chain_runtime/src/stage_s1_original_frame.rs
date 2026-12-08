@@ -22,6 +22,7 @@ fn invalid() -> io::Error {
 /// The replacement allocation can coexist with the old header during realloc.
 pub(crate) struct PreparedOriginalFrame {
     pub(crate) frame: WalFrame,
+    pub(crate) ledger_hash: [u8; 32],
     _payload: MemoryReservation,
     _writer_copy: MemoryReservation,
 }
@@ -45,6 +46,12 @@ fn root_bytes<C: FnMut() -> bool>(
         return Err(io::Error::other(cause));
     }
     result.map_err(io::Error::other)
+}
+struct Bytes<'a>(&'a [u8]);
+impl Serialize for Bytes<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(self.0)
+    }
 }
 struct Operations<'a>(&'a StageS1OriginalCommitView<'a>);
 impl Serialize for Operations<'_> {
@@ -94,7 +101,6 @@ impl PreparedOriginalFrame {
     pub(crate) fn encode<C: FnMut() -> bool>(
         view: &StageS1OriginalCommitView<'_>,
         parent_ledger: [u8; 32],
-        next_ledger: [u8; 32],
         ctx: &mut ControlPageContext<'_, C>,
     ) -> io::Result<Self> {
         if view.operations.len() > 128
@@ -151,7 +157,7 @@ impl PreparedOriginalFrame {
         }
         // The shared canonical serializer funds collect_str and every temporary
         // from the same continuing context, through both measurement and output.
-        let canonical = ctx
+        let inner = ctx
             .canonical_bytes(
                 &(
                     "oasis7.host.original.v1",
@@ -164,7 +170,6 @@ impl PreparedOriginalFrame {
                     view.legacy_authorization_root,
                     view.legacy_receipts_root,
                     parent_ledger,
-                    next_ledger,
                     view.events,
                     Operations(view),
                     (view.tail_range.start, view.tail_range.end),
@@ -173,6 +178,19 @@ impl PreparedOriginalFrame {
                 MAX_PAYLOAD,
             )
             .map_err(io::Error::other)?;
+        ctx.charge_work(1, inner.len() as u64)
+            .map_err(io::Error::other)?;
+        let ledger_hash = *blake3::hash(&inner).as_bytes();
+        // The sealed envelope binds the complete canonical original, including
+        // every event/root, into the continuing Host ledger chain. Borrowed
+        // CBOR bytes also let the cold reader hash the real original directly.
+        let canonical = ctx
+            .canonical_bytes(
+                &("oasis7.host.sealed-original.v1", Bytes(&inner), ledger_hash),
+                MAX_PAYLOAD,
+            )
+            .map_err(io::Error::other)?;
+        drop(inner);
         let memory = ctx.memory_budget();
         let length = canonical.len();
         let payload = memory
@@ -201,6 +219,7 @@ impl PreparedOriginalFrame {
                 epoch: view.leader_epoch,
                 payload: bytes,
             },
+            ledger_hash,
             _payload: payload,
             _writer_copy: writer_copy,
         })

@@ -651,3 +651,6 @@ mod grant_json_reader;
 #[path = "module_output_wire.rs"]
 mod module_output_wire;
 pub use module_output_wire::PaidModuleOutput;
+
+#[path = "control_page_cbor_host_decode.rs"]
+mod host_decode;

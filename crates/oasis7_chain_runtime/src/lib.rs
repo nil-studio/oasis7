@@ -25,3 +25,9 @@ pub mod stage_s1_snapshot_source;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod stage_s1_original_frame;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod stage_s1_host_ledger;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod stage_s1_cold_proof;
