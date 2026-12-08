@@ -1,0 +1,223 @@
+use super::*;
+use crate::domains::monetary::StagedRuleFeeSettlement;
+use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+use crate::world::paged_actions::tests::{
+    bootstrap, limits, owner_world, pages, parent, quota, work,
+};
+use crate::{
+    CausedBy, DomainEvent, RejectReason, ResourceDelta, RuleDecision, World, WorldEventBody,
+};
+use oasis7_agent_api::world_action::GeoPos;
+use oasis7_domain_types::rule_settlement::RuleActionDisposition;
+use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
+use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+use oasis7_world_state::control_page_cbor::ControlPageContext;
+use std::{path::Path, sync::atomic::AtomicBool};
+
+const MAX: usize = 8 << 20;
+
+fn fixture() -> World {
+    let mut world = World::new();
+    world.module_registry = Default::default();
+    world.state.module_instances.clear();
+    world.state.installed_module_targets.clear();
+    world.state.resources.insert(ResourceKind::Data, 5);
+    world.state.gameplay_policy.forbidden_location_ids = vec!["4:0:0".into()];
+    let agent = crate::AgentCell::new(
+        crate::agent_state::AgentState::new("actor", GeoPos::new(0, 0, 0)),
+        0,
+    );
+    world.state.agents.insert("actor".into(), agent);
+    for to in [4, 5] {
+        world.submit_action(Action::MoveAgent {
+            agent_id: "actor".into(),
+            to: GeoPos::new(to, 0, 0),
+        });
+    }
+    let corpus: Vec<Action> = serde_json::from_str(include_str!(
+        "../../../oasis7_agent_api/src/world_action/test_data/action_serde_legacy_v1/action-all-variants-v1.json"
+    )).unwrap();
+    let claim = corpus
+        .into_iter()
+        .find(|action| matches!(action, Action::ClaimAgent { .. }))
+        .unwrap();
+    world.submit_action(claim);
+    world.submit_action(Action::MoveAgent {
+        agent_id: "actor".into(),
+        to: GeoPos::new(6, 0, 0),
+    });
+    world
+}
+
+fn decision(action_id: u64, verdict: RuleVerdict, delta: i64, notes: Vec<String>) -> RuleDecision {
+    RuleDecision {
+        action_id,
+        verdict,
+        override_action: None,
+        cost: ResourceDelta {
+            entries: BTreeMap::from([(ResourceKind::Data, delta)]),
+        },
+        notes,
+    }
+}
+
+#[test]
+fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
+    let memory = MemoryBudget::new(256 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let owner = bootstrap(fixture(), &pages);
+    let mut io_budget = quota();
+    let mut ctx =
+        ControlPageContext::new(&memory, &mut io_budget, work(), 1_000_000, || false).unwrap();
+    let owner = owner
+        .bootstrap_effects(&mut pages.clone(), &mut ctx)
+        .map_err(|(_, error)| error)
+        .unwrap();
+    let roots = owner.roots().clone();
+    let mut tx =
+        ExecutionTransaction::begin(parent(roots.clone()), [8; 32], &pages, &memory, limits())
+            .unwrap();
+    let mut sink = pages.clone();
+    let control =
+        IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, MAX).unwrap();
+    let mut frame = TickFrame::begin(&owner, &control).unwrap();
+    let base = owner_world(&owner);
+    let mut hot = base.clone();
+    hot.state.time = frame.clock.time();
+    let treasury = &base.state.resources;
+    let forbidden = &base.state.gameplay_policy.forbidden_location_ids;
+
+    let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+    let general = decision(front.original.id, RuleVerdict::Allow, -2, vec![]);
+    let with_distance = decision(front.original.id, RuleVerdict::Allow, -9, vec![]);
+    let outcome = control
+        .with_io(|_, _, _, ctx| {
+            PaidRuleOutcome::from_decision_for_test(&with_distance, MAX, ctx)?
+                .with_general_for_test(&general, MAX, ctx)
+        })
+        .unwrap();
+    let expected_movement = hot.action_to_event(&front.original).unwrap();
+    let WorldEventBody::Domain(DomainEvent::ActionRejected { .. }) = &expected_movement else {
+        panic!("native forbidden movement");
+    };
+    hot.apply_rule_fee_settlement(&StagedRuleFeeSettlement {
+        general: &general.cost,
+        with_distance: &with_distance.cost,
+        disposition: RuleActionDisposition::RejectedMovement,
+    })
+    .unwrap();
+    let settled = frame
+        .settle_front_rule(&front, None, &outcome, treasury, forbidden, MAX)
+        .unwrap();
+    assert!(settled.rejection.is_none());
+    let movement = settled.movement.unwrap();
+    assert_eq!(
+        WorldEventBody::Domain(movement.event().clone()),
+        expected_movement
+    );
+    let expected_id = hot
+        .append_event(expected_movement, Some(CausedBy::Action(front.original.id)))
+        .unwrap();
+    assert_eq!(
+        frame
+            .publish_actor_action(&front, movement, MAX)
+            .unwrap()
+            .id,
+        expected_id
+    );
+    assert_eq!(hot.state.resources[&ResourceKind::Data], 3);
+
+    let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+    let fee = decision(front.original.id, RuleVerdict::Allow, -4, vec![]);
+    let outcome = control
+        .with_io(|_, _, _, ctx| PaidRuleOutcome::from_decision_for_test(&fee, MAX, ctx))
+        .unwrap();
+    let rejected = frame
+        .settle_front_rule(&front, None, &outcome, treasury, forbidden, MAX)
+        .unwrap();
+    let result = rejected.rejection.unwrap();
+    assert!(rejected.movement.is_none());
+    let deficits = fee.cost.deficits(&hot.state.resources);
+    assert!(!deficits.is_empty());
+    let expected = hot
+        .append_event(
+            WorldEventBody::Domain(DomainEvent::ActionRejected {
+                action_id: front.original.id,
+                reason: RejectReason::InsufficientResources { deficits },
+            }),
+            Some(CausedBy::Action(front.original.id)),
+        )
+        .unwrap();
+    assert_eq!(result.event_id, expected);
+
+    let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+    let denied = decision(
+        front.original.id,
+        RuleVerdict::Deny,
+        -8,
+        vec!["native denial".into()],
+    );
+    let outcome = control
+        .with_io(|_, _, _, ctx| PaidRuleOutcome::from_decision_for_test(&denied, MAX, ctx))
+        .unwrap();
+    let actual = frame
+        .settle_front_rule(&front, None, &outcome, treasury, forbidden, MAX)
+        .unwrap();
+    let result = actual.rejection.unwrap();
+    hot.append_action_accepted_event(&front.original).unwrap();
+    let expected = hot
+        .append_event(
+            WorldEventBody::Domain(DomainEvent::ActionRejected {
+                action_id: front.original.id,
+                reason: RejectReason::RuleDenied {
+                    notes: denied.notes,
+                },
+            }),
+            Some(CausedBy::Action(front.original.id)),
+        )
+        .unwrap();
+    assert_eq!(result.event_id, expected);
+    let stage = frame.commands.stage.as_ref().unwrap();
+    let (_, paid_treasury, paid_events) = stage.indexed_lifecycle_fields_for_test();
+    assert_eq!(paid_events[result.index].id, expected);
+    assert_eq!(paid_events, hot.journal.events.as_slice());
+    assert_eq!(paid_treasury.get(&ResourceKind::Data), Some(&3));
+
+    let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+    let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+    let cancelled = AtomicBool::new(false);
+    let mut worker = RawCommandWorker {
+        executable: WorkerExecutableV1::FixturePath(Path::new("no-module-selected")),
+        limits: WorkerLimitsV1 {
+            address_space_bytes: MAX,
+            max_request_bytes: MAX,
+            max_output_bytes: MAX,
+            wall_time_ms: 1000,
+        },
+        cancelled: &cancelled,
+        maximum_owned: MAX,
+    };
+    let actual = frame
+        .run_and_settle_front_rule(
+            &front,
+            None,
+            TickRulePrefix {
+                treasury,
+                read_reducer_state: &no_reducer,
+            },
+            &mut worker,
+            forbidden,
+            MAX,
+        )
+        .unwrap_or_else(|_| panic!("real empty-selector ordinary Rule"));
+    assert!(actual.final_action.is_none());
+    assert!(actual.rejection.is_none());
+    assert!(matches!(
+        actual.movement.unwrap().event(),
+        DomainEvent::AgentMoved { .. }
+    ));
+    assert!(frame.next_governance_front(MAX, MAX).unwrap().is_none());
+    assert_eq!(owner.roots(), &roots);
+    assert_eq!(base.state.resources[&ResourceKind::Data], 5);
+}
