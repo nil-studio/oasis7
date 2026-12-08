@@ -743,11 +743,17 @@ class Ownership(unittest.TestCase):
         self.assertEqual(service['dependencies']['oasis7_runtime'], runtime_edge)
         self.assertIn('oasis7_world_service/wasmtime', features['wasmtime'])
         self.assertIn('oasis7_legacy_viewer_host/test_tier_full', features['test_tier_full'])
+        viewer = manifest('oasis7_legacy_viewer_host')
+        for owner in (chain, viewer):
+            self.assertEqual(owner['target'][native_target]['dev-dependencies']['oasis7_world_service'],
+                             {'path': '../oasis7_world_service', 'default-features': False})
+            self.assertNotIn('oasis7_world_service/test_tier_required',
+                             owner['features']['test_tier_required'])
+        self.assertIn('oasis7_runtime/test-support', viewer['features']['test_tier_required'])
+        self.assertEqual(service['features']['test_tier_required'], [])
         for feature in ('wasmtime', 'test_tier_required', 'test_tier_full'):
-            self.assertIn(f'oasis7_world_service/{feature}', native[feature])
-            if feature == 'test_tier_required':
-                self.assertEqual(service['features'][feature], [])
-            else:
+            if feature != 'test_tier_required':
+                self.assertIn(f'oasis7_world_service/{feature}', native[feature])
                 self.assertIn(f'oasis7_runtime/{feature}', service['features'][feature])
             self.assertNotIn(f'oasis7_runtime/{feature}', native[feature])
             if feature != 'wasmtime':
