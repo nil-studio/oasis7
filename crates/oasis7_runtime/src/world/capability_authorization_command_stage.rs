@@ -38,9 +38,14 @@ mod indexed_memory;
 pub(super) use indexed_memory::IndexedCommandParts;
 #[path = "paged_command_sandbox.rs"]
 mod indexed_sandbox;
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_module_raw.rs"]
+pub(in crate::world) mod module_raw;
 #[path = "paged_command_visual.rs"]
 mod indexed_visual;
 pub use indexed_sandbox::PaidCommandWorkerFailure;
+pub(in crate::world) use indexed_sandbox::raw::PaidRawModuleFailure;
 #[cfg(test)]
 pub(in crate::world) use indexed_sandbox::run_raw_call;
 #[cfg(test)]

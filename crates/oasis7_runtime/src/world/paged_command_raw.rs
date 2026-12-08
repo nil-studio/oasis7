@@ -1,6 +1,7 @@
 //! Opt-in worker execution. Every callback borrows the one command control
 //! briefly; no provider call runs while its context RefCell is borrowed.
 use super::*;
+use crate::world::{paged_actions::PagedActionError, paid_diagnostic};
 use oasis7_wasm_abi::{
     CanonicalCborAllocator, CanonicalCborStreamError, ModuleCallErrorCode, ModuleCallFailure,
     ModuleCallRequest, ModuleOutput,
@@ -53,6 +54,35 @@ pub(in crate::world) struct PaidRawModuleFailure {
 impl PaidRawModuleFailure {
     pub(in crate::world) fn failure(&self) -> &ModuleCallFailure {
         &self.failure
+    }
+
+    pub(in crate::world) fn prepare<C: FnMut() -> bool>(
+        module_id: &str,
+        trace_id: &str,
+        code: ModuleCallErrorCode,
+        detail: std::fmt::Arguments<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, PagedActionError> {
+        let identifiers = module_id
+            .len()
+            .checked_add(trace_id.len())
+            .ok_or(PagedActionError::Invalid("module VM diagnostic length"))?;
+        let inline = size_of::<Self>()
+            .checked_add(identifiers)
+            .ok_or(PagedActionError::Invalid("module VM diagnostic length"))?;
+        ctx.charge_work(2, identifiers as u64)?;
+        let (detail, fee) =
+            paid_diagnostic::prepare(detail, inline, maximum, "module VM diagnostic", ctx)?;
+        Ok(Self {
+            failure: ModuleCallFailure {
+                module_id: module_id.into(),
+                trace_id: trace_id.into(),
+                code,
+                detail,
+            },
+            _fee: fee,
+        })
     }
 }
 

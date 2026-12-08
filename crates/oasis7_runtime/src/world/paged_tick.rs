@@ -48,10 +48,14 @@ mod gameplay_votes;
 mod governance;
 #[path = "paged_tick_governance_rows.rs"]
 mod governance_rows;
+#[path = "paged_tick_manifest_hash.rs"]
+mod manifest_hash;
 #[path = "paged_tick_material_transit.rs"]
 mod material_transit;
 #[path = "paged_tick_materials.rs"]
 mod materials;
+#[path = "paged_tick_module_failure.rs"]
+mod module_failure;
 #[path = "paged_tick_module_read_view.rs"]
 pub(in crate::world) mod module_read_view;
 #[path = "paged_tick_module_selection.rs"]
@@ -59,6 +63,8 @@ pub(in crate::world) mod module_selection;
 // dark: #8600
 #[path = "paged_tick_organization_deposit_action.rs"]
 mod organization_deposit_action;
+#[path = "paged_tick_policy_input.rs"]
+mod policy_input;
 #[path = "paged_tick_product_validation.rs"]
 mod product_validation;
 // dark: #8600
@@ -204,6 +210,44 @@ where
     ) -> Result<T, PagedActionError> {
         self.control
             .with_io(|tx, _, _, ctx| tx.contribute(|_| ctx.contribute(f)))
+    }
+
+    fn prepare_organization_with_latest_actors(
+        &self,
+        event: &DomainEvent,
+        loans: &[organization::OrganizationInputLoan<'_>],
+        maximum: usize,
+    ) -> Result<organization::OrganizationPreparation, PagedActionError> {
+        self.contribute(|ctx| {
+            self.organization.prepare_with_sources(
+                event, self.clock.time(), Some(&self.agents), loans, maximum, ctx,
+            )
+        })
+    }
+
+    /// The FIFO driver calls this immediately after accepting a release. The
+    /// loan reads the native installed key even when the event used an alias.
+    fn organization_release_loan<'read>(
+        &'read self,
+        event: &DomainEvent,
+        position: usize,
+    ) -> Result<Option<organization::OrganizationInputLoan<'read>>, PagedActionError> {
+        let DomainEvent::AgentClaimReleaseRequested { target_agent_id, .. } = event else {
+            return Ok(None);
+        };
+        self.contribute(|ctx| {
+            let Some((key, claim)) = self.claims.accepted_release(target_agent_id, ctx)? else {
+                return Err(PagedActionError::Invalid("tick organization accepted release source"));
+            };
+            Ok(Some(organization::OrganizationInputLoan::activity(
+                position,
+                oasis7_world_state::world_rules::OrganizationActivityStage::AgentClaim {
+                    key,
+                    row: Some(claim),
+                },
+                ctx,
+            )?))
+        })
     }
 
     fn next_front(&self, maximum: usize) -> Result<Option<FrontData>, PagedActionError> {
