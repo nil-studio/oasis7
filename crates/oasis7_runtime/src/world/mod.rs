@@ -148,6 +148,7 @@ mod prepared_base_head_transaction_regressions;
 mod war_declaration_quote;
 pub use war_declaration_quote::WarDeclarationQuote;
 pub(crate) mod logistics;
+mod material_transfer_admission;
 pub use logistics::LogisticsTransferQuote;
 mod market_quote_decision_preview;
 pub use market_quote_decision_preview::{MarketQuoteDecisionPreview, MarketQuoteSupplyDelta};

@@ -189,3 +189,138 @@ fn cancellation_and_foreign_pool_leave_the_last_funded_material_value_unchanged(
     assert_eq!(memory.used(), 0);
     assert_eq!(foreign.used(), 0);
 }
+
+#[test]
+fn sparse_transfer_and_factory_edits_share_latest_balances_and_projection() {
+    use oasis7_world_state::state::{TickMaterialReplayFields, WorldStateProjection};
+    let owner = MaterialLedgerId::agent("actor");
+    let factory = MaterialLedgerId::factory("machine");
+    let world = MaterialLedgerId::World;
+    let mut base = source(None);
+    base.state
+        .material_ledgers
+        .get_mut(&owner)
+        .unwrap()
+        .insert("parts".into(), 3);
+    let unrelated_before = base.state.material_ledgers[&owner].clone();
+    let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let mut rows = MaterialRows::new(&base.state, &memory);
+    rows.prepare_ledger_writes(
+        &owner,
+        || [("parts", 2)].into_iter(),
+        false,
+        1 << 20,
+        &mut ctx,
+    )
+    .unwrap()
+    .apply(&mut rows);
+    rows.prepare_transit_materials(
+        [Some((&owner, "ore", 34)), Some((&factory, "ore", 7))],
+        &mut ctx,
+    )
+    .unwrap()
+    .apply(&mut rows);
+    rows.prepare_ledger_writes(
+        &factory,
+        || [("ore", 4), ("spare", 2)].into_iter(),
+        true,
+        1 << 20,
+        &mut ctx,
+    )
+    .unwrap()
+    .apply(&mut rows);
+    rows.prepare_transit_materials(
+        [Some((&factory, "ore", 2)), Some((&factory, "ore", 4))],
+        &mut ctx,
+    )
+    .unwrap()
+    .apply(&mut rows);
+    rows.prepare_transit_materials(
+        [Some((&world, "ore", 0)), Some((&world, "spare", 3))],
+        &mut ctx,
+    )
+    .unwrap()
+    .apply(&mut rows);
+    rows.prepare_factory_depreciation_body(&depreciation(), 1 << 20, &mut ctx)
+        .unwrap()
+        .apply();
+    assert_eq!(rows.raw_balance(&owner, "parts", &mut ctx).unwrap(), 2);
+    assert_eq!(rows.build_balance(&owner, "ore", &mut ctx).unwrap(), 34);
+    assert_eq!(rows.build_balance(&factory, "ore", &mut ctx).unwrap(), 4);
+    assert_eq!(rows.raw_balance(&factory, "spare", &mut ctx).unwrap(), 2);
+    assert_eq!(rows.build_balance(&world, "ore", &mut ctx).unwrap(), 0);
+    assert_eq!(rows.raw_balance(&world, "spare", &mut ctx).unwrap(), 3);
+    assert_eq!(base.state.material_ledgers[&owner], unrelated_before);
+
+    let (normalized_world, material_balances) = rows.transit_projection(&mut ctx).unwrap();
+    assert_eq!(normalized_world, &balance(3));
+    let fields = TickMaterialReplayFields {
+        normalized_world,
+        material_balances,
+        route_reservations: &BTreeMap::new(),
+        completed_routes: &Default::default(),
+        direct_receipts: &BTreeMap::new(),
+        pending_transits: &BTreeMap::new(),
+    };
+    let overlay = WorldStateProjection::borrowed(&base.state).with_tick_material_replay(fields);
+    let projected = serde_json::to_value(overlay).unwrap();
+    assert_eq!(projected["materials"], serde_json::json!({"spare": 3}));
+    assert_eq!(
+        projected["material_ledgers"],
+        serde_json::json!({
+            "world":{"spare":3}, "agent:actor":{"ore":34,"parts":2}, "factory:machine":{"ore":4,"spare":2}
+        })
+    );
+    drop(rows);
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn replay_only_normalizes_world_and_whole_patch_is_funded_before_apply() {
+    let base = source(Some(Balances::new()));
+    let world = MaterialLedgerId::World;
+    let owner = MaterialLedgerId::agent("actor");
+    let pool_size = 8 << 20;
+    let memory = MemoryBudget::new(pool_size, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let mut rows = MaterialRows::new(&base.state, &memory);
+    assert_eq!(rows.raw_balance(&world, "ore", &mut ctx).unwrap(), 0);
+    assert_eq!(rows.build_balance(&world, "ore", &mut ctx).unwrap(), 3);
+    let normalization = rows
+        .prepare_transit_materials([None, None], &mut ctx)
+        .unwrap();
+    assert_eq!(rows.raw_balance(&world, "ore", &mut ctx).unwrap(), 0);
+    normalization.apply(&mut rows);
+    assert_eq!(rows.raw_balance(&world, "ore", &mut ctx).unwrap(), 3);
+    assert!(rows.transit_projection(&mut ctx).unwrap().1.is_empty());
+
+    let patch = [Some((&world, "ore", 2)), Some((&owner, "ore", 42))];
+    let before = memory.used();
+    let plan = rows.prepare_transit_materials(patch, &mut ctx).unwrap();
+    let peak = memory.used() - before;
+    assert!(peak > 0);
+    drop(plan);
+    assert_eq!(memory.used(), before);
+    let filler = memory
+        .reserve(pool_size - before - peak + 1, MemoryClass::Ordinary)
+        .unwrap();
+    assert!(rows.prepare_transit_materials(patch, &mut ctx).is_err());
+    assert!(rows.transit_projection(&mut ctx).unwrap().1.is_empty());
+    drop(filler);
+    let filler = memory
+        .reserve(pool_size - before - peak, MemoryClass::Ordinary)
+        .unwrap();
+    rows.prepare_transit_materials(patch, &mut ctx)
+        .unwrap()
+        .apply(&mut rows);
+    assert_eq!(rows.raw_balance(&world, "ore", &mut ctx).unwrap(), 2);
+    assert_eq!(rows.raw_balance(&owner, "ore", &mut ctx).unwrap(), 42);
+    drop(filler);
+    drop(rows);
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+}

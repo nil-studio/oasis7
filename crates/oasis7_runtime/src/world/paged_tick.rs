@@ -42,6 +42,8 @@ mod gameplay_votes;
 mod governance;
 #[path = "paged_tick_governance_rows.rs"]
 mod governance_rows;
+#[path = "paged_tick_material_transit.rs"]
+mod material_transit;
 #[path = "paged_tick_materials.rs"]
 mod materials;
 #[path = "paged_tick_proposal_prepare.rs"]
@@ -71,6 +73,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     pending_builds: build_factory::PendingBuildRows,
     gameplay_votes: gameplay_votes::GameplayVoteRows<'frame>,
     materials: materials::MaterialRows<'frame>,
+    transit: material_transit::TransitRows<'frame>,
     governance: governance_rows::GovernanceRows<'frame>,
     _fee: MemoryReservation,
 }
@@ -145,6 +148,7 @@ where
                 &state.memory,
             ),
             materials: materials::MaterialRows::new(&state.world.state, &state.memory),
+            transit: material_transit::TransitRows::new(&state.world.state, &state.memory),
             governance,
             _fee: fee,
         })
