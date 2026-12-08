@@ -156,11 +156,28 @@ pub(crate) fn validate_consensus_action_payload_auth(
     config: &NodeConfig,
     payload_cbor: &[u8],
 ) -> Result<(), NodeError> {
+    decode_authenticated_payload(config, payload_cbor).map(|_| ())
+}
+
+/// Keep one decoded envelope through the existing auth and preflight phases.
+/// The original payload remains the input to execution-hook authentication.
+pub(super) fn decode_authenticated_payload(
+    config: &NodeConfig,
+    payload_cbor: &[u8],
+) -> Result<LocalConsensusActionPayloadEnvelope, NodeError> {
     let envelope = decode_local_consensus_action_payload_envelope(payload_cbor).map_err(|err| {
         NodeError::Consensus {
             reason: format!("decode consensus action payload auth envelope failed: {err}"),
         }
     })?;
+    authenticate_envelope(config, &envelope)?;
+    Ok(envelope)
+}
+
+fn authenticate_envelope(
+    config: &NodeConfig,
+    envelope: &LocalConsensusActionPayloadEnvelope,
+) -> Result<(), NodeError> {
     if let LocalConsensusActionPayloadBody::WorldCleanupV2 { request } = &envelope.body {
         if envelope.version != CONSENSUS_ACTION_PAYLOAD_ENVELOPE_VERSION
             || envelope.auth.is_some()
@@ -179,7 +196,7 @@ pub(crate) fn validate_consensus_action_payload_auth(
         // Runtime checks it inside its begun committed-tick transaction.
         return Ok(());
     }
-    if validate(&envelope)? {
+    if validate(envelope)? {
         return Ok(());
     }
     let LocalConsensusActionPayloadBody::RuntimeAction { action } = &envelope.body else {
@@ -205,15 +222,20 @@ pub(crate) fn validate_consensus_action_payload_auth(
 }
 
 /// Structural admission checks alone never establish authority to enter consensus.
-pub(super) fn preflight(runtime: &NodeRuntime, payload_cbor: &[u8]) -> Result<(), NodeError> {
-    preflight_with_hook(&runtime.execution_hook, payload_cbor)
+pub(super) fn preflight(
+    runtime: &NodeRuntime,
+    payload_cbor: &[u8],
+    envelope: &LocalConsensusActionPayloadEnvelope,
+) -> Result<(), NodeError> {
+    preflight_with_hook(&runtime.execution_hook, payload_cbor, envelope)
 }
 
-pub(super) fn preflight_with_hook(
+fn preflight_with_hook(
     execution_hook: &Option<Arc<Mutex<Box<dyn NodeExecutionHook>>>>,
     payload_cbor: &[u8],
+    envelope: &LocalConsensusActionPayloadEnvelope,
 ) -> Result<(), NodeError> {
-    if !governance_preflight_required(payload_cbor)? {
+    if !governance_preflight_required(envelope) {
         return Ok(());
     }
     let hook = execution_hook
@@ -227,37 +249,35 @@ pub(super) fn preflight_with_hook(
         .ok_or_else(|| NodeError::Consensus {
             reason: "governance authorization requires an execution preflight hook".into(),
         })?;
-    validate_governance_preflight(&**hook, payload_cbor)
+    validate_governance_preflight(&**hook, payload_cbor, envelope)
 }
 
-pub(crate) fn preflight_with_execution_hook(
+pub(super) fn preflight_with_execution_hook(
     hook: &dyn NodeExecutionHook,
     payload_cbor: &[u8],
+    envelope: &LocalConsensusActionPayloadEnvelope,
 ) -> Result<(), NodeError> {
-    if !governance_preflight_required(payload_cbor)? {
+    if !governance_preflight_required(envelope) {
         return Ok(());
     }
-    validate_governance_preflight(hook, payload_cbor)
+    validate_governance_preflight(hook, payload_cbor, envelope)
 }
 
-fn governance_preflight_required(payload_cbor: &[u8]) -> Result<bool, NodeError> {
-    let envelope = decode_local_consensus_action_payload_envelope(payload_cbor)
-        .map_err(|reason| NodeError::Consensus { reason })?;
-    Ok(matches!(
-        envelope.auth,
+fn governance_preflight_required(envelope: &LocalConsensusActionPayloadEnvelope) -> bool {
+    matches!(
+        &envelope.auth,
         Some(LocalConsensusActionAuthEnvelope::GovernanceAction(_))
     ) || matches!(
-        envelope.body,
+        &envelope.body,
         LocalConsensusActionPayloadBody::WorldCleanupV2 { .. }
-    ))
+    )
 }
 
 fn validate_governance_preflight(
     hook: &dyn NodeExecutionHook,
     payload_cbor: &[u8],
+    envelope: &LocalConsensusActionPayloadEnvelope,
 ) -> Result<(), NodeError> {
-    let envelope = decode_local_consensus_action_payload_envelope(payload_cbor)
-        .map_err(|reason| NodeError::Consensus { reason })?;
     if let LocalConsensusActionPayloadBody::WorldCleanupV2 { request } = &envelope.body {
         return hook
             .validate_cleanup_v2_action_payload(request)
