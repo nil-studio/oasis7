@@ -28,6 +28,8 @@ mod body_actions;
 mod build_factory;
 #[path = "paged_tick_claim_acquisition.rs"]
 mod claim_acquisition;
+#[path = "paged_tick_claim_due.rs"]
+mod claim_due;
 #[path = "paged_tick_claims.rs"]
 mod claims;
 #[path = "paged_tick_core_actions.rs"]
@@ -127,62 +129,63 @@ where
         control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
     ) -> Result<Self, PagedActionError> {
         let state = owner.state();
-        let (clock, governance, modules, organization, fee) = control.with_io(|tx, source, _, ctx| {
-            tx.contribute(|tx| {
-                ctx.contribute(|ctx| {
-                    ctx.qualify_owned_control_allocations()?;
-                    if let Some(reason) = state.world.ordinary_step_rejection_reason() {
-                        let bytes = size_of::<crate::WorldError>()
-                            .checked_add(reason.len())
-                            .ok_or(PagedActionError::Invalid("tick rejection allocation"))?;
-                        ctx.charge_work(1, bytes as u64)?;
-                        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
-                        return Err(StageError::PaidWorld {
-                            error: crate::WorldError::DistributedValidationFailed {
-                                reason: reason.to_owned(),
-                            },
-                            _fee: fee,
+        let (clock, governance, modules, organization, fee) =
+            control.with_io(|tx, source, _, ctx| {
+                tx.contribute(|tx| {
+                    ctx.contribute(|ctx| {
+                        ctx.qualify_owned_control_allocations()?;
+                        if let Some(reason) = state.world.ordinary_step_rejection_reason() {
+                            let bytes = size_of::<crate::WorldError>()
+                                .checked_add(reason.len())
+                                .ok_or(PagedActionError::Invalid("tick rejection allocation"))?;
+                            ctx.charge_work(1, bytes as u64)?;
+                            let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+                            return Err(StageError::PaidWorld {
+                                error: crate::WorldError::DistributedValidationFailed {
+                                    reason: reason.to_owned(),
+                                },
+                                _fee: fee,
+                            }
+                            .into());
                         }
-                        .into());
-                    }
-                    owner.reject_unvalidated_control_prefix(tx, ctx)?;
-                    if !tx.uses_budget(ctx.memory_budget())
-                        || !state.memory.same_pool(ctx.memory_budget())
-                        || tx.parent_fence().parent_roots != ctx.root_digest(&state.roots)?
-                        || state.roots.simulation_tick != state.world.state.time
-                    {
-                        return Err(PagedActionError::Invalid("tick parent/clock/pool"));
-                    }
-                    let effects = state.effects.ok_or(PagedActionError::Invalid(
-                        "Effects profile not bootstrapped",
-                    ))?;
-                    if read_effect_owner_metadata(tx, source, ctx)? != effects
-                        || read_action_owner_metadata(tx, source, ctx)? != owner.metadata()
-                    {
-                        return Err(PagedActionError::Invalid("tick allocator/cache"));
-                    }
-                    tx.claim_world_event_counter()?;
-                    ctx.charge_work(1, 0)?;
-                    let fee = ctx
-                        .memory_budget()
-                        .reserve(size_of::<Self>(), MemoryClass::Ordinary)?;
-                    let governance = governance_rows::GovernanceRows::new(&state.world, ctx)?;
-                    let modules = module_read_view::ModuleRows::new(&state.world, ctx)?;
-                    let organization = organization::OrganizationRows::new(
-                        &state.world,
-                        tx.parent_fence(),
-                        ctx,
-                    )?;
-                    Ok((
-                        TickClockDelta::ordinary_after(state.world.state.time),
-                        governance,
-                        modules,
-                        organization,
-                        fee,
-                    ))
+                        owner.reject_unvalidated_control_prefix(tx, ctx)?;
+                        if !tx.uses_budget(ctx.memory_budget())
+                            || !state.memory.same_pool(ctx.memory_budget())
+                            || tx.parent_fence().parent_roots != ctx.root_digest(&state.roots)?
+                            || state.roots.simulation_tick != state.world.state.time
+                        {
+                            return Err(PagedActionError::Invalid("tick parent/clock/pool"));
+                        }
+                        let effects = state.effects.ok_or(PagedActionError::Invalid(
+                            "Effects profile not bootstrapped",
+                        ))?;
+                        if read_effect_owner_metadata(tx, source, ctx)? != effects
+                            || read_action_owner_metadata(tx, source, ctx)? != owner.metadata()
+                        {
+                            return Err(PagedActionError::Invalid("tick allocator/cache"));
+                        }
+                        tx.claim_world_event_counter()?;
+                        ctx.charge_work(1, 0)?;
+                        let fee = ctx
+                            .memory_budget()
+                            .reserve(size_of::<Self>(), MemoryClass::Ordinary)?;
+                        let governance = governance_rows::GovernanceRows::new(&state.world, ctx)?;
+                        let modules = module_read_view::ModuleRows::new(&state.world, ctx)?;
+                        let organization = organization::OrganizationRows::new(
+                            &state.world,
+                            tx.parent_fence(),
+                            ctx,
+                        )?;
+                        Ok((
+                            TickClockDelta::ordinary_after(state.world.state.time),
+                            governance,
+                            modules,
+                            organization,
+                            fee,
+                        ))
+                    })
                 })
-            })
-        })?;
+            })?;
         Ok(Self {
             control,
             clock,
@@ -222,7 +225,12 @@ where
     ) -> Result<organization::OrganizationPreparation, PagedActionError> {
         self.contribute(|ctx| {
             self.organization.prepare_with_sources(
-                event, self.clock.time(), Some(&self.agents), loans, maximum, ctx,
+                event,
+                self.clock.time(),
+                Some(&self.agents),
+                loans,
+                maximum,
+                ctx,
             )
         })
     }
@@ -234,12 +242,17 @@ where
         event: &DomainEvent,
         position: usize,
     ) -> Result<Option<organization::OrganizationInputLoan<'read>>, PagedActionError> {
-        let DomainEvent::AgentClaimReleaseRequested { target_agent_id, .. } = event else {
+        let DomainEvent::AgentClaimReleaseRequested {
+            target_agent_id, ..
+        } = event
+        else {
             return Ok(None);
         };
         self.contribute(|ctx| {
             let Some((key, claim)) = self.claims.accepted_release(target_agent_id, ctx)? else {
-                return Err(PagedActionError::Invalid("tick organization accepted release source"));
+                return Err(PagedActionError::Invalid(
+                    "tick organization accepted release source",
+                ));
             };
             Ok(Some(organization::OrganizationInputLoan::activity(
                 position,
