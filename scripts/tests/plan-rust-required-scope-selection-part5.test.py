@@ -1003,6 +1003,32 @@ class SelectionPart5(unittest.TestCase):
             with self.assertRaisesRegex(selector.TestPolicyError, 'root Cargo replacements'):
                 selector.select(config, good, self.commit(), profile='pr-fast')
 
+        with self.subTest(case='file inventory is enforced even with no Rust source edits'):
+            self.git('reset', '--hard', good)
+            self.write(f'{directory}/src/unregistered', '')
+            with self.assertRaisesRegex(selector.TestPolicyError, 'unqualified file in scoped Rustls inventory'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='an unregistered path mount cannot get release coverage by extension alone'):
+            self.git('reset', '--hard', good)
+            self.write(f'{directory}/src/unregistered', 'pub fn mode() {}\n')
+            write_local_patch(archived['src/patched.rs'] + (
+                '#[cfg(not(debug_assertions))]\n#[path = "unregistered"]\nmod extra;\n'
+            ))
+            with self.assertRaisesRegex(selector.TestPolicyError, 'unqualified file in scoped Rustls inventory'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='new explicit code mounts and source includes are unproved'):
+            for directive in (
+                '#[path = "included.rs"]\nmod duplicate;\n',
+                'include!("included.rs");\n',
+            ):
+                self.git('reset', '--hard', good)
+                self.write(f'{directory}/src/included.rs', 'pub fn mounted() {}\n')
+                write_local_patch(archived['src/patched.rs'] + directive)
+                with self.assertRaisesRegex(selector.TestPolicyError, 'explicit module mount changed|source include is unproved'):
+                    selector.select(config, good, self.commit(), profile='pr-fast')
+
         with self.subTest(case='even a body-only patch needs the trusted harness'):
             self.git('reset', '--hard', good)
             self.write('scripts/ci-tests.sh', policy_driver)

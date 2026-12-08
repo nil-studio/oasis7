@@ -2186,6 +2186,7 @@ def cargo_graph(ref, generated_inputs=(), *, source_cache=None, policy_ref=None,
             if directory not in {posixpath.normpath(entry) for entry in excludes}:
                 raise ScopedRustlsTopologyError('scoped Rustls is not excluded from the Cargo workspace')
             _scoped_rustls_consumer(ref, root, policy_ref or ref, repo=repo)
+            _verify_scoped_rustls_file_inventory(ref, policy_ref or ref, source_cache)
         elif path != 'Cargo.toml' and (not any(fnmatch.fnmatchcase(directory, m.rstrip('/')) for m in members)
                                     or any(fnmatch.fnmatchcase(directory, e.rstrip('/')) for e in excludes)):
             continue
@@ -4237,6 +4238,44 @@ def _scoped_rustls_fixtures_are_pinned(ref, *, repo=None):
     return preparer is not None and hashlib.sha256(preparer).hexdigest() == _SCOPED_RUSTLS_FIXTURES_SHA256
 
 
+def _verify_scoped_rustls_file_inventory(source, policy_ref, source_cache):
+    # The selector proves Rust source under src/ only. Keep every other
+    # upstream blob fixed and disallow extra compile/data inputs outside it.
+    try:
+        pin = _git_regular_blob_bytes(policy_ref, _SCOPED_RUSTLS_PIN, repo=source_cache.repo)
+        inventory = _strict_json_object(pin) if pin is not None else {}
+        files = inventory.get('files_sha256')
+    except (OSError, subprocess.CalledProcessError, ValueError, UnicodeError) as error:
+        raise ScopedRustlsTopologyError('invalid trusted Rustls archive inventory') from error
+    if (not isinstance(files, dict)
+            or inventory.get('crate_archive_sha256') != _SCOPED_RUSTLS_CRATE_SHA256):
+        raise ScopedRustlsTopologyError('missing trusted Rustls archive inventory')
+
+    def patchable(path):
+        return path.startswith('src/') and path.endswith('.rs') and path != 'src/test_macros.rs'
+
+    provenance = {'upstream-source-sha256.json', 'local-patch-sha256.json'}
+    fixed = {path: digest for path, digest in files.items() if not patchable(path)}
+    found = {}
+    prefix = _SCOPED_RUSTLS + '/'
+    listing = git('ls-tree', '-r', '-z', source, '--', _SCOPED_RUSTLS, repo=source_cache.repo)
+    for record in filter(None, listing.split(b'\0')):
+        entry, raw_path = record.split(b'\t', 1)
+        mode, kind, oid = entry.split()
+        path = raw_path.decode('utf-8', 'surrogateescape').removeprefix(prefix)
+        if mode != b'100644' or kind != b'blob' or (
+                path not in provenance and path not in fixed and not patchable(path)):
+            raise ScopedRustlsTopologyError(f'unqualified file in scoped Rustls inventory: {path}')
+        if path in fixed:
+            found[path] = oid
+    if set(found) != set(fixed):
+        raise ScopedRustlsTopologyError('scoped Rustls archive inventory lost a fixed file')
+    source_cache.load(found.values())
+    for path, oid in found.items():
+        if hashlib.sha256(source_cache.blobs[oid]).hexdigest() != fixed[path]:
+            raise ScopedRustlsTopologyError(f'scoped Rustls archive input differs from the trusted pin: {path}')
+
+
 def _scoped_rustls_patch_profiles(base, policy_ref, source):
     """Return executed test/check tuples for an already-imported vendor crate."""
     if not (_scoped_rustls_fixtures_are_pinned(base) and _scoped_rustls_fixtures_are_pinned(source)):
@@ -4468,6 +4507,7 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, sc
             raise TestPolicyError(f'unaccounted Rust source(s) in {vendor_prefix}: {missing_rs}')
 
         if vendor_prefix == _SCOPED_RUSTLS:
+            _verify_scoped_rustls_file_inventory(source, policy_ref or base, GitSourceCache(repo=repo))
             _scoped_rustls_pinned_sources(policy_ref or base, source, manifest_raw, prov,
                                          unchanged_map, patched_map, repo=repo)
             if not _scoped_rustls_workflow_inputs_match(policy_ref or base, source, repo=repo):
@@ -6429,6 +6469,18 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         new_cases = new_test_owners - old_test_owners
         scoped_rustls = scoped_rustls_source(path)
         if scoped_rustls:
+            # Ordinary mod routes are handled by the ownership graph. Do not
+            # allow a new explicit mount or source include to escape its input set.
+            mounts = [
+                {(attr, owner) for attr, owner, *_ in parsed_source[12]
+                 if attr[0] == 'path' or (attr[0] == 'cfg_attr' and 'path' in attr)}
+                for parsed_source in (before, after)
+            ]
+            if mounts[0] != mounts[1]:
+                raise TestPolicyError('scoped Rustls explicit module mount changed: ' + path)
+            if any(kind == 'identifier' and value.removeprefix('r#') == 'include'
+                   for kind, value, _ in after[7]):
+                raise TestPolicyError('scoped Rustls source include is unproved: ' + path)
             if not scoped_rustls_body_proves(path, before, after):
                 raise TestPolicyError('scoped Rustls body lacks a proven execution tuple: ' + path)
             added_attrs.update((attribute, owner) for attribute, owner in after_attrs - before_attrs
