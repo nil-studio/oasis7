@@ -9,6 +9,7 @@ pub mod economic_contract_publication;
 pub mod economy_data_publication;
 pub mod governance_meta_publication;
 pub mod governance_registry_publication;
+pub mod governance_vote_transition;
 pub mod main_token_governance_monetary_publication;
 pub mod main_token_monetary_publication;
 pub mod main_token_restricted_claim_publication;

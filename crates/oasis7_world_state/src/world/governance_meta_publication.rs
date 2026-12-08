@@ -9,6 +9,9 @@ use super::super::{
     WorldError, WorldState, WorldTime,
 };
 use super::economy_data_publication::SparseMapProjection;
+use super::governance_vote_transition::{
+    HotVoteReplay, VoteReplayError, VoteReplayInput, plan_vote_replay,
+};
 use crate::state::LastProductValidationState;
 
 #[derive(Debug)]
@@ -300,71 +303,54 @@ impl PreparedProposal {
                 option,
                 weight,
             } => {
-                let mut voter = agent(state, voter_agent_id)?.clone();
-                let proposal = state
-                    .governance_proposals
+                let plan = plan_vote_replay(
+                    &mut HotVoteReplay(state),
+                    VoteReplayInput {
+                        voter: voter_agent_id,
+                        proposal_key,
+                        option,
+                        weight: *weight,
+                        now,
+                    },
+                )
+                .map_err(VoteReplayError::into_world_error)?;
+                let mut next = state
+                    .governance_votes
                     .get(proposal_key)
                     .cloned()
-                    .ok_or_else(|| {
-                        invalid(format!(
-                            "governance vote references unknown proposal: {proposal_key}"
-                        ))
-                    })?;
-                if proposal.status != GovernanceProposalStatus::Open {
-                    return Err(invalid(format!(
-                        "governance proposal is not open: {proposal_key}"
-                    )));
-                }
-                if now > proposal.closes_at {
-                    return Err(invalid(format!(
-                        "governance proposal already closed at {}: {}",
-                        proposal.closes_at, proposal_key
-                    )));
-                }
-                let effective = state.governance_effective_vote_weight_for_agent(
-                    &proposal,
-                    voter_agent_id,
-                    *weight,
-                )?;
-                let mut next = state.governance_votes.get(proposal_key).cloned().unwrap_or(
-                    GovernanceVoteState {
+                    .unwrap_or_else(|| GovernanceVoteState {
                         proposal_key: proposal_key.clone(),
                         votes_by_agent: BTreeMap::new(),
                         tallies: BTreeMap::new(),
                         total_weight: 0,
                         last_updated_at: now,
-                    },
-                );
-                if let Some(old) = next.votes_by_agent.get(voter_agent_id).cloned() {
-                    let old_weight = u64::from(old.weight);
-                    next.total_weight = next.total_weight.saturating_sub(old_weight);
-                    if let Some(tally) = next.tallies.get_mut(&old.option) {
-                        *tally = tally.saturating_sub(old_weight);
-                        if *tally == 0 {
-                            next.tallies.remove(&old.option);
+                    });
+                if let Some(change) = plan.previous_tally {
+                    match change.amount {
+                        Some(value) => {
+                            *next
+                                .tallies
+                                .get_mut(change.option)
+                                .expect("planned previous tally") = value;
+                        }
+                        None => {
+                            next.tallies.remove(change.option);
                         }
                     }
                 }
                 next.votes_by_agent.insert(
                     voter_agent_id.clone(),
                     GovernanceVoteBallotState {
-                        option: option.clone(),
-                        weight: effective,
-                        voted_at: now,
+                        option: plan.option.into(),
+                        weight: plan.weight,
+                        voted_at: plan.updated_at,
                     },
                 );
-                let added = u64::from(effective);
-                *next.tallies.entry(option.clone()).or_insert(0) = next
-                    .tallies
-                    .get(option)
-                    .copied()
-                    .unwrap_or(0)
-                    .saturating_add(added);
-                next.total_weight = next.total_weight.saturating_add(added);
-                next.last_updated_at = now;
+                next.tallies.insert(plan.option.into(), plan.tally);
+                next.total_weight = plan.total_weight;
+                next.last_updated_at = plan.updated_at;
                 votes.insert(proposal_key.clone(), next);
-                voter.last_active = now;
-                agents.insert(voter_agent_id.clone(), voter);
+                touch(state, &mut agents, voter_agent_id, plan.updated_at);
             }
             DomainEvent::GovernanceProposalFinalized {
                 proposal_key,
