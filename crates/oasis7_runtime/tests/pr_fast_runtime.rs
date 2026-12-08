@@ -3,7 +3,6 @@
 
 pub use oasis7_runtime::*;
 
-#[path = "suites/pr_fast_runtime"]
 mod tests {
     fn pos(x: i64, y: i64) -> oasis7_agent_api::world_action::GeoPos {
         oasis7_agent_api::world_action::GeoPos {
@@ -17,9 +16,23 @@ mod tests {
         include!("../src/tests/basic.rs");
     }
 
-    mod audit;
-    mod capability_effect_receipt_recovery;
-    mod execution_transaction_kernel;
-    mod state_serialization;
-    mod storage_cold_index;
+    mod audit {
+        include!("suites/pr_fast_runtime/audit.rs");
+    }
+
+    mod capability_effect_receipt_recovery {
+        include!("suites/pr_fast_runtime/capability_effect_receipt_recovery.rs");
+    }
+
+    mod execution_transaction_kernel {
+        include!("suites/pr_fast_runtime/execution_transaction_kernel.rs");
+    }
+
+    mod state_serialization {
+        include!("suites/pr_fast_runtime/state_serialization.rs");
+    }
+
+    mod storage_cold_index {
+        include!("suites/pr_fast_runtime/storage_cold_index.rs");
+    }
 }

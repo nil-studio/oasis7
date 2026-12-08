@@ -1,4 +1,4 @@
-//! Receipt closure keeps the checkpoint's map identity through tail replay.
+// Receipt closure keeps the checkpoint's map identity through tail replay.
 use super::super::*;
 use oasis7_world_state::commitment_envelope::{
     AuthorizationRootCommitmentView, compute_authorization_root_hex,
