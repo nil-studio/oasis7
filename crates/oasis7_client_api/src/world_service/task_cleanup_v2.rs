@@ -71,7 +71,9 @@ impl TaskCleanupSubmitV2 {
             &self.expected_world.world_id,
             &self.expected_world.genesis_digest,
         ] {
-            source.charge_work(1, text.len() as u64).map_err(Error::Work)?;
+            source
+                .charge_work(1, text.len() as u64)
+                .map_err(Error::Work)?;
         }
         oasis7_agent_api::game::task_cleanup_plan_work(
             &self.original.request,
@@ -88,8 +90,12 @@ impl TaskCleanupSubmitV2 {
             (&self.expected_world.genesis_digest, &fence.genesis_digest),
             (&self.original.subject_public_key, &fence.owner_public_key),
         ] {
-            source.charge_work(1, left.len() as u64).map_err(Error::Work)?;
-            source.charge_work(1, right.len() as u64).map_err(Error::Work)?;
+            source
+                .charge_work(1, left.len() as u64)
+                .map_err(Error::Work)?;
+            source
+                .charge_work(1, right.len() as u64)
+                .map_err(Error::Work)?;
         }
         if let Err(reason) = self.validate_shape() {
             return Err(Error::Protocol(

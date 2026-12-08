@@ -80,7 +80,9 @@ impl GameTaskRevokeAndCloseV2 {
     }
 
     pub fn validate_shape(&self) -> Result<(), &'static str> {
-        self.permitted_branches.exact_initial_active.validate_shape()?;
+        self.permitted_branches
+            .exact_initial_active
+            .validate_shape()?;
         if self.api_revision != 2
             || !bounded_identity(&self.client_operation_id)
             || !bounded_identity(&self.custody_account_id)
