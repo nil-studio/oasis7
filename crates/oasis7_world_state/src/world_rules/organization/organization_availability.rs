@@ -20,7 +20,8 @@ pub struct OrganizationAvailabilityRead<'a> {
     pub(super) world: &'a WorldState,
     pub(super) rules: Option<&'a WorldRulesStateV1>,
     staged: &'a [&'a OrganizationAvailabilityDelta],
-    pub(super) registrations: &'a [&'a OrganizationRegistrationDelta],
+    registrations: &'a [&'a OrganizationRegistrationDelta],
+    pub(super) activity: &'a [OrganizationActivityStage<'a>],
     proposals: &'a [(&'a str, &'a crate::GovernanceProposalState)],
 }
 
@@ -35,6 +36,7 @@ impl<'a> OrganizationAvailabilityRead<'a> {
             rules,
             staged: &[],
             registrations: &[],
+            activity: &[],
             proposals: &[],
         }
     }
@@ -53,6 +55,38 @@ impl<'a> OrganizationAvailabilityRead<'a> {
     ) -> Self {
         self.registrations = registrations;
         self
+    }
+
+    /// Borrow accepted organization and economic changes in application order.
+    /// Rows supplied by `with_staged_registrations` precede this sequence.
+    // dark: #8600
+    pub fn with_staged_activity(mut self, activity: &'a [OrganizationActivityStage<'a>]) -> Self {
+        self.activity = activity;
+        self
+    }
+
+    pub(super) fn staged_registrations(
+        self,
+        meter: &mut Meter<'_>,
+    ) -> Result<
+        impl DoubleEndedIterator<Item = &'a OrganizationRegistrationDelta> + use<'a>,
+        ControlPageError,
+    > {
+        if !self.activity.is_empty() {
+            meter.scan(self.activity.len())?;
+        }
+        Ok(self
+            .registrations
+            .iter()
+            .copied()
+            .chain(self.activity.iter().filter_map(|stage| match stage {
+                OrganizationActivityStage::Registration(delta) => Some(*delta),
+                _ => None,
+            })))
+    }
+
+    pub(super) fn registration_prefix(self) -> &'a [&'a OrganizationRegistrationDelta] {
+        self.registrations
     }
 
     /// Borrow earlier authoritative governance rows in application order.
@@ -84,7 +118,7 @@ impl<'a> OrganizationAvailabilityRead<'a> {
         organization_id: &str,
         meter: &mut Meter<'_>,
     ) -> Result<Option<&'a OrganizationRegistrationV1>, ControlPageError> {
-        for delta in self.registrations.iter().rev() {
+        for delta in self.staged_registrations(meter)?.rev() {
             meter.charge(1, organization_id.len())?;
             if let OrganizationRegistrationChange::Enable { registration, .. } = &delta.change
                 && delta.organization_id == organization_id
@@ -113,7 +147,7 @@ impl<'a> OrganizationAvailabilityRead<'a> {
                 return Ok(Some(receipt));
             }
         }
-        for delta in self.registrations.iter().rev() {
+        for delta in self.staged_registrations(meter)?.rev() {
             meter.charge(1, key.len())?;
             if delta.receipt.0 == key {
                 return Ok(Some(&delta.receipt.1));
@@ -550,7 +584,7 @@ pub(super) fn prepare_commit(
                 return Err(invalid("governance_proposal_already_consumed").into());
             }
         }
-        for delta in read.registrations.iter().rev() {
+        for delta in read.staged_registrations(meter)?.rev() {
             meter.charge(1, proposal.len())?;
             if delta
                 .governance_effect

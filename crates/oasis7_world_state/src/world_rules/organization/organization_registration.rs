@@ -10,7 +10,7 @@ use std::mem::size_of;
 
 #[path = "organization_registration_reducer.rs"]
 mod reducer;
-pub(super) use reducer::select_registration;
+pub(super) use reducer::{borrowed_owner, counterparty_external, select_registration};
 
 #[derive(Debug)]
 pub struct OrganizationRegistrationMember {
@@ -149,6 +149,13 @@ impl Funding {
         }
     }
 
+    pub(super) fn new(meter: &Meter<'_>, maximum: usize) -> Result<Self, ControlPageError> {
+        Ok(Self {
+            fee: meter.reserve(0)?,
+            maximum,
+        })
+    }
+
     pub(super) fn add(
         &mut self,
         meter: &mut Meter<'_>,
@@ -215,10 +222,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 work: &mut work,
                 memory: Some(&memory),
             };
-            let mut funding = Funding {
-                fee: Some(memory.reserve(0, MemoryClass::Ordinary)?),
-                maximum: maximum_owned_bytes,
-            };
+            let mut funding = Funding::new(&meter, maximum_owned_bytes)?;
             let prepared = (|| {
                 let Some(key) = prepare_commit(read, input, &mut meter)? else {
                     return Ok(None);
@@ -299,7 +303,7 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 
 #[cfg(test)]
 #[path = "organization_registration_tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn apply_hot_registration(
