@@ -63,14 +63,14 @@ impl ClaimTombstones {
     }
 }
 
-pub(in crate::world::paged_tick) struct PreparedClaimDeletion {
+pub(in super::super) struct PreparedClaimDeletion {
     row: Update<()>,
     growth: MapGrowth,
     epoch: u64,
 }
 
 impl PreparedClaimDeletion {
-    pub(in crate::world::paged_tick) fn apply(self, claims: &mut ClaimRows<'_>) {
+    pub(in super::super) fn apply(self, claims: &mut ClaimRows<'_>) {
         let Self {
             mut row,
             growth,
@@ -87,7 +87,7 @@ impl PreparedClaimDeletion {
 }
 
 impl ClaimRows<'_> {
-    pub(in crate::world::paged_tick) fn prepare_terminal_delete<C: FnMut() -> bool>(
+    pub(in super::super) fn prepare_terminal_delete<C: FnMut() -> bool>(
         &self,
         key: &str,
         terminal_epoch: u64,

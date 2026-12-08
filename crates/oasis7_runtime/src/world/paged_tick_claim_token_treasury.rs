@@ -37,7 +37,7 @@ struct PreparedOtherTreasuries {
     growth: MapGrowth,
 }
 
-pub(in crate::world::paged_tick) struct PreparedTerminalTokens {
+pub(in super::super) struct PreparedTerminalTokens {
     account: Option<PreparedTokens>,
     ecosystem: Option<u64>,
     liveops: Option<u64>,
@@ -45,7 +45,7 @@ pub(in crate::world::paged_tick) struct PreparedTerminalTokens {
 }
 
 impl PreparedTerminalTokens {
-    pub(in crate::world::paged_tick) fn apply(self, tokens: &mut StarterRows<'_>) {
+    pub(in super::super) fn apply(self, tokens: &mut StarterRows<'_>) {
         if let Some(account) = self.account {
             account.apply(tokens);
         }
@@ -70,7 +70,7 @@ impl PreparedTerminalTokens {
 impl StarterRows<'_> {
     /// Borrow only accepted treasury changes, preserving a present zero.
     // dark: #8600
-    pub(in crate::world::paged_tick) fn accepted_terminal_treasury<C: FnMut() -> bool>(
+    pub(in super::super) fn accepted_terminal_treasury<C: FnMut() -> bool>(
         &self,
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
@@ -87,7 +87,7 @@ impl StarterRows<'_> {
     /// The preceding upkeep's Ecosystem credit survives unless terminal replay
     /// read and replaced the same bucket. Its other token effects are already
     /// reflected in the plan. An absent account remains absent.
-    pub(in crate::world::paged_tick) fn prepare_terminal_token_write<C: FnMut() -> bool>(
+    pub(in super::super) fn prepare_terminal_token_write<C: FnMut() -> bool>(
         &self,
         owner: &str,
         plan: AgentClaimTerminalPlan<'_>,
