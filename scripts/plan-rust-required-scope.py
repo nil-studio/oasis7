@@ -3869,6 +3869,7 @@ _SCOPED_RUSTLS_PIN = 'scripts/ci-rustls-0.23.46-originals.json'
 _SCOPED_RUSTLS_CRATE_SHA256 = '48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf'
 _SCOPED_RUSTLS_CONSUMER = 'crates/oasis7_world_service/Cargo.toml'
 _SCOPED_RUSTLS_FIXTURES = 'scripts/ci-prepare-linux-gateway-rustls-fixtures.py'
+_SCOPED_RUSTLS_FIXTURES_SHA256 = '3ebf06994b4cdc20298c59a432d31a0bd869771ef586698ec58197603e99fce0'
 _SCOPED_RUSTLS_TARGET = 'cfg(target_os = "linux")'
 _SCOPED_RUSTLS_ALIAS = 'bounded_rustls'
 _SCOPED_RUSTLS_DEPENDENCY = {
@@ -3883,7 +3884,7 @@ _SCOPED_RUSTLS_DRIVER = (
     '      local stage\n'
     '      stage=$(mktemp -d)\n'
     '      trap \'rm -rf -- "$stage"\' EXIT\n'
-    f'      run python3 ./{_SCOPED_RUSTLS_FIXTURES} "$stage"\n'
+    f'      run python3 -I ./{_SCOPED_RUSTLS_FIXTURES} "$stage"\n'
     '      export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"\n'
     '      cd "$stage"\n'
     '      run_cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
@@ -4201,10 +4202,14 @@ def _driver_executes_scoped_rustls_tests(policy_ref, candidate_driver, *, produc
             and _driver_executes_vendor_manifest_tests(candidate_driver, _SCOPED_RUSTLS))
 
 
+def _scoped_rustls_fixtures_are_pinned(ref, *, repo=None):
+    preparer = _git_regular_blob_bytes(ref, _SCOPED_RUSTLS_FIXTURES, repo=repo)
+    return preparer is not None and hashlib.sha256(preparer).hexdigest() == _SCOPED_RUSTLS_FIXTURES_SHA256
+
+
 def _scoped_rustls_patch_profiles(base, policy_ref, source):
     """Return executed test/check tuples for an already-imported vendor crate."""
-    fixture = _git_regular_blob_bytes(base, _SCOPED_RUSTLS_FIXTURES)
-    if not fixture or fixture != _git_regular_blob_bytes(source, _SCOPED_RUSTLS_FIXTURES):
+    if not (_scoped_rustls_fixtures_are_pinned(base) and _scoped_rustls_fixtures_are_pinned(source)):
         return ()
     driver = _git_regular_blob_bytes(source, 'scripts/ci-tests.sh')
     if not driver or not _driver_executes_scoped_rustls_tests(policy_ref, driver.decode()):
@@ -4434,8 +4439,10 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, sc
             _scoped_rustls_pinned_sources(policy_ref or base, source, manifest_raw, prov,
                                          unchanged_map, patched_map, repo=repo)
             executes_tests = _driver_executes_scoped_rustls_tests(policy_ref or base, driver_text, repo=repo)
-            if not executes_tests or not _git_regular_blob_bytes(source, _SCOPED_RUSTLS_FIXTURES, repo=repo):
+            if not executes_tests:
                 raise TestPolicyError('scoped Rustls tests are absent from the Linux Rust baseline driver')
+            if not _scoped_rustls_fixtures_are_pinned(source, repo=repo):
+                raise TestPolicyError('scoped Rustls fixture preparer differs from the trusted pin')
         else:
             executes_tests = _driver_executes_vendor_manifest_tests(driver_text, vendor_prefix)
         if executes_tests:

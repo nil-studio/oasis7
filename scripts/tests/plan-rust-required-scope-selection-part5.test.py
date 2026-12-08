@@ -825,6 +825,12 @@ class SelectionPart5(unittest.TestCase):
         directory = 'vendor/rustls-0.23.46'
         pin_path = 'scripts/ci-rustls-0.23.46-originals.json'
         consumer = 'crates/oasis7_world_service/Cargo.toml'
+        preparer_path = 'scripts/ci-prepare-linux-gateway-rustls-fixtures.py'
+        preparer = '# Fixture driver input.\n'
+        preparer_pin = patch.object(selector, '_SCOPED_RUSTLS_FIXTURES_SHA256',
+                                    hashlib.sha256(preparer.encode()).hexdigest())
+        preparer_pin.start()
+        self.addCleanup(preparer_pin.stop)
         archived = {
             'Cargo.toml': ('[package]\nname="rustls"\nversion="0.23.46"\n'
                            '[features]\nstd=[]\nring=[]\ntls12=[]\nhidden=[]\n'),
@@ -871,7 +877,7 @@ class SelectionPart5(unittest.TestCase):
             '      local stage\n'
             '      stage=$(mktemp -d)\n'
             '      trap \'rm -rf -- "$stage"\' EXIT\n'
-            '      run python3 ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"\n'
+            '      run python3 -I ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"\n'
             '      export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"\n'
             '      cd "$stage"\n'
             '      run_cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
@@ -883,7 +889,7 @@ class SelectionPart5(unittest.TestCase):
             self.write(consumer, consumer_manifest)
             self.write('crates/oasis7_world_service/src/lib.rs', '')
             self.write('scripts/ci-tests.sh', driver)
-            self.write('scripts/ci-prepare-linux-gateway-rustls-fixtures.py', '# Fixture driver input.\n')
+            self.write(preparer_path, preparer)
             for name, data in files.items():
                 self.write(f'{directory}/{name}', data)
             self.write(f'{directory}/upstream-source-sha256.json', json.dumps({
@@ -948,6 +954,14 @@ class SelectionPart5(unittest.TestCase):
             with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
                 selector.select(config, good, self.commit(), profile='pr-fast')
 
+        with self.subTest(case='matching unpinned preparers cannot qualify follow-up patches'):
+            self.git('reset', '--hard', good)
+            self.write(preparer_path, 'print("other tree")\n')
+            bad_preparer_base = self.commit()
+            write_local_patch(archived['src/patched.rs'] + 'pub fn compiled_body() {}\n')
+            with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
+                selector.select(config, bad_preparer_base, self.commit(), profile='pr-fast')
+
         with self.subTest(case='a production-only change requires the explicit compile tuple'):
             self.git('reset', '--hard', good)
             write_local_patch(archived['src/patched.rs'] + (
@@ -992,9 +1006,15 @@ class SelectionPart5(unittest.TestCase):
              lambda: self.write('scripts/ci-tests.sh',
                                 driver.replace('  run cargo "$@"', '  true')),
              'absent from the Linux Rust baseline driver'),
-            ('missing fixtures driver',
-             lambda: Path('scripts/ci-prepare-linux-gateway-rustls-fixtures.py').unlink(),
+            ('unisolated fixture preparer invocation',
+             lambda: self.write('scripts/ci-tests.sh', driver.replace('run python3 -I ', 'run python3 ')),
              'absent from the Linux Rust baseline driver'),
+            ('missing fixtures driver',
+             lambda: Path(preparer_path).unlink(),
+             'fixture preparer differs from the trusted pin'),
+            ('replacement regular fixture preparer',
+             lambda: self.write(preparer_path, 'print("wrong source tree")\n'),
+             'fixture preparer differs from the trusted pin'),
         ):
             with self.subTest(case=case):
                 self.git('reset', '--hard', good)
