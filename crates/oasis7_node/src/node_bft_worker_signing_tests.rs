@@ -330,7 +330,10 @@ fn maybe_propose_sorts_actions_and_collapses_exact_duplicates() {
     let original_bytes = high.payload_cbor.len() * 2 + low.payload_cbor.len();
     let (low_ptr, high_ptr) = {
         let pending = worker.setup.pending.lock().expect("pending queue");
-        (pending[1].payload_cbor.as_ptr(), pending[0].payload_cbor.as_ptr())
+        (
+            pending[1].payload_cbor.as_ptr(),
+            pending[0].payload_cbor.as_ptr(),
+        )
     };
 
     worker

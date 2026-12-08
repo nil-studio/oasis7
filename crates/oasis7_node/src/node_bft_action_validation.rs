@@ -35,7 +35,10 @@ fn retain_selected_originals(
     pending.sort_by_key(|action| action.action_id);
     let mut selected = selected.iter().peekable();
     pending.retain(|action| {
-        if selected.peek().is_some_and(|next| next.action_id == action.action_id) {
+        if selected
+            .peek()
+            .is_some_and(|next| next.action_id == action.action_id)
+        {
             let _ = selected.next();
             true
         } else {
@@ -211,7 +214,10 @@ impl NodeRuntime {
             }
 
             selected.push((*action).clone());
-            if hook.validate_bft_v2_action_batch(schedule, &selected).is_err() {
+            if hook
+                .validate_bft_v2_action_batch(schedule, &selected)
+                .is_err()
+            {
                 drop(selected.pop());
                 released_bytes = released_bytes
                     .checked_add(action.payload_cbor.len())
