@@ -34,6 +34,7 @@ pub struct AnchorRecoveryWork {
 pub struct AnchoredWriter {
     pub(super) directory: PathBuf,
     pub(super) scope: WalScope,
+    pub(super) initial_ledger: [u8; 32],
     pub(super) header: Header,
     pub(super) guard: Guard,
     pub(super) file: File,
@@ -133,6 +134,7 @@ impl AnchoredWriter {
             let wal = Self {
                 directory,
                 scope,
+                initial_ledger,
                 header,
                 guard: Guard::initial(header),
                 file,
@@ -182,7 +184,7 @@ impl AnchoredWriter {
         super::local_files::confirm_namespace(&self.directory, &self.directory.join("INVENTORY"))?;
         hook(3)
     }
-    fn check_live(&mut self) -> io::Result<()> {
+    pub(super) fn check_live(&mut self) -> io::Result<()> {
         let inventory = read_inventory(&self.directory, self.scope)?;
         if inventory.active != self.header.index || inventory.header_digest != self.header.digest()
         {
@@ -278,6 +280,12 @@ impl AnchoredWriter {
     }
     pub fn last_tick(&self) -> u64 {
         self.guard.tick
+    }
+    /// A Host that detects an irreconcilable durable/live publication endpoint
+    /// must close this writer until full original recovery. This grants no reopen.
+    // dark: #8601
+    pub fn require_recovery(&mut self) {
+        self.poisoned = true;
     }
     pub fn is_poisoned(&self) -> bool {
         self.poisoned
