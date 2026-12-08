@@ -10,7 +10,7 @@ use std::mem::size_of;
 
 #[path = "organization_activity_close_facts.rs"]
 mod facts;
-pub(super) use facts::{activity_watermark, catalogue_size, latest_contract};
+pub(super) use facts::{activity_watermark, catalogue_size, latest_contract, latest_receipt};
 
 /// Borrow earlier accepted effects. The settlement producer owns the contract,
 /// receipt and pause decisions. This view does not produce those facts.

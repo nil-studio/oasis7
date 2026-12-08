@@ -121,56 +121,78 @@ pub(super) enum GateRejection<'a> {
     },
 }
 
-impl GateRejection<'_> {
+impl<'reason> GateRejection<'reason> {
     fn hot_reason(self, request: RecipeRequest<'_>) -> RejectReason {
+        match self {
+            Self::MissingActor => RejectReason::AgentNotFound {
+                agent_id: request.actor.into(),
+            },
+            Self::MissingFactory => RejectReason::FactoryNotFound {
+                factory_id: request.factory.into(),
+            },
+            Self::Busy { jobs, slots } => RejectReason::FactoryBusy {
+                factory_id: request.factory.into(),
+                active_jobs: jobs,
+                recipe_slots: slots,
+            },
+            other => RejectReason::RuleDenied {
+                notes: vec![other.note(request).to_string()],
+            },
+        }
+    }
+
+    pub(super) fn note<'request>(
+        &self,
+        request: RecipeRequest<'request>,
+    ) -> GateNote<'_, 'reason, 'request> {
+        GateNote(self, request)
+    }
+}
+
+pub(super) struct GateNote<'borrow, 'reason, 'request>(
+    &'borrow GateRejection<'reason>,
+    RecipeRequest<'request>,
+);
+
+impl std::fmt::Display for GateNote<'_, '_, '_> {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         use GateRejection::*;
-        let note = match self {
-            MissingActor => {
-                return RejectReason::AgentNotFound {
-                    agent_id: request.actor.into(),
-                };
-            }
-            MissingFactory => {
-                return RejectReason::FactoryNotFound {
-                    factory_id: request.factory.into(),
-                };
-            }
-            DifferentBuilder(builder) => format!(
+        let (reason, request) = (self.0, self.1);
+        match reason {
+            DifferentBuilder(builder) => write!(
+                out,
                 "schedule recipe requester is not factory builder: factory_id={} requester={} builder={builder}",
                 request.factory, request.actor,
             ),
-            Busy { jobs, slots } => {
-                return RejectReason::FactoryBusy {
-                    factory_id: request.factory.into(),
-                    active_jobs: jobs,
-                    recipe_slots: slots,
-                };
-            }
-            Planner(reason) => format!("recipe plan rejected: {reason}"),
-            InvalidStack(label) => {
-                format!("recipe plan {label} stack must have non-empty kind and amount > 0")
-            }
-            EmptyBatches => "recipe accepted_batches must be > 0".into(),
+            Planner(reason) => write!(out, "recipe plan rejected: {reason}"),
+            InvalidStack(label) => write!(
+                out,
+                "recipe plan {label} stack must have non-empty kind and amount > 0"
+            ),
+            EmptyBatches => out.write_str("recipe accepted_batches must be > 0"),
             EmptyProduction => {
-                "recipe plan must produce at least one positive material output".into()
+                out.write_str("recipe plan must produce at least one positive material output")
             }
             OutputLimit {
                 label,
                 kind,
                 amount,
                 limit,
-            } => format!(
+            } => write!(
+                out,
                 "recipe {label} stack limit exceeded: kind={kind} amount={amount} limit={limit}; reduce batches and request a new quote",
             ),
-            RecipeStage { required, actual } => format!(
+            RecipeStage { required, actual } => write!(
+                out,
                 "recipe stage gate denied: recipe={} required_stage={required} current_stage={}",
                 request.recipe,
-                industry_stage_label(actual),
+                industry_stage_label(*actual),
             ),
             FactoryTags {
                 preferred,
                 installed,
-            } => format!(
+            } => write!(
+                out,
                 "recipe preferred_factory_tags mismatch: recipe={} preferred={preferred:?} factory_tags={installed:?}",
                 request.recipe,
             ),
@@ -178,12 +200,13 @@ impl GateRejection<'_> {
                 product,
                 required,
                 actual,
-            } => format!(
+            } => write!(
+                out,
                 "product unlock_stage denied: product={product} required_stage={required} current_stage={}",
-                industry_stage_label(actual),
+                industry_stage_label(*actual),
             ),
-        };
-        RejectReason::RuleDenied { notes: vec![note] }
+            MissingActor | MissingFactory | Busy { .. } => Err(std::fmt::Error),
+        }
     }
 }
 

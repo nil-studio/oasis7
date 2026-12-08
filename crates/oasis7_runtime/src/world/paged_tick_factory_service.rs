@@ -142,6 +142,12 @@ fn invalid() -> PagedActionError {
 }
 
 impl FactoryRows<'_> {
+    pub(super) fn industry_stage(&self) -> IndustryStage {
+        self.service
+            .progress
+            .map_or(self.base.state.industry_progress.stage, |(stage, _)| stage)
+    }
+
     pub(super) fn service_retired<C: FnMut() -> bool>(
         &self,
         id: &str,
@@ -195,10 +201,7 @@ impl FactoryRows<'_> {
             }
         }
         let progress = &state.industry_progress;
-        let current = self
-            .service
-            .progress
-            .map_or(progress.stage, |(stage, _)| stage);
+        let current = self.industry_stage();
         let governed =
             state.gameplay_policy.electricity_tax_bps > 0 || state.gameplay_policy.data_tax_bps > 0;
         let next = industry_stage_for_progress(
@@ -244,13 +247,11 @@ impl<'a, C: FnMut() -> bool> ServiceRead<'a> for ServiceView<'a, '_, '_, '_, C> 
         }))
     }
     fn active_jobs(&mut self, id: &str) -> Result<usize> {
-        let mut count = 0;
-        for job in self.factories.base.state.pending_recipe_jobs.values() {
-            self.ctx.charge_work(1, id.len() as u64)?;
-            count += usize::from(job.factory_id == id);
-        }
-        Ok(count)
+        self.factories
+            .recipes
+            .pending_count(&self.factories.base.state, id, self.ctx)
     }
+
     fn reserved(&mut self, id: &str) -> Result<bool> {
         use crate::world_rules::AgentIndustrialPhaseV1::{Producing, ProductionBlocked, Reserved};
         self.ctx.charge_work(1, 0)?;

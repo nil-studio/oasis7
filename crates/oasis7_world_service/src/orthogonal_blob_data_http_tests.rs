@@ -827,11 +827,11 @@ fn stored_ack_callback_keeps_only_real_tail_lease_and_slot_across_physical_write
     assert_eq!(f.provider.expire(1000).unwrap(), 1);
 }
 #[test]
-fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
+fn shared_get_final_check_retains_read_phase_and_lease_until_footer() {
     struct Tail<'a> {
         f: &'a Storage,
         calls: std::sync::atomic::AtomicUsize,
-        observed: std::sync::atomic::AtomicBool,
+        funded_check: std::sync::atomic::AtomicUsize,
         baseline: usize,
     }
     impl CurrentWorld for Tail<'_> {
@@ -841,19 +841,13 @@ fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
         ) -> crate::orthogonal_blob::Result<T> {
             let n = self.calls.fetch_add(1, Ordering::AcqRel);
             let used = self.f.budget.used();
-            if n >= 2
-                && used < self.baseline + 512 * 1024
-                && !self.observed.swap(true, Ordering::AcqRel)
-            {
-                assert!(
-                    used > self.baseline,
-                    "GET footer lost the caller-owned lease"
-                );
+            if n >= 2 && used >= self.baseline + 512 * 1024 {
                 assert!(matches!(
                     self.f.provider.expire(1000),
                     Err(BlobError::Retention(RetentionError::Backpressure))
                 ));
                 self.f.store.prune_orphan_blobs().unwrap();
+                self.funded_check.store(n + 1, Ordering::Release);
             }
             self.f.current.with_current(read)
         }
@@ -865,7 +859,7 @@ fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
     let current = Tail {
         f: &f,
         calls: std::sync::atomic::AtomicUsize::new(0),
-        observed: std::sync::atomic::AtomicBool::new(false),
+        funded_check: std::sync::atomic::AtomicUsize::new(0),
         baseline: INDEX_BYTES + HTTP_DATA_ADMISSION_BYTES,
     };
     let http = BlobDataHttp::new(
@@ -879,7 +873,10 @@ fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
     .unwrap();
     let response = exchange(&http, &get_wire(&f, &data));
     assert!(response.starts_with(b"HTTP/1.1 200 ") && response.ends_with(b"0\r\n\r\n"));
-    assert!(current.observed.load(Ordering::Acquire));
+    let checks = current.calls.load(Ordering::Acquire);
+    assert!(checks >= 3);
+    assert_eq!(current.funded_check.load(Ordering::Acquire), checks);
+    assert_eq!(f.budget.used(), current.baseline);
     assert_eq!(f.provider.expire(1000).unwrap(), 1);
 }
 fn get_wire(f: &Storage, data: &[u8]) -> Vec<u8> {
