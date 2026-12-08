@@ -88,6 +88,11 @@ pub(in crate::world) mod module_target;
 #[path = "capability_authorization_module_hot_target.rs"]
 mod module_hot_target;
 
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_rule_output.rs"]
+pub(in crate::world) mod rule_output;
+
 pub(super) struct PreparedCapabilityAuthorizationProjection {
     pub(super) capability_grants_v2: BTreeMap<String, JsonValue>,
     pub(super) capability_nonce_records:
