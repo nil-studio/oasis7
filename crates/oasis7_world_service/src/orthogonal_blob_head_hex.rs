@@ -134,6 +134,11 @@ impl HexPayload {
         }
     }
 
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn backing_ptr(&self) -> *const u8 {
+        self.bytes.as_ref().expect("staged payload").as_ptr()
+    }
+
     pub(crate) fn finish(self) -> Result<HeaderBytes, u16> {
         self.decoder.syntax()?;
         self.bytes

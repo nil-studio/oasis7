@@ -187,3 +187,124 @@ fn signed_field_cancel_releases_the_actual_same_slot_backing() {
     drop(server);
     assert_eq!(f.budget.used(), INDEX_BYTES);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn native_signed_fields_share_the_exact_record_stand_in_budget() {
+    use crate::orthogonal_blob_read_http::{
+        head_hex::HexPayload, head_semantics::HeadScan, header_framing::HeaderProgress,
+        parse_borrowed_head, read_presign_bytes,
+    };
+    use oasis7_transport_storage::Account;
+
+    const SLOT: usize = 24 * 1024;
+    const RECORD: usize = 5 + (1 << 14) + 256;
+    const RAW: usize = 4096;
+    const CERT: usize = 256;
+    let control = Account::prepaid_control_bytes();
+    let phase_size = SLOT - control - RECORD - RAW - CERT;
+    #[cfg(all(target_arch = "x86_64", target_env = "gnu"))]
+    assert_eq!((control, phase_size), (96, 3483));
+
+    let f = Storage::with_extra(Fixture::new(), HTTP_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[61; 32]);
+    let server = http(&f, &f.current, &signer);
+    let parent_baseline = f.budget.used();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let cid = "00".repeat(32);
+    for (extra_phase, raw_count, cert_count) in [(0, RAW, CERT), (1, 1, 1)] {
+        let mut scope = HeaderScope::new();
+        scope.admission = Some(server.admit().unwrap());
+        let slot = scope.admission.as_ref().unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut peer, _) = listener.accept().unwrap();
+        let mut input = Timed {
+            socket: &mut peer,
+            deadline: Instant::now() + Duration::from_secs(2),
+        };
+
+        let head = format!(
+            "OPTIONS /v1/blobs/{cid} HTTP/1.1\r\nHost: localhost\r\nAccess-Control-Request-Method: GET\r\nX-Oasis7-Signed-Request: {}\r\nX-Oasis7-Session-Certificate: {}\r\n\r\n",
+            "ab".repeat(raw_count),
+            "cd".repeat(cert_count),
+        );
+        let tail = b"\xff\r\n\r\nbody";
+        let mut wire = head.as_bytes().to_vec();
+        wire.extend_from_slice(tail);
+        wire.resize(RECORD + phase_size + extra_phase, 0);
+        wire.extend_from_slice(b"!?");
+        client.write_all(&wire).unwrap();
+
+        // Timed performs actual TCP reads into backing leased from this slot.
+        let record = read_presign_bytes(RECORD, slot, &mut input).unwrap();
+        let phase = read_presign_bytes(phase_size + extra_phase, slot, &mut input).unwrap();
+        let mut scan = HeadScan::new(&server.origins);
+        assert_eq!(
+            scan.feed(&record[..head.len() + tail.len()]),
+            (head.len(), HeaderProgress::Complete)
+        );
+        assert_eq!(&record[head.len()..head.len() + tail.len()], tail);
+        assert!(matches!(
+            read_head(&mut input, &scope, &server.origins),
+            Err(503)
+        ));
+
+        let mut cors = Cors::default();
+        let head =
+            parse_borrowed_head(&record[..head.len()], &server.origins, &mut cors, false).unwrap();
+        if extra_phase == 0 {
+            let stage = |key, capacity| {
+                let mut candidate = HexPayload::new(capacity, capacity, slot, |_, _| Ok(()));
+                for byte in head.fields.get(key).unwrap().bytes() {
+                    candidate.feed(byte, |_, _| Ok(()));
+                }
+                let ptr = candidate.backing_ptr();
+                let payload = candidate.finish().unwrap();
+                assert_eq!(payload.as_ptr(), ptr);
+                payload
+            };
+            let raw = stage("x-oasis7-signed-request", RAW);
+            let cert = stage("x-oasis7-session-certificate", CERT);
+            assert_eq!(&*raw, &[0xab; RAW]);
+            assert_eq!(&*cert, &[0xcd; CERT]);
+            assert!(matches!(read_presign_bytes(1, slot, &mut input), Err(503)));
+            drop(cert);
+            let fill = HexPayload::new(CERT - 1, CERT - 1, slot, |_, _| Ok(()))
+                .finish()
+                .unwrap();
+            let byte = read_presign_bytes(1, slot, &mut input).unwrap();
+            assert_eq!(&*byte, b"!");
+            assert!(matches!(read_presign_bytes(1, slot, &mut input), Err(503)));
+            drop(byte);
+            let next = read_presign_bytes(1, slot, &mut input).unwrap();
+            assert_eq!(&*next, b"?");
+            drop(next);
+            drop(fill);
+            drop(raw);
+        } else {
+            let raw_max = HexPayload::new(RAW, RAW, slot, |_, _| Ok(()))
+                .finish()
+                .unwrap();
+            assert!(matches!(
+                HexPayload::new(CERT, CERT, slot, |_, _| Ok(())).finish(),
+                Err(503)
+            ));
+            drop(raw_max);
+            let actual = get_request(head, &scope, &input).unwrap();
+            assert_eq!(&*actual.raw, &[0xab]);
+            assert_eq!(&*actual.certificate, &[0xcd]);
+        }
+        drop(phase);
+        drop(record);
+        let available = SLOT - control;
+        assert!(
+            HexPayload::new(available, available, slot, |_, _| Ok(()))
+                .finish()
+                .is_ok()
+        );
+        assert_eq!(f.budget.used(), parent_baseline);
+    }
+    assert_eq!(server.active_headers(), 0);
+    drop(server);
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+}
