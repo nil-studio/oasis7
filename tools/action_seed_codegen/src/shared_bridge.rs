@@ -7,12 +7,8 @@ use syn::{GenericArgument, PathArguments, Type};
 /// (rather than through an empty container). The owner identities of all
 /// source fields are verified by Model::ty_at before traversing them.
 pub(super) fn plan(model: &Model) -> Result<BTreeMap<String, bool>, String> {
-    let action = model.closure_from(&["ActionEnvelope"])?;
     let all = model.closure()?;
-    let shared = action
-        .into_iter()
-        .filter(|name| !model.types[name].0.starts_with("crates/oasis7_world_state"))
-        .collect::<BTreeSet<_>>();
+    let shared = super::shared_seed::types(model)?;
     let mut owners = BTreeMap::new();
     for name in &shared {
         let resolved = model.name(name)?;
