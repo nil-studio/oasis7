@@ -208,7 +208,7 @@ fn any_asset<'a>(
     }
     for stage in facts.read.activity {
         meter.charge(1, 0)?;
-        if let OrganizationActivityStage::Asset { key, .. } = stage
+        if let Some(key) = super::facts::staged_new_asset_key(stage)
             && visit(
                 staged_asset(facts.read, key, meter)?.expect("staged asset"),
                 meter,
@@ -275,8 +275,7 @@ pub(super) fn requester_affected(
     kind: RemedyKind,
     meter: &mut Meter<'_>,
 ) -> Result<bool> {
-    meter.lookup(facts.read.world.agents.len(), actor.len())?;
-    if !facts.read.world.agents.contains_key(actor) {
+    if !facts.read.actor_present(actor, meter)? {
         return Ok(false);
     }
     let organization = &case.row.organization_id;

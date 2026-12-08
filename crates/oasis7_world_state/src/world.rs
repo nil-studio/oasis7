@@ -2,6 +2,7 @@ pub use crate::*;
 use std::collections::BTreeMap;
 pub mod agent_claim_economic_publication;
 pub mod agent_claim_light_lifecycle_publication;
+pub mod agent_claim_monetary_replay;
 pub mod agent_claim_terminal_publication;
 pub mod agent_intent_publication;
 pub mod alliance_war_publication;

@@ -34,6 +34,39 @@ pub enum OrganizationActivityStage<'a> {
     EstateDeposit {
         key: &'a str,
     },
+    /// Earlier accepted actor publication at an authoritative outer key.
+    // dark: #8600
+    Actor {
+        key: &'a str,
+        row: Option<&'a crate::AgentCell>,
+    },
+    /// Earlier accepted starter identity file publication.
+    // dark: #8600
+    StarterClaim {
+        key: &'a str,
+        row: Option<&'a crate::gameplay_state::StarterOcClaimState>,
+    },
+    /// Earlier accepted controllable agent claim file publication.
+    // dark: #8600
+    AgentClaim {
+        key: &'a str,
+        row: Option<&'a crate::gameplay_state::AgentClaimState>,
+    },
+    /// Earlier accepted acquisition clock at the claim's outer actor key.
+    // dark: #8600
+    ClaimSequence {
+        key: &'a str,
+        value: Option<u64>,
+    },
+    /// The actual accepted WorldRule deposit and all of its sparse effects.
+    // dark: #8600
+    Deposit(&'a OrganizationDepositDelta),
+    /// Full immutable source of an earlier accepted deposit.
+    // dark: #8600
+    EstateDepositSource {
+        key: &'a str,
+        row: &'a crate::world_rules::OrganizationEstateDepositV1,
+    },
     /// A previously accepted order at its authoritative outer key.
     IndustrialOrder {
         key: &'a str,

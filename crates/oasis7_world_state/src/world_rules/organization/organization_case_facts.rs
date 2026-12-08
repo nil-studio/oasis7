@@ -137,20 +137,22 @@ impl<'a> CaseFacts<'a> {
 
     pub(super) fn manifest(
         self,
-        registration: &OrganizationRegistrationV1,
+        registration_key: &str,
+        registration: &'a OrganizationRegistrationV1,
         meter: &mut Meter<'_>,
-    ) -> Result<()> {
+    ) -> Result<deposit::ManifestView<'a>> {
         let (current, _fee) = availability_manifest_root(
-            self.read.world,
+            self.read,
             self.manifest_rules,
             &registration.organization_id,
             meter,
         )?;
-        meter.charge(1, registration.manifest_root.len())?;
-        if current != registration.manifest_root {
+        let manifest = self.read.manifest(registration_key, registration, meter)?;
+        meter.charge(1, manifest.root.len())?;
+        if current != manifest.root {
             return Err(invalid("organization_manifest_drift").into());
         }
-        Ok(())
+        Ok(manifest)
     }
 
     pub(super) fn has_evidence(
@@ -382,7 +384,7 @@ impl<'a> CaseFacts<'a> {
         }
         for stage in self.read.activity {
             meter.charge(1, organization_id.len())?;
-            if let OrganizationActivityStage::Asset { key, .. } = stage {
+            if let Some(key) = staged_new_asset_key(stage) {
                 let row = staged_asset(self.read, key, meter)?.expect("staged asset");
                 if relevant(row) && !recipient(&row.contributor_id, meter)? {
                     return Ok(false);
@@ -431,7 +433,15 @@ fn registration_asset<'a>(
     Ok(None)
 }
 
-pub(super) fn staged_asset<'a>(
+pub(super) fn staged_new_asset_key<'a>(stage: &OrganizationActivityStage<'a>) -> Option<&'a str> {
+    match stage {
+        OrganizationActivityStage::Asset { key, .. } => Some(key),
+        OrganizationActivityStage::Deposit(delta) => Some(&delta.asset_key),
+        _ => None,
+    }
+}
+
+pub(in super::super) fn staged_asset<'a>(
     read: OrganizationAvailabilityRead<'a>,
     key: &str,
     meter: &mut Meter<'_>,
@@ -443,6 +453,9 @@ pub(super) fn staged_asset<'a>(
                 key: candidate,
                 row,
             } if *candidate == key => return Ok(Some(row)),
+            OrganizationActivityStage::Deposit(delta) if delta.asset_key == key => {
+                return Ok(Some(&delta.asset));
+            }
             OrganizationActivityStage::Case(delta) => {
                 if let OrganizationCaseChange::Custody(change) = &delta.change
                     && change.asset_key == key

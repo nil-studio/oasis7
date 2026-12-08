@@ -19,15 +19,16 @@ pub fn parse_charter(raw: &str) -> Result<OrganizationContinuityCharterV1, World
 }
 
 pub(super) fn validate_charter_role_shape(
-    state: &WorldState,
     alliance: &crate::AllianceState,
     charter: &OrganizationContinuityCharterV1,
-) -> Result<(), WorldError> {
+    mut actor_present: impl FnMut(&str) -> crate::world_rules::availability_work::Result<bool>,
+) -> crate::world_rules::availability_work::Result<()> {
     let members = alliance
         .members
         .iter()
         .map(String::as_str)
         .collect::<BTreeSet<_>>();
+    let invalid_shape = || invalid("organization_charter_authority_or_residual_rule_invalid");
     if alliance.members.is_empty()
         || members.len() != alliance.members.len()
         || charter.appointment_authorities.is_empty()
@@ -37,24 +38,25 @@ pub(super) fn validate_charter_role_shape(
             .appointment_authorities
             .iter()
             .any(|id| !members.contains(id.as_str()))
-        || charter
-            .remedy_adjudicators
-            .iter()
-            .any(|id| !state.agents.contains_key(id))
-        || charter
-            .designated_successors
-            .iter()
-            .any(|id| !state.agents.contains_key(id))
-        || charter
-            .neutral_maintainers
-            .iter()
-            .any(|id| !state.agents.contains_key(id))
-        || charter
-            .residual_share_bps
-            .keys()
-            .map(String::as_str)
-            .collect::<BTreeSet<_>>()
-            != members
+    {
+        return Err(invalid_shape().into());
+    }
+    for id in charter
+        .remedy_adjudicators
+        .iter()
+        .chain(&charter.designated_successors)
+        .chain(&charter.neutral_maintainers)
+    {
+        if !actor_present(id)? {
+            return Err(invalid_shape().into());
+        }
+    }
+    if charter
+        .residual_share_bps
+        .keys()
+        .map(String::as_str)
+        .collect::<BTreeSet<_>>()
+        != members
         || charter
             .residual_share_bps
             .values()
@@ -63,9 +65,7 @@ pub(super) fn validate_charter_role_shape(
             .sum::<u32>()
             != 10_000
     {
-        return Err(invalid(
-            "organization_charter_authority_or_residual_rule_invalid",
-        ));
+        return Err(invalid_shape().into());
     }
     Ok(())
 }
@@ -318,6 +318,7 @@ pub fn manifest_commitment_root(
     crate::util::hash_json(&immutable)
 }
 
+#[cfg(test)]
 pub fn new_case(
     case_id: &str,
     organization_id: &str,
@@ -327,17 +328,43 @@ pub fn new_case(
     now: u64,
     clock: u64,
 ) -> Result<OrganizationContinuityCaseV1, WorldError> {
-    Ok(OrganizationContinuityCaseV1 {
+    Ok(new_case_with_manifest(
+        case_id,
+        organization_id,
+        &registration.registration_receipt,
+        deposit::ManifestView {
+            root: &registration.manifest_root,
+            refs: &registration.manifest_asset_refs,
+        },
+        origin,
+        trigger_activity_receipt,
+        now,
+        clock,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn new_case_with_manifest(
+    case_id: &str,
+    organization_id: &str,
+    registration_receipt: &str,
+    manifest: deposit::ManifestView<'_>,
+    origin: OrganizationCaseOriginV1,
+    trigger_activity_receipt: Option<String>,
+    now: u64,
+    clock: u64,
+) -> OrganizationContinuityCaseV1 {
+    OrganizationContinuityCaseV1 {
         case_id: case_id.to_owned(),
         organization_id: organization_id.to_owned(),
-        registration_receipt: registration.registration_receipt.clone(),
+        registration_receipt: registration_receipt.to_owned(),
         policy_version: ORGANIZATION_CONTINUITY_POLICY_VERSION_V1,
         origin,
         revision: 1,
         phase: OrganizationContinuityPhaseV1::AwaitingNotice,
         disposition_stage: OrganizationDispositionStageV1::None,
-        manifest_root: registration.manifest_root.clone(),
-        manifest_asset_refs: registration.manifest_asset_refs.clone(),
+        manifest_root: manifest.root.to_owned(),
+        manifest_asset_refs: manifest.refs.clone(),
         recipients: BTreeSet::new(),
         trigger_activity_receipt,
         opened_at_world_tick: now,
@@ -356,7 +383,7 @@ pub fn new_case(
         handoff_scope_refs: BTreeSet::new(),
         handoff_expires_at_clock: None,
         stage_receipts: vec![case_id.to_owned()],
-    })
+    }
 }
 
 pub fn activity_clock(

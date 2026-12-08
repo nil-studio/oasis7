@@ -2450,6 +2450,21 @@ run_rust_baseline() {
   # Explicit preparation for the locked offline architecture inspector. A
   # restored cache is optional and cannot stand in for dependency availability.
   run_cargo fetch --locked
+  if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then
+    (
+      unset GITHUB_TOKEN GH_TOKEN
+      cd "$repo_root"
+      stage=$(mktemp -d)
+      trap 'rm -rf -- "$stage"' EXIT
+      python3 -I ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"
+      export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"
+      cd "$stage"
+      env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring,tls12 --lib
+      env -u RUSTC_WRAPPER cargo build --locked --release --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring --lib
+      env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring --lib
+      env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --lib
+    )
+  fi
   if [[ "${rust_baseline_phase:-all}" == all ]]; then
     local architecture_args=()
     if [[ "$tier" == required && -n "${required_plan:-}" ]]; then

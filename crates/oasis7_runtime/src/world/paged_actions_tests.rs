@@ -177,6 +177,10 @@ fn recipe() -> (Action, CommittedRecipeOrigin) {
     };
     (a, origin)
 }
+pub(in crate::world) fn owner_world(owner: &PagedActionWorld<Pages>) -> &World {
+    &owner.state().world
+}
+
 pub(in crate::world) fn bootstrap(world: World, p: &Pages) -> PagedActionWorld<Pages> {
     let mut q = quota();
     let mut ctx = ControlPageContext::new(&p.memory, &mut q, work(), 1_000_000, || false).unwrap();
