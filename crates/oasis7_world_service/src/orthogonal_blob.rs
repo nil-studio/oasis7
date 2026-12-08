@@ -449,6 +449,13 @@ impl BlobProvider {
     }
 }
 impl<'a> BlobUpload<'a> {
+    pub(crate) fn begin_transport_input(
+        &mut self,
+        begin: impl FnOnce(&mut OrdinaryPhase) -> io::Result<()>,
+    ) -> io::Result<()> {
+        begin(&mut self._phase)
+    }
+
     /// Construct the inbound HTTP payload buffer from this publication's phase.
     /// The caller drops it before entering the potentially overlapping publish codec.
     #[cfg(target_os = "linux")]

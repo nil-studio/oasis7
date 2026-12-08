@@ -60,6 +60,14 @@ pub(crate) trait Transport: Read + Write {
         &mut self,
         phase: &mut oasis7_cas::verified_retention::OrdinaryPhase,
     ) -> io::Result<()>;
+    /// Move inbound carrier backing to the actual CAS upload phase before any body IO.
+    fn begin_upload_input(
+        &mut self,
+        phase: &mut oasis7_cas::verified_retention::OrdinaryPhase,
+    ) -> io::Result<()>;
+    /// Destroy upload input backing before publication, rejection or unwind.
+    /// This performs no IO and leaves terminal response delivery available.
+    fn release_upload_input(&mut self);
     /// Flush the final TLS record/close notification to the real socket.
     fn finish_response(&mut self) -> io::Result<()>;
     /// No IO; destroy the actual flow and its backing owners. Idempotent.
@@ -78,6 +86,13 @@ impl Transport for Timed<'_> {
     ) -> io::Result<()> {
         Ok(())
     }
+    fn begin_upload_input(
+        &mut self,
+        _: &mut oasis7_cas::verified_retention::OrdinaryPhase,
+    ) -> io::Result<()> {
+        Ok(())
+    }
+    fn release_upload_input(&mut self) {}
     fn finish_response(&mut self) -> io::Result<()> {
         self.flush()
     }
@@ -136,6 +151,21 @@ pub(crate) fn with_transport_cleanup<T: Transport, R>(
     let cleanup = Cleanup(output);
     run(cleanup.0)
 }
+/// Release any partially transferred input before the upload phase and slot can drop.
+pub(crate) fn with_upload_input<T: Transport, R>(
+    output: &mut T,
+    run: impl FnOnce(&mut T) -> R,
+) -> R {
+    struct Cleanup<'a, T: Transport>(&'a mut T);
+    impl<T: Transport> Drop for Cleanup<'_, T> {
+        fn drop(&mut self) {
+            self.0.release_upload_input();
+        }
+    }
+    let cleanup = Cleanup(output);
+    run(cleanup.0)
+}
+
 /// The physical flow dies inside the caller's lease/slot scope on success,
 /// IO error and unwind. No delivery assertion is inferred from a callback flag.
 pub(crate) fn finish_output<T: Transport>(

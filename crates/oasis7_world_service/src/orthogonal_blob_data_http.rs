@@ -451,39 +451,45 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 .provider
                 .start_upload(self.get.current, permit)
                 .map_err(read::storage)?;
-            let total = authority.request().byte_len;
-            let depth = depth(total);
-            let chunks = (total as usize).div_ceil(CHUNK_BYTES);
-            let capacity = CHUNK_BYTES.min(total as usize);
-            #[cfg(target_os = "linux")]
-            let mut chunk = receiver
-                .transport_receive_buffer(capacity, || output.remaining().map(|_| ()))
-                .map_err(read::transport_storage_status)?;
-            #[cfg(not(target_os = "linux"))]
-            let mut chunk = vec![0; capacity];
-            drop(admission.take());
-            for index in 0..chunks {
-                let mut frame = [0; 8];
-                output.read_exact(&mut frame).map_err(|_| 408_u16)?;
-                let size = CHUNK_BYTES.min(total as usize - index * CHUNK_BYTES);
-                if u32::from_le_bytes(frame[..4].try_into().unwrap()) != index as u32
-                    || u32::from_le_bytes(frame[4..].try_into().unwrap()) != size as u32
-                {
-                    return Err(422);
-                }
-                let mut siblings = [[0; 32]; 14];
-                for sibling in &mut siblings[..depth] {
-                    output.read_exact(sibling).map_err(|_| 408_u16)?;
-                }
-                let payload = &mut chunk.as_mut_slice()[..size];
-                output.read_exact(payload).map_err(|_| 408_u16)?;
+            read::with_upload_input(output, |output| {
                 receiver
-                    .push_chunk(self.get.current, payload, &siblings[..depth])
-                    .map_err(read::storage)?;
-            }
-            drop(chunk);
+                    .begin_transport_input(|phase| output.begin_upload_input(phase))
+                    .map_err(|error| {
+                        read::transport_storage_status(oasis7_transport_storage::Error::Work(error))
+                    })?;
+                let total = authority.request().byte_len;
+                let depth = depth(total);
+                let chunks = (total as usize).div_ceil(CHUNK_BYTES);
+                let capacity = CHUNK_BYTES.min(total as usize);
+                #[cfg(target_os = "linux")]
+                let mut chunk = receiver
+                    .transport_receive_buffer(capacity, || output.remaining().map(|_| ()))
+                    .map_err(read::transport_storage_status)?;
+                #[cfg(not(target_os = "linux"))]
+                let mut chunk = vec![0; capacity];
+                drop(admission.take());
+                for index in 0..chunks {
+                    let mut frame = [0; 8];
+                    output.read_exact(&mut frame).map_err(|_| 408_u16)?;
+                    let size = CHUNK_BYTES.min(total as usize - index * CHUNK_BYTES);
+                    if u32::from_le_bytes(frame[..4].try_into().unwrap()) != index as u32
+                        || u32::from_le_bytes(frame[4..].try_into().unwrap()) != size as u32
+                    {
+                        return Err(422);
+                    }
+                    let mut siblings = [[0; 32]; 14];
+                    for sibling in &mut siblings[..depth] {
+                        output.read_exact(sibling).map_err(|_| 408_u16)?;
+                    }
+                    let payload = &mut chunk.as_mut_slice()[..size];
+                    output.read_exact(payload).map_err(|_| 408_u16)?;
+                    receiver
+                        .push_chunk(self.get.current, payload, &siblings[..depth])
+                        .map_err(read::storage)?;
+                }
+                read::no_extra(output)
+            })?;
             drop(authority);
-            read::no_extra(output)?;
             receiver
                 .finish_transport(self.get.current, |_, tick| {
                     self.reply(

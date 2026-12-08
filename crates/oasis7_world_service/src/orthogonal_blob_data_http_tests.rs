@@ -923,6 +923,15 @@ fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
         ) -> std::io::Result<()> {
             self.inner.begin_read_phase(phase)
         }
+        fn begin_upload_input(
+            &mut self,
+            phase: &mut oasis7_cas::verified_retention::OrdinaryPhase,
+        ) -> std::io::Result<()> {
+            self.inner.begin_upload_input(phase)
+        }
+        fn release_upload_input(&mut self) {
+            self.inner.release_upload_input();
+        }
         fn finish_response(&mut self) -> std::io::Result<()> {
             self.inner.finish_response()
         }
