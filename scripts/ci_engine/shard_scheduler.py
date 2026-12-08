@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from collections.abc import Mapping, Sequence, Set
+from math import isfinite
 
 FULL_TARGETED_ARTIFACT_PARTITIONS = ("controls", "native-0", "native-1", "native-2", "native-3")
 COMPACT_TARGETED_ARTIFACT_PARTITIONS = ("controls", "native-0", "native-1")
@@ -56,6 +57,44 @@ def assign_lpt_shards(item_costs: Mapping[str, int | float], shard_count: int) -
         best = min(range(shard_count), key=lambda idx: (loads[idx], idx))
         buckets[best].append(name)
         loads[best] += float(cost)
+    return buckets
+
+
+def assign_environment_shards(
+    item_costs: Mapping[str, int | float],
+    requires_host: Mapping[str, bool],
+    partitions: Sequence[str],
+    host_partitions: Set[str],
+) -> dict[str, list[str]]:
+    """Deterministic placement with complete, explicit environment evidence.
+
+    This pure helper has no authority to infer a test's environment from its name.
+    The caller must supply a verified classification for every execution item.
+    An incomplete or unplaceable input fails rather than losing coverage.
+    """
+    owners = tuple(partitions)
+    if (not owners or len(owners) != len(set(owners))
+            or not set(host_partitions) <= set(owners)
+            or set(item_costs) != set(requires_host)):
+        raise ValueError("invalid environment placement inventory")
+    if any(type(flag) is not bool for flag in requires_host.values()):
+        raise ValueError("unproven test environment")
+    if any(type(cost) not in (int, float) or not isfinite(cost) or cost < 0
+           for cost in item_costs.values()):
+        raise ValueError("invalid environment placement cost")
+    buckets = {owner: [] for owner in owners}
+    loads = dict.fromkeys(owners, 0.0)
+    # Required host work first; reserve normal capacity for the rest. If
+    # there is no image lane, host lanes may execute ordinary work as well.
+    image_owners = tuple(owner for owner in owners if owner not in host_partitions)
+    host_owners = tuple(owner for owner in owners if owner in host_partitions)
+    for item in sorted(item_costs, key=lambda name: (not requires_host[name], -item_costs[name], name)):
+        allowed = host_owners if requires_host[item] else (image_owners or owners)
+        if not allowed:
+            raise ValueError("required host test has no host partition")
+        best = min(allowed, key=lambda owner: (loads[owner], owners.index(owner)))
+        buckets[best].append(item)
+        loads[best] += item_costs[item]
     return buckets
 
 

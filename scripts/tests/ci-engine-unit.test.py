@@ -108,6 +108,32 @@ class ShardSchedulerTests(unittest.TestCase):
         self.assertEqual(sp, {"partitions": {"custody": ["p_a"], "other": ["p_b"]}, "host_profiles": ["p_a"], "image_profiles": ["p_b"]})
 
 
+    def test_environment_placement_isolates_known_host_work_and_keeps_inventory(self):
+        from ci_engine.shard_scheduler import assign_environment_shards
+        costs = {"ordinary-a": 10, "ordinary-b": 6, "ordinary-c": 5, "docker": 50}
+        needs = {name: name == "docker" for name in costs}
+        owners = ("native-0", "native-1", "native-2", "native-3")
+        host = {"native-0"}
+        result = assign_environment_shards(costs, needs, owners, host)
+        self.assertEqual(result["native-0"], ["docker"])
+        self.assertEqual(sorted(name for entries in result.values() for name in entries),
+                         sorted(costs))
+        self.assertEqual(result, assign_environment_shards(
+            dict(reversed(list(costs.items()))), needs, owners, host))
+        all_host = assign_environment_shards(costs, needs, owners, set(owners))
+        self.assertEqual(sorted(name for entries in all_host.values() for name in entries),
+                         sorted(costs))
+        for invalid in ({}, needs | {"docker": None}, needs | {"extra": False}):
+            with self.assertRaises(ValueError):
+                assign_environment_shards(costs, invalid, owners, host)
+        with self.assertRaises(ValueError):
+            assign_environment_shards(costs, needs, owners, set())
+        with self.assertRaises(ValueError):
+            assign_environment_shards(costs, needs, owners, {"foreign"})
+        with self.assertRaises(ValueError):
+            assign_environment_shards(costs | {"docker": float("nan")}, needs, owners, host)
+
+
 class CapabilitySchemaTests(unittest.TestCase):
     def _sample(self):
         return {
