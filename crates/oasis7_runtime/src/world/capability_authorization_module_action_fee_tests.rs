@@ -3,7 +3,7 @@ use crate::world::paged_actions::tests::{
     Pages, bootstrap, limits, owner_world, pages, parent, quota, work,
 };
 use crate::world::paged_actions::{PagedActionError, PagedActionWorld};
-use crate::{CausedBy, DomainEvent, WorldError, WorldEvent, WorldEventBody};
+use crate::{CausedBy, DomainEvent, World, WorldError, WorldEvent, WorldEventBody};
 use oasis7_agent_api::world_action::{GeoPos, ModuleInstallTarget, ResourceKind};
 use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
 use oasis7_formal_protocol::incremental_state::MerkleNodeReader;
