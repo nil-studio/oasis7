@@ -267,12 +267,9 @@ pub(crate) fn read_presign_bytes(
     let mut bytes = admission
         .bytes(length, |_, _| carrier.remaining().map(|_| ()))
         .map_err(transport_storage_status)?;
-    // Initialize the already-admitted backing so Read never sees uninitialized bytes.
-    for _ in 0..length {
-        bytes
-            .push(0, |_, _| carrier.remaining().map(|_| ()))
-            .map_err(transport_storage_status)?;
-    }
+    bytes
+        .extend_zeroed(length, |_, _| carrier.remaining().map(|_| ()))
+        .map_err(transport_storage_status)?;
     carrier.read_exact(&mut bytes).map_err(|_| 408_u16)?;
     Ok(bytes)
 }

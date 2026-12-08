@@ -222,6 +222,24 @@ impl<T: Copy> Buffer<T> {
     }
 }
 
+impl Buffer<u8> {
+    /// Append initialized zero bytes that can be passed to safe receive APIs.
+    /// Work and replacement backing are admitted before exposing the new range.
+    pub fn try_extend_zeroed<E>(
+        &mut self,
+        count: usize,
+        mut work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<(), Error<E>> {
+        work(1, count as u64).map_err(Error::Work)?;
+        self.try_reserve_exact(count, work)?;
+        // SAFETY: the reserved backing covers the tail. Zero is a valid u8,
+        // and the initialized prefix is left untouched.
+        unsafe { self.ptr.as_ptr().add(self.len).write_bytes(0, count) };
+        self.len += count;
+        Ok(())
+    }
+}
+
 impl<T> Drop for Buffer<T> {
     fn drop(&mut self) {
         // SAFETY: all len elements are initialized. Slice drop's unwind cleanup

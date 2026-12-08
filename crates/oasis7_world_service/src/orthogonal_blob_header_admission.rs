@@ -128,6 +128,30 @@ impl DerefMut for HeaderBytes {
     }
 }
 impl HeaderBytes {
+    pub(super) fn extend_zeroed(
+        &mut self,
+        count: usize,
+        work: impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> std::result::Result<(), oasis7_transport_storage::Error<io::Error>> {
+        match self {
+            #[cfg(target_os = "linux")]
+            Self::Physical(buffer) => buffer.try_extend_zeroed(count, work),
+            #[cfg(not(target_os = "linux"))]
+            Self::Legacy(buffer) => {
+                use oasis7_transport_storage::Error;
+
+                let mut work = work;
+                let length = buffer.len().checked_add(count).ok_or(Error::Layout)?;
+                if length > buffer.capacity() {
+                    return Err(Error::Layout);
+                }
+                work(1, count as u64).map_err(Error::Work)?;
+                buffer.resize(length, 0);
+                Ok(())
+            }
+        }
+    }
+
     pub(super) fn push(
         &mut self,
         byte: u8,

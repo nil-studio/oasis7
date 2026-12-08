@@ -53,6 +53,32 @@ fn spare_capacity_still_requires_write_work_before_mutation() {
     assert_eq!(pool.used(), 0);
 }
 
+#[test]
+fn zeroed_receive_tail_needs_work_and_overlap_credit_before_becoming_visible() {
+    let pool = MemoryBudget::new(11, 0).unwrap();
+    let mut bytes = Buffer::new(&pool);
+    bytes.try_extend_from_slice(b"abcd", work).unwrap();
+    let original = bytes.as_slice().as_ptr();
+    assert_eq!(
+        bytes.try_extend_zeroed(3, |_, _| Err("cancelled")),
+        Err(Error::Work("cancelled"))
+    );
+    assert!(matches!(
+        bytes.try_extend_zeroed(4, work),
+        Err(Error::Memory { .. })
+    ));
+    assert_eq!(bytes.as_slice(), b"abcd");
+    assert_eq!(bytes.as_slice().as_ptr(), original);
+    assert_eq!(pool.used(), 4);
+
+    bytes.try_extend_zeroed(3, work).unwrap();
+    assert_eq!(bytes.as_slice(), b"abcd\0\0\0");
+    assert_eq!(bytes.capacity(), 7);
+    assert_eq!(pool.used(), 7);
+    drop(bytes);
+    assert_eq!(pool.used(), 0);
+}
+
 #[derive(Debug)]
 struct Child {
     pool: MemoryBudget,

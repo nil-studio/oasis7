@@ -457,9 +457,9 @@ impl<'a> BlobUpload<'a> {
         use oasis7_cas::bao_stream::BAO_CHUNK_BYTES;
         use oasis7_transport_storage::{Account, Buffer, Error};
 
-        static ZERO_CHUNK: [u8; BAO_CHUNK_BYTES] = [0; BAO_CHUNK_BYTES];
-
-        let zeroes = ZERO_CHUNK.get(..length).ok_or(Error::Layout)?;
+        if length > BAO_CHUNK_BYTES {
+            return Err(Error::Layout);
+        }
         let amount = length
             .checked_add(Account::prepaid_control_bytes())
             .ok_or(Error::Layout)?;
@@ -480,7 +480,7 @@ impl<'a> BlobUpload<'a> {
         let parent = &self.provider.transfers.0.budget;
         let account = Account::from_ordinary_credit(parent, credit, |_, _| poll())?;
         let mut buffer = Buffer::from_account(account);
-        buffer.try_extend_from_slice(zeroes, |_, _| poll())?;
+        buffer.try_extend_zeroed(length, |_, _| poll())?;
         Ok(buffer)
     }
 
