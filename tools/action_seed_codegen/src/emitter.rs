@@ -394,8 +394,12 @@ pub(super) fn world_state_group(path: &str, shared_action: bool) -> &'static str
 
 pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
     let (model, source) = closed_model(root)?;
-    validate_semantic_contracts(root, &model, inspect)
-        .map_err(|error| format!("{error}; closed binding graph digest {}", model.graph.digest()))?;
+    validate_semantic_contracts(root, &model, inspect).map_err(|error| {
+        format!(
+            "{error}; closed binding graph digest {}",
+            model.graph.digest()
+        )
+    })?;
     if inspect {
         return Ok(());
     }
