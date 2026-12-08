@@ -133,9 +133,20 @@ fn native_paid_release_preserves_reject_order_and_uses_latest_duplicate_and_epoc
                     assert_eq!(row, &hot.state.agent_claims[TARGET]);
                     assert_eq!(frame.agents.read(OWNER, ctx)?.unwrap().last_active(), now);
                     assert_eq!(frame.agents.read(OTHER, ctx)?.unwrap().last_active(), 0);
+                    let (compatibility, world) = frame
+                        .materials
+                        .projection(ctx)?
+                        .expect("normalized accepted World");
+                    assert_eq!(compatibility, &hot.state.materials);
                     assert_eq!(
-                        frame.materials.ledger(&MaterialLedgerId::World, ctx)?,
+                        Some(world),
                         hot.state.material_ledgers.get(&MaterialLedgerId::World)
+                    );
+                    assert_eq!(
+                        frame
+                            .materials
+                            .raw_balance(&MaterialLedgerId::World, "legacy-ore", ctx)?,
+                        3
                     );
                     Ok(())
                 })
