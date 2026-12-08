@@ -1449,6 +1449,7 @@ run_cargo_tooling_baseline_contract_tests() {
   run bash ./scripts/tests/new-task-worktree.test.sh
   run bash ./scripts/tests/check-launcher-p2p-dependency-surface.test.sh
   run python3 ./scripts/tests/cargo-dev-architecture.test.py
+  run python3 ./scripts/tests/cargo-dev-architecture-features.test.py
 }
 
 run_cargo_tooling_contract_tests() {
