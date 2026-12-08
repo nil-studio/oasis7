@@ -167,19 +167,15 @@ fn lookup(read: &mut impl AdmissionRead, rows: usize, key: &str) -> PaidResult<(
     read.charge(comparisons as u64, mul(comparisons, add(key.len(), 1)?)?)
 }
 
-struct MeasureText<'a, R> {
-    read: &'a mut R,
+struct MeasureText<F> {
+    charge: F,
     length: usize,
     error: Option<PagedActionError>,
 }
 
-impl<R: AdmissionRead> Write for MeasureText<'_, R> {
+impl<F: FnMut(u64, usize) -> PaidResult<()>> Write for MeasureText<F> {
     fn write_str(&mut self, segment: &str) -> fmt::Result {
-        match self
-            .read
-            .charge(1, segment.len())
-            .and_then(|()| add(self.length, segment.len()))
-        {
+        match (self.charge)(1, segment.len()).and_then(|()| add(self.length, segment.len())) {
             Ok(length) => {
                 self.length = length;
                 Ok(())
@@ -192,31 +188,70 @@ impl<R: AdmissionRead> Write for MeasureText<'_, R> {
     }
 }
 
-fn format_note<R: AdmissionRead>(
-    read: &mut R,
+fn measure_note(
     args: fmt::Arguments<'_>,
-) -> PaidResult<RuleNote<R::Hold>> {
+    charge: impl FnMut(u64, usize) -> PaidResult<()>,
+) -> PaidResult<usize> {
     let mut measured = MeasureText {
-        read,
+        charge,
         length: 0,
         error: None,
     };
     fmt::write(&mut measured, args).map_err(|_| measured.error.take().unwrap_or_else(invalid))?;
-    measured.read.charge(1, measured.length)?;
-    let fee = measured.read.hold(measured.length)?;
-    let mut text = String::with_capacity(measured.length);
-    if text.capacity() != measured.length {
+    (measured.charge)(1, measured.length)?;
+    Ok(measured.length)
+}
+
+fn write_note<H>(args: fmt::Arguments<'_>, length: usize, fee: H) -> PaidResult<RuleNote<H>> {
+    let mut text = String::with_capacity(length);
+    if text.capacity() != length {
         return Err(invalid());
     }
     fmt::write(&mut text, args).map_err(|_| invalid())?;
     Ok(RuleNote { text, _fee: fee })
 }
 
+fn format_note<R: AdmissionRead>(
+    read: &mut R,
+    args: fmt::Arguments<'_>,
+) -> PaidResult<RuleNote<R::Hold>> {
+    let length = measure_note(args, |visits, bytes| read.charge(visits, bytes))?;
+    let fee = read.hold(length)?;
+    write_note(args, length, fee)
+}
+
+pub(super) fn paid_build_replay_error<C: FnMut() -> bool>(
+    failure: impl fmt::Display,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> PaidResult<PagedActionError> {
+    let args = format_args!("{failure}");
+    let length = measure_note(args, |visits, bytes| {
+        ctx.charge_work(visits, u64::try_from(bytes).map_err(|_| invalid())?)?;
+        Ok(())
+    })?;
+    let bytes = add(std::mem::size_of::<WorldError>(), length)?;
+    if bytes > maximum {
+        return Err(invalid());
+    }
+    let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+    let note = write_note(args, length, fee)?;
+    Ok(super::effect_event_stage::StageError::PaidWorld {
+        error: WorldError::ResourceBalanceInvalid { reason: note.text },
+        _fee: note._fee,
+    }
+    .into())
+}
+
 fn normalized_tags(tags: &[String]) -> BTreeSet<String> {
-    tags.iter()
-        .map(|tag| tag.trim().to_ascii_lowercase())
-        .filter(|tag| !tag.is_empty())
-        .collect()
+    let mut normalized = BTreeSet::new();
+    for tag in tags {
+        let trimmed = tag.trim();
+        if !trimmed.is_empty() {
+            normalized.insert(trimmed.to_ascii_lowercase());
+        }
+    }
+    normalized
 }
 
 fn profile_mismatch<R: AdmissionRead>(
