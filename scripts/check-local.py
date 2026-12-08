@@ -54,6 +54,7 @@ ENGINEERING_CHECKS = {
     'cargo_tooling_contracts': ('tests/ci-bin-ownership.test.py', 'tests/cargo-dev-windows-toolchain.test.sh',
         'tests/cargo-dev-worktree-isolation.test.sh', 'tests/new-task-worktree.test.sh',
         'tests/check-launcher-p2p-dependency-surface.test.sh', 'tests/cargo-dev-architecture.test.py',
+        'tests/cargo-dev-architecture-features.test.py',
         'tests/runtime-module-routing-perf-harness.test.py', 'tests/cargo-dev-lib.test.sh',
         'tests/check-standalone-tool-lockfiles.test.sh', 'check-standalone-tool-lockfiles.sh'),
     'compile_metrics': ('tests/ci-compile-metrics-contract.test.sh', 'tests/ci-ecs-cache.test.py'),
