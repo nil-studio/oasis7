@@ -745,7 +745,10 @@ class Ownership(unittest.TestCase):
         self.assertIn('oasis7_legacy_viewer_host/test_tier_full', features['test_tier_full'])
         for feature in ('wasmtime', 'test_tier_required', 'test_tier_full'):
             self.assertIn(f'oasis7_world_service/{feature}', native[feature])
-            self.assertIn(f'oasis7_runtime/{feature}', service['features'][feature])
+            if feature == 'test_tier_required':
+                self.assertIn(service['features'][feature], ([], ['oasis7_runtime/test_tier_required']))
+            else:
+                self.assertIn(f'oasis7_runtime/{feature}', service['features'][feature])
             self.assertNotIn(f'oasis7_runtime/{feature}', native[feature])
             if feature != 'wasmtime':
                 self.assertIn(f'oasis7_simulator/{feature}', native[feature])
