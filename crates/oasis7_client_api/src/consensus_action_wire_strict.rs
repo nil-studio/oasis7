@@ -49,9 +49,23 @@ fn main_token(
     span: CborSpan,
     depth: usize,
 ) -> DecodeResult<MainTokenActionAuthProof> {
-    let [scheme, account_id, public_key, signature, threshold, participants] = frame.fields(
+    let [
+        scheme,
+        account_id,
+        public_key,
+        signature,
+        threshold,
+        participants,
+    ] = frame.fields(
         span,
-        ["scheme", "account_id", "public_key", "signature", "threshold", "participant_signatures"],
+        [
+            "scheme",
+            "account_id",
+            "public_key",
+            "signature",
+            "threshold",
+            "participant_signatures",
+        ],
         None,
         depth,
     )?;
@@ -85,11 +99,12 @@ fn authorization(
     frame.comparisons(2, tag.0.len())?;
     let payload = payload.ok_or(DecodeError::Invalid)?;
     match tag.0 {
-        "main_token_action" => {
-            main_token(frame, payload, child_depth).map(ConsensusActionAuthEnvelope::MainTokenAction)
+        "main_token_action" => main_token(frame, payload, child_depth)
+            .map(ConsensusActionAuthEnvelope::MainTokenAction),
+        "governance_action" => {
+            GovernanceAuthorizationV1::read_in_frame(frame, payload, child_depth)
+                .map(ConsensusActionAuthEnvelope::GovernanceAction)
         }
-        "governance_action" => GovernanceAuthorizationV1::read_in_frame(frame, payload, child_depth)
-            .map(ConsensusActionAuthEnvelope::GovernanceAction),
         _ => Err(DecodeError::Invalid),
     }
 }
@@ -109,7 +124,10 @@ fn runtime_root(
         Some(span) => Some(GameplaySubmissionOrigin::read_in_frame(frame, span, 1)?),
         None => None,
     };
-    if !matches!((version, gameplay_submission_origin.is_some()), (1, false) | (2, true)) {
+    if !matches!(
+        (version, gameplay_submission_origin.is_some()),
+        (1, false) | (2, true)
+    ) {
         return Err(DecodeError::Invalid);
     }
     let auth = match auth {
@@ -131,7 +149,13 @@ fn runtime_root(
     let [action] = frame.fields(body.ok_or(DecodeError::Invalid)?, ["action"], None, depth)?;
     let action = required::<Action>(frame, action, depth + 1)?;
     if let Some(origin) = &gameplay_submission_origin {
-        let Action::ScheduleRecipe { requester_agent_id, factory_id, recipe_id, .. } = &action else {
+        let Action::ScheduleRecipe {
+            requester_agent_id,
+            factory_id,
+            recipe_id,
+            ..
+        } = &action
+        else {
             return Err(DecodeError::Invalid);
         };
         // Charge the existing origin predicate's bounded string inspection
@@ -161,7 +185,7 @@ fn runtime_root(
     })
 }
 
-/// Dark candidate: caller retains the original input's reservation in the
+/// Dark candidate (#8337: wire into the complete owner or retire): caller retains the original input's reservation in the
 /// same pool throughout construction and comparison. Only complete runtime
 /// bodies can succeed; the returned value is not authorization or acceptance.
 /// No side payload, legacy fallback, or uncharged conversion is performed.
