@@ -52,6 +52,10 @@ mod materials;
 mod product_validation;
 #[path = "paged_tick_proposal_prepare.rs"]
 mod proposal_prepare;
+#[path = "paged_tick_recipe.rs"]
+mod recipe;
+#[path = "paged_tick_recipe_rows.rs"]
+mod recipe_rows;
 #[path = "paged_tick_starter_claims.rs"]
 mod starter_claims;
 

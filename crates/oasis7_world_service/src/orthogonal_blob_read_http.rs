@@ -1,6 +1,6 @@
 //! Authenticated CAS GET transport; stream metadata is provisional until EOF.
-use crate::orthogonal_blob::{BlobError, BlobProvider, CurrentWorld};
-use oasis7_cas::verified_retention::RetentionError;
+use crate::orthogonal_blob::{BlobError, BlobProvider, CurrentWorld, ReadTransportSink};
+use oasis7_cas::verified_retention::{OrdinaryPhase, RetentionError};
 use oasis7_client_api::{
     orthogonal_blob_read::ExpectedReadMetadata,
     orthogonal_control::{BlobReadRequest, blob_read_path},
@@ -390,7 +390,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
     fn serve(&self, output: &mut Timed<'_>, started: &mut bool, cors: &mut String) -> Result<()> {
         let admission = self.admit()?;
         let request = request(output, &self.origins, cors)?;
-        self.serve_read(output, started, cors, request, admission, false)
+        self.serve_read(output, started, cors, request, admission)
     }
     pub(crate) fn serve_read(
         &self,
@@ -399,7 +399,6 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         cors: &mut String,
         request: Request,
         admission: Admission<'_>,
-        retain_tail: bool,
     ) -> Result<()> {
         no_extra(output)?;
         if request.options {
@@ -440,44 +439,67 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         let secret = zeroize::Zeroizing::new(hex::encode(self.signer.to_bytes()));
         let metadata = expected.sign(tick, &secret).map_err(|_| 503_u16)?;
         drop(secret);
-        let mut metadata = Some(hex::encode(metadata));
+        let metadata = Some(hex::encode(metadata));
         drop(expected);
         drop(request);
-        let mut admission = Some(admission);
-        let mut deliver = |part: Option<&[u8]>| {
-            let Some(bytes) = part else {
-                drop(metadata.take());
-                drop(admission.take());
-                *cors = String::new();
-                if !*started {
-                    return Err(io::ErrorKind::InvalidData.into());
-                }
-                return output.write_all(b"0\r\n\r\n");
-            };
-            if bytes.is_empty() {
-                return Ok(());
-            }
-            // The real provider has now acquired its slot and full workspace.
-            drop(admission.take());
-            if let Some(metadata) = metadata.take() {
-                *started = true;
-                write!(
-                    output,
-                    "HTTP/1.1 200 OK\r\n{cors}Access-Control-Expose-Headers: X-Oasis7-Blob-Metadata\r\nX-Oasis7-Blob-Metadata: {metadata}\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
-                )?;
-            }
-            write!(output, "{:x}\r\n", bytes.len())?;
-            output.write_all(bytes)?;
-            output.write_all(b"\r\n")
+        let mut sink = HttpReadSink {
+            output,
+            started,
+            cors,
+            metadata,
+            admission: Some(admission),
         };
-        if retain_tail {
-            self.provider
-                .read_transport_leased(self.current, &token, &mut deliver)
-        } else {
-            self.provider
-                .read_transport(self.current, &token, &mut deliver)
-        }
-        .map_err(storage)?;
+        self.provider
+            .read_transport_sink(self.current, &token, &mut sink)
+            .map_err(storage)?;
         Ok(())
+    }
+}
+
+struct HttpReadSink<'output, 'socket, 'headers> {
+    output: &'output mut Timed<'socket>,
+    started: &'output mut bool,
+    cors: &'output mut String,
+    metadata: Option<String>,
+    admission: Option<Admission<'headers>>,
+}
+
+impl ReadTransportSink for HttpReadSink<'_, '_, '_> {
+    fn begin_phase(&mut self, _: &mut OrdinaryPhase) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn part(&mut self, bytes: &[u8]) -> io::Result<()> {
+        if bytes.is_empty() {
+            return Ok(());
+        }
+        if let Some(metadata) = self.metadata.take() {
+            *self.started = true;
+            let cors = self.cors.as_str();
+            write!(
+                self.output,
+                "HTTP/1.1 200 OK\r\n{cors}Access-Control-Expose-Headers: X-Oasis7-Blob-Metadata\r\nX-Oasis7-Blob-Metadata: {metadata}\r\nContent-Type: application/octet-stream\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
+            )?;
+        }
+        // The read owns the paid CAS phase. Keep the header slot until its
+        // final owned metadata bytes have left the writer.
+        drop(self.admission.take());
+        write!(self.output, "{:x}\r\n", bytes.len())?;
+        self.output.write_all(bytes)?;
+        self.output.write_all(b"\r\n")
+    }
+
+    fn finish(&mut self) -> io::Result<()> {
+        self.abort();
+        *self.cors = String::new();
+        if !*self.started {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        self.output.write_all(b"0\r\n\r\n")
+    }
+
+    fn abort(&mut self) {
+        drop(self.metadata.take());
+        drop(self.admission.take());
     }
 }

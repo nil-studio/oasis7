@@ -1,0 +1,395 @@
+use super::super::build_factory::tests::{POOL_SIZE, with_frame};
+use super::*;
+use crate::{Action, FactoryProductionStatus, MaterialStack, RejectReason, World, WorldEventBody};
+use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
+use oasis7_proto::memory_budget::MemoryClass;
+use oasis7_wasm_abi::{FactoryModuleSpec, RecipeExecutionPlan};
+use oasis7_world_state::{
+    agent_cell::AgentCell,
+    agent_state::AgentState,
+    state::{FactoryProductionState, FactoryState},
+};
+use std::{cell::Cell, collections::BTreeMap};
+
+const BUILDER: &str = "recipe-builder";
+const FACTORY: &str = "recipe-factory";
+const MAX: usize = 1 << 20;
+
+fn fixture() -> World {
+    let mut world = World::new();
+    let mut cell = AgentCell::new(AgentState::new(BUILDER, GeoPos::new(0, 0, 0)), 0);
+    cell.state
+        .resources
+        .set(ResourceKind::Electricity, 5)
+        .unwrap();
+    world.state.agents.insert(BUILDER.into(), cell);
+    let site = MaterialLedgerId::site("input");
+    world.state.factories.insert(
+        FACTORY.into(),
+        FactoryState {
+            factory_id: FACTORY.into(),
+            site_id: "input".into(),
+            builder_agent_id: BUILDER.into(),
+            spec: FactoryModuleSpec {
+                factory_id: FACTORY.into(),
+                display_name: "Recipe factory".into(),
+                tier: 1,
+                tags: Vec::new(),
+                build_cost: Vec::new(),
+                build_time_ticks: 1,
+                base_power_draw: 1,
+                recipe_slots: 2,
+                throughput_bps: 10_000,
+                maintenance_per_tick: 0,
+            },
+            input_ledger: site.clone(),
+            output_ledger: MaterialLedgerId::site("output"),
+            durability_ppm: 1_000_000,
+            production: FactoryProductionState {
+                status: FactoryProductionStatus::Paused,
+                ..Default::default()
+            },
+            site_authority_revision: None,
+            site_location_id: None,
+            location_anchor_revision: None,
+            construction_power_profile_key: None,
+            construction_power_profile_revision: None,
+            built_at: 0,
+        },
+    );
+    world.state.material_ledgers.insert(
+        MaterialLedgerId::site("source"),
+        BTreeMap::from([("ore".into(), 4)]),
+    );
+    world.state.completed_logistics_paths.insert(
+        "path".into(),
+        LogisticsPathAuthorityV1 {
+            path_id: "path".into(),
+            route_ids: vec!["leg".into()],
+            from_ledger: MaterialLedgerId::site("source"),
+            to_ledger: site,
+            kind: "Ore".into(),
+            settled_amount: 3,
+            remaining_recipe_amount: 3,
+        },
+    );
+    world
+}
+
+fn schedule(path: bool, power: i64) -> Action {
+    Action::ScheduleRecipe {
+        requester_agent_id: BUILDER.into(),
+        factory_id: FACTORY.into(),
+        recipe_id: "refine".into(),
+        plan: RecipeExecutionPlan::accepted(
+            1,
+            vec![MaterialStack::new("ore", 2)],
+            vec![MaterialStack::new("refined", 1)],
+            Vec::new(),
+            power,
+            1,
+        ),
+        logistics_route_ids: Vec::new(),
+        logistics_path_ids: path.then(|| "path".to_owned()).into_iter().collect(),
+    }
+}
+
+#[test]
+fn native_recipe_reads_latest_transfer_path_power_and_factory_status() {
+    let mut source = fixture();
+    source.submit_action(Action::TransferMaterial {
+        requester_agent_id: BUILDER.into(),
+        from_ledger: MaterialLedgerId::site("source"),
+        to_ledger: MaterialLedgerId::site("input"),
+        kind: "ore".into(),
+        amount: 4,
+        distance_km: 0,
+        priority: None,
+        route_id: None,
+        route_ids: Vec::new(),
+        auto_reroute: false,
+    });
+    source.submit_action(schedule(true, 3));
+    source.submit_action(schedule(true, 1));
+    source.submit_action(schedule(false, 4));
+    source.submit_action(Action::PauseFactoryProduction {
+        requester_agent_id: BUILDER.into(),
+        factory_id: FACTORY.into(),
+        reason: "test".into(),
+    });
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let transfer = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let bodies = frame
+                .contribute_material_transfer(&transfer, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            hot.state
+                .apply_domain_event(bodies.event.value(), hot.state.time)
+                .unwrap();
+
+            let mut job = None;
+            for phase in 0..4 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let expected = hot.action_to_event(&front.original).unwrap();
+                let event = if phase < 3 {
+                    frame
+                        .contribute_schedule_recipe(&front, MAX, |_, _| Ok(true))
+                        .unwrap()
+                        .unwrap()
+                } else {
+                    frame
+                        .contribute_factory_service(&front, MAX, |_, _| Ok(true))
+                        .unwrap()
+                        .unwrap()
+                };
+                assert_eq!(expected, WorldEventBody::Domain(event.value().clone()));
+                match (phase, event.value()) {
+                    (0, DomainEvent::RecipeStarted { job_id, .. }) => job = Some(*job_id),
+                    (
+                        1,
+                        DomainEvent::ActionRejected {
+                            reason: RejectReason::RuleDenied { notes },
+                            ..
+                        },
+                    ) => {
+                        assert!(notes[0].contains("available=1"));
+                    }
+                    (
+                        2,
+                        DomainEvent::ActionRejected {
+                            reason: RejectReason::InsufficientResource { available: 2, .. },
+                            ..
+                        },
+                    ) => {}
+                    (
+                        3,
+                        DomainEvent::ActionRejected {
+                            reason: RejectReason::FactoryBusy { active_jobs: 1, .. },
+                            ..
+                        },
+                    ) => {}
+                    _ => panic!("unexpected phase {phase} {:?}", event.value()),
+                }
+                hot.state
+                    .apply_domain_event(event.value(), hot.state.time)
+                    .unwrap();
+            }
+            frame
+                .contribute(|ctx| {
+                    let job_id = job.unwrap();
+                    let recipe = &frame.factories.recipes;
+                    assert_eq!(
+                        recipe.pending(job_id, ctx)?.unwrap(),
+                        &hot.state.pending_recipe_jobs[&job_id]
+                    );
+                    assert_eq!(
+                        recipe.activity(BUILDER, ctx)?,
+                        hot.state.agents[BUILDER].activity.as_ref()
+                    );
+                    assert_eq!(
+                        recipe.remaining("path", 3, ctx)?,
+                        hot.state.completed_logistics_paths["path"].remaining_recipe_amount
+                    );
+                    assert_eq!(frame.agents.build_actor_electricity(BUILDER, ctx)?, 2);
+                    let factory = frame.factories.read(FACTORY, ctx)?.unwrap();
+                    assert_eq!(
+                        factory.production_status(),
+                        FactoryProductionStatus::Running
+                    );
+                    assert_eq!(factory.recipe_production().unwrap().job_id, job_id);
+                    assert_eq!(
+                        factory.recipe_production().unwrap().started_at,
+                        hot.state.time
+                    );
+                    assert_eq!(
+                        frame.materials.raw_balance(
+                            &MaterialLedgerId::site("input"),
+                            "ore",
+                            ctx
+                        )?,
+                        2
+                    );
+                    assert_eq!(
+                        recipe.quote("ore", ctx)?,
+                        hot.state.industry_progress.latest_market_quotes.get("ore")
+                    );
+                    Ok(())
+                })
+                .unwrap();
+        },
+    );
+}
+
+#[test]
+fn rejected_recipe_gate_and_final_cancellation_leave_all_rows_untouched() {
+    let mut source = fixture();
+    source.state.material_ledgers.insert(
+        MaterialLedgerId::site("input"),
+        BTreeMap::from([("ore".into(), 4)]),
+    );
+    source.submit_action(schedule(true, 3));
+    let stop = Cell::new(false);
+    with_frame(
+        source,
+        || stop.get(),
+        |frame, memory| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let before = memory.used();
+            assert!(
+                frame
+                    .contribute_schedule_recipe(&front, MAX, |_, _| Ok(false))
+                    .unwrap()
+                    .is_none()
+            );
+            assert_eq!(memory.used(), before);
+            assert!(
+                frame
+                    .contribute_schedule_recipe(&front, MAX, |_, _| {
+                        stop.set(true);
+                        Ok(true)
+                    })
+                    .is_err()
+            );
+            assert_eq!(memory.used(), before);
+            assert_eq!(frame.factories.recipes.pending_len(), 0);
+        },
+    );
+}
+
+#[test]
+fn schedule_recipe_needs_the_full_paid_attempt_budget() {
+    let attempt = |available: Option<usize>| {
+        let mut source = fixture();
+        source.state.material_ledgers.insert(
+            MaterialLedgerId::site("input"),
+            BTreeMap::from([("ore".into(), 4)]),
+        );
+        source.submit_action(schedule(true, 3));
+        with_frame(
+            source,
+            || false,
+            |frame, memory| {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let capacity = POOL_SIZE - memory.used();
+                let _filler = available.map(|bytes| {
+                    memory
+                        .reserve(capacity - bytes, MemoryClass::Ordinary)
+                        .unwrap()
+                });
+                let before = memory.used();
+                let mut retained = 0;
+                let outcome = frame.contribute_schedule_recipe(&front, MAX, |event, ctx| {
+                    assert!(matches!(event.value(), DomainEvent::RecipeStarted { .. }));
+                    retained = ctx.memory_budget().used() - before;
+                    Ok(false)
+                });
+                assert_eq!(memory.used(), before);
+                assert_eq!(frame.factories.recipes.pending_len(), 0);
+                match outcome {
+                    Ok(None) => (Some(retained), capacity),
+                    Err(_) => (None, capacity),
+                    Ok(Some(_)) => panic!("recipe was installed after refusal"),
+                }
+            },
+        )
+    };
+    let (retained, mut high) = attempt(None);
+    let retained = retained.unwrap();
+    assert!(retained > 1);
+    let mut low = retained;
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if attempt(Some(middle)).0.is_some() {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    assert_eq!(attempt(Some(high)).0, Some(retained));
+    assert_eq!(attempt(Some(high - 1)).0, None);
+}
+
+#[test]
+fn recipe_admission_reads_the_stage_after_same_tick_factory_retirement() {
+    use crate::IndustryStage;
+    use oasis7_wasm_abi::RecipeProfileV1;
+    use oasis7_world_state::state::FactoryProductionSnapshot;
+
+    const RETIRED: &str = "retiring-stable-factory";
+    let mut source = fixture();
+    source.state.industry_progress.stage = IndustryStage::ScaleOut;
+    source.state.material_ledgers.insert(
+        MaterialLedgerId::site("input"),
+        BTreeMap::from([("ore".into(), 4)]),
+    );
+    let mut stable = source.state.factories[FACTORY].clone();
+    stable.factory_id = RETIRED.into();
+    stable.spec.factory_id = RETIRED.into();
+    stable.production.completed_jobs = 4;
+    stable.production.same_recipe_repeat_count = 3;
+    stable.production.last_completed_recipe_id = Some("refine".into());
+    stable.production.last_completed_canonical_snapshot = Some(FactoryProductionSnapshot {
+        recipe_id: "refine".into(),
+        ..Default::default()
+    });
+    source.state.factories.insert(RETIRED.into(), stable);
+    source.state.recipe_profiles.insert(
+        "refine".into(),
+        RecipeProfileV1 {
+            recipe_id: "refine".into(),
+            substitution_rules: vec![],
+            bottleneck_tags: vec![],
+            stage_gate: "scale_out".into(),
+            preferred_factory_tags: vec![],
+        },
+    );
+    source.submit_action(Action::RecycleFactory {
+        operator_agent_id: BUILDER.into(),
+        factory_id: RETIRED.into(),
+    });
+    source.submit_action(schedule(false, 1));
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let retire = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let retirement = frame
+                .contribute_factory_service(&retire, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert!(matches!(
+                retirement.value(),
+                DomainEvent::FactoryRecycled { .. }
+            ));
+            let next = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            assert!(matches!(
+                hot.action_to_event(&next.original).unwrap(),
+                WorldEventBody::Domain(DomainEvent::RecipeStarted { .. })
+            ));
+            hot.state
+                .apply_domain_event(retirement.value(), hot.state.time)
+                .unwrap();
+            assert_eq!(hot.state.industry_progress.stage, IndustryStage::Bootstrap);
+            let expected = hot.action_to_event(&next.original).unwrap();
+            let actual = frame
+                .contribute_schedule_recipe(&next, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert_eq!(expected, WorldEventBody::Domain(actual.value().clone()));
+            assert!(matches!(
+                actual.value(),
+                DomainEvent::ActionRejected {
+                    reason: RejectReason::RuleDenied { notes },
+                    ..
+                } if notes[0].contains("recipe stage gate denied")
+            ));
+        },
+    );
+}

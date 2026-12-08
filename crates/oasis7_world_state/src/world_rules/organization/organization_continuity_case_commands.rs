@@ -482,6 +482,7 @@ fn notice(
 pub(super) fn select(
     facts: CaseFacts<'_>,
     request: CaseRequest<'_>,
+    ledgers: Option<&BTreeMap<MaterialLedgerId, BTreeMap<String, i64>>>,
     meter: &mut Meter<'_>,
     funding: &mut Funding,
 ) -> Result<OrganizationCaseChange> {
@@ -494,6 +495,10 @@ pub(super) fn select(
         Command::CommitHandoff { .. } => handoff::commit(facts, request, meter, funding),
         Command::SubmitRemedy { .. } => remedy::submit(facts, request, meter, funding),
         Command::ResolveRemedy { .. } => remedy::resolve(facts, request, meter, funding),
+        Command::AdvanceDisposition { .. } => estate::advance(facts, request, meter, funding),
+        Command::SettleEstateAsset { .. } => {
+            estate::settle(facts, request, ledgers, meter, funding)
+        }
         _ => unreachable!("organization case selector"),
     }
 }

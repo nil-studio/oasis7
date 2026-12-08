@@ -10,7 +10,7 @@ use std::mem::size_of;
 
 #[path = "organization_activity_close_facts.rs"]
 mod facts;
-pub(super) use facts::{activity_watermark, catalogue_size, latest_contract};
+pub(super) use facts::{activity_watermark, catalogue_size, latest_contract, latest_receipt};
 
 /// Borrow earlier accepted effects. The settlement producer owns the contract,
 /// receipt and pause decisions. This view does not produce those facts.
@@ -28,6 +28,11 @@ pub enum OrganizationActivityStage<'a> {
     Asset {
         key: &'a str,
         row: &'a OrganizationManifestAssetV1,
+    },
+    /// Presence of a deposit created at this key by an earlier accepted effect.
+    // dark: #8600
+    EstateDeposit {
+        key: &'a str,
     },
     /// A previously accepted order at its authoritative outer key.
     IndustrialOrder {
