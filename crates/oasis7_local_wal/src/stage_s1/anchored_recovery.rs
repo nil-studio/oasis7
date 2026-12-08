@@ -197,6 +197,7 @@ impl AnchoredWriter {
                     return Ok(Self {
                         directory,
                         scope,
+                        initial_ledger,
                         header,
                         guard: latest,
                         file,
@@ -227,7 +228,7 @@ fn charge_bytes(work: &mut AnchorRecoveryWork, bytes: u64) -> io::Result<()> {
 }
 // Enumerate without allocating a directory-sized collection. Every entry costs
 // the same continuous recovery work budget as later prefix validation.
-fn inspect_namespace(
+pub(super) fn inspect_namespace(
     directory: &Path,
     inventory: Inventory,
     work: &mut AnchorRecoveryWork,

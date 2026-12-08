@@ -120,7 +120,8 @@ jobs:
             ${{ steps.profile.outputs.cargo_args }} \
             -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host \
             --bin oasis7_game_launcher \
-            --bin oasis7_viewer_live
+            --bin oasis7_viewer_live \
+            --bin oasis7_local_server
 
       - name: Stage native binaries and identity
         run: |
@@ -129,19 +130,22 @@ jobs:
             output/hosted-login/bin/oasis7_game_launcher_v3
           cp "target/${{ steps.profile.outputs.binary_dir }}/oasis7_viewer_live" \
             output/hosted-login/bin/oasis7_viewer_live
+          cp "target/${{ steps.profile.outputs.binary_dir }}/oasis7_local_server" \
+            output/hosted-login/bin/oasis7_local_server
           chmod +x output/hosted-login/bin/oasis7_game_launcher_v3
-          chmod +x output/hosted-login/bin/oasis7_viewer_live
+          chmod +x output/hosted-login/bin/oasis7_viewer_live output/hosted-login/bin/oasis7_local_server
           {
             echo "git_sha=${GITHUB_SHA}"
             echo "profile=${{ github.event.inputs.build_profile || 'release' }}"
             echo "target=x86_64-unknown-linux-gnu"
             echo "binary=bin/oasis7_game_launcher_v3"
             echo "viewer_live=bin/oasis7_viewer_live"
+            echo "local_server=bin/oasis7_local_server"
             echo "web=web/"
           } > output/hosted-login/BUILDINFO
           (
             cd output/hosted-login
-            sha256sum bin/oasis7_game_launcher_v3 bin/oasis7_viewer_live > SHA256SUMS
+            sha256sum bin/oasis7_game_launcher_v3 bin/oasis7_viewer_live bin/oasis7_local_server > SHA256SUMS
           )
           stage=output/hosted-login-stage
           mkdir -p "$stage"
@@ -298,4 +302,5 @@ jobs:
           env -u RUSTC_WRAPPER cargo build --locked --release \
             -p oasis7_launcher_backend -p oasis7_chain_runtime --features oasis7_chain_runtime/legacy-viewer-host \
             --bin oasis7_game_launcher \
-            --bin oasis7_viewer_live
+            --bin oasis7_viewer_live \
+            --bin oasis7_local_server

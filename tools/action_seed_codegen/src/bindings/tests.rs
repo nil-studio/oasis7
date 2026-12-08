@@ -822,3 +822,28 @@ fn verify_derives_replays_lexical_route_contracts_after_audit_cache_warmup() {
     assert_eq!(warmed.contracts(), fresh.contracts());
     assert_eq!(warmed.digest(), fresh.digest());
 }
+
+#[path = "bounded_debug_tests.rs"]
+mod bounded_debug_tests;
+
+#[path = "key_source_tests.rs"]
+mod key_source_tests;
+
+#[test]
+fn allocation_vec_binding_rejects_a_textual_macro_in_the_parent() {
+    let repo = Repository::new();
+    let parent = "crates/oasis7_agent_api/src/model.rs";
+    let child = "crates/oasis7_agent_api/src/model/catalog.rs";
+    repo.write(parent, "pub struct Observation; mod catalog;");
+    repo.write(child, "pub fn build() -> Vec<u8> { vec![1] }");
+    let expression = syn::parse_quote!(vec![1]);
+    repo.graph()
+        .verify_std_vec(Path::new(child), &expression)
+        .unwrap();
+    repo.write(parent, "pub struct Observation; macro_rules! vec { ($($x:tt)*) => { std::vec![$($x)*] }; } mod catalog;");
+    let error = repo
+        .graph()
+        .verify_std_vec(Path::new(child), &expression)
+        .unwrap_err();
+    assert!(error.contains("standard vec macro shadowed"), "{error}");
+}

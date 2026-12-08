@@ -1064,20 +1064,30 @@ decode_struct!(
     }
 );
 
-// Source: crates/oasis7_agent_api/src/game/executor.rs :: GameExecutorBindingV1
+// Source: crates/oasis7_agent_api/src/game/participant.rs :: GameIdentityNamespaceV1
 decode_struct!(
-    oasis7_agent_api::game::GameExecutorBindingV1,
-    roundtrip_game_executor_binding_v1 {
-        executor_id: ("executor_id", String, required),
-        executor_public_key: ("executor_public_key", String, required),
-        delegation_generation: (
-            "delegation_generation",
+    oasis7_agent_api::game::GameIdentityNamespaceV1,
+    roundtrip_game_identity_namespace_v1 {
+        service_id: ("service_id", String, required),
+        environment_id: ("environment_id", String, required),
+        instance_epoch: (
+            "instance_epoch",
             oasis7_agent_api::game::DecimalU64,
             required
         ),
-        executor_epoch: (
-            "executor_epoch",
-            oasis7_agent_api::game::DecimalU64,
+    }
+);
+
+// Source: crates/oasis7_agent_api/src/game/task_cleanup_v2.rs :: GameOwnStopReferenceV2
+decode_struct!(
+    oasis7_agent_api::game::GameOwnStopReferenceV2,
+    roundtrip_game_own_stop_reference_v2 {
+        operation_id: ("operation_id", String, required),
+        original_digest: ("original_digest", String, required),
+        canonical_result_digest: ("canonical_result_digest", String, required),
+        post_fence: (
+            "post_fence",
+            oasis7_agent_api::game::GameTaskFenceV1,
             required
         ),
     }

@@ -18,7 +18,7 @@ for launcher in run-client.sh run-web-launcher.sh run-game.sh run-chain-runtime.
   printf '#!/usr/bin/env bash\nexit 0\n' >"$bundle/$launcher"
   chmod +x "$bundle/$launcher"
 done
-for binary in oasis7_game_launcher oasis7_web_launcher oasis7_viewer_live oasis7_chain_runtime; do
+for binary in oasis7_game_launcher oasis7_web_launcher oasis7_viewer_live oasis7_local_server oasis7_chain_runtime; do
   printf '#!/usr/bin/env bash\nexit 0\n' >"$bundle/bin/$binary"
   chmod +x "$bundle/bin/$binary"
 done

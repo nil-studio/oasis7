@@ -165,7 +165,10 @@ run_cargo() {
             result = subprocess.run(['bash', '-c', script], text=True, capture_output=True, env=environment)
             self.assertEqual(result.returncode, 0, result.stderr)
             calls = log.read_text().splitlines()
-            self.assertEqual(sum(call.startswith('BUILD|') for call in calls), 2)
+            builds = [call for call in calls if call.startswith('BUILD|')]
+            self.assertEqual(len(builds), 2)
+            for build in builds:
+                self.assertIn('--bin oasis7_viewer_live --bin oasis7_local_server ', build)
             self.assertEqual(sum(call.startswith('TEST|') for call in calls), 2)
             self.assertIn('CHECK|check -p oasis7_agent_api -p oasis7_simulator -p oasis7_viewer_codec -p oasis7_viewer_runtime --lib --target wasm32-unknown-unknown --locked', calls)
             self.assertTrue(all('-p oasis7_simulator' in call for call in calls if call.startswith('TEST|')))
