@@ -320,7 +320,7 @@ fn latest_proposal_and_incoming_owner_reject_foreign_pools() {
 fn cancellation_at_last_poll_refunds_graph_and_nodes_before_mutation() {
     use std::cell::Cell;
 
-    let insert = |cancel_at| {
+    let insert = |cancel_at: Option<usize>| {
         let memory = MemoryBudget::new(8 << 20, 0).unwrap();
         let base = World::new();
         let mut setup_io = quota();
