@@ -74,6 +74,12 @@ mod factory_build_admission;
 mod factory_service_admission;
 mod gameplay_vote_admission;
 mod paid_diagnostic;
+// dark: #8600
+#[allow(dead_code)]
+mod paid_rule_preparation;
+// dark: #8600
+#[allow(dead_code)]
+mod paid_rule_worker;
 mod effect_publication;
 // dark: #8344 — the sole paged Effects owner consumes this private stage.
 mod effect_event_stage;
