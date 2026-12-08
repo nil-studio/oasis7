@@ -297,25 +297,22 @@ fn refusing_final_upkeep_and_terminal_gate_leaks_no_effects() {
                     assert!(result.unwrap().is_none());
                 }
                 assert_eq!(memory.used(), before);
-                stopped.set(false);
-                frame
-                    .contribute(|ctx| {
-                        assert!(frame.claims.latest(FIRST, ctx)?.is_some());
-                        assert!(frame.claims.accepted_raw(FIRST, ctx)?.is_none());
-                        assert_eq!(frame.claims.sequence(FIRST, ctx)?, 7);
-                        assert_eq!(frame.claims.last_epoch(ctx)?, 0);
-                        assert!(frame.starter_claims.accepted_account(OWNER, ctx)?.is_none());
-                        assert_eq!(
-                            frame
-                                .starter_claims
-                                .accepted_terminal_treasury(ECOSYSTEM, ctx)?,
-                            None
-                        );
-                        assert_eq!(frame.agents.read(OWNER, ctx)?.unwrap().last_active(), 0);
-                        assert!(frame.materials.projection(ctx)?.is_none());
-                        Ok(())
-                    })
-                    .unwrap();
+                inspect_claim_rows(memory, |ctx| {
+                    assert!(frame.claims.latest(FIRST, ctx)?.is_some());
+                    assert!(frame.claims.accepted_raw(FIRST, ctx)?.is_none());
+                    assert_eq!(frame.claims.sequence(FIRST, ctx)?, 7);
+                    assert_eq!(frame.claims.last_epoch(ctx)?, 0);
+                    assert!(frame.starter_claims.accepted_account(OWNER, ctx)?.is_none());
+                    assert_eq!(
+                        frame
+                            .starter_claims
+                            .accepted_terminal_treasury(ECOSYSTEM, ctx)?,
+                        None
+                    );
+                    assert_eq!(frame.agents.read(OWNER, ctx)?.unwrap().last_active(), 0);
+                    assert!(frame.materials.projection(ctx)?.is_none());
+                    Ok(())
+                });
             },
         );
     }
