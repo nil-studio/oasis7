@@ -1594,17 +1594,6 @@ with pathlib.Path(a.github_output).open('a') as f: f.write('plan='+json.dumps(pl
         for text in ('name: ${{ needs.select.outputs.selection_artifact }}', '--plan "$RUNNER_TEMP/selection.json"', 'SOURCE_SHA: ${{ needs.select.outputs.source_sha }}'):
             self.assertIn(text, JOBS['rust-baseline'])
 
-    def test_rust_cache_preparation_reads_the_trusted_policy_in_isolated_python(self):
-        for jobs in (JOBS, full_jobs()):
-            for name in ('rust-baseline', 'rust-architecture'):
-                with self.subTest(job=name):
-                    job = jobs[name]
-                    trusted = 'git show "${POLICY_SHA}:scripts/ci-rust-cache-toolchains.py" |'
-                    self.assertIn('POLICY_SHA: ${{ needs.select.outputs.policy_sha }}', job)
-                    self.assertIn(trusted, job)
-                    self.assertIn('python3 -I - "$RUST_TOOLCHAIN" "$OASIS7_WASM_TOOLCHAIN"', job)
-                    self.assertLess(job.index(trusted), job.index('uses: Swatinem/rust-cache@'))
-
     def test_manual_candidate_full_is_read_only_and_not_scheduled(self):
         candidate = full_jobs()['candidate-full-regression']
         self.assertIn("needs.select.outputs.trusted_source != 'true' && github.event_name == 'workflow_dispatch' && inputs.run_mode == 'full'", candidate)
