@@ -26,9 +26,8 @@ use super::body::{
 };
 use super::logistics::{MATERIAL_TRANSFER_MAX_DISTANCE_KM, material_transit_loss_bps_for_kind};
 use crate::main_token::{
-    MAIN_TOKEN_BPS_DENOMINATOR, MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
-    MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD, main_token_account_id_from_node_public_key,
-    validate_main_token_config_bounds,
+    MAIN_TOKEN_BPS_DENOMINATOR, MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD,
+    main_token_account_id_from_node_public_key, validate_main_token_config_bounds,
 };
 pub(in crate::world) use action_to_event_economy::product_validation_result::{
     ProductReject, ProductResult,

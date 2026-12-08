@@ -46,8 +46,8 @@ fn fixture(treasury: bool) -> World {
         MainTokenAccountBalance {
             account_id: ALICE.into(),
             liquid_balance: 0,
-            vested_balance: 5,
-            restricted_starter_claim_balance: 3,
+            vested_balance: if treasury { 5 } else { 0 },
+            restricted_starter_claim_balance: if treasury { 3 } else { 0 },
         },
     );
     world.state.materials.insert("legacy-ore".into(), 3);
@@ -171,15 +171,24 @@ fn paid_starter_uses_latest_treasury_supply_account_and_player_key_rows() {
 
 #[test]
 fn zero_supply_mints_once_and_corrupt_accounts_keep_exact_native_replay_failure() {
-    for corrupt in [false, true] {
-        let mut source = fixture(false);
-        if corrupt {
+    for fault in [
+        None,
+        Some("account key mismatch"),
+        Some("circulating overflow"),
+    ] {
+        let overflows = fault == Some("circulating overflow");
+        let mut source = fixture(overflows);
+        if fault.is_some() {
             source
                 .state
                 .main_token_balances
                 .get_mut(ALICE)
                 .unwrap()
                 .account_id = "wrong-key".into();
+        }
+        if overflows {
+            source.state.main_token_supply.total_supply = u64::MAX;
+            source.state.main_token_supply.circulating_supply = u64::MAX;
         }
         source.submit_action(claim(ALICE, "player", None));
         source.submit_action(claim(BOB, "other-player", None));
@@ -197,16 +206,16 @@ fn zero_supply_mints_once_and_corrupt_accounts_keep_exact_native_replay_failure(
                     panic!("expected domain event");
                 };
                 let result = frame.contribute_starter_claim(&front, MAX, |_, _| {
-                    assert!(!corrupt, "malformed account reached acceptance");
+                    assert!(fault.is_none(), "malformed replay reached acceptance");
                     Ok(true)
                 });
-                if corrupt {
+                if let Some(failure) = fault {
                     let error = hot.state.apply_domain_event(&expected, now).unwrap_err();
                     let WorldError::ResourceBalanceInvalid { reason } = error else {
                         panic!("unexpected native error");
                     };
-                    assert!(reason.contains("account key mismatch"));
-                    let paid = result.err().expect("malformed account");
+                    assert!(reason.contains(failure));
+                    let paid = result.err().expect("malformed replay");
                     assert!(format!("{paid:?}").contains(&reason));
                     assert!(frame.starter_claims.rows.is_empty());
                     return;
