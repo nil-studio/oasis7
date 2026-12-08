@@ -866,21 +866,26 @@ class SelectionPart5(unittest.TestCase):
         self.write(pin_path, json.dumps({
             'crate_archive_sha256': archive_hash, 'files_sha256': hashes(archived),
         }))
-        qualification_entry = 'ci_python="$(bash "$driver_dir/find-python-with-module.sh" tomllib)"\n'
+        qualification_entry = '  run_cargo fetch --locked\n'
+        python_setup = 'ci_python="$(bash "$driver_dir/find-python-with-module.sh" tomllib)"\n'
         sourced_helper = 'source "$driver_dir/viewer-dependency-preflight.sh"\n'
         policy_driver = ('#!/usr/bin/env bash\n'
                          'run() {\n  "$@"\n}\n'
                          'run_cargo() {\n  run cargo "$@"\n}\n'
-                         'run_rust_baseline() {\n  unset GITHUB_TOKEN GH_TOKEN\n}\n'
+                         'run_rust_baseline() {\n  unset GITHUB_TOKEN GH_TOKEN\n'
+                         + qualification_entry + '}\n'
                          'run_group() {\n  case "$1" in\n'
                          '    rust_baseline) run_rust_baseline ;;\n  esac\n}\n'
-                         + qualification_entry + sourced_helper)
+                         + python_setup + sourced_helper)
         self.write('scripts/ci-tests.sh', policy_driver)
         Path('scripts/ci-tests.sh').chmod(0o755)
         normalizer = 'scripts/ci-rust-cache-toolchains.py'
         self.write(normalizer, '# Trusted toolchain setup.\n')
         formatter = 'scripts/ci-workspace-rustfmt.py'
         self.write(formatter, '# Trusted workspace formatter.\n')
+        self.write('scripts/find-python-with-module.sh', '# Trusted interpreter selection.\n')
+        self.write('scripts/viewer-dependency-preflight.sh', '# Trusted sourced helper.\n')
+        self.write('scripts/ci-test-artifacts.py', '# Trusted execution plan validator.\n')
         self.write('.github/workflows/rust.yml', 'name: Trusted PR workflow\n')
         self.write('.github/workflows/rust-full.yml', 'name: Trusted full workflow\n')
         self.write('.github/actions/setup-linux-mold/setup.py', '# Trusted linker setup.\n')
@@ -910,7 +915,7 @@ class SelectionPart5(unittest.TestCase):
             '--no-default-features --features std,ring --lib\n'
         )
         qualification = (
-            'if [[ "$tier" == required && "$group" == rust_baseline && "$(uname -s)" == Linux '
+            'if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux '
             '&& -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then\n'
             '  (\n'
             '    unset GITHUB_TOKEN GH_TOKEN\n'
@@ -924,7 +929,8 @@ class SelectionPart5(unittest.TestCase):
             '--no-default-features --features std,ring,tls12 --lib\n'
             + release + '  )\nfi\n'
         )
-        driver = policy_driver.replace(qualification_entry, qualification + qualification_entry)
+        indented = ''.join('  ' + line for line in qualification.splitlines(keepends=True))
+        driver = policy_driver.replace(qualification_entry, qualification_entry + indented)
 
         def write_candidate(files=archived):
             self.write('Cargo.toml', root_manifest)
@@ -1060,6 +1066,9 @@ class SelectionPart5(unittest.TestCase):
         for path in (
             normalizer,
             formatter,
+            'scripts/find-python-with-module.sh',
+            'scripts/viewer-dependency-preflight.sh',
+            'scripts/ci-test-artifacts.py',
             '.github/workflows/rust.yml',
             '.github/actions/setup-linux-mold/setup.py',
             '.cargo/config.toml',
@@ -1203,7 +1212,8 @@ class SelectionPart5(unittest.TestCase):
                 '    env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
                 '--no-default-features --lib\n'
             )
-            self.write('scripts/ci-tests.sh', driver.replace('  )\nfi\n', checks + '  )\nfi\n'))
+            checks = ''.join('  ' + line for line in checks.splitlines(keepends=True))
+            self.write('scripts/ci-tests.sh', driver.replace('    )\n  fi\n', checks + '    )\n  fi\n'))
             selector.select(config, good, self.commit(), profile='pr-fast')
 
         for case, mutate, reason in (
@@ -1237,6 +1247,9 @@ class SelectionPart5(unittest.TestCase):
             ('candidate formatter before qualification',
              lambda: self.write(formatter, '# Candidate workspace formatter.\n'),
              'baseline workflow inputs differ from trusted policy'),
+            ('candidate plan validator before qualification',
+             lambda: self.write('scripts/ci-test-artifacts.py', '# Candidate execution plan validator.\n'),
+             'baseline workflow inputs differ from trusted policy'),
             ('wrong driver profile',
              lambda: self.write('scripts/ci-tests.sh', driver.replace(' --lib', ' --lib --no-run')),
              'absent from the Linux Rust baseline driver'),
@@ -1246,8 +1259,9 @@ class SelectionPart5(unittest.TestCase):
             ('unreachable driver',
              lambda: self.write('scripts/ci-tests.sh', driver.replace('if [[', 'exit 0\nif [[')),
              'absent from the Linux Rust baseline driver'),
-            ('qualification moved after candidate initialization',
-             lambda: self.write('scripts/ci-tests.sh', policy_driver + qualification),
+            ('qualification executes before plan validation and fetch',
+             lambda: self.write('scripts/ci-tests.sh',
+                                policy_driver.replace(python_setup, qualification + python_setup)),
              'absent from the Linux Rust baseline driver'),
             ('skipped dispatcher',
              lambda: self.write('scripts/ci-tests.sh',
