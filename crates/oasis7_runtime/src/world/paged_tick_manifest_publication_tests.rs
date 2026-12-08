@@ -168,7 +168,13 @@ fn two_manifest_publications_feed_the_same_latest_root_rule_and_policy_inputs() 
             Some(expected_hash.as_str())
         );
         let expected_policy = prepare_legacy_policy_hook_input(
-            &mut hot, "source", "trace", "policy", &manifest, &effect, "resolved",
+            hot.as_mut(),
+            "source",
+            "trace",
+            "policy",
+            &manifest,
+            &effect,
+            "resolved",
         )
         .unwrap_or_else(|_| panic!("Hot policy input"));
         let paid_policy = control
