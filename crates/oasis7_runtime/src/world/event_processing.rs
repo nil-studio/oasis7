@@ -1,3 +1,14 @@
+pub(in crate::world) fn industrial_registration_rejection(
+    action: &crate::Action,
+) -> Option<&'static str> {
+    match action {
+        crate::Action::RegisterAgent { agent_id, .. } if agent_id.starts_with("industrial:") => {
+            Some("industrial_identity_requires_delivery")
+        }
+        _ => None,
+    }
+}
+
 use super::super::capability_authorization::CapabilityInvocationContext;
 use super::super::{
     Action, ActionEnvelope, ActionId, CausedBy, CrisisStatus, DomainEvent, EconomicContractStatus,
@@ -53,6 +64,7 @@ const MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS: u64 = 2;
 const STARTER_OC_CLAIM_AMOUNT: u64 = 100_000_000;
 
 mod action_to_event_core;
+pub(super) use action_to_event_core::{RegistrationPlan, registration_plan};
 pub(super) mod action_to_event_economy;
 mod action_to_event_gameplay;
 mod action_to_event_gameplay_meta;
@@ -289,12 +301,11 @@ impl World {
                 },
             }));
         }
-        if matches!(&envelope.action, Action::RegisterAgent {agent_id,..} if agent_id.starts_with("industrial:"))
-        {
+        if let Some(reason) = industrial_registration_rejection(&envelope.action) {
             return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
                 action_id,
                 reason: RejectReason::RuleDenied {
-                    notes: vec!["industrial_identity_requires_delivery".into()],
+                    notes: vec![reason.into()],
                 },
             }));
         }

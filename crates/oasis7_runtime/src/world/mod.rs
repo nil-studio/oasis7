@@ -187,6 +187,7 @@ mod rules;
 mod scheduling;
 mod snapshot;
 mod step;
+mod movement_plan;
 pub(crate) mod step_staged_clock;
 pub(crate) mod step_staged_driver;
 pub(crate) mod step_staged_shared;

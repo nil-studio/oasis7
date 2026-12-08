@@ -115,3 +115,30 @@ fn concrete_manifest_canonical_reader_retains_a_paid_copy() {
     drop(owned);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn world_manifest_drop_source_visits_real_capacity_without_minting_fee() {
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut q = quota();
+    let mut source = manifest();
+    if let serde_json::Value::String(text) = &mut source.content {
+        text.reserve(4096);
+    }
+    let mut ctx = ControlPageContext::new(&memory, &mut q, work(), 100000, || false).unwrap();
+    ctx.visit_tick_world_manifest_drop_source(&source, 0)
+        .unwrap();
+    assert_eq!(memory.used(), 1024);
+    drop(ctx);
+    let mut exhausted = work();
+    exhausted.visits_remaining = 0;
+    let mut ctx = ControlPageContext::new(&memory, &mut q, exhausted, 100000, || false).unwrap();
+    assert!(
+        ctx.visit_tick_world_manifest_drop_source(&source, 0)
+            .is_err()
+    );
+    assert!(ctx.is_poisoned());
+    assert_eq!(source, manifest());
+    assert_eq!(memory.used(), 1024);
+    drop(ctx);
+    assert_eq!(memory.used(), 0);
+}

@@ -125,3 +125,23 @@ fn v3_queue_checks_every_frozen_parent_field_and_preserves_other_reservations() 
         vec![original]
     );
 }
+
+#[test]
+fn v3_prefix_retains_queue_originals_outside_the_selected_batch() {
+    let mut pending = vec![ordinary(3), ordinary(1), ordinary(2)];
+    let original_ptrs = [
+        pending[1].payload_cbor.as_ptr(),
+        pending[2].payload_cbor.as_ptr(),
+        pending[0].payload_cbor.as_ptr(),
+    ];
+    let total = pending.iter().map(|a| a.payload_cbor.len()).sum();
+    let bytes = AtomicUsize::new(total);
+    let selected = select_current(&mut pending, &bytes, &context(), 1).unwrap();
+    assert_eq!(selected.as_slice(), &pending[..1]);
+    assert_eq!(pending.len(), 3);
+    assert_eq!(bytes.load(Ordering::Acquire), total);
+    for (action, ptr) in pending.iter().zip(original_ptrs) {
+        assert_eq!(action.payload_cbor.as_ptr(), ptr);
+    }
+    assert_ne!(selected[0].payload_cbor.as_ptr(), original_ptrs[0]);
+}

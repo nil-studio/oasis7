@@ -328,6 +328,13 @@ fn maybe_propose_sorts_actions_and_collapses_exact_duplicates() {
         authorized,
     );
     let original_bytes = high.payload_cbor.len() * 2 + low.payload_cbor.len();
+    let (low_ptr, high_ptr) = {
+        let pending = worker.setup.pending.lock().expect("pending queue");
+        (
+            pending[1].payload_cbor.as_ptr(),
+            pending[0].payload_cbor.as_ptr(),
+        )
+    };
 
     worker
         .maybe_propose(None)
@@ -349,6 +356,11 @@ fn maybe_propose_sorts_actions_and_collapses_exact_duplicates() {
         low.payload_cbor.len() + high.payload_cbor.len()
     );
     assert!(original_bytes > worker.setup.pending_bytes.load(Ordering::Acquire));
+    {
+        let pending = worker.setup.pending.lock().expect("pending queue");
+        assert_eq!(pending[0].payload_cbor.as_ptr(), low_ptr);
+        assert_eq!(pending[1].payload_cbor.as_ptr(), high_ptr);
+    }
     let proposal = worker
         .setup
         .wal

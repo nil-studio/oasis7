@@ -80,6 +80,25 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             })
         })
     }
+
+    pub fn visit_tick_proposal_drop_source(
+        &mut self,
+        source: &crate::governance::Proposal,
+        depth: usize,
+    ) -> Result<()> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let _ = children::<true, _, _>(
+                source,
+                &mut Work {
+                    ctx,
+                    fresh_empty_trees: false,
+                },
+                depth,
+            )?;
+            Ok(())
+        })
+    }
 }
 
 #[cfg(test)]

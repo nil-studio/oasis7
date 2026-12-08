@@ -68,6 +68,8 @@ fn instance_parts_and_target_variants_move_only_to_empty_same_pool_slot() {
         .construct_tick_module_instance(ModuleInstanceStateParts::borrow_fields(&source), 1 << 20)
         .unwrap();
     assert_eq!(owned.value(), &source);
+    ctx.visit_tick_module_instance_drop_source(owned.value(), 0)
+        .unwrap();
     let mut slot = None;
     let mut wrong = foreign.reserve(0, MemoryClass::Ordinary).unwrap();
     assert!(owned.prepare_into_slot(&mut slot, &mut wrong).is_err());
@@ -85,6 +87,8 @@ fn instance_parts_and_target_variants_move_only_to_empty_same_pool_slot() {
             )
             .unwrap();
         assert_eq!(owned.value(), &source);
+        ctx.visit_tick_module_install_target_drop_source(owned.value(), 0)
+            .unwrap();
         let mut fee = memory.reserve(0, MemoryClass::Ordinary).unwrap();
         let mut slot = None;
         owned.prepare_into_slot(&mut slot, &mut fee).unwrap();
@@ -130,6 +134,8 @@ fn module_record_parts_preserve_complete_manifest_and_move_fee_lifetime() {
         .unwrap();
     assert_eq!(clone.value(), &source);
     assert_eq!(built.value(), &source);
+    ctx.visit_tick_module_record_drop_source(clone.value(), 0)
+        .unwrap();
     drop(source);
     drop(clone);
     let mut fee = memory.reserve(0, MemoryClass::Ordinary).unwrap();
@@ -191,6 +197,8 @@ fn admission_freeze_exact_clone_budget_and_complete_parts_transfer() {
             ModuleAdmissionFreezeParts::borrow_fields(&source),
             n,
         )
+        .unwrap();
+    ctx.visit_tick_module_admission_freeze_drop_source(owner.value(), 0)
         .unwrap();
     let foreign = MemoryBudget::new(1 << 20, 0).unwrap();
     let mut wrong = foreign.reserve(0, MemoryClass::Ordinary).unwrap();
