@@ -352,3 +352,130 @@ fn strict_paid_cleanup_catalog_preserves_signed_request_and_rejects_old_packets(
     drop(charged);
     assert_eq!(memory.used(), 0);
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn native_catalog_dispatch_uses_one_complete_paid_root_without_fallback() {
+    use crate::consensus_action_wire::{
+        CleanupPayloadEnvelopeV1, ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope,
+        IgnoredSidePayloadV1, decode_paid_native_catalog_v1,
+    };
+    use oasis7_agent_api::world_action::Action;
+    use oasis7_proto::{
+        budgeted_cbor::DecodeError,
+        memory_budget::{MemoryBudget, MemoryClass, ReservedValue},
+    };
+    use oasis7_wasm_abi::{CanonicalCborWorkV1, encode_canonical_cbor};
+
+    fn work() -> CanonicalCborWorkV1 {
+        CanonicalCborWorkV1 {
+            visits_remaining: 1_000_000,
+            bytes_remaining: 16 << 20,
+            max_depth: 64,
+            max_map_keys: 256,
+            max_key_bytes: 4096,
+        }
+    }
+    fn raw(pool: &MemoryBudget, bytes: &[u8]) -> ReservedValue<Vec<u8>> {
+        let fee = pool.reserve(bytes.len(), MemoryClass::Ordinary).unwrap();
+        let mut value = Vec::new();
+        value.try_reserve_exact(bytes.len()).unwrap();
+        assert_eq!(value.capacity(), bytes.len());
+        value.extend_from_slice(bytes);
+        fee.retain(value)
+    }
+
+    let pool = MemoryBudget::new(16 << 20, 0).unwrap();
+    let (lookup, _, _) = fixture();
+    let cleanup: CleanupPayloadEnvelopeV1 = ConsensusActionPayloadEnvelope {
+        version: 1,
+        gameplay_submission_origin: None,
+        auth: None,
+        body: ConsensusActionPayloadBody::WorldCleanupV2 {
+            request: lookup.submitted,
+        },
+    };
+    let runtime = CleanupPayloadEnvelopeV1::from_runtime_action(Action::MoveAgent {
+        agent_id: "catalog-agent".into(),
+        to: oasis7_agent_api::world_action::GeoPos::new(1, 2, 3),
+    });
+    for envelope in [&cleanup, &runtime] {
+        let bytes = encode_canonical_cbor(envelope).unwrap();
+        let charged = raw(&pool, &bytes);
+        let mut allowance = work();
+        let paid = decode_paid_native_catalog_v1(
+            &charged,
+            &pool,
+            &mut allowance,
+            &mut || false,
+            16 << 20,
+        )
+        .unwrap();
+        assert_eq!(paid.value(), envelope);
+        assert!(paid.uses_budget(&pool));
+        let charged_total = paid.reserved_bytes();
+        assert_eq!(pool.used(), charged.reserved_bytes() + charged_total);
+        drop(paid);
+        assert_eq!(pool.used(), charged.reserved_bytes());
+
+        // The classifier and selected typed construction debit the same
+        // work counter; a one-byte-short allowance cannot retry another root.
+        let mut short = work();
+        short.bytes_remaining -= allowance.bytes_remaining + 1;
+        assert!(matches!(
+            decode_paid_native_catalog_v1(
+                &charged,
+                &pool,
+                &mut short,
+                &mut || false,
+                16 << 20,
+            ),
+            Err(DecodeError::Work)
+        ));
+        assert_eq!(pool.used(), charged.reserved_bytes());
+        assert!(matches!(
+            decode_paid_native_catalog_v1(
+                &charged,
+                &pool,
+                &mut work(),
+                &mut || true,
+                16 << 20,
+            ),
+            Err(DecodeError::Cancelled)
+        ));
+        assert_eq!(pool.used(), charged.reserved_bytes());
+        drop(charged);
+        assert_eq!(pool.used(), 0);
+    }
+
+    let simulator = CleanupPayloadEnvelopeV1::from_simulator_action(
+        IgnoredSidePayloadV1,
+        IgnoredSidePayloadV1,
+    );
+    let mut malformed_cleanup = serde_json::to_value(&cleanup).unwrap();
+    malformed_cleanup["body"]["data"]["request"]["original"]["request"]["signer_nonce"] =
+        serde_json::json!("01");
+    let mut wrong_tag = serde_json::to_value(&runtime).unwrap();
+    wrong_tag["body"]["type"] = serde_json::json!("world_cleanup_v2");
+    for bytes in [
+        encode_canonical_cbor(&simulator).unwrap(),
+        encode_canonical_cbor(&wrong_tag).unwrap(),
+        encode_canonical_cbor(&malformed_cleanup).unwrap(),
+        serde_cbor::to_vec(&runtime).unwrap(),
+    ] {
+        let charged = raw(&pool, &bytes);
+        assert!(matches!(
+            decode_paid_native_catalog_v1(
+                &charged,
+                &pool,
+                &mut work(),
+                &mut || false,
+                16 << 20,
+            ),
+            Err(DecodeError::Invalid | DecodeError::Verify)
+        ));
+        assert_eq!(pool.used(), charged.reserved_bytes());
+        drop(charged);
+        assert_eq!(pool.used(), 0);
+    }
+}
