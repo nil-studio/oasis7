@@ -1,0 +1,650 @@
+//! Borrowed ordinary recipe admission over either the Hot or latest private rows.
+use super::{
+    World,
+    event_processing::{
+        RecipeResourceRead,
+        action_to_event_economy::{
+            action_to_event_economy_support::{
+                governance_tax_bps_for_material_quotes, industry_stage_label,
+                material_market_quote, merge_recipe_consume_with_maintenance_sink,
+                resolve_recipe_bottleneck_tags,
+            },
+            recipe_stage_gate_allowed,
+        },
+    },
+    logistics::{logistics_path_id, material_transit_loss_bps_for_kind},
+    product_stack_admission::known_product_stack_limit,
+};
+use crate::{
+    Action, ActionId, DomainEvent, IndustryStage, MaterialLedgerId, MaterialMarketQuote,
+    MaterialStack, RecipeProfileV1, RejectReason, WorldError, WorldEventBody,
+};
+use oasis7_agent_api::world_action::ResourceKind;
+use oasis7_wasm_abi::RecipeExecutionPlan;
+use oasis7_world_state::state::{LogisticsPathAuthorityV1, RecipePathSource};
+
+#[path = "recipe_schedule_logistics.rs"]
+pub(super) mod logistics;
+
+#[derive(Clone, Copy)]
+pub(super) struct RecipeRequest<'a> {
+    pub(super) actor: &'a str,
+    pub(super) factory: &'a str,
+    pub(super) recipe: &'a str,
+    pub(super) plan: &'a RecipeExecutionPlan,
+    pub(super) route_ids: &'a [String],
+    pub(super) path_ids: &'a [String],
+}
+
+impl<'a> RecipeRequest<'a> {
+    pub(super) fn from_action(action: &'a Action) -> Option<Self> {
+        let Action::ScheduleRecipe {
+            requester_agent_id,
+            factory_id,
+            recipe_id,
+            plan,
+            logistics_route_ids,
+            logistics_path_ids,
+        } = action
+        else {
+            return None;
+        };
+        Some(Self {
+            actor: requester_agent_id,
+            factory: factory_id,
+            recipe: recipe_id,
+            plan,
+            route_ids: logistics_route_ids,
+            path_ids: logistics_path_ids,
+        })
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct RecipeFactory<'a> {
+    pub(super) builder: &'a str,
+    pub(super) slots: u16,
+    pub(super) tags: &'a [String],
+    pub(super) input: &'a MaterialLedgerId,
+    pub(super) output: &'a MaterialLedgerId,
+}
+
+pub(super) trait RecipeRead<'a>: RecipePathSource<'a> {
+    fn charge(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error> {
+        self.charge_work(visits, bytes)
+    }
+    fn actor_exists(&mut self, id: &str) -> Result<bool, Self::Error>;
+    fn factory(&mut self, id: &str) -> Result<Option<RecipeFactory<'a>>, Self::Error>;
+    fn pending_jobs(&mut self, id: &str) -> Result<usize, Self::Error>;
+    fn validator(&mut self, kind: &str) -> Result<Option<(&'a str, &'a str)>, Self::Error>;
+    fn stage(&mut self) -> Result<IndustryStage, Self::Error>;
+    fn profile(&mut self, id: &str) -> Result<Option<&'a RecipeProfileV1>, Self::Error>;
+    fn route(&mut self, id: &str) -> Result<Option<(&'a MaterialLedgerId, &'a str)>, Self::Error>;
+    fn completed_route(&mut self, id: &str) -> Result<bool, Self::Error>;
+    fn balance(&mut self, ledger: &MaterialLedgerId, kind: &str) -> Result<i64, Self::Error>;
+    fn electricity(&mut self, actor: &str) -> Result<i64, Self::Error>;
+    fn market_loss_bps(&mut self, kind: &str) -> Result<i64, Self::Error>;
+    fn market_tax_bps(&mut self) -> Result<u16, Self::Error>;
+    fn product_stage(&mut self, id: &str) -> Result<Option<(&'a str, &'a str)>, Self::Error>;
+}
+
+pub(super) enum GateRejection<'a> {
+    MissingActor,
+    MissingFactory,
+    DifferentBuilder(&'a str),
+    Busy {
+        jobs: usize,
+        slots: u16,
+    },
+    Planner(&'a str),
+    InvalidStack(&'static str),
+    EmptyBatches,
+    EmptyProduction,
+    OutputLimit {
+        label: &'static str,
+        kind: &'a str,
+        amount: i64,
+        limit: i64,
+    },
+    RecipeStage {
+        required: &'a str,
+        actual: IndustryStage,
+    },
+    FactoryTags {
+        preferred: &'a [String],
+        installed: &'a [String],
+    },
+    ProductStage {
+        product: &'a str,
+        required: &'a str,
+        actual: IndustryStage,
+    },
+}
+
+impl GateRejection<'_> {
+    fn hot_reason(self, request: RecipeRequest<'_>) -> RejectReason {
+        use GateRejection::*;
+        let note = match self {
+            MissingActor => {
+                return RejectReason::AgentNotFound {
+                    agent_id: request.actor.into(),
+                };
+            }
+            MissingFactory => {
+                return RejectReason::FactoryNotFound {
+                    factory_id: request.factory.into(),
+                };
+            }
+            DifferentBuilder(builder) => format!(
+                "schedule recipe requester is not factory builder: factory_id={} requester={} builder={builder}",
+                request.factory, request.actor,
+            ),
+            Busy { jobs, slots } => {
+                return RejectReason::FactoryBusy {
+                    factory_id: request.factory.into(),
+                    active_jobs: jobs,
+                    recipe_slots: slots,
+                };
+            }
+            Planner(reason) => format!("recipe plan rejected: {reason}"),
+            InvalidStack(label) => {
+                format!("recipe plan {label} stack must have non-empty kind and amount > 0")
+            }
+            EmptyBatches => "recipe accepted_batches must be > 0".into(),
+            EmptyProduction => {
+                "recipe plan must produce at least one positive material output".into()
+            }
+            OutputLimit {
+                label,
+                kind,
+                amount,
+                limit,
+            } => format!(
+                "recipe {label} stack limit exceeded: kind={kind} amount={amount} limit={limit}; reduce batches and request a new quote",
+            ),
+            RecipeStage { required, actual } => format!(
+                "recipe stage gate denied: recipe={} required_stage={required} current_stage={}",
+                request.recipe,
+                industry_stage_label(actual),
+            ),
+            FactoryTags {
+                preferred,
+                installed,
+            } => format!(
+                "recipe preferred_factory_tags mismatch: recipe={} preferred={preferred:?} factory_tags={installed:?}",
+                request.recipe,
+            ),
+            ProductStage {
+                product,
+                required,
+                actual,
+            } => format!(
+                "product unlock_stage denied: product={product} required_stage={required} current_stage={}",
+                industry_stage_label(actual),
+            ),
+        };
+        RejectReason::RuleDenied { notes: vec![note] }
+    }
+}
+
+pub(super) struct RecipeGate<'a> {
+    pub(super) factory: RecipeFactory<'a>,
+    pub(super) profile: Option<&'a RecipeProfileV1>,
+}
+
+fn preferred_tags_match<'a, R: RecipeRead<'a>>(
+    preferred: &[String],
+    installed: &[String],
+    read: &mut R,
+) -> Result<bool, R::Error> {
+    if preferred.is_empty() {
+        return Ok(true);
+    }
+    for want in preferred {
+        read.charge(1, want.len() as u64)?;
+        let want = want.trim();
+        if want.is_empty() {
+            continue;
+        }
+        for have in installed {
+            read.charge(1, have.len() as u64)?;
+            if want.eq_ignore_ascii_case(have.trim()) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+pub(super) fn gate<'a, R: RecipeRead<'a>>(
+    request: RecipeRequest<'a>,
+    read: &mut R,
+) -> Result<Result<RecipeGate<'a>, GateRejection<'a>>, R::Error> {
+    use GateRejection::*;
+    let plan = request.plan;
+    if !read.actor_exists(request.actor)? {
+        return Ok(Err(MissingActor));
+    }
+    let Some(factory) = read.factory(request.factory)? else {
+        return Ok(Err(MissingFactory));
+    };
+    read.charge(1, factory.builder.len().max(request.actor.len()) as u64)?;
+    if factory.builder != request.actor {
+        return Ok(Err(DifferentBuilder(factory.builder)));
+    }
+    let jobs = read.pending_jobs(request.factory)?;
+    if jobs >= factory.slots as usize {
+        return Ok(Err(Busy {
+            jobs,
+            slots: factory.slots,
+        }));
+    }
+    if let Some(reason) = &plan.reject_reason {
+        return Ok(Err(Planner(reason)));
+    }
+    for (label, stacks) in [
+        ("consume", plan.consume.as_slice()),
+        ("produce", plan.produce.as_slice()),
+        ("byproduct", plan.byproducts.as_slice()),
+    ] {
+        for stack in stacks {
+            read.charge(1, stack.kind.len() as u64)?;
+            if stack.kind.trim().is_empty() || stack.amount <= 0 {
+                return Ok(Err(InvalidStack(label)));
+            }
+        }
+    }
+    if plan.accepted_batches == 0 {
+        return Ok(Err(EmptyBatches));
+    }
+    if plan.produce.is_empty() {
+        return Ok(Err(EmptyProduction));
+    }
+    for (label, stacks) in [("produce", &plan.produce), ("byproduct", &plan.byproducts)] {
+        for stack in stacks {
+            if let Some((module, digest)) = read.validator(&stack.kind)? {
+                let bytes = stack
+                    .kind
+                    .len()
+                    .saturating_add(module.len())
+                    .saturating_add(digest.len());
+                read.charge(8, (bytes as u64).saturating_mul(8))?;
+                if let Some(limit) = known_product_stack_limit(&stack.kind, module, digest)
+                    && stack.amount > limit
+                {
+                    return Ok(Err(OutputLimit {
+                        label,
+                        kind: &stack.kind,
+                        amount: stack.amount,
+                        limit,
+                    }));
+                }
+            }
+        }
+    }
+    let actual = read.stage()?;
+    let profile = read.profile(request.recipe)?;
+    if let Some(profile) = profile {
+        read.charge(1, profile.stage_gate.len() as u64)?;
+        if !recipe_stage_gate_allowed(actual, &profile.stage_gate) {
+            return Ok(Err(RecipeStage {
+                required: &profile.stage_gate,
+                actual,
+            }));
+        }
+        if !preferred_tags_match(&profile.preferred_factory_tags, factory.tags, read)? {
+            return Ok(Err(FactoryTags {
+                preferred: &profile.preferred_factory_tags,
+                installed: factory.tags,
+            }));
+        }
+    }
+    for stack in &plan.produce {
+        let Some((product, required)) = read.product_stage(&stack.kind)? else {
+            continue;
+        };
+        read.charge(1, required.len() as u64)?;
+        if !recipe_stage_gate_allowed(actual, required) {
+            return Ok(Err(ProductStage {
+                product,
+                required,
+                actual,
+            }));
+        }
+    }
+    Ok(Ok(RecipeGate { factory, profile }))
+}
+
+pub(super) fn ledger_bytes(ledger: &MaterialLedgerId) -> u64 {
+    match ledger {
+        MaterialLedgerId::World => 0,
+        MaterialLedgerId::Agent(id)
+        | MaterialLedgerId::Site(id)
+        | MaterialLedgerId::Factory(id) => id.len() as u64,
+    }
+}
+
+pub(super) enum ResourceRejection<'a> {
+    InvalidConsume(&'a MaterialStack),
+    ShortMaterial {
+        kind: &'a str,
+        requested: i64,
+        available: i64,
+    },
+    NegativePower,
+    ShortPower {
+        actor: &'a str,
+        requested: i64,
+        available: i64,
+    },
+}
+
+impl ResourceRejection<'_> {
+    fn hot_reason(self) -> RejectReason {
+        match self {
+            Self::InvalidConsume(stack) => RejectReason::RuleDenied {
+                notes: vec![format!(
+                    "recipe consume must be positive and named: {}={}",
+                    stack.kind, stack.amount
+                )],
+            },
+            Self::ShortMaterial {
+                kind,
+                requested,
+                available,
+            } => RejectReason::InsufficientMaterial {
+                material_kind: kind.into(),
+                requested,
+                available,
+            },
+            Self::NegativePower => RejectReason::RuleDenied {
+                notes: vec!["recipe power_required must be >= 0".into()],
+            },
+            Self::ShortPower {
+                actor,
+                requested,
+                available,
+            } => RejectReason::InsufficientResource {
+                agent_id: actor.into(),
+                kind: ResourceKind::Electricity,
+                requested,
+                available,
+            },
+        }
+    }
+}
+
+pub(super) fn resources<'plan, 'state: 'plan, R: RecipeRead<'state>>(
+    factory: RecipeFactory<'state>,
+    ordered_unique_consume: &'plan [MaterialStack],
+    power: i64,
+    read: &mut R,
+) -> Result<Result<(), ResourceRejection<'plan>>, R::Error> {
+    use ResourceRejection::*;
+    // The maintenance merge emits unique raw keys in sorted order. Validate
+    // the entire canonical stack before performing its first balance check.
+    for stack in ordered_unique_consume {
+        read.charge(1, stack.kind.len() as u64)?;
+        if stack.kind.trim().is_empty() || stack.amount <= 0 {
+            return Ok(Err(InvalidConsume(stack)));
+        }
+    }
+    for stack in ordered_unique_consume {
+        let available = read.balance(factory.input, &stack.kind)?;
+        if available < stack.amount {
+            return Ok(Err(ShortMaterial {
+                kind: &stack.kind,
+                requested: stack.amount,
+                available,
+            }));
+        }
+    }
+    if power < 0 {
+        return Ok(Err(NegativePower));
+    }
+    let available = read.electricity(factory.builder)?;
+    if available < power {
+        return Ok(Err(ShortPower {
+            actor: factory.builder,
+            requested: power,
+            available,
+        }));
+    }
+    Ok(Ok(()))
+}
+
+pub(super) struct MarketQuotes<R> {
+    pub(super) rows: Vec<MaterialMarketQuote>,
+    _fee: R,
+}
+
+pub(super) fn market_quotes<'a, R: RecipeRead<'a>>(
+    factory: RecipeFactory<'a>,
+    ordered_unique_consume: &[MaterialStack],
+    read: &mut R,
+) -> Result<MarketQuotes<R::Reservation>, R::Error> {
+    let mut bytes = ordered_unique_consume
+        .len()
+        .saturating_mul(size_of::<MaterialMarketQuote>());
+    for stack in ordered_unique_consume {
+        read.charge(1, stack.kind.len() as u64)?;
+        bytes = bytes.saturating_add(stack.kind.len());
+    }
+    let fee = read.reserve(bytes)?;
+    let mut rows = Vec::with_capacity(ordered_unique_consume.len());
+    if !ordered_unique_consume.is_empty() {
+        let tax_bps = read.market_tax_bps()?;
+        for stack in ordered_unique_consume {
+            let loss_bps = read.market_loss_bps(&stack.kind)?;
+            let local = read.balance(factory.input, &stack.kind)?.max(0);
+            let world = read.balance(&MaterialLedgerId::World, &stack.kind)?.max(0);
+            rows.push(material_market_quote(
+                stack.kind.clone(),
+                stack.amount,
+                local,
+                world,
+                loss_bps,
+                tax_bps,
+            ));
+        }
+    }
+    Ok(MarketQuotes { rows, _fee: fee })
+}
+
+struct Hot<'a>(&'a World, Option<RecipeResourceRead<'a>>);
+
+impl<'a> RecipePathSource<'a> for Hot<'a> {
+    type Error = WorldError;
+    type Reservation = ();
+
+    fn charge_work(&mut self, _: u64, _: u64) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    fn reserve(&mut self, _: usize) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    fn path(&mut self, id: &str) -> Result<Option<&'a LogisticsPathAuthorityV1>, Self::Error> {
+        Ok(self.0.state.completed_logistics_paths.get(id))
+    }
+}
+
+impl<'a> RecipeRead<'a> for Hot<'a> {
+    fn actor_exists(&mut self, id: &str) -> Result<bool, Self::Error> {
+        Ok(self.0.state.agents.contains_key(id))
+    }
+    fn factory(&mut self, id: &str) -> Result<Option<RecipeFactory<'a>>, Self::Error> {
+        Ok(self.0.state.factories.get(id).map(|factory| RecipeFactory {
+            builder: &factory.builder_agent_id,
+            slots: factory.spec.recipe_slots,
+            tags: &factory.spec.tags,
+            input: &factory.input_ledger,
+            output: &factory.output_ledger,
+        }))
+    }
+    fn pending_jobs(&mut self, id: &str) -> Result<usize, Self::Error> {
+        Ok(self
+            .0
+            .state
+            .pending_recipe_jobs
+            .values()
+            .filter(|job| job.factory_id == id)
+            .count())
+    }
+    fn validator(&mut self, kind: &str) -> Result<Option<(&'a str, &'a str)>, Self::Error> {
+        let Some(module) = self.0.resolve_product_module_for_stack_ref(kind) else {
+            return Ok(None);
+        };
+        let manifest = self.0.active_module_manifest(module)?;
+        Ok(Some((module, manifest.wasm_hash.as_str())))
+    }
+    fn stage(&mut self) -> Result<IndustryStage, Self::Error> {
+        Ok(self.0.state.industry_progress.stage)
+    }
+    fn profile(&mut self, id: &str) -> Result<Option<&'a RecipeProfileV1>, Self::Error> {
+        Ok(self.0.recipe_profile(id))
+    }
+    fn route(&mut self, id: &str) -> Result<Option<(&'a MaterialLedgerId, &'a str)>, Self::Error> {
+        Ok(self
+            .0
+            .state
+            .logistics_routes
+            .get(id)
+            .map(|route| (&route.to_ledger, route.kind.as_str())))
+    }
+    fn completed_route(&mut self, id: &str) -> Result<bool, Self::Error> {
+        Ok(self.0.state.completed_logistics_route_ids.contains(id))
+    }
+    fn balance(&mut self, ledger: &MaterialLedgerId, kind: &str) -> Result<i64, Self::Error> {
+        Ok(self.0.ledger_material_balance(ledger, kind))
+    }
+    fn electricity(&mut self, actor: &str) -> Result<i64, Self::Error> {
+        Ok(self.0.state.agents.get(actor).map_or(0, |cell| {
+            self.1
+                .filter(|preview| preview.agent_id == actor)
+                .map_or(&cell.state.resources, |preview| preview.resources)
+                .get(ResourceKind::Electricity)
+        }))
+    }
+    fn market_loss_bps(&mut self, kind: &str) -> Result<i64, Self::Error> {
+        Ok(material_transit_loss_bps_for_kind(self.0, kind))
+    }
+    fn market_tax_bps(&mut self) -> Result<u16, Self::Error> {
+        Ok(governance_tax_bps_for_material_quotes(self.0))
+    }
+    fn product_stage(&mut self, id: &str) -> Result<Option<(&'a str, &'a str)>, Self::Error> {
+        Ok(self
+            .0
+            .product_profile(id)
+            .map(|profile| (profile.product_id.as_str(), profile.unlock_stage.as_str())))
+    }
+}
+
+pub(super) fn schedule_hot(
+    world: &World,
+    action_id: ActionId,
+    action: &Action,
+    recipe_resources: Option<RecipeResourceRead<'_>>,
+) -> Result<WorldEventBody, WorldError> {
+    let request = RecipeRequest::from_action(action).expect("matched ScheduleRecipe action");
+    let mut read = Hot(world, recipe_resources);
+    let RecipeGate {
+        factory,
+        profile: recipe_profile,
+    } = match gate(request, &mut read)? {
+        Ok(gate) => gate,
+        Err(reason) => {
+            return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
+                action_id,
+                reason: reason.hot_reason(request),
+            }));
+        }
+    };
+    let RecipeRequest {
+        actor: requester_agent_id,
+        factory: factory_id,
+        recipe: recipe_id,
+        plan,
+        ..
+    } = request;
+    let effective_consume =
+        merge_recipe_consume_with_maintenance_sink(world, &plan.consume, &plan.produce);
+    // Both direct and module-backed new submissions are
+    // site-bound. Historical RecipeStarted events remain
+    // reducer-compatible through their persisted ledgers.
+    let consume_ledger = factory.input;
+    let bound = match logistics::bindings(request, consume_ledger, &effective_consume, &mut read)? {
+        Ok(bound) => bound,
+        Err(reason) => return Ok(reject_rule(action_id, reason)),
+    };
+    if let Err(error) = bound.verify(consume_ledger, &effective_consume, &mut read) {
+        return Ok(reject_rule(action_id, error));
+    }
+    if let Err(reason) = resources(factory, &effective_consume, plan.power_required, &mut read)? {
+        return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
+            action_id,
+            reason: reason.hot_reason(),
+        }));
+    }
+    let quotes = market_quotes(factory, &effective_consume, &mut read)?;
+    let bottleneck_tags = resolve_recipe_bottleneck_tags(recipe_profile, &effective_consume);
+    // The selected ledger is always the preferred site in ordinary admission.
+    let duration_ticks = plan.duration_ticks.max(1);
+    let ready_at = world.state.time.saturating_add(duration_ticks as u64);
+    Ok(WorldEventBody::Domain(DomainEvent::RecipeStarted {
+        emergency_power_obligation: None,
+        committed_recipe_origin: None,
+        job_id: action_id,
+        requester_agent_id: requester_agent_id.to_owned(),
+        factory_id: factory_id.to_owned(),
+        recipe_id: recipe_id.to_owned(),
+        accepted_batches: plan.accepted_batches,
+        consume: effective_consume,
+        produce: plan.produce.clone(),
+        byproducts: plan.byproducts.clone(),
+        power_required: plan.power_required,
+        power_owner_agent_id: Some(factory.builder.to_owned()),
+        duration_ticks,
+        consume_ledger: consume_ledger.clone(),
+        output_ledger: factory.output.clone(),
+        bottleneck_tags,
+        market_quotes: quotes.rows,
+        logistics_route_ids: bound.routes,
+        logistics_path_ids: bound.paths,
+        ready_at,
+    }))
+}
+
+fn reject_rule(action_id: ActionId, note: impl std::fmt::Display) -> WorldEventBody {
+    WorldEventBody::Domain(DomainEvent::ActionRejected {
+        action_id,
+        reason: RejectReason::RuleDenied {
+            notes: vec![note.to_string()],
+        },
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::event_processing::action_to_event_economy::recipe_preferred_tags_compatible;
+
+    #[test]
+    fn borrowed_factory_tags_keep_the_original_any_normalized_match() {
+        let world = World::new();
+        let mut hot = Hot(&world, None);
+        for (preferred, installed) in [
+            (vec![], vec!["irrelevant"]),
+            (vec![" ", "\t"], vec![" "]),
+            (vec!["wrong", " CORE "], vec!["core"]),
+            (vec!["wrong", " core "], vec!["engine"]),
+            (vec!["Ü"], vec!["ü"]),
+        ] {
+            let preferred = preferred.into_iter().map(str::to_owned).collect::<Vec<_>>();
+            let installed = installed.into_iter().map(str::to_owned).collect::<Vec<_>>();
+            assert_eq!(
+                preferred_tags_match(&preferred, &installed, &mut hot).unwrap(),
+                recipe_preferred_tags_compatible(&preferred, &installed),
+            );
+        }
+    }
+}
