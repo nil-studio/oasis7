@@ -28,6 +28,8 @@ mod body_actions;
 mod build_factory;
 #[path = "paged_tick_core_actions.rs"]
 mod core_actions;
+#[path = "paged_tick_economic_contracts.rs"]
+mod economic_contracts;
 #[path = "paged_tick_expand_actions.rs"]
 mod expand_actions;
 #[path = "paged_tick_factories.rs"]
@@ -78,6 +80,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     transit: material_transit::TransitRows<'frame>,
     products: product_validation::ProductRows<'frame>,
     governance: governance_rows::GovernanceRows<'frame>,
+    contracts: economic_contracts::ContractRows<'frame>,
     _fee: MemoryReservation,
 }
 
@@ -154,6 +157,7 @@ where
             transit: material_transit::TransitRows::new(&state.world.state, &state.memory),
             products: product_validation::ProductRows::new(&state.world.state, &state.memory),
             governance,
+            contracts: economic_contracts::ContractRows::new(&state.world.state, &state.memory),
             _fee: fee,
         })
     }
