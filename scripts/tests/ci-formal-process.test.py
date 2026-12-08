@@ -1356,6 +1356,9 @@ for arg in "$@"; do
   args_json+="${sep}\\"${s}\\""; sep=", "
 done
 printf '[%s]\\n' "$args_json" >> "$CARGO_LOG"
+if [[ "${1:-}" == metadata ]]; then
+  echo '{"workspace_members":["p"],"packages":[{"id":"p","name":"fixture"}]}'
+fi
 if [[ "${1:-}" == "clippy" && -n "${FAIL_CLIPPY_PACKAGE:-}" ]]; then
   args=("$@")
   for (( i = 0; i + 1 < ${#args[@]}; i++ )); do
@@ -1527,45 +1530,28 @@ if os.environ['FAILED'] == action:
     def test_format_failure_precedes_fetch_architecture_and_clippy(self):
         body = dict(re.findall(r'^(\w+)\(\) \{\n(.*?)^\}',
                     (HERE / 'ci-tests.sh').read_text(), re.M | re.S))['run_rust_baseline']
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            cargo = root / 'cargo'
-            cargo.write_text(
-                '#!/bin/sh\n'
-                'test -z "${RUSTC_WRAPPER+x}" || exit 56\n'
-                'case "$1" in\n'
-                '  metadata) echo \'{"workspace_members":["p"],"packages":[{"id":"p","name":"fixture"}]}\' ;;\n'
-                '  fmt) echo "cargo:$*"; exit "$FMT_EXIT" ;;\n'
-                '  *) exit 57 ;;\n'
-                'esac\n'
-            )
-            cargo.chmod(0o755)
-            script = ('set -euo pipefail\ntier=required; required_plan=""\n'
-                      'ci_python="$1"; driver_dir="$2"; repo_root="$3"\n')
-            script += ('run() { if [[ "${3:-}" == */ci-workspace-rustfmt.py ]]; '
-                       'then "$@"; else echo "run:$*"; fi; }\n')
-            script += 'run_cargo() { echo "fetch:$*"; }\n'
-            for function in ('run_rustsec_advisory_check', 'run_oasis7_required_clippy_for_group',
-                             'run_newapi_bridge_service_accounting_tests', 'run_standalone_tool_lockfiles_checks'):
-                script += function + '() { echo ' + function + '; }\n'
-            script += 'run_rust_baseline() {\n' + body + '}\nrun_rust_baseline\n'
-            for code in (0, 37):
-                result = subprocess.run(['bash', '-c', script, 'fixture', sys.executable, str(HERE), str(root)],
-                    text=True, capture_output=True,
-                    env=dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'], FMT_EXIT=str(code),
-                             OASIS7_SKIP_RUSTFMT='0', RUSTC_WRAPPER='fixture-wrapper'))
-                self.assertEqual(result.returncode, code, result.stderr)
-                lines = result.stdout.splitlines()
-                fmt = f'cargo:fmt --manifest-path {root / "Cargo.toml"} --package fixture -- --check'
-                self.assertEqual(lines[0], fmt)
-                if code:
-                    self.assertEqual(lines, [fmt])
-                else:
-                    self.assertEqual(lines[1], 'fetch:fetch --locked')
-                    self.assertIn('cargo-dev-architecture.py', lines[2])
-                    self.assertIn('run_rustsec_advisory_check', lines)
-                    self.assertIn('run_oasis7_required_clippy_for_group', lines)
-                    self.assertIn('run_standalone_tool_lockfiles_checks', lines)
+        script = 'set -euo pipefail\ntier=required; required_plan=""; ci_python=python3; driver_dir=./scripts; repo_root=.\n'
+        script += 'run() { echo "run:$*"; [[ "${3:-}" != */ci-workspace-rustfmt.py ]] || return "$FMT_EXIT"; }\n'
+        script += 'run_cargo() { echo "fetch:$*"; }\n'
+        for function in ('run_rustsec_advisory_check', 'run_oasis7_required_clippy_for_group',
+                         'run_newapi_bridge_service_accounting_tests', 'run_standalone_tool_lockfiles_checks'):
+            script += function + '() { echo ' + function + '; }\n'
+        script += 'run_rust_baseline() {\n' + body + '}\nrun_rust_baseline\n'
+        fmt = 'run:python3 -I ./scripts/ci-workspace-rustfmt.py --repo-root .'
+        for code in (0, 37):
+            result = subprocess.run(['bash', '-c', script], text=True, capture_output=True,
+                env=dict(os.environ, FMT_EXIT=str(code), OASIS7_SKIP_RUSTFMT='0'))
+            self.assertEqual(result.returncode, code, result.stderr)
+            lines = result.stdout.splitlines()
+            self.assertEqual(lines[0], fmt)
+            if code:
+                self.assertEqual(lines, [fmt])
+            else:
+                self.assertEqual(lines[1], 'fetch:fetch --locked')
+                self.assertIn('cargo-dev-architecture.py', lines[2])
+                self.assertIn('run_rustsec_advisory_check', lines)
+                self.assertIn('run_oasis7_required_clippy_for_group', lines)
+                self.assertIn('run_standalone_tool_lockfiles_checks', lines)
 
     def test_target_clippy_executes_every_command_and_propagates_each_failure(self):
         driver = (HERE / 'ci-tests.sh').read_text()
