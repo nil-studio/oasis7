@@ -56,16 +56,6 @@ const BOTTLENECK_LOW_STOCK_THRESHOLDS: &[(&str, i64)] = &[
     ("motor_mk1", 4),
 ];
 
-pub(super) fn invalid_recipe_plan_stack_note(
-    label: &str,
-    stacks: &[MaterialStack],
-) -> Option<String> {
-    stacks
-        .iter()
-        .find(|stack| stack.kind.trim().is_empty() || stack.amount <= 0)
-        .map(|_| format!("recipe plan {label} stack must have non-empty kind and amount > 0"))
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum ProductionQueuePriority {
     Survival = 0,

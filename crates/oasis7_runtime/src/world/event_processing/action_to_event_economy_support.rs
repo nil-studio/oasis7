@@ -354,8 +354,6 @@ pub(in crate::world) fn industry_stage_label(stage: crate::IndustryStage) -> &'s
     }
 }
 
-pub(crate) use oasis7_world_state::world::pure_helpers::recipe_preferred_tags_compatible;
-
 pub(in crate::world) fn resolve_recipe_bottleneck_tags(
     recipe_profile: Option<&crate::RecipeProfileV1>,
     consume: &[MaterialStack],

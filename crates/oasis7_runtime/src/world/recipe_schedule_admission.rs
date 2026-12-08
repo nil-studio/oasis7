@@ -21,7 +21,7 @@ use crate::{
 };
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_wasm_abi::RecipeExecutionPlan;
-use oasis7_world_state::state::{LogisticsPathAuthorityV1, RecipePathSource};
+use oasis7_world_state::state::{LogisticsPathAuthorityV1, RecipePathError, RecipePathSource};
 
 #[path = "recipe_schedule_logistics.rs"]
 pub(super) mod logistics;
@@ -576,8 +576,16 @@ pub(super) fn schedule_hot(
         Ok(bound) => bound,
         Err(reason) => return Ok(reject_rule(action_id, reason)),
     };
-    if let Err(error) = bound.verify(consume_ledger, &effective_consume, &mut read) {
-        return Ok(reject_rule(action_id, error));
+    match bound.verify(consume_ledger, &effective_consume, &mut read) {
+        Ok(()) => {}
+        Err(RecipePathError::Source(error)) => return Err(error),
+        Err(RecipePathError::Capacity) => {
+            return Ok(reject_rule(
+                action_id,
+                "recipe path allocation capacity overflow",
+            ));
+        }
+        Err(RecipePathError::Rejected(reason)) => return Ok(reject_rule(action_id, reason)),
     }
     if let Err(reason) = resources(factory, &effective_consume, plan.power_required, &mut read)? {
         return Ok(WorldEventBody::Domain(DomainEvent::ActionRejected {
@@ -626,7 +634,7 @@ fn reject_rule(action_id: ActionId, note: impl std::fmt::Display) -> WorldEventB
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::event_processing::action_to_event_economy::recipe_preferred_tags_compatible;
+    use oasis7_world_state::world::pure_helpers::recipe_preferred_tags_compatible;
 
     #[test]
     fn borrowed_factory_tags_keep_the_original_any_normalized_match() {
