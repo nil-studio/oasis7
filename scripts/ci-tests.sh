@@ -2634,6 +2634,21 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ "$tier" == required && "$group" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then
+  (
+    unset GITHUB_TOKEN GH_TOKEN
+    cd "$repo_root"
+    stage=$(mktemp -d)
+    trap 'rm -rf -- "$stage"' EXIT
+    python3 -I ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"
+    export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"
+    cd "$stage"
+    env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring,tls12 --lib
+    env -u RUSTC_WRAPPER cargo build --locked --release --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring --lib
+    env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring --lib
+    env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --lib
+  )
+fi
 ci_python="$(bash "$driver_dir/find-python-with-module.sh" tomllib)"
 cd "$repo_root"
 # Keep sourced driver definitions with the driver, even when the tested tree differs.
