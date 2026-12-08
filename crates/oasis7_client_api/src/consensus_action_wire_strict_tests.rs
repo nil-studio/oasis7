@@ -23,14 +23,9 @@ fn roundtrip(envelope: &RuntimePayloadProjectionV1) {
     let bytes = encode_canonical_cbor(envelope).unwrap();
     let pool = MemoryBudget::new(64 << 20, 0).unwrap();
     let raw = pool.reserve(bytes.len(), MemoryClass::Ordinary).unwrap();
-    let value = decode_strict_runtime_envelope_v1(
-        &bytes,
-        &pool,
-        &mut allowance(),
-        &mut || false,
-        64 << 20,
-    )
-    .unwrap();
+    let value =
+        decode_strict_runtime_envelope_v1(&bytes, &pool, &mut allowance(), &mut || false, 64 << 20)
+            .unwrap();
     assert_eq!(value.value(), envelope);
     assert!(value.uses_budget(&pool));
     assert_eq!(pool.used(), bytes.len() + value.reserved_bytes());
@@ -44,13 +39,7 @@ fn reject(bytes: &[u8]) {
     let pool = MemoryBudget::new(64 << 20, 0).unwrap();
     let raw = pool.reserve(bytes.len(), MemoryClass::Ordinary).unwrap();
     assert!(matches!(
-        decode_strict_runtime_envelope_v1(
-            bytes,
-            &pool,
-            &mut allowance(),
-            &mut || false,
-            64 << 20,
-        ),
+        decode_strict_runtime_envelope_v1(bytes, &pool, &mut allowance(), &mut || false, 64 << 20,),
         Err(DecodeError::Invalid | DecodeError::Verify)
     ));
     assert_eq!(pool.used(), bytes.len());
@@ -114,16 +103,18 @@ fn version_two_origin_is_bound_to_the_recipe() {
             requester_agent_id: "agent".into(),
             factory_id: "factory".into(),
             recipe_id: "recipe".into(),
-            plan: oasis7_wasm_abi::RecipeExecutionPlan::accepted(
-                1, vec![], vec![], vec![], 0, 1,
-            ),
+            plan: oasis7_wasm_abi::RecipeExecutionPlan::accepted(1, vec![], vec![], vec![], 0, 1),
             logistics_route_ids: vec![],
             logistics_path_ids: vec![],
         },
         origin,
     );
     roundtrip(&envelope);
-    envelope.gameplay_submission_origin.as_mut().unwrap().factory_id = "other".into();
+    envelope
+        .gameplay_submission_origin
+        .as_mut()
+        .unwrap()
+        .factory_id = "other".into();
     reject(&encode_canonical_cbor(&envelope).unwrap());
     envelope.gameplay_submission_origin = None;
     reject(&encode_canonical_cbor(&envelope).unwrap());
@@ -163,8 +154,8 @@ fn strict_root_refuses_old_encoding_and_never_drops_side_bodies() {
 
 #[test]
 fn actual_envelope_keeps_continuous_work_and_cancellation() {
-    let bytes = encode_canonical_cbor(&RuntimePayloadProjectionV1::from_runtime_action(action()))
-        .unwrap();
+    let bytes =
+        encode_canonical_cbor(&RuntimePayloadProjectionV1::from_runtime_action(action())).unwrap();
     let pool = MemoryBudget::new(64 << 20, 0).unwrap();
     let raw = pool.reserve(bytes.len(), MemoryClass::Ordinary).unwrap();
     let mut work = allowance();
@@ -194,17 +185,19 @@ fn actual_envelope_keeps_continuous_work_and_cancellation() {
         work.bytes_remaining = byte_limit;
         work.visits_remaining = visit_limit;
         assert_eq!(
-            decode_strict_runtime_envelope_v1(
-                &bytes, &pool, &mut work, &mut || false, 64 << 20,
-            )
-            .is_ok(),
+            decode_strict_runtime_envelope_v1(&bytes, &pool, &mut work, &mut || false, 64 << 20,)
+                .is_ok(),
             accept
         );
         assert_eq!(pool.used(), bytes.len());
     }
     assert!(matches!(
         decode_strict_runtime_envelope_v1(
-            &bytes, &pool, &mut allowance(), &mut || false, owned - 1,
+            &bytes,
+            &pool,
+            &mut allowance(),
+            &mut || false,
+            owned - 1,
         ),
         Err(DecodeError::Memory)
     ));
@@ -212,10 +205,14 @@ fn actual_envelope_keeps_continuous_work_and_cancellation() {
         let mut n = 0;
         assert!(matches!(
             decode_strict_runtime_envelope_v1(
-                &bytes, &pool, &mut allowance(), &mut || {
+                &bytes,
+                &pool,
+                &mut allowance(),
+                &mut || {
                     n += 1;
                     n == at
-                }, 64 << 20,
+                },
+                64 << 20,
             ),
             Err(DecodeError::Cancelled)
         ));
