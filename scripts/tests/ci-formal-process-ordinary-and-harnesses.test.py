@@ -796,5 +796,73 @@ class FullFastBatchTests(unittest.TestCase):
                 self.assertTrue(all(record['passed'] for record in records))
 
 
+class TemporaryCryptoRootPairProbe(unittest.TestCase):
+    """One-shot #8456 C0 follow-up; not a merge candidate."""
+
+    def test_actual_locked_crypto_feature_requesters_for_observed_root_pair(self):
+        root = HERE.parent
+        # Exact package/feature roots from Full 47944035548, invocation 4/5.
+        # cargo tree cannot select lib/test targets or reproduce rustc Unit IDs.
+        roots = {
+            'viewer-snapshot-tests': ['-p', 'oasis7_legacy_viewer_host'],
+            'required-full-fast-0': ['-p', 'oasis7_chain_runtime',
+                '--no-default-features', '--features', 'node-libp2p,test_tier_required,wasmtime'],
+        }
+        env = dict(os.environ, CARGO_NET_RETRY='0', CARGO_HTTP_TIMEOUT='20',
+                   CARGO_TERM_COLOR='never')
+        env.pop('RUSTC_WRAPPER', None)
+        sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+        print('crypto_pair_identity=' + json.dumps(dict(tested=sha,
+            reference_full=47944035548, reference_source='daa7f092ec6f112d52de45de86aec9d35aed94f2',
+            rustc=subprocess.check_output(['rustc', '-vV'], cwd=root, env=env, text=True),
+            scope='current_graph_diagnostic_not_exact_unit_or_cost')), flush=True)
+
+        def tree(options, *extra):
+            command = ['cargo', 'tree', '--locked', '--offline', *options, *extra]
+            result = subprocess.run(command, cwd=root, env=env, text=True,
+                                    capture_output=True, timeout=45)
+            self.assertEqual(result.returncode, 0, result.stderr[-4000:])
+            return result.stdout.splitlines()
+
+        watched = {'getrandom', 'libc', 'subtle', 'crypto-common', 'digest',
+                   'curve25519-dalek', 'ed25519-dalek', 'sha2', 'rand_core'}
+        for label, options in roots.items():
+            for edges in ('normal,build,dev', 'normal,build'):
+                lines = tree(options, '--edges', edges, '--prefix', 'none',
+                             '--format', '{p}|{f}')
+                rows = sorted({line.removesuffix(' (*)') for line in lines
+                               if line.split(' ', 1)[0] in watched})
+                self.assertTrue(any('getrandom v0.4.3|' in row for row in rows), (label, edges))
+                print('crypto_pair_projection=' + json.dumps(dict(label=label,
+                    edges=edges, args=options, rows=rows)), flush=True)
+
+            for spec in ('getrandom@0.4.3', 'libc@0.2.191', 'subtle@2.6.1'):
+                lines = tree(options, '--edges', 'features', '--invert', spec,
+                             '--prefix', 'depth', '--format', '{p}|{f}', '--depth', '12')
+                self.assertTrue(lines, (label, spec))
+                # Retain complete paths to the nearest requesting package for
+                # every explicit feature node of this version. Mark any cap.
+                package = spec.split('@')[0]
+                stack = []
+                witnesses = set()
+                for line in lines:
+                    match = re.match(r'^(\\d+)\\s*(.*)
+    unittest.main()
+, line)
+                    if not match:
+                        continue
+                    depth, value = int(match.group(1)), match.group(2)
+                    stack = stack[:depth]
+                    stack.append(value)
+                    if any(package + ' feature "' in parent for parent in stack):
+                        witnesses.add(tuple(stack))
+                ordered = sorted(witnesses, key=lambda path: (len(path), path))
+                self.assertTrue(ordered, (label, spec, lines[:10]))
+                print('crypto_pair_reverse=' + json.dumps(dict(label=label, spec=spec,
+                    total_lines=len(lines), witness_count=len(ordered),
+                    truncated=len(ordered)>100, paths=ordered[:100],
+                    head=lines[:35])), flush=True)
+
+
 if __name__ == '__main__':
     unittest.main()
