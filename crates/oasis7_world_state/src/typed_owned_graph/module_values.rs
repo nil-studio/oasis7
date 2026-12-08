@@ -82,6 +82,25 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             })
         })
     }
+    /// Visits actual retained storage only, never reserves an unknown source.
+    pub fn visit_tick_module_record_drop_source(
+        &mut self,
+        source: &oasis7_wasm_abi::ModuleRecord,
+        depth: usize,
+    ) -> Result<()> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let _ = children::<true, _, _>(
+                source,
+                &mut Work {
+                    ctx,
+                    fresh_empty_trees: false,
+                },
+                depth,
+            )?;
+            Ok(())
+        })
+    }
 }
 
 /// Complete original value; graph is destroyed before its actual fee.
@@ -163,6 +182,25 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 value: Some(parts.build()),
                 fee,
             })
+        })
+    }
+    /// Visits actual retained storage only, never reserves an unknown source.
+    pub fn visit_tick_module_instance_drop_source(
+        &mut self,
+        source: &crate::state::ModuleInstanceState,
+        depth: usize,
+    ) -> Result<()> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let _ = children::<true, _, _>(
+                source,
+                &mut Work {
+                    ctx,
+                    fresh_empty_trees: false,
+                },
+                depth,
+            )?;
+            Ok(())
         })
     }
 }
@@ -254,6 +292,25 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             })
         })
     }
+    /// Visits actual retained storage only, never reserves an unknown source.
+    pub fn visit_tick_module_install_target_drop_source(
+        &mut self,
+        source: &oasis7_agent_api::world_action::ModuleInstallTarget,
+        depth: usize,
+    ) -> Result<()> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let _ = children::<true, _, _>(
+                source,
+                &mut Work {
+                    ctx,
+                    fresh_empty_trees: false,
+                },
+                depth,
+            )?;
+            Ok(())
+        })
+    }
 }
 
 /// Complete original value; graph is destroyed before its actual fee.
@@ -335,6 +392,25 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                 value: Some(parts.build()),
                 fee,
             })
+        })
+    }
+    /// Visits actual retained storage only, never reserves an unknown source.
+    pub fn visit_tick_module_admission_freeze_drop_source(
+        &mut self,
+        source: &crate::state::ModuleAdmissionFreeze,
+        depth: usize,
+    ) -> Result<()> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let _ = children::<true, _, _>(
+                source,
+                &mut Work {
+                    ctx,
+                    fresh_empty_trees: false,
+                },
+                depth,
+            )?;
+            Ok(())
         })
     }
 }
