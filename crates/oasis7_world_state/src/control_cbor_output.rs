@@ -22,6 +22,15 @@ impl PaidBytes {
             fee,
         })
     }
+    // The enclosing producer already admitted the entire output. Check this
+    // fixed prefix without allocating an io/serde diagnostic on a bound error.
+    pub(super) fn append_prefix(&mut self, prefix: &[u8]) -> Result<()> {
+        if !self.value.is_empty() || prefix.len() > self.maximum {
+            return Err(ControlPageError::Invalid("CBOR output prefix"));
+        }
+        self.value.extend_from_slice(prefix);
+        Ok(())
+    }
     pub(super) fn len(&self) -> usize {
         self.value.len()
     }

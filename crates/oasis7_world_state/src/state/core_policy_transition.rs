@@ -329,13 +329,24 @@ fn refreshed_industry_progress(
     progress
 }
 
-fn normalized_materials(state: &WorldState) -> (BTreeMap<String, i64>, BTreeMap<String, i64>) {
-    let world = state
-        .material_ledgers
-        .get(&MaterialLedgerId::world())
+/// Borrow the original normalization source from explicit current fields.
+/// A present but empty world ledger retains the original compatibility fallback.
+/// This selects DATA only; it grants no source funding or publication rights.
+pub(crate) fn normalized_material_source<'a>(
+    world: Option<&'a BTreeMap<String, i64>>,
+    compatibility: &'a BTreeMap<String, i64>,
+) -> &'a BTreeMap<String, i64> {
+    world
         .filter(|ledger| !ledger.is_empty())
-        .cloned()
-        .unwrap_or_else(|| state.materials.clone());
+        .unwrap_or(compatibility)
+}
+
+fn normalized_materials(state: &WorldState) -> (BTreeMap<String, i64>, BTreeMap<String, i64>) {
+    let world = normalized_material_source(
+        state.material_ledgers.get(&MaterialLedgerId::world()),
+        &state.materials,
+    )
+    .clone();
     (world.clone(), world)
 }
 

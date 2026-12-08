@@ -28,13 +28,13 @@ impl OwnedTickAction {
 
 /// A funded event copy for mailbox preparation without publication authority.
 pub struct OwnedTickDomainEvent {
-    value: DomainEvent,
-    _fee: MemoryReservation,
+    pub(super) value: Option<DomainEvent>,
+    pub(super) fee: MemoryReservation,
 }
 
 impl OwnedTickDomainEvent {
     pub fn value(&self) -> &DomainEvent {
-        &self.value
+        self.value.as_ref().expect("owned tick domain event")
     }
 }
 
@@ -147,8 +147,8 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             let bytes = add(size_of::<DomainEvent>(), clone_children(ctx, source, 0)?)?;
             let fee = reserve(ctx, bytes, maximum)?;
             Ok(OwnedTickDomainEvent {
-                value: source.clone(),
-                _fee: fee,
+                value: Some(source.clone()),
+                fee,
             })
         })
     }

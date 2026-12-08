@@ -440,6 +440,14 @@ pub(super) fn decode_world_event_owned<C: FnMut() -> bool>(
     decode_typed_owned(bytes, ctx, maximum)
 }
 
+pub(super) fn decode_world_manifest_owned<C: FnMut() -> bool>(
+    bytes: &[u8],
+    ctx: &mut ControlPageContext<'_, C>,
+    maximum: usize,
+) -> super::Result<PaidAction<crate::manifest::Manifest>> {
+    decode_typed_owned(bytes, ctx, maximum)
+}
+
 fn decode_typed_owned<T: Decode + Serialize, C: FnMut() -> bool>(
     bytes: &[u8],
     ctx: &mut ControlPageContext<'_, C>,

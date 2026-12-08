@@ -296,6 +296,29 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
         value: &T,
         maximum: usize,
     ) -> Result<ReservedValue<Vec<u8>>> {
+        self.canonical_bytes_prefixed(value, maximum, &[])
+    }
+
+    /// Self-described canonical CBOR DATA, preserving the original util wire.
+    /// Admission covers this encoding's output and temporary allocator only.
+    /// The caller retains its actual source owner; this does not qualify source
+    /// construction, extra allocations inside Serialize, or execution authority.
+    pub fn self_described_canonical_bytes<T: Serialize + ?Sized>(
+        &mut self,
+        value: &T,
+        maximum: usize,
+    ) -> Result<ReservedValue<Vec<u8>>> {
+        self.canonical_bytes_prefixed(value, maximum, &[0xd9, 0xd9, 0xf7])
+    }
+
+    // Shared encoding kernel. Public callers select only the fixed wire forms;
+    // arbitrary prefixes remain private and cannot change either codec.
+    fn canonical_bytes_prefixed<T: Serialize + ?Sized>(
+        &mut self,
+        value: &T,
+        maximum: usize,
+        prefix: &[u8],
+    ) -> Result<ReservedValue<Vec<u8>>> {
         self.run(|ctx| {
             action_reader::qualify_allocations()?;
             let length = canonical(
@@ -307,10 +330,17 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
             )?;
             let length = usize::try_from(length)
                 .map_err(|_| ControlPageError::Invalid("canonical output length"))?;
-            if length > maximum {
+            let total = length
+                .checked_add(prefix.len())
+                .ok_or(ControlPageError::Invalid("canonical output length"))?;
+            if total > maximum {
                 return Err(ValueTreeError::ResourceLimited("canonical output bound").into());
             }
-            let mut output = paid_output::PaidBytes::new(ctx.memory, length)?;
+            let mut output = paid_output::PaidBytes::new(ctx.memory, total)?;
+            if !prefix.is_empty() {
+                ctx.charge_work(1, prefix.len() as u64)?;
+                output.append_prefix(prefix)?;
+            }
             let actual = canonical(
                 ctx.memory,
                 &mut ctx.work,
@@ -318,7 +348,7 @@ impl<'a, C: FnMut() -> bool> ControlPageContext<'a, C> {
                 value,
                 &mut output,
             )?;
-            if actual != length as u64 || output.len() != length {
+            if actual != length as u64 || output.len() != total {
                 return Err(ControlPageError::Invalid("canonical output changed"));
             }
             Ok(output.finish())
