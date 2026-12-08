@@ -20,12 +20,13 @@ use oasis7_world_state::{
         ControlPageContext, OwnedTickDomainEvent, OwnedTickEnvelope, consume_indexed_action_front,
         read_action_owner_metadata, read_effect_owner_metadata,
     },
-    state::core_policy_transition::BodyScalarChange,
 };
 use std::{mem::size_of, sync::Arc};
 
 #[path = "paged_tick_action_outcome.rs"]
 pub(in crate::world) mod action_outcome;
+#[path = "paged_tick_actor_dispatch.rs"]
+mod actor_dispatch;
 #[path = "paged_tick_agents.rs"]
 mod agents;
 #[path = "paged_tick_body_actions.rs"]
@@ -387,83 +388,6 @@ where
             body,
             pool,
         }))
-    }
-
-    /// Apply the fields of an admitted Actor body to the latest candidate.
-    /// Journal and material publication remain with the ordinary Tick driver.
-    fn contribute_actor_fields(
-        &mut self,
-        prepared: PreparedActorBody,
-        maximum: usize,
-    ) -> Result<OwnedTickDomainEvent, PagedActionError> {
-        let now = self.clock.time();
-        let agents = &mut self.agents;
-        self.control.with_io(|tx, _, _, ctx| {
-            tx.contribute(|_| {
-                ctx.contribute(|ctx| {
-                    ctx.qualify_owned_control_allocations()?;
-                    ctx.charge_work(1, 0)?;
-                    if !prepared.pool.same_pool(ctx.memory_budget()) {
-                        return Err(PagedActionError::Invalid("actor event source pool"));
-                    }
-                    let body = prepared.event();
-                    match body {
-                        DomainEvent::AgentRegistered { agent_id, pos, .. } => {
-                            agents.contribute_registration(agent_id, *pos, now, maximum, ctx)?;
-                        }
-                        DomainEvent::AgentMoved { agent_id, to, .. } => {
-                            agents.contribute_move(agent_id, *to, now, ctx)?;
-                        }
-                        DomainEvent::BodyAttributesUpdated { agent_id, view, .. } => {
-                            agents.contribute_body_scalars(
-                                agent_id,
-                                BodyScalarChange::Replace(view),
-                                now,
-                                ctx,
-                            )?;
-                        }
-                        DomainEvent::BodyAttributesRejected { agent_id, .. }
-                        | DomainEvent::BodyInterfaceExpandRejected { agent_id, .. } => {
-                            agents.contribute_body_scalars(
-                                agent_id,
-                                BodyScalarChange::Touch,
-                                now,
-                                ctx,
-                            )?;
-                        }
-                        DomainEvent::BodyInterfaceExpanded { agent_id, .. } => {
-                            let Some(read) = agents.read(agent_id, ctx)? else {
-                                agents.contribute_body_scalars(
-                                    agent_id,
-                                    BodyScalarChange::Touch,
-                                    now,
-                                    ctx,
-                                )?;
-                                return Err(PagedActionError::Invalid(
-                                    "body expansion target missing",
-                                ));
-                            };
-                            match ctx.prepare_tick_body_interface_expansion(
-                                read.body_state(),
-                                body,
-                                maximum,
-                            )? {
-                                Ok(state) => {
-                                    agents.contribute_body_state(agent_id, state, now, ctx)?
-                                }
-                                Err(reason) => expand_actions::reject_consumption(
-                                    agent_id, reason, maximum, ctx,
-                                )?,
-                            }
-                        }
-                        DomainEvent::ActionRejected { .. } => return Ok(()),
-                        _ => return Err(PagedActionError::Invalid("actor event family")),
-                    }
-                    agents.route_mailbox_data(body, maximum, ctx)
-                })
-            })
-        })?;
-        Ok(prepared.body)
     }
 
     #[cfg(test)]

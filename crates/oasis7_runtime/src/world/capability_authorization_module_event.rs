@@ -61,6 +61,7 @@ enum Domain {
     GovernedProposal,
     GovernedManifest,
     ActionOutcome(u64),
+    ActorAction(u64),
 }
 
 impl Domain {
@@ -69,7 +70,8 @@ impl Domain {
             Self::ModuleInstance(action_id)
             | Self::Rule(action_id)
             | Self::ActionOverride(action_id)
-            | Self::ActionOutcome(action_id) => {
+            | Self::ActionOutcome(action_id)
+            | Self::ActorAction(action_id) => {
                 event.caused_by == Some(CausedBy::Action(action_id))
             }
             Self::Ordinary
@@ -96,6 +98,17 @@ impl Domain {
             Self::OrganizationActivityClose => organization_close_predecessor(body).is_some(),
             Self::GovernedRegistry => matches!(body, WorldEventBody::ModuleEvent(_)),
             Self::GovernedManifest => matches!(body, WorldEventBody::ManifestUpdated(_)),
+            Self::ActorAction(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::AgentRegistered { .. }
+                        | crate::DomainEvent::AgentMoved { .. }
+                        | crate::DomainEvent::BodyAttributesUpdated { .. }
+                        | crate::DomainEvent::BodyAttributesRejected { .. }
+                        | crate::DomainEvent::BodyInterfaceExpanded { .. }
+                        | crate::DomainEvent::BodyInterfaceExpandRejected { .. }
+                )
+            ),
             Self::ActionOutcome(id) => matches!(
                 body,
                 WorldEventBody::Domain(
@@ -487,6 +500,32 @@ impl TrustedCommandStage<'_> {
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("ordinary action outcome body"));
+                };
+                apply(body)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_actor_action_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::ActorAction(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("ordinary actor action body"));
                 };
                 apply(body)
             },
