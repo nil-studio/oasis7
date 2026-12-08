@@ -14,9 +14,6 @@ pub use action_fee_plan::{
     prepare_module_action_fee_plan,
 };
 #[cfg(test)]
-#[path = "module_instance_transition/action_fee_plan_tests.rs"]
-mod action_fee_plan_tests;
-#[cfg(test)]
 #[path = "module_instance_transition/instance_plan_tests.rs"]
 mod instance_plan_tests;
 

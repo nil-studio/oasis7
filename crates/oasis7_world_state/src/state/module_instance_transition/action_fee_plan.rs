@@ -5,10 +5,7 @@ use oasis7_agent_api::{
     world_action::ResourceKind,
     world_resource::{ResourceStock, StockError, checked_resource_remove_v1},
 };
-use std::{
-    collections::BTreeMap,
-    fmt::{self, Write as _},
-};
+use std::{collections::BTreeMap, fmt};
 
 const NEGATIVE_PREFIX: &str = "module action fee must be >= 0, got ";
 const DEBIT_PREFIX: &str = "module action fee debit failed: agent=";
@@ -295,3 +292,7 @@ pub fn apply_hot_module_action_fee_plan(
     cell.last_active = plan.last_active;
     Ok((cell, treasury))
 }
+
+#[cfg(test)]
+#[path = "action_fee_plan_tests.rs"]
+mod tests;
