@@ -394,7 +394,8 @@ pub(super) fn world_state_group(path: &str, shared_action: bool) -> &'static str
 
 pub(super) fn produce(root: &Path, check: bool, inspect: bool) -> Result<(), String> {
     let (model, source) = closed_model(root)?;
-    validate_semantic_contracts(root, &model, inspect)?;
+    validate_semantic_contracts(root, &model, inspect)
+        .map_err(|error| format!("{error}; closed binding graph digest {}", model.graph.digest()))?;
     if inspect {
         return Ok(());
     }
@@ -546,8 +547,21 @@ mod shard_tests {
                 "CommittedRecipeOrigin".to_owned(),
             ])
         );
-        let shared = action.difference(&local).cloned().collect::<BTreeSet<_>>();
+        let previous_shared = action.difference(&local).cloned().collect::<BTreeSet<_>>();
+        let shared = crate::shared_seed::types(&model).unwrap();
         let retained = all.difference(&shared).cloned().collect::<BTreeSet<_>>();
+        let moved = shared.difference(&previous_shared).cloned().collect::<BTreeSet<_>>();
+        assert_eq!(
+            moved,
+            model
+                .closure_from(&["GameTaskRevokeAndCloseV2"])
+                .unwrap()
+                .into_iter()
+                .filter(|name| name != "DecimalU64" && !previous_shared.contains(name))
+                .collect()
+        );
+        assert_eq!(moved.len(), 7);
+        assert!(previous_shared.is_subset(&shared));
         assert_eq!(all, action.union(&other).cloned().collect::<BTreeSet<_>>());
         assert!(shared.contains("Action"));
         assert!(shared.contains("GovernanceAuthorizationV1"));
@@ -569,6 +583,14 @@ mod shard_tests {
             Some(&true)
         );
         assert!(bridges.keys().all(|path| !path.starts_with("crate::")));
+        assert_eq!(
+            bridges.get("oasis7_agent_api::game::GameTaskRevokeAndCloseV2"),
+            Some(&true)
+        );
+        assert_eq!(
+            bridges.get("oasis7_agent_api::game::GameTaskFenceV1"),
+            Some(&true)
+        );
         let emitted = crate::shared_bridge::emit(&model).unwrap();
         let index = std::fs::read_to_string(
             root.join("crates/oasis7_world_state/src/action_reader/generated.rs"),
