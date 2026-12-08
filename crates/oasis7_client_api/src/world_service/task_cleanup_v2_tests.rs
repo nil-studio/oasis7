@@ -218,3 +218,137 @@ fn cleanup_v2_node_signature_is_strict_even_when_legacy_equation_accepts() {
     .unwrap();
     assert!(verify_cleanup_observation_v2(&request, &weak, &weak_key).is_err());
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn strict_paid_cleanup_catalog_preserves_signed_request_and_rejects_old_packets() {
+    use crate::consensus_action_wire::{
+        CleanupPayloadEnvelopeV1, ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope,
+        decode_paid_cleanup_consensus_payload_v1,
+    };
+    use oasis7_proto::{
+        budgeted_cbor::DecodeError,
+        memory_budget::{MemoryBudget, MemoryClass, ReservedValue},
+    };
+    use oasis7_wasm_abi::{CanonicalCborWorkV1, encode_canonical_cbor};
+
+    fn allowance() -> CanonicalCborWorkV1 {
+        CanonicalCborWorkV1 {
+            visits_remaining: 1_000_000,
+            bytes_remaining: 16 << 20,
+            max_depth: 64,
+            max_map_keys: 256,
+            max_key_bytes: 4096,
+        }
+    }
+    fn raw(memory: &MemoryBudget, bytes: &[u8]) -> ReservedValue<Vec<u8>> {
+        let fee = memory.reserve(bytes.len(), MemoryClass::Ordinary).unwrap();
+        let mut value = Vec::new();
+        value.try_reserve_exact(bytes.len()).unwrap();
+        assert_eq!(value.capacity(), bytes.len());
+        value.extend_from_slice(bytes);
+        fee.retain(value)
+    }
+
+    let (lookup, _, _) = fixture();
+    let memory = MemoryBudget::new(16 << 20, 0).unwrap();
+    let expected: CleanupPayloadEnvelopeV1 = ConsensusActionPayloadEnvelope {
+        version: 1,
+        gameplay_submission_origin: None,
+        auth: None,
+        body: ConsensusActionPayloadBody::WorldCleanupV2 {
+            request: lookup.submitted,
+        },
+    };
+    let canonical = encode_canonical_cbor(&expected).unwrap();
+    let charged = raw(&memory, &canonical);
+    let paid = decode_paid_cleanup_consensus_payload_v1(
+        &charged,
+        &memory,
+        &mut allowance(),
+        &mut || false,
+        16 << 20,
+    )
+    .unwrap();
+    assert_eq!(paid.value(), &expected);
+    let ConsensusActionPayloadBody::WorldCleanupV2 { request } = &paid.value().body else {
+        panic!("expected complete cleanup request");
+    };
+    request.verify_owner_signature().unwrap();
+    assert!(paid.uses_budget(&memory));
+    assert_eq!(
+        memory.used(),
+        charged.reserved_bytes() + paid.reserved_bytes()
+    );
+    drop(paid);
+    assert_eq!(memory.used(), charged.reserved_bytes());
+    drop(charged);
+    assert_eq!(memory.used(), 0);
+
+    let old = serde_cbor::to_vec(&expected).unwrap();
+    assert_ne!(canonical, old);
+    let mut cases = vec![old];
+    let json = serde_json::to_value(&expected).unwrap();
+    for change in 0..6 {
+        let mut invalid = json.clone();
+        match change {
+            0 => invalid["version"] = serde_json::json!(2),
+            1 => invalid["auth"] = serde_json::Value::Null,
+            2 => invalid["gameplay_submission_origin"] = serde_json::Value::Null,
+            3 => invalid["body"]["data"]["request"]["unknown"] = serde_json::json!(true),
+            4 => {
+                invalid["body"]["data"]["request"]["original"]["request"]["permitted_branches"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("own_stop_intent");
+            }
+            _ => {
+                invalid["body"]["data"]["request"]["original"]["request"]["signer_nonce"] =
+                    serde_json::json!("01");
+            }
+        }
+        cases.push(encode_canonical_cbor(&invalid).unwrap());
+    }
+    for bytes in cases {
+        let charged = raw(&memory, &bytes);
+        assert!(matches!(
+            decode_paid_cleanup_consensus_payload_v1(
+                &charged,
+                &memory,
+                &mut allowance(),
+                &mut || false,
+                16 << 20,
+            ),
+            Err(DecodeError::Invalid | DecodeError::Verify)
+        ));
+        assert_eq!(memory.used(), charged.reserved_bytes());
+        drop(charged);
+        assert_eq!(memory.used(), 0);
+    }
+    let charged = raw(&memory, &canonical);
+    assert!(matches!(
+        decode_paid_cleanup_consensus_payload_v1(
+            &charged,
+            &memory,
+            &mut allowance(),
+            &mut || true,
+            16 << 20,
+        ),
+        Err(DecodeError::Cancelled)
+    ));
+    let other = MemoryBudget::new(16 << 20, 0).unwrap();
+    assert!(matches!(
+        decode_paid_cleanup_consensus_payload_v1(
+            &charged,
+            &other,
+            &mut allowance(),
+            &mut || false,
+            16 << 20,
+        ),
+        Err(DecodeError::Memory)
+    ));
+    assert_eq!(other.used(), 0);
+    assert_eq!(memory.used(), charged.reserved_bytes());
+    drop(charged);
+    assert_eq!(memory.used(), 0);
+}
