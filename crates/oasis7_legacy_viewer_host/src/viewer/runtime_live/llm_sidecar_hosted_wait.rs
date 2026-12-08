@@ -506,8 +506,10 @@ impl RuntimeLlmSidecar {
         }
         #[cfg(any(test, feature = "test_tier_required"))]
         let mut test_persist_attempted = false;
+        #[cfg(not(any(test, feature = "test_tier_required")))]
+        let persisted = self.persist_provider_lineage();
+        #[cfg(any(test, feature = "test_tier_required"))]
         let persisted = (|| {
-            #[cfg(any(test, feature = "test_tier_required"))]
             if let Some((root, before)) = &test_capture {
                 let staged = self.test_wait_capture_state(&test_agent)?;
                 Self::test_write_wait_cleanup_file(

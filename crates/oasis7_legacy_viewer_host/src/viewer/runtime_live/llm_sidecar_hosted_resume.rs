@@ -552,8 +552,10 @@ impl RuntimeLlmSidecar {
         // of the original Resume become visible together.
         #[cfg(any(test, feature = "test_tier_required"))]
         let mut test_persist_attempted = false;
+        #[cfg(not(any(test, feature = "test_tier_required")))]
+        let persisted = self.persist_provider_lineage();
+        #[cfg(any(test, feature = "test_tier_required"))]
         let persisted = (|| {
-            #[cfg(any(test, feature = "test_tier_required"))]
             if let Some((root, before)) = &test_handoff {
                 let staged = self.test_resume_handoff_state()?;
                 Self::test_write_resume_handoff_file(

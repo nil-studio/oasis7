@@ -87,6 +87,10 @@ fn coherence_refresh_target_valid(
 }
 
 #[derive(Clone, Copy)]
+#[cfg_attr(
+    not(any(test, feature = "test_tier_required")),
+    expect(dead_code, reason = "coherence trace fields are consumed only by test-tier diagnostics")
+)]
 pub(super) struct WorldServiceCoherenceTraceContext {
     pub(super) caller_phase: &'static str,
     pub(super) request_kind: &'static str,
