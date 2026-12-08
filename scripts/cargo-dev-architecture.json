@@ -1305,6 +1305,9 @@
           "name": "oasis7_private_fs"
         },
         {
+          "name": "oasis7_transport_storage"
+        },
+        {
           "name": "oasis7_runtime_host"
         },
         {
@@ -1518,6 +1521,9 @@
           "name": "oasis7_private_fs"
         },
         {
+          "name": "oasis7_transport_storage"
+        },
+        {
           "name": "oasis7_runtime_host"
         },
         {
@@ -1729,6 +1735,9 @@
         },
         {
           "name": "oasis7_private_fs"
+        },
+        {
+          "name": "oasis7_transport_storage"
         },
         {
           "name": "oasis7_runtime_host"

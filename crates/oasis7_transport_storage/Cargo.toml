@@ -1,0 +1,8 @@
+[package]
+name = "oasis7_transport_storage"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+
+[dependencies]
+oasis7_proto = { path = "../oasis7_proto" }

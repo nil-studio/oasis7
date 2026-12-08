@@ -6460,6 +6460,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "oasis7_transport_storage"
+version = "0.1.0"
+dependencies = [
+ "oasis7_proto",
+]
+
+[[package]]
 name = "oasis7_viewer_codec"
 version = "0.1.0"
 dependencies = [
