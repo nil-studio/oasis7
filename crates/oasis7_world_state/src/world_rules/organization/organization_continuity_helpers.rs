@@ -92,28 +92,6 @@ pub fn controller_binding_for(
     })
 }
 
-/// Returns false when any current member cannot be resolved or shares the
-/// counterparty's player or root controller. Membership is read from the live
-/// alliance, so joining after source registration invalidates externality.
-pub fn counterparty_is_external_to_current_members(
-    state: &WorldState,
-    organization_id: &str,
-    counterparty_agent_id: &str,
-) -> bool {
-    let Some(alliance) = state.alliances.get(organization_id) else {
-        return false;
-    };
-    let Ok(counterparty) = controller_binding_for(state, counterparty_agent_id) else {
-        return false;
-    };
-    alliance.members.iter().all(|member| {
-        controller_binding_for(state, member).is_ok_and(|binding| {
-            binding.player_id != counterparty.player_id
-                && binding.root_agent_id != counterparty.root_agent_id
-        })
-    })
-}
-
 pub fn controller_binding_matches(
     state: &WorldState,
     registration: &OrganizationRegistrationV1,

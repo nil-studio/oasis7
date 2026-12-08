@@ -31,7 +31,7 @@ mod recorded;
 // dark: #8600
 #[allow(dead_code)]
 #[path = "paged_tick.rs"]
-mod tick;
+pub(in crate::world) mod tick;
 use crate::world::World;
 use crate::world::paged_actions::effects::{PreparedAuditData, ReceiptAllocations};
 pub(in crate::world) use event_memory::{
