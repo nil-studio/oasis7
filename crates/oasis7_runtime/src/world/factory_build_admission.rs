@@ -196,16 +196,13 @@ pub(super) fn paid_factory_note<C: FnMut() -> bool>(
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> PaidResult<(String, MemoryReservation)> {
-    let length = measure_note(format_args!("{reason}"), |visits, bytes| {
-        ctx.charge_work(visits, u64::try_from(bytes).map_err(|_| invalid())?)?;
-        Ok(())
-    })?;
-    if length > maximum {
-        return Err(invalid());
-    }
-    let fee = ctx.memory_budget().reserve(length, MemoryClass::Ordinary)?;
-    let note = write_note(format_args!("{reason}"), length, fee)?;
-    Ok((note.text, note._fee))
+    paid_diagnostic::prepare(
+        format_args!("{reason}"),
+        0,
+        maximum,
+        DIAGNOSTIC_ALLOCATION,
+        ctx,
+    )
 }
 
 pub(super) fn paid_build_replay_error<C: FnMut() -> bool>(
