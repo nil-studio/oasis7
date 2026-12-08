@@ -84,27 +84,27 @@ fn pay_material_replay<C: FnMut() -> bool>(
         ctx.charge_work(probes as u64, bytes as u64)?;
         Ok::<_, PagedActionError>(())
     };
-    let empty = BTreeMap::new();
-    pay_ledger(
-        &MaterialLedgerId::World,
-        replay.material_balances.len(),
-        ctx,
-    )?;
-    pay_ledger(&MaterialLedgerId::World, base.material_ledgers.len(), ctx)?;
-    let world_update = replay
-        .material_balances
-        .get(&MaterialLedgerId::World)
-        .unwrap_or(&empty);
-    pay_string_map(replay.normalized_world, world_update, ctx)?;
-    pay_string_map(replay.normalized_world, world_update, ctx)?;
+    let empty_balances = BTreeMap::new();
+    if let Some(normalized_world) = replay.normalized_world {
+        let empty_edits = BTreeMap::new();
+        pay_ledger(
+            &MaterialLedgerId::World,
+            replay.material_balances.len(),
+            ctx,
+        )?;
+        pay_ledger(&MaterialLedgerId::World, base.material_ledgers.len(), ctx)?;
+        let world_update = replay
+            .material_balances
+            .get(&MaterialLedgerId::World)
+            .unwrap_or(&empty_edits);
+        pay_string_map(normalized_world, world_update, ctx)?;
+        pay_string_map(normalized_world, world_update, ctx)?;
+    }
     for (id, changes) in replay.material_balances {
         pay_ledger(id, base.material_ledgers.len(), ctx)?;
-        if id != &MaterialLedgerId::World {
-            pay_string_map(
-                base.material_ledgers.get(id).unwrap_or(&empty),
-                changes,
-                ctx,
-            )?;
+        if id != &MaterialLedgerId::World || replay.normalized_world.is_none() {
+            let before = base.material_ledgers.get(id).unwrap_or(&empty_balances);
+            pay_string_map(before, changes, ctx)?;
         }
     }
     for id in base.material_ledgers.keys() {

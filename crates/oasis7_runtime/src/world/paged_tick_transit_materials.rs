@@ -17,6 +17,10 @@ pub(super) struct SparseMaterials {
 }
 
 impl SparseMaterials {
+    pub(super) fn has_edits(&self) -> bool {
+        !self.rows.is_empty()
+    }
+
     pub(super) fn normalized(&self) -> bool {
         self.normalized
     }

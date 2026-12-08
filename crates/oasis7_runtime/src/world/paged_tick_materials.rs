@@ -75,7 +75,7 @@ impl<'a> MaterialRows<'a> {
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<bool> {
         self.qualify(ctx)?;
-        Ok(self.sparse.normalized())
+        Ok(self.sparse.normalized() || self.sparse.has_edits())
     }
 
     pub(super) fn projection<C: FnMut() -> bool>(

@@ -38,6 +38,27 @@ fn paid_prefix_root_matches_native_clock_and_latest_manifest() {
         );
     }
 
+    let ledger = crate::MaterialLedgerId::agent("raw-material-owner");
+    let raw = control
+        .with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                frame
+                    .materials
+                    .prepare_raw_agent_material_write(&ledger, "ore", 0, 8 << 20, ctx)
+            })
+        })
+        .unwrap();
+    raw.apply(&mut frame.materials);
+    hot.state
+        .material_ledgers
+        .entry(ledger)
+        .or_default()
+        .insert("ore".into(), 0);
+    {
+        let root = frame.prefix_state_root(8 << 20).unwrap();
+        assert_eq!(&*root, &hot.current_state_root_hash().unwrap());
+    }
+
     let manifest = Manifest {
         version: 101,
         content: serde_json::json!({"events": [{"rule": "new state"}]}),
