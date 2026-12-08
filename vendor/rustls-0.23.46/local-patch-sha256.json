@@ -5,6 +5,7 @@
   "src/conn/unbuffered.rs": "614987ee65bbcb0cbe39c350c0baeec2e404d6df588dde0ac216cca87c95d852",
   "src/crypto/cipher.rs": "16dbe29beea70757fffc96801e6d8903892c884f781171c1a38a384d07663470",
   "src/crypto/ring/tls13.rs": "34bd42da0715a727fa6b933d89607086bab01b81bb51927fa35e43e7cf261380",
+  "src/hash_hs.rs": "69ef6e024a2e6a0080bf055eb6a1f1c690d9569179f9b07b0aa00a563e758436",
   "src/lib.rs": "735137c07fcce2b9dc09bcef8f1e0ecc76630c9b7a4af1eb4d5d308d70e47bf3",
   "src/msgs/deframer/buffers.rs": "11eef4ca267127b578327964fb9e051e44418eb26f81b184f083edfd286d4449",
   "src/msgs/deframer/handshake.rs": "60067ac4607e1e01b122abd792a89d1b80ff11d035024c7245ba03d7f35b08cc",

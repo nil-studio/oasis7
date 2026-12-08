@@ -3,6 +3,7 @@ use alloc::vec::Vec;
 use core::mem;
 
 use crate::crypto::hash;
+use crate::enums::HandshakeType;
 use crate::msgs::codec::Codec;
 use crate::msgs::enums::HashAlgorithm;
 use crate::msgs::handshake::HandshakeMessagePayload;
@@ -148,10 +149,15 @@ impl HandshakeHash {
 
         let old_ctx = mem::replace(ctx, self.provider.start());
         let old_hash = old_ctx.finish();
-        let old_handshake_hash_msg =
-            HandshakeMessagePayload::build_handshake_hash(old_hash.as_ref());
-
-        self.add_raw(&old_handshake_hash_msg.get_encoding());
+        let digest = old_hash.as_ref();
+        let mut message = [0; 4 + hash::Output::MAX_LEN];
+        message[0] = HandshakeType::MessageHash.into();
+        // Hash outputs are at most 64 bytes, so only the low byte of the
+        // three-byte handshake payload length is nonzero.
+        message[3] = digest.len() as u8;
+        let used = 4 + digest.len();
+        message[4..used].copy_from_slice(digest);
+        self.add_raw(&message[..used]);
     }
 
     /// Get the current hash value.
@@ -207,6 +213,29 @@ mod tests {
         assert_eq!(h[1], 0x6a);
         assert_eq!(h[2], 0x18);
         assert_eq!(h[3], 0x5c);
+    }
+
+    #[test]
+    fn rolling_up_the_retry_transcript_matches_the_message_hash_codec() {
+        use super::provider::hash::SHA384;
+
+        for algorithm in [&SHA256, &SHA384] {
+            let first_hello = b"first ClientHello";
+            let old_hash = algorithm.hash(first_hello);
+            let expected = HandshakeMessagePayload::build_handshake_hash(old_hash.as_ref())
+                .get_encoding();
+
+            let mut buffer = HandshakeHashBuffer::new();
+            buffer.set_client_auth_enabled();
+            let mut transcript = buffer.start_hash(algorithm);
+            transcript.add(first_hello);
+            transcript.rollup_for_hrr();
+
+            assert_eq!(transcript.current_hash().as_ref(), algorithm.hash(&expected).as_ref());
+            let retained = transcript.client_auth.unwrap();
+            assert_eq!(&retained[..first_hello.len()], first_hello);
+            assert_eq!(&retained[first_hello.len()..], &expected);
+        }
     }
 
     #[test]
