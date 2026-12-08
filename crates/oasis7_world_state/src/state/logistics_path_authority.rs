@@ -30,6 +30,12 @@ pub trait RecipePathSource<'view> {
     fn charge_work(&mut self, visits: u64, bytes: u64) -> Result<(), Self::Error>;
     fn reserve(&mut self, bytes: usize) -> Result<Self::Reservation, Self::Error>;
     fn path(&mut self, id: &str) -> Result<Option<&'view LogisticsPathAuthorityV1>, Self::Error>;
+
+    /// Read the latest paid residual for this outer completed-path key.
+    /// Immutable provenance remains borrowed from the original path.
+    fn remaining(&mut self, _: &str, committed: i64) -> Result<i64, Self::Error> {
+        Ok(committed)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -306,13 +312,16 @@ pub fn plan_recipe_path_amounts<'a, 'view, S: RecipePathSource<'view>>(
         let &(kind, requested) = required_by_kind
             .get(&kind)
             .ok_or(PathRejection::Material(id))?;
-        if path.settled_amount < 0
-            || path.remaining_recipe_amount < 0
-            || path.remaining_recipe_amount > path.settled_amount
-        {
+        if path.settled_amount < 0 {
             return Err(PathRejection::Quantity(id).into());
         }
-        if path.remaining_recipe_amount == 0 {
+        let available = source
+            .remaining(id, path.remaining_recipe_amount)
+            .map_err(Source)?;
+        if available < 0 || available > path.settled_amount {
+            return Err(PathRejection::Quantity(id).into());
+        }
+        if available == 0 {
             return Err(PathRejection::Exhausted(id).into());
         }
         if !submitted_routes.is_empty() {
@@ -329,7 +338,7 @@ pub fn plan_recipe_path_amounts<'a, 'view, S: RecipePathSource<'view>>(
             kind: Kind(kind),
             id,
             requested,
-            available: path.remaining_recipe_amount,
+            available,
             allocated: 0,
         });
     }
