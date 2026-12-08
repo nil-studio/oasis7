@@ -58,7 +58,7 @@ pub(crate) fn prepare_staged_tick(
     let target_tick = match &entrypoint {
         StagedTickEntrypoint::Ordinary | StagedTickEntrypoint::WithModules { .. } => {
             world.reject_ordinary_step_during_formal_execution()?;
-            world.state.time.saturating_add(1)
+            TickClockDelta::ordinary_after(world.state.time).time()
         }
         StagedTickEntrypoint::CommittedContext { context, .. }
         | StagedTickEntrypoint::ProductValidationResume { context, .. } => context.height,
@@ -72,7 +72,7 @@ pub(crate) fn prepare_staged_tick(
             Some(*NextTickClock.prepare(tx.view(), tx.context())?.delta())
         }
         StagedTickEntrypoint::CommittedContext { context, .. }
-            if context.height == world.state.time.saturating_add(1) =>
+            if context.height == TickClockDelta::ordinary_after(world.state.time).time() =>
         {
             Some(*NextTickClock.prepare(tx.view(), tx.context())?.delta())
         }

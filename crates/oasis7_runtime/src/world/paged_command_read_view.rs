@@ -66,7 +66,7 @@ fn final_updates<V, C: FnMut() -> bool>(
     Ok(Some(result))
 }
 #[derive(Default)]
-struct LatestMapFee {
+pub(super) struct LatestMapFee {
     bytes: usize,
     fee: Option<MemoryReservation>,
 }
@@ -114,7 +114,7 @@ impl CommandAuthorizationUpdates {
         Ok(())
     }
 }
-fn latest<V, C: FnMut() -> bool>(
+pub(super) fn latest<V, C: FnMut() -> bool>(
     target: &mut BTreeMap<String, Update<V>>,
     retained: &mut LatestMapFee,
     mut update: Update<V>,

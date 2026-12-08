@@ -28,6 +28,10 @@ mod prepare;
 pub(in crate::world) mod read_view;
 #[path = "paged_command_recorded.rs"]
 mod recorded;
+// dark: #8600
+#[allow(dead_code)]
+#[path = "paged_tick.rs"]
+mod tick;
 use crate::world::World;
 use crate::world::paged_actions::effects::{PreparedAuditData, ReceiptAllocations};
 pub(in crate::world) use event_memory::{

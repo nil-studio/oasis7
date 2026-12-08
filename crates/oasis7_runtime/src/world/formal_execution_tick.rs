@@ -12,18 +12,19 @@ impl World {
         &self.builtin_release_manifest
     }
 
-    pub(super) fn reject_ordinary_step_during_formal_execution(&self) -> Result<(), WorldError> {
+    pub(super) fn ordinary_step_rejection_reason(&self) -> Option<&'static str> {
         if self.bft_governance_execution_in_progress() {
-            return Err(invalid(
-                "BFT successor requires its exact committed context step",
-            ));
+            return Some("BFT successor requires its exact committed context step");
         }
         if self.formal_execution_tick.is_some() {
-            return Err(invalid(
-                "formal successor requires its exact committed context step",
-            ));
+            return Some("formal successor requires its exact committed context step");
         }
-        Ok(())
+        None
+    }
+
+    pub(super) fn reject_ordinary_step_during_formal_execution(&self) -> Result<(), WorldError> {
+        self.ordinary_step_rejection_reason()
+            .map_or(Ok(()), |reason| Err(invalid(reason)))
     }
     pub fn begin_formal_execution_tick(
         &mut self,

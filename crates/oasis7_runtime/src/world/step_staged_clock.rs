@@ -19,6 +19,20 @@ pub(crate) struct TickClockDelta {
     next_tick: u64,
 }
 
+impl TickClockDelta {
+    /// The ordinary step's existing clock rule, shared by both execution
+    /// backends. This value alone conveys no parent or execution qualification.
+    pub(in crate::world) fn ordinary_after(before: u64) -> Self {
+        Self {
+            next_tick: before.saturating_add(1),
+        }
+    }
+
+    pub(in crate::world) fn time(self) -> u64 {
+        self.next_tick
+    }
+}
+
 impl SubsystemDelta for TickClockDelta {
     fn apply_infallible(self, ctx: &mut RootInstallContext<'_>) {
         ctx.state_mut().time = self.next_tick;
@@ -33,7 +47,8 @@ impl StagedTransition for NextTickClock {
         view: &BorrowedWorldView<'_>,
         ctx: &TransitionContext,
     ) -> Result<PreparedStagedCommit<Self::Delta>, TransitionReject> {
-        let next_tick = view.world().state().time.saturating_add(1);
+        let clock = TickClockDelta::ordinary_after(view.world().state().time);
+        let next_tick = clock.time();
         if ctx.tick != next_tick {
             return Err(WorldError::DistributedValidationFailed {
                 reason: format!(
@@ -46,7 +61,7 @@ impl StagedTransition for NextTickClock {
         Ok(PreparedStagedCommit::new(
             view.base_head().clone(),
             None,
-            TickClockDelta { next_tick },
+            clock,
         ))
     }
 }
@@ -56,6 +71,13 @@ mod tests {
     use super::super::transition::DurableCommitConfirmation;
     use super::*;
     use crate::world::World;
+
+    #[test]
+    fn ordinary_clock_preserves_saturated_tick_at_integer_boundary() {
+        for (before, expected) in [(0, 1), (u64::MAX - 1, u64::MAX), (u64::MAX, u64::MAX)] {
+            assert_eq!(TickClockDelta::ordinary_after(before).time(), expected);
+        }
+    }
 
     #[test]
     fn next_tick_stages_without_mutation_and_installs_only_after_confirmation() {

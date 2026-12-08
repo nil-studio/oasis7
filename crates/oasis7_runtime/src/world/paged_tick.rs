@@ -1,0 +1,289 @@
+//! Private Actor data preparation for the ordinary paid Tick.
+use super::super::{PagedActionError, PagedActionWorld};
+use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+use crate::world::effect_event_stage::StageError;
+use crate::world::step_staged_clock::TickClockDelta;
+use crate::{Action, ActionEnvelope, DomainEvent};
+#[cfg(test)]
+use oasis7_agent_api::world_action::GeoPos;
+use oasis7_formal_protocol::{
+    incremental_state::MerkleNodeReader,
+    incremental_value::{ValueNodeReader, ValueNodeWriter},
+};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, ReservedValue};
+use oasis7_world_state::{
+    control_page_cbor::{
+        ControlPageContext, OwnedTickDomainEvent, OwnedTickEnvelope, consume_indexed_action_front,
+        read_action_owner_metadata, read_effect_owner_metadata,
+    },
+    state::core_policy_transition::BodyScalarChange,
+};
+use std::mem::size_of;
+
+#[path = "paged_tick_agents.rs"]
+mod agents;
+#[path = "paged_tick_body_actions.rs"]
+mod body_actions;
+#[path = "paged_tick_core_actions.rs"]
+mod core_actions;
+#[path = "paged_tick_expand_actions.rs"]
+mod expand_actions;
+
+struct FrontData {
+    original: ReservedValue<ActionEnvelope>,
+}
+
+struct PreparedActorBody {
+    action_id: u64,
+    body: OwnedTickDomainEvent,
+    pool: MemoryBudget,
+}
+
+impl PreparedActorBody {
+    fn event(&self) -> &DomainEvent {
+        self.body.value()
+    }
+}
+
+struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
+    control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
+    clock: TickClockDelta,
+    agents: agents::AgentRows<'frame>,
+    _fee: MemoryReservation,
+}
+
+impl<'frame, 'io, 'parent, 'ctx, R, W, C> TickFrame<'frame, 'io, 'parent, 'ctx, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    fn begin(
+        owner: &'frame PagedActionWorld<R>,
+        control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
+    ) -> Result<Self, PagedActionError> {
+        let state = owner.state();
+        let (clock, fee) = control.with_io(|tx, source, _, ctx| {
+            tx.contribute(|tx| {
+                ctx.contribute(|ctx| {
+                    ctx.qualify_owned_control_allocations()?;
+                    if let Some(reason) = state.world.ordinary_step_rejection_reason() {
+                        let bytes = size_of::<crate::WorldError>()
+                            .checked_add(reason.len())
+                            .ok_or(PagedActionError::Invalid("tick rejection allocation"))?;
+                        ctx.charge_work(1, bytes as u64)?;
+                        let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+                        return Err(StageError::PaidWorld {
+                            error: crate::WorldError::DistributedValidationFailed {
+                                reason: reason.to_owned(),
+                            },
+                            _fee: fee,
+                        }
+                        .into());
+                    }
+                    owner.reject_unvalidated_control_prefix(tx, ctx)?;
+                    if !tx.uses_budget(ctx.memory_budget())
+                        || !state.memory.same_pool(ctx.memory_budget())
+                        || tx.parent_fence().parent_roots != ctx.root_digest(&state.roots)?
+                        || state.roots.simulation_tick != state.world.state.time
+                    {
+                        return Err(PagedActionError::Invalid("tick parent/clock/pool"));
+                    }
+                    let effects = state.effects.ok_or(PagedActionError::Invalid(
+                        "Effects profile not bootstrapped",
+                    ))?;
+                    if read_effect_owner_metadata(tx, source, ctx)? != effects
+                        || read_action_owner_metadata(tx, source, ctx)? != owner.metadata()
+                    {
+                        return Err(PagedActionError::Invalid("tick allocator/cache"));
+                    }
+                    tx.claim_world_event_counter()?;
+                    ctx.charge_work(1, 0)?;
+                    let fee = ctx
+                        .memory_budget()
+                        .reserve(size_of::<Self>(), MemoryClass::Ordinary)?;
+                    Ok((TickClockDelta::ordinary_after(state.world.state.time), fee))
+                })
+            })
+        })?;
+        Ok(Self {
+            control,
+            clock,
+            agents: agents::AgentRows::new(&state.world),
+            _fee: fee,
+        })
+    }
+
+    fn contribute<T>(
+        &self,
+        f: impl FnOnce(&mut ControlPageContext<'ctx, C>) -> Result<T, PagedActionError>,
+    ) -> Result<T, PagedActionError> {
+        self.control
+            .with_io(|tx, _, _, ctx| tx.contribute(|_| ctx.contribute(f)))
+    }
+
+    fn next_front(&self, maximum: usize) -> Result<Option<FrontData>, PagedActionError> {
+        self.control
+            .with_control(|tx, source, sink, ctx| {
+                consume_indexed_action_front(tx, source, sink, ctx, maximum)
+            })
+            .map(|front| front.map(|original| FrontData { original }))
+            .map_err(Into::into)
+    }
+
+    /// Prepare only Actor bodies after common admission and optional Rule
+    /// modification. The complete driver still owns eligibility and publication.
+    fn prepare_actor(
+        &self,
+        front: &FrontData,
+        rewritten: Option<&OwnedTickEnvelope>,
+        forbidden_locations: &[String],
+        maximum: usize,
+    ) -> Result<Option<PreparedActorBody>, PagedActionError> {
+        let original = &front.original;
+        let pool = self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            if !original.uses_budget(ctx.memory_budget())
+                || rewritten.is_some_and(|envelope| {
+                    !envelope.uses_budget(ctx.memory_budget())
+                        || envelope.envelope().id != original.id
+                })
+            {
+                return Err(PagedActionError::Invalid("actor dispatch source"));
+            }
+            Ok(ctx.memory_budget().clone())
+        })?;
+        let envelope: &ActionEnvelope = rewritten.map_or(original, OwnedTickEnvelope::envelope);
+        let action_id = envelope.id;
+        if let Some(core) = self.prepare_core_actor_body(envelope, forbidden_locations, maximum)? {
+            return Ok(Some(PreparedActorBody {
+                action_id,
+                body: core.into_domain(),
+                pool,
+            }));
+        }
+        let body = match &envelope.action {
+            Action::EmitBodyAttributes {
+                agent_id,
+                view,
+                reason,
+            } => {
+                self.prepare_body_attributes_event(envelope.id, agent_id, view, reason, maximum)?
+            }
+            Action::ExpandBodyInterface {
+                agent_id,
+                interface_module_item_id,
+            } => self.prepare_body_interface_expansion_event(
+                envelope.id,
+                agent_id,
+                interface_module_item_id,
+                maximum,
+            )?,
+            _ => return Ok(None),
+        };
+        Ok(Some(PreparedActorBody {
+            action_id,
+            body,
+            pool,
+        }))
+    }
+
+    /// Apply the fields of an admitted Actor body to the latest candidate.
+    /// Journal and material publication remain with the ordinary Tick driver.
+    fn contribute_actor_fields(
+        &mut self,
+        prepared: PreparedActorBody,
+        maximum: usize,
+    ) -> Result<OwnedTickDomainEvent, PagedActionError> {
+        let now = self.clock.time();
+        let agents = &mut self.agents;
+        self.control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.contribute(|ctx| {
+                    ctx.qualify_owned_control_allocations()?;
+                    ctx.charge_work(1, 0)?;
+                    if !prepared.pool.same_pool(ctx.memory_budget()) {
+                        return Err(PagedActionError::Invalid("actor event source pool"));
+                    }
+                    let body = prepared.event();
+                    match body {
+                        DomainEvent::AgentRegistered { agent_id, pos, .. } => {
+                            agents.contribute_registration(agent_id, *pos, now, maximum, ctx)?;
+                        }
+                        DomainEvent::AgentMoved { agent_id, to, .. } => {
+                            agents.contribute_move(agent_id, *to, now, ctx)?;
+                        }
+                        DomainEvent::BodyAttributesUpdated { agent_id, view, .. } => {
+                            agents.contribute_body_scalars(
+                                agent_id,
+                                BodyScalarChange::Replace(view),
+                                now,
+                                ctx,
+                            )?;
+                        }
+                        DomainEvent::BodyAttributesRejected { agent_id, .. }
+                        | DomainEvent::BodyInterfaceExpandRejected { agent_id, .. } => {
+                            agents.contribute_body_scalars(
+                                agent_id,
+                                BodyScalarChange::Touch,
+                                now,
+                                ctx,
+                            )?;
+                        }
+                        DomainEvent::BodyInterfaceExpanded { agent_id, .. } => {
+                            let Some(read) = agents.read(agent_id, ctx)? else {
+                                agents.contribute_body_scalars(
+                                    agent_id,
+                                    BodyScalarChange::Touch,
+                                    now,
+                                    ctx,
+                                )?;
+                                return Err(PagedActionError::Invalid(
+                                    "body expansion target missing",
+                                ));
+                            };
+                            match ctx.prepare_tick_body_interface_expansion(
+                                read.body_state(),
+                                body,
+                                maximum,
+                            )? {
+                                Ok(state) => {
+                                    agents.contribute_body_state(agent_id, state, now, ctx)?
+                                }
+                                Err(reason) => expand_actions::reject_consumption(
+                                    agent_id, reason, maximum, ctx,
+                                )?,
+                            }
+                        }
+                        DomainEvent::ActionRejected { .. } => return Ok(()),
+                        _ => return Err(PagedActionError::Invalid("actor event family")),
+                    }
+                    agents.route_mailbox_data(body, maximum, ctx)
+                })
+            })
+        })?;
+        Ok(prepared.body)
+    }
+
+    #[cfg(test)]
+    fn contribute_registration(
+        &mut self,
+        id: &str,
+        pos: GeoPos,
+        maximum: usize,
+    ) -> Result<(), PagedActionError> {
+        self.control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                self.agents
+                    .contribute_registration(id, pos, self.clock.time(), maximum, ctx)
+            })
+        })
+    }
+
+    #[cfg(test)]
+    fn contribute_movement(&mut self, id: &str, to: GeoPos) -> Result<(), PagedActionError> {
+        self.control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| self.agents.contribute_move(id, to, self.clock.time(), ctx))
+        })
+    }
+}
