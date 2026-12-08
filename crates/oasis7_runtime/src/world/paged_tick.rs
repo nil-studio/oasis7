@@ -50,6 +50,9 @@ mod material_transit;
 mod materials;
 #[path = "paged_tick_product_validation.rs"]
 mod product_validation;
+// dark: #8600
+#[path = "paged_tick_organization.rs"]
+mod organization;
 #[path = "paged_tick_proposal_prepare.rs"]
 mod proposal_prepare;
 
@@ -81,6 +84,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     products: product_validation::ProductRows<'frame>,
     governance: governance_rows::GovernanceRows<'frame>,
     contracts: economic_contracts::ContractRows<'frame>,
+    organization: organization::OrganizationRows<'frame>,
     _fee: MemoryReservation,
 }
 
@@ -95,7 +99,7 @@ where
         control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
     ) -> Result<Self, PagedActionError> {
         let state = owner.state();
-        let (clock, governance, fee) = control.with_io(|tx, source, _, ctx| {
+        let (clock, governance, organization, fee) = control.with_io(|tx, source, _, ctx| {
             tx.contribute(|tx| {
                 ctx.contribute(|ctx| {
                     ctx.qualify_owned_control_allocations()?;
@@ -135,9 +139,15 @@ where
                         .memory_budget()
                         .reserve(size_of::<Self>(), MemoryClass::Ordinary)?;
                     let governance = governance_rows::GovernanceRows::new(&state.world, ctx)?;
+                    let organization = organization::OrganizationRows::new(
+                        &state.world,
+                        tx.parent_fence(),
+                        ctx,
+                    )?;
                     Ok((
                         TickClockDelta::ordinary_after(state.world.state.time),
                         governance,
+                        organization,
                         fee,
                     ))
                 })
@@ -158,6 +168,7 @@ where
             products: product_validation::ProductRows::new(&state.world.state, &state.memory),
             governance,
             contracts: economic_contracts::ContractRows::new(&state.world.state, &state.memory),
+            organization,
             _fee: fee,
         })
     }
