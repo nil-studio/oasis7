@@ -23,7 +23,7 @@ pub(super) struct Map<'a, 'e, 'v, T: ?Sized, A: CanonicalCborAllocator, C: FnMut
     rows: Vec<(ciborium::Value, ciborium::Value)>,
     pending: Option<Key<A::Charge>>,
     max_encoded_key_bytes: usize,
-    _rows: A::Charge,
+    index_charge: Option<A::Charge>,
 }
 
 // The fixed row layout and comparator do not depend on the map's source or
@@ -186,40 +186,69 @@ impl<'a, 'e, 'v, T: Serialize + ?Sized, A: CanonicalCborAllocator, C: FnMut() ->
         kind: Kind,
     ) -> Result<Self, Error> {
         engine.step()?;
-        let cap = engine.work.max_map_keys;
-        let metadata = cap
-            .checked_mul(
-                std::mem::size_of::<Key<A::Charge>>()
-                    + 2 * std::mem::size_of::<(ciborium::Value, ciborium::Value)>(),
-            )
-            .ok_or(Error::ResourceLimited("map metadata overflow"))?;
-        let charge = engine.allocator.reserve(metadata)?;
-        let mut keys = Vec::new();
-        let mut rows = Vec::new();
-        keys.try_reserve_exact(cap)
-            .map_err(|_| Error::ResourceLimited("map key allocation"))?;
-        rows.try_reserve_exact(cap)
-            .map_err(|_| Error::ResourceLimited("map rows allocation"))?;
-        if keys.capacity() > cap || rows.capacity() > cap {
-            return Err(Error::ResourceLimited("map capacity"));
-        }
         Ok(Self {
             engine,
             out,
             root,
             kind,
-            keys,
-            rows,
+            keys: Vec::new(),
+            rows: Vec::new(),
             pending: None,
             max_encoded_key_bytes: 0,
-            _rows: charge,
+            index_charge: None,
         })
     }
+
+    fn reserve_index_slot(&mut self) -> Result<(), Error> {
+        let capacity = self.keys.capacity().min(self.rows.capacity());
+        if self.keys.len() < capacity {
+            return Ok(());
+        }
+        // Serde length hints are advisory. Grow for the observed key and
+        // keep the configured entry limit independent of backing capacity.
+        let capacity = capacity
+            .saturating_mul(2)
+            .max(1)
+            .min(self.engine.work.max_map_keys);
+        let key_bytes = std::mem::size_of::<Key<A::Charge>>();
+        let row_bytes = std::mem::size_of::<(ciborium::Value, ciborium::Value)>();
+        let metadata = capacity
+            .checked_mul(key_bytes + 2 * row_bytes)
+            .ok_or(Error::ResourceLimited("map metadata overflow"))?;
+        // A reallocation may read and write both old backing stores.
+        let copy_bytes = self
+            .keys
+            .capacity()
+            .checked_mul(key_bytes)
+            .and_then(|keys| keys.checked_add(self.rows.capacity().checked_mul(row_bytes)?))
+            .and_then(|bytes| bytes.checked_mul(2))
+            .ok_or(Error::ResourceLimited("map index copy work"))?;
+        if copy_bytes != 0 {
+            self.engine.allocator.charge_work(0, copy_bytes as u64)?;
+        }
+        let charge = self.engine.allocator.reserve(metadata)?;
+        // Keep both reservations through reallocation. If only one Vec
+        // grows successfully, the new reservation still covers it on exit.
+        let old_charge = self.index_charge.replace(charge);
+        self.keys
+            .try_reserve_exact(capacity - self.keys.len())
+            .map_err(|_| Error::ResourceLimited("map key allocation"))?;
+        self.rows
+            .try_reserve_exact(capacity - self.rows.len())
+            .map_err(|_| Error::ResourceLimited("map rows allocation"))?;
+        if self.keys.capacity() != capacity || self.rows.capacity() != capacity {
+            return Err(Error::ResourceLimited("map capacity"));
+        }
+        drop(old_charge);
+        Ok(())
+    }
+
     fn push_key<K: Serialize + ?Sized>(&mut self, key: &K) -> Result<(), Error> {
         self.engine.step()?;
         if self.pending.is_some() || self.keys.len() >= self.engine.work.max_map_keys {
             return Err(Error::ResourceLimited("map keys/pending key"));
         }
+        self.reserve_index_slot()?;
         let encoded = self.engine.key(key)?;
         // Only bounded KEY models are permitted. Charge a conservative bound for
         // Value tree containers/string copies before parsing the already encoded key without tag interpretation.
