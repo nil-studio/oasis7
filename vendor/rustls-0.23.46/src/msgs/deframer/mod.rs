@@ -51,16 +51,7 @@ impl<'a> Iterator for DeframerIter<'a> {
         let (typ, version, len) = match read_opaque_message_header(&mut reader) {
             Ok(header) => header,
             Err(err) => {
-                let err = match err {
-                    MessageError::TooShortForHeader | MessageError::TooShortForLength => {
-                        return None;
-                    }
-                    MessageError::InvalidEmptyPayload => InvalidMessage::InvalidEmptyPayload,
-                    MessageError::MessageTooLarge => InvalidMessage::MessageTooLarge,
-                    MessageError::InvalidContentType => InvalidMessage::InvalidContentType,
-                    MessageError::UnknownProtocolVersion => InvalidMessage::UnknownProtocolVersion,
-                };
-                return Some(Err(err.into()));
+                return record_header_error(err).map(|error| Err(error.into()));
             }
         };
 
@@ -79,6 +70,34 @@ impl<'a> Iterator for DeframerIter<'a> {
             version,
             &mut consumed[HEADER_SIZE..],
         )))
+    }
+}
+
+/// Number of bytes in a TLS record header.
+pub const TLS_RECORD_HEADER_BYTES: usize = HEADER_SIZE;
+
+/// Return the full wire length of the first TLS record from its header.
+///
+/// A valid partial header returns `Ok(None)`. A malformed header returns the
+/// same error as the record deframer. The payload can still be incomplete when
+/// this returns a length. No payload is read, copied, or allocated.
+pub fn record_wire_len(header: &[u8]) -> Result<Option<usize>, InvalidMessage> {
+    match read_opaque_message_header(&mut Reader::init(header)) {
+        Ok((_, _, len)) => Ok(Some(HEADER_SIZE + usize::from(len))),
+        Err(error) => match record_header_error(error) {
+            Some(error) => Err(error),
+            None => Ok(None),
+        },
+    }
+}
+
+fn record_header_error(error: MessageError) -> Option<InvalidMessage> {
+    match error {
+        MessageError::TooShortForHeader | MessageError::TooShortForLength => None,
+        MessageError::InvalidEmptyPayload => Some(InvalidMessage::InvalidEmptyPayload),
+        MessageError::MessageTooLarge => Some(InvalidMessage::MessageTooLarge),
+        MessageError::InvalidContentType => Some(InvalidMessage::InvalidContentType),
+        MessageError::UnknownProtocolVersion => Some(InvalidMessage::UnknownProtocolVersion),
     }
 }
 
@@ -103,6 +122,47 @@ mod tests {
 
     use super::*;
     use crate::ContentType;
+
+    #[test]
+    fn unbuffered_wire_length_uses_the_record_deframer_header_contract() {
+        use crate::unbuffered::{TLS_RECORD_HEADER_BYTES, record_wire_len};
+
+        let mut record = [0x17, 0x03, 0x03, 0x00, 0x01, 0x42];
+        for length in 0..TLS_RECORD_HEADER_BYTES {
+            ::core::assert_eq!(record_wire_len(&record[..length]), Ok(None));
+        }
+        ::core::assert_eq!(
+            record_wire_len(&record[..TLS_RECORD_HEADER_BYTES]),
+            Ok(Some(6))
+        );
+        ::core::assert_eq!(record_wire_len(&record), Ok(Some(6)));
+        let mut deframer = DeframerIter::new(&mut record);
+        ::core::assert!(deframer.next().unwrap().is_ok());
+        ::core::assert_eq!(deframer.bytes_consumed(), 6);
+
+        ::core::assert_eq!(
+            record_wire_len(&[0x17, 0x03, 0x03, 0x47, 0xff]),
+            Ok(Some(18_436))
+        );
+        ::core::assert_eq!(record_wire_len(&[0x17, 0x03, 0x03, 0, 0]), Ok(Some(5)));
+        for (mut header, expected) in [
+            ([0xff, 0x03, 0x03, 0, 1], InvalidMessage::InvalidContentType),
+            (
+                [0x16, 0x01, 0x03, 0, 1],
+                InvalidMessage::UnknownProtocolVersion,
+            ),
+            (
+                [0x16, 0x03, 0x03, 0, 0],
+                InvalidMessage::InvalidEmptyPayload,
+            ),
+            ([0x17, 0x03, 0x03, 0x48, 0], InvalidMessage::MessageTooLarge),
+        ] {
+            ::core::assert_eq!(record_wire_len(&header), Err(expected));
+            let mut deframer = DeframerIter::new(&mut header);
+            ::core::assert_eq!(deframer.next().unwrap().err(), Some(expected.into()));
+            ::core::assert_eq!(deframer.bytes_consumed(), 0);
+        }
+    }
 
     #[test]
     fn iterator_empty_before_header_received() {
