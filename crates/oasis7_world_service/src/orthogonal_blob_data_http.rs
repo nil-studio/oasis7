@@ -380,7 +380,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             key,
             authority.original_digest(),
             supplied,
-            &mut output.deadline,
+            output.deadline_mut(),
         )?;
         let expected = ExpectedStorageReply::new(
             self.get.provider.identity().clone(),

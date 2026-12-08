@@ -1,6 +1,6 @@
 //! One admitted shared control allocation, with no separate Arc allocation.
-use super::{Backing, Error};
-use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
+use super::{Account, AllocationLease, Backing, Error};
+use oasis7_proto::memory_budget::{MemoryBudget, OrdinaryReservation};
 use std::{
     alloc::{Layout, alloc},
     mem::{ManuallyDrop, size_of},
@@ -13,7 +13,7 @@ use std::{
 struct Inner<T> {
     strong: AtomicUsize,
     value: ManuallyDrop<T>,
-    fee: ManuallyDrop<MemoryReservation>,
+    fee: ManuallyDrop<AllocationLease>,
 }
 
 /// Shares an already owned graph. Its root fee covers the actual control block
@@ -28,6 +28,13 @@ impl<T> Shared<T> {
     pub fn try_new<E>(
         budget: &MemoryBudget,
         value: T,
+        work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<Self, (Error<E>, T)> {
+        Self::try_new_in(&Account::from_parent(budget), value, work)
+    }
+    pub fn try_new_in<E>(
+        account: &Account,
+        value: T,
         mut work: impl FnMut(u64, u64) -> Result<(), E>,
     ) -> Result<Self, (Error<E>, T)> {
         let layout = Layout::new::<Inner<T>>();
@@ -37,18 +44,53 @@ impl<T> Shared<T> {
         if let Err(error) = work(1, write_work as u64) {
             return Err((Error::Work(error), value));
         }
-        let fee = match budget.reserve(layout.size(), MemoryClass::Ordinary) {
+        let fee = match account.acquire(layout, &mut work) {
             Ok(fee) => fee,
-            Err(cause) => {
+            Err(error) => return Err((error, value)),
+        };
+        Self::install(value, fee)
+    }
+    /// Native root allocation from an already Ordinary producer credit.
+    pub fn try_new_funded<E>(
+        parent: &MemoryBudget,
+        credit: &mut OrdinaryReservation,
+        value: T,
+        mut work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<Self, (Error<E>, T)> {
+        let layout = Layout::new::<Inner<T>>();
+        let Some(bytes) = layout
+            .size()
+            .checked_mul(2)
+            .and_then(|n| n.checked_add(4 * size_of::<AllocationLease>()))
+        else {
+            return Err((Error::Layout, value));
+        };
+        if let Err(error) = work(4, bytes as u64) {
+            return Err((Error::Work(error), value));
+        }
+        if !credit.uses_budget(parent) {
+            return Err((Error::ForeignPool, value));
+        }
+        let available = credit.bytes();
+        let fee = match credit.split(layout.size()) {
+            Ok(fee) => AllocationLease::from_ordinary(layout, fee),
+            Err(_) => {
                 return Err((
-                    Error::Memory {
-                        cause,
-                        class: MemoryClass::Ordinary,
+                    Error::Capacity {
+                        requested: layout.size(),
+                        available,
                     },
                     value,
                 ));
             }
         };
+        Self::install(value, fee)
+    }
+    fn install<E>(value: T, fee: AllocationLease) -> Result<Self, (Error<E>, T)> {
+        let layout = Layout::new::<Inner<T>>();
+        if fee.layout() != layout {
+            return Err((Error::Layout, value));
+        }
         // SAFETY: Inner includes an atomic count, so layout is nonzero. No
         // callbacks or panicking observation intervene before owner installation.
         let Some(ptr) = NonNull::new(unsafe { alloc(layout) }).map(NonNull::cast::<Inner<T>>)
@@ -64,6 +106,10 @@ impl<T> Shared<T> {
             })
         };
         Ok(Self { ptr })
+    }
+    #[cfg(target_os = "linux")]
+    pub(super) fn allocation_size() -> usize {
+        Layout::new::<Inner<T>>().size()
     }
     pub fn try_clone<E>(
         &self,
@@ -84,7 +130,7 @@ impl<T> Shared<T> {
     }
     pub fn root_uses_budget(&self, budget: &MemoryBudget) -> bool {
         // SAFETY: live handle; fee is immutable until the last reference drops.
-        unsafe { self.ptr.as_ref().fee.uses_budget(budget) }
+        unsafe { self.ptr.as_ref().fee.uses_parent(budget) }
     }
 }
 impl<T> Deref for Shared<T> {
@@ -118,6 +164,7 @@ impl<T> Drop for Shared<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oasis7_proto::memory_budget::MemoryClass;
     use std::convert::Infallible;
     fn work(_: u64, _: u64) -> Result<(), Infallible> {
         Ok(())
@@ -139,6 +186,80 @@ mod tests {
         drop(clone);
         assert_eq!(pool.used(), 0);
     }
+    #[test]
+    fn ordinary_producer_credit_funds_exact_shared_root_before_allocation() {
+        let n = Layout::new::<Inner<u64>>().size();
+        for available in [0, n - 1, n] {
+            let pool = MemoryBudget::new(4096, 0).unwrap();
+            let mut credit = pool.reserve_ordinary(available).unwrap();
+            let result = Shared::try_new_funded(&pool, &mut credit, 73u64, work);
+            if available < n {
+                assert!(
+                    matches!(result,Err((Error::Capacity {requested,available:actual},73)) if requested==n&&actual==available)
+                );
+                assert_eq!(credit.bytes(), available);
+                drop(credit);
+                assert_eq!(pool.used(), 0);
+            } else {
+                let value = result.unwrap();
+                assert_eq!(*value, 73);
+                assert_eq!(credit.bytes(), 0);
+                drop(credit);
+                assert_eq!(pool.used(), n);
+                drop(value);
+                assert_eq!(pool.used(), 0);
+            }
+        }
+    }
+    #[test]
+    fn foreign_or_cancelled_ordinary_credit_never_becomes_a_shared_root() {
+        let pool = MemoryBudget::new(4096, 0).unwrap();
+        let foreign = MemoryBudget::new(4096, 0).unwrap();
+        let n = Layout::new::<Inner<u64>>().size();
+        let mut credit = foreign.reserve_ordinary(n).unwrap();
+        assert!(matches!(
+            Shared::try_new_funded(&pool, &mut credit, 73u64, work),
+            Err((Error::ForeignPool, 73))
+        ));
+        assert_eq!((pool.used(), credit.bytes()), (0, n));
+        let mut local = pool.reserve_ordinary(n).unwrap();
+        assert!(matches!(
+            Shared::try_new_funded(&pool, &mut local, 73u64, |_, _| Err("cancelled")),
+            Err((Error::Work("cancelled"), 73))
+        ));
+        assert_eq!(local.bytes(), n);
+        drop(credit);
+        drop(local);
+        assert_eq!((pool.used(), foreign.used()), (0, 0));
+    }
+
+    #[test]
+    fn rejected_shared_root_returns_the_still_funded_child_to_its_owner() {
+        let root = Layout::new::<Inner<crate::Buffer<u64>>>().size();
+        let pool = MemoryBudget::new(8 + root - 1, 0).unwrap();
+        let mut buffer = crate::Buffer::new(&pool);
+        buffer.try_push(9u64, work).unwrap();
+        let (error, buffer) = match Shared::try_new(&pool, buffer, work) {
+            Ok(_) => panic!("root must be refused before allocation"),
+            Err(error) => error,
+        };
+        assert_eq!(
+            error,
+            Error::Memory {
+                cause: oasis7_proto::memory_budget::MemoryLimitExceeded {
+                    requested: root,
+                    used: 8,
+                    admission_limit: 8 + root - 1,
+                },
+                class: MemoryClass::Ordinary,
+            }
+        );
+        assert_eq!(buffer.as_slice(), &[9]);
+        assert_eq!(pool.used(), 8);
+        drop(buffer);
+        assert_eq!(pool.used(), 0);
+    }
+
     #[test]
     fn failed_clone_work_or_count_never_changes_the_existing_reference() {
         let pool = MemoryBudget::new(4096, 0).unwrap();

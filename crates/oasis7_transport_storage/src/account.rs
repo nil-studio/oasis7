@@ -1,0 +1,290 @@
+//! Concrete Ordinary source for actual physical transport allocations.
+//! Fixed startup credit is future admission, never evidence of a live graph.
+use crate::Error;
+#[cfg(target_os = "linux")]
+use crate::Shared;
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, OrdinaryReservation};
+use std::alloc::Layout;
+#[cfg(target_os = "linux")]
+use std::sync::Mutex;
+
+pub struct Account {
+    source: Source,
+}
+enum Source {
+    Parent(MemoryBudget),
+    #[cfg(target_os = "linux")]
+    Prepaid(Shared<Credit>),
+}
+#[cfg(target_os = "linux")]
+struct Credit {
+    parent: MemoryBudget,
+    available: Mutex<OrdinaryReservation>,
+}
+impl Account {
+    pub fn from_parent(parent: &MemoryBudget) -> Self {
+        Self {
+            source: Source::Parent(parent.clone()),
+        }
+    }
+    /// Fixed future credit from the same Ordinary parent, including the exact
+    /// shared-control allocation. Supported Linux std mutex metadata is inline.
+    /// This is not a new MemoryBudget, a recovery payer or retained graph size.
+    #[cfg(target_os = "linux")]
+    pub fn prepaid<E>(
+        parent: &MemoryBudget,
+        total: usize,
+        work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<Self, Error<E>> {
+        let credit = parent
+            .reserve_ordinary(total)
+            .map_err(|cause| Error::Memory {
+                cause,
+                class: MemoryClass::Ordinary,
+            })?;
+        Self::from_ordinary_credit(parent, credit, work)
+    }
+    /// Consumes a class-preserving producer credit. No raw lease can be upgraded.
+    /// Physical control metadata and every descendant use this same credit.
+    #[cfg(target_os = "linux")]
+    pub fn from_ordinary_credit<E>(
+        parent: &MemoryBudget,
+        mut credit: OrdinaryReservation,
+        mut work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<Self, Error<E>> {
+        work(2, (2 * std::mem::size_of::<Self>()) as u64).map_err(Error::Work)?;
+        if !credit.uses_budget(parent) {
+            return Err(Error::ForeignPool);
+        }
+        let metadata = Shared::<Credit>::allocation_size();
+        let total = credit.bytes();
+        let amount = total.checked_sub(metadata).ok_or(Error::Capacity {
+            requested: metadata,
+            available: total,
+        })?;
+        let available = credit.split(amount).map_err(|_| Error::Capacity {
+            requested: amount,
+            available: total,
+        })?;
+        let value = Credit {
+            parent: parent.clone(),
+            available: Mutex::new(available),
+        };
+        let source = Shared::try_new_funded(parent, &mut credit, value, work).map_err(
+            |(error, value)| {
+                drop(value);
+                error
+            },
+        )?;
+        Ok(Self {
+            source: Source::Prepaid(source),
+        })
+    }
+    pub fn try_clone<E>(
+        &self,
+        mut work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<Self, Error<E>> {
+        let source = match &self.source {
+            Source::Parent(parent) => {
+                work(1, (2 * std::mem::size_of::<MemoryBudget>()) as u64).map_err(Error::Work)?;
+                Source::Parent(parent.clone())
+            }
+            #[cfg(target_os = "linux")]
+            Source::Prepaid(source) => Source::Prepaid(source.try_clone(work)?),
+        };
+        Ok(Self { source })
+    }
+    /// Native factories acquire before allocation and prepay Work. A lease
+    /// alone proves neither an element graph nor completed allocation.
+    pub fn acquire<E>(
+        &self,
+        layout: Layout,
+        mut work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<AllocationLease, Error<E>> {
+        // Fixed lease metadata plus its future release/credit-return bookkeeping.
+        // This does not pay arbitrary T's destructor or copied payload bytes.
+        work(3, (4 * std::mem::size_of::<AllocationLease>()) as u64).map_err(Error::Work)?;
+        match &self.source {
+            Source::Parent(parent) => {
+                let fee =
+                    parent
+                        .reserve_ordinary(layout.size())
+                        .map_err(|cause| Error::Memory {
+                            cause,
+                            class: MemoryClass::Ordinary,
+                        })?;
+                Ok(AllocationLease {
+                    fee: Some(fee),
+                    layout,
+                    #[cfg(target_os = "linux")]
+                    return_to: None,
+                })
+            }
+            #[cfg(target_os = "linux")]
+            Source::Prepaid(source) => {
+                let owner = source.try_clone(&mut work)?;
+                let mut available = source.available.lock().map_err(|_| Error::Poisoned)?;
+                let bytes = available.bytes();
+                let fee = available
+                    .split(layout.size())
+                    .map_err(|_| Error::Capacity {
+                        requested: layout.size(),
+                        available: bytes,
+                    })?;
+                Ok(AllocationLease {
+                    fee: Some(fee),
+                    layout,
+                    return_to: Some(owner),
+                })
+            }
+        }
+    }
+    pub fn uses_parent(&self, parent: &MemoryBudget) -> bool {
+        match &self.source {
+            Source::Parent(actual) => actual.same_pool(parent),
+            #[cfg(target_os = "linux")]
+            Source::Prepaid(source) => {
+                source.parent.same_pool(parent) && source.root_uses_budget(parent)
+            }
+        }
+    }
+}
+
+/// Exact live backing credit; the physical owner drops it AFTER deallocation.
+/// Private fields prevent raw-reservation injection or bare graph adoption.
+pub struct AllocationLease {
+    fee: Option<OrdinaryReservation>,
+    layout: Layout,
+    #[cfg(target_os = "linux")]
+    return_to: Option<Shared<Credit>>,
+}
+impl AllocationLease {
+    pub(super) fn from_ordinary(layout: Layout, fee: OrdinaryReservation) -> Self {
+        Self {
+            fee: Some(fee),
+            layout,
+            #[cfg(target_os = "linux")]
+            return_to: None,
+        }
+    }
+    pub fn layout(&self) -> Layout {
+        self.layout
+    }
+    pub fn uses_parent(&self, parent: &MemoryBudget) -> bool {
+        self.fee.as_ref().is_some_and(|fee| fee.uses_budget(parent))
+    }
+}
+impl Drop for AllocationLease {
+    fn drop(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Some(owner) = self.return_to.take() {
+            let mut fee = self.fee.take().expect("live allocation credit");
+            // No allocation, work callback or user destructor under this lock.
+            // Even a poisoned lock must return released financial capacity.
+            let mut available = owner
+                .available
+                .lock()
+                .unwrap_or_else(|error| error.into_inner());
+            available
+                .merge(&mut fee)
+                .expect("same source allocation credit");
+        }
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use crate::Buffer;
+    use std::convert::Infallible;
+    fn work(_: u64, _: u64) -> Result<(), Infallible> {
+        Ok(())
+    }
+    fn capacity(account: &Account) -> usize {
+        let Source::Prepaid(source) = &account.source else {
+            panic!("prepaid source")
+        };
+        source.available.lock().unwrap().bytes()
+    }
+    #[test]
+    fn prepaid_startup_refuses_total_minus_one_and_refunds_all_partial_credit() {
+        let total = 24 * 1024;
+        let pool = MemoryBudget::new(total - 1, 0).unwrap();
+        assert!(matches!(
+            Account::prepaid(&pool, total, work),
+            Err(Error::Memory {
+                class: MemoryClass::Ordinary,
+                ..
+            })
+        ));
+        assert_eq!(pool.used(), 0);
+    }
+    #[test]
+    fn released_real_backing_replenishes_future_credit_without_a_second_parent_charge() {
+        let total = 24 * 1024;
+        let pool = MemoryBudget::new(total, 0).unwrap();
+        let foreign = MemoryBudget::new(total, 0).unwrap();
+        let account = Account::prepaid(&pool, total, work).unwrap();
+        let cap = capacity(&account);
+        assert!(cap < total);
+        assert_eq!(pool.used(), total);
+        let mut first = Buffer::from_account(account.try_clone(work).unwrap());
+        first
+            .try_extend_from_slice(&vec![17u8; cap / 2], work)
+            .unwrap();
+        assert!(first.backing_uses_budget(&pool));
+        assert!(!first.backing_uses_budget(&foreign));
+        assert_eq!(
+            first.try_reserve_exact(cap - first.len(), work),
+            Err(Error::Capacity {
+                requested: cap,
+                available: cap - cap / 2
+            })
+        );
+        assert!(first.as_slice().iter().all(|byte| *byte == 17));
+        assert_eq!(pool.used(), total);
+        drop(first);
+        assert_eq!(capacity(&account), cap);
+        // The reservation is still explicitly future credit; the physical
+        // released buffer no longer owns it and a new full backing can use it.
+        let mut second = Buffer::<u8>::from_account(account.try_clone(work).unwrap());
+        second.try_reserve_exact(cap, work).unwrap();
+        assert_eq!(capacity(&account), 0);
+        drop(second);
+        assert_eq!(capacity(&account), cap);
+        drop(account);
+        assert_eq!(pool.used(), 0);
+    }
+    #[test]
+    fn buffer_retains_the_actual_slot_credit_owner_after_source_handle_drop() {
+        let total = 24 * 1024;
+        let pool = MemoryBudget::new(total, 0).unwrap();
+        let account = Account::prepaid(&pool, total, work).unwrap();
+        let mut buffer = Buffer::<u8>::from_account(account.try_clone(work).unwrap());
+        buffer
+            .try_extend_from_slice(b"complete owned backing", work)
+            .unwrap();
+        drop(account);
+        assert_eq!(pool.used(), total);
+        assert_eq!(buffer.as_slice(), b"complete owned backing");
+        drop(buffer);
+        assert_eq!(pool.used(), 0);
+    }
+    #[test]
+    fn exhausted_work_cannot_split_credit_or_allocate_into_spare_source_capacity() {
+        let total = 24 * 1024;
+        let pool = MemoryBudget::new(total, 0).unwrap();
+        let account = Account::prepaid(&pool, total, work).unwrap();
+        let original = capacity(&account);
+        let mut buffer = Buffer::<u8>::from_account(account.try_clone(work).unwrap());
+        assert_eq!(
+            buffer.try_reserve_exact(1024, |_, _| Err("cancelled")),
+            Err(Error::Work("cancelled"))
+        );
+        assert_eq!(buffer.capacity(), 0);
+        assert_eq!(capacity(&account), original);
+        drop(buffer);
+        drop(account);
+        assert_eq!(pool.used(), 0);
+    }
+}

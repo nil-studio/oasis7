@@ -1,0 +1,178 @@
+//! Frozen pre-gateway parser oracle: preserve global UTF8/Origin precedence.
+use super::*;
+struct LegacyHead<'a> {
+    method: &'a str,
+    path: &'a str,
+    fields: HashMap<&'static str, &'a str>,
+}
+fn legacy_parse_head<'a>(
+    bytes: &'a [u8],
+    origins: &[String],
+    cors: &mut String,
+    data: bool,
+) -> Result<LegacyHead<'a>> {
+    let text = std::str::from_utf8(bytes.strip_suffix(b"\r\n\r\n").ok_or(400_u16)?)
+        .map_err(|_| 400_u16)?;
+    let mut origin = None;
+    for line in text.split("\r\n").skip(1) {
+        if let Some((name, value)) = line.split_once(':')
+            && name.trim().eq_ignore_ascii_case("origin")
+        {
+            if name != name.trim() || origin.is_some() {
+                return Err(400);
+            }
+            let value = value.strip_prefix(' ').unwrap_or(value);
+            if !origins.iter().any(|allowed| allowed == value) {
+                return Err(403);
+            }
+            origin = Some(value);
+        }
+    }
+    if let Some(origin) = origin {
+        *cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
+    }
+    let mut lines = text.split("\r\n");
+    let mut first = lines.next().ok_or(400_u16)?.split(' ');
+    let method = first.next().ok_or(400_u16)?;
+    let path = first.next().ok_or(400_u16)?;
+    if first.next() != Some("HTTP/1.1") || first.next().is_some() {
+        return Err(400);
+    }
+    // Preserve the legacy GET entry's path/method rejection precedence.
+    if !data {
+        let cid = path.strip_prefix("/v1/blobs/").ok_or(404_u16)?;
+        if cid.len() != 64 || lower_hex(cid, 32).is_err() {
+            return Err(404);
+        }
+        if method != "GET" && method != "OPTIONS" {
+            return Err(405);
+        }
+    }
+    let known = [
+        "host",
+        "content-length",
+        "transfer-encoding",
+        "content-encoding",
+        "origin",
+        "x-oasis7-signed-request",
+        "x-oasis7-session-certificate",
+        "x-oasis7-upload-token",
+        "access-control-request-method",
+        "access-control-request-headers",
+        "content-type",
+    ];
+    let mut fields = HashMap::new();
+    for line in lines {
+        let (name, value) = line.split_once(':').ok_or(400_u16)?;
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+            || !value.bytes().all(|b| (32..=126).contains(&b))
+        {
+            return Err(400);
+        }
+        if let Some(name) = known.iter().find(|known| name.eq_ignore_ascii_case(known))
+            && (data || *name != "content-type")
+            && fields
+                .insert(*name, value.strip_prefix(' ').unwrap_or(value))
+                .is_some()
+        {
+            return Err(400);
+        }
+    }
+    if fields.get("host").is_none_or(|v| v.is_empty())
+        || fields.contains_key("transfer-encoding")
+        || fields
+            .get("content-encoding")
+            .is_some_and(|v| *v != "identity")
+    {
+        return Err(400);
+    }
+    Ok(LegacyHead {
+        method,
+        path,
+        fields,
+    })
+}
+#[test]
+fn head_first_cause_and_cors_match_the_frozen_native_contract() {
+    let origins = vec!["https://viewer.example".to_owned()];
+    for (wire, data, expected) in [
+        (
+            "BROKEN\r\nHost: x\r\nOrigin: https://evil.example\r\n\r\n",
+            true,
+            403,
+        ),
+        (
+            "BROKEN\r\nHost: x\r\nOrigin: https://viewer.example\r\n\r\n",
+            true,
+            400,
+        ),
+        (
+            "GET /bad HTTP/1.1\r\nHost: x\r\nHost: y\r\n\r\n",
+            false,
+            404,
+        ),
+        (
+            "BAD /v1/blobs/0000000000000000000000000000000000000000000000000000000000000000 HTTP/1.1\r\nHost: x\r\nHost: y\r\n\r\n",
+            false,
+            405,
+        ),
+        (
+            "GET / HTTP/1.1\r\nNoColon\r\nOrigin: https://evil.example\r\n\r\n",
+            true,
+            403,
+        ),
+        (
+            "GET / HTTP/1.1\r\nHost: x\r\nOrigin: https://viewer.example\r\nOrigin: https://viewer.example\r\n\r\n",
+            true,
+            400,
+        ),
+        (
+            "GET / HTTP/1.1\r\nHost: x\r\n Origin: https://viewer.example\r\n\r\n",
+            true,
+            400,
+        ),
+        (
+            "GET / HTTP/1.1\r\nHost: x\r\nX-Test: 原始\r\nOrigin: https://evil.example\r\n\r\n",
+            true,
+            403,
+        ),
+    ] {
+        let mut actual_cors = String::new();
+        let actual = parse_head(wire.as_bytes(), &origins, &mut actual_cors, data);
+        let mut expected_cors = String::new();
+        let old = legacy_parse_head(wire.as_bytes(), &origins, &mut expected_cors, data);
+        assert_eq!(actual.err(), Some(expected), "{wire:?}");
+        assert_eq!(old.err(), Some(expected), "frozen oracle {wire:?}");
+        assert_eq!(actual_cors, expected_cors);
+    }
+    let mut bytes =
+        b"GET / HTTP/1.1\r\nHost: x\r\nOrigin: https://evil.example\r\nX-Test: ".to_vec();
+    bytes.extend_from_slice(&[0xff, b'\r', b'\n', b'\r', b'\n']);
+    let mut cors = String::new();
+    assert_eq!(
+        parse_head(&bytes, &origins, &mut cors, true).err(),
+        Some(400)
+    );
+    assert!(cors.is_empty());
+}
+#[test]
+fn known_fields_and_long_ignored_values_keep_original_native_meaning() {
+    let origins = vec!["https://viewer.example".to_owned()];
+    for data in [false, true] {
+        let wire = format!(
+            "GET /v1/blobs/{} HTTP/1.1\r\nHost: x\r\nOrigin: https://viewer.example\r\nX-Unknown: {}\r\nContent-Length: 0\r\n\r\n",
+            "0".repeat(64),
+            "q".repeat(8000)
+        );
+        let mut cors = String::new();
+        let head = parse_head(wire.as_bytes(), &origins, &mut cors, data).unwrap();
+        let mut old_cors = String::new();
+        let old = legacy_parse_head(wire.as_bytes(), &origins, &mut old_cors, data).unwrap();
+        assert_eq!((head.method, head.path), (old.method, old.path));
+        assert_eq!(head.fields, old.fields);
+        assert_eq!(cors, old_cors);
+    }
+}

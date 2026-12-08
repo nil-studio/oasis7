@@ -33,6 +33,7 @@ pub(crate) fn storage(error: BlobError) -> u16 {
 /// input without consuming or accepting a second request.
 pub(crate) trait Transport: Read + Write {
     fn remaining(&self) -> io::Result<Duration>;
+    fn deadline_mut(&mut self) -> &mut Instant;
     fn reject_extra(&mut self) -> Result<()>;
 }
 
@@ -41,6 +42,9 @@ pub(crate) struct Timed<'a> {
     pub(crate) deadline: Instant,
 }
 impl Transport for Timed<'_> {
+    fn deadline_mut(&mut self) -> &mut Instant {
+        &mut self.deadline
+    }
     fn remaining(&self) -> io::Result<Duration> {
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
@@ -88,15 +92,14 @@ pub(crate) struct Request {
     pub(crate) certificate: Vec<u8>,
     pub(crate) options: bool,
 }
+pub(super) fn is_lower_hex_byte(byte: u8) -> bool {
+    byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
+}
 pub(crate) fn lower_hex(value: &str, limit: usize) -> Result<Vec<u8>> {
     if value.len() > limit * 2 {
         return Err(413);
     }
-    if !value.len().is_multiple_of(2)
-        || !value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-    {
+    if !value.len().is_multiple_of(2) || !value.bytes().all(is_lower_hex_byte) {
         return Err(400);
     }
     hex::decode(value).map_err(|_| 400_u16)
@@ -127,6 +130,39 @@ pub(crate) struct Head<'a> {
     pub(crate) path: &'a str,
     pub(crate) fields: HashMap<&'static str, &'a str>,
 }
+// Kept separate from request/field validation: the original complete Origin
+// pass has higher business-error priority than either of those later phases.
+fn visit_origin_line<'a>(
+    line: &'a str,
+    origins: &[String],
+    origin: &mut Option<&'a str>,
+) -> Result<()> {
+    if let Some((name, value)) = line.split_once(':')
+        && name.trim().eq_ignore_ascii_case("origin")
+    {
+        if name != name.trim() || origin.is_some() {
+            return Err(400);
+        }
+        let value = value.strip_prefix(' ').unwrap_or(value);
+        if !origins.iter().any(|allowed| allowed == value) {
+            return Err(403);
+        }
+        *origin = Some(value);
+    }
+    Ok(())
+}
+fn field_parts(line: &str) -> Result<(&str, &str)> {
+    let (name, value) = line.split_once(':').ok_or(400_u16)?;
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
+        || !value.bytes().all(|b| (32..=126).contains(&b))
+    {
+        return Err(400);
+    }
+    Ok((name, value))
+}
 pub(crate) fn parse_head<'a>(
     bytes: &'a [u8],
     origins: &[String],
@@ -137,18 +173,7 @@ pub(crate) fn parse_head<'a>(
         .map_err(|_| 400_u16)?;
     let mut origin = None;
     for line in text.split("\r\n").skip(1) {
-        if let Some((name, value)) = line.split_once(':')
-            && name.trim().eq_ignore_ascii_case("origin")
-        {
-            if name != name.trim() || origin.is_some() {
-                return Err(400);
-            }
-            let value = value.strip_prefix(' ').unwrap_or(value);
-            if !origins.iter().any(|allowed| allowed == value) {
-                return Err(403);
-            }
-            origin = Some(value);
-        }
+        visit_origin_line(line, origins, &mut origin)?;
     }
     if let Some(origin) = origin {
         *cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
@@ -185,15 +210,7 @@ pub(crate) fn parse_head<'a>(
     ];
     let mut fields = HashMap::new();
     for line in lines {
-        let (name, value) = line.split_once(':').ok_or(400_u16)?;
-        if name.is_empty()
-            || !name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
-            || !value.bytes().all(|b| (32..=126).contains(&b))
-        {
-            return Err(400);
-        }
+        let (name, value) = field_parts(line)?;
         if let Some(name) = known.iter().find(|known| name.eq_ignore_ascii_case(known))
             && (data || *name != "content-type")
             && fields
@@ -497,3 +514,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "orthogonal_blob_gateway_head_tests.rs"]
+mod gateway_head_tests;

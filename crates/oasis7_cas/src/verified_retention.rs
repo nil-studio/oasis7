@@ -1,7 +1,7 @@
 //! New-world verified asset publication. Existing scopes require explicit recovery.
 use crate::{LocalCasStore, bao_stream::PublishedBlob};
 use oasis7_proto::{
-    memory_budget::{MemoryBudget, MemoryClass, MemoryReservation},
+    memory_budget::{MemoryBudget, MemoryClass, MemoryReservation, OrdinaryReservation},
     orthogonal_intent::BlobRefList,
 };
 use std::{
@@ -18,7 +18,7 @@ mod lease_store;
 mod owner;
 #[path = "verified_read.rs"]
 mod read;
-pub use read::{OwnedVerifiedChunk, VerifiedAssetReadReceipt};
+pub use read::{CompletedAssetRead, OwnedVerifiedChunk, VerifiedAssetReadReceipt};
 pub const MAX_VERIFIED_BLOBS: usize = 8192;
 pub const INDEX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_ASSET_LEASES: usize = 128;
@@ -362,7 +362,13 @@ impl Ticket<'_> {
         let bytes = (512_usize * 1024)
             .checked_sub(self.core._charge.bytes())
             .ok_or(Error::Invalid)?;
-        let workspace = reserve(&self.core.index.core.budget, bytes, MemoryClass::Ordinary)?;
+        let workspace = self
+            .core
+            .index
+            .core
+            .budget
+            .reserve_ordinary(bytes)
+            .map_err(|_| Error::Backpressure)?;
         let weak = Arc::downgrade(&guard);
         let owner: Arc<dyn Send + Sync> = guard;
         let workspace = workspace
@@ -374,7 +380,7 @@ impl Ticket<'_> {
         })
     }
     fn reserve_stream_workspace(&self) -> Result<MemoryReservation> {
-        Ok(self.phase()?.workspace)
+        Ok(self.phase()?.workspace.downgrade())
     }
     fn done(&mut self) {
         self.resolved = true;
@@ -391,10 +397,34 @@ impl Drop for Ticket<'_> {
 /// No data authority: publication and read metadata still require their checks.
 // WorldService holds this phase; public string APIs reject managed scopes.
 pub struct OrdinaryPhase {
-    workspace: MemoryReservation,
+    workspace: OrdinaryReservation,
     guard: Weak<PhaseGuard>,
 }
+/// Financial transport loan errors; neither variant grants storage authority.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhaseCreditError {
+    InvalidScope,
+    Capacity { requested: usize, available: usize },
+}
 impl OrdinaryPhase {
+    /// Lend from this exact scope-minted phase, preserving its real retained
+    /// owner/exclusivity. No new budget, slot or publication grant is created.
+    pub fn transport_credit(
+        &mut self,
+        bytes: usize,
+    ) -> std::result::Result<OrdinaryReservation, PhaseCreditError> {
+        let guard = self.guard.upgrade().ok_or(PhaseCreditError::InvalidScope)?;
+        if !self.matches(&guard.ticket) {
+            return Err(PhaseCreditError::InvalidScope);
+        }
+        let available = self.workspace.bytes();
+        self.workspace
+            .split(bytes)
+            .map_err(|_| PhaseCreditError::Capacity {
+                requested: bytes,
+                available,
+            })
+    }
     fn matches(&self, ticket: &Arc<TicketCore>) -> bool {
         let Some(guard) = self.guard.upgrade() else {
             return false;
@@ -522,3 +552,7 @@ mod windows_process_tests;
 #[cfg(all(test, any(unix, windows)))]
 #[path = "verified_phase_tests.rs"]
 mod phase_tests;
+
+#[cfg(all(test, any(unix, windows)))]
+#[path = "verified_transport_phase_tests.rs"]
+mod transport_phase_tests;

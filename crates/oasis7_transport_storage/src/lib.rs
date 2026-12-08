@@ -1,9 +1,7 @@
 //! Physical transport backing admitted against the existing parent pool.
 //! Element children retain their own owners; this crate never adopts bare
 //! element graphs or grants protocol, World or publication authority.
-use oasis7_proto::memory_budget::{
-    MemoryBudget, MemoryClass, MemoryLimitExceeded, MemoryReservation,
-};
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryLimitExceeded};
 use std::{
     alloc::{Layout, alloc, dealloc},
     mem::{self, size_of},
@@ -21,22 +19,27 @@ pub enum Error<E> {
     Layout,
     Allocator,
     ReferenceCount,
+    Capacity {
+        requested: usize,
+        available: usize,
+    },
+    Poisoned,
+    ForeignPool,
 }
 
 struct Backing {
     ptr: NonNull<u8>,
     layout: Layout,
     // Released only after the physical allocation has been freed.
-    _fee: MemoryReservation,
+    _fee: AllocationLease,
 }
 impl Backing {
-    fn allocate<E>(budget: &MemoryBudget, layout: Layout) -> Result<Self, Error<E>> {
-        let fee = budget
-            .reserve(layout.size(), MemoryClass::Ordinary)
-            .map_err(|cause| Error::Memory {
-                cause,
-                class: MemoryClass::Ordinary,
-            })?;
+    fn allocate<E>(
+        account: &Account,
+        layout: Layout,
+        work: &mut impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<Self, Error<E>> {
+        let fee = account.acquire(layout, work)?;
         // SAFETY: nonzero valid Layout; no observing callbacks or fallible work
         // occur between allocation and installing the owning Backing.
         let ptr = NonNull::new(unsafe { alloc(layout) }).ok_or(Error::Allocator)?;
@@ -62,7 +65,7 @@ pub struct Buffer<T> {
     len: usize,
     cap: usize,
     backing: Option<Backing>,
-    budget: MemoryBudget,
+    account: Account,
 }
 // SAFETY: ownership is exclusive like Vec; shared access exposes only &[T].
 unsafe impl<T: Send> Send for Buffer<T> {}
@@ -74,7 +77,17 @@ impl<T> Buffer<T> {
             len: 0,
             cap: if size_of::<T>() == 0 { usize::MAX } else { 0 },
             backing: None,
-            budget: budget.clone(),
+            account: Account::from_parent(budget),
+        }
+    }
+    /// Consume an actual funding source; no backing exists until reservation.
+    pub fn from_account(account: Account) -> Self {
+        Self {
+            ptr: NonNull::dangling(),
+            len: 0,
+            cap: if size_of::<T>() == 0 { usize::MAX } else { 0 },
+            backing: None,
+            account,
         }
     }
     pub fn len(&self) -> usize {
@@ -96,7 +109,7 @@ impl<T> Buffer<T> {
     }
     /// Checks only this buffer backing, never arbitrary element children.
     pub fn backing_uses_budget(&self, budget: &MemoryBudget) -> bool {
-        self.budget.same_pool(budget)
+        self.account.uses_parent(budget)
     }
     pub fn try_reserve_exact<E>(
         &mut self,
@@ -113,7 +126,7 @@ impl<T> Buffer<T> {
         // Relocation reads each old byte and writes each replacement byte.
         let moved_work = moved.checked_mul(2).ok_or(Error::Layout)?;
         work(1, moved_work as u64).map_err(Error::Work)?;
-        let next = Backing::allocate(&self.budget, layout)?;
+        let next = Backing::allocate(&self.account, layout, &mut work)?;
         let next_ptr = next.ptr.cast::<T>();
         // SAFETY: distinct new allocation has space for all initialized values.
         // This relocates owners; old storage is deallocated without dropping T.
@@ -186,3 +199,6 @@ mod tests;
 
 mod shared;
 pub use shared::Shared;
+
+mod account;
+pub use account::{Account, AllocationLease};
