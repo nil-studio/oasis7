@@ -252,7 +252,8 @@ build_oasis7_viewer_binary() {
   local features="$1"
   local viewer_manifest viewer_binary
   viewer_manifest="$(mktemp)"
-  if run_cargo build -p oasis7_chain_runtime --bin oasis7_viewer_live --features "$features" --message-format=json > "$viewer_manifest"; then
+  if run_cargo build -p oasis7_chain_runtime --bin oasis7_viewer_live --bin oasis7_local_server \
+    --features "$features" --message-format=json > "$viewer_manifest"; then
     :
   else
     local status=$?

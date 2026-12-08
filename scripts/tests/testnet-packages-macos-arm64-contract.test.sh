@@ -88,7 +88,7 @@ for rel, contents in {
 for rel in (
     "run-client.sh", "run-web-launcher.sh", "run-game.sh", "run-chain-runtime.sh",
     "bin/oasis7_client_launcher", "bin/oasis7_game_launcher",
-    "bin/oasis7_web_launcher", "bin/oasis7_viewer_live", "bin/oasis7_chain_runtime",
+    "bin/oasis7_web_launcher", "bin/oasis7_viewer_live", "bin/oasis7_local_server", "bin/oasis7_chain_runtime",
     "oasis7 Client Launcher.app/Contents/MacOS/oasis7-client-launcher",
 ):
     path = bundle / rel

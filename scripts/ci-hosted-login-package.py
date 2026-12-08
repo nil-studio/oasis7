@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tarfile
 
-BINARIES = ("bin/oasis7_game_launcher_v3", "bin/oasis7_viewer_live")
+BINARIES = ("bin/oasis7_game_launcher_v3", "bin/oasis7_viewer_live", "bin/oasis7_local_server")
 NATIVE_FILES = {"BUILDINFO", "SHA256SUMS", *BINARIES}
 VIEWER_MANIFEST = ".oasis7-viewer-dist-manifest.json"
 VIEWER_PAYLOAD = "pixel-world-bridge/webgl2/pixel_world_bridge_bindgen_bg.wasm"
@@ -82,7 +82,7 @@ def unpack(stage, kind, source, destination):
 def verify_native(destination, source, profile):
     metadata = (
         f"git_sha={source}\nprofile={profile}\ntarget=x86_64-unknown-linux-gnu\n"
-        f"binary={BINARIES[0]}\nviewer_live={BINARIES[1]}\nweb=web/\n"
+        f"binary={BINARIES[0]}\nviewer_live={BINARIES[1]}\nlocal_server={BINARIES[2]}\nweb=web/\n"
     )
     require((destination / "BUILDINFO").read_text() == metadata, "native BUILDINFO mismatch")
     for name in BINARIES:
