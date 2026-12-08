@@ -7,6 +7,7 @@ Enforces strictly the two baseline single-tree diff rules (paired with
    against the live worktree when `OASIS7_LOCAL_CHECK=1`) must not introduce
    broken backticked explicit repo paths (`crates/*`, `scripts/*`, `tools/*`,
    `.github/workflows/*.yml`) or missing `cargo ... -p <pkg>` workspace packages.
+   Active Markdown also must not reference paths removed by the diff.
 2. Newly added, copied, renamed, or modified files (`--diff-filter=ACMR
    --no-renames -z` from `merge_base..head`, plus local staged/untracked
    additions when `OASIS7_LOCAL_CHECK=1`) must not commit runtime scratch files:
@@ -197,6 +198,7 @@ def run_incremental_hygiene_checks(
             base,
             head,
             include_local_worktree=include_local_worktree,
+            check_deleted_references=True,
         )
     except Exception as exc:  # noqa: BLE001
         raise GovernanceHygieneError(str(exc)) from exc
