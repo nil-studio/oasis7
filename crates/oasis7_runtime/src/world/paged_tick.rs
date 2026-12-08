@@ -36,6 +36,8 @@ mod factories;
 mod factory_depreciation;
 #[path = "paged_tick_factory_service.rs"]
 mod factory_service;
+#[path = "paged_tick_gameplay_votes.rs"]
+mod gameplay_votes;
 #[path = "paged_tick_governance.rs"]
 mod governance;
 #[path = "paged_tick_governance_rows.rs"]
@@ -67,6 +69,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     agents: agents::AgentRows<'frame>,
     factories: factories::FactoryRows<'frame>,
     pending_builds: build_factory::PendingBuildRows,
+    gameplay_votes: gameplay_votes::GameplayVoteRows<'frame>,
     materials: materials::MaterialRows<'frame>,
     governance: governance_rows::GovernanceRows<'frame>,
     _fee: MemoryReservation,
@@ -137,6 +140,10 @@ where
             agents: agents::AgentRows::new(&state.world),
             factories: factories::FactoryRows::new(&state.world, &state.memory),
             pending_builds: build_factory::PendingBuildRows::default(),
+            gameplay_votes: gameplay_votes::GameplayVoteRows::new(
+                &state.world.state,
+                &state.memory,
+            ),
             materials: materials::MaterialRows::new(&state.world.state, &state.memory),
             governance,
             _fee: fee,

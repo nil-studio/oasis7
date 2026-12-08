@@ -85,6 +85,10 @@ impl<'a> OrganizationAvailabilityRead<'a> {
             })))
     }
 
+    pub(super) fn staged_availability(self) -> &'a [&'a OrganizationAvailabilityDelta] {
+        self.staged
+    }
+
     pub(super) fn registration_prefix(self) -> &'a [&'a OrganizationRegistrationDelta] {
         self.registrations
     }
@@ -118,6 +122,19 @@ impl<'a> OrganizationAvailabilityRead<'a> {
         organization_id: &str,
         meter: &mut Meter<'_>,
     ) -> Result<Option<&'a OrganizationRegistrationV1>, ControlPageError> {
+        self.registration_with_base(
+            self.rules.map(|rules| &rules.organization_continuity),
+            organization_id,
+            meter,
+        )
+    }
+
+    pub(super) fn registration_with_base(
+        self,
+        continuity: Option<&'a OrganizationContinuityStateV1>,
+        organization_id: &str,
+        meter: &mut Meter<'_>,
+    ) -> Result<Option<&'a OrganizationRegistrationV1>, ControlPageError> {
         for delta in self.staged_registrations(meter)?.rev() {
             meter.charge(1, organization_id.len())?;
             if let OrganizationRegistrationChange::Enable { registration, .. } = &delta.change
@@ -126,10 +143,10 @@ impl<'a> OrganizationAvailabilityRead<'a> {
                 return Ok(Some(registration));
             }
         }
-        let Some(rules) = self.rules else {
+        let Some(continuity) = continuity else {
             return Ok(None);
         };
-        let registrations = &rules.organization_continuity.registrations;
+        let registrations = &continuity.registrations;
         meter.lookup(registrations.len(), organization_id.len())?;
         Ok(registrations.get(organization_id))
     }
@@ -150,6 +167,14 @@ impl<'a> OrganizationAvailabilityRead<'a> {
         for delta in self.staged_registrations(meter)?.rev() {
             meter.charge(1, key.len())?;
             if delta.receipt.0 == key {
+                return Ok(Some(&delta.receipt.1));
+            }
+        }
+        for stage in self.activity.iter().rev() {
+            meter.charge(1, key.len())?;
+            if let OrganizationActivityStage::Case(delta) = stage
+                && delta.receipt.0 == key
+            {
                 return Ok(Some(&delta.receipt.1));
             }
         }
@@ -474,7 +499,6 @@ fn controller_matches(
     actor: &str,
     meter: &mut Meter<'_>,
 ) -> Result<bool, ControlPageError> {
-    let state = read.world;
     meter.lookup(registration.controller_bindings.len(), actor.len())?;
     let Some(binding) = registration.controller_bindings.get(actor) else {
         return Ok(true);
@@ -482,6 +506,17 @@ fn controller_matches(
     if binding_matches(read, Some(binding), actor, meter)? {
         return Ok(true);
     }
+    member_matches(read, continuity, registration, actor, meter)
+}
+
+pub(super) fn member_matches(
+    read: OrganizationAvailabilityRead<'_>,
+    continuity: Option<&OrganizationContinuityStateV1>,
+    registration: &OrganizationRegistrationV1,
+    actor: &str,
+    meter: &mut Meter<'_>,
+) -> Result<bool, ControlPageError> {
+    let state = read.world;
     meter.charge(1, actor.len())?;
     if actor == registration.founder_id {
         return Ok(false);
@@ -497,26 +532,44 @@ fn controller_matches(
     if !alliance.members.iter().any(|member| member == actor) {
         return Ok(false);
     }
-    let Some(continuity) = continuity else {
-        return Ok(false);
-    };
-    meter.lookup(
-        continuity.membership_history.len(),
-        registration.organization_id.len(),
-    )?;
-    let Some(members) = continuity
-        .membership_history
-        .get(&registration.organization_id)
-    else {
-        return Ok(false);
-    };
-    meter.lookup(members.len(), actor.len())?;
-    if !members
-        .get(actor)
-        .and_then(|rows| rows.last())
-        .is_some_and(|(_, left, _)| left.is_none())
-    {
-        return Ok(false);
+    let mut active_staged_member = false;
+    for delta in read.staged_registrations(meter)?.rev() {
+        meter.charge(1, registration.organization_id.len())?;
+        if delta.organization_id == registration.organization_id
+            && let OrganizationRegistrationChange::Enable { members, .. } = &delta.change
+        {
+            for member in members {
+                meter.charge(1, actor.len())?;
+                if member.member_id == actor {
+                    active_staged_member = true;
+                    break;
+                }
+            }
+            break;
+        }
+    }
+    if !active_staged_member {
+        let Some(continuity) = continuity else {
+            return Ok(false);
+        };
+        meter.lookup(
+            continuity.membership_history.len(),
+            registration.organization_id.len(),
+        )?;
+        let Some(members) = continuity
+            .membership_history
+            .get(&registration.organization_id)
+        else {
+            return Ok(false);
+        };
+        meter.lookup(members.len(), actor.len())?;
+        if !members
+            .get(actor)
+            .and_then(|rows| rows.last())
+            .is_some_and(|(_, left, _)| left.is_none())
+        {
+            return Ok(false);
+        }
     }
     meter.lookup(
         registration.membership_controller_bindings.len(),
@@ -594,11 +647,27 @@ pub(super) fn prepare_commit(
                 return Err(invalid("governance_proposal_already_consumed").into());
             }
         }
+        for stage in read.activity.iter().rev() {
+            meter.charge(1, proposal.len())?;
+            if let OrganizationActivityStage::Case(delta) = stage
+                && delta
+                    .governance_effect
+                    .as_ref()
+                    .is_some_and(|(id, _)| id == proposal)
+            {
+                return Err(invalid("governance_proposal_already_consumed").into());
+            }
+        }
     }
-    // System observations preserve the blocked-actor exemption.
     let system = event.action_id == 0;
     let observation = event.command.is_runtime_observation();
-    if !(system && observation) {
+    let case_lifecycle = matches!(
+        event.inner,
+        Command::OpenDormancyCase { .. }
+            | Command::PublishNotice { .. }
+            | Command::AdvancePhase { .. }
+    );
+    if !(system && (observation || case_lifecycle)) {
         let blocked = &state.gameplay_policy.blocked_agents;
         meter.charge(
             blocked.len(),
@@ -617,7 +686,7 @@ pub(super) fn prepare_commit(
 pub(super) fn check_organization_binding(
     read: OrganizationAvailabilityRead<'_>,
     event: Event<'_>,
-    organization_id: &str,
+    organization_id: Option<&str>,
     meter: &mut Meter<'_>,
 ) -> availability_work::Result<()> {
     let world_binding = event.world_binding.unwrap_or("");
@@ -625,7 +694,9 @@ pub(super) fn check_organization_binding(
     if world_binding.trim().is_empty() {
         return Err(invalid("world_binding_required").into());
     }
-    if let Some(row) = read.registration(organization_id, meter)? {
+    if let Some(organization_id) = organization_id
+        && let Some(row) = read.registration(organization_id, meter)?
+    {
         meter.charge(1, world_binding.len())?;
         if row.policy_version != ORGANIZATION_CONTINUITY_POLICY_VERSION_V1
             || row.world_binding != world_binding
@@ -651,7 +722,7 @@ fn prepare<'a>(
         return Ok(None);
     };
     let organization_id = request.organization_id();
-    check_organization_binding(read, event, organization_id, meter)?;
+    check_organization_binding(read, event, Some(organization_id), meter)?;
     let continuity = read.rules.map(|rules| &rules.organization_continuity);
     let registration = read.registration(organization_id, meter)?;
     let (last_accounted, accounted_last, target_last) = if let Some(row) = registration {
@@ -818,4 +889,4 @@ impl PreparedWorldRule {
 
 #[cfg(test)]
 #[path = "organization_availability_tests.rs"]
-mod tests;
+pub(super) mod tests;

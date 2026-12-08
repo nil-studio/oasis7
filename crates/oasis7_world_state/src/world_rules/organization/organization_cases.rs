@@ -1,0 +1,327 @@
+//! Sparse organization case and notice decisions shared with the event reducer.
+use super::*;
+use crate::DomainEvent;
+use crate::control_page_cbor::{ControlPageContext, ControlPageError};
+use crate::world_rules::WorldRuleReceiptV1;
+use crate::world_rules::availability_work::{self, Failure, Meter};
+use availability::{Event, check_organization_binding, checked_sum, prepare_commit};
+use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
+use registration::Funding;
+use std::mem::size_of;
+
+#[path = "organization_case_facts.rs"]
+mod facts;
+#[path = "organization_continuity_case_commands.rs"]
+mod reducer;
+use facts::CaseFacts;
+pub(super) use facts::{CaseView, for_each_case, has_open_case};
+
+#[derive(Debug)]
+pub enum OrganizationCaseChange {
+    Open(Box<OrganizationContinuityCaseV1>),
+    Notice(OrganizationNoticeChange),
+    Advance(OrganizationPhaseChange),
+}
+
+#[derive(Debug)]
+pub struct OrganizationNoticeChange {
+    pub revision: u64,
+    pub recipients: BTreeSet<String>,
+    pub notified_at_clock: u64,
+    pub notified_at_world_tick: u64,
+    pub notice_receipt: String,
+    pub stage_receipt: String,
+}
+
+#[derive(Debug)]
+pub struct OrganizationPhaseChange {
+    pub phase: OrganizationContinuityPhaseV1,
+    pub revision: u64,
+    pub protection_started_at_clock: Option<u64>,
+    pub candidate_window_starts_at_clock: Option<u64>,
+    pub protection_ends_at_clock: Option<u64>,
+    pub resumed_activity_receipt: Option<String>,
+    pub stage_receipt: String,
+}
+
+/// Owned sparse rows. Installation supplies the destination map and vector
+/// backing. Existing candidate, remedy and estate rows remain borrowed.
+#[derive(Debug)]
+pub struct OrganizationCaseDelta {
+    pub case_key: String,
+    pub change: OrganizationCaseChange,
+    pub receipt: (String, WorldRuleReceiptV1),
+    pub governance_effect: Option<(String, String)>,
+    pub activity: Option<(String, u64)>,
+}
+
+#[derive(Debug)]
+pub struct OwnedOrganizationCaseDelta {
+    change: OrganizationCaseDelta,
+    fee: MemoryReservation,
+}
+
+impl OwnedOrganizationCaseDelta {
+    pub fn change(&self) -> &OrganizationCaseDelta {
+        &self.change
+    }
+    pub fn reserved_owned_bytes(&self) -> usize {
+        self.fee.bytes()
+    }
+    pub fn transfer_into(
+        mut self,
+        fee: &mut MemoryReservation,
+    ) -> Result<OrganizationCaseDelta, ControlPageError> {
+        fee.merge(&mut self.fee)
+            .map_err(ControlPageError::Invalid)?;
+        Ok(self.change)
+    }
+}
+
+impl OrganizationCaseChange {
+    fn install(self, continuity: &mut OrganizationContinuityStateV1, key: String) {
+        match self {
+            Self::Open(row) => {
+                continuity.cases.insert(key, *row);
+            }
+            Self::Notice(change) => {
+                let row = continuity
+                    .cases
+                    .get_mut(&key)
+                    .expect("validated notice case");
+                row.phase = OrganizationContinuityPhaseV1::Notice;
+                row.revision = change.revision;
+                row.recipients = change.recipients;
+                row.notified_at_clock = Some(change.notified_at_clock);
+                row.notified_at_world_tick = Some(change.notified_at_world_tick);
+                row.notice_receipt = Some(change.notice_receipt);
+                row.stage_receipts.push(change.stage_receipt);
+            }
+            Self::Advance(change) => {
+                let row = continuity
+                    .cases
+                    .get_mut(&key)
+                    .expect("validated phase case");
+                row.phase = change.phase;
+                row.revision = change.revision;
+                if let Some(clock) = change.protection_started_at_clock {
+                    row.protection_started_at_clock = Some(clock);
+                    row.candidate_window_starts_at_clock = change.candidate_window_starts_at_clock;
+                    row.protection_ends_at_clock = change.protection_ends_at_clock;
+                }
+                if let Some(receipt) = change.resumed_activity_receipt {
+                    row.stage_receipts.push(receipt);
+                }
+                row.stage_receipts.push(change.stage_receipt);
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct CaseRequest<'a> {
+    pub(super) actor: &'a str,
+    pub(super) key: &'a str,
+    pub(super) command: &'a WorldRuleCommandV1,
+    pub(super) now: u64,
+}
+
+impl<'a> CaseRequest<'a> {
+    fn subject(self) -> &'a Command {
+        let WorldRuleCommandV1::OrganizationContinuity { command } = self.command else {
+            unreachable!("organization case command")
+        };
+        command
+    }
+
+    fn case_key(self) -> &'a str {
+        match self.subject() {
+            Command::AdvancePhase { case_id, .. } | Command::PublishNotice { case_id, .. } => {
+                case_id
+            }
+            _ => self.key,
+        }
+    }
+
+    fn result_id(self) -> &'a str {
+        match self.subject() {
+            Command::AdvancePhase { case_id, .. } => case_id,
+            _ => self.key,
+        }
+    }
+}
+
+impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Prepare one case transition using the same authoritative facts and
+    /// decision as the live event reducer.
+    // dark: #8600
+    pub fn prepare_organization_case(
+        &mut self,
+        read: OrganizationAvailabilityRead<'_>,
+        event: &DomainEvent,
+        now: u64,
+        maximum_owned_bytes: usize,
+    ) -> Result<Option<OwnedOrganizationCaseDelta>, OrganizationAvailabilityError> {
+        match self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(1, 0)?;
+            let memory = ctx.memory_budget().clone();
+            let diagnostic = memory.reserve(1024, MemoryClass::Ordinary)?;
+            let Some(input) = Event::read(event).filter(|input| {
+                matches!(
+                    input.inner,
+                    Command::OpenDormancyCase { .. }
+                        | Command::OpenVoluntaryCase { .. }
+                        | Command::AdvancePhase { .. }
+                        | Command::PublishNotice { .. }
+                )
+            }) else {
+                return Ok(Err(
+                    diagnostic.retain(invalid("unsupported organization case event"))
+                ));
+            };
+            let mut work = |visits, bytes| ctx.charge_work(visits, bytes);
+            let mut meter = Meter {
+                work: &mut work,
+                memory: Some(&memory),
+            };
+            let mut funding = Funding::new(&meter, maximum_owned_bytes)?;
+            let facts = CaseFacts {
+                read,
+                continuity: read.rules.map(|rules| &rules.organization_continuity),
+                manifest_rules: read.rules,
+            };
+            let prepared = (|| {
+                let Some(key) = prepare_commit(read, input, &mut meter)? else {
+                    return Ok(None);
+                };
+                let org = match input.inner {
+                    Command::OpenDormancyCase {
+                        organization_id, ..
+                    }
+                    | Command::OpenVoluntaryCase {
+                        organization_id, ..
+                    } => Some(organization_id.as_str()),
+                    Command::AdvancePhase { case_id, .. }
+                    | Command::PublishNotice { case_id, .. } => facts
+                        .get_case(case_id, &mut meter)?
+                        .map(|case| case.row.organization_id.as_str()),
+                    _ => unreachable!("filtered organization case command"),
+                };
+                check_organization_binding(read, input, org, &mut meter)?;
+                let request = CaseRequest {
+                    actor: input.actor,
+                    key: &key.key,
+                    command: input.command,
+                    now,
+                };
+                let change = reducer::select(facts, request, &mut meter, &mut funding)?;
+                Ok(Some((key, change)))
+            })();
+            let (key, change) = match prepared {
+                Ok(Some(value)) => value,
+                Ok(None) => return Ok(Ok(None)),
+                Err(Failure::Rule(error)) => return Ok(Err(diagnostic.retain(error))),
+                Err(Failure::Control(error)) => return Err(error),
+            };
+            let command_bytes = ctx.world_rule_command_clone_bytes(input.command)?;
+            let request = CaseRequest {
+                actor: input.actor,
+                key: &key.key,
+                command: input.command,
+                now,
+            };
+            let result = request.result_id();
+            let proposal = input.command.governance_proposal();
+            let mut work = |visits, bytes| ctx.charge_work(visits, bytes);
+            funding.add(
+                &mut Meter {
+                    work: &mut work,
+                    memory: Some(&memory),
+                },
+                checked_sum(&[
+                    size_of::<OrganizationCaseDelta>(),
+                    request.case_key().len(),
+                    key.key.capacity(),
+                    result.len(),
+                    input.actor.len(),
+                    input.request_id.len(),
+                    command_bytes,
+                    proposal.map_or(0, |id| id.len().saturating_add(result.len())),
+                    if input.action_id > 0 {
+                        input.actor.len()
+                    } else {
+                        0
+                    },
+                ])?,
+            )?;
+            let result_id = result.to_owned();
+            let governance_effect = proposal.map(|id| (id.to_owned(), result.to_owned()));
+            let change = OrganizationCaseDelta {
+                case_key: request.case_key().to_owned(),
+                change,
+                receipt: (
+                    key.key,
+                    WorldRuleReceiptV1 {
+                        request_id: input.request_id.to_owned(),
+                        actor_id: input.actor.to_owned(),
+                        command: input.command.clone(),
+                        committed_at: now,
+                        result_id,
+                    },
+                ),
+                governance_effect,
+                activity: (input.action_id > 0).then(|| (input.actor.to_owned(), now)),
+            };
+            drop(key.fee);
+            Ok(Ok(Some(OwnedOrganizationCaseDelta {
+                change,
+                fee: funding.fee.expect("funded case"),
+            })))
+        }) {
+            Ok(Ok(change)) => Ok(change),
+            Ok(Err(error)) => Err(OrganizationAvailabilityError::Rejected(error)),
+            Err(error) => Err(OrganizationAvailabilityError::Control(error)),
+        }
+    }
+}
+
+pub(super) fn apply_hot_case(
+    state: &WorldState,
+    rules: &WorldRulesStateV1,
+    continuity: &mut OrganizationContinuityStateV1,
+    actor: &str,
+    key: &str,
+    command: &WorldRuleCommandV1,
+    now: u64,
+) -> Result<String, WorldError> {
+    let request = CaseRequest {
+        actor,
+        key,
+        command,
+        now,
+    };
+    let change = reducer::select(
+        CaseFacts {
+            read: OrganizationAvailabilityRead::from_rules(state, Some(rules)),
+            continuity: Some(continuity),
+            manifest_rules: state.world_rules.as_ref(),
+        },
+        request,
+        &mut Meter {
+            work: &mut |_, _| Ok(()),
+            memory: None,
+        },
+        &mut Funding::hot(),
+    )
+    .map_err(|error| match error {
+        Failure::Rule(error) => error,
+        Failure::Control(_) => unreachable!("unmetered organization case"),
+    })?;
+    change.install(continuity, request.case_key().to_owned());
+    Ok(request.result_id().to_owned())
+}
+
+#[cfg(test)]
+#[path = "organization_cases_tests.rs"]
+mod tests;
