@@ -1,7 +1,7 @@
 //! Ownership transfer for ordinary module events in the private indexed stage.
 use super::{CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage};
 use crate::world::{effect_event_stage::StageError, paged_actions::PagedActionError};
-use crate::{ModuleRuntimeChargeEvent, World, WorldEventBody};
+use crate::{CausedBy, ModuleRuntimeChargeEvent, World, WorldEvent, WorldEventBody};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -40,12 +40,21 @@ where
     fatal(io, PagedActionError::Invalid(reason))
 }
 
+#[derive(Clone, Copy)]
 enum Domain {
     Ordinary,
     Charge,
+    Rule(u64),
 }
 
 impl Domain {
+    fn has_cause(self, event: &WorldEvent) -> bool {
+        match self {
+            Self::Rule(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
+            Self::Ordinary | Self::Charge => event.caused_by.is_none(),
+        }
+    }
+
     fn accepts(self, body: &WorldEventBody) -> bool {
         match self {
             Self::Ordinary => matches!(
@@ -57,6 +66,10 @@ impl Domain {
                     | WorldEventBody::ModuleCallFailed(_)
             ),
             Self::Charge => matches!(body, WorldEventBody::ModuleRuntimeCharged(_)),
+            Self::Rule(action_id) => matches!(
+                body,
+                WorldEventBody::RuleDecisionRecorded(record) if record.action_id == action_id
+            ),
         }
     }
 }
@@ -115,6 +128,20 @@ impl TrustedCommandStage<'_> {
         })
     }
 
+    pub(super) fn append_indexed_rule_event<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(io, event, Domain::Rule(action_id), |_, _| Ok(()))
+    }
+
     fn append_owned_module_event<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -155,7 +182,7 @@ impl TrustedCommandStage<'_> {
         let (expected_id, next_event_id, next_event_id_era) =
             World::preview_next_event_id(self.next_event_id, self.next_event_id_era);
         let value = event.value();
-        if value.id != expected_id || value.time != self.now || value.caused_by.is_some() {
+        if value.id != expected_id || value.time != self.now || !domain.has_cause(value) {
             return Err(invalid(io, "ordinary module event metadata mismatch"));
         }
         if !domain.accepts(&value.body) {

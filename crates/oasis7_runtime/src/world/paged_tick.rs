@@ -51,13 +51,13 @@ mod governance;
 #[path = "paged_tick_governance_rows.rs"]
 mod governance_rows;
 #[path = "paged_tick_manifest_hash.rs"]
-mod manifest_hash;
+pub(in crate::world) mod manifest_hash;
 #[path = "paged_tick_material_transit.rs"]
 mod material_transit;
 #[path = "paged_tick_materials.rs"]
 mod materials;
 #[path = "paged_tick_module_failure.rs"]
-mod module_failure;
+pub(in crate::world) mod module_failure;
 #[path = "paged_tick_module_instance_prepare.rs"]
 mod module_instance_prepare;
 #[path = "paged_tick_module_read_view.rs"]
@@ -68,7 +68,7 @@ pub(in crate::world) mod module_selection;
 #[path = "paged_tick_organization_deposit_action.rs"]
 mod organization_deposit_action;
 #[path = "paged_tick_policy_input.rs"]
-mod policy_input;
+pub(in crate::world) mod policy_input;
 #[path = "paged_tick_product_validation.rs"]
 mod product_validation;
 // dark: #8600
