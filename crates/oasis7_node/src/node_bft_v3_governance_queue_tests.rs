@@ -145,3 +145,28 @@ fn v3_prefix_retains_queue_originals_outside_the_selected_batch() {
     }
     assert_ne!(selected[0].payload_cbor.as_ptr(), original_ptrs[0]);
 }
+
+#[test]
+fn v3_malformed_governance_does_not_consume_the_next_valid_nonce() {
+    let good = governance(2, 7, 43);
+    for (field, value) in [
+        ("controller_account_id", serde_json::json!("")),
+        ("nonce", serde_json::json!(0)),
+        ("signatures", serde_json::json!({})),
+        ("policy_digest", serde_json::json!("invalid")),
+    ] {
+        let mut wire: serde_json::Value = serde_cbor::from_slice(&good.payload_cbor).unwrap();
+        wire["auth"]["data"][field] = value;
+        let bad =
+            NodeConsensusAction::from_payload(1, "queued-node", serde_cbor::to_vec(&wire).unwrap())
+                .unwrap();
+        let mut pending = vec![bad, good.clone()];
+        let bytes = AtomicUsize::new(pending.iter().map(|a| a.payload_cbor.len()).sum());
+        assert_eq!(
+            select_current(&mut pending, &bytes, &context(), 1024).unwrap(),
+            vec![good.clone()],
+            "{field}"
+        );
+        assert_eq!(bytes.load(Ordering::Acquire), good.payload_cbor.len());
+    }
+}
