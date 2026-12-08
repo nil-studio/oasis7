@@ -1,0 +1,204 @@
+//! Funded material normalization and latest-ledger reads in the ordinary Tick.
+use crate::world::paged_actions::PagedActionError;
+use crate::{DomainEvent, WorldState};
+use oasis7_agent_api::world_action::MaterialLedgerId;
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
+use oasis7_world_state::control_page_cbor::{ControlPageContext, OwnedTickNormalizedMaterials};
+use std::{collections::BTreeMap, mem::size_of};
+type Balances = BTreeMap<String, i64>;
+type Ledgers = BTreeMap<MaterialLedgerId, Balances>;
+type Result<T> = std::result::Result<T, PagedActionError>;
+fn invalid() -> PagedActionError {
+    PagedActionError::Invalid("tick material arithmetic")
+}
+fn add(a: usize, b: usize) -> Result<usize> {
+    a.checked_add(b).ok_or_else(invalid)
+}
+fn mul(a: usize, b: usize) -> Result<usize> {
+    a.checked_mul(b).ok_or_else(invalid)
+}
+fn amount(n: usize) -> Result<u64> {
+    u64::try_from(n).map_err(|_| invalid())
+}
+
+// Pre-admit the later concrete String/i64 tree destruction from real O(1)
+// metadata. String drop frees its allocation without inspecting text contents.
+// This is Work, not a reservation or a claim about pre-existing Hot funding.
+fn pay_old_balances_drop<C: FnMut() -> bool>(
+    source: &Balances,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    ctx.charge_work(1, 0)?;
+    let count = source.len();
+    let height = (usize::BITS - count.max(1).leading_zeros()) as usize;
+    let visits = add(add(mul(count, 3)?, mul(height, 2)?)?, 2)?;
+    let bytes = oasis7_proto::memory_budget::requested_btree_bytes::<String, i64>(count.max(1))
+        .ok_or_else(invalid)?;
+    ctx.charge_work(amount(visits)?, amount(bytes)?)?;
+    Ok(())
+}
+
+pub(in crate::world) struct MaterialRows<'a> {
+    base_ledgers: &'a Ledgers,
+    base_compatibility: &'a Balances,
+    latest: Option<OwnedTickNormalizedMaterials>,
+    memory: MemoryBudget,
+}
+impl<'a> MaterialRows<'a> {
+    /// The real current two fields are explicit inputs. Later publications
+    /// must read this latest view, rather than resolving an implicit World.
+    pub(super) fn new(state: &'a WorldState, memory: &MemoryBudget) -> Self {
+        Self {
+            base_ledgers: &state.material_ledgers,
+            base_compatibility: &state.materials,
+            latest: None,
+            memory: memory.clone(),
+        }
+    }
+    pub(super) fn projection_base_matches(&self, state: &WorldState) -> bool {
+        std::ptr::eq(self.base_ledgers, &state.material_ledgers)
+            && std::ptr::eq(self.base_compatibility, &state.materials)
+    }
+    pub(super) fn projection<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<(&Balances, &Balances)>> {
+        ctx.contribute(|ctx| {
+            self.qualify(ctx)?;
+            Ok(self
+                .latest
+                .as_ref()
+                .map(|value| (value.materials(), value.world_materials())))
+        })
+    }
+
+    pub(super) fn compatibility<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<&Balances> {
+        ctx.contribute(|ctx| {
+            self.qualify(ctx)?;
+            Ok(self.latest.as_ref().map_or(
+                self.base_compatibility,
+                OwnedTickNormalizedMaterials::materials,
+            ))
+        })
+    }
+    pub(super) fn ledger<C: FnMut() -> bool>(
+        &self,
+        id: &MaterialLedgerId,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&Balances>> {
+        ctx.contribute(|ctx| {
+            self.qualify(ctx)?;
+            if let (MaterialLedgerId::World, Some(latest)) = (id, &self.latest) {
+                return Ok(Some(latest.world_materials()));
+            }
+            // Derived Ord first compares the variant and then at most the
+            // requested suffix's bytes on each side when variants match.
+            let suffix_bytes = match id {
+                MaterialLedgerId::World => 0,
+                MaterialLedgerId::Agent(id)
+                | MaterialLedgerId::Site(id)
+                | MaterialLedgerId::Factory(id) => mul(id.len(), 2)?,
+            };
+            let height = (usize::BITS - self.base_ledgers.len().max(1).leading_zeros()) as usize;
+            let comparisons = mul(height, 12)?;
+            let compared_bytes = add(size_of::<MaterialLedgerId>(), suffix_bytes)?;
+            ctx.charge_work(
+                amount(comparisons)?,
+                amount(mul(comparisons, compared_bytes)?)?,
+            )?;
+            Ok(self.base_ledgers.get(id))
+        })
+    }
+
+    fn qualify<C: FnMut() -> bool>(&self, ctx: &mut ControlPageContext<'_, C>) -> Result<()> {
+        ctx.qualify_owned_control_allocations()?;
+        ctx.charge_work(1, 0)?;
+        if !self.memory.same_pool(ctx.memory_budget())
+            || self
+                .latest
+                .as_ref()
+                .is_some_and(|value| !value.uses_budget(ctx.memory_budget()))
+        {
+            return Err(PagedActionError::Invalid("tick material source pool"));
+        }
+        Ok(())
+    }
+    /// The original Industry durability reducer normalizes both material
+    /// fields even when its outer-key Factory lookup will be a no-op.
+    /// This prepares DATA only, before the enclosing event capacity gate.
+    pub(super) fn prepare_factory_depreciation_body<'row, C: FnMut() -> bool>(
+        &'row mut self,
+        event: &DomainEvent,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedMaterialNormalization<'row, 'a>> {
+        ctx.contribute(move |ctx| {
+            ctx.charge_work(1, 0)?;
+            if !matches!(event, DomainEvent::FactoryDurabilityChanged { .. }) {
+                return Err(PagedActionError::Invalid("tick factory material domain"));
+            }
+            self.prepare_normalization(maximum, ctx)
+        })
+    }
+
+    pub(super) fn prepare_normalization<'row, C: FnMut() -> bool>(
+        &'row mut self,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedMaterialNormalization<'row, 'a>> {
+        ctx.contribute(move |ctx| {
+            self.qualify(ctx)?;
+            ctx.charge_work(1, size_of::<PreparedMaterialNormalization<'_, '_>>() as u64)?;
+            let holder = ctx.memory_budget().reserve(
+                size_of::<PreparedMaterialNormalization<'_, '_>>(),
+                MemoryClass::Ordinary,
+            )?;
+            let world = self.ledger(&MaterialLedgerId::world(), ctx)?;
+            let compatibility = self.compatibility(ctx)?;
+            let next = ctx.construct_tick_normalized_materials(world, compatibility, maximum)?;
+            // The old candidate is another pair of real maps. Its later
+            // destruction is independent of the new selected-source clone.
+            if let Some(old) = &self.latest {
+                pay_old_balances_drop(old.materials(), ctx)?;
+                pay_old_balances_drop(old.world_materials(), ctx)?;
+            }
+            Ok(PreparedMaterialNormalization {
+                next,
+                target: self,
+                _holder: holder,
+            })
+        })
+    }
+}
+
+/// The complete new graph precedes its temporary holder reservation. Dropping
+/// this plan leaves the borrowed latest candidate unchanged and funded.
+pub(in crate::world) struct PreparedMaterialNormalization<'row, 'source> {
+    next: OwnedTickNormalizedMaterials,
+    target: &'row mut MaterialRows<'source>,
+    _holder: MemoryReservation,
+}
+impl PreparedMaterialNormalization<'_, '_> {
+    /// Call after the actual event capacity gate. This uses only previously
+    /// admitted ownership moves/destruction: no context loan, allocation,
+    /// fallible operation, pool check or graph clone occurs here.
+    pub(in crate::world) fn apply(self) {
+        let Self {
+            _holder,
+            target,
+            next,
+        } = self;
+        target.latest = Some(next);
+        drop(_holder);
+    }
+}
+
+/// One owner covers both canonical graphs. Existing native Hot graphs/outer
+/// structure have no invented reservation when these Options are None.
+
+#[cfg(test)]
+#[path = "paged_tick_materials_tests.rs"]
+mod tests;
