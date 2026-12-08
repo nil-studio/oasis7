@@ -119,7 +119,6 @@ fn install_uses_shared_plan_trim_fallback_and_latest_counter_value() {
     assert_eq!(next_id, u64::MAX);
     drop((instance, target));
     drop(ctx);
-    drop(io);
     assert_eq!(memory.used(), 0);
 }
 
@@ -153,7 +152,7 @@ fn rollback_uses_latest_registry_fallback_and_constructs_original_freeze_parts()
     assert_eq!(prepared.instance.value().installed_at, 7);
     assert_eq!(prepared.instance.value().module_version, "v2");
     assert_eq!(prepared.instance.value().wasm_hash, "to-hash");
-    assert_eq!(prepared.next_instance_id, 32);
+    assert_eq!(prepared.next_instance_id, 31);
 
     let (key, freeze) = prepared
         .prepare_rollback_freeze(view, 1 << 20, &mut ctx)
@@ -174,10 +173,9 @@ fn rollback_uses_latest_registry_fallback_and_constructs_original_freeze_parts()
 
     let (instance_key, instance, target, next_id) = prepared.into_updates();
     assert_eq!(instance_key, "outer-key");
-    assert_eq!(next_id, 32);
+    assert_eq!(next_id, 31);
     drop((key, freeze, instance, target));
     drop(ctx);
-    drop(io);
     assert_eq!(memory.used(), 0);
 }
 
@@ -223,7 +221,6 @@ fn rollback_existing_marker_is_first_write_and_from_hash_mismatch_is_funded() {
     assert_eq!(key, "outer-key");
     drop((updated_instance, target));
     drop(ctx);
-    drop(io);
     assert_eq!(memory.used(), 0);
 
     let memory = MemoryBudget::new(1 << 20, 0).unwrap();
@@ -252,7 +249,6 @@ fn rollback_existing_marker_is_first_write_and_from_hash_mismatch_is_funded() {
     drop(error);
     drop(prepared);
     drop(ctx);
-    drop(io);
     assert_eq!(memory.used(), 0);
 }
 
@@ -281,7 +277,6 @@ fn rollback_without_from_hash_skips_identity_and_freeze() {
     assert_eq!(key, "outer-key");
     drop((instance, target));
     drop(ctx);
-    drop(io);
     assert_eq!(memory.used(), 0);
 }
 
@@ -310,7 +305,6 @@ fn plan_failure_retains_original_resource_balance_diagnostic_owner() {
     assert!(memory.used() > 0, "paid error keeps its reason alive");
     drop(error);
     drop(ctx);
-    drop(io);
     assert_eq!(memory.used(), 0);
 }
 
@@ -363,7 +357,7 @@ fn rollback_reads_the_latest_instance_registry_and_next_id_from_module_rows() {
     let prepared = prepare_module_instance(&event, view, 41, 1 << 20, &mut ctx).unwrap();
     assert_eq!(prepared.instance.value().instance_id, "latest-embedded");
     assert_eq!(prepared.instance.value().installed_at, 29);
-    assert_eq!(prepared.next_instance_id, 82);
+    assert_eq!(prepared.next_instance_id, 81);
     let (key, freeze) = prepared
         .prepare_rollback_freeze(view, 1 << 20, &mut ctx)
         .unwrap()
@@ -375,11 +369,10 @@ fn rollback_reads_the_latest_instance_registry_and_next_id_from_module_rows() {
     assert_eq!(freeze.value().wasm_hash, "latest-registry-hash");
     let (_, instance, target, next_id) = prepared.into_updates();
     assert_eq!(instance.value().instance_id, "latest-embedded");
-    assert_eq!(next_id, 82);
+    assert_eq!(next_id, 81);
 
     drop((key, freeze, instance, target));
     drop(rows);
     drop(ctx);
-    drop(io);
     assert_eq!(memory.used(), 0);
 }

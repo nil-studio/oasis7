@@ -248,12 +248,12 @@ fn typed_failure_maximum_display_bound_covers_signed_extremes_and_stock_variants
         StockError::Overflow {
             kind: ResourceKind::Electricity,
             current: i64::MIN,
-            delta: i64::MAX,
+            delta: i64::MIN,
         },
         StockError::Insufficient {
             kind: ResourceKind::Electricity,
             requested: i64::MIN,
-            available: i64::MAX,
+            available: i64::MIN,
         },
     ];
     let maximum_stock_debug = stock_errors

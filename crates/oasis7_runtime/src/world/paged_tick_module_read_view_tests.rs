@@ -190,7 +190,6 @@ fn module_sources_actual_contributions_match_base_clone_apply_and_borrow_artifac
     let pair = active.next(&mut b).unwrap().unwrap();
     assert_eq!(pair, ("module", "v2"));
     assert!(active.next(&mut b).unwrap().is_none());
-    drop(b);
     rows.contribute_instance("outer-z", None, &mut ctx).unwrap();
     rows.contribute_active("module", None, 1 << 20, &mut ctx)
         .unwrap();
@@ -206,7 +205,6 @@ fn module_sources_actual_contributions_match_base_clone_apply_and_borrow_artifac
     assert!(view.target("module", &mut b).unwrap().is_none());
     assert!(view.artifact("hash", &mut b).unwrap().is_none());
     assert!(view.artifact_owner("hash", &mut b).unwrap().is_none());
-    drop(b);
     drop(rows);
     drop(ctx);
     assert_eq!(memory.used(), 0);

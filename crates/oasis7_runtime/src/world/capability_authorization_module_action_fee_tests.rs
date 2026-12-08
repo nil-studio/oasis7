@@ -117,13 +117,17 @@ where
         .unwrap_or_else(|_| panic!("test WorldEvent must clone into the actual control pool"))
 }
 
+struct FeeStocks<'a> {
+    stock: Option<&'a oasis7_agent_api::world_resource::ResourceStock>,
+    treasury: &'a BTreeMap<ResourceKind, i64>,
+}
+
 fn append_fee<'source, R, W, C>(
     stage: &mut TrustedCommandStage<'_>,
     io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
     action_id: u64,
     source: &WorldEvent,
-    stock: Option<&'source oasis7_agent_api::world_resource::ResourceStock>,
-    treasury: &'source BTreeMap<ResourceKind, i64>,
+    sources: FeeStocks<'source>,
     apply_calls: Option<&Cell<usize>>,
     precheck: impl FnOnce(&TrustedCommandStage<'_>, &WorldEvent) -> Result<(), PagedActionError>,
 ) -> Result<u64, PagedActionError>
@@ -132,6 +136,7 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    let FeeStocks { stock, treasury } = sources;
     let event = owned_event(io, source);
     let read_stock = |payer: &str| {
         assert_eq!(payer, "payer");
@@ -178,8 +183,10 @@ fn module_fee_updates_latest_stock_and_treasury_on_the_second_event() {
             &backend,
             7,
             &first,
-            Some(stock),
-            treasury,
+            FeeStocks {
+                stock: Some(stock),
+                treasury
+            },
             None,
             |_, _| Ok(()),
         )
@@ -201,8 +208,10 @@ fn module_fee_updates_latest_stock_and_treasury_on_the_second_event() {
             &backend,
             8,
             &second,
-            Some(stock),
-            treasury,
+            FeeStocks {
+                stock: Some(stock),
+                treasury
+            },
             None,
             |_, _| Ok(()),
         )
@@ -238,8 +247,10 @@ fn zero_module_fee_preserves_stock_and_does_not_create_treasury_patch() {
         &backend,
         7,
         &source,
-        Some(stock),
-        treasury,
+        FeeStocks {
+            stock: Some(stock),
+            treasury,
+        },
         None,
         |_, _| Ok(()),
     )
@@ -292,8 +303,7 @@ fn assert_fee_rejection(fee_amount: i64, source_stock: Option<i64>) {
         &backend,
         7,
         &source,
-        stock,
-        treasury,
+        FeeStocks { stock, treasury },
         None,
         |_, _| {
             precheck_calls.set(precheck_calls.get() + 1);
@@ -358,16 +368,20 @@ fn late_native_precheck_failure_drops_prepared_fee_and_keeps_event_prefix() {
     let candidate = instance_source(&stage, 7, ResourceKind::Data, 3);
     let precheck_calls = Cell::new(0);
     let apply_calls = Cell::new(0);
+    let used_during_precheck = Cell::new(0);
     let error = append_fee(
         &mut stage,
         &backend,
         7,
         &candidate,
-        Some(stock),
-        treasury,
+        FeeStocks {
+            stock: Some(stock),
+            treasury,
+        },
         Some(&apply_calls),
         |_, _| {
             precheck_calls.set(precheck_calls.get() + 1);
+            used_during_precheck.set(memory.used());
             Err(PagedActionError::Invalid("late Native fee precheck"))
         },
     )
@@ -390,8 +404,13 @@ fn late_native_precheck_failure_drops_prepared_fee_and_keeps_event_prefix() {
         assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());
     });
     assert!(
-        memory.used() < used_before_candidate,
-        "candidate and prepared fee are released"
+        used_during_precheck.get() > used_before_candidate,
+        "the owned candidate and prepared fee coexist before rejection"
+    );
+    assert_eq!(
+        memory.used(),
+        used_before_candidate,
+        "candidate and prepared fee are released; the accepted prefix stays funded"
     );
     drop(error);
     finish!(memory, pages, owner, ctx, tx, sink, backend, stage);

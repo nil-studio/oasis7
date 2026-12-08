@@ -166,10 +166,21 @@ fn actual_instance_append_gates_metadata_pool_domain_before_callbacks() {
             assert_eq!(apply.get(), 1);
             assert!(!io.has_failure());
         } else {
-            assert!(result.is_err());
+            let error = result.unwrap_err();
+            let expected = if mode == 2 {
+                "ordinary module event memory pool mismatch"
+            } else {
+                "ordinary module event metadata or domain mismatch"
+            };
+            assert!(matches!(
+                error,
+                PagedActionError::Page(ControlPageError::Invalid(reason)) if reason == expected
+            ));
             assert_eq!(pre.get(), 0);
             assert_eq!(apply.get(), 0);
-            assert!(io.has_failure());
+            // The diagnostic slot transfers its first cause into the error;
+            // poison remains sticky in both actual owners after that move.
+            assert!(!io.has_failure());
             io.with_io(|tx, _, _, ctx| {
                 assert!(ctx.is_poisoned());
                 assert!(tx.contribute(|_| Ok::<_, PagedActionError>(())).is_err());

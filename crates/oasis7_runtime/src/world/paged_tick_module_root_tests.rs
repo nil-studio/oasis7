@@ -334,8 +334,7 @@ fn module_root_rejects_different_actual_base_even_in_the_same_memory_pool() {
         clock,
         &control,
     )
-    .err()
-    .expect("real module base identity gate");
+    .expect_err("real module base identity gate");
     assert!(matches!(
         error,
         PagedActionError::Invalid("tick root source fields differ")
