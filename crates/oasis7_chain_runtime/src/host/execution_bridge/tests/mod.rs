@@ -148,7 +148,12 @@ fn temp_dir(prefix: &str) -> std::path::PathBuf {
         .duration_since(UNIX_EPOCH)
         .expect("duration")
         .as_nanos();
-    std::env::temp_dir().join(format!(
+    let base = std::env::var_os("RUNNER_TEMP")
+        .filter(|value| !value.is_empty())
+        .map(std::path::PathBuf::from)
+        .filter(|dir| dir.is_dir())
+        .unwrap_or_else(std::env::temp_dir);
+    base.join(format!(
         "oasis7-execution-{prefix}-{}-{unique}-{sequence}",
         std::process::id()
     ))

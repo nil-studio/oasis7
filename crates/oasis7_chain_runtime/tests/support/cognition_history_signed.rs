@@ -67,7 +67,15 @@ pub(super) fn put(objects: &IncrementalObjectStore<'_>, bytes: &[u8], io: &mut O
 
 #[test]
 fn actual_signed_views_require_unique_result_and_cold_normal_continuation() {
-    signed_modes(0..6);
+    if cfg!(feature = "test_tier_full") {
+        signed_modes(0..6);
+    } else {
+        // Mode 4 (small enabled continuation + point join) runs in
+        // authenticated_index_point_joins_actual_original_and_accepted_result
+        // below; mode 5 (all-20-slots large JSON readmission scale matrix)
+        // runs in full CI.
+        signed_modes(0..4);
+    }
 }
 
 #[test]
