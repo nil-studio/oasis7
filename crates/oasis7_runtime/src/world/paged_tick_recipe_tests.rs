@@ -313,3 +313,83 @@ fn schedule_recipe_needs_the_full_paid_attempt_budget() {
     assert_eq!(attempt(Some(high)).0, Some(retained));
     assert_eq!(attempt(Some(high - 1)).0, None);
 }
+
+#[test]
+fn recipe_admission_reads_the_stage_after_same_tick_factory_retirement() {
+    use crate::IndustryStage;
+    use oasis7_wasm_abi::RecipeProfileV1;
+    use oasis7_world_state::state::FactoryProductionSnapshot;
+
+    const RETIRED: &str = "retiring-stable-factory";
+    let mut source = fixture();
+    source.state.industry_progress.stage = IndustryStage::ScaleOut;
+    source.state.material_ledgers.insert(
+        MaterialLedgerId::site("input"),
+        BTreeMap::from([("ore".into(), 4)]),
+    );
+    let mut stable = source.state.factories[FACTORY].clone();
+    stable.factory_id = RETIRED.into();
+    stable.spec.factory_id = RETIRED.into();
+    stable.production.completed_jobs = 4;
+    stable.production.same_recipe_repeat_count = 3;
+    stable.production.last_completed_recipe_id = Some("refine".into());
+    stable.production.last_completed_canonical_snapshot = Some(FactoryProductionSnapshot {
+        recipe_id: "refine".into(),
+        ..Default::default()
+    });
+    source.state.factories.insert(RETIRED.into(), stable);
+    source.state.recipe_profiles.insert(
+        "refine".into(),
+        RecipeProfileV1 {
+            recipe_id: "refine".into(),
+            substitution_rules: vec![],
+            bottleneck_tags: vec![],
+            stage_gate: "scale_out".into(),
+            preferred_factory_tags: vec![],
+        },
+    );
+    source.submit_action(Action::RecycleFactory {
+        operator_agent_id: BUILDER.into(),
+        factory_id: RETIRED.into(),
+    });
+    source.submit_action(schedule(false, 1));
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let retire = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let retirement = frame
+                .contribute_factory_service(&retire, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert!(matches!(
+                retirement.value(),
+                DomainEvent::FactoryRecycled { .. }
+            ));
+            let next = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            assert!(matches!(
+                hot.action_to_event(&next.original).unwrap(),
+                WorldEventBody::Domain(DomainEvent::RecipeStarted { .. })
+            ));
+            hot.state
+                .apply_domain_event(retirement.value(), hot.state.time)
+                .unwrap();
+            assert_eq!(hot.state.industry_progress.stage, IndustryStage::Bootstrap);
+            let expected = hot.action_to_event(&next.original).unwrap();
+            let actual = frame
+                .contribute_schedule_recipe(&next, MAX, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert_eq!(expected, WorldEventBody::Domain(actual.value().clone()));
+            assert!(matches!(
+                actual.value(),
+                DomainEvent::ActionRejected {
+                    reason: RejectReason::RuleDenied { notes },
+                    ..
+                } if notes[0].contains("recipe stage gate denied")
+            ));
+        },
+    );
+}

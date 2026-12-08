@@ -78,8 +78,9 @@ impl<'rows, C: FnMut() -> bool> RecipeRead<'rows> for Replay<'rows, '_, '_, '_, 
     }
 
     fn stage(&mut self) -> Result<IndustryStage> {
-        self.ctx.charge_work(1, size_of::<IndustryStage>() as u64)?;
-        Ok(self.factories.base.state.industry_progress.stage)
+        self.ctx
+            .charge_work(1, size_of::<Option<(IndustryStage, WorldTime)>>() as u64)?;
+        Ok(self.factories.industry_stage())
     }
 
     fn profile(&mut self, id: &str) -> Result<Option<&'rows RecipeProfileV1>> {

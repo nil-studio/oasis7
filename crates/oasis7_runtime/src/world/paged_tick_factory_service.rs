@@ -142,6 +142,12 @@ fn invalid() -> PagedActionError {
 }
 
 impl FactoryRows<'_> {
+    pub(super) fn industry_stage(&self) -> IndustryStage {
+        self.service
+            .progress
+            .map_or(self.base.state.industry_progress.stage, |(stage, _)| stage)
+    }
+
     pub(super) fn service_retired<C: FnMut() -> bool>(
         &self,
         id: &str,
@@ -195,10 +201,7 @@ impl FactoryRows<'_> {
             }
         }
         let progress = &state.industry_progress;
-        let current = self
-            .service
-            .progress
-            .map_or(progress.stage, |(stage, _)| stage);
+        let current = self.industry_stage();
         let governed =
             state.gameplay_policy.electricity_tax_bps > 0 || state.gameplay_policy.data_tax_bps > 0;
         let next = industry_stage_for_progress(
