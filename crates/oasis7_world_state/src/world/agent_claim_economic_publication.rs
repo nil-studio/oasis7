@@ -81,7 +81,7 @@ impl PreparedAgentClaimEconomic {
                     agent_id: actor.clone(),
                 })?;
         let mut account = state.main_token_balances.get(actor).cloned();
-        let mut supply = state.main_token_supply.clone();
+        let supply;
         let mut treasury = BTreeMap::new();
         let mut acquisition_sequence_update = None;
         let mut activate_owner = true;
