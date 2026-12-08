@@ -864,26 +864,32 @@ where
         maximum: usize,
     ) -> Result<bool, PagedActionError> {
         let world = self.agents.projection_base();
-        self.control.with_io(|tx, _, _, ctx| {
-            tx.contribute(|_| {
-                ctx.contribute(|ctx| {
+        let factories = &self.factories;
+        let materials = &mut self.materials;
+        let (materials, durability) = self.control.with_io(move |tx, _, _, ctx| {
+            tx.contribute(move |_| {
+                ctx.contribute(move |ctx| {
                     ctx.charge_work(1, 0)?;
-                    if !self.factories.projection_base_matches(&world.state)
-                        || !self.materials.projection_base_matches(&world.state)
+                    if !factories.projection_base_matches(&world.state)
+                        || !materials.projection_base_matches(&world.state)
                     {
                         return Err(PagedActionError::Invalid("tick factory candidate source"));
                     }
-                    // Even a missing outer Factory key has material normalization
-                    // in the original reducer. Keep the fields together here.
-                    let materials = self
-                        .materials
-                        .prepare_factory_depreciation_body(body, maximum, ctx)?;
-                    let changed = self.factories.contribute_durability_event(body, ctx)?;
-                    materials.apply();
-                    Ok(changed)
+                    // A missing Factory still normalizes materials. Prepare both
+                    // before the control contribution's last cancellation poll.
+                    let materials =
+                        materials.prepare_factory_depreciation_body(body, maximum, ctx)?;
+                    let durability = factories.prepare_durability_event(body, ctx)?;
+                    Ok((materials, durability))
                 })
             })
-        })
+        })?;
+        let changed = durability.is_some();
+        if let Some(durability) = durability {
+            durability.apply(&mut self.factories);
+        }
+        materials.apply();
+        Ok(changed)
     }
 }
 

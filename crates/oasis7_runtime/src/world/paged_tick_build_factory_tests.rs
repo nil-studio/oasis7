@@ -21,7 +21,7 @@ const BUILDER: &str = "build-actor";
 const SITE: &str = "build-site";
 const PLACE: &str = "build-location";
 const MAXIMUM: usize = 1 << 20;
-const POOL_SIZE: usize = 256 << 20;
+pub(in super::super) const POOL_SIZE: usize = 256 << 20;
 
 fn action(factory: &str) -> Action {
     Action::BuildFactory {
@@ -117,7 +117,7 @@ fn world(factories: &[&str]) -> World {
     world
 }
 
-fn with_frame<C: FnMut() -> bool, T>(
+pub(in super::super) fn with_frame<C: FnMut() -> bool, T>(
     world: World,
     cancelled: C,
     run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,

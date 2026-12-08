@@ -68,3 +68,55 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
         })
     }
 }
+
+impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Fund the canonical pending recycle receipt, retaining original stack order.
+    pub fn construct_tick_factory_recycle_receipt(
+        &mut self,
+        event: &crate::events::DomainEvent,
+        maximum: usize,
+    ) -> Result<oasis7_proto::memory_budget::ReservedValue<crate::state::FactoryRecycleReceiptV1>>
+    {
+        use crate::{events::DomainEvent, state::FactoryRecycleReceiptV1};
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(1, size_of::<DomainEvent>() as u64)?;
+            let DomainEvent::FactoryRecycled {
+                operator_agent_id,
+                factory_id,
+                recycle_ledger,
+                recovered,
+                durability_ppm,
+            } = event
+            else {
+                return Err(ControlPageError::Invalid("tick recycle receipt event"));
+            };
+            let parts = DomainEventParts::FactoryRecycled {
+                operator_agent_id,
+                factory_id,
+                recycle_ledger,
+                recovered,
+                durability_ppm: *durability_ppm,
+            };
+            let dynamic = parts.allocation(
+                &mut Work {
+                    ctx,
+                    fresh_empty_trees: false,
+                },
+                0,
+            )?;
+            let fee = reserve(
+                ctx,
+                add(size_of::<FactoryRecycleReceiptV1>(), dynamic)?,
+                maximum,
+            )?;
+            Ok(fee.retain(FactoryRecycleReceiptV1 {
+                operator_agent_id: operator_agent_id.clone(),
+                factory_id: factory_id.clone(),
+                recycle_ledger: recycle_ledger.clone(),
+                recovered: recovered.clone(),
+                durability_ppm: *durability_ppm,
+            }))
+        })
+    }
+}
