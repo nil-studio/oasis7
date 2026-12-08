@@ -153,6 +153,17 @@ class SemanticImpactAndDocPathsTests(unittest.TestCase):
                         [(f["path"], f["line"], f["rule_id"], f["target"]) for f in findings], wanted
                     )
 
+            (root / "README.md").unlink()
+            committed_findings = gate.run_incremental_hygiene_checks(root, base, head)["doc_path_findings"]
+            self.assertEqual(
+                [(f["path"], f["line"], f["rule_id"], f["target"]) for f in committed_findings], expected
+            )
+            self.assertEqual(
+                gate.run_incremental_hygiene_checks(
+                    root, base, head, include_local_worktree=True
+                )["doc_path_findings"], []
+            )
+
     def test_semantic_drift_detects_valid_link_stale_consumers_and_ignores_untouched_unrelated_docs(self) -> None:
         trace_id = "O7-REQ-276983b3-3187-405e-8453-e2785f01c5e6"
         with tempfile.TemporaryDirectory() as tmp:

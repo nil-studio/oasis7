@@ -448,9 +448,19 @@ def check_diff_added_doc_paths(
             deleted_paths.difference_update(effective_paths)
             deleted_paths.difference_update(_build_tracked_dirs(effective_paths))
             if deleted_paths:
+                if include_local_worktree:
+                    active_docs = _list_active_docs(repo_root, effective_paths)
+                else:
+                    entries = _git(repo_root, "ls-tree", "-r", "-z", head_oid)
+                    active_docs = [
+                        path for entry in entries.split("\0") if entry
+                        for metadata, path in [entry.split("\t", 1)]
+                        if metadata.startswith(("100644 blob ", "100755 blob "))
+                        and is_active_doc_path(path)
+                    ]
                 deleted_findings = check_explicit_doc_paths(
                     repo_root,
-                    _list_active_docs(repo_root, effective_paths),
+                    active_docs,
                     tracked_paths=effective_paths,
                     workspace_packages={},
                     doc_text_reader=reader,
