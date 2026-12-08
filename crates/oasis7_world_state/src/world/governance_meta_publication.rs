@@ -537,8 +537,16 @@ impl PreparedMetaProgress {
     }
 }
 
-impl PreparedProductValidation {
-    fn prepare(state: &WorldState, event: &DomainEvent, now: WorldTime) -> Self {
+/// Borrow the exact summary and requester carried by a real ProductValidated event.
+#[derive(Clone, Copy)]
+pub struct ProductValidationFacts<'a> {
+    pub requester: &'a str,
+    pub product_id: &'a str,
+    pub tradable: bool,
+}
+
+impl<'a> ProductValidationFacts<'a> {
+    pub fn from_event(event: &'a DomainEvent) -> Option<Self> {
         let DomainEvent::ProductValidated {
             requester_agent_id,
             stack,
@@ -546,16 +554,31 @@ impl PreparedProductValidation {
             ..
         } = event
         else {
-            unreachable!()
+            return None;
         };
+        Some(Self {
+            requester: requester_agent_id,
+            product_id: &stack.kind,
+            tradable: *tradable,
+        })
+    }
+
+    pub(crate) fn into_summary(self) -> LastProductValidationState {
+        LastProductValidationState {
+            product_id: self.product_id.into(),
+            tradable: self.tradable,
+        }
+    }
+}
+
+impl PreparedProductValidation {
+    fn prepare(state: &WorldState, event: &DomainEvent, now: WorldTime) -> Self {
+        let facts = ProductValidationFacts::from_event(event).expect("ProductValidated dispatch");
         let mut agents = BTreeMap::new();
-        touch(state, &mut agents, requester_agent_id, now);
+        touch(state, &mut agents, facts.requester, now);
         Self {
             event: event.clone(),
-            validation: LastProductValidationState {
-                product_id: stack.kind.clone(),
-                tradable: *tradable,
-            },
+            validation: facts.into_summary(),
             agents,
         }
     }

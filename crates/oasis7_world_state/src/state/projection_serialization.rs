@@ -9,7 +9,7 @@ impl Serialize for WorldState {
         serialize_world_state(
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, None, None, None, serializer,
+            None, None, None, None, None, serializer,
         )
     }
 }
@@ -132,6 +132,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.tick_overlay.as_ref(),
             self.tick_module_fields.as_ref(),
             self.tick_material_replay.as_ref(),
+            self.tick_product_validation,
             serializer,
         )
     }
