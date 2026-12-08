@@ -6377,6 +6377,7 @@ dependencies = [
  "oasis7_consensus",
  "oasis7_distfs",
  "oasis7_domain_types",
+ "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
  "oasis7_local_wal",
  "oasis7_proto",
