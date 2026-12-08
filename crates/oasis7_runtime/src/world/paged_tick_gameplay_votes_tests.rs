@@ -90,6 +90,7 @@ fn with_frame<C: FnMut() -> bool, T>(
 #[test]
 fn gameplay_vote_replaces_same_tick_ballot_and_matches_native_hot() {
     let world = world(&[(" yes ", 3), ("yes", 7), ("no", 4)]);
+    let original_votes = world.state.governance_votes.clone();
     let mut hot = world.clone();
     with_frame(
         world,
@@ -156,7 +157,7 @@ fn gameplay_vote_replaces_same_tick_ballot_and_matches_native_hot() {
             assert_eq!(row.tallies["no"].value, Some(4));
             assert_eq!(row.tallies["yes"].value, None);
             assert_eq!(row.updated_at, frame.clock.time());
-            assert!(frame.gameplay_votes.base.governance_votes.is_empty());
+            assert_eq!(frame.gameplay_votes.base.governance_votes, original_votes);
         },
     );
 }
@@ -274,6 +275,8 @@ fn gameplay_vote_child_refunds_exact_capacity_and_final_cancellation() {
 fn gameplay_vote_uses_one_latest_new_proposal_for_admission_and_replay() {
     let mut world = world(&[("yes", 3)]);
     let newly_opened = world.state.governance_proposals.remove(PROPOSAL).unwrap();
+    let initialized_votes = world.state.governance_votes.remove(PROPOSAL).unwrap();
+    assert!(initialized_votes.votes_by_agent.is_empty());
     with_frame(
         world,
         || false,
