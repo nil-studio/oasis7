@@ -68,3 +68,6 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod generated_shape_tests;
