@@ -197,13 +197,23 @@ pub(super) fn economic_contract_terms_preimage(
 pub fn activity_catalog_root(
     registration: &OrganizationRegistrationV1,
 ) -> Result<String, WorldError> {
-    crate::util::hash_json(&(
+    crate::util::hash_json(&activity_catalog_preimage(
+        registration,
+        &registration.activity_sources,
+    ))
+}
+
+pub(super) fn activity_catalog_preimage<'a>(
+    registration: &'a OrganizationRegistrationV1,
+    sources: &'a (impl Serialize + ?Sized),
+) -> impl Serialize + 'a {
+    (
         "oasis7.organization-continuity.activity-catalog.v1",
         &registration.organization_id,
         &registration.world_binding,
         &registration.registration_receipt,
-        &registration.activity_sources,
-    ))
+        sources,
+    )
 }
 
 fn ensure_unique_ids<'a>(ids: impl Iterator<Item = &'a str>) -> Result<(), WorldError> {

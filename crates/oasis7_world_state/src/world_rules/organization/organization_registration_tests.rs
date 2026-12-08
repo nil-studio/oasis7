@@ -10,7 +10,7 @@ use oasis7_wasm_abi::CanonicalCborWorkV1;
 
 const LIMIT: usize = 1 << 24;
 
-fn io() -> ValueIoBudget {
+pub(in super::super) fn io() -> ValueIoBudget {
     ValueIoBudget {
         nodes_remaining: 0,
         read_bytes_remaining: 0,
@@ -18,7 +18,7 @@ fn io() -> ValueIoBudget {
     }
 }
 
-fn work() -> CanonicalCborWorkV1 {
+pub(in super::super) fn work() -> CanonicalCborWorkV1 {
     CanonicalCborWorkV1 {
         visits_remaining: 1 << 23,
         bytes_remaining: 1 << 24,
@@ -28,7 +28,7 @@ fn work() -> CanonicalCborWorkV1 {
     }
 }
 
-fn fixture() -> WorldState {
+pub(in super::super) fn fixture() -> WorldState {
     let mut state = WorldState::default();
     for (id, player) in [
         ("owner", "founder-player"),
@@ -130,7 +130,7 @@ fn attach_estate(state: &mut WorldState) {
     state.world_rules = Some(rules);
 }
 
-fn event(action_id: u64, request: &str, command: Command) -> DomainEvent {
+pub(in super::super) fn event(action_id: u64, request: &str, command: Command) -> DomainEvent {
     DomainEvent::WorldRuleCommitted {
         action_id,
         actor_id: "owner".into(),
@@ -141,7 +141,7 @@ fn event(action_id: u64, request: &str, command: Command) -> DomainEvent {
     }
 }
 
-fn approve(state: &mut WorldState, event: &DomainEvent) {
+pub(in super::super) fn approve(state: &mut WorldState, event: &DomainEvent) {
     let DomainEvent::WorldRuleCommitted { command, .. } = event else {
         unreachable!()
     };
@@ -170,7 +170,7 @@ fn approve(state: &mut WorldState, event: &DomainEvent) {
     );
 }
 
-fn enable(state: &WorldState) -> DomainEvent {
+pub(in super::super) fn enable(state: &WorldState) -> DomainEvent {
     let raw = &state.alliances["org"].charter;
     let charter = parse_charter(raw).unwrap();
     event(
@@ -189,7 +189,7 @@ fn enable(state: &WorldState) -> DomainEvent {
     )
 }
 
-fn register(state: &WorldState, id: &str) -> DomainEvent {
+pub(in super::super) fn register(state: &WorldState, id: &str) -> DomainEvent {
     event(
         2,
         id,
@@ -214,13 +214,13 @@ fn unknown(tick: u64) -> DomainEvent {
     )
 }
 
-fn hot_install(state: &mut WorldState, event: &DomainEvent, tick: u64) {
+pub(in super::super) fn hot_install(state: &mut WorldState, event: &DomainEvent, tick: u64) {
     PreparedWorldRule::prepare(state, event, tick)
         .unwrap()
         .install(state);
 }
 
-fn install(state: &mut WorldState, delta: OrganizationRegistrationDelta) {
+pub(in super::super) fn install(state: &mut WorldState, delta: OrganizationRegistrationDelta) {
     let rules = state.world_rules.get_or_insert_with(Default::default);
     delta
         .change

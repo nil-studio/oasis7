@@ -23,7 +23,7 @@ fn tree_bytes<K, V>(count: usize) -> std::result::Result<usize, ControlPageError
     requested_btree_bytes::<K, V>(count).ok_or_else(allocation_limit)
 }
 
-fn borrowed_owner<'a>(
+pub(in super::super) fn borrowed_owner<'a>(
     read: OrganizationAvailabilityRead<'a>,
     id: &str,
     meter: &mut Meter<'_>,
@@ -426,26 +426,22 @@ fn enable(
 }
 
 #[derive(Default)]
-struct StagedSources<'a> {
+struct StagedSources {
     duplicate: bool,
     foreign_conflict: bool,
-    observation_started: bool,
-    pause: Option<&'a str>,
 }
 
-fn find_staged_activity_source<'a>(
-    read: OrganizationAvailabilityRead<'a>,
+fn find_staged_activity_source(
+    read: OrganizationAvailabilityRead<'_>,
     organization_id: &str,
     contract_id: &str,
     meter: &mut Meter<'_>,
-) -> Result<StagedSources<'a>> {
+) -> Result<StagedSources> {
     let mut facts = StagedSources::default();
-    for prior in read.registrations.iter().rev() {
+    for prior in read.staged_registrations(meter)?.rev() {
         meter.charge(1, organization_id.len().saturating_add(contract_id.len()))?;
         if let OrganizationRegistrationChange::RegisterActivityContract {
             contract_id: previous,
-            start_observation,
-            pause,
             ..
         } = &prior.change
         {
@@ -454,8 +450,6 @@ fn find_staged_activity_source<'a>(
                     facts.duplicate = true;
                     break;
                 }
-                facts.observation_started |= start_observation.is_some();
-                facts.pause = facts.pause.or(pause.as_deref());
             } else if previous == contract_id
                 && let Some(registration) = read.registration(&prior.organization_id, meter)?
             {
@@ -516,11 +510,7 @@ fn register_activity(
             }
         }
     }
-    meter.lookup(read.world.economic_contracts.len(), contract_id.len())?;
-    let contract = read
-        .world
-        .economic_contracts
-        .get(contract_id)
+    let contract = activity_close::latest_contract(read, contract_id, meter)?
         .ok_or_else(|| invalid("organization_activity_contract_missing"))?;
     let inadmissible = || invalid("organization_activity_contract_not_admissible");
     meter.charge(
@@ -569,15 +559,13 @@ fn register_activity(
     }
     check_approval(read, request, governance_proposal_key, meter)?;
 
-    let start_observation = (registration
-        .activity_observation_started_at_world_tick
+    let watermark = activity_close::activity_watermark(read, registration, organization_id, meter)?;
+    let start_observation = watermark
+        .observation_started
         .is_none()
-        && !staged.observation_started)
         .then_some(request.now);
     let pause = (!matches!(
-        staged
-            .pause
-            .or(registration.activity_evidence_paused_reason.as_deref()),
+        watermark.pause,
         Some("activity_evidence_gap" | "activity_source_integrity_failed")
     ))
     .then_some("activity_close_pending");
@@ -610,7 +598,7 @@ fn register_activity(
     })
 }
 
-fn counterparty_external(
+pub(in super::super) fn counterparty_external(
     read: OrganizationAvailabilityRead<'_>,
     organization_id: &str,
     counterparty: ResolvedAgentOwnerView<'_>,

@@ -39,6 +39,14 @@ pub use registration::{
     OwnedOrganizationRegistrationDelta,
 };
 
+#[path = "organization_activity_close.rs"]
+mod activity_close;
+pub use activity_close::{
+    OrganizationActivityCaseCancellation, OrganizationActivityCloseDelta,
+    OrganizationActivityCloseWatermark, OrganizationActivityStage,
+    OwnedOrganizationActivityCloseDelta,
+};
+
 #[path = "organization_continuity_types.rs"]
 mod types;
 pub use types::*;
@@ -85,7 +93,25 @@ pub fn activity_close_commitment(
     through_event_id: u64,
     through_event_hash: &str,
 ) -> Result<String, WorldError> {
-    crate::util::hash_json(&(
+    crate::util::hash_json(&activity_close_preimage(
+        registration,
+        through_world_tick,
+        previous_close_hash,
+        source_catalog_root,
+        through_event_id,
+        through_event_hash,
+    ))
+}
+
+fn activity_close_preimage<'a>(
+    registration: &'a OrganizationRegistrationV1,
+    through_world_tick: u64,
+    previous_close_hash: Option<&'a str>,
+    source_catalog_root: &'a str,
+    through_event_id: u64,
+    through_event_hash: &'a str,
+) -> impl Serialize + 'a {
+    (
         "oasis7.organization-continuity.activity-close.v1",
         &registration.world_binding,
         &registration.registration_receipt,
@@ -95,7 +121,7 @@ pub fn activity_close_commitment(
         source_catalog_root,
         through_event_id,
         through_event_hash,
-    ))
+    )
 }
 
 impl OrganizationContinuityStateV1 {
@@ -288,153 +314,16 @@ impl OrganizationContinuityStateV1 {
         through_event_hash: &str,
         close_hash: &str,
     ) -> Result<String, WorldError> {
-        let mut registration = self
-            .registrations
-            .get(organization_id)
-            .cloned()
-            .ok_or_else(|| invalid("organization_continuity_not_enabled"))?;
-        if registration.activity_sources.is_empty()
-            || registration
-                .activity_observation_started_at_world_tick
-                .is_none()
-        {
-            return Err(invalid("organization_activity_source_catalog_empty"));
-        }
-        if now == 0
-            || registration.world_binding.is_empty()
-            || activity_catalog_root(&registration)? != source_catalog_root
-            || previous_close_hash != registration.activity_close_hash.as_deref()
-            || through_event_id == 0
-            || through_event_hash.len() != 64
-            || !through_event_hash
-                .bytes()
-                .all(|byte| byte.is_ascii_hexdigit())
-        {
-            return Err(invalid("organization_activity_close_binding_invalid"));
-        }
-        let expected_hash = activity_close_commitment(
-            &registration,
+        let request = activity_close::CloseRequest {
+            organization_id,
             now,
             previous_close_hash,
             source_catalog_root,
             through_event_id,
             through_event_hash,
-        )?;
-        if expected_hash != close_hash {
-            return Err(invalid("organization_activity_close_hash_mismatch"));
-        }
-        if now <= registration.activity_close_cursor_world_tick {
-            if now == registration.activity_close_cursor_world_tick
-                && registration.activity_close_hash.as_deref() == Some(close_hash)
-            {
-                return Ok(close_hash.to_owned());
-            }
-            return Err(invalid("organization_activity_close_tick_stale"));
-        }
-        if through_event_id <= registration.activity_last_closed_event_id.unwrap_or(0) {
-            return Err(invalid("organization_activity_event_cursor_stale"));
-        }
-
-        let catalog_integrity = registration.activity_sources.values().all(|source| {
-            let Some(contract) = state.economic_contracts.get(&source.contract_id) else {
-                return false;
-            };
-            if !economic_contract_terms_hash(contract)
-                .is_ok_and(|hash| hash == source.terms_hash)
-                || source.world_binding != registration.world_binding
-            {
-                return false;
-            }
-            if contract.status == crate::EconomicContractStatus::Accepted {
-                return controller_binding_for(state, &contract.creator_agent_id)
-                    .is_ok_and(|binding| binding == source.creator_binding)
-                    && controller_binding_for(state, &contract.counterparty_agent_id)
-                        .is_ok_and(|binding| binding == source.counterparty_binding)
-                    && counterparty_is_external_to_current_members(
-                        state,
-                        organization_id,
-                        &contract.counterparty_agent_id,
-                    );
-            }
-            if contract.status == crate::EconomicContractStatus::Settled {
-                let expected_receipt = format!("economic-contract-settlement:{}", source.contract_id);
-                return contract.settlement_success == Some(true)
-                    && contract.transfer_amount == contract.settlement_amount
-                    && contract.settled_at.is_some_and(|settled_at| {
-                        self.activity_receipts
-                            .get(organization_id)
-                            .and_then(|receipts| receipts.get(&expected_receipt))
-                            .is_some_and(|receipt| {
-                                receipt.world_tick == settled_at
-                                    && receipt.kind
-                                        == OrganizationActivityKindV1::ExternalAtomicExchangeSettlement
-                            })
-                    });
-            }
-            true
-        });
-        let expected_tick = registration
-            .activity_close_cursor_world_tick
-            .saturating_add(1);
-        let continuous = now == expected_tick;
-        let observation_started = registration
-            .activity_observation_started_at_world_tick
-            .is_some_and(|started| now >= started);
-        registration.activity_close_cursor_world_tick = now;
-        registration.activity_close_hash = Some(close_hash.to_owned());
-        registration.activity_last_closed_event_id = Some(through_event_id);
-        registration.activity_last_closed_event_hash = Some(through_event_hash.to_owned());
-        let prior_pause = registration.activity_evidence_paused_reason.as_deref();
-        let evidence_restarted = catalog_integrity
-            && continuous
-            && matches!(
-                prior_pause,
-                Some("activity_evidence_gap" | "activity_source_integrity_failed")
-            );
-        if !catalog_integrity {
-            registration.activity_evidence_paused_reason =
-                Some("activity_source_integrity_failed".into());
-        } else if !continuous || !observation_started {
-            registration.activity_evidence_paused_reason = Some("activity_evidence_gap".into());
-        } else if evidence_restarted {
-            // Do not let a later close retroactively certify the unknown
-            // interval. Start a new complete observation window here.
-            registration.activity_observation_started_at_world_tick = Some(now);
-            registration.activity_evidence_complete_through_world_tick = now;
-            registration.activity_evidence_paused_reason = None;
-        } else if !matches!(
-            prior_pause,
-            Some("activity_evidence_gap" | "activity_source_integrity_failed")
-        ) {
-            registration.activity_evidence_complete_through_world_tick = now;
-            registration.activity_evidence_paused_reason = None;
-        }
-        if !catalog_integrity || !continuous || !observation_started {
-            let reason = if catalog_integrity {
-                "activity-evidence-gap"
-            } else {
-                "activity-source-integrity-failed"
-            };
-            let cancellation_ref = format!("{reason}:{}", close_hash);
-            for case in self.cases.values_mut().filter(|case| {
-                case.organization_id == organization_id
-                    && case.origin == OrganizationCaseOriginV1::Dormancy
-                    && !matches!(
-                        case.phase,
-                        OrganizationContinuityPhaseV1::Resolved
-                            | OrganizationContinuityPhaseV1::Cancelled
-                    )
-            }) {
-                case.phase = OrganizationContinuityPhaseV1::Cancelled;
-                case.revision = case.revision.saturating_add(1);
-                if !case.stage_receipts.contains(&cancellation_ref) {
-                    case.stage_receipts.push(cancellation_ref.clone());
-                }
-            }
-        }
-        self.registrations
-            .insert(organization_id.to_owned(), registration);
-        Ok(close_hash.to_owned())
+            close_hash,
+        };
+        activity_close::apply_hot_close(self, state, request)
     }
 
     // The authoritative ledger adapter supplies one exact deposit fact tuple.
