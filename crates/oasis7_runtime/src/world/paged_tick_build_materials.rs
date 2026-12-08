@@ -63,7 +63,36 @@ impl MaterialRows<'_> {
                 }
             }
         }
-        let row = self.sparse.prepare_ledger(id, updates, maximum, ctx)?;
-        self.sparse.prepare([Some(row), None], maximum, ctx)
+        let row = self.sparse.prepare_ledger(
+            id,
+            || updates().map(|(kind, value)| (kind, TickMaterialCellEdit::normalized(value))),
+            maximum,
+            ctx,
+        )?;
+        self.sparse.prepare([Some(row), None], true, maximum, ctx)
+    }
+
+    /// Prepare a raw agent debit from the admitted WorldRule material facts.
+    /// Even a zero remains present. Raw publication does not normalize World.
+    // dark: #8600
+    pub(in super::super) fn prepare_raw_agent_material_write<C: FnMut() -> bool>(
+        &self,
+        id: &MaterialLedgerId,
+        kind: &str,
+        amount: i64,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedBuildMaterials> {
+        self.qualify(ctx)?;
+        if !matches!(id, MaterialLedgerId::Agent(_)) {
+            return Err(invalid());
+        }
+        let row = self.sparse.prepare_ledger(
+            id,
+            || std::iter::once((kind, TickMaterialCellEdit::Set(amount))),
+            maximum,
+            ctx,
+        )?;
+        self.sparse.prepare([Some(row), None], false, maximum, ctx)
     }
 }

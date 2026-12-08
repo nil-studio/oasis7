@@ -445,7 +445,7 @@ impl<R> ReadyPagedActionInstall<'_, R> {
 
 #[cfg(test)]
 #[path = "paged_actions_tests.rs"]
-mod tests;
+pub(in crate::world) mod tests;
 
 #[path = "paged_effects.rs"]
 mod effects;

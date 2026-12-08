@@ -208,7 +208,7 @@ fn any_asset<'a>(
     }
     for stage in facts.read.activity {
         meter.charge(1, 0)?;
-        if let OrganizationActivityStage::Asset { key, .. } = stage
+        if let Some(key) = super::facts::staged_new_asset_key(stage)
             && visit(
                 staged_asset(facts.read, key, meter)?.expect("staged asset"),
                 meter,

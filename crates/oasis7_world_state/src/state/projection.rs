@@ -14,7 +14,9 @@ use oasis7_agent_api::world_entity::ModuleVisualEntity;
 use serde::Serialize;
 use serde::ser::SerializeStruct;
 // dark: #8600 supplies selected native module maps.
-pub use tick_material_replay::TickMaterialReplayFields;
+pub use tick_material_replay::{
+    TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
+};
 pub use tick_modules::TickModuleStateFields;
 /// Borrowed typed overlays preserving canonical serialization.
 #[derive(Debug)]

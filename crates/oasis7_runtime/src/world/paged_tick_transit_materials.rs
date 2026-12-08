@@ -8,7 +8,7 @@ use oasis7_proto::memory_budget::requested_btree_bytes;
 
 #[derive(Default)]
 pub(super) struct SparseMaterials {
-    rows: Ledgers,
+    rows: TickMaterialLedgerEdits,
     cells: usize,
     outer_nodes: Option<MemoryReservation>,
     inner_nodes: Option<MemoryReservation>,
@@ -25,7 +25,7 @@ impl SparseMaterials {
         &self,
         id: &MaterialLedgerId,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<Option<&Balances>> {
+    ) -> Result<Option<&AmountEdits>> {
         if self.rows.is_empty() {
             return Ok(None);
         }
@@ -54,10 +54,10 @@ impl SparseMaterials {
     ) -> Result<PreparedLedgerEdit>
     where
         C: FnMut() -> bool,
-        I: Iterator<Item = (&'kind str, i64)>,
+        I: Iterator<Item = (&'kind str, TickMaterialCellEdit)>,
     {
         let before = self.lookup(id, ctx)?;
-        let before_count = before.map_or(0, Balances::len);
+        let before_count = before.map_or(0, AmountEdits::len);
         let mut count = 0;
         let mut new_cells = 0;
         let mut new_bytes = if before.is_none() { key_bytes(id) } else { 0 };
@@ -112,6 +112,7 @@ impl SparseMaterials {
     pub(super) fn prepare<C: FnMut() -> bool>(
         &self,
         edits: [Option<PreparedLedgerEdit>; 2],
+        normalize_world: bool,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedTransitMaterials> {
@@ -128,8 +129,8 @@ impl SparseMaterials {
         // formula. At most one such allowance is needed per edited cell.
         let inner_count = mul(cells, 2)?;
         let outer_bytes =
-            additional_nodes::<MaterialLedgerId, Balances>(rows, self.outer_nodes.as_ref())?;
-        let inner_bytes = additional_nodes::<String, i64>(inner_count, self.inner_nodes.as_ref())?;
+            additional_nodes::<MaterialLedgerId, AmountEdits>(rows, self.outer_nodes.as_ref())?;
+        let inner_bytes = additional_nodes::<String, TickMaterialCellEdit>(inner_count, self.inner_nodes.as_ref())?;
         let mut bytes = add(outer_bytes, inner_bytes)?;
         for edit in edits.iter().flatten() {
             bytes = add(bytes, add(edit.retained.bytes(), edit._scratch.bytes())?)?;
@@ -137,16 +138,17 @@ impl SparseMaterials {
         if bytes > maximum {
             return Err(PagedActionError::Invalid("tick sparse material maximum"));
         }
-        let outer = MapGrowth::prepare::<MaterialLedgerId, Balances, _>(
+        let outer = MapGrowth::prepare::<MaterialLedgerId, AmountEdits, _>(
             rows,
             self.outer_nodes.as_ref(),
             ctx,
         )?;
         let inner =
-            MapGrowth::prepare::<String, i64, _>(inner_count, self.inner_nodes.as_ref(), ctx)?;
+            MapGrowth::prepare::<String, TickMaterialCellEdit, _>(inner_count, self.inner_nodes.as_ref(), ctx)?;
         ctx.charge_work(1, 0)?;
         Ok(PreparedTransitMaterials {
             edits,
+            normalize_world,
             cells,
             outer,
             inner,
@@ -161,7 +163,7 @@ fn additional_nodes<K, V>(count: usize, retained: Option<&MemoryReservation>) ->
 
 struct BalanceEdit {
     kind: String,
-    value: i64,
+    value: TickMaterialCellEdit,
     insert: bool,
 }
 
@@ -176,6 +178,7 @@ pub(super) struct PreparedLedgerEdit {
 
 pub(in super::super) struct PreparedTransitMaterials {
     edits: [Option<PreparedLedgerEdit>; 2],
+    normalize_world: bool,
     cells: usize,
     outer: MapGrowth,
     inner: MapGrowth,
@@ -187,7 +190,7 @@ impl PreparedTransitMaterials {
         self.outer.apply(&mut rows.outer_nodes);
         self.inner.apply(&mut rows.inner_nodes);
         rows.cells = self.cells;
-        rows.normalized = true;
+        rows.normalized |= self.normalize_world;
         for PreparedLedgerEdit {
             id,
             edits,
@@ -241,7 +244,7 @@ impl MaterialRows<'_> {
         if let Some(row) = self.sparse.lookup(id, ctx)? {
             pay_lookup(row.len(), kind, ctx)?;
             if let Some(&value) = row.get(kind) {
-                return Ok((value != 0).then_some(value));
+                return Ok(value.value());
             }
         }
         let ledger = if *id == MaterialLedgerId::World && (normalized || self.sparse.normalized()) {
@@ -261,7 +264,7 @@ impl MaterialRows<'_> {
         self.qualify(ctx)?;
         let prepare = |(id, kind, value): TransitMaterialEdit<'_>, ctx: &mut _| {
             self.sparse
-                .prepare_ledger(id, || std::iter::once((kind, value)), usize::MAX, ctx)
+                .prepare_ledger(id, || std::iter::once((kind, TickMaterialCellEdit::normalized(value))), usize::MAX, ctx)
         };
         let [first, second] = updates;
         if let (Some((id, kind, _)), Some(_)) = (first, second) {
@@ -278,7 +281,7 @@ impl MaterialRows<'_> {
             [
                 Some(self.sparse.prepare_ledger(
                     id,
-                    || cells.into_iter().flatten(),
+                    || cells.into_iter().flatten().map(|(kind, value)| (kind, TickMaterialCellEdit::normalized(value))),
                     usize::MAX,
                     ctx,
                 )?),
@@ -290,7 +293,7 @@ impl MaterialRows<'_> {
                 second.map(|edit| prepare(edit, ctx)).transpose()?,
             ]
         };
-        self.sparse.prepare(edits, usize::MAX, ctx)
+        self.sparse.prepare(edits, true, usize::MAX, ctx)
     }
 
     /// Borrow the stable normalized World source and the complete sparse set
@@ -298,8 +301,10 @@ impl MaterialRows<'_> {
     pub(in super::super) fn transit_projection<C: FnMut() -> bool>(
         &self,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<(&Balances, &Ledgers)> {
+    ) -> Result<(Option<&Balances>, &TickMaterialLedgerEdits)> {
         self.qualify(ctx)?;
-        Ok((self.normalized_world_base(ctx)?, &self.sparse.rows))
+        let raw_only = !self.sparse.rows.is_empty() && !self.sparse.normalized() && self.latest.is_none();
+        let normalized_world = (!raw_only).then(|| self.normalized_world_base(ctx)).transpose()?;
+        Ok((normalized_world, &self.sparse.rows))
     }
 }

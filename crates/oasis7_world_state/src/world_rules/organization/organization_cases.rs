@@ -24,7 +24,8 @@ mod remedy_facts;
 #[path = "organization_successor_facts.rs"]
 mod successor_facts;
 use facts::CaseFacts;
-pub(super) use facts::{CaseView, for_each_case, has_open_case};
+pub(super) use facts::{CaseView, for_each_case, has_open_case, staged_asset};
+pub(super) use successor_facts::staged_amount;
 
 #[derive(Debug)]
 pub enum OrganizationCaseChange {
