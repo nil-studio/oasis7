@@ -2426,6 +2426,17 @@ run_rust_baseline() {
   fi
   run python3 ./scripts/check-rust-hygiene.py "${rust_hygiene_args[@]}"
   unset GITHUB_TOKEN GH_TOKEN
+  if [[ "$(uname -s)" == Linux && -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then
+    (
+      local stage
+      stage=$(mktemp -d)
+      trap 'rm -rf -- "$stage"' EXIT
+      run python3 ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"
+      export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"
+      cd "$stage"
+      run_cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring,tls12 --lib
+    )
+  fi
   run_oasis7_required_clippy_for_group rust_baseline
   while IFS= read -r check; do
     case "$check" in
