@@ -351,32 +351,55 @@ fn repeated_paid_integrity_pause_is_sparse_for_staged_and_retained_sources() {
     let mut base = setup();
     fund(&mut base);
     start_source(&mut base, "contract-a", 5);
-    base.economic_contracts.get_mut("contract-a").unwrap().description.push('!');
+    base.economic_contracts
+        .get_mut("contract-a")
+        .unwrap()
+        .description
+        .push('!');
     let expected = settle(&base, "world");
     let contract = &expected.economic_contracts["contract-a"];
     let pool = MemoryBudget::new(LIMIT, 0).unwrap();
     let paid = stage_observation(&base, contract, Some("world"), LIMIT, &pool, || false)
         .unwrap()
         .unwrap();
-    assert!(matches!(paid.change().stages().next(), Some(OrganizationActivityStage::Settlement {
-        paused_reason: Some(PAUSE), ..
-    })));
+    assert!(matches!(
+        paid.change().stages().next(),
+        Some(OrganizationActivityStage::Settlement {
+            paused_reason: Some(PAUSE),
+            ..
+        })
+    ));
 
     let mut quota = io();
     let mut ctx = ControlPageContext::new(&pool, &mut quota, work(), 1 << 20, || false).unwrap();
     let earlier = [paid.change().stages().next().unwrap()];
-    assert!(ctx.prepare_atomic_settlement_observation(
-        OrganizationAvailabilityRead::from_world(&base).with_staged_activity(&earlier),
-        contract, 5, Some("world"), 0,
-    ).unwrap().is_none());
+    assert!(
+        ctx.prepare_atomic_settlement_observation(
+            OrganizationAvailabilityRead::from_world(&base).with_staged_activity(&earlier),
+            contract,
+            5,
+            Some("world"),
+            0,
+        )
+        .unwrap()
+        .is_none()
+    );
 
     let mut fee = pool.reserve(0, MemoryClass::Ordinary).unwrap();
-    paid.transfer_into(&mut fee).unwrap().install(continuity_mut(&mut base));
-    assert!(stage_observation(&base, contract, Some("world"), 0, &pool, || false)
-        .unwrap().is_none());
+    paid.transfer_into(&mut fee)
+        .unwrap()
+        .install(continuity_mut(&mut base));
+    assert!(
+        stage_observation(&base, contract, Some("world"), 0, &pool, || false)
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(continuity(&base), continuity(&expected));
 
     let mut hot = continuity(&base).clone();
-    assert!(hot.record_atomic_exchange_settlement(&base, contract, 5, Some("world")).unwrap());
+    assert!(
+        hot.record_atomic_exchange_settlement(&base, contract, 5, Some("world"))
+            .unwrap()
+    );
     assert_eq!(&hot, continuity(&base));
 }
