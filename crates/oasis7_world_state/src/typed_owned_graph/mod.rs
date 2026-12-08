@@ -1,5 +1,6 @@
-//! Typed owned graph admission for the real tick producer. No DATA parsing or
-//! execution authority. The caller keeps the actual source owner alive.
+//! Typed graph ownership for the real tick producer, including concrete
+//! canonical Manifest DATA admission. No execution authority is granted.
+//! The caller keeps each actual source owner alive through construction.
 use super::*;
 use crate::{
     events::{Action, CausedBy},

@@ -17,6 +17,8 @@ use oasis7_world_state::control_page_cbor::{
 
 #[path = "paged_tick_governance_rows.rs"]
 mod governance_rows;
+#[path = "paged_tick_install_manifest.rs"]
+mod install_manifest;
 #[path = "paged_tick_manifest_publication.rs"]
 mod manifest_publication;
 #[path = "paged_tick_module_instance_prepare.rs"]
@@ -285,6 +287,9 @@ pub(in crate::world) mod module_read_view;
 
 #[path = "paged_tick_rule_phase.rs"]
 mod rule_phase;
+
+#[path = "paged_tick_post_action.rs"]
+mod post_action;
 
 #[path = "paged_tick_rule_override.rs"]
 mod rule_override;

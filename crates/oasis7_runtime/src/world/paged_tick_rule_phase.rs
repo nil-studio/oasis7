@@ -17,7 +17,7 @@ use crate::world::module_runtime_labels::action_kind_label;
 use crate::world::paged_actions::PagedActionError;
 use crate::world::paged_actions::commands::authorization::json::action_envelope_json;
 use crate::world::paid_rule_preparation::PaidRulePreparation;
-use crate::{Action, ActionEnvelope, ResourceDelta, RuleDecision, RuleVerdict};
+use crate::{Action, ActionEnvelope, ResourceDelta, RuleDecision, RuleVerdict, WorldEvent};
 use oasis7_formal_protocol::incremental_state::MerkleNodeReader;
 use oasis7_formal_protocol::incremental_value::{ValueNodeReader, ValueNodeWriter};
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, requested_btree_bytes};
@@ -105,6 +105,32 @@ struct Captured<'a> {
     module_id: &'a str,
     trace: ModuleTraceOwner,
     output: PaidModuleOutput,
+}
+
+#[derive(Clone, Copy)]
+enum OutputDisposition {
+    CaptureRuleDecisions,
+    Discard,
+}
+
+struct ActionSubscriptionRequest<'a> {
+    envelope: &'a ActionEnvelope,
+    movement_phase: MovementRulePhase,
+    subscription_stage: ModuleSubscriptionStage,
+    result_event: Option<&'a WorldEvent>,
+    output_disposition: OutputDisposition,
+    maximum: usize,
+}
+
+struct ActionSubscriptionPass<'a> {
+    captured: Option<Rows<Captured<'a>>>,
+    invoked: usize,
+}
+
+pub(super) struct PostActionRouteRequest<'a> {
+    pub(super) envelope: &'a ActionEnvelope,
+    pub(super) result_event: Option<&'a WorldEvent>,
+    pub(super) maximum: usize,
 }
 /// Only inline rows are held here. Each row's dynamic graph has its own opaque
 /// owner. Replacement backing is funded before moving rows and dropping old
@@ -281,144 +307,30 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    // This is the real Hot route-local publication boundary. Errors leave an
-    // active failed candidate for the enclosing tick to discard; they never
-    // fabricate a successful finish or partial Ready.
-    stage.begin_indexed_module_route(control)?;
-    // Original complete public JSON is constructed once, before inventory
-    // selection and before any per-manifest shape/regex validation.
-    let json = control.with_io(|tx, _, _, ctx| {
-        tx.contribute(|_| {
-            ctx.contribute(|ctx| {
-                action_envelope_json(envelope, maximum, ctx).map_err(|error| error.into_fatal())
-            })
-        })
-    })?;
-    let selected = control.with_io(|tx, _, _, ctx| {
-        tx.contribute(|_| {
-            // A business inventory error stays a business result, not a fatal
-            // context contribution. The enclosing route owns its final boundary.
-            ctx.contribute(|ctx| {
-                match collect_paid_module_invocations(
-                    ModuleSelectionSources {
-                        modules: sources.modules.modules,
-                    },
-                    maximum,
-                    ctx,
-                ) {
-                    Ok(rows) => Ok(Ok(rows)),
-                    Err(ModulePreparationFailure::Business(error)) => Ok(Err(error)),
-                    Err(ModulePreparationFailure::Fatal(error)) => Err(error),
-                }
-            })
-        })
-    })?;
-    let selected = selected.map_err(RulePhaseFailure::Business)?;
-    let mut captured =
-        control.with_io(|tx, _, _, ctx| tx.contribute(|_| ctx.contribute(Rows::new)))?;
-    // Charge the actual future row iterator, including the terminal next on
-    // an empty route, separately from selection construction and matching.
-    control.with_io(|tx, _, _, ctx| {
-        tx.contribute(|_| {
-            ctx.contribute(|ctx| {
-                ctx.charge_work(amount(add(selected.invocations().len(), 1)?)?, 0)
-                    .map_err(PagedActionError::from)
-            })
-        })
-    })?;
-    for invocation in selected.invocations() {
-        // This is the original closed movement phase selector, not a second
-        // subscription grammar. Other phases validate every included manifest.
-        control.with_io(|tx, _, _, ctx| {
-            tx.contribute(|_| {
-                ctx.contribute(|ctx| {
-                    ctx.charge_work(1, amount(invocation.module_id.len())?)
-                        .map_err(PagedActionError::from)
-                })
-            })
-        })?;
-        if !phase.includes(invocation.module_id) {
-            continue;
-        }
-        let subscribed = {
-            let mut hooks = PaidRulePreparation::new(control, worker);
-            let prepared = match prepare_subscriptions_with_hooks(
-                &invocation.manifest.subscriptions,
-                &invocation.manifest.module_id,
-                &mut hooks,
-            ) {
-                Ok(prepared) => prepared,
-                Err(PrepareFailure::Control(error)) => return Err(RulePhaseFailure::Fatal(error)),
-                Err(PrepareFailure::Domain(error)) => {
-                    let failure = control.with_io(|tx, _, _, ctx| {
-                        tx.contribute(|_| {
-                            ctx.contribute(|ctx| {
-                                module_failure::construct_module_business_error(
-                                    module_failure::ModuleBusinessErrorParts::ModuleChangeInvalid {
-                                        prefix: "",
-                                        value: error.message(),
-                                    },
-                                    ctx,
-                                )
-                            })
-                        })
-                    })?;
-                    return Err(RulePhaseFailure::Business(failure));
-                }
-            };
-            prepared_module_subscribes_to_action_with_hooks(
-                &prepared,
-                ModuleSubscriptionStage::PreAction,
-                action_kind_label(&envelope.action),
-                json.value(),
-                &mut hooks,
-            )?
-        };
-        if !subscribed {
-            continue;
-        }
-        let (trace, input) = rule_input::prepare_action_rule_input(
-            stage,
-            control,
-            sources.modules.world_manifest,
-            rule_input::RuleActionInputRequest {
-                module_id: invocation.module_id,
-                instance_id: invocation.instance_id,
-                manifest: invocation.manifest,
-                envelope,
-                stage: ModuleSubscriptionStage::PreAction,
-                result_event: None,
-            },
+    let pass = run_action_subscription_pass(
+        stage,
+        control,
+        sources,
+        ActionSubscriptionRequest {
+            envelope,
+            movement_phase: phase,
+            subscription_stage: ModuleSubscriptionStage::PreAction,
+            result_event: None,
+            output_disposition: OutputDisposition::CaptureRuleDecisions,
             maximum,
-        )?;
-        control.with_io(|tx, _, _, ctx| {
-            tx.contribute(|_| ctx.contribute(|ctx| captured.reserve_one(maximum, ctx)))
-        })?;
-        let (trace, output) = {
-            let mut target = PaidModuleCallTarget::new(stage, control, sources.modules, maximum)?;
-            execute_module_call_for_target_with_trace(
-                &mut target,
-                invocation.module_id,
-                invocation.instance_id,
-                invocation.manifest,
-                trace,
-                input,
-                worker,
-            )
-            .map_err(|error| match error {
-                ModuleCallFailureForTarget::Vm(error) => RulePhaseFailure::Vm(error),
-                ModuleCallFailureForTarget::Fatal(error) => RulePhaseFailure::Fatal(error),
-            })?
-        };
-        captured.push(Captured {
-            module_id: invocation.module_id,
-            trace,
-            output,
-        });
-    }
+        },
+        worker,
+    )?;
+    let captured = match pass.captured {
+        Some(captured) => captured,
+        None => {
+            return Err(RulePhaseFailure::Fatal(PagedActionError::Invalid(
+                "PreAction Rule capture missing",
+            )));
+        }
+    };
     // Hot publishes/trims this route before interpreting captured Rule emits.
     // Even an empty route crosses the explicit begin/finish boundary.
-    stage.finish_indexed_module_route(control)?;
     // The shared suffix only admits policy hooks with no emits or policy.allow;
     // any rule.decision from a hook aborts that suffix before this point. Thus
     // capturing successful main outputs preserves the original Rule candidates
@@ -475,6 +387,205 @@ where
             })
         })
         .map_err(RulePhaseFailure::Fatal)
+}
+
+pub(super) fn run_post_action_subscription_pass<R, W, C>(
+    stage: &mut TrustedCommandStage<'_>,
+    control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    sources: &RulePhaseSources<'_>,
+    request: PostActionRouteRequest<'_>,
+    worker: &mut RawCommandWorker<'_>,
+) -> Result<usize>
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    let pass = run_action_subscription_pass(
+        stage,
+        control,
+        sources,
+        ActionSubscriptionRequest {
+            envelope: request.envelope,
+            movement_phase: MovementRulePhase::All,
+            subscription_stage: ModuleSubscriptionStage::PostAction,
+            result_event: request.result_event,
+            output_disposition: OutputDisposition::Discard,
+            maximum: request.maximum,
+        },
+        worker,
+    )?;
+    Ok(pass.invoked)
+}
+
+fn run_action_subscription_pass<'source, R, W, C>(
+    stage: &mut TrustedCommandStage<'_>,
+    control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+    sources: &RulePhaseSources<'source>,
+    request: ActionSubscriptionRequest<'_>,
+    worker: &mut RawCommandWorker<'_>,
+) -> Result<ActionSubscriptionPass<'source>>
+where
+    R: MerkleNodeReader + ValueNodeReader,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    let envelope = request.envelope;
+    let phase = request.movement_phase;
+    let maximum = request.maximum;
+    // This is the real Hot route-local publication boundary. Errors leave an
+    // active failed candidate for the enclosing tick to discard; they never
+    // fabricate a successful finish or partial Ready.
+    stage.begin_indexed_module_route(control)?;
+    // Original complete public JSON is constructed once, before inventory
+    // selection and before any per-manifest shape/regex validation.
+    let json = control.with_io(|tx, _, _, ctx| {
+        tx.contribute(|_| {
+            ctx.contribute(|ctx| {
+                action_envelope_json(envelope, maximum, ctx).map_err(|error| error.into_fatal())
+            })
+        })
+    })?;
+    let selected = control.with_io(|tx, _, _, ctx| {
+        tx.contribute(|_| {
+            // A business inventory error stays a business result, not a fatal
+            // context contribution. The enclosing route owns its final boundary.
+            ctx.contribute(|ctx| {
+                match collect_paid_module_invocations(
+                    ModuleSelectionSources {
+                        modules: sources.modules.modules,
+                    },
+                    maximum,
+                    ctx,
+                ) {
+                    Ok(rows) => Ok(Ok(rows)),
+                    Err(ModulePreparationFailure::Business(error)) => Ok(Err(error)),
+                    Err(ModulePreparationFailure::Fatal(error)) => Err(error),
+                }
+            })
+        })
+    })?;
+    let selected = selected.map_err(RulePhaseFailure::Business)?;
+    let mut captured = match request.output_disposition {
+        OutputDisposition::CaptureRuleDecisions => {
+            Some(control.with_io(|tx, _, _, ctx| tx.contribute(|_| ctx.contribute(Rows::new)))?)
+        }
+        OutputDisposition::Discard => None,
+    };
+    let mut invoked = 0usize;
+    // Charge the actual future row iterator, including the terminal next on
+    // an empty route, separately from selection construction and matching.
+    control.with_io(|tx, _, _, ctx| {
+        tx.contribute(|_| {
+            ctx.contribute(|ctx| {
+                ctx.charge_work(amount(add(selected.invocations().len(), 1)?)?, 0)
+                    .map_err(PagedActionError::from)
+            })
+        })
+    })?;
+    for invocation in selected.invocations() {
+        // This is the original closed movement phase selector, not a second
+        // subscription grammar. Other phases validate every included manifest.
+        control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.contribute(|ctx| {
+                    ctx.charge_work(1, amount(invocation.module_id.len())?)
+                        .map_err(PagedActionError::from)
+                })
+            })
+        })?;
+        if !phase.includes(invocation.module_id) {
+            continue;
+        }
+        let subscribed = {
+            let mut hooks = PaidRulePreparation::new(control, worker);
+            let prepared = match prepare_subscriptions_with_hooks(
+                &invocation.manifest.subscriptions,
+                &invocation.manifest.module_id,
+                &mut hooks,
+            ) {
+                Ok(prepared) => prepared,
+                Err(PrepareFailure::Control(error)) => return Err(RulePhaseFailure::Fatal(error)),
+                Err(PrepareFailure::Domain(error)) => {
+                    let failure = control.with_io(|tx, _, _, ctx| {
+                        tx.contribute(|_| {
+                            ctx.contribute(|ctx| {
+                                module_failure::construct_module_business_error(
+                                    module_failure::ModuleBusinessErrorParts::ModuleChangeInvalid {
+                                        prefix: "",
+                                        value: error.message(),
+                                    },
+                                    ctx,
+                                )
+                            })
+                        })
+                    })?;
+                    return Err(RulePhaseFailure::Business(failure));
+                }
+            };
+            prepared_module_subscribes_to_action_with_hooks(
+                &prepared,
+                request.subscription_stage,
+                action_kind_label(&envelope.action),
+                json.value(),
+                &mut hooks,
+            )?
+        };
+        if !subscribed {
+            continue;
+        }
+        let (trace, input) = rule_input::prepare_action_rule_input(
+            stage,
+            control,
+            sources.modules.world_manifest,
+            rule_input::RuleActionInputRequest {
+                module_id: invocation.module_id,
+                instance_id: invocation.instance_id,
+                manifest: invocation.manifest,
+                envelope,
+                stage: request.subscription_stage,
+                result_event: request.result_event,
+            },
+            maximum,
+        )?;
+        if let Some(captured) = captured.as_mut() {
+            control.with_io(|tx, _, _, ctx| {
+                tx.contribute(|_| ctx.contribute(|ctx| captured.reserve_one(maximum, ctx)))
+            })?;
+        }
+        let (trace, output) = {
+            let mut target = PaidModuleCallTarget::new(stage, control, sources.modules, maximum)?;
+            execute_module_call_for_target_with_trace(
+                &mut target,
+                invocation.module_id,
+                invocation.instance_id,
+                invocation.manifest,
+                trace,
+                input,
+                worker,
+            )
+            .map_err(|error| match error {
+                ModuleCallFailureForTarget::Vm(error) => RulePhaseFailure::Vm(error),
+                ModuleCallFailureForTarget::Fatal(error) => RulePhaseFailure::Fatal(error),
+            })?
+        };
+        if let Some(captured) = captured.as_mut() {
+            captured.push(Captured {
+                module_id: invocation.module_id,
+                trace,
+                output,
+            });
+        } else {
+            drop((trace, output));
+        }
+        invoked = invoked
+            .checked_add(1)
+            .ok_or_else(|| RulePhaseFailure::Fatal(arithmetic()))?;
+    }
+    // Hot publishes/trims this route before interpreting captured Rule emits.
+    // Even an empty route crosses the explicit begin/finish boundary.
+    stage.finish_indexed_module_route(control)?;
+    Ok(ActionSubscriptionPass { captured, invoked })
 }
 
 /// Reuse the original merge policy. Only its allocation plan lives here: no

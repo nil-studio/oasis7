@@ -31,6 +31,20 @@ impl OwnedTickWorldManifest {
     }
 }
 impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
+    /// Decode a concrete manifest through its existing generated canonical
+    /// reader, then retain it under the same graph ownership as construction.
+    /// Both complete graphs coexist under their real fees during the copy.
+    pub fn decode_tick_world_manifest(
+        &mut self,
+        bytes: &[u8],
+        maximum: usize,
+    ) -> Result<OwnedTickWorldManifest> {
+        self.run(|ctx| {
+            let decoded = action_reader::decode_world_manifest_owned(bytes, ctx, maximum)?;
+            ctx.clone_tick_world_manifest_graph(decoded.value(), maximum)
+        })
+    }
+
     pub fn clone_tick_world_manifest_graph(
         &mut self,
         source: &crate::manifest::Manifest,
