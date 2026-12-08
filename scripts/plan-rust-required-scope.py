@@ -211,6 +211,7 @@ FORBIDDEN_SCOPED_CONTROL_PATHS = frozenset((
     '.github/workflows/rust.yml',
     '.github/workflows/rust-full.yml',
     'scripts/ci-tests.sh',
+    'scripts/ci-workspace-rustfmt.py',
     'scripts/ci-required-scope.json',
     'scripts/ci-formal-process-suites.json',
     'scripts/plan-rust-required-scope.sh',
@@ -3887,6 +3888,7 @@ _SCOPED_RUSTLS_WORKFLOW_INPUTS = (
     'rust-toolchain',
     'rust-toolchain.toml',
     'scripts/ci-rust-cache-toolchains.py',
+    'scripts/ci-workspace-rustfmt.py',
 )
 _SCOPED_RUSTLS_FIXTURES = 'scripts/ci-prepare-linux-gateway-rustls-fixtures.py'
 _SCOPED_RUSTLS_FIXTURES_SHA256 = '3ebf06994b4cdc20298c59a432d31a0bd869771ef586698ec58197603e99fce0'

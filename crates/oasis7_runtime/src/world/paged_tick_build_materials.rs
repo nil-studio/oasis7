@@ -96,6 +96,20 @@ impl MaterialRows<'_> {
             .unwrap_or(0))
     }
 
+    pub(in super::super) fn raw_balance<C: FnMut() -> bool>(
+        &self,
+        id: &MaterialLedgerId,
+        kind: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<i64> {
+        let balances = self.ledger(id, ctx)?;
+        super::super::agents::pay_lookup(balances.map_or(0, Balances::len), kind, ctx)?;
+        Ok(balances
+            .and_then(|balances| balances.get(kind))
+            .copied()
+            .unwrap_or(0))
+    }
+
     fn build_source<C: FnMut() -> bool>(
         &self,
         id: &MaterialLedgerId,
@@ -108,7 +122,7 @@ impl MaterialRows<'_> {
         Ok(ledger)
     }
 
-    pub(in super::super) fn prepare_build_materials<
+    pub(in super::super) fn prepare_ledger_writes<
         'kind,
         C: FnMut() -> bool,
         I: Iterator<Item = (&'kind str, i64)>,
@@ -116,16 +130,17 @@ impl MaterialRows<'_> {
         &self,
         id: &MaterialLedgerId,
         updates: impl Fn() -> I,
+        allow_new_keys: bool,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedBuildMaterials> {
         self.qualify(ctx)?;
-        let selected = self.prepare_build_ledger(id, updates, maximum, ctx)?;
+        let selected = self.prepare_build_ledger(id, updates, allow_new_keys, maximum, ctx)?;
         // Every build normalizes World compatibility even for a non-World debit.
         let world_id = MaterialLedgerId::World;
         let world = if *id != world_id && self.build.lookup(&world_id, ctx)?.is_none() {
             Some(
-                self.prepare_build_ledger(&world_id, std::iter::empty, maximum, ctx)?
+                self.prepare_build_ledger(&world_id, std::iter::empty, false, maximum, ctx)?
                     .1,
             )
         } else {
@@ -157,6 +172,7 @@ impl MaterialRows<'_> {
         &self,
         id: &MaterialLedgerId,
         updates: impl Fn() -> I,
+        allow_new_keys: bool,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<(MaterialLedgerId, BuildLedger)> {
@@ -170,9 +186,23 @@ impl MaterialRows<'_> {
                 super::super::agents::pay_lookup(count, kind, ctx)?;
             }
         }
-        // BuildFactory only debits existing keys. Charge every edit before cloning.
+        // Recycle may introduce keys. Build and Maintain only debit known keys.
+        let mut inserts = 0usize;
+        if allow_new_keys {
+            for (kind, amount) in updates() {
+                super::super::agents::pay_lookup(count, kind, ctx)?;
+                if amount != 0 && !base.is_some_and(|balances| balances.contains_key(kind)) {
+                    inserts = add(inserts, 1)?;
+                    bytes = add(bytes, kind.len())?;
+                }
+            }
+        }
+        let count = add(count, inserts)?;
         for (kind, _) in updates() {
             super::super::agents::pay_lookup(count, kind, ctx)?;
+            if inserts > 0 {
+                super::super::agents::pay_lookup(count, kind, ctx)?;
+            }
         }
         bytes = add(
             bytes,
@@ -187,7 +217,13 @@ impl MaterialRows<'_> {
             if amount == 0 {
                 balances.remove(kind);
             } else {
-                *balances.get_mut(kind).ok_or_else(invalid)? = amount;
+                if let Some(existing) = balances.get_mut(kind) {
+                    *existing = amount;
+                } else if allow_new_keys {
+                    balances.insert(kind.to_owned(), amount);
+                } else {
+                    return Err(invalid());
+                }
             }
         }
         if let Some(old) = self.build.lookup(id, ctx)? {
