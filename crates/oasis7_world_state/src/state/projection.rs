@@ -26,6 +26,7 @@ pub struct WorldStateProjection<'a> {
     tick_overlay: Option<TickStateOverlay<'a>>,
     tick_module_fields: Option<TickModuleStateFields<'a>>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
+    tick_product_validation: Option<&'a LastProductValidationState>,
     command_agent_resources: Option<&'a BTreeMap<String, CommandAgentResourceUpdate>>,
     module_visual_entities_overlay:
         Option<&'a BTreeMap<String, ModuleVisualEntity>>,
@@ -94,6 +95,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_overlay: None,
             tick_module_fields: None,
             tick_material_replay: None,
+            tick_product_validation: None,
             command_agent_resources: None,
             module_visual_entities_overlay: None,
             module_instance_overlay: None,
@@ -276,6 +278,12 @@ impl<'a> WorldStateProjection<'a> {
     // dark: #8600
     pub fn with_tick_material_replay(mut self, fields: TickMaterialReplayFields<'a>) -> Self {
         self.tick_material_replay = Some(fields);
+        self
+    }
+
+    /// Project a funded private Tick summary in the native singleton field.
+    pub fn with_tick_product_validation(mut self, product: &'a LastProductValidationState) -> Self {
+        self.tick_product_validation = Some(product);
         self
     }
 

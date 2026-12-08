@@ -60,6 +60,7 @@ pub(super) fn serialize_world_state<S>(
     tick_overlay: Option<&TickStateOverlay<'_>>,
     tick_module_fields: Option<&TickModuleStateFields<'_>>,
     tick_material_replay: Option<&TickMaterialReplayFields<'_>>,
+    tick_product_validation: Option<&LastProductValidationState>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -200,6 +201,7 @@ where
         )
         - usize::from(
             state.latest_product_validation.is_none()
+                && tick_product_validation.is_none()
                 && governance_meta_overlay.is_none_or(|v| {
                     !matches!(
                     v,
@@ -458,7 +460,9 @@ where
     } else {
         output.serialize_field("product_profiles", &state.product_profiles)?;
     }
-    if let Some(overlay) = governance_meta_overlay {
+    if let Some(product) = tick_product_validation {
+        output.serialize_field("latest_product_validation", &Some(product))?;
+    } else if let Some(overlay) = governance_meta_overlay {
         overlay.serialize_product(state, &mut output)?;
     } else if let Some(overlay) = industry_history_overlay {
         overlay.serialize_latest(state, &mut output)?;

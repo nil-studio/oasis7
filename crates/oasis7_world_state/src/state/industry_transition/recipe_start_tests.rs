@@ -135,6 +135,7 @@ fn event() -> DomainEvent {
 
 struct Paid<'a, 'ctx, 'io, C> {
     hot: HotRecipeSource<'a>,
+    latest: [Option<(&'static str, i64)>; 2],
     ctx: &'ctx mut ControlPageContext<'io, C>,
 }
 
@@ -154,6 +155,15 @@ impl<'a, C: FnMut() -> bool> RecipePathSource<'a> for Paid<'a, '_, '_, C> {
     fn path(&mut self, id: &str) -> Result<Option<&'a LogisticsPathAuthorityV1>, Self::Error> {
         self.charge_work(1, id.len() as u64)?;
         Ok(self.hot.path(id).unwrap())
+    }
+    fn remaining(&mut self, id: &str, committed: i64) -> Result<i64, Self::Error> {
+        for (key, amount) in self.latest.into_iter().flatten() {
+            self.charge_work(1, id.len().saturating_add(size_of::<i64>()) as u64)?;
+            if key == id {
+                return Ok(amount);
+            }
+        }
+        Ok(committed)
     }
 }
 
@@ -218,6 +228,7 @@ fn with_paid<C: FnMut() -> bool, T>(
     ctx.qualify_owned_control_allocations().unwrap();
     run(&mut Paid {
         hot: HotRecipeSource(state),
+        latest: [None; 2],
         ctx: &mut ctx,
     })
 }
@@ -513,4 +524,64 @@ fn path_authority_keeps_sorted_validation_and_route_set_semantics() {
         allocate(&["a".into()], &[]),
         Err("logistics path quantity insufficient: kind=raw ore requested=5 available=2".into())
     );
+}
+
+#[test]
+fn latest_path_residual_is_consumed_before_the_immutable_base_value() {
+    use crate::state::{RecipePathError, plan_recipe_path_amounts};
+
+    let world = state();
+    let event = event();
+    let input = RecipeStart::from_event(&event).unwrap();
+    let b = ["b".into()];
+    let route_b = ["route-b".into()];
+    let memory = MemoryBudget::new(MAX, 0).unwrap();
+    with_paid(
+        &world,
+        &memory,
+        || false,
+        |paid| {
+            let first = plan_recipe_path_amounts(
+                paid,
+                input.consume_ledger,
+                input.logistics_route_ids,
+                input.logistics_path_ids,
+                input.consume,
+            )
+            .unwrap();
+            let amounts = first.remaining_amounts().collect::<Vec<_>>();
+            assert_eq!(amounts, [("a", 0), ("b", 5)]);
+            paid.latest = [Some(("a", amounts[0].1)), Some(("b", amounts[1].1))];
+            let second =
+                plan_recipe_path_amounts(paid, input.consume_ledger, &route_b, &b, input.consume)
+                    .unwrap();
+            assert_eq!(second.remaining_amounts().collect::<Vec<_>>(), [("b", 0)]);
+            for (latest, note) in [
+                (0, "logistics path recipe authority is exhausted: path_id=b"),
+                (9, "logistics path quantity authority is invalid: path_id=b"),
+                (
+                    1,
+                    "logistics path quantity insufficient: kind=raw ore requested=5 available=1",
+                ),
+            ] {
+                paid.latest[1] = Some(("b", latest));
+                let request = plan_recipe_path_amounts(
+                    paid,
+                    input.consume_ledger,
+                    &route_b,
+                    &b,
+                    input.consume,
+                );
+                let Err(RecipePathError::Rejected(reason)) = request else {
+                    panic!("expected path policy rejection");
+                };
+                assert_eq!(reason.to_string(), note);
+            }
+        },
+    );
+    assert_eq!(
+        world.completed_logistics_paths["b"].remaining_recipe_amount,
+        8
+    );
+    assert_eq!(memory.used(), 0);
 }
