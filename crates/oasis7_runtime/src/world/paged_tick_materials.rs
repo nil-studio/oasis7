@@ -5,6 +5,10 @@ use oasis7_agent_api::world_action::MaterialLedgerId;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 use oasis7_world_state::control_page_cbor::{ControlPageContext, OwnedTickNormalizedMaterials};
 use std::{collections::BTreeMap, mem::size_of};
+#[path = "paged_tick_build_materials.rs"]
+mod build_materials;
+pub(super) use build_materials::PreparedBuildMaterials;
+
 type Balances = BTreeMap<String, i64>;
 type Ledgers = BTreeMap<MaterialLedgerId, Balances>;
 type Result<T> = std::result::Result<T, PagedActionError>;
@@ -42,6 +46,7 @@ pub(in crate::world) struct MaterialRows<'a> {
     base_ledgers: &'a Ledgers,
     base_compatibility: &'a Balances,
     latest: Option<OwnedTickNormalizedMaterials>,
+    build: build_materials::BuildMaterials,
     memory: MemoryBudget,
 }
 impl<'a> MaterialRows<'a> {
@@ -52,6 +57,7 @@ impl<'a> MaterialRows<'a> {
             base_ledgers: &state.material_ledgers,
             base_compatibility: &state.materials,
             latest: None,
+            build: build_materials::BuildMaterials::default(),
             memory: memory.clone(),
         }
     }
@@ -65,6 +71,9 @@ impl<'a> MaterialRows<'a> {
     ) -> Result<Option<(&Balances, &Balances)>> {
         ctx.contribute(|ctx| {
             self.qualify(ctx)?;
+            if let Some(world) = self.build.lookup(&MaterialLedgerId::World, ctx)? {
+                return Ok(Some((world, world)));
+            }
             Ok(self
                 .latest
                 .as_ref()
@@ -78,6 +87,9 @@ impl<'a> MaterialRows<'a> {
     ) -> Result<&Balances> {
         ctx.contribute(|ctx| {
             self.qualify(ctx)?;
+            if let Some(world) = self.build.lookup(&MaterialLedgerId::World, ctx)? {
+                return Ok(world);
+            }
             Ok(self.latest.as_ref().map_or(
                 self.base_compatibility,
                 OwnedTickNormalizedMaterials::materials,
@@ -91,24 +103,13 @@ impl<'a> MaterialRows<'a> {
     ) -> Result<Option<&Balances>> {
         ctx.contribute(|ctx| {
             self.qualify(ctx)?;
+            if let Some(ledger) = self.build.lookup(id, ctx)? {
+                return Ok(Some(ledger));
+            }
             if let (MaterialLedgerId::World, Some(latest)) = (id, &self.latest) {
                 return Ok(Some(latest.world_materials()));
             }
-            // Derived Ord first compares the variant and then at most the
-            // requested suffix's bytes on each side when variants match.
-            let suffix_bytes = match id {
-                MaterialLedgerId::World => 0,
-                MaterialLedgerId::Agent(id)
-                | MaterialLedgerId::Site(id)
-                | MaterialLedgerId::Factory(id) => mul(id.len(), 2)?,
-            };
-            let height = (usize::BITS - self.base_ledgers.len().max(1).leading_zeros()) as usize;
-            let comparisons = mul(height, 12)?;
-            let compared_bytes = add(size_of::<MaterialLedgerId>(), suffix_bytes)?;
-            ctx.charge_work(
-                amount(comparisons)?,
-                amount(mul(comparisons, compared_bytes)?)?,
-            )?;
+            build_materials::pay_ledger_lookup(self.base_ledgers.len(), id, ctx)?;
             Ok(self.base_ledgers.get(id))
         })
     }
