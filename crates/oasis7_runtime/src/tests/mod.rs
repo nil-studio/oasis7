@@ -56,7 +56,9 @@ pub(crate) fn test_wasm_executor_config() -> oasis7_wasm_executor::WasmExecutorC
     let max_call_ms = if cfg!(any(
         feature = "test_tier_required",
         feature = "test_tier_full"
-    )) {
+    )) || std::env::var_os("OASIS7_CI_PROFILE").is_some()
+        || std::env::var_os("CI").is_some()
+    {
         // Required/full-tier CI runs builtin/historical wasm tests in parallel on fresh runners.
         // Keep production defaults strict, but avoid conflating cold debug Cranelift compile time
         // with module execution regressions in these integration-style tests.

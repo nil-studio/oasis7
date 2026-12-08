@@ -4,24 +4,13 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+#[path = "runtime_file_publication.rs"]
+mod publication;
+#[cfg(test)]
+pub(crate) use publication::{PublicationStep, with_observer};
+
 pub(crate) fn write_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)
-            .map_err(|err| format!("create state dir {} failed: {}", parent.display(), err))?;
-    }
-    let temp_path = path.with_extension("json.tmp");
-    fs::write(&temp_path, bytes)
-        .map_err(|err| format!("write state temp {} failed: {}", temp_path.display(), err))?;
-    fs::rename(&temp_path, path).map_err(|err| {
-        format!(
-            "rename state temp {} -> {} failed: {}",
-            temp_path.display(),
-            path.display(),
-            err
-        )
-    })
+    publication::write(path, bytes)
 }
 
 pub(crate) fn sha256_file_hex(path: &Path) -> io::Result<String> {

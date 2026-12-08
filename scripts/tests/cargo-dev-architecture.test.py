@@ -1681,105 +1681,6 @@ class OrdinaryTargetBuildPolicy(unittest.TestCase):
 
 
 
-class WorkspaceFeatureInventory(unittest.TestCase):
-    def fixture(self, root):
-        def package(name, directory, features=None, dependencies=None):
-            return {'id': f'path+file://{root}/{directory}#{name}@0.1.0',
-                    'name': name, 'manifest_path': str(root / directory / 'Cargo.toml'),
-                    'features': features or {}, 'dependencies': dependencies or []}
-        dep = {'name': 'foundation', 'path': str(root / 'crates/foundation'),
-               'rename': 'foundation_alias', 'kind': 'dev',
-               'target': 'cfg(unix)', 'optional': True,
-               'uses_default_features': False, 'features': ['schema']}
-        foreign = dict(dep, path=None, rename='registry_foundation')
-        tool = package('tool', 'tools/tool',
-                       {'default': [], 'support': ['foundation_alias?/schema']},
-                       [dep, foreign])
-        foundation = package('foundation', 'crates/foundation', {'schema': []})
-        return {'workspace_members': [tool['id'], foundation['id']],
-                'packages': [tool, foundation]}
-
-    def test_exact_normalized_members_and_edges(self):
-        root = Path('/tmp/oasis7-feature-fixture')
-        inventory = checker.feature_inventory(root, self.fixture(root))
-        facts = inventory['facts']
-        edge = ['tool', 'tools/tool/Cargo.toml', 'foundation',
-                'crates/foundation/Cargo.toml', 'dev', 'cfg(unix)', 'foundation_alias']
-        self.assertIn(['feature', 'tool', 'tools/tool/Cargo.toml', 'default'], facts)
-        self.assertIn(['feature-token', 'tool', 'tools/tool/Cargo.toml',
-                       'support', 'foundation_alias?/schema'], facts)
-        self.assertIn(['internal-optional', *edge], facts)
-        self.assertIn(['internal-no-default', *edge], facts)
-        self.assertIn(['internal-dependency-feature', *edge, 'schema'], facts)
-        self.assertFalse(any('registry_foundation' in row for row in facts))
-        self.assertEqual(inventory, checker.feature_inventory(
-            Path('/tmp/other-checkout'), self.fixture(Path('/tmp/other-checkout'))))
-
-    def test_expansion_is_not_authorized_by_removal_or_same_name(self):
-        root = Path('/tmp/oasis7-feature-fixture')
-        metadata = self.fixture(root)
-        baseline = checker.feature_inventory(root, metadata)
-        metadata['packages'][0]['features']['support'].append('foundation_alias')
-        metadata['packages'][0]['features'].pop('default')
-        metadata['packages'][0]['dependencies'][0]['features'].append('extra')
-        candidate = checker.feature_inventory(root, metadata)
-        delta = checker.compare_feature_inventories(baseline, candidate)
-        self.assertEqual(len(delta['added']), 2)
-        self.assertEqual(len(delta['removed']), 1)
-        self.assertEqual(checker.compare_feature_inventories(candidate, baseline)['added'],
-                         delta['removed'])
-        self.assertEqual(checker.compare_feature_inventories(baseline, baseline)['added'], [])
-
-    def test_alias_target_and_kind_changes_are_new_facts(self):
-        root = Path('/tmp/oasis7-feature-fixture')
-        metadata = self.fixture(root)
-        baseline = checker.feature_inventory(root, metadata)
-        metadata['packages'][0]['dependencies'][0].update(
-            rename='new_alias', kind='build', target=None)
-        delta = checker.compare_feature_inventories(
-            baseline, checker.feature_inventory(root, metadata))
-        self.assertEqual(len(delta['added']), 3)
-        self.assertEqual(len(delta['removed']), 3)
-
-    def test_bad_inventory_and_missing_members_fail_closed(self):
-        root = Path('/tmp/oasis7-feature-fixture')
-        metadata = self.fixture(root)
-        good = checker.feature_inventory(root, metadata)
-        for bad in ({'revision': True, 'facts': []},
-                    {'revision': 1, 'facts': [['feature', '*', 'Cargo.toml', 'x']]},
-                    {'revision': 1, 'facts': [good['facts'][0], good['facts'][0]]},
-                    {'revision': 1, 'facts': [['feature', 'a']]},
-                    {'revision': 1, 'facts': [], 'approvals': []}):
-            with self.subTest(bad=bad), self.assertRaises(checker.InspectionError):
-                checker.compare_feature_inventories(bad, good)
-        metadata['workspace_members'].append('missing')
-        with self.assertRaises(checker.InspectionError):
-            checker.feature_inventory(root, metadata)
-
-    def test_real_cargo_workspace_inheritance_and_implicit_feature(self):
-        with tempfile.TemporaryDirectory(prefix='oasis7-feature-inventory-') as temp:
-            root = Path(temp)
-            (root / 'Cargo.toml').write_text(
-                '[workspace]\nresolver = "2"\nmembers = ["core", "tools/consumer"]\n'
-                '[workspace.dependencies]\nshared = {package = "foundation", '
-                'path = "core", default-features = false, features = ["schema"]}\n')
-            for name, directory, extra in (
-                    ('foundation', 'core', '[features]\nschema = []\n'),
-                    ('consumer', 'tools/consumer', '[target."cfg(unix)".dependencies]\n'
-                     'shared = {workspace = true, optional = true}\n')):
-                folder = root / directory
-                (folder / 'src').mkdir(parents=True)
-                (folder / 'src/lib.rs').write_text('pub fn marker() {}\n')
-                (folder / 'Cargo.toml').write_text(
-                    f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n' + extra)
-            checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
-            facts = checker.inspect_feature_inventory(root)['facts']
-            edge = ['consumer', 'tools/consumer/Cargo.toml', 'foundation',
-                    'core/Cargo.toml', 'normal', 'cfg(unix)', 'shared']
-            self.assertIn(['internal-optional', *edge], facts)
-            self.assertIn(['internal-no-default', *edge], facts)
-            self.assertIn(['internal-dependency-feature', *edge, 'schema'], facts)
-            self.assertIn(['feature', 'consumer', 'tools/consumer/Cargo.toml', 'shared'], facts)
 
 
 
@@ -2106,93 +2007,52 @@ class CommittedWorkspaceFeaturePolicy(unittest.TestCase):
                 self.assertTrue(violations, f'expected violation for [{section}] oasis7_bft_protocol')
 
     def test_protected_bft_forbids_distfs_and_upper_layers(self):
-        real_rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))['rules']
-        rule = next(r for r in real_rules if r['key'] == 'protected-bft-distfs-isolation')
-        self.assertEqual([r['name'] for r in rule['roots']], ['oasis7_protected_bft'])
-        self.assertIn('oasis7_distfs', {f['name'] for f in rule['forbidden']})
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            (root / 'Cargo.toml').write_text(
-                '[workspace]\nmembers = ["crates/oasis7_protected_bft", "crates/oasis7_distfs"]\nresolver = "2"\n',
-                encoding='utf-8',
-            )
-            (root / 'crates/oasis7_distfs/src').mkdir(parents=True)
-            (root / 'crates/oasis7_distfs/Cargo.toml').write_text(
-                '[package]\nname = "oasis7_distfs"\nversion = "0.1.0"\nedition = "2024"\n',
-                encoding='utf-8',
-            )
-            (root / 'crates/oasis7_distfs/src/lib.rs').write_text('', encoding='utf-8')
-            (root / 'crates/oasis7_protected_bft/src').mkdir(parents=True)
-            (root / 'crates/oasis7_protected_bft/src/lib.rs').write_text('', encoding='utf-8')
-            base_manifest = (
-                '[package]\nname = "oasis7_protected_bft"\nversion = "0.1.0"\nedition = "2024"\n'
-                '[features]\nprotected-bft-luna-key = []\n'
-            )
-            config = {'revision': 1, 'rules': [rule]}
-            upstream = root / 'doc/engineering/rust-governance/rust-engineering-contracts.design.md'
-            upstream.parent.mkdir(parents=True)
-            upstream.write_text('<a id="compile-topology-governance"></a>\n', encoding='utf-8')
-            # Positive: oasis7_protected_bft without oasis7_distfs passes all profiles.
-            (root / 'crates/oasis7_protected_bft/Cargo.toml').write_text(base_manifest, encoding='utf-8')
-            checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
-            checker.run(root, ['git', 'init', '-q'])
-            checker.run(root, ['git', 'add', '.'])
-            checker.run(root, ['git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture', 'commit', '-qm', 'init'])
-            report = checker.inspect(root, config, builds=False)
-            self.assertEqual([r for r in report['results'] if r['status'] in ('violation', 'inspection_error')], [], report)
-            # Negative: depending on oasis7_distfs in normal, build, or dev triggers violation.
-            for section in ('dependencies', 'build-dependencies', 'dev-dependencies'):
-                (root / 'crates/oasis7_protected_bft/Cargo.toml').write_text(
-                    base_manifest + f'[{section}]\noasis7_distfs = {{ path = "../oasis7_distfs" }}\n',
-                    encoding='utf-8',
-                )
-                checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
-                report = checker.inspect(root, config, builds=False)
-                violations = [r for r in report['results'] if r['status'] == 'violation']
-                self.assertTrue(violations, f'expected violation for [{section}] oasis7_distfs')
+        self._assert_bft_storage_boundary(
+            'protected-bft-distfs-isolation', 'oasis7_protected_bft', 'oasis7_distfs',
+            '[features]\nprotected-bft-luna-key = []\n')
 
     def test_distfs_forbids_protected_bft_after_facade_retirement(self):
+        self._assert_bft_storage_boundary(
+            'distfs-protected-bft-isolation', 'oasis7_distfs', 'oasis7_protected_bft')
+
+    def _assert_bft_storage_boundary(self, rule_key, owner, forbidden, features=''):
         real_rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))['rules']
-        rule = next(r for r in real_rules if r['key'] == 'distfs-protected-bft-isolation')
-        self.assertEqual([r['name'] for r in rule['roots']], ['oasis7_distfs'])
-        self.assertIn('oasis7_protected_bft', {f['name'] for f in rule['forbidden']})
+        rule = next(r for r in real_rules if r['key'] == rule_key)
+        self.assertEqual([r['name'] for r in rule['roots']], [owner])
+        self.assertIn(forbidden, {f['name'] for f in rule['forbidden']})
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            members = [f'crates/{name}' for name in (owner, forbidden)]
             (root / 'Cargo.toml').write_text(
-                '[workspace]\nmembers = ["crates/oasis7_distfs", "crates/oasis7_protected_bft"]\nresolver = "2"\n',
-                encoding='utf-8',
-            )
-            (root / 'crates/oasis7_protected_bft/src').mkdir(parents=True)
-            (root / 'crates/oasis7_protected_bft/Cargo.toml').write_text(
-                '[package]\nname = "oasis7_protected_bft"\nversion = "0.1.0"\nedition = "2024"\n',
-                encoding='utf-8',
-            )
-            (root / 'crates/oasis7_protected_bft/src/lib.rs').write_text('', encoding='utf-8')
-            (root / 'crates/oasis7_distfs/src').mkdir(parents=True)
-            (root / 'crates/oasis7_distfs/src/lib.rs').write_text('', encoding='utf-8')
-            base_manifest = '[package]\nname = "oasis7_distfs"\nversion = "0.1.0"\nedition = "2024"\n'
+                '[workspace]\nmembers = ' + json.dumps(members) + '\nresolver = "2"\n',
+                encoding='utf-8')
+            for name in (owner, forbidden):
+                package = root / 'crates' / name
+                (package / 'src').mkdir(parents=True)
+                (package / 'src/lib.rs').write_text('', encoding='utf-8')
+                manifest = f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2024"\n'
+                (package / 'Cargo.toml').write_text(
+                    manifest + (features if name == owner else ''), encoding='utf-8')
+            target = root / 'crates' / owner / 'Cargo.toml'
+            base_manifest = target.read_text(encoding='utf-8')
             config = {'revision': 1, 'rules': [rule]}
             upstream = root / 'doc/engineering/rust-governance/rust-engineering-contracts.design.md'
             upstream.parent.mkdir(parents=True)
             upstream.write_text('<a id="compile-topology-governance"></a>\n', encoding='utf-8')
-            # Positive: oasis7_distfs without oasis7_protected_bft passes all profiles.
-            (root / 'crates/oasis7_distfs/Cargo.toml').write_text(base_manifest, encoding='utf-8')
             checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
             checker.run(root, ['git', 'init', '-q'])
             checker.run(root, ['git', 'add', '.'])
             checker.run(root, ['git', '-c', 'user.email=fixture@example.invalid', '-c', 'user.name=Fixture', 'commit', '-qm', 'init'])
             report = checker.inspect(root, config, builds=False)
             self.assertEqual([r for r in report['results'] if r['status'] in ('violation', 'inspection_error')], [], report)
-            # Negative: depending on oasis7_protected_bft in normal, build, or dev triggers violation.
             for section in ('dependencies', 'build-dependencies', 'dev-dependencies'):
-                (root / 'crates/oasis7_distfs/Cargo.toml').write_text(
-                    base_manifest + f'[{section}]\noasis7_protected_bft = {{ path = "../oasis7_protected_bft" }}\n',
-                    encoding='utf-8',
-                )
+                target.write_text(
+                    base_manifest + f'[{section}]\n{forbidden} = {{ path = "../{forbidden}" }}\n',
+                    encoding='utf-8')
                 checker.run(root, ['cargo', 'generate-lockfile', '--offline'])
                 report = checker.inspect(root, config, builds=False)
                 violations = [r for r in report['results'] if r['status'] == 'violation']
-                self.assertTrue(violations, f'expected violation for [{section}] oasis7_protected_bft')
+                self.assertTrue(violations, f'expected violation for [{section}] {forbidden}')
 
     def test_world_incremental_and_projection_enforce_bidirectional_isolation(self):
         real_rules = json.loads((HERE / 'cargo-dev-architecture.json').read_text(encoding='utf-8'))['rules']

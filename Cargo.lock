@@ -5879,6 +5879,7 @@ dependencies = [
  "hmac 0.13.0",
  "oasis7_bft_protocol",
  "oasis7_cas",
+ "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
  "oasis7_proto",
  "serde",
@@ -5981,6 +5982,17 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "libc",
+]
+
+[[package]]
+name = "oasis7_formal_fixture_source"
+version = "0.1.0"
+
+[[package]]
+name = "oasis7_formal_fixture_support"
+version = "0.1.0"
+dependencies = [
+ "oasis7_formal_protocol",
 ]
 
 [[package]]
@@ -6273,6 +6285,7 @@ dependencies = [
  "oasis7_bft_protocol",
  "oasis7_cas",
  "oasis7_consensus",
+ "oasis7_formal_fixture_support",
  "oasis7_formal_protocol",
  "oasis7_proto",
  "polling",

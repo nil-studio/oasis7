@@ -7,6 +7,7 @@ use oasis7_bft_protocol::{
     v2::{BftScopeV2, BftValidatorV2},
     v3::{BFT_PROTOCOL_VERSION_V3, BftBlockHeaderV3, BftVotePhaseV3, BftVoteV3, BftVoteValueV3},
 };
+use oasis7_formal_fixture_support::fixtures;
 use oasis7_formal_protocol::{
     bft::{
         BFT_FORMAL_EXECUTION_DOMAIN_V1, BftProfileTargetV2, BftSchedulePolicyV2,
@@ -14,7 +15,7 @@ use oasis7_formal_protocol::{
     },
     controlled_authority::formal::{
         self as formal, FormalCompletionBranchV1, InitialActivationTrustV1, ProfileHandoffV1,
-        VerifiedFormalReadAnchorV1, test_fixtures as fixtures,
+        VerifiedFormalReadAnchorV1,
     },
 };
 

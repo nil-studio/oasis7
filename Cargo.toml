@@ -41,6 +41,8 @@ members = [
     "crates/oasis7_local_wal",
     "crates/oasis7_distfs",
     "crates/oasis7_cas",
+    "crates/oasis7_formal_fixture_source",
+    "crates/oasis7_formal_fixture_support",
     "crates/oasis7_formal_protocol",
     "crates/oasis7_net",
     "crates/oasis7_node",
