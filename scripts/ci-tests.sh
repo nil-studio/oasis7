@@ -2426,19 +2426,6 @@ run_rust_baseline() {
   fi
   run python3 ./scripts/check-rust-hygiene.py "${rust_hygiene_args[@]}"
   unset GITHUB_TOKEN GH_TOKEN
-  if [[ "$(uname -s)" == Linux && -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then
-    (
-      local stage
-      stage=$(mktemp -d)
-      trap 'rm -rf -- "$stage"' EXIT
-      run python3 -I ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"
-      export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"
-      cd "$stage"
-      run_cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring,tls12 --lib
-      run_cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring --lib
-      run_cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --lib
-    )
-  fi
   run_oasis7_required_clippy_for_group rust_baseline
   while IFS= read -r check; do
     case "$check" in
@@ -2600,6 +2587,20 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ "$tier" == required && "$group" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then
+  (
+    unset GITHUB_TOKEN GH_TOKEN
+    cd "$repo_root"
+    stage=$(mktemp -d)
+    trap 'rm -rf -- "$stage"' EXIT
+    python3 -I ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"
+    export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"
+    cd "$stage"
+    env -u RUSTC_WRAPPER cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring,tls12 --lib
+    env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --features std,ring --lib
+    env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --lib
+  )
+fi
 ci_python="$(bash "$driver_dir/find-python-with-module.sh" tomllib)"
 cd "$repo_root"
 # Keep sourced driver definitions with the driver, even when the tested tree differs.
