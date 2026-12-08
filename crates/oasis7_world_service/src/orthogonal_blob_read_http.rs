@@ -2,8 +2,7 @@
 use crate::orthogonal_blob::{BlobError, BlobProvider, CurrentWorld};
 use oasis7_cas::verified_retention::RetentionError;
 use oasis7_client_api::{
-    orthogonal_blob_read::ExpectedReadMetadata,
-    orthogonal_control::{BlobReadRequest, blob_read_path},
+    orthogonal_blob_read::ExpectedReadMetadata, orthogonal_control::BlobReadRequest,
 };
 use oasis7_proto::{memory_budget::MemoryReservation, orthogonal_intent::SessionDelegationCert};
 use serde::Deserialize;
@@ -232,7 +231,7 @@ impl HeaderScope<'_> {
     }
 }
 pub(crate) struct Request {
-    pub(crate) path: String,
+    cid: [u8; 32],
     pub(crate) raw: HeaderBytes,
     pub(crate) certificate: HeaderBytes,
     pub(crate) options: bool,
@@ -427,9 +426,13 @@ pub(crate) fn get_request(
         path,
         fields,
     } = head;
-    let cid = path.strip_prefix("/v1/blobs/").ok_or(404_u16)?;
-    if cid.len() != 64 || HexField::validate(cid.as_bytes(), 32).is_err() {
-        return Err(404);
+    let cid_hex = path.strip_prefix("/v1/blobs/").ok_or(404_u16)?;
+    let cid_hex: &[u8; 64] = cid_hex.as_bytes().try_into().map_err(|_| 404_u16)?;
+    let mut cid = [0; 32];
+    for (byte, pair) in cid.iter_mut().zip(cid_hex.chunks_exact(2)) {
+        let high = HexField::digit(pair[0]).ok_or(404_u16)?;
+        let low = HexField::digit(pair[1]).ok_or(404_u16)?;
+        *byte = (high << 4) | low;
     }
     let options = method == "OPTIONS";
     if method != "GET" && !options {
@@ -472,7 +475,7 @@ pub(crate) fn get_request(
         return Err(400);
     }
     Ok(Request {
-        path: path.into(),
+        cid,
         raw,
         certificate,
         options,
@@ -651,7 +654,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         if shape.subject_public_key.len() != 64
             || shape.signature_hex.len() != 128
             || shape.request.byte_len == 0
-            || request.path != blob_read_path(&shape.request.cid)
+            || request.cid != shape.request.cid
         {
             return Err(400);
         }
@@ -675,8 +678,13 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
             token.request().byte_len,
         )
         .map_err(|_| 503_u16)?;
-        let secret = zeroize::Zeroizing::new(hex::encode(self.signer.to_bytes()));
-        let metadata = expected.sign(tick, &secret).map_err(|_| 503_u16)?;
+        let signing_seed = zeroize::Zeroizing::new(self.signer.to_bytes());
+        let mut secret = zeroize::Zeroizing::new([0; 64]);
+        hex::encode_to_slice(signing_seed.as_slice(), secret.as_mut_slice())
+            .map_err(|_| 503_u16)?;
+        drop(signing_seed);
+        let secret_text = std::str::from_utf8(secret.as_slice()).map_err(|_| 503_u16)?;
+        let metadata = expected.sign(tick, secret_text).map_err(|_| 503_u16)?;
         drop(secret);
         let metadata = Some(hex::encode(metadata));
         drop(expected);

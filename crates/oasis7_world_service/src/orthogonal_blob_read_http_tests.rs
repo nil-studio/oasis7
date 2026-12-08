@@ -102,6 +102,21 @@ fn exchange<C: CurrentWorld + Sync>(service: &BlobReadHttp<'_, C>, request: &[u8
         response
     })
 }
+#[test]
+fn request_path_preserves_canonical_cid_and_signed_cid_statuses() {
+    let f = Storage::with_extra(Fixture::new(), HTTP_ADMISSION_BYTES);
+    let data = b"path identity";
+    let (request, _) = carrier(&f, data);
+    let signer = SigningKey::from_bytes(&[11; 32]);
+    let service = http(&f, &f.current, &signer);
+    let cid_hex = hex::encode(blake3::hash(data).as_bytes());
+    let noncanonical = request.replacen(&cid_hex, &cid_hex.to_uppercase(), 1);
+    let wrong_cid = request.replacen(&cid_hex, &hex::encode([0; 32]), 1);
+
+    assert!(exchange(&service, noncanonical.as_bytes()).starts_with(b"HTTP/1.1 404"));
+    assert!(exchange(&service, wrong_cid.as_bytes()).starts_with(b"HTTP/1.1 400"));
+}
+
 fn field<'a>(header: &'a str, name: &str) -> &'a str {
     header
         .lines()
