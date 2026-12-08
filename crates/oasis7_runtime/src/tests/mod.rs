@@ -123,7 +123,6 @@ mod agent_intent_v2;
 #[cfg(feature = "test_tier_full")]
 mod alliance_war_publication_transaction_regressions;
 mod apply_domain_event_guards;
-mod audit;
 mod basic;
 mod body;
 #[cfg(feature = "test_tier_full")]
@@ -136,7 +135,6 @@ mod capability_authorization_transaction_regressions;
 pub(crate) mod capability_command_raw_publication_transaction_regressions;
 #[cfg(feature = "test_tier_full")]
 mod capability_effect_receipt_raw_publication_transaction_regressions;
-mod capability_effect_receipt_recovery;
 mod capability_effect_receipt_service_result;
 mod capability_grant_v2;
 mod capability_grant_v2_catalog;
@@ -178,7 +176,6 @@ mod economy_module_requests;
 #[cfg(feature = "test_tier_full")]
 mod economy_priority_logistics;
 mod effects;
-mod execution_transaction_kernel;
 #[cfg(feature = "test_tier_full")]
 mod execution_transaction_regressions;
 mod gameplay;
@@ -256,8 +253,6 @@ mod reward_asset;
 #[cfg(feature = "test_tier_full")]
 mod reward_asset_settlement_action;
 mod rules;
-mod state_serialization;
-mod storage_cold_index;
 #[cfg(feature = "test_tier_full")]
 mod storage_footprint_fixture;
 #[cfg(feature = "test_tier_full")]

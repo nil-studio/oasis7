@@ -15,4 +15,24 @@ mod tests {
     mod basic {
         include!("../src/tests/basic.rs");
     }
+
+    mod audit {
+        include!("suites/pr_fast_runtime/audit.rs");
+    }
+
+    mod capability_effect_receipt_recovery {
+        include!("suites/pr_fast_runtime/capability_effect_receipt_recovery.rs");
+    }
+
+    mod execution_transaction_kernel {
+        include!("suites/pr_fast_runtime/execution_transaction_kernel.rs");
+    }
+
+    mod state_serialization {
+        include!("suites/pr_fast_runtime/state_serialization.rs");
+    }
+
+    mod storage_cold_index {
+        include!("suites/pr_fast_runtime/storage_cold_index.rs");
+    }
 }

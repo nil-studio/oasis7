@@ -1,8 +1,8 @@
-//! RED contract for the Phase 0 typed transition kernel.
-//!
-//! These tests deliberately use an isolated kernel state rather than `World`.
-//! The production implementation must provide the same staged/commit semantics
-//! before any world mutation surface is migrated to it.
+// RED contract for the Phase 0 typed transition kernel.
+//
+// These tests deliberately use an isolated kernel state rather than `World`.
+// The production implementation must provide the same staged/commit semantics
+// before any world mutation surface is migrated to it.
 
 use std::collections::BTreeMap;
 
