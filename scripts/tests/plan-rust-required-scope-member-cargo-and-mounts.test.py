@@ -690,6 +690,9 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
              [no_default_entry, feat_entry('beta', 'active'), feat_entry('gamma', 'pending')], None, None, {}),
             ('default-features-mismatch', consumed_manifest.replace('default-features=false,', ''),
              consumed_entries, None, None, {}),
+            ('underscore-default-features',
+             consumed_manifest.replace('default-features=false', 'default_features=false'),
+             [feat_entry('beta', 'active'), feat_entry('gamma', 'active')], None, None, {}),
             ('rules-changed', consumed_manifest, consumed_entries, [{'key': 'changed'}], None, {}),
             ('source-rules-changed', consumed_manifest, consumed_entries, None, [{'key': 'changed'}], {}),
             ('mixed-build-rs', consumed_manifest, consumed_entries, None, None,
@@ -709,6 +712,88 @@ class WorkspaceMemberCargoAndScopedCfgTests(_ScopeFixtureBase):
                 self.assertEqual(neg_plan['architecture']['mode'], 'full', name)
                 self.assertEqual(neg_plan['windows_qualification']['mode'], 'full', name)
                 self.assertNotIn('feature_policy_scope_version', neg_plan['architecture'], name)
+
+        # Workspace inheritance TOML normalization:
+        # 1) workspace=true + package="serde" masking an unapproved internal feature fails closed.
+        # 2) workspace=true + default-features=false over wspec default-features=true fails closed.
+        # 3) workspace=true + default-features=true over wspec default-features=false retires internal-no-default cleanly.
+        self.git('checkout', '-q', base)
+        ws_root_toml = (
+            self.ROOT_TOML
+            + 'oasis7_runtime = { path = "crates/oasis7_runtime" }\n'
+            + 'oasis7_context = { path = "crates/oasis7_context", default-features = false }\n'
+        )
+        self.write('Cargo.toml', ws_root_toml)
+        ctx_no_default = dict(
+            fact=['internal-no-default', owner, path, 'oasis7_context',
+                  'crates/oasis7_context/Cargo.toml', 'dev', '<unconditional>', 'oasis7_context'],
+            state='active', reason='ws no-default', owner_role='fixture',
+            issue=8620, exit_condition='retire after migration',
+        )
+        ws_host_base = (
+            base_host
+            + 'oasis7_context={workspace=true}\n'
+        )
+        self.write(path, ws_host_base)
+        ws_base_entries = [*base_entries, ctx_no_default]
+        write_registry(ws_base_entries)
+        ws_base = self.commit()
+
+        for ws_neg_name, ws_manifest, ws_entries in (
+            (
+                'workspace-package-mask',
+                ws_host_base.replace(
+                    'oasis7_runtime={path="../oasis7_runtime",default-features=false,features=["alpha","beta"]}',
+                    'oasis7_runtime={workspace=true,package="serde",features=["delta"]}',
+                ),
+                [feat_entry('gamma', 'pending'), ctx_no_default],
+            ),
+            (
+                'workspace-ignored-false-default',
+                ws_host_base.replace(
+                    'oasis7_runtime={path="../oasis7_runtime",default-features=false,features=["alpha","beta"]}',
+                    'oasis7_runtime={workspace=true,default-features=false,features=["beta","gamma"]}',
+                ),
+                [*consumed_entries, ctx_no_default],
+            ),
+        ):
+            with self.subTest(ws_negative=ws_neg_name):
+                self.git('checkout', '-q', ws_base)
+                self.write(path, ws_manifest)
+                write_registry(ws_entries)
+                ws_cand = self.commit()
+                ws_plan = selector.select(enabled, ws_base, ws_cand, profile='pr-fast', policy_ref=ws_base)
+                self.assertEqual(ws_plan['architecture']['mode'], 'full', ws_neg_name)
+                self.assertEqual(ws_plan['windows_qualification']['mode'], 'full', ws_neg_name)
+
+        # Re-enabling default features via {workspace=true, default-features=true} retires ctx_no_default 1-for-1.
+        self.git('checkout', '-q', ws_base)
+        self.write(path, ws_host_base.replace('oasis7_context={workspace=true}',
+                                              'oasis7_context={workspace=true,default-features=true}'))
+        write_registry(base_entries)
+        reenable_head = self.commit()
+        reenable_plan = selector.select(enabled, ws_base, reenable_head, profile='pr-fast', policy_ref=ws_base)
+        self.assertEqual(reenable_plan['architecture']['mode'], 'targeted', reenable_plan['reasons'])
+        self.assertEqual(reenable_plan['architecture']['feature_policy_scope_version'], 1)
+
+        # Dual-leg PR merge-commit: valid (base, consumed_head) leg paired with an unaligned (target, evil_merge) leg fails closed.
+        self.git('checkout', '-q', base)
+        self.write('crates/oasis7_viewer/src/lib.rs', 'pub fn view() {}\npub fn target_advance() {}\n')
+        target_sha = self.commit()
+        self.git('checkout', '-q', consumed_head)
+        self.git('merge', '--no-edit', '-q', target_sha)
+        # Tamper the merge commit manifest without matching registry delta on the (target, evil_merge) leg.
+        self.write(path, base_host.replace('["alpha","beta"]', '["beta","delta"]'))
+        self.git('add', path)
+        self.git('-c', 'user.email=test@example.com', '-c', 'user.name=Test',
+                 'commit', '--amend', '--no-edit', '-q')
+        evil_merge = self.git('rev-parse', 'HEAD')
+        evil_plan = selector.select(
+            enabled, base, consumed_head, test_head=evil_merge, profile='pr-fast', policy_ref=target_sha,
+        )
+        self.assertEqual(evil_plan['architecture']['mode'], 'full')
+        self.assertEqual(evil_plan['windows_qualification']['mode'], 'full')
+        self.assertNotIn('feature_policy_scope_version', evil_plan['architecture'])
 
 
     def test_workspace_member_manifest_and_internal_lock_edges_scope_and_include_lock_consumers(self):

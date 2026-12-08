@@ -1363,7 +1363,6 @@ class WindowsClientQualification(unittest.TestCase):
         self.assertTrue(self.select(plan(['oasis7_world_service']), changed_files=[]))
 
     def test_windows_client_package_inventory_covers_actual_workspace_cargo_closure(self):
-        import tomllib
         code = self.code("python3 - <<'PY_WINDOWS_CLIENT_SELECT'\n", '          PY_WINDOWS_CLIENT_SELECT')
         tree = ast.parse(code)
         sets = {
@@ -1379,15 +1378,88 @@ class WindowsClientQualification(unittest.TestCase):
         self.assertNotIn('oasis7_chain_runtime', registered)
         self.assertNotIn('oasis7_executable_image', registered)
 
-        root_doc = tomllib.loads((ROOT / 'Cargo.toml').read_text(encoding='utf-8'))
-        ws_deps = root_doc['workspace']['dependencies']
-        members = {}
-        by_dir = {}
-        for rel_dir in root_doc['workspace']['members']:
-            doc = tomllib.loads((ROOT / rel_dir / 'Cargo.toml').read_text(encoding='utf-8'))
-            name = doc['package']['name']
-            members[name] = (rel_dir, doc)
-            by_dir[rel_dir] = name
+        metadata = json.loads(subprocess.check_output(
+            ['cargo', 'metadata', '--offline', '--locked', '--no-deps', '--format-version', '1'],
+            cwd=ROOT, text=True,
+        ))
+        ws_ids = set(metadata['workspace_members'])
+        members = {pkg['name']: pkg for pkg in metadata['packages'] if pkg['id'] in ws_ids}
+        by_dir = {Path(pkg['manifest_path']).resolve().parent: pkg['name'] for pkg in members.values()}
+
+        win_kv = {
+            'target_os': {'windows'},
+            'target_family': {'windows'},
+            'target_arch': {'x86_64'},
+            'target_env': {'msvc'},
+            'target_vendor': {'pc'},
+            'target_endian': {'little'},
+            'target_pointer_width': {'64'},
+        }
+        win_flags = {'windows': True, 'unix': False}
+
+        def split_cfg_args(body):
+            parts, depth, in_str, esc, start = [], 0, False, False, 0
+            for idx, ch in enumerate(body):
+                if in_str:
+                    if esc:
+                        esc = False
+                    elif ch == '\\':
+                        esc = True
+                    elif ch == '"':
+                        in_str = False
+                    continue
+                if ch == '"':
+                    in_str = True
+                elif ch == '(':
+                    depth += 1
+                elif ch == ')':
+                    depth -= 1
+                    self.assertGreaterEqual(depth, 0, body)
+                elif ch == ',' and depth == 0:
+                    parts.append(body[start:idx].strip())
+                    start = idx + 1
+            self.assertEqual(depth, 0, body)
+            self.assertFalse(in_str, body)
+            tail = body[start:].strip()
+            if tail:
+                parts.append(tail)
+            return parts
+
+        def eval_cfg_inner(expr):
+            expr = expr.strip()
+            for op in ('all', 'any', 'not'):
+                if expr.startswith(op + '(') and expr.endswith(')'):
+                    inner = expr[len(op) + 1:-1]
+                    args = split_cfg_args(inner)
+                    if op == 'not':
+                        self.assertEqual(len(args), 1, expr)
+                        return not eval_cfg_inner(args[0])
+                    if op == 'all':
+                        return all(eval_cfg_inner(a) for a in args)
+                    return any(eval_cfg_inner(a) for a in args)
+            if '=' in expr:
+                key, raw_val = (part.strip() for part in expr.split('=', 1))
+                self.assertIn(key, win_kv, f'unrecognized cfg key in {expr!r}')
+                val = ast.literal_eval(raw_val)
+                self.assertIsInstance(val, str, expr)
+                return val in win_kv[key]
+            self.assertIn(expr, win_flags, f'unrecognized cfg predicate in {expr!r}')
+            return win_flags[expr]
+
+        def matches_windows_target(target_expr):
+            if target_expr is None or target_expr == 'x86_64-pc-windows-msvc':
+                return True
+            if target_expr.startswith('cfg(') and target_expr.endswith(')'):
+                return eval_cfg_inner(target_expr[4:-1])
+            self.assertRegex(target_expr, r'^[a-z0-9_]+-[a-z0-9_-]+$', target_expr)
+            return False
+
+        # Sanity-check cfg evaluator on negated predicates before evaluating workspace metadata.
+        self.assertTrue(matches_windows_target('cfg(not(unix))'))
+        self.assertFalse(matches_windows_target('cfg(unix)'))
+        self.assertTrue(matches_windows_target('cfg(any(unix, windows))'))
+        self.assertTrue(matches_windows_target('cfg(not(target_arch = "wasm32"))'))
+        self.assertFalse(matches_windows_target('cfg(target_arch = "wasm32")'))
 
         def resolve_windows_closure(seed_specs):
             reqs = {pkg: [use_def, set()] for pkg, use_def, _ in seed_specs}
@@ -1396,8 +1468,8 @@ class WindowsClientQualification(unittest.TestCase):
                 prev = {p: (d, frozenset(f)) for p, (d, f) in reqs.items()}
                 for pkg in list(reqs):
                     use_def, feats = reqs[pkg]
-                    rel_dir, doc = members[pkg]
-                    fmap = doc.get('features', {})
+                    meta_pkg = members[pkg]
+                    fmap = meta_pkg['features']
                     rf = set(feats) | ({'default'} if use_def and 'default' in fmap else set())
                     fq, dep_act, sub_f = list(rf), set(), {}
                     while fq:
@@ -1418,45 +1490,29 @@ class WindowsClientQualification(unittest.TestCase):
                                     fq.append(token)
                                 dep_act.add(token)
                         dep_act.add(f)
-                    tables = [doc.get('dependencies', {}), doc.get('build-dependencies', {})]
-                    if pkg in dev_roots:
-                        tables.append(doc.get('dev-dependencies', {}))
-                    for cfg_key, cfg_tbl in (doc.get('target') or {}).items():
-                        if 'unix' in cfg_key and 'windows' not in cfg_key:
+                    for dep in meta_pkg['dependencies']:
+                        dep_path = dep.get('path')
+                        if dep_path is None:
                             continue
-                        tables.extend((cfg_tbl.get('dependencies', {}), cfg_tbl.get('build-dependencies', {})))
-                        if pkg in dev_roots:
-                            tables.append(cfg_tbl.get('dev-dependencies', {}))
-                    for tbl in tables:
-                        for alias, spec in (tbl or {}).items():
-                            if not isinstance(spec, dict):
-                                continue
-                            opt = spec.get('optional', False) is True
-                            if opt and alias not in dep_act:
-                                continue
-                            pkg_key = spec.get('package', alias)
-                            if spec.get('workspace') is True:
-                                wspec = ws_deps.get(pkg_key)
-                                if not (isinstance(wspec, dict) and 'path' in wspec):
-                                    continue
-                                tpkg = by_dir[wspec['path']]
-                                d_def = wspec.get('default-features', True) and spec.get('default-features', True)
-                                d_feats = set(wspec.get('features', ())) | set(spec.get('features', ()))
-                            elif 'path' in spec:
-                                tdir = os.path.normpath(os.path.join(rel_dir, spec['path'])).replace('\\', '/')
-                                if tdir not in by_dir:
-                                    continue
-                                tpkg = by_dir[tdir]
-                                d_def = spec.get('default-features', True)
-                                d_feats = set(spec.get('features', ()))
-                            else:
-                                continue
-                            for weak, sf in sub_f.get(alias, ()):
-                                if not weak or (not opt or alias in dep_act):
-                                    d_feats.add(sf)
-                            entry = reqs.setdefault(tpkg, [False, set()])
-                            entry[0] = entry[0] or d_def
-                            entry[1] |= d_feats
+                        tpkg = by_dir.get(Path(dep_path).resolve())
+                        if tpkg is None:
+                            continue
+                        if dep.get('kind') == 'dev' and pkg not in dev_roots:
+                            continue
+                        if not matches_windows_target(dep.get('target')):
+                            continue
+                        alias = dep.get('rename') or dep['name']
+                        opt = dep['optional'] is True
+                        if opt and alias not in dep_act:
+                            continue
+                        d_def = dep['uses_default_features'] is True
+                        d_feats = set(dep['features'])
+                        for weak, sf in sub_f.get(alias, ()):
+                            if not weak or (not opt or alias in dep_act):
+                                d_feats.add(sf)
+                        entry = reqs.setdefault(tpkg, [False, set()])
+                        entry[0] = entry[0] or d_def
+                        entry[1] |= d_feats
                 if {p: (d, frozenset(f)) for p, (d, f) in reqs.items()} == prev:
                     break
             return set(reqs)

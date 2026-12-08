@@ -676,8 +676,18 @@ def route_feature_registry_retirement(config, plan, owners, affected, graphs, co
 
 
 def _extract_member_internal_feature_facts(pkg_name, directory, manifest_path, doc, ws_deps, by_dir):
-    """Project exact internal dependency feature facts for a single workspace member manifest."""
+    """Project exact internal feature facts for a single workspace member manifest."""
     facts = set()
+    fmap = doc.get('features', {})
+    if not isinstance(fmap, dict):
+        return None
+    for fname, tokens in fmap.items():
+        if (not isinstance(fname, str) or not fname or not isinstance(tokens, list)
+                or any(not isinstance(tok, str) or not tok for tok in tokens)):
+            return None
+        facts.add(('feature', pkg_name, manifest_path, fname))
+        for tok in tokens:
+            facts.add(('feature-token', pkg_name, manifest_path, fname, tok))
     tables = [
         ('normal', '<unconditional>', doc.get('dependencies', {})),
         ('dev', '<unconditional>', doc.get('dev-dependencies', {})),
@@ -705,22 +715,36 @@ def _extract_member_internal_feature_facts(pkg_name, directory, manifest_path, d
                 continue
             if not isinstance(spec, dict):
                 return None
-            pkg_key = spec.get('package', alias)
-            if not isinstance(pkg_key, str) or not pkg_key:
+            if ('default_features' in spec
+                    or any(k in spec for k in ('git', 'registry', 'registry-index'))
+                    or ('workspace' in spec and spec.get('workspace') is not True)):
                 return None
             if spec.get('workspace') is True:
-                wspec = ws_deps.get(pkg_key)
+                if 'package' in spec or 'path' in spec:
+                    return None
+                wspec = ws_deps.get(alias)
                 if not isinstance(wspec, dict) or 'path' not in wspec:
                     continue
+                if ('default_features' in wspec
+                        or any(k in wspec for k in ('git', 'registry', 'registry-index'))):
+                    return None
+                expected_pkg = wspec.get('package', alias)
+                if not isinstance(expected_pkg, str) or not expected_pkg:
+                    return None
                 wpath = wspec['path']
                 if not isinstance(wpath, str) or not wpath or posixpath.isabs(wpath) or '\\' in wpath:
                     return None
                 rel_dir = posixpath.normpath(wpath)
                 wdef = wspec.get('default-features', True)
-                sdef = spec.get('default-features', True)
-                if type(wdef) is not bool or type(sdef) is not bool:
+                if type(wdef) is not bool:
                     return None
-                uses_default = wdef and sdef
+                if 'default-features' in spec:
+                    sdef = spec['default-features']
+                    if type(sdef) is not bool or (wdef is True and sdef is False):
+                        return None
+                    uses_default = wdef or sdef
+                else:
+                    uses_default = wdef
                 wfeats = wspec.get('features', [])
                 sfeats = spec.get('features', [])
                 if (not isinstance(wfeats, list) or not isinstance(sfeats, list)
@@ -728,6 +752,9 @@ def _extract_member_internal_feature_facts(pkg_name, directory, manifest_path, d
                     return None
                 feats = list(dict.fromkeys([*wfeats, *sfeats]))
             elif 'path' in spec:
+                expected_pkg = spec.get('package', alias)
+                if not isinstance(expected_pkg, str) or not expected_pkg:
+                    return None
                 spath = spec['path']
                 if not isinstance(spath, str) or not spath or posixpath.isabs(spath) or '\\' in spath:
                     return None
@@ -745,7 +772,7 @@ def _extract_member_internal_feature_facts(pkg_name, directory, manifest_path, d
             dep_member = by_dir.get(rel_dir)
             if dep_member is None:
                 continue
-            if dep_member[0] != pkg_key:
+            if dep_member[0] != expected_pkg:
                 return None
             opt = spec.get('optional', False)
             if type(opt) is not bool:
