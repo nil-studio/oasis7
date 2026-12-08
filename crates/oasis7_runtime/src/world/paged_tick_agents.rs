@@ -4,12 +4,13 @@ use super::super::read_view::{LatestMapFee, latest};
 use super::super::{
     Admitted, ControlPageContext, MapAllocations, PagedActionError, PreparedMap, Update, Updates,
 };
+use super::build_factory::MapGrowth;
 use crate::agent_cell::AgentCell;
 use crate::world::World;
 use crate::world::movement_plan::{MovementPlan, plan_movement};
-use oasis7_agent_api::world_action::GeoPos;
+use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_agent_api::world_resource::ResourceStock;
-use oasis7_proto::memory_budget::MemoryClass;
+use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use oasis7_world_state::control_page_cbor::{OwnedRegisteredAgent, OwnedTickBodyState};
 use oasis7_world_state::state::core_policy_transition::PreparedBodyScalarFields;
 use oasis7_world_state::state::core_policy_transition::{PreparedAgentMove, prepare_agent_move};
@@ -32,6 +33,8 @@ pub(super) struct AgentRows<'a> {
     mailboxes: BTreeMap<String, Update<MailboxDelta>>,
     bodies: BTreeMap<String, Update<PreparedBodyScalarFields>>,
     body_states: BTreeMap<String, Update<OwnedTickBodyState>>,
+    construction: BTreeMap<String, Update<BuildActorFields>>,
+    construction_nodes: Option<MemoryReservation>,
     // The actual nodes and keys above must die before their reservations.
     registered_structure: LatestMapFee,
     structure: LatestMapFee,
@@ -50,6 +53,7 @@ pub(super) struct AgentRead<'a> {
     mailbox: MailboxRead<'a>,
     body: Option<&'a PreparedBodyScalarFields>,
     body_state: Option<&'a OwnedTickBodyState>,
+    construction: Option<BuildActorFields>,
 }
 
 impl<'a> AgentRead<'a> {
@@ -61,6 +65,9 @@ impl<'a> AgentRead<'a> {
     }
 
     pub(super) fn last_active(&self) -> u64 {
+        if let Some(fields) = self.construction {
+            return fields.last_active;
+        }
         self.body.map_or_else(
             || {
                 self.movement
@@ -108,6 +115,8 @@ impl<'a> AgentRows<'a> {
             mailboxes: BTreeMap::new(),
             bodies: BTreeMap::new(),
             body_states: BTreeMap::new(),
+            construction: BTreeMap::new(),
+            construction_nodes: None,
             registered_structure: LatestMapFee::default(),
             structure: LatestMapFee::default(),
             mailbox_structure: LatestMapFee::default(),
@@ -162,6 +171,7 @@ impl<'a> AgentRows<'a> {
             mailbox: MailboxRead::new(&cell.mailbox, self.mailboxes.get(id).map(|v| &v.value)),
             body: body.map(|v| &v.value),
             body_state: body_state.map(|v| &v.value),
+            construction: self.build_fields(id, ctx)?,
         }))
     }
 
@@ -210,6 +220,7 @@ impl<'a> AgentRows<'a> {
                 }
                 ctx.visit_tick_body_state_drop_source(old.value.value(), 0)?;
             }
+            pay_lookup(self.construction.len(), id, ctx)?;
             latest(
                 &mut self.registered,
                 &mut self.registered_structure,
@@ -227,6 +238,7 @@ impl<'a> AgentRows<'a> {
             drop(self.bodies.remove_entry(id));
             pay_lookup(self.body_states.len(), id, ctx)?;
             drop(self.body_states.remove_entry(id));
+            drop(self.construction.remove_entry(id));
             Ok(())
         })
     }
@@ -495,5 +507,99 @@ impl AgentRows<'_> {
             }
             Ok(BorrowedTickAgents { rows, _fee: fee })
         })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct BuildActorFields {
+    electricity: Option<i64>,
+    last_active: u64,
+}
+
+pub(super) struct PreparedBuildActor {
+    update: Update<BuildActorFields>,
+    growth: MapGrowth,
+}
+
+impl PreparedBuildActor {
+    pub(super) fn apply(self, rows: &mut AgentRows<'_>) {
+        let Self { mut update, growth } = self;
+        growth.apply(&mut rows.construction_nodes);
+        drop(rows.construction.remove_entry(&update.key));
+        let key = std::mem::take(&mut update.key);
+        rows.construction.insert(key, update);
+    }
+}
+
+impl AgentRows<'_> {
+    fn build_fields<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<BuildActorFields>, PagedActionError> {
+        pay_lookup(self.construction.len(), id, ctx)?;
+        let row = self.construction.get(id);
+        if row.is_some_and(|row| {
+            !row.fee.uses_budget(ctx.memory_budget())
+                || !row._key_fee.uses_budget(ctx.memory_budget())
+        }) {
+            return Err(PagedActionError::Invalid("tick build Actor source pool"));
+        }
+        Ok(row.map(|row| row.value))
+    }
+
+    pub(super) fn build_actor_exists<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<bool, PagedActionError> {
+        Ok(self.cell(id, ctx)?.is_some())
+    }
+
+    pub(super) fn build_actor_electricity<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<i64, PagedActionError> {
+        if let Some(electricity) = self
+            .build_fields(id, ctx)?
+            .and_then(|fields| fields.electricity)
+        {
+            return Ok(electricity);
+        }
+        ctx.charge_work(4, 2 * std::mem::size_of::<(ResourceKind, i64)>() as u64)?;
+        Ok(self
+            .resources(id, ctx)?
+            .map_or(0, |stock| stock.get(ResourceKind::Electricity)))
+    }
+
+    pub(super) fn prepare_build_actor<C: FnMut() -> bool>(
+        &self,
+        builder: &str,
+        electricity: Option<i64>,
+        last_active: u64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedBuildActor, PagedActionError> {
+        let previous = self.build_fields(builder, ctx)?;
+        let fields = BuildActorFields {
+            electricity: electricity.or_else(|| previous.and_then(|fields| fields.electricity)),
+            last_active,
+        };
+        // Both final remove and insert are paid before the acceptance gate.
+        pay_lookup(self.construction.len() + 1, builder, ctx)?;
+        pay_lookup(self.construction.len() + 1, builder, ctx)?;
+        let count = self
+            .construction
+            .len()
+            .checked_add(usize::from(previous.is_none()))
+            .ok_or(PagedActionError::Invalid("tick build Actor capacity"))?;
+        let growth = MapGrowth::prepare::<String, Update<BuildActorFields>, _>(
+            count,
+            self.construction_nodes.as_ref(),
+            ctx,
+        )?;
+        let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+        let update = Update::new(builder, Admitted::new(fields, marker), ctx)?;
+        Ok(PreparedBuildActor { update, growth })
     }
 }

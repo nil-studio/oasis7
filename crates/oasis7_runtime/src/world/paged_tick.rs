@@ -24,6 +24,8 @@ use std::mem::size_of;
 mod agents;
 #[path = "paged_tick_body_actions.rs"]
 mod body_actions;
+#[path = "paged_tick_build_factory.rs"]
+mod build_factory;
 #[path = "paged_tick_core_actions.rs"]
 mod core_actions;
 #[path = "paged_tick_expand_actions.rs"]
@@ -62,6 +64,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     clock: TickClockDelta,
     agents: agents::AgentRows<'frame>,
     factories: factories::FactoryRows<'frame>,
+    pending_builds: build_factory::PendingBuildRows,
     materials: materials::MaterialRows<'frame>,
     governance: governance_rows::GovernanceRows<'frame>,
     _fee: MemoryReservation,
@@ -131,6 +134,7 @@ where
             clock,
             agents: agents::AgentRows::new(&state.world),
             factories: factories::FactoryRows::new(&state.world, &state.memory),
+            pending_builds: build_factory::PendingBuildRows::default(),
             materials: materials::MaterialRows::new(&state.world.state, &state.memory),
             governance,
             _fee: fee,

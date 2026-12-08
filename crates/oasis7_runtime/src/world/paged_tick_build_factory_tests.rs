@@ -1,0 +1,433 @@
+use super::*;
+use crate::agent_cell::AgentCell;
+use crate::world::World;
+use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+use crate::world::paged_actions::tests::{Pages, bootstrap, limits, pages, parent, quota, work};
+use crate::{RejectReason, WorldEventBody};
+use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
+use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
+use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_wasm_abi::{FactoryModuleSpec, FactoryProfileV1, MaterialStack};
+use oasis7_world_state::{
+    agent_state::AgentState,
+    state::{
+        AgentLocationAuthorityV1, FactoryConstructionPowerMode, FactoryConstructionPowerProfileV1,
+        FactorySiteAuthorityV1, LocationAnchorV1,
+    },
+};
+use std::cell::Cell;
+
+const BUILDER: &str = "build-actor";
+const SITE: &str = "build-site";
+const PLACE: &str = "build-location";
+const MAXIMUM: usize = 1 << 20;
+const POOL_SIZE: usize = 256 << 20;
+
+fn action(factory: &str) -> Action {
+    Action::BuildFactory {
+        builder_agent_id: BUILDER.into(),
+        site_id: SITE.into(),
+        spec: FactoryModuleSpec {
+            factory_id: factory.into(),
+            display_name: factory.into(),
+            tier: 1,
+            tags: Vec::new(),
+            build_cost: vec![MaterialStack::new("ore", 2), MaterialStack::new("ore", 3)],
+            build_time_ticks: 3,
+            base_power_draw: 1,
+            recipe_slots: 2,
+            throughput_bps: 10_000,
+            maintenance_per_tick: 0,
+        },
+    }
+}
+
+fn actor_ledger() -> MaterialLedgerId {
+    MaterialLedgerId::agent(BUILDER)
+}
+
+fn world(factories: &[&str]) -> World {
+    let mut world = World::new();
+    world.state.agents.insert(
+        BUILDER.into(),
+        AgentCell::new(AgentState::new(BUILDER, GeoPos::new(0, 0, 0)), 0),
+    );
+    world.state.resources.insert(ResourceKind::Electricity, 900);
+    world.state.materials.insert("ore".into(), 100);
+    world
+        .state
+        .material_ledgers
+        .insert(actor_ledger(), BTreeMap::from([("ore".into(), 7)]));
+    world.state.factory_site_authorities.insert(
+        SITE.into(),
+        FactorySiteAuthorityV1 {
+            site_id: SITE.into(),
+            location_id: PLACE.into(),
+            owner_agent_id: BUILDER.into(),
+            authorized_agent_ids: Vec::new(),
+            chunk_ready: true,
+            active: true,
+            authority_revision: 1,
+            registered_at: 0,
+        },
+    );
+    world.state.agent_location_authorities.insert(
+        BUILDER.into(),
+        AgentLocationAuthorityV1 {
+            agent_id: BUILDER.into(),
+            location_id: PLACE.into(),
+            active: true,
+            authority_revision: 1,
+            effective_at: 0,
+        },
+    );
+    world.state.location_anchors.insert(
+        PLACE.into(),
+        LocationAnchorV1 {
+            location_id: PLACE.into(),
+            active: true,
+            authority_revision: 1,
+            effective_at: 0,
+        },
+    );
+    for &factory in factories {
+        world.state.factory_profiles.insert(
+            factory.into(),
+            FactoryProfileV1 {
+                factory_id: factory.into(),
+                tier: 1,
+                recipe_slots: 2,
+                tags: Vec::new(),
+            },
+        );
+        world.state.factory_construction_power_profiles.insert(
+            factory.into(),
+            FactoryConstructionPowerProfileV1 {
+                factory_id: factory.into(),
+                factory_kind: "test".into(),
+                source_module_id: None,
+                electricity_amount: 3,
+                mode: FactoryConstructionPowerMode::StartOnlySink,
+                authority_revision: 1,
+                active: true,
+            },
+        );
+        world.submit_action(action(factory));
+    }
+    world
+}
+
+fn with_frame<C: FnMut() -> bool, T>(
+    world: World,
+    cancelled: C,
+    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+) -> T {
+    let memory = MemoryBudget::new(POOL_SIZE, 0).unwrap();
+    let pages = pages(&memory);
+    let mut sink = pages.clone();
+    let owner = bootstrap(world, &pages);
+    let owner = {
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        owner
+            .bootstrap_effects(&mut sink, &mut ctx)
+            .map_err(|(_, error)| error)
+            .unwrap()
+    };
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancelled).unwrap();
+    let mut tx = ExecutionTransaction::begin(
+        parent(owner.roots().clone()),
+        [8; 32],
+        &pages,
+        &memory,
+        limits(),
+    )
+    .unwrap();
+    let control =
+        IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
+    let mut frame = TickFrame::begin(&owner, &control).unwrap();
+    run(&mut frame, &memory)
+}
+
+fn environment(
+    memory: &MemoryBudget,
+    electricity: i64,
+) -> ReservedValue<BuildEnvironment<'static>> {
+    memory
+        .reserve(size_of::<BuildEnvironment<'_>>(), MemoryClass::Ordinary)
+        .unwrap()
+        .retain(BuildEnvironment {
+            builder: BUILDER,
+            electricity,
+        })
+}
+
+#[test]
+fn accepted_build_matches_hot_and_feeds_next_power_material_and_identity_reads() {
+    let world = world(&["first", "second", "first"]);
+    let mut hot = world.clone();
+    hot.state
+        .agents
+        .get_mut(BUILDER)
+        .unwrap()
+        .state
+        .resources
+        .set(ResourceKind::Electricity, 3)
+        .unwrap();
+    with_frame(
+        world,
+        || false,
+        |frame, memory| {
+            hot.state.time = frame.clock.time();
+            let front = frame
+                .next_governance_front(MAXIMUM, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            let expected = hot.action_to_event(&front.original).unwrap();
+            let before = memory.used();
+            let discarded = frame
+                .contribute_build_factory(
+                    &front,
+                    Some(environment(memory, 3)),
+                    MAXIMUM,
+                    |body, _| {
+                        assert_eq!(expected, WorldEventBody::Domain(body.value().clone()));
+                        Ok(false)
+                    },
+                )
+                .unwrap();
+            assert!(discarded.is_none());
+            assert_eq!(memory.used(), before);
+            let accepted = frame
+                .contribute_build_factory(&front, Some(environment(memory, 3)), MAXIMUM, |_, _| {
+                    Ok(true)
+                })
+                .unwrap()
+                .unwrap();
+            assert_eq!(expected, WorldEventBody::Domain(accepted.value().clone()));
+            frame
+                .contribute(|ctx| {
+                    assert_eq!(
+                        frame.materials.build_balance(&actor_ledger(), "ore", ctx)?,
+                        2
+                    );
+                    assert_eq!(
+                        frame
+                            .materials
+                            .build_balance(&MaterialLedgerId::World, "ore", ctx)?,
+                        100
+                    );
+                    assert_eq!(frame.agents.build_actor_electricity(BUILDER, ctx)?, 0);
+                    assert_eq!(
+                        frame.agents.read(BUILDER, ctx)?.unwrap().last_active(),
+                        frame.clock.time()
+                    );
+                    assert_eq!(
+                        frame
+                            .pending_builds
+                            .get(front.original.id, ctx)?
+                            .unwrap()
+                            .spec
+                            .factory_id,
+                        "first"
+                    );
+                    Ok(())
+                })
+                .unwrap();
+            assert!(
+                frame
+                    .agents
+                    .projection_base()
+                    .state
+                    .pending_factory_builds
+                    .is_empty()
+            );
+            let second = frame
+                .next_governance_front(MAXIMUM, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            let power = frame
+                .contribute_build_factory(&second, None, MAXIMUM, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert!(matches!(
+                power.value(),
+                DomainEvent::ActionRejected {
+                    reason: RejectReason::InsufficientResource { available: 0, .. },
+                    ..
+                }
+            ));
+            let material = frame
+                .contribute_build_factory(&second, Some(environment(memory, 3)), MAXIMUM, |_, _| {
+                    Ok(true)
+                })
+                .unwrap()
+                .unwrap();
+            assert!(matches!(
+                material.value(),
+                DomainEvent::ActionRejected {
+                    reason: RejectReason::InsufficientMaterial {
+                        requested: 5,
+                        available: 2,
+                        ..
+                    },
+                    ..
+                }
+            ));
+            let duplicate = frame
+                .next_governance_front(MAXIMUM, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            let duplicate = frame
+                .contribute_build_factory(&duplicate, None, MAXIMUM, |_, _| Ok(true))
+                .unwrap()
+                .unwrap();
+            assert!(matches!(
+                duplicate.value(),
+                DomainEvent::ActionRejected {
+                    reason: RejectReason::RuleDenied { .. },
+                    ..
+                }
+            ));
+            assert_eq!(frame.pending_builds.jobs.len(), 1);
+        },
+    );
+}
+
+#[test]
+fn admission_and_last_cancellation_do_not_leave_child_writes() {
+    let cancelled = Cell::new(false);
+    with_frame(
+        world(&["first"]),
+        || cancelled.get(),
+        |frame, memory| {
+            let front = frame
+                .next_governance_front(MAXIMUM, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            let before = memory.used();
+            let result = frame.contribute_build_factory(
+                &front,
+                Some(environment(memory, 3)),
+                MAXIMUM,
+                |body, _| {
+                    assert!(matches!(
+                        body.value(),
+                        DomainEvent::FactoryBuildStarted { .. }
+                    ));
+                    cancelled.set(true);
+                    Ok(true)
+                },
+            );
+            assert!(result.is_err());
+            assert_eq!(memory.used(), before);
+            assert!(frame.pending_builds.jobs.is_empty());
+            let mut io = quota();
+            let mut inspect =
+                ControlPageContext::new(memory, &mut io, work(), 1_000_000, || false).unwrap();
+            assert_eq!(
+                frame
+                    .agents
+                    .build_actor_electricity(BUILDER, &mut inspect)
+                    .unwrap(),
+                0
+            );
+            assert_eq!(
+                frame
+                    .materials
+                    .build_balance(&actor_ledger(), "ore", &mut inspect)
+                    .unwrap(),
+                7
+            );
+            assert_eq!(
+                frame
+                    .materials
+                    .build_balance(&MaterialLedgerId::World, "ore", &mut inspect)
+                    .unwrap(),
+                100
+            );
+        },
+    );
+}
+
+#[test]
+fn nested_child_funding_succeeds_exactly_and_one_short_never_reaches_gate() {
+    let run = |available: Option<usize>| {
+        with_frame(
+            world(&["first"]),
+            || false,
+            |frame, memory| {
+                let front = frame
+                    .next_governance_front(MAXIMUM, MAXIMUM)
+                    .unwrap()
+                    .unwrap();
+                let env = environment(memory, 3);
+                let filler = available.map(|n| {
+                    memory
+                        .reserve(POOL_SIZE - memory.used() - n, MemoryClass::Ordinary)
+                        .unwrap()
+                });
+                let before = memory.used();
+                let mut needed = 0;
+                let result =
+                    frame.contribute_build_factory(&front, Some(env), MAXIMUM, |event, ctx| {
+                        assert!(matches!(
+                            event.value(),
+                            DomainEvent::FactoryBuildStarted { .. }
+                        ));
+                        needed = ctx.memory_budget().used() - before;
+                        Ok(false)
+                    });
+                assert_eq!(memory.used(), before - size_of::<BuildEnvironment<'_>>());
+                assert!(frame.pending_builds.jobs.is_empty());
+                drop(filler);
+                (result.is_ok(), needed)
+            },
+        )
+    };
+    let (ok, at_gate) = run(None);
+    assert!(ok && at_gate > 1);
+    // The borrowed replay plan also funds the aggregate map while all
+    // detached writes are constructed. It releases that scratch before the gate.
+    let scratch = requested_btree_bytes::<&str, i64>(2).unwrap();
+    let peak = at_gate + scratch;
+    assert_eq!(run(Some(peak)), (true, at_gate));
+    assert_eq!(run(Some(peak - 1)), (false, 0));
+}
+
+#[test]
+fn action_admission_can_succeed_before_exact_paid_replay_rejection() {
+    let mut world = world(&["first"]);
+    let id = world.pending_actions.front().unwrap().id;
+    world.state.settled_factory_build_ids.insert(id);
+    with_frame(
+        world,
+        || false,
+        |frame, memory| {
+            let front = frame
+                .next_governance_front(MAXIMUM, MAXIMUM)
+                .unwrap()
+                .unwrap();
+            let before = memory.used();
+            let result = frame.contribute_build_factory(
+                &front,
+                Some(environment(memory, 3)),
+                MAXIMUM,
+                |_, _| panic!("invalid replay cannot reach the acceptance gate"),
+            );
+            let Err(PagedActionError::Effects(failure)) = result else {
+                panic!("expected funded replay error");
+            };
+            let expected = format!("factory build job already settled or pending: job_id={id}");
+            assert!(
+                matches!(failure.world_error(), Some(crate::WorldError::ResourceBalanceInvalid { reason }) if reason == &expected)
+            );
+            assert!(memory.used() > before);
+            assert!(frame.pending_builds.jobs.is_empty());
+            drop(failure);
+            assert_eq!(memory.used(), before);
+        },
+    );
+}
