@@ -125,11 +125,14 @@ fn unrelated_registration_still_reaches_the_consensus_queue() {
 
 #[test]
 fn governance_submission_invokes_authoritative_preflight_before_queueing() {
-    struct RejectingHook(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    struct RejectingHook {
+        calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+        expected_payload: Vec<u8>,
+    }
     impl crate::NodeExecutionHook for RejectingHook {
         fn validate_governance_action_payload(&self, payload: &[u8]) -> Result<(), String> {
-            assert!(!payload.is_empty());
-            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            assert_eq!(payload, self.expected_payload.as_slice());
+            self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Err("recorded authoritative denial".into())
         }
         fn on_commit(
@@ -140,15 +143,6 @@ fn governance_submission_invokes_authoritative_preflight_before_queueing() {
         }
     }
     let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let runtime = NodeRuntime::new(
-        NodeConfig::new(
-            "node-preflight",
-            "world-preflight",
-            crate::NodeRole::Observer,
-        )
-        .unwrap(),
-    )
-    .with_execution_hook(RejectingHook(calls.clone()));
     let envelope = LocalConsensusActionPayloadEnvelope {
         version: 1,
         gameplay_submission_origin: None,
@@ -159,8 +153,21 @@ fn governance_submission_invokes_authoritative_preflight_before_queueing() {
             action: serde_json::json!({"type": "ApproveGovernanceValidatorAdmission", "data": {}}),
         },
     };
+    let bytes = serde_cbor::to_vec(&envelope).unwrap();
+    let runtime = NodeRuntime::new(
+        NodeConfig::new(
+            "node-preflight",
+            "world-preflight",
+            crate::NodeRole::Observer,
+        )
+        .unwrap(),
+    )
+    .with_execution_hook(RejectingHook {
+        calls: calls.clone(),
+        expected_payload: bytes.clone(),
+    });
     let error = runtime
-        .submit_consensus_action_payload(1, serde_cbor::to_vec(&envelope).unwrap())
+        .submit_consensus_action_payload(1, bytes)
         .expect_err("preflight denied");
     assert!(error.to_string().contains("recorded authoritative denial"));
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
