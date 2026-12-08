@@ -340,12 +340,15 @@ fn paid_direct_preserves_exact_memory_and_foreign_pool_refusal() {
                 let mut other_ctx =
                     ControlPageContext::new(&foreign, &mut other_io, work(), 100_000, || false)
                         .unwrap();
+                let foreign_context_used = foreign.used();
                 assert!(
                     frame
                         .transit
                         .projection(&frame.materials, &mut other_ctx)
                         .is_err()
                 );
+                assert_eq!(foreign.used(), foreign_context_used);
+                drop(other_ctx);
                 assert_eq!(foreign.used(), 0);
                 (result.is_ok(), charged)
             },
