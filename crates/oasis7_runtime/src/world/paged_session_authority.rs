@@ -1,9 +1,9 @@
 //! The sole opaque owner's durable session view, under its actual parent pool.
 //! This delegates every semantic check/error order to the original World method.
+use super::effects::stage_error;
 use super::*;
 use crate::stage_s1::host_contract::SessionAuthorityView;
 use crate::world::effect_event_stage::StageError;
-use crate::world::paged_effects::stage_error;
 use oasis7_proto::orthogonal_intent::SESSION_CERT_DOMAIN;
 
 // Original SessionDelegationCert::payload requested Vec layout on qualified

@@ -281,6 +281,11 @@ impl AnchoredWriter {
     pub fn last_tick(&self) -> u64 {
         self.guard.tick
     }
+    /// A Host that detects an irreconcilable durable/live publication endpoint
+    /// must close this writer until full original recovery. This grants no reopen.
+    pub fn require_recovery(&mut self) {
+        self.poisoned = true;
+    }
     pub fn is_poisoned(&self) -> bool {
         self.poisoned
     }

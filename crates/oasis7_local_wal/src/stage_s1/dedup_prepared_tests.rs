@@ -24,13 +24,13 @@ fn prepared_batch_prefix_and_colliding_sessions_install_without_fallible_publica
     let baseline = memory.used();
     drop(
         table
-            .prepare_publish_batch(&slots, &memory, &mut |_| Ok(()))
+            .prepare_publish_batch(&slots, &memory, &mut |_, _| Ok(()))
             .unwrap(),
     );
     assert!(table.slots().is_empty());
     assert_eq!(memory.used(), baseline);
     table
-        .prepare_publish_batch(&slots, &memory, &mut |_| Ok(()))
+        .prepare_publish_batch(&slots, &memory, &mut |_, _| Ok(()))
         .unwrap()
         .install();
     assert_eq!(
@@ -57,14 +57,14 @@ fn invalid_or_cancelled_prefix_never_changes_table_and_refunds_candidate() {
     ] {
         assert!(
             table
-                .prepare_publish_batch(&slots, &memory, &mut |_| Ok(()))
+                .prepare_publish_batch(&slots, &memory, &mut |_, _| Ok(()))
                 .is_err()
         );
         assert!(table.slots().is_empty());
         assert_eq!(memory.used(), baseline);
     }
     let error = table
-        .prepare_publish_batch(&[slot(0, 1)], &memory, &mut |_| {
+        .prepare_publish_batch(&[slot(0, 1)], &memory, &mut |_, _| {
             Err(std::io::Error::other("original work stop"))
         })
         .err()
@@ -80,7 +80,7 @@ fn candidate_memory_n_minus_one_and_n_admission() {
     for available in [base + output - 1, base + output] {
         let memory = MemoryBudget::new(available, 0).unwrap();
         let mut table = DedupTable::new_paid(&memory).unwrap();
-        let result = table.prepare_publish_batch(&[slot(0, 1)], &memory, &mut |_| Ok(()));
+        let result = table.prepare_publish_batch(&[slot(0, 1)], &memory, &mut |_, _| Ok(()));
         if available == base + output {
             result.unwrap().install();
             assert_eq!(table.slots().len(), 1);
@@ -93,4 +93,43 @@ fn candidate_memory_n_minus_one_and_n_admission() {
         drop(table);
         assert_eq!(memory.used(), 0);
     }
+}
+
+#[test]
+fn colliding_cold_lookup_debits_each_actual_probe_and_stops_on_original_work_error() {
+    let memory = memory();
+    let mut table = DedupTable::new_paid(&memory).unwrap();
+    let slots: Vec<_> = (0..8).map(|i| slot(i * BUCKETS as u32, 1)).collect();
+    table
+        .prepare_publish_batch(&slots, &memory, &mut |_, _| Ok(()))
+        .unwrap()
+        .install();
+    let baseline = memory.used();
+    let mut calls = 0;
+    let error = table
+        .classify_metered(&[0; 16], 8 * BUCKETS as u32, 1, &mut |_, _| {
+            calls += 1;
+            if calls == 3 {
+                Err(std::io::Error::other("probe work stop"))
+            } else {
+                Ok(())
+            }
+        })
+        .err()
+        .unwrap();
+    assert_eq!(error.to_string(), "probe work stop");
+    assert_eq!(calls, 3);
+    calls = 0;
+    assert_eq!(
+        table
+            .classify_metered(&[0; 16], 8 * BUCKETS as u32, 1, &mut |_, _| {
+                calls += 1;
+                Ok(())
+            })
+            .unwrap(),
+        SequenceDecision::Execute
+    );
+    assert_eq!(calls, 10);
+    assert_eq!(memory.used(), baseline);
+    assert_eq!(table.slots().len(), 8);
 }

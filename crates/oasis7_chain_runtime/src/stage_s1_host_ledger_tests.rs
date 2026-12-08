@@ -70,8 +70,25 @@ fn work() -> CanonicalCborWorkV1 {
         max_key_bytes: 1024,
     }
 }
+#[derive(Clone, Copy)]
+enum Bank {
+    Normal,
+    DropAfterSync,
+    InvalidTyped,
+}
 #[test]
 fn host_data_abort_durable_install_and_exact_cold_receipt_refund() {
+    bank(Bank::Normal);
+}
+#[test]
+fn durable_endpoint_without_live_install_poison_closes_next_commit() {
+    bank(Bank::DropAfterSync);
+}
+#[test]
+fn crc_guard_valid_but_invalid_inner_typed_record_poison_closes_writer() {
+    bank(Bank::InvalidTyped);
+}
+fn bank(case: Bank) {
     let f = Fixture::new();
     let mut writer = f.writer();
     assert!(ExclusiveDirectoryProcessLock::try_acquire(&f.root.join("world")).is_err());
@@ -147,9 +164,100 @@ fn host_data_abort_durable_install_and_exact_cold_receipt_refund() {
     assert_eq!(writer.last_tick(), 0);
     assert_eq!(memory.used(), baseline);
     let ready = ledger.prepare(&view, &mut ctx).unwrap();
+    if matches!(case, Bank::InvalidTyped) {
+        // Deliberately malformed fixture construction is outside the production
+        // reader. The actual writer supplies valid CRC/Guard for these bytes.
+        let parsed: serde_cbor::Value = serde_cbor::from_slice(&ready.frame().payload).unwrap();
+        let serde_cbor::Value::Array(outer) = parsed else {
+            panic!("sealed tuple")
+        };
+        let serde_cbor::Value::Bytes(mut inner) = outer[1].clone() else {
+            panic!("inner bytes")
+        };
+        let domain = b"oasis7.host.original.v1";
+        let at = inner
+            .windows(domain.len())
+            .position(|b| b == domain)
+            .unwrap();
+        inner[at + domain.len() - 1] = b'0';
+        let hash = *blake3::hash(&inner).as_bytes();
+        let malformed = serde_cbor::Value::Array(vec![
+            outer[0].clone(),
+            serde_cbor::Value::Bytes(inner),
+            serde_cbor::value::to_value(hash).unwrap(),
+        ]);
+        let encoded = ctx.canonical_bytes(&malformed, 1 << 20).unwrap();
+        let frame = WalFrame {
+            tick: 1,
+            epoch: 1,
+            payload: encoded.as_slice().to_vec(),
+        };
+        writer.commit(&frame, hash, f.fence()).unwrap();
+        drop(frame);
+        drop(encoded);
+        drop(ready);
+        let mut scan = AnchorRecoveryWork {
+            metadata_ops: 1000,
+            frames: 1000,
+            bytes: 1 << 24,
+        };
+        let error = ledger
+            .lookup_cold(
+                &mut writer,
+                &mut scan,
+                f.fence(),
+                StageS1OriginalKind::Register,
+                actor,
+                0,
+                0,
+                &original,
+                &mut ctx,
+            )
+            .err()
+            .unwrap();
+        assert!(
+            error.to_string().contains("Action original encoding"),
+            "{error}"
+        );
+        assert!(writer.is_poisoned());
+        assert!(ctx.is_poisoned());
+        return;
+    }
     writer
         .commit(ready.frame(), ready.ledger_hash(), f.fence())
         .unwrap();
+    if matches!(case, Bank::DropAfterSync) {
+        drop(ready);
+        assert_eq!(ledger.hash, [0; 32]);
+        let mut scan = AnchorRecoveryWork {
+            metadata_ops: 1000,
+            frames: 1000,
+            bytes: 1 << 24,
+        };
+        assert!(
+            ledger
+                .lookup_cold(
+                    &mut writer,
+                    &mut scan,
+                    f.fence(),
+                    StageS1OriginalKind::Register,
+                    actor,
+                    0,
+                    0,
+                    &original,
+                    &mut ctx
+                )
+                .is_err()
+        );
+        assert!(writer.is_poisoned());
+        let next = WalFrame {
+            tick: 2,
+            epoch: 1,
+            payload: vec![0],
+        };
+        assert!(writer.commit(&next, [1; 32], f.fence()).is_err());
+        return;
+    }
     ready.install();
     assert_eq!(memory.used(), baseline + original.len());
     let retained = memory.used();
@@ -196,7 +304,10 @@ fn host_data_abort_durable_install_and_exact_cold_receipt_refund() {
             )
             .is_err()
     );
-    assert!(writer.is_poisoned());
+    assert!(
+        !writer.is_poisoned(),
+        "different request original cannot poison valid stored history"
+    );
     assert_eq!(memory.used(), retained);
     drop(ledger);
     drop(ctx);

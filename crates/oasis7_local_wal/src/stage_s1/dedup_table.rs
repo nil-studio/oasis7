@@ -62,21 +62,46 @@ impl DedupTable {
         Ok(table)
     }
     fn bucket(&self, key: &[u8; 16], epoch: u32) -> usize {
+        self.bucket_metered(key, epoch, &mut |_, _| Ok(()))
+            .expect("infallible lookup work")
+    }
+    fn bucket_metered(
+        &self,
+        key: &[u8; 16],
+        epoch: u32,
+        work: &mut impl FnMut(u64, u64) -> std::io::Result<()>,
+    ) -> std::io::Result<usize> {
+        work(16, 20)?;
         let mut bucket = first_bucket(key, epoch);
         loop {
+            work(1, 6 * std::mem::size_of::<DedupSlot64>() as u64 + 4)?;
             let index = self.buckets[bucket];
             if index == 0 {
-                return bucket;
+                return Ok(bucket);
             }
             let slot = &self.slots[index as usize - 1];
             if slot.actor_key_digest == *key && slot.session_epoch == epoch {
-                return bucket;
+                return Ok(bucket);
             }
             bucket = (bucket + 1) & (BUCKETS - 1);
         }
     }
     pub fn classify(&self, key: &[u8; 16], epoch: u32, seq: u64) -> SequenceDecision {
         let index = self.buckets[self.bucket(key, epoch)];
+        self.classify_index(index, seq)
+    }
+    /// Same actual lookup with continuing per-probe work and cancellation.
+    pub fn classify_metered(
+        &self,
+        key: &[u8; 16],
+        epoch: u32,
+        seq: u64,
+        work: &mut impl FnMut(u64, u64) -> std::io::Result<()>,
+    ) -> std::io::Result<SequenceDecision> {
+        let index = self.buckets[self.bucket_metered(key, epoch, work)?];
+        Ok(self.classify_index(index, seq))
+    }
+    fn classify_index(&self, index: u32, seq: u64) -> SequenceDecision {
         let last = if index == 0 {
             0
         } else {
@@ -159,7 +184,7 @@ impl DedupTable {
         &'a mut self,
         slots: &[DedupSlot64],
         memory: &MemoryBudget,
-        work: &mut impl FnMut(u64) -> std::io::Result<()>,
+        work: &mut impl FnMut(u64, u64) -> std::io::Result<()>,
     ) -> std::io::Result<PreparedDedupBatch<'a>> {
         use std::io;
         if slots.len() > 128 || self.allocation.is_none() {
@@ -177,9 +202,15 @@ impl DedupTable {
         }
         let mut count = self.slots.len();
         for slot in slots {
+            work(16, 20)?;
             let mut bucket = first_bucket(&slot.actor_key_digest, slot.session_epoch);
             let (index, last, is_new) = loop {
-                work(1 + updates.len() as u64)?;
+                work(
+                    1 + updates.len() as u64,
+                    6 * std::mem::size_of::<DedupSlot64>() as u64
+                        + 4
+                        + 2 * updates.len() as u64 * std::mem::size_of::<PreparedUpdate>() as u64,
+                )?;
                 if let Some(ready) = updates.iter().rev().find(|ready| ready.bucket == bucket) {
                     if ready.slot.actor_key_digest == slot.actor_key_digest
                         && ready.slot.session_epoch == slot.session_epoch
@@ -209,6 +240,8 @@ impl DedupTable {
             if is_new {
                 count += 1;
             }
+            // Debit the later no-fail slot/bucket installation now as well.
+            work(1, 2 * std::mem::size_of::<DedupSlot64>() as u64 + 4)?;
             updates.push(PreparedUpdate {
                 slot: *slot,
                 bucket,

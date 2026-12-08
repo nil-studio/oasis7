@@ -13,6 +13,12 @@ use oasis7_world_state::control_page_cbor::ControlPageContext;
 use std::{io, mem::size_of};
 const WARM_SLOTS: usize = 1024;
 const WARM_ORIGINAL: usize = 4096;
+fn original_mismatch() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "original differs from committed sequence",
+    )
+}
 fn invalid() -> io::Error {
     io::Error::new(
         io::ErrorKind::InvalidData,
@@ -102,9 +108,12 @@ impl HostLedger {
     ) -> io::Result<IntentLookup> {
         // The actual signed original/live registry must already be rechecked by
         // the sole writer. A watermark alone is never a historical ACK proof.
-        let decision = self
-            .table
-            .classify(&actor_key_digest(self.world, actor), epoch, seq);
+        let decision = self.table.classify_metered(
+            &actor_key_digest(self.world, actor),
+            epoch,
+            seq,
+            &mut |visits, bytes| ctx.charge_work(visits, bytes).map_err(io::Error::other),
+        )?;
         if decision == SequenceDecision::Execute {
             return Ok(IntentLookup::Fresh);
         }
@@ -122,7 +131,7 @@ impl HostLedger {
                     ctx.charge_work(1, original.len() as u64)
                         .map_err(io::Error::other)?;
                     if proof.original.as_slice() != original {
-                        return Err(invalid());
+                        return Err(original_mismatch());
                     }
                     if let OwnedReceipt::Intent(receipt) = &proof.receipt {
                         return Ok(IntentLookup::Cached(receipt.clone()));
@@ -158,6 +167,8 @@ impl HostLedger {
             + size_of::<SealedOriginal>();
         let mut previous = [0; 32];
         let mut found = None;
+        let mut seen_target = false;
+        let mut mismatched = false;
         writer.scan_committed(&memory, work, fence, |frame| {
             let paid = ctx
                 .decode_host_original(&frame.payload, maximum, build)
@@ -186,16 +197,27 @@ impl HostLedger {
                 {
                     ctx.charge_work(1, original.len() as u64)
                         .map_err(io::Error::other)?;
-                    if found.is_some() || op.original.as_slice() != original {
+                    if seen_target {
                         return Err(invalid());
                     }
-                    found = Some(op.receipt.clone());
+                    seen_target = true;
+                    if op.original.as_slice() != original {
+                        mismatched = true;
+                    } else {
+                        found = Some(op.receipt.clone());
+                    }
                 }
             }
             Ok(record.hash)
         })?;
         if previous != self.hash {
+            writer.require_recovery();
             return Err(invalid());
+        }
+        // A changed caller original is a request rejection, not storage damage.
+        // It still waits for complete chain and live endpoint validation.
+        if mismatched {
+            return Err(original_mismatch());
         }
         Ok(found)
     }
@@ -275,11 +297,11 @@ impl HostLedger {
         };
         let frame = PreparedOriginalFrame::encode(view, self.hash, ctx)?;
         let hash = frame.ledger_hash;
-        let table =
-            self.table
-                .prepare_publish_batch(&slots[..slot_count], &memory, &mut |visits| {
-                    ctx.charge_work(visits, 0).map_err(io::Error::other)
-                })?;
+        let table = self.table.prepare_publish_batch(
+            &slots[..slot_count],
+            &memory,
+            &mut |visits, bytes| ctx.charge_work(visits, bytes).map_err(io::Error::other),
+        )?;
         Ok(PreparedHostLedger {
             frame,
             table,
