@@ -139,6 +139,16 @@ impl Account {
             }
         }
     }
+    pub(crate) fn same_parent(&self, other: &Self) -> bool {
+        fn parent(source: &Source) -> &MemoryBudget {
+            match source {
+                Source::Parent(parent) => parent,
+                #[cfg(target_os = "linux")]
+                Source::Prepaid(source) => &source.parent,
+            }
+        }
+        parent(&self.source).same_pool(parent(&other.source))
+    }
     pub fn uses_parent(&self, parent: &MemoryBudget) -> bool {
         match &self.source {
             Source::Parent(actual) => actual.same_pool(parent),
@@ -267,6 +277,37 @@ mod tests {
         drop(account);
         assert_eq!(pool.used(), total);
         assert_eq!(buffer.as_slice(), b"complete owned backing");
+        drop(buffer);
+        assert_eq!(pool.used(), 0);
+    }
+    #[test]
+    fn actual_backing_handoff_replenishes_header_source_and_retains_io_source() {
+        let slot = 24 * 1024;
+        let pool = MemoryBudget::new(2 * slot, 0).unwrap();
+        let header = Account::prepaid(&pool, slot, work).unwrap();
+        let io = Account::prepaid(&pool, slot, work).unwrap();
+        let header_capacity = capacity(&header);
+        let io_capacity = capacity(&io);
+        let mut buffer = Buffer::<u8>::from_account(header.try_clone(work).unwrap());
+        buffer
+            .try_extend_from_slice(b"live authenticated bytes", work)
+            .unwrap();
+        let pointer = buffer.as_slice().as_ptr();
+        let bytes = buffer.capacity();
+        assert_eq!(capacity(&header), header_capacity - bytes);
+        buffer
+            .try_move_backing_to(io.try_clone(work).unwrap(), work)
+            .unwrap_or_else(|_| panic!("same-parent destination has exact capacity"));
+        assert_eq!(buffer.as_slice().as_ptr(), pointer);
+        assert_eq!(capacity(&header), header_capacity);
+        assert_eq!(capacity(&io), io_capacity - bytes);
+        drop(header);
+        assert_eq!(pool.used(), slot);
+        drop(io);
+        // The real buffer's Account and AllocationLease both keep IO credit
+        // alive; dropping external handles cannot release the flow early.
+        assert_eq!(pool.used(), slot);
+        assert_eq!(buffer.as_slice(), b"live authenticated bytes");
         drop(buffer);
         assert_eq!(pool.used(), 0);
     }

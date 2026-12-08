@@ -237,15 +237,20 @@ fn eof_callback_keeps_real_shared_slot_and_releases_after_failure() {
         };
         uploads.push(f.provider.start_upload(&f.current, permit).unwrap());
     }
+    let before_read = f.budget.used();
     let mut bytes = 0;
     assert!(
         f.provider
-            .read_transport(&f.current, &token, |part| {
+            .read_transport_leased(&f.current, &token, |part| {
                 if let Some(part) = part {
                     bytes += part.len();
                     return Ok(());
                 }
                 assert_eq!(bytes, data.len());
+                // This is the actual provider EOF callback, not a standalone
+                // lease API bank: the original full decoder phase must still
+                // be held while the socket's terminal write can fail.
+                assert!(f.budget.used() >= before_read + 512 * 1024);
                 assert!(matches!(
                     f.provider.presign(&f.current, f.authorize(&[99])),
                     Err(BlobError::Retention(RetentionError::Backpressure))

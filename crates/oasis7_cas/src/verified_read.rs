@@ -73,6 +73,24 @@ impl<'scope> AssetLease<'scope> {
     ) -> Result<VerifiedAssetReadReceipt> {
         self.stream_owned(asset, Some(deadline), cancelled, deliver)
     }
+    /// Borrowed-output counterpart of the original synchronous stream. Unlike
+    /// `stream_verified_asset`, verified EOF returns the real phase together
+    /// with this lease so the transport can finish its physical terminal write
+    /// before returning either admission. No deadline or cancellation behavior
+    /// is added to the legacy synchronous decoder.
+    pub fn stream_to_completion(
+        mut self,
+        asset: &BlobRef,
+        mut deliver: impl FnMut(&[u8]) -> std::io::Result<()>,
+    ) -> Result<CompletedAssetRead<'scope>> {
+        let (receipt, phase) =
+            self.stream_owned_complete(asset, None, || false, |chunk| deliver(chunk.as_ref()))?;
+        Ok(CompletedAssetRead {
+            receipt,
+            lease: self,
+            phase,
+        })
+    }
     /// Complete the same original decoder while retaining its real phase and
     /// asset lease for the caller's final authorization and physical write.
     pub fn stream_owned_to_completion(

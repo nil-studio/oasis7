@@ -350,7 +350,7 @@ impl BlobProvider {
         };
         let mut refs = BlobRefList::default();
         refs.push(asset).map_err(|_| RetentionError::Invalid)?;
-        let mut lease = if retain_tail {
+        let lease = if retain_tail {
             Some(self.scope.lease_assets(&refs, tick)?)
         } else {
             None
@@ -364,10 +364,20 @@ impl BlobProvider {
             // The canonical World borrow has ended before slow socket IO begins.
             deliver(Some(bytes))
         };
-        let result = match lease.as_mut() {
-            Some(lease) => lease.stream_verified_asset(&asset, &mut output),
-            None => self.scope.stream_verified_asset(&asset, tick, &mut output),
-        };
+        if let Some(lease) = lease {
+            let result = lease.stream_to_completion(&asset, &mut output);
+            if let Some(error) = denied {
+                return Err(error);
+            }
+            let completion = result?;
+            check()?;
+            // The original decoder, lease and same 512KiB phase survive the
+            // actual terminal callback. The shared TransferSlot is still held
+            // outside it. A TLS carrier must release its real flow backings
+            // inside this callback before it returns; this is not an ACK flag.
+            return completion.finish(|| deliver(None)).map_err(stream);
+        }
+        let result = self.scope.stream_verified_asset(&asset, tick, &mut output);
         if let Some(error) = denied {
             return Err(error);
         }

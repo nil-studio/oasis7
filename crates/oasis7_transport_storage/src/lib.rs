@@ -111,6 +111,42 @@ impl<T> Buffer<T> {
     pub fn backing_uses_budget(&self, budget: &MemoryBudget) -> bool {
         self.account.uses_parent(budget)
     }
+    /// Move this existing physical backing between funding sources of the same
+    /// parent. The destination pays the exact live Layout BEFORE the old source
+    /// is refunded. No bytes move, no bare allocation is adopted, and element
+    /// children retain their independent owners. The destination handle is
+    /// returned unchanged on any failure; the original buffer remains funded.
+    ///
+    /// This is the header-to-IO transition primitive, not proof that a complete
+    /// TLS/codec peak fits either source or that any protocol transition passed.
+    pub fn try_move_backing_to<E>(
+        &mut self,
+        destination: Account,
+        mut work: impl FnMut(u64, u64) -> Result<(), E>,
+    ) -> Result<(), (Error<E>, Account)> {
+        if let Err(error) = work(1, (2 * size_of::<Self>()) as u64) {
+            return Err((Error::Work(error), destination));
+        }
+        if !self.account.same_parent(&destination) {
+            return Err((Error::ForeignPool, destination));
+        }
+        // All failure and user callbacks precede changing either source.
+        let next = match &self.backing {
+            Some(backing) => match destination.acquire(backing.layout, &mut work) {
+                Ok(fee) => Some(fee),
+                Err(error) => return Err((error, destination)),
+            },
+            None => None,
+        };
+        if let Some(next) = next {
+            let backing = self.backing.as_mut().expect("validated live backing");
+            let old = mem::replace(&mut backing._fee, next);
+            // The same allocation now has a live exact destination lease.
+            drop(old);
+        }
+        self.account = destination;
+        Ok(())
+    }
     pub fn try_reserve_exact<E>(
         &mut self,
         additional: usize,

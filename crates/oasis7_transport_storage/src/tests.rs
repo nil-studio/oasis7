@@ -88,3 +88,77 @@ fn element_dies_before_backing_fee_even_when_element_destructor_panics() {
         assert_eq!(pool.used(), 0);
     }
 }
+
+#[test]
+fn backing_source_transfer_requires_the_complete_destination_credit_before_refund() {
+    let pool = MemoryBudget::new(15, 0).unwrap();
+    let mut buffer = Buffer::new(&pool);
+    buffer.try_extend_from_slice(b"12345678", work).unwrap();
+    let original = buffer.as_slice().as_ptr();
+    let (error, destination) = buffer
+        .try_move_backing_to(Account::from_parent(&pool), work)
+        .err()
+        .unwrap();
+    assert_eq!(
+        error,
+        Error::Memory {
+            cause: MemoryLimitExceeded {
+                requested: 8,
+                used: 8,
+                admission_limit: 15
+            },
+            class: MemoryClass::Ordinary,
+        }
+    );
+    assert!(destination.uses_parent(&pool));
+    assert_eq!(buffer.as_slice(), b"12345678");
+    assert_eq!(buffer.as_slice().as_ptr(), original);
+    assert_eq!(pool.used(), 8);
+    drop(buffer);
+    assert_eq!(pool.used(), 0);
+
+    let pool = MemoryBudget::new(16, 0).unwrap();
+    let mut buffer = Buffer::new(&pool);
+    buffer.try_extend_from_slice(b"12345678", work).unwrap();
+    let original = buffer.as_slice().as_ptr();
+    let mut observed_peak = 0;
+    buffer
+        .try_move_backing_to(Account::from_parent(&pool), |_, _| {
+            observed_peak = observed_peak.max(pool.used());
+            Ok::<(), Infallible>(())
+        })
+        .unwrap_or_else(|_| panic!("complete destination funding"));
+    assert_eq!(buffer.as_slice().as_ptr(), original);
+    assert_eq!(buffer.as_slice(), b"12345678");
+    assert_eq!(pool.used(), 8);
+    // No callbacks occur after acquiring the destination lease. Budget N is
+    // independently proved by the 15-byte failure and 16-byte success above.
+    assert_eq!(observed_peak, 8);
+    drop(buffer);
+    assert_eq!(pool.used(), 0);
+}
+
+#[test]
+fn cancelled_and_foreign_backing_transfer_cannot_refund_or_change_the_source() {
+    let pool = MemoryBudget::new(16, 0).unwrap();
+    let foreign = MemoryBudget::new(16, 0).unwrap();
+    let mut buffer = Buffer::new(&pool);
+    buffer.try_extend_from_slice(b"abcdefgh", work).unwrap();
+    let (error, destination) = buffer
+        .try_move_backing_to(Account::from_parent(&foreign), work)
+        .err()
+        .unwrap();
+    assert_eq!(error, Error::ForeignPool);
+    assert!(destination.uses_parent(&foreign));
+    let (error, _) = buffer
+        .try_move_backing_to(Account::from_parent(&pool), |_, _| Err("cancelled"))
+        .err()
+        .unwrap();
+    assert_eq!(error, Error::Work("cancelled"));
+    assert!(buffer.backing_uses_budget(&pool));
+    assert_eq!(buffer.as_slice(), b"abcdefgh");
+    assert_eq!(pool.used(), 8);
+    assert_eq!(foreign.used(), 0);
+    drop(buffer);
+    assert_eq!(pool.used(), 0);
+}
