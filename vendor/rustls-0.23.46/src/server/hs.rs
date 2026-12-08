@@ -412,9 +412,7 @@ impl ExpectClientHello {
                     .contains(&scs.suite())
             });
 
-        sig_schemes.retain(|scheme| {
-            suites::compatible_sigscheme_for_suites(*scheme, client_suites.clone())
-        });
+        suites::retain_compatible_sigschemes(&mut sig_schemes, client_suites);
 
         // We adhere to the TLS 1.2 RFC by not exposing this to the cert resolver if TLS version is 1.2
         let certificate_authorities = match version {
@@ -792,6 +790,35 @@ mod tests {
 
     use super::*;
     use crate::server::ResolvesServerCertUsingSni;
+
+    #[test]
+    fn signature_filter_keeps_the_offer_order_and_tls13_schemes() {
+        use super::provider::cipher_suite::TLS13_AES_128_GCM_SHA256;
+
+        let original = [
+            SignatureScheme::RSA_PSS_SHA384,
+            SignatureScheme::ML_DSA_44,
+            SignatureScheme::ECDSA_NISTP256_SHA256,
+            SignatureScheme::RSA_PSS_SHA256,
+        ];
+        let mut offered = original.to_vec();
+        suites::retain_compatible_sigschemes(&mut offered, [TLS13_AES_128_GCM_SHA256].into_iter());
+        assert_eq!(offered, original);
+
+        #[cfg(feature = "tls12")]
+        {
+            use super::provider::cipher_suite::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256;
+
+            suites::retain_compatible_sigschemes(
+                &mut offered,
+                [TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256].into_iter(),
+            );
+            assert_eq!(offered, [original[0], original[3]]);
+        }
+
+        suites::retain_compatible_sigschemes(&mut offered, core::iter::empty());
+        assert!(offered.is_empty());
+    }
 
     #[test]
     fn suite_preference_preserves_client_group_order() {

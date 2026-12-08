@@ -1,3 +1,4 @@
+use alloc::vec::Vec;
 use core::fmt;
 
 use crate::common_state::Protocol;
@@ -176,15 +177,38 @@ impl fmt::Debug for SupportedCipherSuite {
     }
 }
 
-/// Return true if `sigscheme` is usable by any of the given suites.
-pub(crate) fn compatible_sigscheme_for_suites(
-    sigscheme: SignatureScheme,
-    mut common_suites: impl Iterator<Item = SupportedCipherSuite>,
-) -> bool {
-    common_suites.any(|suite| match sigscheme.algorithm() {
-        Some(sigalg) => suite.usable_for_signature_algorithm(sigalg),
-        None => suite.tls13().is_some(),
-    })
+/// Keep the signature schemes usable by any of the common cipher suites.
+pub(crate) fn retain_compatible_sigschemes(
+    offered: &mut Vec<SignatureScheme>,
+    common_suites: impl Iterator<Item = SupportedCipherSuite>,
+) {
+    #[cfg(feature = "tls12")]
+    let mut algorithms = [false; 256];
+
+    for suite in common_suites {
+        match suite {
+            SupportedCipherSuite::Tls13(_) => return,
+            #[cfg(feature = "tls12")]
+            SupportedCipherSuite::Tls12(suite) => {
+                for algorithm in suite
+                    .sign
+                    .iter()
+                    .filter_map(SignatureScheme::algorithm)
+                {
+                    algorithms[usize::from(u8::from(algorithm))] = true;
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "tls12")]
+    offered.retain(|scheme| {
+        scheme
+            .algorithm()
+            .is_some_and(|algorithm| algorithms[usize::from(u8::from(algorithm))])
+    });
+    #[cfg(not(feature = "tls12"))]
+    offered.clear();
 }
 
 /// Secrets for transmitting/receiving data over a TLS session.
