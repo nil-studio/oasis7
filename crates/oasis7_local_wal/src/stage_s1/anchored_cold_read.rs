@@ -26,7 +26,8 @@ impl AnchoredWriter {
         }
         let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
-            permit.check(parent, self.scope.wire, Some(self.guard.epoch))?;
+            // The active permit authorizes reading history from older epochs.
+            permit.check(parent, self.scope.wire, None)?;
             // Work is continuous across the live check, inventory and segments.
             charge(work, 2 * INVENTORY_LEN as u64 + PREFIX_LEN)?;
             self.check_live().inspect_err(|_| self.poisoned = true)?;
@@ -48,7 +49,8 @@ impl AnchoredWriter {
             for index in 1..=inventory.active {
                 work.metadata_ops = work.metadata_ops.checked_sub(1).ok_or_else(exhausted)?;
                 charge(work, PREFIX_LEN)?;
-                let mut file = open_regular(&segment_path(&self.directory, index), false)?;
+                let mut file = open_regular(&segment_path(&self.directory, index), false)
+                    .inspect_err(|_| self.poisoned = true)?;
                 let (header, guard) = read_prefix(&mut file, self.scope, index)?;
                 if header != expected
                     || file.metadata()?.len() != guard.end

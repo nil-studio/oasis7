@@ -151,3 +151,53 @@ fn cold_scan_uses_continuous_work_and_rejects_foreign_fence() {
     assert_eq!(calls, 0);
     assert_eq!(memory.used(), 0);
 }
+
+#[test]
+fn current_fence_can_scan_genesis_and_recovered_prior_epoch() {
+    use crate::stage_s1::sequencer::EpochFencedSequencer;
+
+    let f = Fixture::new();
+    let root = f.root.join("fenced");
+    fs::create_dir(&root).unwrap();
+    let path = root.join("wal");
+    let lease_path = root.join("LEASE");
+    let old = EpochFencedSequencer::acquire(&lease_path, f.scope.wire, 0, 10).unwrap();
+    let initial_ledger = [1; 32];
+    let mut writer =
+        AnchoredWriter::create_genesis(&path, f.scope, initial_ledger, WalFence::Fenced(&old, 1))
+            .unwrap();
+    let memory = MemoryBudget::new(100, 0).unwrap();
+    writer
+        .scan_committed(&memory, &mut work(), WalFence::Fenced(&old, 1), |_| {
+            panic!("genesis has no committed frames")
+        })
+        .unwrap();
+
+    let committed = frame(1);
+    let ledger = *blake3::hash(&committed.payload).as_bytes();
+    writer
+        .commit(&committed, ledger, WalFence::Fenced(&old, 2))
+        .unwrap();
+    drop(writer);
+
+    let new = EpochFencedSequencer::acquire(&lease_path, f.scope.wire, 11, 20).unwrap();
+    let mut writer = AnchoredWriter::recover_genesis(
+        &path,
+        f.scope,
+        initial_ledger,
+        &mut work(),
+        WalFence::Fenced(&new, 12),
+        |frame| Ok(*blake3::hash(&frame.payload).as_bytes()),
+    )
+    .unwrap();
+    let mut seen = 0;
+    writer
+        .scan_committed(&memory, &mut work(), WalFence::Fenced(&new, 12), |frame| {
+            assert_eq!(frame, &committed);
+            seen += 1;
+            Ok(*blake3::hash(&frame.payload).as_bytes())
+        })
+        .unwrap();
+    assert_eq!(seen, 1);
+    assert_eq!(memory.used(), 0);
+}
