@@ -204,14 +204,16 @@ run_proto_frame_doc_command() {
   fi
   if ! awk '
     /^running [0-9]+ tests?$/ { declared += $2 }
+    /^test crates\/oasis7_proto\/src\/budgeted_cbor.rs - budgeted_cbor::decode_budgeted_cbor_root .* \.\.\. ok$/ { frame_cases++ }
+    /^test crates\/oasis7_proto\/src\/ordinary_memory.rs - memory_budget::ordinary::OrdinaryReservation .* - compile fail \.\.\. ok$/ { ordinary_cases++ }
     /^test result:/ {
       if ($3 != "ok." || $6 != 0 || $8 != 0) bad = 1
       passed += $4
       summaries++
     }
-    END { exit !(summaries > 0 && !bad && declared == 5 && passed == 5) }
+    END { exit !(summaries > 0 && !bad && declared == 6 && passed == 6 && frame_cases == 5 && ordinary_cases == 1) }
   ' "$log"; then
-    echo "Proto frame rustdoc: expected five executed passing cases" >&2
+    echo "Proto frame rustdoc: expected five frame cases and one Ordinary compile-fail case, all executed and passing" >&2
     rm -f "$log"
     return 1
   fi

@@ -828,9 +828,10 @@ fn stored_ack_callback_keeps_only_real_tail_lease_and_slot_across_physical_write
 }
 #[test]
 fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
+    use crate::orthogonal_blob_read_http::Transport as _;
     struct Tail<'a> {
         f: &'a Storage,
-        calls: std::sync::atomic::AtomicUsize,
+        payload_written: std::sync::atomic::AtomicBool,
         observed: std::sync::atomic::AtomicBool,
         baseline: usize,
     }
@@ -839,10 +840,8 @@ fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
             &self,
             read: impl FnOnce(&WorldAuthority<'_>) -> crate::orthogonal_blob::Result<T>,
         ) -> crate::orthogonal_blob::Result<T> {
-            let n = self.calls.fetch_add(1, Ordering::AcqRel);
             let used = self.f.budget.used();
-            if n >= 2
-                && used < self.baseline + 512 * 1024
+            if self.payload_written.load(Ordering::Acquire)
                 && !self.observed.swap(true, Ordering::AcqRel)
             {
                 assert!(
@@ -864,7 +863,7 @@ fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
     let signer = SigningKey::from_bytes(&[31; 32]);
     let current = Tail {
         f: &f,
-        calls: std::sync::atomic::AtomicUsize::new(0),
+        payload_written: std::sync::atomic::AtomicBool::new(false),
         observed: std::sync::atomic::AtomicBool::new(false),
         baseline: INDEX_BYTES + HTTP_DATA_ADMISSION_BYTES,
     };
@@ -877,7 +876,83 @@ fn shared_get_final_check_retains_lease_after_decoder_workspace_is_gone() {
         Duration::from_secs(2),
     )
     .unwrap();
-    let response = exchange(&http, &get_wire(&f, &data));
+    // Identify the actual post-payload authorization check from successful socket
+    // writes, not from financial credit: that credit now survives until footer IO.
+    struct PayloadSocket<'a> {
+        inner: crate::orthogonal_blob_read_http::Timed<'a>,
+        written: &'a std::sync::atomic::AtomicBool,
+        consecutive: usize,
+    }
+    impl Read for PayloadSocket<'_> {
+        fn read(&mut self, bytes: &mut [u8]) -> std::io::Result<usize> {
+            self.inner.read(bytes)
+        }
+    }
+    impl Write for PayloadSocket<'_> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            let n = self.inner.write(bytes)?;
+            for byte in &bytes[..n] {
+                self.consecutive = if *byte == 82 { self.consecutive + 1 } else { 0 };
+                if self.consecutive == 1024 {
+                    self.written.store(true, Ordering::Release);
+                }
+            }
+            Ok(n)
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            self.inner.flush()
+        }
+    }
+    impl crate::orthogonal_blob_read_http::Transport for PayloadSocket<'_> {
+        fn remaining(&self) -> std::io::Result<Duration> {
+            self.inner.remaining()
+        }
+        fn deadline_mut(&mut self) -> &mut std::time::Instant {
+            self.inner.deadline_mut()
+        }
+        fn reject_extra(&mut self) -> crate::orthogonal_blob_read_http::Result<()> {
+            self.inner.reject_extra()
+        }
+        fn begin_read_phase(
+            &mut self,
+            phase: &mut oasis7_cas::verified_retention::OrdinaryPhase,
+        ) -> std::io::Result<()> {
+            self.inner.begin_read_phase(phase)
+        }
+        fn finish_response(&mut self) -> std::io::Result<()> {
+            self.inner.finish_response()
+        }
+        fn abort_response(&mut self) {
+            self.inner.abort_response();
+        }
+        fn can_respond(&self) -> bool {
+            self.inner.can_respond()
+        }
+    }
+    let response = std::thread::scope(|scope| {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        client
+            .set_read_timeout(Some(Duration::from_secs(4)))
+            .unwrap();
+        let worker = scope.spawn(|| {
+            let (mut peer, _) = listener.accept().unwrap();
+            let mut output = PayloadSocket {
+                inner: crate::orthogonal_blob_read_http::Timed {
+                    socket: &mut peer,
+                    deadline: std::time::Instant::now() + Duration::from_secs(2),
+                },
+                written: &current.payload_written,
+                consecutive: 0,
+            };
+            http.serve_transport(&mut output)
+        });
+        client.write_all(&get_wire(&f, &data)).unwrap();
+        let mut response = Vec::new();
+        client.read_to_end(&mut response).unwrap();
+        worker.join().unwrap().unwrap();
+        response
+    });
     assert!(response.starts_with(b"HTTP/1.1 200 ") && response.ends_with(b"0\r\n\r\n"));
     assert!(current.observed.load(Ordering::Acquire));
     assert_eq!(f.provider.expire(1000).unwrap(), 1);

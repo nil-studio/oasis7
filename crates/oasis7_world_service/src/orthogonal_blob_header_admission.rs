@@ -58,6 +58,9 @@ impl HeaderPool {
         let bit = 1 << (((!previous) & ALL).trailing_zeros());
         Ok(Admission { pool: self, bit })
     }
+    pub(super) fn owns(&self, admission: &Admission<'_>) -> bool {
+        std::ptr::eq(self, admission.pool)
+    }
     #[cfg(test)]
     pub(super) fn active(&self) -> usize {
         self.occupied.load(Ordering::Acquire).count_ones() as usize

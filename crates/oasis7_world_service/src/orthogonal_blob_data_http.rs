@@ -246,8 +246,41 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
     /// Shared application carrier; TLS/H2 must supply qualified storage and
     /// terminal delivery themselves. This method does not mint that authority.
     pub(crate) fn serve_transport(&self, output: &mut impl Transport) -> io::Result<()> {
+        match self.admit_transport_header() {
+            Ok(admission) => self.serve_admitted_transport(output, admission),
+            Err(status) => read::finish_output(output, |output| {
+                write!(
+                    output,
+                    "HTTP/1.1 {status} Rejected\r\nContent-Length: 0\r\nConnection: close\r\n{}\r\n",
+                    if status == 429 {
+                        "Retry-After: 1\r\n"
+                    } else {
+                        ""
+                    }
+                )
+            }),
+        }
+    }
+    /// This exact guard is acquired before constructing a TLS connection. The
+    /// application consumes it without acquiring a second header slot.
+    pub(crate) fn admit_transport_header(&self) -> Result<read::Admission<'_>> {
+        self.get.admit()
+    }
+    pub(crate) fn serve_admitted_transport<'s>(
+        &'s self,
+        output: &mut impl Transport,
+        admission: read::Admission<'s>,
+    ) -> io::Result<()> {
+        if !self.get.owns_admission(&admission) {
+            // Destroy any actual carrier roots before retiring the foreign
+            // guard. Same parent pool alone never proves this HTTP identity.
+            return read::with_transport_cleanup(output, |_| {
+                Err(io::ErrorKind::InvalidInput.into())
+            });
+        }
         let mut started = false;
         let mut response = read::HeaderResponse::new();
+        response.scope.admission = Some(admission);
         read::with_transport_cleanup(output, |output| {
             let result = self.serve(
                 output,
@@ -286,7 +319,11 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         header: &mut read::HeaderScope<'s>,
     ) -> Result<()> {
         // Lazy expiry also precedes GET/OPTIONS, so stale pending tickets cannot deny a new flow.
-        header.admission = Some(self.get.admit()?);
+        // The actual Native or TLS entry already owns this same header guard.
+        // No second reservation, count or identity is manufactured here.
+        if header.admission.is_none() {
+            return Err(503);
+        }
         self.cleanup()?;
         let bytes = read::read_head(output, header)?;
         let head = read::parse_head(&bytes, &self.get.origins, cors, true)?;
@@ -356,15 +393,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         }
         let supplied = if upload {
             let value = head.fields.get("x-oasis7-upload-token").ok_or(400_u16)?;
-            let (generation, token) = value.split_once('.').ok_or(400_u16)?;
-            Some((
-                read::lower_hex(generation, 32)?
-                    .try_into()
-                    .map_err(|_| 400_u16)?,
-                read::lower_hex(token, 32)?
-                    .try_into()
-                    .map_err(|_| 400_u16)?,
-            ))
+            Some(read::compact_fields::UploadToken::parse(value)?)
         } else {
             None
         };
@@ -548,11 +577,7 @@ fn encoded_length(length: u32) -> u64 {
 }
 fn content_length(head: &Head<'_>) -> Result<u64> {
     let raw = head.fields.get("content-length").ok_or(411_u16)?;
-    let length = raw.parse::<u64>().map_err(|_| 400_u16)?;
-    if length.to_string() != *raw {
-        return Err(400);
-    }
-    Ok(length)
+    read::compact_fields::ContentLength::parse(raw)
 }
 fn preflight(head: &Head<'_>) -> Result<()> {
     if head.fields.get("content-length").is_some_and(|v| *v != "0")
@@ -561,25 +586,13 @@ fn preflight(head: &Head<'_>) -> Result<()> {
         return Err(400);
     }
     if let Some(headers) = head.fields.get("access-control-request-headers") {
-        for field in headers.split(',').map(str::trim) {
-            if head.path == PRESIGN_PATH
-                && !["content-type", "x-oasis7-session-certificate"]
-                    .iter()
-                    .any(|known| field.eq_ignore_ascii_case(known))
-            {
-                return Err(400);
-            }
-            if ![
-                "content-type",
-                "x-oasis7-session-certificate",
-                "x-oasis7-signed-request",
-                "x-oasis7-upload-token",
-            ]
-            .iter()
-            .any(|known| field.eq_ignore_ascii_case(known))
-            {
-                return Err(400);
-            }
+        let scope = if head.path == PRESIGN_PATH {
+            read::compact_fields::HeaderList::Presign
+        } else {
+            read::compact_fields::HeaderList::Upload
+        };
+        if !read::compact_fields::RequestedHeaders::accepts(headers, scope) {
+            return Err(400);
         }
     }
     Ok(())

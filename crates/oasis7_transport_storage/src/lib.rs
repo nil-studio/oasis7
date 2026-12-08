@@ -167,7 +167,7 @@ impl<T> Buffer<T> {
         // SAFETY: distinct new allocation has space for all initialized values.
         // This relocates owners; old storage is deallocated without dropping T.
         unsafe { ptr::copy_nonoverlapping(self.ptr.as_ptr(), next_ptr.as_ptr(), self.len) };
-        let old = mem::replace(&mut self.backing, Some(next));
+        let old = self.backing.replace(next);
         self.ptr = next_ptr;
         self.cap = needed;
         drop(old);

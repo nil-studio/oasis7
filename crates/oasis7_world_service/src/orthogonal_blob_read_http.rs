@@ -14,6 +14,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "orthogonal_blob_compact_fields.rs"]
+pub(crate) mod compact_fields;
 #[path = "orthogonal_blob_head_hex.rs"]
 mod head_hex;
 #[path = "orthogonal_blob_header_admission.rs"]
@@ -367,13 +369,9 @@ pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
             return Err(400);
         }
         if let Some(headers) = fields.get("access-control-request-headers") {
-            for field in headers.split(',').map(str::trim) {
-                if !["x-oasis7-signed-request", "x-oasis7-session-certificate"]
-                    .iter()
-                    .any(|known| field.eq_ignore_ascii_case(known))
-                {
-                    return Err(400);
-                }
+            if !compact_fields::RequestedHeaders::accepts(headers, compact_fields::HeaderList::Get)
+            {
+                return Err(400);
             }
         }
     }
@@ -493,6 +491,9 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
     }
     pub(crate) fn admit(&self) -> Result<Admission<'_>> {
         self.headers.admit()
+    }
+    pub(crate) fn owns_admission(&self, admission: &Admission<'_>) -> bool {
+        self.headers.owns(admission)
     }
     pub fn serve_connection(&self, socket: &mut TcpStream) -> io::Result<()> {
         let result = (|| {

@@ -100,3 +100,88 @@ fn header_slot_survives_actual_rejection_write_finish_and_physical_cleanup() {
     drop(http);
     assert_eq!(f.budget.used(), INDEX_BYTES);
 }
+
+#[test]
+fn real_pre_admitted_native_request_does_not_take_a_ninth_header_slot() {
+    let f = Storage::with_extra(Fixture::new(), HTTP_DATA_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[61; 32]);
+    let http = service(&f, &signer, Duration::from_secs(2));
+    let mut admissions = Vec::new();
+    for _ in 0..8 {
+        admissions.push(http.admit_transport_header().unwrap());
+    }
+    assert_eq!(http.active_headers(), 8);
+    let admission = admissions.pop().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(4)))
+        .unwrap();
+    client
+        .write_all(b"GET /not-a-blob HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        .unwrap();
+    let (mut peer, _) = listener.accept().unwrap();
+    {
+        let mut output = Timed {
+            socket: &mut peer,
+            deadline: std::time::Instant::now() + Duration::from_secs(2),
+        };
+        http.serve_admitted_transport(&mut output, admission)
+            .unwrap();
+    }
+    peer.shutdown(Shutdown::Both).unwrap();
+    let mut response = Vec::new();
+    client.read_to_end(&mut response).unwrap();
+    assert!(response.starts_with(b"HTTP/1.1 404 Rejected\r\n"));
+    assert_eq!(http.active_headers(), 7);
+    drop(admissions);
+    assert_eq!(http.active_headers(), 0);
+    drop(http);
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+}
+
+#[test]
+fn another_http_owner_in_the_same_parent_cannot_lend_its_header_identity() {
+    let f = Storage::with_extra(Fixture::new(), 2 * HTTP_DATA_ADMISSION_BYTES);
+    let signer = SigningKey::from_bytes(&[61; 32]);
+    let first = service(&f, &signer, Duration::from_secs(2));
+    let second = service(&f, &signer, Duration::from_secs(2));
+    let admission = first.admit_transport_header().unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    client
+        .set_read_timeout(Some(Duration::from_secs(4)))
+        .unwrap();
+    let (mut peer, _) = listener.accept().unwrap();
+    {
+        let mut output = Observed {
+            timed: Timed {
+                socket: &mut peer,
+                deadline: std::time::Instant::now() + Duration::from_secs(2),
+            },
+            headers: || first.active_headers(),
+            write_header: None,
+            finish_header: None,
+            abort_header: None,
+        };
+        assert_eq!(
+            second
+                .serve_admitted_transport(&mut output, admission)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
+        assert_eq!(output.write_header, None);
+        assert_eq!(output.finish_header, None);
+        assert_eq!(output.abort_header, Some(1));
+    }
+    assert_eq!(first.active_headers(), 0);
+    assert_eq!(second.active_headers(), 0);
+    peer.shutdown(Shutdown::Both).unwrap();
+    let mut response = Vec::new();
+    client.read_to_end(&mut response).unwrap();
+    assert!(response.is_empty());
+    drop(first);
+    drop(second);
+    assert_eq!(f.budget.used(), INDEX_BYTES);
+}
