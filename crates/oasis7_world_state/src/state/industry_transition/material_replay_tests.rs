@@ -1,6 +1,8 @@
 use super::*;
 use crate::control_page_cbor::{ControlPageContext, ControlPageError};
-use crate::state::{TickAgentFields, TickMaterialReplayFields, TickStateOverlay};
+use crate::state::{
+    TickAgentFields, TickMaterialCellEdit, TickMaterialReplayFields, TickStateOverlay,
+};
 use oasis7_agent_api::world_action::GeoPos;
 use oasis7_formal_protocol::incremental_value::ValueIoBudget;
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
@@ -50,7 +52,10 @@ impl<'view, C: FnMut() -> bool> MaterialReplaySource<'view> for Paid<'view, '_, 
             .and_then(|rows| rows.material_balances.get(ledger))
             .and_then(|row| row.get(kind))
             .copied()
-            .unwrap_or_else(|| self.base.balance(ledger, kind).unwrap()))
+            .map_or_else(
+                || self.base.balance(ledger, kind).unwrap(),
+                |edit| edit.value().unwrap_or(0),
+            ))
     }
 
     fn has_transit(&mut self, id: ActionId) -> PaidResult<bool> {
@@ -235,11 +240,17 @@ fn direct_receipt_replay_and_sparse_projection_keep_legacy_order() {
     };
     assert_eq!((source, destination), (0, 4));
     let balances = BTreeMap::from([
-        (from.clone(), BTreeMap::from([("ore".into(), source)])),
-        (to.clone(), BTreeMap::from([("ore".into(), destination)])),
+        (
+            from.clone(),
+            BTreeMap::from([("ore".into(), TickMaterialCellEdit::normalized(source))]),
+        ),
+        (
+            to.clone(),
+            BTreeMap::from([("ore".into(), TickMaterialCellEdit::normalized(destination))]),
+        ),
     ]);
     let changes = TickMaterialReplayFields {
-        normalized_world: &base.materials,
+        normalized_world: Some(&base.materials),
         material_balances: &balances,
         route_reservations: &BTreeMap::new(),
         completed_routes: &BTreeSet::from(["a-route".into()]),
@@ -339,10 +350,13 @@ fn started_replay_uses_latest_route_capacity_escrow_and_job_rows() {
     assert_eq!(plan.route_updates().collect::<Vec<_>>(), [("edge", 5)]);
     let balances = BTreeMap::from([(
         MaterialLedgerId::World,
-        BTreeMap::from([("ore".into(), plan.source.unwrap())]),
+        BTreeMap::from([(
+            "ore".into(),
+            TickMaterialCellEdit::normalized(plan.source.unwrap()),
+        )]),
     )]);
     let changes = TickMaterialReplayFields {
-        normalized_world: &base.materials,
+        normalized_world: Some(&base.materials),
         material_balances: &balances,
         route_reservations: &plan
             .route_updates()

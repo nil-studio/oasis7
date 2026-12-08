@@ -182,6 +182,7 @@ pub(in super::super) fn select_availability<'a>(
 
     let selection = match request {
         AvailabilityRequest::Record {
+            organization_id,
             from,
             through,
             world_writes,
@@ -199,8 +200,9 @@ pub(in super::super) fn select_availability<'a>(
             }
             let (manifest, _fee) =
                 availability_manifest_root(read, rules, &registration.organization_id, meter)?;
-            meter.charge(1, registration.manifest_root.len())?;
-            if manifest != registration.manifest_root {
+            let expected = read.manifest(organization_id, registration, meter)?.root;
+            meter.charge(1, expected.len())?;
+            if manifest != expected {
                 return Err(invalid("organization_manifest_drift").into());
             }
             let payload = availability_certificate_preimage(

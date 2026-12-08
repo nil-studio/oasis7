@@ -99,7 +99,8 @@ pub use logistics_path_authority::{
     RecipePathSource, plan_recipe_path_amounts,
 };
 pub use projection::{
-    BodyOverlay, TickMaterialReplayFields, TickModuleStateFields, WorldStateProjection,
+    BodyOverlay, TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
+    TickModuleStateFields, WorldStateProjection,
 };
 pub use tick_projection::{TickAgentFields, TickFactoryFields, TickStateOverlay};
 

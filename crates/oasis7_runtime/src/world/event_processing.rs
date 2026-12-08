@@ -26,9 +26,8 @@ use super::body::{
 };
 use super::logistics::{MATERIAL_TRANSFER_MAX_DISTANCE_KM, material_transit_loss_bps_for_kind};
 use crate::main_token::{
-    MAIN_TOKEN_BPS_DENOMINATOR, MAIN_TOKEN_TREASURY_BUCKET_ECOSYSTEM_POOL,
-    MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD, main_token_account_id_from_node_public_key,
-    validate_main_token_config_bounds,
+    MAIN_TOKEN_BPS_DENOMINATOR, MAIN_TOKEN_TREASURY_BUCKET_NODE_SERVICE_REWARD,
+    main_token_account_id_from_node_public_key, validate_main_token_config_bounds,
 };
 pub(in crate::world) use action_to_event_economy::product_validation_result::{
     ProductReject, ProductResult,
@@ -54,7 +53,6 @@ const GAMEPLAY_POLICY_MIN_CONTRACT_QUOTA: u16 = 1;
 const GAMEPLAY_POLICY_MAX_CONTRACT_QUOTA: u16 = 64;
 const GAMEPLAY_POLICY_UPDATE_MIN_GOVERNANCE_TOTAL_WEIGHT: u64 = 3;
 const MAIN_TOKEN_POLICY_UPDATE_DELAY_EPOCHS: u64 = 2;
-const STARTER_OC_CLAIM_AMOUNT: u64 = 100_000_000;
 
 mod action_to_event_core;
 pub(super) use action_to_event_core::{RegistrationPlan, registration_plan};

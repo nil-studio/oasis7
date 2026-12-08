@@ -318,6 +318,7 @@ pub fn manifest_commitment_root(
     crate::util::hash_json(&immutable)
 }
 
+#[cfg(test)]
 pub fn new_case(
     case_id: &str,
     organization_id: &str,
@@ -327,17 +328,43 @@ pub fn new_case(
     now: u64,
     clock: u64,
 ) -> Result<OrganizationContinuityCaseV1, WorldError> {
-    Ok(OrganizationContinuityCaseV1 {
+    Ok(new_case_with_manifest(
+        case_id,
+        organization_id,
+        &registration.registration_receipt,
+        deposit::ManifestView {
+            root: &registration.manifest_root,
+            refs: &registration.manifest_asset_refs,
+        },
+        origin,
+        trigger_activity_receipt,
+        now,
+        clock,
+    ))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn new_case_with_manifest(
+    case_id: &str,
+    organization_id: &str,
+    registration_receipt: &str,
+    manifest: deposit::ManifestView<'_>,
+    origin: OrganizationCaseOriginV1,
+    trigger_activity_receipt: Option<String>,
+    now: u64,
+    clock: u64,
+) -> OrganizationContinuityCaseV1 {
+    OrganizationContinuityCaseV1 {
         case_id: case_id.to_owned(),
         organization_id: organization_id.to_owned(),
-        registration_receipt: registration.registration_receipt.clone(),
+        registration_receipt: registration_receipt.to_owned(),
         policy_version: ORGANIZATION_CONTINUITY_POLICY_VERSION_V1,
         origin,
         revision: 1,
         phase: OrganizationContinuityPhaseV1::AwaitingNotice,
         disposition_stage: OrganizationDispositionStageV1::None,
-        manifest_root: registration.manifest_root.clone(),
-        manifest_asset_refs: registration.manifest_asset_refs.clone(),
+        manifest_root: manifest.root.to_owned(),
+        manifest_asset_refs: manifest.refs.clone(),
         recipients: BTreeSet::new(),
         trigger_activity_receipt,
         opened_at_world_tick: now,
@@ -356,7 +383,7 @@ pub fn new_case(
         handoff_scope_refs: BTreeSet::new(),
         handoff_expires_at_clock: None,
         stage_receipts: vec![case_id.to_owned()],
-    })
+    }
 }
 
 pub fn activity_clock(

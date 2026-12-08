@@ -15,6 +15,7 @@ use std::mem::size_of;
 #[path = "organization_latest_inputs.rs"]
 mod latest_inputs;
 pub use latest_inputs::OrganizationActorFiles;
+pub(super) use latest_inputs::for_each_effective;
 #[cfg(test)]
 #[path = "organization_latest_input_tests.rs"]
 mod latest_input_tests;
@@ -177,6 +178,9 @@ impl<'a> OrganizationAvailabilityRead<'a> {
                     Some((delta.receipt.0.as_str(), &delta.receipt.1))
                 }
                 OrganizationActivityStage::RuleReceipt { key, row } => Some((*key, *row)),
+                OrganizationActivityStage::Deposit(row) => {
+                    Some((row.receipt.0.as_str(), &row.receipt.1))
+                }
                 _ => None,
             }))
     }
@@ -646,9 +650,59 @@ pub(super) struct CommitKey {
     pub(super) fee: Option<MemoryReservation>,
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct RuleCommitInput<'a> {
+    pub(super) action_id: u64,
+    pub(super) actor: &'a str,
+    pub(super) request_id: &'a str,
+    pub(super) command: &'a WorldRuleCommandV1,
+    pub(super) world_binding: Option<&'a str>,
+}
+
+impl<'a> RuleCommitInput<'a> {
+    pub(super) fn read(event: &'a DomainEvent) -> Option<Self> {
+        let DomainEvent::WorldRuleCommitted {
+            action_id,
+            actor_id,
+            request_id,
+            command,
+            world_binding,
+            ..
+        } = event
+        else {
+            return None;
+        };
+        Some(Self {
+            action_id: *action_id,
+            actor: actor_id,
+            request_id,
+            command,
+            world_binding: world_binding.as_deref(),
+        })
+    }
+}
+
 pub(super) fn prepare_commit(
     read: OrganizationAvailabilityRead<'_>,
     event: Event<'_>,
+    meter: &mut Meter<'_>,
+) -> availability_work::Result<Option<CommitKey>> {
+    prepare_rule_commit(
+        read,
+        RuleCommitInput {
+            action_id: event.action_id,
+            actor: event.actor,
+            request_id: event.request_id,
+            command: event.command,
+            world_binding: event.world_binding,
+        },
+        meter,
+    )
+}
+
+pub(super) fn prepare_rule_commit(
+    read: OrganizationAvailabilityRead<'_>,
+    event: RuleCommitInput<'_>,
     meter: &mut Meter<'_>,
 ) -> availability_work::Result<Option<CommitKey>> {
     let state = read.world;
@@ -665,9 +719,11 @@ pub(super) fn prepare_commit(
     if let Some(receipt) = read.receipt(&key, meter)? {
         meter.charge(1, event.actor.len())?;
         if receipt.actor_id != event.actor
-            || !matches!(&receipt.command,
-                WorldRuleCommandV1::OrganizationContinuity { command }
-                    if std::mem::discriminant(command) == std::mem::discriminant(event.inner))
+            || std::mem::discriminant(&receipt.command) != std::mem::discriminant(event.command)
+            || matches!((&receipt.command, event.command),
+                (WorldRuleCommandV1::OrganizationContinuity { command: prior },
+                 WorldRuleCommandV1::OrganizationContinuity { command: current })
+                    if std::mem::discriminant(prior) != std::mem::discriminant(current))
         {
             return Err(invalid("request_content_conflict").into());
         }
@@ -724,10 +780,12 @@ pub(super) fn prepare_commit(
     let system = event.action_id == 0;
     let observation = event.command.is_runtime_observation();
     let case_lifecycle = matches!(
-        event.inner,
-        Command::OpenDormancyCase { .. }
-            | Command::PublishNotice { .. }
-            | Command::AdvancePhase { .. }
+        event.command,
+        WorldRuleCommandV1::OrganizationContinuity {
+            command: Command::OpenDormancyCase { .. }
+                | Command::PublishNotice { .. }
+                | Command::AdvancePhase { .. }
+        }
     );
     if !(system && (observation || case_lifecycle)) {
         let blocked = &state.gameplay_policy.blocked_agents;

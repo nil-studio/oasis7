@@ -70,6 +70,7 @@ mod economic_contract_admission;
 mod economic_contract_settlement;
 mod economy;
 mod economy_product_validation;
+mod claim_acquisition_admission;
 mod factory_build_admission;
 mod factory_service_admission;
 mod gameplay_vote_admission;
@@ -202,6 +203,7 @@ pub use rollback::{rollback_affected_census_digest, rollback_journal_commitment}
 mod rules;
 mod scheduling;
 mod snapshot;
+mod starter_claim_admission;
 mod step;
 mod movement_plan;
 pub(crate) mod step_staged_clock;
