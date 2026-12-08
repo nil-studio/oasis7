@@ -157,9 +157,20 @@ fn paid_starter_uses_latest_treasury_supply_account_and_player_key_rows() {
                         frame.starter_claims.supply(ctx)?,
                         &hot.state.main_token_supply
                     );
+                    let (compatibility, world) = frame
+                        .materials
+                        .projection(ctx)?
+                        .expect("normalized accepted World");
+                    assert_eq!(compatibility, &hot.state.materials);
                     assert_eq!(
-                        frame.materials.ledger(&MaterialLedgerId::World, ctx)?,
+                        Some(world),
                         hot.state.material_ledgers.get(&MaterialLedgerId::World)
+                    );
+                    assert_eq!(
+                        frame
+                            .materials
+                            .raw_balance(&MaterialLedgerId::World, "legacy-ore", ctx)?,
+                        3
                     );
                     assert!(frame.starter_claims.accepted_raw(CAROL, ctx)?.is_none());
                     Ok(())
