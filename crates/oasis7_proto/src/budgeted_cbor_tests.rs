@@ -591,3 +591,48 @@ fn legacy_value_probe_and_typed_owner_differ_on_duplicate_recognized_keys() {
     ));
     assert_eq!(pool.used(), 0);
 }
+
+// A whole-Value normalization is not a compatibility-preserving bridge:
+// the original typed owner rejects duplicate known keys, even though Value
+// collapses them. Conversely, canonical CBOR alone cannot turn a positional
+// struct or unknown fields into the strict generated seed's named shape.
+#[test]
+fn network_value_normalization_cannot_replace_owner_grammar() {
+    let pool = MemoryBudget::new(1 << 20, 0).unwrap();
+    let duplicate = b"\xa2\x61v\x01\x61v\x02";
+    assert!(serde_cbor::from_slice::<NetworkShapeWitness>(duplicate).is_err());
+    let value: serde_cbor::Value = serde_cbor::from_slice(duplicate).unwrap();
+    let normalized = serde_cbor::to_vec(&value).unwrap();
+    assert_eq!(normalized, b"\xa1\x61v\x02");
+    let paid = decode_budgeted_cbor_root(
+        &normalized,
+        &pool,
+        &mut work(1024, 1024),
+        &mut || false,
+        size_of::<NetworkShapeWitness>(),
+        network_shape_witness,
+    )
+    .unwrap();
+    assert_eq!(paid.value().v, 2);
+    drop(paid);
+    assert_eq!(pool.used(), 0);
+
+    for bytes in [&b"\x81\x01"[..], &b"\xa2\x61v\x01\x61x\x02"[..]] {
+        let typed = serde_cbor::from_slice::<NetworkShapeWitness>(bytes).unwrap();
+        assert_eq!(typed.v, 1);
+        let value: serde_cbor::Value = serde_cbor::from_slice(bytes).unwrap();
+        let normalized = serde_cbor::to_vec(&value).unwrap();
+        assert!(matches!(
+            decode_budgeted_cbor_root(
+                &normalized,
+                &pool,
+                &mut work(1024, 1024),
+                &mut || false,
+                size_of::<NetworkShapeWitness>(),
+                network_shape_witness,
+            ),
+            Err(DecodeError::Invalid)
+        ));
+        assert_eq!(pool.used(), 0);
+    }
+}
