@@ -164,7 +164,7 @@ impl<'a> CaseView<'a> {
     }
 }
 
-fn asset<'a>(
+pub(super) fn asset<'a>(
     facts: CaseFacts<'a>,
     key: &str,
     meter: &mut Meter<'_>,

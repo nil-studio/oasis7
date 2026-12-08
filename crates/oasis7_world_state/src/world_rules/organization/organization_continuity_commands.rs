@@ -3,8 +3,6 @@ use super::*;
 pub(super) mod availability_commands;
 #[path = "organization_continuity_registration_commands.rs"]
 mod registration_commands;
-#[path = "organization_continuity_remedy_commands.rs"]
-mod remedy_commands;
 
 // Keep authenticated event facts and the distinct atomic state authorities explicit.
 #[allow(clippy::too_many_arguments)]
@@ -74,13 +72,10 @@ pub fn apply_continuity_command(
         | Command::SubmitSuccessor { .. }
         | Command::CommitHandoff { .. }
         | Command::SubmitRemedy { .. }
-        | Command::ResolveRemedy { .. } => {
-            cases::apply_hot_case(state, rules, continuity, actor, key, outer, now)
-        }
-        Command::AdvanceDisposition { .. } | Command::SettleEstateAsset { .. } => {
-            remedy_commands::apply_continuity_remedy_command(
-                state, rules, continuity, actor, key, command, now, ledgers,
-            )
+        | Command::ResolveRemedy { .. }
+        | Command::AdvanceDisposition { .. }
+        | Command::SettleEstateAsset { .. } => {
+            cases::apply_hot_case(state, rules, continuity, actor, key, outer, now, ledgers)
         }
     }
 }

@@ -950,7 +950,8 @@ class Ownership(unittest.TestCase):
         }
         forbidden_direct = forbidden_transitive | {'wasmtime'}
 
-        host_spec = load_manifest('oasis7_runtime_host')
+        host_path = ROOT / 'crates/oasis7_runtime_host/Cargo.toml'
+        host_spec = load_manifest(host_path)
         host_deps = host_spec.get('dependencies', {})
         # Preserve the accepted URL-policy admission contract after replacing
         # the brittle dependency snapshot with architectural invariants.
@@ -998,13 +999,14 @@ class Ownership(unittest.TestCase):
                 f'forbidden direct RuntimeHost dependency: {sorted(forbidden_direct & resolved)}',
             )
 
-        pending, visited = ['oasis7_runtime_host'], set()
+        pending, visited = [('oasis7_runtime_host', host_path)], set()
         while pending:
-            package = pending.pop()
-            if package in visited:
+            package, manifest_path = pending.pop()
+            if (manifest_path, package) in visited:
                 continue
-            visited.add(package)
-            spec = load_manifest(package)
+            visited.add((manifest_path, package))
+            spec = load_manifest(manifest_path)
+            self.assertEqual(spec['package']['name'], package, str(manifest_path))
             tables = [spec.get(k, {}) for k in ('dependencies', 'build-dependencies')]
             for target in spec.get('target', {}).values():
                 tables.extend(target.get(k, {}) for k in ('dependencies', 'build-dependencies'))
@@ -1019,24 +1021,26 @@ class Ownership(unittest.TestCase):
                 )
                 for name, dep in table.items():
                     if isinstance(dep, dict) and 'path' in dep:
-                        pending.append(dep.get('package', name))
+                        dependency_path = (manifest_path.parent / dep['path'] / 'Cargo.toml').resolve()
+                        self.assertTrue(dependency_path.is_relative_to(ROOT), str(dependency_path))
+                        pending.append((dep.get('package', name), dependency_path))
 
     def test_runtime_host_dependency_boundaries_admit_legitimate_additions_and_reject_violations(self):
         import copy
 
         cache = {}
 
-        def cached_manifest(pkg):
-            if pkg not in cache:
-                cache[pkg] = manifest(pkg)
-            return copy.deepcopy(cache[pkg])
+        def cached_manifest(path):
+            if path not in cache:
+                cache[path] = tomllib.loads(path.read_text())
+            return copy.deepcopy(cache[path])
 
         self.check_runtime_host_dependency_boundaries(cached_manifest)
 
         # Legitimate additive host/provider/test dependencies must not require a prerequisite PR.
-        def with_legitimate_additions(pkg):
-            data = cached_manifest(pkg)
-            if pkg == 'oasis7_runtime_host':
+        def with_legitimate_additions(path):
+            data = cached_manifest(path)
+            if path.parent.name == 'oasis7_runtime_host':
                 data['dependencies']['url'] = '2'
                 (
                     data.setdefault('target', {})
@@ -1059,6 +1063,32 @@ class Ownership(unittest.TestCase):
 
         self.check_runtime_host_dependency_boundaries(with_legitimate_additions)
 
+        vendor_fixture = ROOT / 'vendor/package-source-fixture/Cargo.toml'
+
+        def with_vendor_path(path, vendor_manifest):
+            if path == vendor_fixture:
+                return vendor_manifest
+            data = cached_manifest(path)
+            if path.parent.name == 'oasis7_world_service':
+                data.setdefault('target', {}).setdefault('cfg(target_os = "linux")', {}).setdefault(
+                    'dependencies', {}
+                )['aliased_vendor'] = {
+                    'package': 'source-fixture', 'path': '../../vendor/package-source-fixture',
+                }
+            return data
+
+        self.check_runtime_host_dependency_boundaries(
+            lambda path: with_vendor_path(path, {'package': {'name': 'source-fixture'}})
+        )
+        for vendor_manifest in (
+            {'package': {'name': 'wrong-source'}},
+            {'package': {'name': 'source-fixture'}, 'dependencies': {'oasis7_node': '1'}},
+        ):
+            with self.assertRaises(AssertionError):
+                self.check_runtime_host_dependency_boundaries(
+                    lambda path: with_vendor_path(path, vendor_manifest)
+                )
+
         def core_dep_table(d, pkg):
             if pkg in d.get('dependencies', {}):
                 return d['dependencies']
@@ -1077,9 +1107,9 @@ class Ownership(unittest.TestCase):
             ('missing_core_edge', lambda d: core_dep_table(d, 'oasis7_world_service').pop('oasis7_world_service')),
         ):
             with self.subTest(case=label):
-                def mutated_manifest(pkg, fn=mutate):
-                    data = cached_manifest(pkg)
-                    if pkg == 'oasis7_runtime_host':
+                def mutated_manifest(path, fn=mutate):
+                    data = cached_manifest(path)
+                    if path.parent.name == 'oasis7_runtime_host':
                         fn(data)
                     return data
 
@@ -1097,7 +1127,7 @@ class Ownership(unittest.TestCase):
             umbrella = umbrella_path.read_text()
             self.assertIn('pub use oasis7_runtime_host::{install_runtime_capabilities, world};', umbrella)
             self.assertNotIn('pub fn install_runtime_capabilities(', umbrella)
-        self.check_runtime_host_dependency_boundaries(manifest)
+        self.check_runtime_host_dependency_boundaries(lambda path: tomllib.loads(path.read_text()))
         self.assertIn('pub mod simulator_archive;', source)
         require_materialized_native_archive(ROOT)
         for package in ('oasis7_chain_runtime', 'oasis7_viewer_runtime', 'oasis7_ops_tools', 'oasis7_provider_tools', 'oasis7_client_cli'):
