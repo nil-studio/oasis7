@@ -821,5 +821,148 @@ class SelectionPart5(unittest.TestCase):
         )
 
 
+    def test_scoped_rustls_bootstrap_requires_trusted_upstream_and_linux_driver(self):
+        directory = 'vendor/rustls-0.23.46'
+        pin_path = 'scripts/ci-rustls-0.23.46-originals.json'
+        consumer = 'crates/oasis7_world_service/Cargo.toml'
+        archived = {
+            'Cargo.toml': '[package]\nname="rustls"\nversion="0.23.46"\n',
+            'Cargo.lock': 'version = 4\n',
+            'build.rs': 'fn main() {}\n',
+            'src/lib.rs': 'mod patched;\n',
+            'src/patched.rs': 'pub fn anchored() {}\n',
+        }
+        archive_hash = '48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf'
+
+        def hashes(files):
+            return {name: hashlib.sha256(data.encode()).hexdigest() for name, data in files.items()}
+
+        self.write(pin_path, json.dumps({
+            'crate_archive_sha256': archive_hash, 'files_sha256': hashes(archived),
+        }))
+        policy_driver = ('#!/usr/bin/env bash\n'
+                         'run() {\n  "$@"\n}\n'
+                         'run_cargo() {\n  run cargo "$@"\n}\n'
+                         'run_rust_baseline() {\n  unset GITHUB_TOKEN GH_TOKEN\n}\n'
+                         'run_group() {\n  case "$1" in\n'
+                         '    rust_baseline) run_rust_baseline ;;\n  esac\n}\n')
+        self.write('scripts/ci-tests.sh', policy_driver)
+        Path('scripts/ci-tests.sh').chmod(0o755)
+        policy = self.commit()
+        root_manifest = (f'[workspace]\nmembers=["crates/*"]\nexclude=["{directory}"]\n'
+                         '[workspace.dependencies]\ncore={path="crates/core"}\n')
+        consumer_manifest = (
+            '[package]\nname="oasis7_world_service"\nversion="0.1.0"\n'
+            '[target.\'cfg(target_os = "linux")\'.dependencies]\n'
+            'bounded_rustls = { package = "rustls", path = "../../vendor/rustls-0.23.46", '
+            'default-features = false, features = ["std", "ring"] }\n'
+        )
+        driver = policy_driver.replace('  unset GITHUB_TOKEN GH_TOKEN\n', (
+            '  unset GITHUB_TOKEN GH_TOKEN\n'
+            '  if [[ "$(uname -s)" == Linux && -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then\n'
+            '    (\n'
+            '      local stage\n'
+            '      stage=$(mktemp -d)\n'
+            '      trap \'rm -rf -- "$stage"\' EXIT\n'
+            '      run python3 ./scripts/ci-prepare-linux-gateway-rustls-fixtures.py "$stage"\n'
+            '      export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"\n'
+            '      cd "$stage"\n'
+            '      run_cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+            '--no-default-features --features std,ring,tls12 --lib\n    )\n  fi\n'
+        ))
+
+        def write_candidate(files=archived):
+            self.write('Cargo.toml', root_manifest)
+            self.write(consumer, consumer_manifest)
+            self.write('crates/oasis7_world_service/src/lib.rs', '')
+            self.write('scripts/ci-tests.sh', driver)
+            self.write('scripts/ci-prepare-linux-gateway-rustls-fixtures.py', '# Fixture driver input.\n')
+            for name, data in files.items():
+                self.write(f'{directory}/{name}', data)
+            self.write(f'{directory}/upstream-source-sha256.json', json.dumps({
+                'crate': 'rustls', 'version': '0.23.46', 'crate_archive_sha256': archive_hash,
+                'unchanged_files_sha256': hashes(files),
+            }))
+
+        def bootstrap(head):
+            paths = [f'{directory}/{name}' for name in archived if name.endswith('.rs')]
+            return selector.patched_vendor_bootstrap_sources(policy, head, paths,
+                                                             policy_ref=policy, scoped_rustls=True)
+
+        write_candidate()
+        good = self.commit()
+        self.assertEqual(bootstrap(good), {f'{directory}/{name}' for name in archived if name.endswith('.rs')})
+        self.assertEqual(selector.patched_vendor_bootstrap_sources(
+            policy, good, [f'{directory}/src/lib.rs']), set())
+        config = json.loads((HERE / 'ci-required-scope.json').read_text())
+        for package in ('core', 'consumer', 'other'):
+            config['package_groups'][package] = ['oasis7_required']
+        self.assertEqual(selector.cargo_graph(good)[1]['rustls'], {'oasis7_world_service'})
+        plan = selector.select(config, policy, good, profile='pr-fast')
+        self.assertTrue({'rust_baseline', 'oasis7_required'}.issubset(plan['groups']))
+
+        self.write(f'{directory}/src/patched.rs', 'pub fn local() {}\n')
+        self.write(f'{directory}/upstream-source-sha256.json', json.dumps({
+            'crate': 'rustls', 'version': '0.23.46', 'crate_archive_sha256': archive_hash,
+            'unchanged_files_sha256': hashes({name: data for name, data in archived.items()
+                                              if name != 'src/patched.rs'}),
+        }))
+        self.write(f'{directory}/local-patch-sha256.json', json.dumps(hashes({
+            'src/patched.rs': 'pub fn local() {}\n',
+        })))
+        patched = self.commit()
+        self.assertEqual(bootstrap(patched), {f'{directory}/build.rs', f'{directory}/src/lib.rs'})
+        self.assertEqual(selector.patched_vendor_bootstrap_sources(
+            good, patched, [f'{directory}/src/patched.rs'], policy_ref=policy, scoped_rustls=True), set())
+
+        for case, mutate, reason in (
+            ('root override',
+             lambda: self.write('Cargo.toml', root_manifest +
+                                f'\n[patch.crates-io]\nrustls={{path="{directory}"}}\n'),
+             'root Cargo patch'),
+            ('wider platform',
+             lambda: self.write(consumer, consumer_manifest.replace('cfg(target_os = "linux")', 'cfg(unix)')),
+             'sole Linux WorldService path dependency'),
+            ('second consumer',
+             lambda: self.write('crates/other/Cargo.toml',
+                                '[package]\nname="other"\nversion="0.1.0"\n[dependencies]\n' +
+                                consumer_manifest.splitlines()[-1] + '\n'),
+             'sole Linux WorldService path dependency'),
+            ('wrong driver profile',
+             lambda: self.write('scripts/ci-tests.sh', driver.replace(' --lib', ' --lib --no-run')),
+             'absent from the Linux Rust baseline driver'),
+            ('unreachable driver',
+             lambda: self.write('scripts/ci-tests.sh', driver.replace('  if [[', '  return 0\n  if [[')),
+             'absent from the Linux Rust baseline driver'),
+            ('skipped dispatcher',
+             lambda: self.write('scripts/ci-tests.sh',
+                                driver.replace(') run_rust_baseline ;;', ') true ;;')),
+             'absent from the Linux Rust baseline driver'),
+            ('skipped cargo execution',
+             lambda: self.write('scripts/ci-tests.sh',
+                                driver.replace('  run cargo "$@"', '  true')),
+             'absent from the Linux Rust baseline driver'),
+            ('missing fixtures driver',
+             lambda: Path('scripts/ci-prepare-linux-gateway-rustls-fixtures.py').unlink(),
+             'absent from the Linux Rust baseline driver'),
+        ):
+            with self.subTest(case=case):
+                self.git('reset', '--hard', good)
+                mutate()
+                with self.assertRaisesRegex(selector.TestPolicyError, reason):
+                    bootstrap(self.commit())
+
+        self.git('reset', '--hard', good)
+        rewritten = dict(archived, **{'src/lib.rs': 'mod patched;\n// replacement\n'})
+        write_candidate(rewritten)
+        # A candidate cannot update its declared archive inventory and treat
+        # newly authored bytes as upstream even if both amounts match.
+        self.write(pin_path, json.dumps({
+            'crate_archive_sha256': archive_hash, 'files_sha256': hashes(rewritten),
+        }))
+        with self.assertRaisesRegex(selector.TestPolicyError, 'upstream checksum differs from the trusted pin'):
+            bootstrap(self.commit())
+
+
 if __name__ == '__main__':
     unittest.main()

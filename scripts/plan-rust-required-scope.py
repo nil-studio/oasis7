@@ -2175,11 +2175,20 @@ def cargo_graph(ref, generated_inputs=(), *, source_cache=None, repo=None):
         if not path.endswith('Cargo.toml'):
             continue
         directory = posixpath.dirname(path)
-        if path != 'Cargo.toml' and (not any(fnmatch.fnmatchcase(directory, m.rstrip('/')) for m in members)
-                                  or any(fnmatch.fnmatchcase(directory, e.rstrip('/')) for e in excludes)):
+        if directory == _SCOPED_RUSTLS:
+            # Keep the real WorldService edge in the graph without declaring
+            # this deliberately excluded standalone crate a workspace member.
+            if directory not in {posixpath.normpath(entry) for entry in excludes}:
+                raise ValueError('scoped Rustls is not excluded from the Cargo workspace')
+            _scoped_rustls_consumer(ref, root, repo=repo)
+        elif path != 'Cargo.toml' and (not any(fnmatch.fnmatchcase(directory, m.rstrip('/')) for m in members)
+                                    or any(fnmatch.fnmatchcase(directory, e.rstrip('/')) for e in excludes)):
             continue
         manifest = tomllib.loads(blobs[path].decode())
         package = manifest.get('package')
+        if directory == _SCOPED_RUSTLS and (not package or package.get('name') != 'rustls'
+                                            or package.get('version') != '0.23.46'):
+            raise ValueError('scoped Rustls manifest identity mismatch')
         if not package:
             continue
         if package.get('edition') == {'workspace': True}:
@@ -3855,6 +3864,34 @@ def worker_exact_signer_guard(source, attribute, owner):
 
 _HEX64_RE = re.compile(r'^[0-9a-f]{64}$')
 
+_SCOPED_RUSTLS = 'vendor/rustls-0.23.46'
+_SCOPED_RUSTLS_PIN = 'scripts/ci-rustls-0.23.46-originals.json'
+_SCOPED_RUSTLS_CRATE_SHA256 = '48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf'
+_SCOPED_RUSTLS_CONSUMER = 'crates/oasis7_world_service/Cargo.toml'
+_SCOPED_RUSTLS_FIXTURES = 'scripts/ci-prepare-linux-gateway-rustls-fixtures.py'
+_SCOPED_RUSTLS_TARGET = 'cfg(target_os = "linux")'
+_SCOPED_RUSTLS_ALIAS = 'bounded_rustls'
+_SCOPED_RUSTLS_DEPENDENCY = {
+    'package': 'rustls',
+    'path': '../../vendor/rustls-0.23.46',
+    'default-features': False,
+    'features': ['std', 'ring'],
+}
+_SCOPED_RUSTLS_DRIVER = (
+    '  if [[ "$(uname -s)" == Linux && -f "$repo_root/vendor/rustls-0.23.46/Cargo.toml" ]]; then\n'
+    '    (\n'
+    '      local stage\n'
+    '      stage=$(mktemp -d)\n'
+    '      trap \'rm -rf -- "$stage"\' EXIT\n'
+    f'      run python3 ./{_SCOPED_RUSTLS_FIXTURES} "$stage"\n'
+    '      export CARGO_TARGET_DIR="$repo_root/target/rustls-0.23.46-qualification"\n'
+    '      cd "$stage"\n'
+    '      run_cargo test --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml '
+    '--no-default-features --features std,ring,tls12 --lib\n'
+    '    )\n'
+    '  fi\n'
+)
+
 
 def _is_shell_ident(name):
     return bool(name) and (name[0].isalpha() or name[0] == '_') and all(ch.isalnum() or ch == '_' for ch in name)
@@ -4084,10 +4121,109 @@ def _driver_executes_vendor_manifest_tests(driver_text, vendor_prefix):
     return False
 
 
-def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
+def _scoped_rustls_consumer(source, root_manifest, *, repo=None):
+    """Require one literal Linux WorldService path, never a root override."""
+    for registry in root_manifest.get('patch', {}).values():
+        if any(name == 'rustls' or (isinstance(spec, dict) and spec.get('package') == 'rustls')
+               for name, spec in registry.items()):
+            raise TestPolicyError('scoped Rustls cannot override the root registry package')
+
+    try:
+        hits = git('grep', '-zl', '-F', 'rustls-0.23.46', source, '--', 'Cargo.toml',
+                   ':(glob)**/Cargo.toml', repo=repo).split(b'\0')
+    except subprocess.CalledProcessError as error:
+        raise TestPolicyError('scoped Rustls requires a literal WorldService Cargo dependency') from error
+
+    matches = []
+    for hit in filter(None, hits):
+        _, _, raw_path = hit.partition(b':')
+        path = raw_path.decode('utf-8', 'surrogateescape')
+        manifest_raw = _git_regular_blob_bytes(source, path, repo=repo)
+        if manifest_raw is None:
+            raise TestPolicyError(f'non-regular scoped Rustls consumer manifest: {path}')
+        try:
+            manifest = tomllib.loads(manifest_raw.decode())
+        except (ValueError, UnicodeError) as error:
+            raise TestPolicyError(f'invalid scoped Rustls consumer manifest: {path}') from error
+        tables = [(None, manifest), ('workspace', manifest.get('workspace', {}))]
+        tables.extend(manifest.get('target', {}).items())
+        for target, table in tables:
+            for kind in ('dependencies', 'dev-dependencies', 'build-dependencies'):
+                for name, spec in table.get(kind, {}).items():
+                    dep_path = spec.get('path') if isinstance(spec, dict) else None
+                    if isinstance(dep_path, str) and posixpath.normpath(
+                        posixpath.join(posixpath.dirname(path), dep_path)
+                    ) == _SCOPED_RUSTLS:
+                        matches.append((path, manifest.get('package', {}).get('name'),
+                                        target, kind, name, spec))
+    if matches != [(_SCOPED_RUSTLS_CONSUMER, 'oasis7_world_service', _SCOPED_RUSTLS_TARGET,
+                    'dependencies', _SCOPED_RUSTLS_ALIAS, _SCOPED_RUSTLS_DEPENDENCY)]:
+        raise TestPolicyError('scoped Rustls requires the sole Linux WorldService path dependency')
+
+
+def _driver_executes_scoped_rustls_tests(policy_ref, candidate_driver, *, repo=None):
+    """Match one additive block at the same reachable baseline driver entry."""
+    policy_driver_raw = _git_regular_blob_bytes(policy_ref, 'scripts/ci-tests.sh', repo=repo)
+    if policy_driver_raw is None:
+        return False
+    policy_driver = policy_driver_raw.decode('utf-8')
+
+    def body(driver, name):
+        start = f'\n{name}() {{\n'
+        if driver.count(start) != 1:
+            return None
+        block, end, _ = driver.split(start, 1)[1].partition('\n}\n')
+        return block + '\n' if end else None
+
+    wrappers = ('run_group', 'run_cargo', 'run')
+    for name in wrappers:
+        trusted = body(policy_driver, name)
+        if trusted is None or body(candidate_driver, name) != trusted:
+            return False
+    expected = body(policy_driver, 'run_rust_baseline')
+    anchor = '  unset GITHUB_TOKEN GH_TOKEN\n'
+    if expected is None or expected.count(anchor) != 1:
+        return False
+    if _SCOPED_RUSTLS_DRIVER not in expected:
+        expected = expected.replace(anchor, anchor + _SCOPED_RUSTLS_DRIVER)
+    return (candidate_driver.count(_SCOPED_RUSTLS_DRIVER) == 1
+            and body(candidate_driver, 'run_rust_baseline') == expected
+            and _driver_executes_vendor_manifest_tests(candidate_driver, _SCOPED_RUSTLS))
+
+
+def _scoped_rustls_pinned_sources(policy_ref, source, manifest_raw, provenance, unchanged, patched, *, repo=None):
+    try:
+        raw = _git_regular_blob_bytes(policy_ref, _SCOPED_RUSTLS_PIN, repo=repo)
+        inventory = _strict_json_object(raw) if raw is not None else {}
+    except (OSError, subprocess.CalledProcessError, ValueError, UnicodeError) as error:
+        raise TestPolicyError('invalid trusted Rustls archive inventory') from error
+
+    files = inventory.get('files_sha256')
+    if (not isinstance(files, dict)
+            or inventory.get('crate_archive_sha256') != _SCOPED_RUSTLS_CRATE_SHA256
+            or provenance['crate_archive_sha256'] != _SCOPED_RUSTLS_CRATE_SHA256
+            or hashlib.sha256(manifest_raw).hexdigest() != files.get('Cargo.toml')):
+        raise TestPolicyError('scoped Rustls archive or Cargo manifest differs from the trusted pin')
+    pinned_rs = {path for path in files if path.endswith('.rs')}
+    candidate_rs = {path for path in unchanged.keys() | patched.keys() if path.endswith('.rs')}
+    if candidate_rs != pinned_rs:
+        raise TestPolicyError('scoped Rustls Rust source inventory differs from the trusted pin')
+    for rel, digest in unchanged.items():
+        if digest != files.get(rel):
+            raise TestPolicyError(f'scoped Rustls upstream checksum differs from the trusted pin: {rel}')
+    # These inputs participate in the locked standalone build before Rust
+    # compilation, so alterations cannot supply proof for the imported tree.
+    for path in ('build.rs', 'Cargo.lock'):
+        blob = _git_regular_blob_bytes(source, f'{_SCOPED_RUSTLS}/{path}', repo=repo)
+        if blob is None or hashlib.sha256(blob).hexdigest() != files.get(path):
+            raise TestPolicyError(f'scoped Rustls {path} differs from the trusted pin')
+
+
+def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, scoped_rustls=False, repo=None):
     """Admit unchanged upstream `.rs` files for newly introduced `[patch]` vendor crates.
 
-    Requires explicit root `Cargo.toml` `[patch.*]` + `[workspace].exclude` binding,
+    Requires an explicit root `[patch.*]` or the trusted scoped Rustls
+    contract and a `[workspace].exclude` binding,
     regular `100644`-only vendor tree entries, matching `upstream-source-sha256.json`
     (and optional disjoint `local-patch-sha256.json`) covering every `.rs` file, and
     an executable `100755` `scripts/ci-tests.sh` wiring a real (non-`--no-run`)
@@ -4148,6 +4284,13 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
                     if sp[1] in patched_by_dir and patched_by_dir[sp[1]] != pkg_name:
                         raise TestPolicyError(f'conflicting [patch] package bindings for vendor/{sp[1]}')
                     patched_by_dir[sp[1]] = pkg_name
+    scoped_dir = posixpath.basename(_SCOPED_RUSTLS)
+    if scoped_dir in new_dirs:
+        if scoped_dir in patched_by_dir:
+            raise TestPolicyError('scoped Rustls cannot be a root Cargo patch')
+        if scoped_rustls:
+            _scoped_rustls_consumer(source, root_toml, repo=repo)
+            patched_by_dir[scoped_dir] = 'rustls'
     bound_dirs = {d: ps for d, ps in new_dirs.items() if d in patched_by_dir}
     if not bound_dirs:
         return set()
@@ -4251,7 +4394,15 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, repo=None):
             missing_rs = sorted(rs_in_tree - set(combined))
             raise TestPolicyError(f'unaccounted Rust source(s) in {vendor_prefix}: {missing_rs}')
 
-        if _driver_executes_vendor_manifest_tests(driver_text, vendor_prefix):
+        if vendor_prefix == _SCOPED_RUSTLS:
+            _scoped_rustls_pinned_sources(policy_ref or base, source, manifest_raw, prov,
+                                         unchanged_map, patched_map, repo=repo)
+            executes_tests = _driver_executes_scoped_rustls_tests(policy_ref or base, driver_text, repo=repo)
+            if not executes_tests or not _git_regular_blob_bytes(source, _SCOPED_RUSTLS_FIXTURES, repo=repo):
+                raise TestPolicyError('scoped Rustls tests are absent from the Linux Rust baseline driver')
+        else:
+            executes_tests = _driver_executes_vendor_manifest_tests(driver_text, vendor_prefix)
+        if executes_tests:
             dir_path_set = set(dir_paths)
             admitted.update(
                 f'{vendor_prefix}/{rel}'
@@ -4270,7 +4421,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                         required_group_source_targets=None, registered_ignored=None,
                         no_default_compile_packages=(), production_binary=None,
                         production_proof_paths=None, default_production_binary=None,
-                        default_production_proof_paths=None, default_lib_compile_packages=()):
+                        default_production_proof_paths=None, default_lib_compile_packages=(),
+                        scoped_rustls_policy_ref=None):
     """Detect selection-affecting edits without executing candidate Rust.
 
     Full-feature execution preserves a required->full move. Semantic retirement
@@ -5967,7 +6119,9 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
             if len(owners) == 1:
                 unit_test_sources[path] = owners[0]
 
-    bootstrap = patched_vendor_bootstrap_sources(base, source, rust_paths)
+    bootstrap = patched_vendor_bootstrap_sources(
+        base, source, rust_paths, policy_ref=scoped_rustls_policy_ref,
+        scoped_rustls=scoped_rustls_policy_ref is not None)
     analyses = []
     for path in rust_paths:
         if path in bootstrap:
@@ -7242,6 +7396,8 @@ def fast_plan(config, plan, base, source, tested, paths, affected, path_affected
             production_binary=production_binary, production_proof_paths=production_proof_paths,
             default_production_binary=default_production_binary,
             default_production_proof_paths=default_production_proof_paths,
+            scoped_rustls_policy_ref=(policy_ref or base
+                                      if {'rust_baseline', 'oasis7_required'}.issubset(chosen) else None),
             # Only registered independent groups with complete default lib
             # tests AND production Clippy supply this proof.
             default_lib_compile_packages={
