@@ -1,13 +1,16 @@
 {
   "src/client/client_conn.rs": "7439da5d37356c6eda0e0da7b1426fe70a00ca550646ec81ed30ad98ab884159",
   "src/common_state.rs": "85a47a314be82b2d6362da0f00e2198271bfa426af963bff5ad402dda383d12b",
-  "src/conn.rs": "c1ba86381d1ff4d40fe6b8040e19c69dd8e80da9d8d42eb97ea83c076f310826",
+  "src/conn.rs": "3ebb8cab7226b715f0237b8d3da2fb387d507944869ad672ba6fdb6cfacbc05d",
   "src/conn/unbuffered.rs": "614987ee65bbcb0cbe39c350c0baeec2e404d6df588dde0ac216cca87c95d852",
   "src/crypto/cipher.rs": "16dbe29beea70757fffc96801e6d8903892c884f781171c1a38a384d07663470",
   "src/crypto/ring/tls13.rs": "34bd42da0715a727fa6b933d89607086bab01b81bb51927fa35e43e7cf261380",
   "src/lib.rs": "735137c07fcce2b9dc09bcef8f1e0ecc76630c9b7a4af1eb4d5d308d70e47bf3",
+  "src/msgs/deframer/buffers.rs": "11eef4ca267127b578327964fb9e051e44418eb26f81b184f083edfd286d4449",
+  "src/msgs/deframer/handshake.rs": "60067ac4607e1e01b122abd792a89d1b80ff11d035024c7245ba03d7f35b08cc",
   "src/msgs/deframer/mod.rs": "38d05ab7a5d8b9a1d17ed3aac00e873ff7cece579fab15bace95362b6d7f206a",
   "src/msgs/message/outbound.rs": "1efa160e3756be5da575e2294d92a9f0b6aeb441a3e8d144946cd6fa4421f806",
+  "src/quic.rs": "58eca8d0f308c00867fdfeb61d91d2102d964f35e7fda1fd5440d8d02ffe29a7",
   "src/record_layer.rs": "e13008352a3a6a3c26344149c99e754496dd195748f8ae60639d84a720519a64",
   "src/server/test.rs": "47d1954231c46b43b4aad08055bdc4b330a42d375c6345719d57ce9fa9373b68",
   "src/server/tls13.rs": "8484e37e7f10cb7a1462b66eeb37c2c85c571ac812f430448e08d4750fc03992"

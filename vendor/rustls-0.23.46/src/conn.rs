@@ -1123,10 +1123,12 @@ impl<Data> ConnectionCore<Data> {
                 return Ok(Some(message));
             }
 
-            let message = unborrowed.reborrow(&Delocator::new(buffer));
-            self.hs_deframer
-                .input_message(message, &locator, buffer_progress.processed());
-            self.hs_deframer.coalesce(buffer)?;
+            self.hs_deframer.input_message(
+                unborrowed.version,
+                unborrowed.bounds,
+                buffer,
+                buffer_progress.processed(),
+            )?;
 
             self.common_state.aligned_handshake = self.hs_deframer.is_aligned();
 

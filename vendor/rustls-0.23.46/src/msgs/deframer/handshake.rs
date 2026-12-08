@@ -1,8 +1,7 @@
-use alloc::vec::Vec;
 use core::mem;
 use core::ops::Range;
 
-use super::buffers::{BufferProgress, Coalescer, Delocator, Locator};
+use super::buffers::BufferProgress;
 use crate::error::InvalidMessage;
 use crate::msgs::codec::{Codec, u24};
 use crate::msgs::message::InboundPlainMessage;
@@ -10,516 +9,264 @@ use crate::{ContentType, ProtocolVersion};
 
 #[derive(Debug)]
 pub(crate) struct HandshakeDeframer {
-    /// Spans covering individual handshake payloads, in order of receipt.
-    spans: Vec<FragmentSpan>,
-
-    /// Discard value, tracking the rightmost extent of the last message
-    /// in `spans`.
+    /// Contiguous handshake bytes in the caller's wire buffer. Compaction moves
+    /// only the newly decrypted payload and leaves unprocessed records in place.
+    pending: Range<usize>,
+    version: ProtocolVersion,
+    next_size: Option<usize>,
+    /// The original wire extent is retained until every handshake byte is used.
     outer_discard: usize,
 }
 
 impl HandshakeDeframer {
-    /// Accepts a message into the deframer.
-    ///
-    /// `containing_buffer` allows mapping the message payload to its position
-    /// in the input buffer, and thereby avoid retaining a borrow on the input
-    /// buffer.
-    ///
-    /// That is required because our processing of handshake messages requires
-    /// them to be contiguous (and avoiding that would mean supporting gather-based
-    /// parsing in a large number of places, including `core`, `webpki`, and the
-    /// `CryptoProvider` interface).  `coalesce()` arranges for that to happen, but
-    /// to do so it needs to move the fragments together in the original buffer.
-    /// This would not be possible if the messages were borrowing from that buffer.
-    ///
-    /// `outer_discard` is the rightmost extent of the original message.
     pub(crate) fn input_message(
         &mut self,
-        msg: InboundPlainMessage<'_>,
-        containing_buffer: &Locator,
+        version: ProtocolVersion,
+        payload: Range<usize>,
+        buffer: &mut [u8],
         outer_discard: usize,
-    ) {
-        debug_assert_eq!(msg.typ, ContentType::Handshake);
-        debug_assert!(containing_buffer.fully_contains(msg.payload));
+    ) -> Result<(), InvalidMessage> {
         debug_assert!(self.outer_discard <= outer_discard);
-
+        if self.pending.is_empty() {
+            self.pending = payload;
+            self.version = version;
+        } else {
+            let length = payload.len();
+            buffer.copy_within(payload, self.pending.end);
+            self.pending.end += length;
+        }
         self.outer_discard = outer_discard;
+        self.next_size = None;
 
-        // if our last span is incomplete, we can blindly add this as a new span --
-        // no need to attempt parsing it with `DissectHandshakeIter`.
-        //
-        // `coalesce()` will later move this new message to be contiguous with
-        // `_last_incomplete`, and reparse the result.
-        //
-        // we cannot merge these processes, because `coalesce` mutates the underlying
-        // buffer, and `msg` borrows it.
-        if let Some(_last_incomplete) = self
-            .spans
-            .last()
-            .filter(|span| !span.is_complete())
-        {
-            self.spans.push(FragmentSpan {
-                version: msg.version,
-                size: None,
-                bounds: containing_buffer.locate(msg.payload),
-            });
-            return;
+        let pending = &buffer[self.pending.clone()];
+        let mut remaining = pending;
+        // Check the complete flight before yielding its first message, including
+        // a declared size whose payload has yet to arrive.
+        while let Some(length) = handshake_length(remaining) {
+            if length > MAX_HANDSHAKE_SIZE + HANDSHAKE_HEADER_LEN {
+                return Err(InvalidMessage::HandshakePayloadTooLarge);
+            }
+            let Some(rest) = remaining.get(length..) else {
+                break;
+            };
+            remaining = rest;
         }
-
-        // otherwise, we can expect `msg` to contain a handshake header introducing
-        // a new message (and perhaps several of them.)
-        for span in DissectHandshakeIter::new(msg, containing_buffer) {
-            self.spans.push(span);
-        }
+        self.next_size = complete_size(pending);
+        Ok(())
     }
 
-    /// Returns a `BufferProgress` that skips over unprocessed handshake data.
     pub(crate) fn progress(&self) -> BufferProgress {
         BufferProgress::new(self.outer_discard)
     }
 
-    /// Do we have a message ready? ie, would `iter().next()` return `Some`?
     pub(crate) fn has_message_ready(&self) -> bool {
-        match self.spans.first() {
-            Some(span) => span.is_complete(),
-            None => false,
-        }
+        self.next_size.is_some()
     }
 
-    /// Do we have any message data, partial or otherwise?
     pub(crate) fn is_active(&self) -> bool {
-        !self.spans.is_empty()
+        !self.pending.is_empty()
     }
 
-    /// We are "aligned" if there are no pending handshake messages, complete or partial.
     pub(crate) fn is_aligned(&self) -> bool {
-        // If we have any handshake spans, either:
-        // - it is a full pending handshake message, or
-        // - it is not, which means it's a partial fragment
         !self.is_active()
     }
 
-    /// Iterate over the complete messages.
-    pub(crate) fn iter<'a, 'b>(&'a mut self, containing_buffer: &'b [u8]) -> HandshakeIter<'a, 'b> {
+    pub(crate) fn iter<'a, 'b>(&'a mut self, buffer: &'b [u8]) -> HandshakeIter<'a, 'b> {
         HandshakeIter {
             deframer: self,
-            containing_buffer: Delocator::new(containing_buffer),
-            index: 0,
+            buffer,
         }
-    }
-
-    /// Coalesce the handshake portions of the given buffer,
-    /// if needed.
-    ///
-    /// This does nothing if there is nothing to do.
-    ///
-    /// In a normal TLS stream, handshake messages need not be contiguous.
-    /// For example, each handshake message could be delivered in its own
-    /// outer TLS message.  This would mean the handshake messages are
-    /// separated by the outer TLS message headers, and likely also
-    /// separated by encryption overhead (any explicit nonce in front,
-    /// any padding and authentication tag afterwards).
-    ///
-    /// For a toy example of one handshake message in two fragments, and:
-    ///
-    /// - the letter `h` for handshake header octets
-    /// - the letter `H` for handshake payload octets
-    /// - the letter `x` for octets in the buffer ignored by this code,
-    ///
-    /// the buffer and `spans` data structure could look like:
-    ///
-    /// ```text
-    /// 0 1 2 3 4 5 6 7 8 9 a b c d e f 0 1 2 3 4 5 6 7 8 9
-    /// x x x x x h h h h H H H x x x x x H H H H H H x x x
-    ///           '------------'          '----------'
-    ///            |                               |
-    /// spans = [ { bounds = (5, 12),              |
-    ///              size = Some(9), .. },         |
-    ///                                 { bounds = (17, 23), .. } ]
-    /// ```
-    ///
-    /// In this case, `requires_coalesce` returns `Some(0)`.  Then
-    /// `coalesce_one` moves the second range leftwards:
-    ///
-    /// ```text
-    /// 0 1 2 3 4 5 6 7 8 9 a b c d e f 0 1 2 3 4 5 6 7 8 9
-    /// x x x x x h h h h H H H x x x x x H H H H H H x x x
-    ///                         '----------'
-    ///                          ^        '----------'
-    ///                          |         v
-    ///                          '--<---<--'
-    ///                 copy_within(from = (17, 23),
-    ///                             to = (12, 18))
-    /// ```
-    ///
-    /// Leaving the buffer and spans:
-    ///
-    /// ```text
-    /// 0 1 2 3 4 5 6 7 8 9 a b c d e f 0 1 2 3 4 5 6 7 8 9
-    /// x x x x x h h h h H H H H H H H H H x x x x x x x x
-    ///           '------------------------'
-    ///            |
-    /// spans = [ { bounds = (5, 18), size = Some(9), .. } ]
-    /// ```
-    pub(crate) fn coalesce(&mut self, containing_buffer: &mut [u8]) -> Result<(), InvalidMessage> {
-        // Strategy: while there is work to do, scan `spans`
-        // for a pair where the first is not complete.  move
-        // the second down towards the first, then reparse the contents.
-        while let Some(i) = self.requires_coalesce() {
-            self.coalesce_one(i, Coalescer::new(containing_buffer));
-        }
-
-        // check resulting spans pass our imposed length limit
-        match self
-            .spans
-            .iter()
-            .any(|span| span.size.unwrap_or_default() > MAX_HANDSHAKE_SIZE)
-        {
-            true => Err(InvalidMessage::HandshakePayloadTooLarge),
-            false => Ok(()),
-        }
-    }
-
-    /// Within `containing_buffer`, move `span[index+1]` to be contiguous
-    /// with `span[index]`.
-    fn coalesce_one(&mut self, index: usize, mut containing_buffer: Coalescer<'_>) {
-        let second = self.spans.remove(index + 1);
-        let mut first = self.spans.remove(index);
-
-        // move the entirety of `second` to be contiguous with `first`
-        let len = second.bounds.len();
-        let target = Range {
-            start: first.bounds.end,
-            end: first.bounds.end + len,
-        };
-
-        containing_buffer.copy_within(second.bounds, target);
-        let delocator = containing_buffer.delocator();
-
-        // now adjust `first` to cover both
-        first.bounds.end += len;
-
-        // finally, attempt to re-dissect `first`
-        let msg = InboundPlainMessage {
-            typ: ContentType::Handshake,
-            version: first.version,
-            payload: delocator.slice_from_range(&first.bounds),
-        };
-
-        for (i, span) in DissectHandshakeIter::new(msg, &delocator.locator()).enumerate() {
-            self.spans.insert(index + i, span);
-        }
-    }
-
-    /// We require coalescing if any span except the last is not complete.
-    ///
-    /// Returns an index into `spans` for the first non-complete span:
-    /// this will never be the last item.
-    fn requires_coalesce(&self) -> Option<usize> {
-        self.spans
-            .split_last()
-            .and_then(|(_last, elements)| {
-                elements
-                    .iter()
-                    .enumerate()
-                    .find_map(|(i, span)| (!span.is_complete()).then_some(i))
-            })
     }
 }
 
 impl Default for HandshakeDeframer {
     fn default() -> Self {
         Self {
-            // capacity: a typical upper limit on handshake messages in
-            // a single flight
-            spans: Vec::with_capacity(16),
+            pending: 0..0,
+            version: ProtocolVersion::TLSv1_3,
+            next_size: None,
             outer_discard: 0,
         }
     }
 }
 
-struct DissectHandshakeIter<'a, 'b> {
-    version: ProtocolVersion,
-    payload: &'b [u8],
-    containing_buffer: &'a Locator,
-}
-
-impl<'a, 'b> DissectHandshakeIter<'a, 'b> {
-    fn new(msg: InboundPlainMessage<'b>, containing_buffer: &'a Locator) -> Self {
-        Self {
-            version: msg.version,
-            payload: msg.payload,
-            containing_buffer,
-        }
-    }
-}
-
-impl Iterator for DissectHandshakeIter<'_, '_> {
-    type Item = FragmentSpan;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.payload.is_empty() {
-            return None;
-        }
-
-        // If there is not enough data to have a header the length is unknown
-        if self.payload.len() < HANDSHAKE_HEADER_LEN {
-            let buf = mem::take(&mut self.payload);
-            let bounds = self.containing_buffer.locate(buf);
-            return Some(FragmentSpan {
-                version: self.version,
-                size: None,
-                bounds: bounds.clone(),
-            });
-        }
-
-        let (header, rest) = mem::take(&mut self.payload).split_at(HANDSHAKE_HEADER_LEN);
-
-        // safety: header[1..] is exactly 3 bytes, so `u24::read_bytes` cannot fail
-        let size = u24::read_bytes(&header[1..])
-            .unwrap()
-            .into();
-
-        let available = if size < rest.len() {
-            self.payload = &rest[size..];
-            size
-        } else {
-            rest.len()
-        };
-
-        let mut bounds = self.containing_buffer.locate(header);
-        bounds.end += available;
-        Some(FragmentSpan {
-            version: self.version,
-            size: Some(size),
-            bounds: bounds.clone(),
-        })
-    }
-}
-
 pub(crate) struct HandshakeIter<'a, 'b> {
     deframer: &'a mut HandshakeDeframer,
-    containing_buffer: Delocator<'b>,
-    index: usize,
+    buffer: &'b [u8],
 }
 
 impl<'b> Iterator for HandshakeIter<'_, 'b> {
     type Item = (InboundPlainMessage<'b>, usize);
 
     fn next(&mut self) -> Option<Self::Item> {
-        let next_span = self.deframer.spans.get(self.index)?;
-
-        if !next_span.is_complete() {
-            return None;
-        }
-
-        // if this is the last handshake message, then we'll end
-        // up with an empty `spans` and can discard the remainder
-        // of the input buffer.
-        let discard = if self.deframer.spans.len() - 1 == self.index {
+        let length = self.deframer.next_size?;
+        let start = self.deframer.pending.start;
+        let end = start + length;
+        self.deframer.pending.start = end;
+        self.deframer.next_size = complete_size(&self.buffer[self.deframer.pending.clone()]);
+        let discard = if self.deframer.pending.is_empty() {
             mem::take(&mut self.deframer.outer_discard)
         } else {
             0
         };
 
-        self.index += 1;
         Some((
             InboundPlainMessage {
                 typ: ContentType::Handshake,
-                version: next_span.version,
-                payload: self
-                    .containing_buffer
-                    .slice_from_range(&next_span.bounds),
+                version: self.deframer.version,
+                payload: &self.buffer[start..end],
             },
             discard,
         ))
     }
 }
 
-impl Drop for HandshakeIter<'_, '_> {
-    fn drop(&mut self) {
-        self.deframer.spans.drain(..self.index);
-    }
+fn handshake_length(bytes: &[u8]) -> Option<usize> {
+    let header = bytes.get(..HANDSHAKE_HEADER_LEN)?;
+    // The remaining three handshake header bytes carry the body length.
+    let body: usize = u24::read_bytes(&header[1..]).unwrap().into();
+    Some(HANDSHAKE_HEADER_LEN + body)
 }
 
-#[derive(Debug)]
-struct FragmentSpan {
-    /// version taken from containing message.
-    version: ProtocolVersion,
-
-    /// size of the handshake message body (excluding header)
-    ///
-    /// `None` means the size is unknown, because `bounds` is not
-    /// large enough to encompass a whole header.
-    size: Option<usize>,
-
-    /// bounds of the handshake message, including header
-    bounds: Range<usize>,
-}
-
-impl FragmentSpan {
-    /// A `FragmentSpan` is "complete" if its size is known, and its
-    /// bounds exactly encompasses one handshake message.
-    fn is_complete(&self) -> bool {
-        match self.size {
-            Some(sz) => sz + HANDSHAKE_HEADER_LEN == self.bounds.len(),
-            None => false,
-        }
-    }
+fn complete_size(bytes: &[u8]) -> Option<usize> {
+    handshake_length(bytes).filter(|&length| length <= bytes.len())
 }
 
 const HANDSHAKE_HEADER_LEN: usize = 1 + 3;
 
-/// TLS allows for handshake messages of up to 16MB.  We
-/// restrict that to 64KB to limit potential for denial-of-
-/// service.
+/// TLS allows for handshake messages of up to 16MB. We restrict that to 64KB.
 const MAX_HANDSHAKE_SIZE: usize = 0xffff;
 
 #[cfg(test)]
 mod tests {
-    use std::vec;
-
     use super::*;
     use crate::msgs::deframer::DeframerIter;
+    use crate::msgs::deframer::buffers::Locator;
 
-    fn add_bytes(hs: &mut HandshakeDeframer, slice: &[u8], within: &[u8]) {
-        let msg = InboundPlainMessage {
-            typ: ContentType::Handshake,
-            version: ProtocolVersion::TLSv1_3,
-            payload: slice,
-        };
-        let locator = Locator::new(within);
-        let discard = locator.locate(slice).end;
-        hs.input_message(msg, &locator, discard);
+    fn add_bytes(
+        hs: &mut HandshakeDeframer,
+        input: &mut [u8],
+        payload: Range<usize>,
+    ) -> Result<(), InvalidMessage> {
+        let end = payload.end;
+        hs.input_message(ProtocolVersion::TLSv1_3, payload, input, end)
     }
 
     #[test]
-    fn coalesce() {
-        let mut input = vec![0, 0, 0, 0x21, 0, 0, 0, 0, 0x01, 0xff, 0x00, 0x01];
+    fn coalesces_a_split_header_and_preserves_the_following_wire() {
+        let mut input = [0, 0, 0, 0x21, 0, 0, 0, 0, 0x01, 0xff, 0x00, 0x01];
         let mut hs = HandshakeDeframer::default();
-
-        add_bytes(&mut hs, &input[3..4], &input);
-        assert_eq!(hs.requires_coalesce(), None);
-        add_bytes(&mut hs, &input[4..6], &input);
-        assert_eq!(hs.requires_coalesce(), Some(0));
-        add_bytes(&mut hs, &input[8..10], &input);
-        assert_eq!(hs.requires_coalesce(), Some(0));
-
-        std::println!("before: {hs:?}");
-        hs.coalesce(&mut input).unwrap();
-        std::println!("after:  {hs:?}");
+        add_bytes(&mut hs, &mut input, 3..4).unwrap();
+        assert!(!hs.has_message_ready());
+        add_bytes(&mut hs, &mut input, 4..6).unwrap();
+        assert!(!hs.has_message_ready());
+        add_bytes(&mut hs, &mut input, 8..10).unwrap();
 
         let (msg, discard) = hs.iter(&input).next().unwrap();
-        std::println!("msg {msg:?} discard {discard:?}");
         assert_eq!(msg.typ, ContentType::Handshake);
         assert_eq!(msg.version, ProtocolVersion::TLSv1_3);
-        assert_eq!(msg.payload, &[0x21, 0x00, 0x00, 0x01, 0xff]);
-
-        input.drain(..discard);
-        assert_eq!(input, &[0, 1]);
+        assert_eq!(msg.payload, &[0x21, 0, 0, 0x01, 0xff]);
+        assert_eq!(&input[discard..], &[0, 1]);
     }
 
     #[test]
-    fn append() {
-        let mut input = vec![0, 0, 0, 0x21, 0, 0, 5, 0, 0, 1, 2, 3, 4, 5, 0];
+    fn appends_the_payload_of_an_incomplete_message() {
+        let mut input = [0, 0, 0, 0x21, 0, 0, 5, 0, 0, 1, 2, 3, 4, 5, 0];
         let mut hs = HandshakeDeframer::default();
 
-        add_bytes(&mut hs, &input[3..7], &input);
-        add_bytes(&mut hs, &input[9..14], &input);
-        assert_eq!(hs.spans.len(), 2);
+        add_bytes(&mut hs, &mut input, 3..7).unwrap();
+        assert!(!hs.has_message_ready());
+        add_bytes(&mut hs, &mut input, 9..14).unwrap();
 
-        hs.coalesce(&mut input).unwrap();
-        assert_eq!(hs.spans.len(), 1);
-
-        let (msg, discard) = std::dbg!(hs.iter(&input).next().unwrap());
-        assert_eq!(msg.typ, ContentType::Handshake);
-        assert_eq!(msg.version, ProtocolVersion::TLSv1_3);
-        assert_eq!(msg.payload, &[0x21, 0x00, 0x00, 0x05, 1, 2, 3, 4, 5]);
-
-        input.drain(..discard);
-        assert_eq!(input, &[0]);
+        let (msg, discard) = hs.iter(&input).next().unwrap();
+        assert_eq!(msg.payload, &[0x21, 0, 0, 5, 1, 2, 3, 4, 5]);
+        assert_eq!(&input[discard..], &[0]);
     }
 
     #[test]
-    fn coalesce_rejects_excess_size_message() {
-        const X: u8 = 0xff;
-        let mut input = vec![0x21, 0x01, 0x00, X, 0x00, 0xab, X];
+    fn rejects_an_oversized_length_even_when_its_header_is_split() {
+        let mut input = [0x21, 0x01, 0, 0xff, 0, 0xab, 0xff];
         let mut hs = HandshakeDeframer::default();
 
-        // split header over multiple messages, which motivates doing
-        // this check in `coalesce()`
-        add_bytes(&mut hs, &input[0..3], &input);
-        add_bytes(&mut hs, &input[4..6], &input);
-
+        add_bytes(&mut hs, &mut input, 0..3).unwrap();
         assert_eq!(
-            hs.coalesce(&mut input),
-            Err(InvalidMessage::HandshakePayloadTooLarge)
+            add_bytes(&mut hs, &mut input, 4..6),
+            Err(InvalidMessage::HandshakePayloadTooLarge),
         );
     }
 
     #[test]
-    fn iter_only_returns_full_messages() {
-        let input = [0, 0, 0, 0x21, 0, 0, 1, 0xab, 0x21, 0, 0, 1];
-
+    fn iter_only_returns_complete_messages() {
+        let mut input = [0, 0, 0, 0x21, 0, 0, 1, 0xab, 0x21, 0, 0, 1];
         let mut hs = HandshakeDeframer::default();
-
-        add_bytes(&mut hs, &input[3..8], &input);
-        add_bytes(&mut hs, &input[8..12], &input);
+        add_bytes(&mut hs, &mut input, 3..8).unwrap();
+        add_bytes(&mut hs, &mut input, 8..12).unwrap();
 
         let mut iter = hs.iter(&input);
         let (msg, discard) = iter.next().unwrap();
         assert!(iter.next().is_none());
-
-        assert_eq!(msg.typ, ContentType::Handshake);
-        assert_eq!(msg.version, ProtocolVersion::TLSv1_3);
-        assert_eq!(msg.payload, &[0x21, 0x00, 0x00, 0x01, 0xab]);
+        assert_eq!(msg.payload, &[0x21, 0, 0, 1, 0xab]);
         assert_eq!(discard, 0);
+        assert!(hs.is_active());
     }
 
     #[test]
     fn handshake_flight() {
-        // intended to be a realistic example
         let mut input = include_bytes!("../../testdata/handshake-test.1.bin").to_vec();
         let locator = Locator::new(&input);
-
         let mut hs = HandshakeDeframer::default();
-
-        let mut iter = DeframerIter::new(&mut input[..]);
+        let mut records = std::vec::Vec::new();
+        let mut iter = DeframerIter::new(&mut input);
 
         while let Some(message) = iter.next() {
             let plain = message.unwrap().into_plain_message();
-            std::println!("message {plain:?}");
-
-            hs.input_message(plain, &locator, iter.bytes_consumed());
+            records.push((
+                plain.version,
+                locator.locate(plain.payload),
+                iter.bytes_consumed(),
+            ));
         }
 
-        hs.coalesce(&mut input[..]).unwrap();
+        for (version, payload, end) in records {
+            hs.input_message(version, payload, &mut input, end).unwrap();
+        }
 
-        let mut iter = hs.iter(&input[..]);
+        let mut iter = hs.iter(&input);
         for _ in 0..4 {
             let (msg, discard) = iter.next().unwrap();
-            assert!(matches!(
-                msg,
-                InboundPlainMessage {
-                    typ: ContentType::Handshake,
-                    ..
-                }
-            ));
+            assert_eq!(msg.typ, ContentType::Handshake);
             assert_eq!(discard, 0);
         }
-
         let (msg, discard) = iter.next().unwrap();
-        assert!(matches!(
-            msg,
-            InboundPlainMessage {
-                typ: ContentType::Handshake,
-                ..
-            }
-        ));
+        assert_eq!(msg.typ, ContentType::Handshake);
         assert_eq!(discard, 4280);
-        drop(iter);
+        assert!(input[discard..].is_empty());
+    }
 
-        input.drain(0..discard);
-        assert!(input.is_empty());
+    #[test]
+    fn validates_an_entire_packed_flight_before_returning_a_message() {
+        let mut input = [0x21, 0, 0, 0, 0x21, 1, 0, 0];
+        let mut hs = HandshakeDeframer::default();
+        assert_eq!(
+            add_bytes(&mut hs, &mut input, 0..8),
+            Err(InvalidMessage::HandshakePayloadTooLarge),
+        );
+        assert!(!hs.has_message_ready());
+    }
+
+    #[test]
+    fn packed_messages_share_fixed_metadata_and_only_the_last_discards_wire() {
+        let mut input = [0u8; 1024];
+        let mut hs = HandshakeDeframer::default();
+        let len = input.len();
+        add_bytes(&mut hs, &mut input, 0..len).unwrap();
+        let mut iter = hs.iter(&input);
+        for n in 1..=256 {
+            let (msg, discard) = iter.next().unwrap();
+            assert_eq!(msg.payload, &[0, 0, 0, 0]);
+            assert_eq!(discard, if n == 256 { len } else { 0 });
+        }
+        assert!(iter.next().is_none());
+        assert!(!hs.is_active());
     }
 }

@@ -27,14 +27,13 @@ mod connection {
     use crate::client::{ClientConfig, ClientConnectionData};
     use crate::common_state::{CommonState, DEFAULT_BUFFER_LIMIT, Protocol};
     use crate::conn::{ConnectionCore, SideData};
-    use crate::enums::{AlertDescription, ContentType, ProtocolVersion};
+    use crate::enums::{AlertDescription, ProtocolVersion};
     use crate::error::Error;
     use crate::msgs::base::Payload;
-    use crate::msgs::deframer::buffers::{DeframerVecBuffer, Locator};
+    use crate::msgs::deframer::buffers::DeframerVecBuffer;
     use crate::msgs::handshake::{
         ClientExtensionsInput, ServerExtensionsInput, TransportParameters,
     };
-    use crate::msgs::message::InboundPlainMessage;
     use crate::server::{ServerConfig, ServerConnectionData};
     use crate::sync::Arc;
     use crate::vecbuf::ChunkVecBuffer;
@@ -404,19 +403,13 @@ mod connection {
         pub fn read_hs(&mut self, plaintext: &[u8]) -> Result<(), Error> {
             let range = self.deframer_buffer.extend(plaintext);
 
+            let end = range.end;
             self.core.hs_deframer.input_message(
-                InboundPlainMessage {
-                    typ: ContentType::Handshake,
-                    version: ProtocolVersion::TLSv1_3,
-                    payload: &self.deframer_buffer.filled()[range.clone()],
-                },
-                &Locator::new(self.deframer_buffer.filled()),
-                range.end,
-            );
-
-            self.core
-                .hs_deframer
-                .coalesce(self.deframer_buffer.filled_mut())?;
+                ProtocolVersion::TLSv1_3,
+                range,
+                self.deframer_buffer.filled_mut(),
+                end,
+            )?;
 
             self.core
                 .process_new_packets(&mut self.deframer_buffer, &mut self.sendable_plaintext)?;
