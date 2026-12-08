@@ -1,4 +1,3 @@
-#[cfg(test)]
 use oasis7_runtime as runtime;
 use oasis7_simulator::{Action as SimulatorAction, ActionSubmitter};
 #[cfg(test)]
