@@ -155,7 +155,8 @@ fn upkeep_error_order_keeps_treasury_and_activity_checks_after_balances() {
         snapshot.main_token_treasury_balances
     );
     assert_eq!(state.agents[ACTOR].last_active, 2);
-    assert!(state.material_ledgers.is_empty());
+    assert_eq!(state.materials, snapshot.materials);
+    assert_eq!(state.material_ledgers, snapshot.material_ledgers);
     state
         .main_token_treasury_balances
         .insert(ECOSYSTEM.into(), 33);
