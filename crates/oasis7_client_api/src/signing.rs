@@ -199,13 +199,14 @@ impl<'a> From<&'a MainTokenTransfer> for MainTokenTransferSigningData<'a> {
             fee_asset_id: transfer.fee_asset_id.as_deref(),
             application_payload_hash: transfer.application_payload_hash.as_deref(),
             client_request_id: transfer.client_request_id.as_deref(),
-
         }
     }
 }
 
 impl<'a> MainTokenTransferSigningData<'a> {
-    pub(super) fn from_runtime_action(action: &'a oasis7_agent_api::world_action::Action) -> Option<Self> {
+    pub(super) fn from_runtime_action(
+        action: &'a oasis7_agent_api::world_action::Action,
+    ) -> Option<Self> {
         let oasis7_agent_api::world_action::Action::TransferMainToken {
             from_account_id,
             to_account_id,
@@ -259,9 +260,7 @@ impl<'a> MainTokenTransferSigningData<'a> {
             || self.tx_version.is_some()
             || self.tx_type.is_some()
             || self.valid_until_unix_ms.is_some()
-            || self
-                .asset_id
-                .is_some_and(|value| value != "main_token")
+            || self.asset_id.is_some_and(|value| value != "main_token")
             || self.memo.is_some()
     }
 }
@@ -317,7 +316,12 @@ pub fn sign_main_token_transfer(
     signer_public_key_hex: &str,
     signer_private_key_hex: &str,
 ) -> Result<MainTokenActionAuthProof, ClientSigningError> {
-    sign_transfer_borrowed(transfer.into(), account_id, signer_public_key_hex, signer_private_key_hex)
+    sign_transfer_borrowed(
+        transfer.into(),
+        account_id,
+        signer_public_key_hex,
+        signer_private_key_hex,
+    )
 }
 
 pub(super) fn sign_transfer_borrowed(
@@ -516,4 +520,75 @@ fn decode_hex_array<const N: usize>(raw: &str, label: &str) -> Result<[u8; N], C
     let mut fixed = [0_u8; N];
     fixed.copy_from_slice(bytes.as_slice());
     Ok(fixed)
+}
+
+#[cfg(test)]
+mod borrowed_transfer_tests {
+    use super::*;
+    use oasis7_agent_api::world_action::Action;
+
+    #[test]
+    fn runtime_signing_view_borrows_original_transfer_strings() {
+        let action = Action::TransferMainToken {
+            from_account_id: "source".into(),
+            to_account_id: "destination".into(),
+            amount: 7,
+            nonce: 3,
+            asset_id: Some("main_token".into()),
+            memo: Some("borrowed memo".repeat(32)),
+            chain_id: Some("chain".into()),
+            network_id: Some("network".into()),
+            tx_version: Some(2),
+            tx_type: Some("asset_transfer".into()),
+            valid_until_unix_ms: Some(500),
+            max_fee: Some(2),
+            fee_asset_id: Some("main_token".into()),
+            application_payload_hash: Some("payload".into()),
+            client_request_id: Some("request".into()),
+        };
+        let view = MainTokenTransferSigningData::from_runtime_action(&action).unwrap();
+        let Action::TransferMainToken {
+            from_account_id,
+            to_account_id,
+            asset_id,
+            memo,
+            chain_id,
+            network_id,
+            tx_type,
+            fee_asset_id,
+            application_payload_hash,
+            client_request_id,
+            ..
+        } = &action
+        else {
+            unreachable!()
+        };
+        assert_eq!(view.from_account_id.as_ptr(), from_account_id.as_ptr());
+        assert_eq!(view.to_account_id.as_ptr(), to_account_id.as_ptr());
+        for (borrowed, source) in [
+            (view.asset_id, asset_id.as_deref()),
+            (view.memo, memo.as_deref()),
+            (view.chain_id, chain_id.as_deref()),
+            (view.network_id, network_id.as_deref()),
+            (view.tx_type, tx_type.as_deref()),
+            (view.fee_asset_id, fee_asset_id.as_deref()),
+            (
+                view.application_payload_hash,
+                application_payload_hash.as_deref(),
+            ),
+            (view.client_request_id, client_request_id.as_deref()),
+        ] {
+            assert_eq!(borrowed, source);
+            assert_eq!(borrowed.unwrap().as_ptr(), source.unwrap().as_ptr());
+        }
+        assert_eq!(
+            view.signature_prefix(),
+            MAIN_TOKEN_TRANSFER_AUTH_SIGNATURE_V2_PREFIX
+        );
+        assert_eq!(view.amount, 7);
+        assert_eq!(view.nonce, 3);
+        assert_eq!(view.tx_version, Some(2));
+        assert_eq!(view.valid_until_unix_ms, Some(500));
+        assert_eq!(view.max_fee, Some(2));
+    }
 }

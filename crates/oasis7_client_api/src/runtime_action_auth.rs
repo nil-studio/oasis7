@@ -260,8 +260,7 @@ pub fn verify_main_token_runtime_action_auth(
         // runtime-local because the client API deliberately does not model
         // participant signatures or threshold policy.
         if proof.scheme == MainTokenActionAuthScheme::Ed25519 {
-            return verify_transfer_borrowed(transfer, proof)
-                .map_err(map_client_signing_error);
+            return verify_transfer_borrowed(transfer, proof).map_err(map_client_signing_error);
         }
     }
     let account_id =
