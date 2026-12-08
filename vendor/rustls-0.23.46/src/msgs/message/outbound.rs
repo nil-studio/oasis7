@@ -83,8 +83,22 @@ impl<'a> OutboundChunks<'a> {
 
     /// Append all bytes to a vector
     pub fn copy_to_vec(&self, vec: &mut Vec<u8>) {
+        self.for_each_chunk(|chunk| vec.extend_from_slice(chunk));
+    }
+
+    #[cfg(feature = "ring")]
+    pub(crate) fn copy_to_slice(&self, output: &mut [u8]) {
+        let mut written = 0;
+        self.for_each_chunk(|chunk| {
+            let end = written + chunk.len();
+            output[written..end].copy_from_slice(chunk);
+            written = end;
+        });
+    }
+
+    fn for_each_chunk(&self, mut copy: impl FnMut(&[u8])) {
         match *self {
-            Self::Single(chunk) => vec.extend_from_slice(chunk),
+            Self::Single(chunk) => copy(chunk),
             Self::Multiple { chunks, start, end } => {
                 let mut size = 0;
                 for chunk in chunks.iter() {
@@ -96,7 +110,7 @@ impl<'a> OutboundChunks<'a> {
                     }
                     let start = start.saturating_sub(psize);
                     let end = if end - psize < len { end - psize } else { len };
-                    vec.extend_from_slice(&chunk[start..end]);
+                    copy(&chunk[start..end]);
                 }
             }
         }

@@ -154,6 +154,24 @@ pub trait MessageEncrypter: Send + Sync {
         seq: u64,
     ) -> Result<OutboundOpaqueMessage, Error>;
 
+    /// Encrypt and encode one TLS record into caller-provided storage.
+    ///
+    /// The destination includes the record header and must have capacity for
+    /// the full result. The default implementation uses an owned record.
+    fn encrypt_to(
+        &mut self,
+        msg: OutboundPlainMessage<'_>,
+        seq: u64,
+        output: &mut [u8],
+    ) -> Result<usize, Error> {
+        let record = self.encrypt(msg, seq)?.encode();
+        output
+            .get_mut(..record.len())
+            .ok_or(Error::EncryptError)?
+            .copy_from_slice(&record);
+        Ok(record.len())
+    }
+
     /// Return the length of the ciphertext that results from encrypting plaintext of
     /// length `payload_len`
     fn encrypted_payload_len(&self, payload_len: usize) -> usize;
