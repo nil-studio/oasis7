@@ -846,9 +846,7 @@ class TemporaryCryptoRootPairProbe(unittest.TestCase):
                 stack = []
                 witnesses = set()
                 for line in lines:
-                    match = re.match(r'^(\\d+)\\s*(.*)
-    unittest.main()
-, line)
+                    match = re.match(r'^(\d+)\s*(.*)$', line)
                     if not match:
                         continue
                     depth, value = int(match.group(1)), match.group(2)
