@@ -168,15 +168,19 @@ fn qualified_model(root: &Path) -> Result<Model, String> {
     super::key_backend::qualify(root, &mut model)?;
     closed.extend(key_source_ids(&model)?);
     model.graph.audit_closed_effects(closed)?;
-    let qualifiers = model
+    let mut qualifiers = model
         .semantics
         .iter()
         .filter(|(name, _)| name.starts_with("bounded_debug.") || name.starts_with("key_backend."))
         .map(|(name, value)| format!("{name} {}\n", blake3::hash(value.as_bytes()).to_hex()))
         .collect::<String>();
+    let binding = model.graph.digest();
+    qualifiers.push_str(&format!("key_binding.closed_graph_v1 {binding}\n"));
     let path = root.join("tools/action_seed_codegen/owned_graph_contracts.txt");
     if qualifiers != std::fs::read_to_string(path).map_err(|e| e.to_string())? {
-        return Err("owned graph source qualifiers changed; review their pinned contracts".into());
+        return Err(format!(
+            "owned graph source qualifiers changed (binding {binding}); review pinned contracts"
+        ));
     }
     Ok(model)
 }
