@@ -28,18 +28,26 @@ CASES = (('normal', None, False), ('raw_value', 'raw', False),
          ('preserve_order', 'preserve', True), ('arbitrary_precision', 'arbitrary', True),
          ('unknown_rustc', None, True),
          ('raw_float_roundtrip', 'raw,float_roundtrip', False))
+FAST_CASES = (CASES[0], CASES[2], CASES[4])
 REQUIRED_CASES = (CASES[0],)
 _CMD_SPEC = importlib.util.spec_from_file_location(
     'ci_local_check_command', ROOT / 'scripts/ci-local-check-command.py')
 _CMD_MOD = importlib.util.module_from_spec(_CMD_SPEC)
 _CMD_SPEC.loader.exec_module(_CMD_MOD)
 JSON_FEATURES_LOCAL_MANIFESTS = _CMD_MOD.JSON_FEATURES_LOCAL_MANIFESTS
+requires_direct_full_json_features_path = _CMD_MOD.requires_direct_full_json_features_path
 requires_full_json_features_path = _CMD_MOD.requires_full_json_features_path
 
 
-def parse_tier(argv=None) -> str:
+def parse_tier(argv=None, env=None) -> str:
     args = list(sys.argv[1:] if argv is None else argv)
-    if not args or args == ['--tier', 'full']:
+    env = os.environ if env is None else env
+    if not args:
+        if (env.get('OASIS7_LOCAL_CHECK') != '1'
+                and env.get('OASIS7_ACTION_JSON_FEATURES_VERIFIED_TIER') == 'fast'):
+            return 'fast'
+        return 'full'
+    if args == ['--tier', 'full']:
         return 'full'
     if args == ['--tier', 'required']:
         return 'required'
@@ -50,6 +58,8 @@ def parse_tier(argv=None) -> str:
 def cases_for_tier(tier: str):
     if tier == 'required':
         return REQUIRED_CASES
+    if tier == 'fast':
+        return FAST_CASES
     if tier == 'full':
         return CASES
     raise ValueError(f'unsupported json features tier: {tier}')
@@ -233,6 +243,14 @@ def main(argv=None):
                             results.write_text(case_result_files[base_name].read_text())
                         return 1
                     futures = [unknown_future] if unknown_future is not None else []
+                    active_siblings = len(seeded_cases) + (
+                        1 if (unknown_future is not None and not unknown_future.done()) else 0
+                    )
+                    active_workers = min(workers, max(1, active_siblings))
+                    seeded_build_jobs = (
+                        None if active_workers == 1
+                        else max(1, (cpus + active_workers - 1) // active_workers)
+                    )
                     for name, feature, unsupported in seeded_cases:
                         case_dir = parallel_root / name
                         case_dir.mkdir(parents=True, exist_ok=True)
@@ -244,7 +262,7 @@ def main(argv=None):
                                 case_target=case_dir,
                                 wrapper=wrapper,
                                 case_results=case_result_files[name],
-                                build_jobs=build_jobs,
+                                build_jobs=seeded_build_jobs,
                             )
                         )
                     for future in futures:

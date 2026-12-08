@@ -28,6 +28,9 @@ FULL_JSON_FEATURE_CASES = (
     'normal', 'raw_value', 'preserve_order', 'arbitrary_precision',
     'unknown_rustc', 'raw_float_roundtrip',
 )
+FAST_JSON_FEATURE_CASES = (
+    'normal', 'preserve_order', 'unknown_rustc',
+)
 REQUIRED_JSON_FEATURE_CASES = ('normal',)
 JSON_FEATURES_LOCAL_MANIFESTS = frozenset(
     f'crates/{package}/Cargo.toml'
@@ -45,28 +48,35 @@ JSON_FEATURES_LOCAL_MANIFESTS = frozenset(
 )
 
 
-JSON_FEATURES_EXACT_ESCALATION_PATHS = frozenset((
-    'Cargo.toml',
+JSON_FEATURES_DIRECT_EXACT_ESCALATION_PATHS = frozenset((
     'Cargo.lock',
     'rust-toolchain.toml',
     '.cargo/config',
     '.cargo/config.toml',
     'build.rs',
+    'scripts/ci-tests.sh',
+    'scripts/ci-local-check-command.py',
+    'scripts/check-local.py',
     'crates/oasis7_world_state/src/control_page_cbor.rs',
     'crates/oasis7_world_state/src/control_page_read.rs',
     'crates/oasis7_world_state/src/indexed_actions.rs',
     'crates/oasis7_world_state/src/world_event_reader.rs',
     'crates/oasis7_world_state/src/rules.rs',
 ))
-JSON_FEATURES_ESCALATION_PREFIXES = (
+JSON_FEATURES_EXACT_ESCALATION_PATHS = JSON_FEATURES_DIRECT_EXACT_ESCALATION_PATHS | frozenset((
+    'Cargo.toml',
+))
+JSON_FEATURES_DIRECT_ESCALATION_PREFIXES = (
     'tools/action_seed_codegen/',
-    'scripts/',
-    '.github/',
     'crates/oasis7_world_state/src/action_reader',
     'crates/oasis7_world_state/src/module_output_wire',
     'crates/oasis7_world_state/src/rule_json_reader',
     'crates/oasis7_agent_api/src/world_action/test_data/',
     'fixtures/action_serde_v2/',
+)
+JSON_FEATURES_ESCALATION_PREFIXES = JSON_FEATURES_DIRECT_ESCALATION_PREFIXES + (
+    'scripts/',
+    '.github/',
 )
 
 
@@ -83,6 +93,18 @@ def _normalize_repo_path(path):
             or '/./' in f'/{normalized}/' or '/../' in f'/{normalized}/'):
         return None
     return normalized
+
+
+def requires_direct_full_json_features_path(path):
+    normalized = _normalize_repo_path(path)
+    if normalized is None:
+        return True
+    if (normalized in JSON_FEATURES_DIRECT_EXACT_ESCALATION_PATHS
+            or normalized in JSON_FEATURES_LOCAL_MANIFESTS):
+        return True
+    if normalized.endswith(('/Cargo.lock', '/build.rs')):
+        return True
+    return normalized.startswith(JSON_FEATURES_DIRECT_ESCALATION_PREFIXES)
 
 
 def requires_full_json_features_path(path):
