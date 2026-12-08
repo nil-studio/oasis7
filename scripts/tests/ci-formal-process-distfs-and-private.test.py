@@ -366,6 +366,9 @@ for arg in "$@"; do
   args_json+="${sep}\\"${s}\\""; sep=", "
 done
 printf '[%s]\\n' "$args_json" >> "$CARGO_LOG"
+if [[ "${1:-}" == metadata ]]; then
+  echo '{"workspace_members":["p"],"packages":[{"id":"p","name":"fixture"}]}'
+fi
 if [[ "${1:-}" == "clippy" && -n "${FAIL_CLIPPY_PACKAGE:-}" ]]; then
   args=("$@")
   for (( i = 0; i + 1 < ${#args[@]}; i++ )); do
@@ -533,6 +536,9 @@ for arg in "$@"; do
   args_json+="${sep}\\"${s}\\""; sep=", "
 done
 printf '[%s]\\n' "$args_json" >> "$CARGO_LOG"
+if [[ "${1:-}" == metadata ]]; then
+  echo '{"workspace_members":["p"],"packages":[{"id":"p","name":"fixture"}]}'
+fi
 if [[ "${1:-}" == "${FAIL_NAMED_COMMAND:-}" && -n "${1:-}" ]]; then
   args=("$@")
   for (( i = 0; i + 1 < ${#args[@]}; i++ )); do
