@@ -360,19 +360,32 @@ fn build_main_token_action_signing_payload(
         return build_transfer_signing_payload_borrowed(transfer, account_id, public_key)
             .map_err(map_client_signing_error);
     }
-    let envelope = MainTokenActionSigningEnvelope {
-        version: MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION,
-        operation: main_token_action_operation(action)?,
-        account_id,
-        public_key,
-        action: build_main_token_action_signing_action(action)?,
-    };
+    let envelope = main_token_signing_envelope(action, account_id, public_key)?;
     serde_json::to_vec(&envelope).map_err(|err| {
         MainTokenActionAuthError::InvalidRequest(format!(
             "encode main token auth signing payload failed: {err}"
         ))
     })
 }
+
+fn main_token_signing_envelope<'a>(
+    action: &'a runtime::Action,
+    account_id: &'a str,
+    public_key: &'a str,
+) -> Result<MainTokenActionSigningEnvelope<'a>, MainTokenActionAuthError> {
+    Ok(MainTokenActionSigningEnvelope {
+        version: MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION,
+        operation: main_token_action_operation(action)?,
+        account_id,
+        public_key,
+        action: build_main_token_action_signing_action(action)?,
+    })
+}
+
+// Dark #8337: paid signing DATA image; verifier and Node integration follow.
+#[path = "runtime_action_auth_paid_image.rs"]
+mod paid_image;
+pub use paid_image::{PaidMainTokenSigningImageV1, build_paid_main_token_signing_image_v1};
 
 fn build_main_token_action_signing_action(
     action: &runtime::Action,
