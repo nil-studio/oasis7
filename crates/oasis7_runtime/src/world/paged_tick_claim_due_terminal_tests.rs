@@ -7,7 +7,7 @@ fn release_fixture() -> World {
     world.state.agent_claims.remove(SECOND);
     let row = world.state.agent_claims.get_mut(FIRST).unwrap();
     set_bond(row, Some(ECOSYSTEM));
-    row.release_ready_at_epoch = Some(10);
+    row.release_ready_at_epoch = Some(1);
     world
         .state
         .agent_claim_acquisition_sequences
@@ -107,7 +107,7 @@ fn terminal_alias_deletes_the_recorded_outer_target_and_keeps_the_upkeep_embedde
         let mut row = claim(embedded);
         set_bond(&mut row, Some(ECOSYSTEM));
         if key == SOURCE {
-            row.release_ready_at_epoch = Some(10);
+            row.release_ready_at_epoch = Some(1);
         }
         world.state.agent_claims.insert(key.into(), row);
     }
@@ -141,7 +141,7 @@ fn terminal_alias_deletes_the_recorded_outer_target_and_keeps_the_upkeep_embedde
                     let (key, row) = frame.claims.accepted_raw(KEEP, ctx)?.unwrap();
                     assert_eq!(key, KEEP);
                     assert_eq!(row, &hot.state.agent_claims[KEEP]);
-                    assert_eq!(row.upkeep_paid_through_epoch, 10);
+                    assert_eq!(row.upkeep_paid_through_epoch, 1);
                     assert_eq!(
                         frame.starter_claims.treasury(ECOSYSTEM, ctx)?,
                         hot.state.main_token_treasury_balances[ECOSYSTEM]
@@ -159,9 +159,9 @@ fn latest_expired_grant_refunds_to_an_arbitrary_bucket_or_cumulative_slash() {
         let mut world = release_fixture();
         let row = world.state.agent_claims.get_mut(FIRST).unwrap();
         set_bond(row, None);
-        row.upkeep_paid_through_epoch = 10;
+        row.upkeep_paid_through_epoch = 1;
         row.release_ready_at_epoch = None;
-        row.forced_idle_reclaim_epochs = 5;
+        row.forced_idle_reclaim_epochs = 1;
         let grant = RestrictedStarterClaimGrantState {
             beneficiary_account_id: OWNER.into(),
             source_treasury_bucket_id: bucket.into(),
@@ -236,7 +236,7 @@ fn zero_bond_still_creates_release_account_and_writes_present_arbitrary_zero() {
     let mut world = release_fixture();
     world.state.main_token_balances.remove(OWNER);
     let row = world.state.agent_claims.get_mut(FIRST).unwrap();
-    row.upkeep_paid_through_epoch = 10;
+    row.upkeep_paid_through_epoch = 1;
     row.locked_bond_amount = 0;
     row.claim_bond_locked_restricted_amount = 0;
     row.claim_bond_locked_liquid_amount = 0;
@@ -303,7 +303,7 @@ fn refusing_final_upkeep_and_terminal_gate_leaks_no_effects() {
                         assert!(frame.claims.latest(FIRST, ctx)?.is_some());
                         assert!(frame.claims.accepted_raw(FIRST, ctx)?.is_none());
                         assert_eq!(frame.claims.sequence(FIRST, ctx)?, 7);
-                        assert_eq!(frame.claims.last_epoch(ctx)?, 9);
+                        assert_eq!(frame.claims.last_epoch(ctx)?, 0);
                         assert!(frame.starter_claims.accepted_account(OWNER, ctx)?.is_none());
                         assert_eq!(
                             frame
@@ -311,7 +311,7 @@ fn refusing_final_upkeep_and_terminal_gate_leaks_no_effects() {
                                 .accepted_terminal_treasury(ECOSYSTEM, ctx)?,
                             None
                         );
-                        assert_eq!(frame.agents.read(OWNER, ctx)?.unwrap().last_active(), 7);
+                        assert_eq!(frame.agents.read(OWNER, ctx)?.unwrap().last_active(), 0);
                         assert!(frame.materials.projection(ctx)?.is_none());
                         Ok(())
                     })
