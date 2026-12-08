@@ -16,6 +16,7 @@ fn bounded_root_set_digest_cold_cache() {
             .env(CHILD, "1")
             .env("O7_BOUNDED_ROOT_EMPTY", &roots.state[0].node_root)
             .env("O7_BOUNDED_ROOT_EXPECTED", hex::encode(roots.digest().unwrap()))
+            .env("O7_BOUNDED_ROOT_WIRE",hex::encode(roots.canonical_bytes().unwrap()))
             .env("O7_BOUNDED_ROOT_WIRE_LEN", roots.canonical_bytes().unwrap().len().to_string())
             .output()
             .unwrap();
@@ -45,6 +46,22 @@ fn bounded_root_set_digest_cold_cache() {
         .unwrap()
         .parse()
         .unwrap();
+    let wire = hex::decode(std::env::var("O7_BOUNDED_ROOT_WIRE").unwrap()).unwrap();
+    let decoded = RootSetV1::from_canonical_bytes_bounded_with_work(
+        &wire,
+        &memory,
+        MemoryClass::Ordinary,
+        &mut |_, _| Ok(()),
+    )
+    .unwrap();
+    assert_eq!(&*decoded, &roots);
+    assert_eq!(
+        memory.used(),
+        std::mem::size_of::<RootSetV1>() + decoded.heap_bytes()
+    );
+    assert!(!StateRootV1::empty_cache_is_initialized());
+    drop(decoded);
+    assert_eq!(memory.used(), 0);
     let mut fees = Vec::new();
     let digest = roots
         .digest_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |_, _| {
@@ -275,6 +292,100 @@ fn bounded_canonical_bytes_cancellation_preserves_cause_and_refunds_every_phase(
             Err(ExecutionError::ResourceLimited("wire cancelled"))
         ));
         assert_eq!(calls, stop);
+        assert_eq!(memory.used(), 0);
+    }
+}
+
+#[test]
+fn bounded_root_decode_original_wire_and_owned_capacity_for_all_namespaces() {
+    for nonempty in [false, true] {
+        let mut root = RootSetV1::empty("é".repeat(128), [7; 32]).unwrap();
+        if nonempty {
+            for (i, state) in root.state.iter_mut().enumerate() {
+                state.node_root = hex::encode(blake3::hash(&[i as u8]).as_bytes());
+                state.leaf_count = i as u64 + 1;
+            }
+        }
+        let wire = root.canonical_bytes().unwrap();
+        let memory = MemoryBudget::new(64 * 1024, 0).unwrap();
+        let decoded = RootSetV1::from_canonical_bytes_bounded_with_work(
+            &wire,
+            &memory,
+            MemoryClass::Ordinary,
+            &mut |_, _| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(*decoded, RootSetV1::from_canonical_bytes(&wire).unwrap());
+        assert_eq!(
+            decoded.reserved_bytes(),
+            std::mem::size_of::<RootSetV1>() + decoded.heap_bytes()
+        );
+        assert_eq!(memory.used(), decoded.reserved_bytes());
+        drop(decoded);
+        assert_eq!(memory.used(), 0);
+    }
+}
+#[test]
+fn bounded_root_decode_n_minus_one_and_cancel_all_calls_preserve_typed_cause_refund() {
+    let root = RootSetV1::empty("decode-root".into(), [3; 32]).unwrap();
+    let wire = root.canonical_bytes().unwrap();
+    let short = MemoryBudget::new(64 * 1024 - 1, 0).unwrap();
+    assert!(matches!(
+        RootSetV1::from_canonical_bytes_bounded_with_work(
+            &wire,
+            &short,
+            MemoryClass::Ordinary,
+            &mut |_, _| Ok(())
+        ),
+        Err(ExecutionError::Memory(_))
+    ));
+    assert_eq!(short.used(), 0);
+    let memory = MemoryBudget::new(64 * 1024, 0).unwrap();
+    let mut total = 0;
+    drop(
+        RootSetV1::from_canonical_bytes_bounded_with_work(
+            &wire,
+            &memory,
+            MemoryClass::Ordinary,
+            &mut |_, _| {
+                total += 1;
+                Ok(())
+            },
+        )
+        .unwrap(),
+    );
+    for stop in 1..=total {
+        let mut calls = 0;
+        let result = RootSetV1::from_canonical_bytes_bounded_with_work(
+            &wire,
+            &memory,
+            MemoryClass::Ordinary,
+            &mut |_, _| {
+                calls += 1;
+                if calls == stop {
+                    Err(ExecutionError::Tree("decode original cause".into()))
+                } else {
+                    Ok(())
+                }
+            },
+        );
+        assert!(
+            matches!(&result,Err(ExecutionError::Tree(cause)) if cause=="decode original cause")
+        );
+        drop(result);
+        assert_eq!(calls, stop);
+        assert_eq!(memory.used(), 0);
+    }
+    for invalid in [&wire[..wire.len() - 1], b"wrong-root".as_slice()] {
+        assert!(
+            RootSetV1::from_canonical_bytes_bounded_with_work(
+                invalid,
+                &memory,
+                MemoryClass::Ordinary,
+                &mut |_, _| Ok(())
+            )
+            .is_err()
+        );
         assert_eq!(memory.used(), 0);
     }
 }

@@ -123,10 +123,15 @@ impl PreparedOriginalFrame {
                         && r.commit_tick.get() == view.commit_tick
                         && r.original_intent_digest == op.original_digest
                 }
-                (StageS1OriginalKind::Register, StageS1OperationReceipt::Register(r))
-                | (StageS1OriginalKind::Revoke, StageS1OperationReceipt::Revoke(r)) => {
+                (StageS1OriginalKind::Register, StageS1OperationReceipt::Register(r)) => {
                     r.actor_pubkey == op.actor_pubkey
                         && r.session_epoch == op.session_epoch
+                        && r.commit_tick.get() == view.commit_tick
+                        && !r.repeated
+                }
+                (StageS1OriginalKind::Revoke, StageS1OperationReceipt::Revoke(r)) => {
+                    r.actor_pubkey == op.actor_pubkey
+                        && Some(r.session_epoch) == op.session_epoch.checked_add(1)
                         && r.commit_tick.get() == view.commit_tick
                         && !r.repeated
                 }

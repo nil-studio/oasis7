@@ -133,16 +133,21 @@ fn cold_scan_uses_continuous_work_and_rejects_foreign_fence() {
             })
             .is_err()
     );
+    // Use an independent live writer: a foreign-fence failure may already
+    // poison the first owner and must not manufacture a work-exhaustion pass.
+    let fresh = Fixture::new();
+    let mut live = committed(&fresh);
     let mut budget = work();
     budget.frames = 0;
-    assert!(
-        writer
-            .scan_committed(&memory, &mut budget, WalFence::Local(&f.lock), |_| {
-                calls += 1;
-                Ok([0; 32])
-            })
-            .is_err()
-    );
+    let error = live
+        .scan_committed(&memory, &mut budget, WalFence::Local(&fresh.lock), |_| {
+            calls += 1;
+            Ok([0; 32])
+        })
+        .err()
+        .unwrap();
+    assert_eq!(error.to_string(), "WAL recovery work exhausted");
+    assert!(!live.is_poisoned());
     assert_eq!(calls, 0);
     assert_eq!(memory.used(), 0);
 }

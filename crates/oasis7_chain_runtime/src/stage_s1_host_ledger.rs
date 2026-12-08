@@ -52,6 +52,14 @@ pub(crate) struct HostLedger {
     hash: [u8; 32],
     world: [u8; 16],
 }
+/// One authenticated original identity and exact bytes, never a watermark proof.
+pub(crate) struct OriginalQuery<'a> {
+    pub(crate) kind: StageS1OriginalKind,
+    pub(crate) actor: [u8; 32],
+    pub(crate) epoch: u32,
+    pub(crate) sequence: u64,
+    pub(crate) original: &'a [u8],
+}
 pub(crate) enum IntentLookup {
     Fresh,
     Cached(IntentReceipt),
@@ -64,6 +72,9 @@ struct PaidAdditions {
 }
 pub(crate) struct PreparedHostLedger<'a> {
     frame: PreparedOriginalFrame,
+    state: PreparedHostLedgerState<'a>,
+}
+pub(crate) struct PreparedHostLedgerState<'a> {
     table: PreparedDedupBatch<'a>,
     warm: &'a mut WarmRing,
     root: &'a mut [u8; 32],
@@ -108,6 +119,8 @@ impl HostLedger {
     ) -> io::Result<IntentLookup> {
         // The actual signed original/live registry must already be rechecked by
         // the sole writer. A watermark alone is never a historical ACK proof.
+        ctx.charge_work(1, (2 * (16 + 32 + 32) + "oasis7.dedup.key.v1".len()) as u64)
+            .map_err(io::Error::other)?;
         let decision = self.table.classify_metered(
             &actor_key_digest(self.world, actor),
             epoch,
@@ -150,13 +163,16 @@ impl HostLedger {
         writer: &mut oasis7_runtime::stage_s1::anchored_writer::AnchoredWriter,
         work: &mut oasis7_runtime::stage_s1::anchored_writer::AnchorRecoveryWork,
         fence: oasis7_runtime::stage_s1::anchored_writer::WalFence<'_>,
-        kind: StageS1OriginalKind,
-        actor: [u8; 32],
-        epoch: u32,
-        sequence: u64,
-        original: &[u8],
+        query: OriginalQuery<'_>,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> io::Result<Option<OwnedReceipt>> {
+        let OriginalQuery {
+            kind,
+            actor,
+            epoch,
+            sequence,
+            original,
+        } = query;
         use crate::stage_s1_cold_proof::{ColdOperation, SealedOriginal, build};
         let memory = ctx.memory_budget().clone();
         // Actual owned layout: inner bytes <= frame; all decoded original
@@ -226,6 +242,31 @@ impl HostLedger {
         view: &StageS1OriginalCommitView<'_>,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> io::Result<PreparedHostLedger<'a>> {
+        let frame = PreparedOriginalFrame::encode(view, self.hash, ctx)?;
+        let state = self.prepare_state(view, frame.ledger_hash, ctx)?;
+        Ok(PreparedHostLedger { frame, state })
+    }
+    pub(crate) fn prepare_replay<'a, C: FnMut() -> bool>(
+        &'a mut self,
+        record: &crate::stage_s1_replay_record::OriginalReplayRecord,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedHostLedgerState<'a>, crate::stage_s1_replay_record::ReplayRecordError> {
+        use crate::stage_s1_replay_record::ReplayRecordError;
+        let sealed = record.projection.value();
+        record.with_view(ctx, move |view, ctx| {
+            if self.hash != sealed.sealed.parent {
+                return Err(ReplayRecordError::Invalid("replay ledger parent"));
+            }
+            self.prepare_state(&view, sealed.sealed.hash, ctx)
+                .map_err(ReplayRecordError::Ledger)
+        })
+    }
+    fn prepare_state<'a, C: FnMut() -> bool>(
+        &'a mut self,
+        view: &StageS1OriginalCommitView<'_>,
+        hash: [u8; 32],
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> io::Result<PreparedHostLedgerState<'a>> {
         if view.operations.len() > 128 {
             return Err(invalid());
         }
@@ -254,6 +295,8 @@ impl HostLedger {
         for op in view.operations {
             let receipt = match op.receipt {
                 StageS1OperationReceipt::Intent(r) => {
+                    ctx.charge_work(1, (2 * (16 + 32 + 32) + "oasis7.dedup.key.v1".len()) as u64)
+                        .map_err(io::Error::other)?;
                     slots[slot_count] = DedupSlot64 {
                         last_seq: r.client_seq.get(),
                         session_epoch: r.session_epoch,
@@ -295,15 +338,12 @@ impl HostLedger {
             entries: additions,
             _allocation: additions_fee,
         };
-        let frame = PreparedOriginalFrame::encode(view, self.hash, ctx)?;
-        let hash = frame.ledger_hash;
         let table = self.table.prepare_publish_batch(
             &slots[..slot_count],
             &memory,
             &mut |visits, bytes| ctx.charge_work(visits, bytes).map_err(io::Error::other),
         )?;
-        Ok(PreparedHostLedger {
-            frame,
+        Ok(PreparedHostLedgerState {
             table,
             warm: &mut self.warm,
             root: &mut self.hash,
@@ -317,8 +357,13 @@ impl PreparedHostLedger<'_> {
         &self.frame.frame
     }
     pub(crate) fn ledger_hash(&self) -> [u8; 32] {
-        self.hash
+        self.state.hash
     }
+    pub(crate) fn install(self) {
+        self.state.install();
+    }
+}
+impl PreparedHostLedgerState<'_> {
     /// Called only after the real Runtime candidate and WAL commit succeed.
     /// All Vec capacity and physical original allocations were prepared above.
     pub(crate) fn install(mut self) {

@@ -214,6 +214,12 @@ impl StateRootV1 {
     }
 
     pub fn from_canonical_bytes(bytes: &[u8]) -> Result<Self, String> {
+        Self::from_canonical_bytes_using_empty_root(bytes, None)
+    }
+    pub(crate) fn from_canonical_bytes_using_empty_root(
+        bytes: &[u8],
+        empty: Option<&str>,
+    ) -> Result<Self, String> {
         const MAGIC: &[u8] = b"oasis7.iws.state-root.v1\0";
         if !bytes.starts_with(MAGIC) || bytes.len() != MAGIC.len() + 46 {
             return Err("state root format/length".into());
@@ -228,7 +234,7 @@ impl StateRootV1 {
             leaf_count: u64::from_be_bytes(body[6..14].try_into().map_err(|_| "state root count")?),
             node_root: hex::encode(&body[14..46]),
         };
-        root.validate()?;
+        root.validate_using_empty_root(empty)?;
         Ok(root)
     }
 

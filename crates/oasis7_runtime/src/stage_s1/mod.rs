@@ -5,3 +5,5 @@ pub mod host_contract;
 pub mod seam;
 
 pub mod prepared_batch;
+
+pub mod owned_event_rows;

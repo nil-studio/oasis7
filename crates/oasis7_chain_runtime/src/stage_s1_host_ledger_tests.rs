@@ -75,6 +75,8 @@ enum Bank {
     Normal,
     DropAfterSync,
     InvalidTyped,
+    Revoke,
+    ReplayData,
 }
 #[test]
 fn host_data_abort_durable_install_and_exact_cold_receipt_refund() {
@@ -87,6 +89,14 @@ fn durable_endpoint_without_live_install_poison_closes_next_commit() {
 #[test]
 fn crc_guard_valid_but_invalid_inner_typed_record_poison_closes_writer() {
     bank(Bank::InvalidTyped);
+}
+#[test]
+fn real_signed_revoke_receipt_uses_result_epoch_without_touching_intent_sequence() {
+    bank(Bank::Revoke);
+}
+#[test]
+fn full_replay_data_moves_the_actual_event_graph_and_prepares_ledger_without_new_frame() {
+    bank(Bank::ReplayData);
 }
 fn bank(case: Bank) {
     let f = Fixture::new();
@@ -108,10 +118,33 @@ fn bank(case: Bank) {
     };
     cert.sign(&key).unwrap();
     cert.verify(1, 0, 1, 0).unwrap();
-    let original = cert.encode();
+    let (original, kind, result_epoch, nonce) = if matches!(case, Bank::Revoke) {
+        let mut registry =
+            oasis7_world_state::session_delegation::SessionDelegationRegistry::default();
+        registry.register(world, &cert.encode(), 1).unwrap();
+        let mut revoke = oasis7_proto::orthogonal_intent::SessionRevocation {
+            world_id: world,
+            actor_id: actor,
+            revoked_epoch: 0,
+            revocation_nonce: 1,
+            signature: [0; 64],
+        };
+        revoke.sign(&key).unwrap();
+        let original = revoke.encode().to_vec();
+        let outcome = registry.revoke(world, &original).unwrap();
+        assert_eq!(outcome.result_epoch, 1);
+        (
+            original,
+            StageS1OriginalKind::Revoke,
+            outcome.result_epoch,
+            1,
+        )
+    } else {
+        (cert.encode(), StageS1OriginalKind::Register, 0, 0)
+    };
     let receipt = AuthorityOperation {
         actor_pubkey: actor,
-        session_epoch: 0,
+        session_epoch: result_epoch,
         commit_tick: 1.into(),
         receipt_hash: [3; 32],
         repeated: false,
@@ -119,19 +152,38 @@ fn bank(case: Bank) {
     // Real RootSet codec DATA fixture; no Runtime owner or business installation
     // is represented by this test. Full E/Host integration remains separate.
     let roots = RootSetV1::empty("world".into(), [9; 32]).unwrap();
+    let events = if matches!(case, Bank::ReplayData) {
+        vec![oasis7_runtime::WorldEvent {
+            id: 1,
+            time: 10,
+            caused_by: None,
+            body: oasis7_runtime::WorldEventBody::CapabilityAuthorization(
+                oasis7_runtime::CapabilityAuthorizationEvent::SessionDelegationRegistered {
+                    certificate_bytes: original.clone(),
+                    host_tick: 1,
+                },
+            ),
+        }]
+    } else {
+        vec![]
+    };
     let operation = StageS1OperationCommitView {
         original: StageS1Original {
-            kind: StageS1OriginalKind::Register,
+            kind,
             bytes: &original,
         },
         original_digest: *blake3::hash(&original).as_bytes(),
         ordinal: 0,
         actor_pubkey: actor,
         session_epoch: 0,
-        sequence_or_nonce: 0,
-        event_range: 0..0,
+        sequence_or_nonce: nonce,
+        event_range: 0..events.len(),
         actual_spend: 0,
-        receipt: StageS1OperationReceipt::Register(&receipt),
+        receipt: if kind == StageS1OriginalKind::Revoke {
+            StageS1OperationReceipt::Revoke(&receipt)
+        } else {
+            StageS1OperationReceipt::Register(&receipt)
+        },
     };
     let operations = [operation];
     let consumed = Default::default();
@@ -144,9 +196,9 @@ fn bank(case: Bank) {
         legacy_state_root: "state",
         legacy_authorization_root: "auth",
         legacy_receipts_root: "receipts",
-        events: &[],
+        events: &events,
         operations: &operations,
-        tail_range: 0..0,
+        tail_range: events.len()..events.len(),
         consumed: &consumed,
     };
     let memory = MemoryBudget::new(32 << 20, 0).unwrap();
@@ -206,11 +258,13 @@ fn bank(case: Bank) {
                 &mut writer,
                 &mut scan,
                 f.fence(),
-                StageS1OriginalKind::Register,
-                actor,
-                0,
-                0,
-                &original,
+                OriginalQuery {
+                    kind: kind,
+                    actor,
+                    epoch: 0,
+                    sequence: nonce,
+                    original: &original,
+                },
                 &mut ctx,
             )
             .err()
@@ -223,6 +277,47 @@ fn bank(case: Bank) {
         assert!(ctx.is_poisoned());
         return;
     }
+    let decoded = if matches!(case, Bank::ReplayData) {
+        // Independent structural oracle establishes the producer's exact inner
+        // depth. The sealed bstr wrapper must not add an artificial extra level.
+        let serde_cbor::Value::Array(outer) =
+            serde_cbor::from_slice(&ready.frame().payload).unwrap()
+        else {
+            panic!("sealed")
+        };
+        let serde_cbor::Value::Bytes(inner) = &outer[1] else {
+            panic!("inner")
+        };
+        let shape = oasis7_proto::cbor_decode_preflight::preflight_definite_cbor_v1(
+            inner,
+            &mut oasis7_proto::cbor_decode_preflight::CborPreflightWorkV1 {
+                bytes_remaining: 1 << 24,
+                values_remaining: 1 << 24,
+                max_depth: 64,
+            },
+            || false,
+        )
+        .unwrap();
+        let mut depth_io = ValueIoBudget {
+            nodes_remaining: 0,
+            read_bytes_remaining: 0,
+            write_bytes_remaining: 0,
+        };
+        let mut budget = work();
+        budget.max_depth = shape.max_depth;
+        let mut depth_ctx =
+            ControlPageContext::new(&memory, &mut depth_io, budget, 10_000, || false).unwrap();
+        Some(
+            crate::stage_s1_replay_record::OriginalReplayRecord::decode(
+                ready.frame(),
+                8 << 20,
+                &mut depth_ctx,
+            )
+            .unwrap(),
+        )
+    } else {
+        None
+    };
     writer
         .commit(ready.frame(), ready.ledger_hash(), f.fence())
         .unwrap();
@@ -240,11 +335,13 @@ fn bank(case: Bank) {
                     &mut writer,
                     &mut scan,
                     f.fence(),
-                    StageS1OriginalKind::Register,
-                    actor,
-                    0,
-                    0,
-                    &original,
+                    OriginalQuery {
+                        kind: StageS1OriginalKind::Register,
+                        actor,
+                        epoch: 0,
+                        sequence: 0,
+                        original: &original
+                    },
                     &mut ctx
                 )
                 .is_err()
@@ -259,6 +356,50 @@ fn bank(case: Bank) {
         return;
     }
     ready.install();
+    if let Some(decoded) = decoded {
+        let mut replay_ledger = HostLedger::new(world, &mut ctx).unwrap();
+        let before = memory.used();
+        let state = replay_ledger.prepare_replay(&decoded, &mut ctx).unwrap();
+        // Only the actual one-slot candidate and its exact original bytes remain:
+        // no new canonical/WalFrame buffer or writer-copy reservation exists.
+        assert_eq!(
+            memory.used() - before,
+            size_of::<Option<WarmProof>>() + original.len()
+        );
+        state.install();
+        assert_eq!(replay_ledger.hash, ledger.hash);
+        drop(replay_ledger);
+        let pointer = match &decoded.events.as_slice()[0].body {
+            oasis7_runtime::WorldEventBody::CapabilityAuthorization(
+                oasis7_runtime::CapabilityAuthorizationEvent::SessionDelegationRegistered {
+                    certificate_bytes,
+                    ..
+                },
+            ) => certificate_bytes.as_ptr(),
+            _ => panic!("actual event graph"),
+        };
+        let rows = decoded
+            .consume(&mut ctx, |meta, rows, _ctx| {
+                let borrowed = meta.with_events(rows.as_slice());
+                assert_eq!(borrowed.events, events.as_slice());
+                let actual = match &rows.as_slice()[0].body {
+                    oasis7_runtime::WorldEventBody::CapabilityAuthorization(
+                        oasis7_runtime::CapabilityAuthorizationEvent::SessionDelegationRegistered {
+                            certificate_bytes,
+                            ..
+                        },
+                    ) => certificate_bytes.as_ptr(),
+                    _ => panic!("actual event graph"),
+                };
+                assert_eq!(actual, pointer, "same paid graph moved, never cloned");
+                Ok(rows)
+            })
+            .unwrap();
+        assert_eq!(rows.as_slice(), events.as_slice());
+        drop(rows);
+        assert_eq!(memory.used(), baseline + original.len());
+        return;
+    }
     assert_eq!(memory.used(), baseline + original.len());
     let retained = memory.used();
     let mut scan = AnchorRecoveryWork {
@@ -271,16 +412,22 @@ fn bank(case: Bank) {
             &mut writer,
             &mut scan,
             f.fence(),
-            StageS1OriginalKind::Register,
-            actor,
-            0,
-            0,
-            &original,
+            OriginalQuery {
+                kind: kind,
+                actor,
+                epoch: 0,
+                sequence: nonce,
+                original: &original,
+            },
             &mut ctx,
         )
         .unwrap()
         .unwrap();
-    assert!(matches!(result,OwnedReceipt::Register(r) if r==receipt));
+    assert!(matches!(result,OwnedReceipt::Register(r)|OwnedReceipt::Revoke(r) if r==receipt));
+    assert!(
+        ledger.table.slots().is_empty(),
+        "authority nonce/epoch must not enter Intent sequence table"
+    );
     assert_eq!(memory.used(), retained);
     let mut different = original.clone();
     different[0] ^= 1;
@@ -295,11 +442,13 @@ fn bank(case: Bank) {
                 &mut writer,
                 &mut scan,
                 f.fence(),
-                StageS1OriginalKind::Register,
-                actor,
-                0,
-                0,
-                &different,
+                OriginalQuery {
+                    kind: kind,
+                    actor,
+                    epoch: 0,
+                    sequence: nonce,
+                    original: &different
+                },
                 &mut ctx
             )
             .is_err()

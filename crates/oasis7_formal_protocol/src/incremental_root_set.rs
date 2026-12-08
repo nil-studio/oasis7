@@ -110,11 +110,20 @@ impl RootSetV1 {
     }
 
     pub fn from_canonical_bytes(bytes: &[u8]) -> Result<Self, ExecutionError> {
+        Self::from_canonical_bytes_using_empty_root(bytes, None, &mut |_, _| Ok(()))
+    }
+    fn from_canonical_bytes_using_empty_root(
+        bytes: &[u8],
+        empty: Option<&str>,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+    ) -> Result<Self, ExecutionError> {
+        work(1, bytes.len() as u64)?;
         let mut cursor = codec::Cursor::envelope(bytes, b"oasis7.iws.root-set.v1\0", 1024)?;
         let world_len = usize::from(cursor.u16()?);
         if world_len == 0 || world_len > 256 {
             return Err(ExecutionError::Invalid("world ID length"));
         }
+        work(1, 2 * world_len as u64)?;
         let world_id = std::str::from_utf8(cursor.bytes(world_len)?)
             .map_err(|_| ExecutionError::Invalid("world ID UTF-8"))?
             .to_owned();
@@ -123,9 +132,14 @@ impl RootSetV1 {
         let simulation_tick = cursor.u64()?;
         let mut state = Vec::with_capacity(6);
         for _ in 0..6 {
+            work(
+                8,
+                (4 * crate::incremental_state::STATE_ROOT_BYTES + 4 * 64 + 32) as u64,
+            )?;
             state.push(
-                StateRootV1::from_canonical_bytes(
+                StateRootV1::from_canonical_bytes_using_empty_root(
                     cursor.bytes(crate::incremental_state::STATE_ROOT_BYTES)?,
+                    empty,
                 )
                 .map_err(ExecutionError::Tree)?,
             );
@@ -140,7 +154,8 @@ impl RootSetV1 {
                 .try_into()
                 .map_err(|_| ExecutionError::Invalid("namespace count"))?,
         };
-        value.validate()?;
+        work(1, 6 * (2 * 64 + 32))?;
+        value.validate_using_empty_root(work, empty)?;
         Ok(value)
     }
 
@@ -184,27 +199,7 @@ impl RootSetV1 {
         // one marker/branch encoder, and <=1024-byte root/hex codec scratch.
         // No value table or caller-controlled graph is covered by this phase.
         let mut phase = memory.reserve(64 * 1024, class)?;
-        let empty = {
-            let state = std::cell::RefCell::new((&mut *work, None));
-            let meter = |bytes: usize| {
-                let mut state = state.borrow_mut();
-                if state.1.is_some() {
-                    return Err("bounded root work failed".to_string());
-                }
-                match (state.0)(1, bytes as u64) {
-                    Ok(()) => Ok(()),
-                    Err(error) => {
-                        state.1 = Some(error);
-                        Err("bounded root work failed".to_string())
-                    }
-                }
-            };
-            let table = StateRootV1::transient_empty_hashes(&meter);
-            if let Some(error) = state.borrow_mut().1.take() {
-                return Err(error);
-            }
-            table.map_err(|_| ExecutionError::Invalid("bounded empty-root codec"))?
-        };
+        let empty = Self::bounded_empty_hashes(work)?;
         let mut original = None;
         let result = self.canonical_bytes_using_empty_root(
             &mut |visits, bytes| match work(visits, bytes) {
@@ -237,6 +232,73 @@ impl RootSetV1 {
         }
         let output = phase.split(capacity).map_err(ExecutionError::Invalid)?;
         Ok(output.retain(bytes))
+    }
+
+    fn bounded_empty_hashes(
+        work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+    ) -> Result<Vec<String>, ExecutionError> {
+        let state = std::cell::RefCell::new((&mut *work, None));
+        let meter = |bytes: usize| {
+            let mut state = state.borrow_mut();
+            if state.1.is_some() {
+                return Err("bounded root work failed".to_string());
+            }
+            match (state.0)(1, bytes as u64) {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    state.1 = Some(error);
+                    Err("bounded root work failed".to_string())
+                }
+            }
+        };
+        let table = StateRootV1::transient_empty_hashes(&meter);
+        if let Some(error) = state.borrow_mut().1.take() {
+            return Err(error);
+        }
+        table.map_err(|_| ExecutionError::Invalid("bounded empty-root codec"))
+    }
+
+    /// Decode the original RootSet wire with the same qualified transient empty
+    /// roots, retaining actual output strings until their RootSet is destroyed.
+    pub fn from_canonical_bytes_bounded_with_work(
+        bytes: &[u8],
+        memory: &MemoryBudget,
+        class: MemoryClass,
+        work: &mut dyn FnMut(u64, u64) -> Result<(), ExecutionError>,
+    ) -> Result<ReservedValue<Self>, ExecutionError> {
+        work(1, 0)?;
+        if bytes.len() > 1024 {
+            return Err(ExecutionError::Invalid("root-set byte bound"));
+        }
+        let mut phase = memory.reserve(64 * 1024, class)?;
+        let empty = Self::bounded_empty_hashes(work)?;
+        let mut original = None;
+        let result = Self::from_canonical_bytes_using_empty_root(
+            bytes,
+            Some(&empty[0]),
+            &mut |visits, bytes| match work(visits, bytes) {
+                Ok(()) => Ok(()),
+                Err(error) => {
+                    original = Some(error);
+                    Err(ExecutionError::Aborted)
+                }
+            },
+        );
+        if let Some(error) = original {
+            return Err(error);
+        }
+        let value = match result {
+            Ok(value) => value,
+            Err(ExecutionError::Tree(_)) => {
+                return Err(ExecutionError::Invalid("bounded state-root codec"));
+            }
+            Err(error) => return Err(error),
+        };
+        drop(empty);
+        let output = phase
+            .split(std::mem::size_of::<Self>() + value.heap_bytes())
+            .map_err(ExecutionError::Invalid)?;
+        Ok(output.retain(value))
     }
 
     /// The bounded candidate consumer already verified the Core and initialized
