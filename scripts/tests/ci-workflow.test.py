@@ -150,60 +150,51 @@ def validate_mold_checkout_reuse(tools, setup, source):
 def workspace_support_image_matrix(job):
     pair = "matrix.execution == 'signer-context-image'" in job
     protocol = "matrix.execution == 'signer-protocol-image'" in job
+    split_seed = "matrix.execution == 'image-action-seed'" in job
     assert not protocol or pair
     container_job = job
     if pair:
-        image_condition = "matrix.execution == 'signer-context-image'"
-        if protocol:
-            image_condition = "(" + image_condition + " || matrix.execution == 'signer-protocol-image')"
-        pair_match = re.search(
-            re.escape(image_condition + " && '") + r"ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:[0-9a-f]{64}' \|\| ",
-            job)
+        image_condition = ("(matrix.execution == 'signer-context-image' || matrix.execution == 'signer-protocol-image')"
+                           if protocol else "matrix.execution == 'signer-context-image'")
+        pair_match = re.search(re.escape(image_condition + " && '") + r"ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:[0-9a-f]{64}' \|\| ", job)
         assert pair_match
         container_job = job.replace(pair_match[0], '', 1)
+    image_cond_re = (r"\(matrix\.execution == 'image' \|\| matrix\.execution == 'image-action-seed' \|\| matrix\.execution == 'image-rest'\)"
+                     if split_seed else r"matrix\.execution == 'image'")
     container = re.search(
         r"^    container:\n      image: \$\{\{ (?:matrix\.execution == 'signer-image' && "
-        r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| )?matrix\.execution == 'image' && "
+        r"'ghcr\.io/nil-studio/oasis7/ci-rust-build@sha256:([0-9a-f]{64})' \|\| )?" + image_cond_re + r" && "
         r"'ghcr\.io/nil-studio/oasis7/(ci-rust-(?:build|package-runtime))@sha256:([0-9a-f]{64})' \|\| '' \}\}$",
         container_job, re.M)
     if not container:
         return None
-    expected_matrix = (
-        "        execution: ${{ fromJSON(needs.select.outputs.workspace_support_host != 'false' "
-        "&& '[\"host\",\"image\"]' || '[\"image\"]') }}\n")
+    expected_matrix = "        execution: ${{ fromJSON(needs.select.outputs.workspace_support_host != 'false' && '[\"host\",\"image\"]' || '[\"image\"]') }}\n"
+    if split_seed:
+        expected_matrix = expected_matrix.replace('fromJSON(', "fromJSON(needs.select.outputs.workspace_support_split_action_seed == 'true' && (needs.select.outputs.workspace_support_host != 'false' && '[\"host\",\"image-action-seed\",\"image-rest\"]' || '[\"image-action-seed\",\"image-rest\"]') || ")
     if container[1]:
-        expected_matrix = expected_matrix.replace(
-            'fromJSON(', 'fromJSON(needs.select.outputs.workspace_support_signer_only == \'true\' '
-            "&& '[\"signer-image\"]' || ")
+        expected_matrix = expected_matrix.replace('fromJSON(', "fromJSON(needs.select.outputs.workspace_support_signer_only == 'true' && '[\"signer-image\"]' || ")
     if pair:
         assert container[1]
-        expected_matrix = expected_matrix.replace(
-            'fromJSON(', "fromJSON(needs.select.outputs.workspace_support_signer_context == 'true' "
-            "&& '[\"signer-context-image\"]' || ",
-        )
+        expected_matrix = expected_matrix.replace('fromJSON(', "fromJSON(needs.select.outputs.workspace_support_signer_context == 'true' && '[\"signer-context-image\"]' || ")
     if protocol:
-        expected_matrix = expected_matrix.replace(
-            'fromJSON(', "fromJSON(needs.select.outputs.workspace_support_signer_protocol == 'true' "
-            "&& '[\"signer-protocol-image\"]' || ",
-        )
+        expected_matrix = expected_matrix.replace('fromJSON(', "fromJSON(needs.select.outputs.workspace_support_signer_protocol == 'true' && '[\"signer-protocol-image\"]' || ")
     assert expected_matrix in job and '      fail-fast: false\n' in job
-    assert '--support-execution "$SUPPORT_EXECUTION"' in job
-    assert '          SUPPORT_EXECUTION: ${{ matrix.execution }}\n' in job
+    assert '--support-execution "$SUPPORT_EXECUTION"' in job and '          SUPPORT_EXECUTION: ${{ matrix.execution }}\n' in job
     steps = re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
     apt = [step for step in steps if 'scripts/ci-apt-install.py' in step]
     assert len(apt) == 1 and "        if: matrix.execution == 'host'\n" in apt[0]
     caches = [step for step in steps if 'Swatinem/rust-cache@' in step]
-    keys = {'host': 'ci-shared-native-trusted-v4',
-            'image': f'{container[2]}-{container[3]}'}
+    keys = {'host': 'ci-shared-native-trusted-v4', 'image': f'{container[2]}-{container[3]}'}
     if container[1]:
         keys['signer-image'] = ('ci-rust-build-' + container[1], 'ci-rust-build-components-' + container[1])
     assert len(caches) == len(keys)
     for mode, key in keys.items():
-        matching = [step for step in caches if f"        if: matrix.execution == '{mode}'\n" in step]
+        expected_if = ("        if: matrix.execution == 'image' || matrix.execution == 'image-action-seed' || matrix.execution == 'image-rest'\n"
+                       if (mode == 'image' and split_seed) else f"        if: matrix.execution == '{mode}'\n")
+        matching = [step for step in caches if expected_if in step]
         assert len(matching) == 1
         assert any(f'          shared-key: {k}\n' in matching[0] for k in (key if isinstance(key, tuple) else (key,)))
-        assert '          save-if: false\n' in matching[0]
-        assert '          add-rust-environment-hash-key: true\n' in matching[0]
+        assert '          save-if: false\n' in matching[0] and '          add-rust-environment-hash-key: true\n' in matching[0]
     return keys['image']
 
 

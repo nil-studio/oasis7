@@ -35,6 +35,7 @@ _CMD_SPEC = importlib.util.spec_from_file_location(
 _CMD_MOD = importlib.util.module_from_spec(_CMD_SPEC)
 _CMD_SPEC.loader.exec_module(_CMD_MOD)
 JSON_FEATURES_LOCAL_MANIFESTS = _CMD_MOD.JSON_FEATURES_LOCAL_MANIFESTS
+requires_direct_full_json_features_path = _CMD_MOD.requires_direct_full_json_features_path
 requires_full_json_features_path = _CMD_MOD.requires_full_json_features_path
 
 
@@ -43,8 +44,7 @@ def parse_tier(argv=None, env=None) -> str:
     env = os.environ if env is None else env
     if not args:
         if (env.get('OASIS7_LOCAL_CHECK') != '1'
-                and env.get('OASIS7_CI_PROFILE') == 'pr-fast'
-                and env.get('OASIS7_CI_SCOPE') == 'targeted'):
+                and env.get('OASIS7_ACTION_JSON_FEATURES_VERIFIED_TIER') == 'fast'):
             return 'fast'
         return 'full'
     if args == ['--tier', 'full']:
