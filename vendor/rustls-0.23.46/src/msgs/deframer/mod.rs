@@ -129,22 +129,22 @@ mod tests {
 
         let mut record = [0x17, 0x03, 0x03, 0x00, 0x01, 0x42];
         for length in 0..TLS_RECORD_HEADER_BYTES {
-            assert_eq!(record_wire_len(&record[..length]), Ok(None));
+            ::core::assert_eq!(record_wire_len(&record[..length]), Ok(None));
         }
-        assert_eq!(
+        ::core::assert_eq!(
             record_wire_len(&record[..TLS_RECORD_HEADER_BYTES]),
             Ok(Some(6))
         );
-        assert_eq!(record_wire_len(&record), Ok(Some(6)));
+        ::core::assert_eq!(record_wire_len(&record), Ok(Some(6)));
         let mut deframer = DeframerIter::new(&mut record);
-        assert!(deframer.next().unwrap().is_ok());
-        assert_eq!(deframer.bytes_consumed(), 6);
+        ::core::assert!(deframer.next().unwrap().is_ok());
+        ::core::assert_eq!(deframer.bytes_consumed(), 6);
 
-        assert_eq!(
+        ::core::assert_eq!(
             record_wire_len(&[0x17, 0x03, 0x03, 0x47, 0xff]),
             Ok(Some(18_436))
         );
-        assert_eq!(record_wire_len(&[0x17, 0x03, 0x03, 0, 0]), Ok(Some(5)));
+        ::core::assert_eq!(record_wire_len(&[0x17, 0x03, 0x03, 0, 0]), Ok(Some(5)));
         for (mut header, expected) in [
             ([0xff, 0x03, 0x03, 0, 1], InvalidMessage::InvalidContentType),
             (
@@ -157,10 +157,10 @@ mod tests {
             ),
             ([0x17, 0x03, 0x03, 0x48, 0], InvalidMessage::MessageTooLarge),
         ] {
-            assert_eq!(record_wire_len(&header), Err(expected));
+            ::core::assert_eq!(record_wire_len(&header), Err(expected));
             let mut deframer = DeframerIter::new(&mut header);
-            assert_eq!(deframer.next().unwrap().err(), Some(expected.into()));
-            assert_eq!(deframer.bytes_consumed(), 0);
+            ::core::assert_eq!(deframer.next().unwrap().err(), Some(expected.into()));
+            ::core::assert_eq!(deframer.bytes_consumed(), 0);
         }
     }
 
