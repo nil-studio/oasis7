@@ -255,7 +255,7 @@ fn sparse_transfer_and_factory_edits_share_latest_balances_and_projection() {
     assert_eq!(base.state.material_ledgers[&owner], unrelated_before);
 
     let (normalized_world, material_balances) = rows.transit_projection(&mut ctx).unwrap();
-    assert_eq!(normalized_world, &balance(3));
+    assert_eq!(normalized_world, Some(&balance(3)));
     let fields = TickMaterialReplayFields {
         normalized_world,
         material_balances,
@@ -323,4 +323,90 @@ fn replay_only_normalizes_world_and_whole_patch_is_funded_before_apply() {
     drop(rows);
     drop(ctx);
     assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn raw_zero_and_normalized_removal_replay_in_both_orders() {
+    use super::super::material_transit::TransitRows;
+    use oasis7_world_state::state::WorldStateProjection;
+
+    let owner = MaterialLedgerId::agent("actor");
+    for world_ledger in [None, Some(Balances::new()), Some(balance(9))] {
+        let base = source(world_ledger);
+        let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+        let mut io = quota();
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+        let mut rows = MaterialRows::new(&base.state, &memory);
+        let transit = TransitRows::new(&base.state, &memory);
+        let raw = rows
+            .prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut ctx)
+            .unwrap();
+        assert_eq!(rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(), Some(41));
+        raw.apply(&mut rows);
+        assert_eq!(rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(), Some(0));
+        assert!(rows.projection(&mut ctx).unwrap().is_none());
+        let projected = WorldStateProjection::borrowed(&base.state)
+            .with_tick_material_replay(transit.projection(&rows, &mut ctx).unwrap());
+        let mut expected = base.state.clone();
+        expected.material_ledgers.get_mut(&owner).unwrap().insert("ore".into(), 0);
+        assert_eq!(serde_json::to_vec(&projected).unwrap(), serde_json::to_vec(&expected).unwrap());
+        assert_eq!(serde_cbor::to_vec(&projected).unwrap(), serde_cbor::to_vec(&expected).unwrap());
+
+        rows.prepare_ledger_writes(&owner, || [("ore", 0)].into_iter(), true, 1 << 20, &mut ctx)
+            .unwrap()
+            .apply(&mut rows);
+        assert_eq!(rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(), None);
+        expected.material_ledgers.get_mut(&owner).unwrap().remove("ore");
+        expected.apply_domain_event_industry(&depreciation(), expected.time).unwrap();
+        let projected = WorldStateProjection::borrowed(&base.state)
+            .with_tick_material_replay(transit.projection(&rows, &mut ctx).unwrap());
+        assert_eq!(serde_json::to_vec(&projected).unwrap(), serde_json::to_vec(&expected).unwrap());
+        assert_eq!(serde_cbor::to_vec(&projected).unwrap(), serde_cbor::to_vec(&expected).unwrap());
+
+        rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut ctx)
+            .unwrap()
+            .apply(&mut rows);
+        assert_eq!(rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(), Some(0));
+        expected.material_ledgers.get_mut(&owner).unwrap().insert("ore".into(), 0);
+        let projected = WorldStateProjection::borrowed(&base.state)
+            .with_tick_material_replay(transit.projection(&rows, &mut ctx).unwrap());
+        assert_eq!(serde_json::to_vec(&projected).unwrap(), serde_json::to_vec(&expected).unwrap());
+        assert_eq!(serde_cbor::to_vec(&projected).unwrap(), serde_cbor::to_vec(&expected).unwrap());
+    }
+}
+
+#[test]
+fn raw_zero_cannot_change_the_material_bank_without_full_payment() {
+    let base = source(None);
+    let owner = MaterialLedgerId::agent("actor");
+    let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, || false).unwrap();
+    let rows = MaterialRows::new(&base.state, &memory);
+    let accepted = rows
+        .prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut ctx)
+        .unwrap();
+    let peak = memory.used();
+    assert_ne!(peak, 0);
+    drop(accepted);
+    let short = memory.reserve((8 << 20) - peak + 1, MemoryClass::Ordinary).unwrap();
+    assert!(rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut ctx).is_err());
+    assert_eq!(rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(), Some(41));
+    assert!(rows.transit_projection(&mut ctx).unwrap().1.is_empty());
+    drop(short);
+
+    let foreign = MemoryBudget::new(8 << 20, 0).unwrap();
+    let mut foreign_io = quota();
+    let mut foreign_ctx = ControlPageContext::new(&foreign, &mut foreign_io, work(), 1_000_000, || false).unwrap();
+    assert!(rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut foreign_ctx).is_err());
+    assert_eq!(foreign.used(), 0);
+
+    let mut cancelled_io = quota();
+    let cancel = Cell::new(false);
+    let mut cancelled = ControlPageContext::new(&memory, &mut cancelled_io, work(), 1_000_000, || cancel.get()).unwrap();
+    cancel.set(true);
+    assert!(rows.prepare_raw_agent_material_write(&owner, "ore", 0, 1 << 20, &mut cancelled).is_err());
+    assert_eq!(memory.used(), 0);
+    assert_eq!(rows.latest_balance(&owner, "ore", false, &mut ctx).unwrap(), Some(41));
 }

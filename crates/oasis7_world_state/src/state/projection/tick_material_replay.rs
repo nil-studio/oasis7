@@ -4,15 +4,43 @@ use serde::ser::{SerializeMap, SerializeSeq};
 
 type Amounts = BTreeMap<String, i64>;
 type Ledgers = BTreeMap<MaterialLedgerId, Amounts>;
+type AmountEdits = BTreeMap<String, TickMaterialCellEdit>;
 static EMPTY_AMOUNTS: Amounts = BTreeMap::new();
+static EMPTY_EDITS: AmountEdits = BTreeMap::new();
 
-/// The installer owns these latest rows. Material patches contain absolute
-/// balances, with zero removing a key. Every accepted replay normalizes
-/// World material compatibility. Supply its latest source before these edits.
+/// An absolute material edit. Retained raw zero is distinct from removal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TickMaterialCellEdit {
+    Set(i64),
+    Remove,
+}
+
+impl TickMaterialCellEdit {
+    pub fn normalized(amount: i64) -> Self {
+        if amount == 0 {
+            Self::Remove
+        } else {
+            Self::Set(amount)
+        }
+    }
+
+    pub fn value(self) -> Option<i64> {
+        match self {
+            Self::Set(amount) => Some(amount),
+            Self::Remove => None,
+        }
+    }
+}
+
+pub type TickMaterialLedgerEdits = BTreeMap<MaterialLedgerId, AmountEdits>;
+
+/// The installer owns these latest rows. A normalized producer supplies the
+/// current World compatibility source before applying its sparse edits.
+/// Raw-only edits preserve the retained compatibility and ledger layout.
 #[derive(Debug, Clone, Copy)]
 pub struct TickMaterialReplayFields<'a> {
-    pub normalized_world: &'a Amounts,
-    pub material_balances: &'a Ledgers,
+    pub normalized_world: Option<&'a Amounts>,
+    pub material_balances: &'a TickMaterialLedgerEdits,
     pub route_reservations: &'a BTreeMap<String, i64>,
     pub completed_routes: &'a BTreeSet<String>,
     pub direct_receipts: &'a BTreeMap<ActionId, MaterialTransferReceiptV1>,
@@ -31,14 +59,18 @@ impl TickMaterialReplayFields<'_> {
         state: &WorldState,
         out: &mut S,
     ) -> Result<(), S::Error> {
-        let world_amounts = PatchedAmounts {
-            base: self.normalized_world,
+        let world_amounts = self.normalized_world.map(|base| PatchedAmounts {
+            base,
             changes: self
                 .material_balances
                 .get(&MaterialLedgerId::World)
-                .unwrap_or(&EMPTY_AMOUNTS),
-        };
-        out.serialize_field("materials", &world_amounts)?;
+                .unwrap_or(&EMPTY_EDITS),
+        });
+        if let Some(world_amounts) = &world_amounts {
+            out.serialize_field("materials", world_amounts)?;
+        } else {
+            out.serialize_field("materials", &state.materials)?;
+        }
         out.serialize_field(
             "material_ledgers",
             &PatchedLedgers {
@@ -147,7 +179,7 @@ impl<K: Ord + Serialize, V: Serialize> Serialize for PatchedRows<'_, K, V> {
 
 struct PatchedAmounts<'a> {
     base: &'a Amounts,
-    changes: &'a Amounts,
+    changes: &'a AmountEdits,
 }
 impl Serialize for PatchedAmounts<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -155,22 +187,21 @@ impl Serialize for PatchedAmounts<'_> {
             + self
                 .changes
                 .iter()
-                .filter(|(key, value)| **value != 0 && !self.base.contains_key(*key))
+                .filter(|(key, value)| value.value().is_some() && !self.base.contains_key(*key))
                 .count()
             - self
                 .changes
                 .iter()
-                .filter(|(key, value)| **value == 0 && self.base.contains_key(*key))
+                .filter(|(key, value)| value.value().is_none() && self.base.contains_key(*key))
                 .count();
         let mut output = serializer.serialize_map(Some(count))?;
         visit(self.base, self.changes, |key, base, update| {
             let value = match update {
-                Some(0) => None,
-                Some(value) => Some(value),
-                None => base,
+                Some(value) => value.value(),
+                None => base.copied(),
             };
             if let Some(value) = value {
-                output.serialize_entry(key, value)?;
+                output.serialize_entry(key, &value)?;
             }
             Ok(())
         })?;
@@ -180,28 +211,34 @@ impl Serialize for PatchedAmounts<'_> {
 
 struct PatchedLedgers<'a> {
     base: &'a Ledgers,
-    changes: &'a Ledgers,
-    world_amounts: PatchedAmounts<'a>,
+    changes: &'a TickMaterialLedgerEdits,
+    world_amounts: Option<PatchedAmounts<'a>>,
 }
 impl Serialize for PatchedLedgers<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let derived_world = self.world_amounts.is_some();
         let count = self.base.len()
-            + usize::from(!self.base.contains_key(&MaterialLedgerId::World))
+            + usize::from(derived_world && !self.base.contains_key(&MaterialLedgerId::World))
             + self
                 .changes
                 .keys()
-                .filter(|key| **key != MaterialLedgerId::World && !self.base.contains_key(*key))
+                .filter(|key| {
+                    !(self.base.contains_key(*key)
+                        || derived_world && **key == MaterialLedgerId::World)
+                })
                 .count();
         let mut output = serializer.serialize_map(Some(count))?;
         // The native enum orders World before the other ledger classes.
-        output.serialize_entry(&MaterialLedgerId::World, &self.world_amounts)?;
+        if let Some(world_amounts) = &self.world_amounts {
+            output.serialize_entry(&MaterialLedgerId::World, world_amounts)?;
+        }
         visit(self.base, self.changes, |key, base, changes| {
-            if key != &MaterialLedgerId::World {
+            if !(derived_world && key == &MaterialLedgerId::World) {
                 output.serialize_entry(
                     key,
                     &PatchedAmounts {
                         base: base.unwrap_or(&EMPTY_AMOUNTS),
-                        changes: changes.unwrap_or(&EMPTY_AMOUNTS),
+                        changes: changes.unwrap_or(&EMPTY_EDITS),
                     },
                 )?;
             }
