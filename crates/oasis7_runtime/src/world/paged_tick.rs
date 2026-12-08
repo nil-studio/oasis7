@@ -291,6 +291,9 @@ pub(in crate::world) mod module_read_view;
 #[path = "paged_tick_rule_phase.rs"]
 mod rule_phase;
 
+#[path = "paged_tick_rule_dispatch.rs"]
+mod rule_dispatch;
+
 #[path = "paged_tick_post_action.rs"]
 mod post_action;
 
