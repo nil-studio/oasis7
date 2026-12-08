@@ -137,9 +137,7 @@ fn main_token_transfer_from_runtime_action(action: &runtime::Action) -> Option<M
     })
 }
 
-fn map_client_signing_error(
-    error: crate::ClientSigningError,
-) -> MainTokenActionAuthError {
+fn map_client_signing_error(error: crate::ClientSigningError) -> MainTokenActionAuthError {
     match error {
         crate::ClientSigningError::InvalidRequest(message) => {
             MainTokenActionAuthError::InvalidRequest(message)
@@ -398,10 +396,8 @@ fn build_main_token_action_signing_payload(
     public_key: &str,
 ) -> Result<Vec<u8>, MainTokenActionAuthError> {
     if let Some(transfer) = main_token_transfer_from_runtime_action(action) {
-        return crate::build_main_token_transfer_signing_payload(
-            &transfer, account_id, public_key,
-        )
-        .map_err(map_client_signing_error);
+        return crate::build_main_token_transfer_signing_payload(&transfer, account_id, public_key)
+            .map_err(map_client_signing_error);
     }
     let envelope = MainTokenActionSigningEnvelope {
         version: MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION,
