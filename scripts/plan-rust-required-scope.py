@@ -3873,6 +3873,11 @@ _HEX64_RE = re.compile(r'^[0-9a-f]{64}$')
 _SCOPED_RUSTLS = 'vendor/rustls-0.23.46'
 _SCOPED_RUSTLS_PIN = 'scripts/ci-rustls-0.23.46-originals.json'
 _SCOPED_RUSTLS_CRATE_SHA256 = '48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf'
+# Canonical JSON of the audited workspace [profile] table. There are no
+# release or Rustls/dependency overrides in this snapshot: packaging and ecs
+# inherit release with the same cfg-relevant settings, and the named dev
+# overrides are for packages outside the staged Rustls dependency graph.
+_SCOPED_RUSTLS_WORKSPACE_PROFILES_SHA256 = '40c9c9af01bbb4adfba5e86b380d51d60d3c9db7d73ff877bbc44c1f18674adc'
 # The baseline jobs run these repository inputs before the pinned driver.
 _SCOPED_RUSTLS_WORKFLOW_INPUTS = (
     '.github/workflows/rust.yml',
@@ -4236,6 +4241,40 @@ def _scoped_rustls_workflow_inputs_match(policy_ref, source, *, repo=None):
 
 
 
+def _require_scoped_rustls_workspace_profiles(ref, *, repo=None):
+    # An excluded standalone Cargo manifest does not inherit consumer
+    # profiles. Check against the audited policy even if the override is
+    # already present in the base, and cover package overrides and inheritance.
+    try:
+        raw = _git_regular_blob_bytes(ref, 'Cargo.toml', repo=repo)
+        profiles = tomllib.loads(raw.decode()).get('profile', {}) if raw is not None else {}
+        encoded = json.dumps(profiles, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()
+        if hashlib.sha256(encoded).hexdigest() != _SCOPED_RUSTLS_WORKSPACE_PROFILES_SHA256:
+            raise ScopedRustlsTopologyError('scoped Rustls workspace profiles differ from the audited release profile')
+
+        for path in ('.cargo/config', '.cargo/config.toml'):
+            raw = _git_regular_blob_bytes(ref, path, repo=repo)
+            if raw is None:
+                continue
+            config = tomllib.loads(raw.decode())
+            env_names = config.get('env', {})
+            if ('profile' in config or 'include' in config
+                    or any(name.startswith('CARGO_PROFILE_') for name in env_names)):
+                raise ScopedRustlsTopologyError(f'scoped Rustls cannot qualify a Cargo profile override in {path}')
+            # Even without a profile table, -C options can alter release cfg
+            # values. The baseline has no repository-level Rust flag override.
+            if ('rustflags' in config.get('build', {})
+                    or any('rustflags' in table for table in config.get('target', {}).values())
+                    or any(name in {'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'CARGO_BUILD_RUSTFLAGS'}
+                           or (name.startswith('CARGO_TARGET_') and name.endswith('_RUSTFLAGS'))
+                           for name in env_names)):
+                raise ScopedRustlsTopologyError(f'scoped Rustls cannot qualify a Cargo rustflags override in {path}')
+    except ScopedRustlsTopologyError:
+        raise
+    except (OSError, subprocess.CalledProcessError, ValueError, TypeError, UnicodeError) as error:
+        raise ScopedRustlsTopologyError('unable to verify scoped Rustls workspace profiles') from error
+
+
 def _scoped_rustls_fixtures_are_pinned(ref, *, repo=None):
     preparer = _git_regular_blob_bytes(ref, _SCOPED_RUSTLS_FIXTURES, repo=repo)
     return preparer is not None and hashlib.sha256(preparer).hexdigest() == _SCOPED_RUSTLS_FIXTURES_SHA256
@@ -4285,6 +4324,8 @@ def _scoped_rustls_patch_profiles(base, policy_ref, source):
         return ()
     if not _scoped_rustls_workflow_inputs_match(policy_ref, source):
         return ()
+    for ref in (base, source):
+        _require_scoped_rustls_workspace_profiles(ref)
     base_driver = _git_regular_blob_bytes(base, 'scripts/ci-tests.sh')
     driver = _git_regular_blob_bytes(source, 'scripts/ci-tests.sh')
     if any(not blob or not _driver_executes_scoped_rustls_tests(policy_ref, blob.decode())
@@ -4516,6 +4557,8 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, sc
             _verify_scoped_rustls_file_inventory(source, policy_ref or base, GitSourceCache(repo=repo))
             _scoped_rustls_pinned_sources(policy_ref or base, source, manifest_raw, prov,
                                          unchanged_map, patched_map, repo=repo)
+            for ref in (base, source):
+                _require_scoped_rustls_workspace_profiles(ref, repo=repo)
             if not _scoped_rustls_workflow_inputs_match(policy_ref or base, source, repo=repo):
                 raise TestPolicyError('scoped Rustls baseline workflow inputs differ from trusted policy')
             executes_tests = _driver_executes_scoped_rustls_tests(policy_ref or base, driver_text, repo=repo)

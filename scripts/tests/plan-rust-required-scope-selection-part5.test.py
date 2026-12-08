@@ -880,11 +880,20 @@ class SelectionPart5(unittest.TestCase):
         self.write('.github/workflows/rust.yml', 'name: Trusted PR workflow\n')
         self.write('.github/workflows/rust-full.yml', 'name: Trusted full workflow\n')
         self.write('.github/actions/setup-linux-mold/setup.py', '# Trusted linker setup.\n')
-        self.write('.cargo/config.toml', '[alias]\n')
+        self.write('.cargo/config.toml', '[target.wasm32-unknown-unknown]\nrunner=["fixture-runner"]\n')
+        workspace_profiles = (
+            '\n[profile.packaging]\ninherits="release"\nstrip="symbols"\nlto="thin"\ncodegen-units=1\n'
+            '[profile.ecs]\ninherits="release"\nopt-level=3\nstrip="symbols"\nlto=false\ncodegen-units=16\n'
+            '[profile.dev.package."sha2@0.11.0"]\nopt-level=3\n'
+            '[profile.dev.package."sha2@0.10.9"]\nopt-level=3\n'
+            '[profile.dev.package."argon2@0.6.0"]\nopt-level=3\n'
+            '[profile.dev.package."curve25519-dalek@5.1.0"]\nopt-level=3\n'
+        )
+        self.write('Cargo.toml', Path('Cargo.toml').read_text() + workspace_profiles)
         config = json.loads((HERE / 'ci-required-scope.json').read_text())
         policy = self.commit()
         root_manifest = (f'[workspace]\nmembers=["crates/*"]\nexclude=["{directory}"]\n'
-                         '[workspace.dependencies]\ncore={path="crates/core"}\n')
+                         '[workspace.dependencies]\ncore={path="crates/core"}\n' + workspace_profiles)
         consumer_manifest = (
             '[package]\nname="oasis7_world_service"\nversion="0.1.0"\n'
             '[target.\'cfg(target_os = "linux")\'.dependencies]\n'
@@ -1088,6 +1097,44 @@ class SelectionPart5(unittest.TestCase):
             with self.assertRaisesRegex(selector.TestPolicyError, 'requires the prior pristine import and Linux harness'):
                 selector.select(config, bad_preparer_base, self.commit(), profile='pr-fast')
 
+        for label, override in (
+            ('exact package', '[profile.release.package.rustls]\ndebug-assertions=true\n'),
+            ('wildcard package', '[profile.release.package."*"]\ndebug-assertions=true\n'),
+            ('shipping child', '[profile.ecs.package.rustls]\ndebug-assertions=true\n'),
+        ):
+            with self.subTest(case='consumer release profile drift', kind=label):
+                self.git('reset', '--hard', good)
+                self.write('Cargo.toml', root_manifest + override)
+                drifted = self.commit()
+                selector.select(config, good, drifted, profile='pr-fast')
+                write_local_patch(archived['src/patched.rs'] +
+                                  'const _: () = assert!(!cfg!(debug_assertions));\n')
+                patched_drift = self.commit()
+                for comparison in (good, drifted):
+                    with self.assertRaisesRegex(selector.TestPolicyError, 'workspace profiles differ'):
+                        selector.select(config, comparison, patched_drift, profile='pr-fast')
+
+        for path, override, reason in (
+            ('.cargo/config.toml', '[profile.release]\ndebug-assertions=true\n', 'profile override'),
+            ('.cargo/config', '[profile.release.package.rustls]\ndebug-assertions=true\n', 'profile override'),
+            ('.cargo/config.toml', '[build]\nrustflags=["-Cdebug-assertions=yes"]\n', 'rustflags override'),
+            ('.cargo/config.toml',
+             '[target.x86_64-unknown-linux-gnu]\nrustflags=["-Cdebug-assertions=yes"]\n',
+             'rustflags override'),
+            ('.cargo/config.toml', '[env]\nCARGO_ENCODED_RUSTFLAGS="-Cdebug-assertions=yes"\n',
+             'rustflags override'),
+        ):
+            with self.subTest(case='a later trusted Cargo configuration cannot alter release cfg',
+                              path=path, override=override):
+                self.git('reset', '--hard', good)
+                original = Path(path).read_text() if Path(path).exists() else ''
+                self.write(path, original + '\n' + override)
+                config_override = self.commit()
+                write_local_patch(archived['src/patched.rs'] + 'pub fn compiled_body() {}\n')
+                with self.assertRaisesRegex(selector.TestPolicyError, reason):
+                    selector.select(config, config_override, self.commit(), profile='pr-fast',
+                                    policy_ref=config_override)
+
         with self.subTest(case='release compile must already be in the pristine driver'):
             self.git('reset', '--hard', good)
             self.write('scripts/ci-tests.sh', driver.replace(release, ''))
@@ -1132,6 +1179,9 @@ class SelectionPart5(unittest.TestCase):
             ('root replacement',
              lambda: self.write('Cargo.toml', root_manifest + replacement),
              'root Cargo replacements'),
+            ('workspace release profile override',
+             lambda: self.write('Cargo.toml', root_manifest + '[profile.release]\ndebug-assertions=true\n'),
+             'workspace profiles differ'),
             ('wider platform',
              lambda: self.write(consumer, consumer_manifest.replace('cfg(target_os = "linux")', 'cfg(unix)')),
              'sole Linux WorldService path dependency'),
