@@ -2,10 +2,7 @@ use super::signed::{core_budget, facts, put};
 use super::*;
 use oasis7_formal_fixture_support::fixtures as fixture;
 use oasis7_formal_protocol::{
-    controlled_authority::{
-        formal,
-        replicated_protocol::ArtifactRole,
-    },
+    controlled_authority::{formal, replicated_protocol::ArtifactRole},
     incremental_execution::RootSetV1,
     incremental_history::PreparedHistoryV1,
     incremental_material::{CoreRequest, verify_commit_core, verify_fact_originals},
