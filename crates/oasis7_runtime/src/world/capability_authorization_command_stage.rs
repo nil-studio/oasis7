@@ -43,6 +43,8 @@ mod indexed_visual;
 pub use indexed_sandbox::PaidCommandWorkerFailure;
 #[cfg(test)]
 pub(in crate::world) use indexed_sandbox::run_raw_call;
+#[cfg(test)]
+pub(in crate::world) use indexed_sandbox::raw::{PaidRawModuleOutcome, run_ordinary_raw_call};
 pub(super) use indexed_sandbox::{IndexedCommandInput, IndexedCommandSandbox, RawCommandWorker};
 pub(in crate::world) use indexed_visual::{
     PaidVisualTarget, admit_visual_target, apply_paid_visual_event,
