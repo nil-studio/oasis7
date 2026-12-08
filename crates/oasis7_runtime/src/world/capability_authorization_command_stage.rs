@@ -52,6 +52,9 @@ pub(in crate::world) use module_raw::OrdinaryRawModuleInput;
 mod indexed_visual;
 #[path = "capability_authorization_module_charge.rs"]
 pub(in crate::world) mod module_charge;
+#[path = "capability_authorization_module_instance_schedule.rs"]
+mod module_instance_schedule;
+pub(in crate::world) use module_instance_schedule::PreparedModuleInstanceSchedule;
 #[path = "capability_authorization_module_event.rs"]
 mod module_event;
 #[path = "capability_authorization_module_hot_target.rs"]

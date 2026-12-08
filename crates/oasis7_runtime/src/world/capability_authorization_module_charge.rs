@@ -558,9 +558,54 @@ pub(in crate::world) struct ModuleInstanceFeeSources<'a> {
         &'a dyn Fn(&str) -> Result<Option<&'a ResourceStock>, PagedActionError>,
     pub(in crate::world) maximum: usize,
 }
+/// Private field preparation, not action admission. Stock loans last only
+/// through the owned fee preparation, before any mutable field preparation.
+pub(in crate::world) trait ModuleInstancePreparation<'world> {
+    fn stock(&self, id: &str) -> Result<Option<&ResourceStock>, PagedActionError>;
+    fn prepare_fields(
+        &mut self,
+        stage: &TrustedCommandStage<'world>,
+        event: &crate::WorldEvent,
+    ) -> Result<(), PagedActionError>;
+    fn apply_fields(
+        &mut self,
+        stage: &mut TrustedCommandStage<'world>,
+        body: &WorldEventBody,
+    ) -> Result<(), PagedActionError>;
+}
+struct ClosureInstancePreparation<'a, F, G> {
+    read_stock: &'a dyn Fn(&str) -> Result<Option<&'a ResourceStock>, PagedActionError>,
+    prepare: Option<F>,
+    apply: Option<G>,
+}
+impl<'world, F, G> ModuleInstancePreparation<'world> for ClosureInstancePreparation<'_, F, G>
+where
+    F: FnOnce(&TrustedCommandStage<'world>, &crate::WorldEvent) -> Result<(), PagedActionError>,
+    G: FnOnce(&mut TrustedCommandStage<'world>, &WorldEventBody) -> Result<(), PagedActionError>,
+{
+    fn stock(&self, id: &str) -> Result<Option<&ResourceStock>, PagedActionError> {
+        (self.read_stock)(id)
+    }
+    fn prepare_fields(
+        &mut self,
+        stage: &TrustedCommandStage<'world>,
+        event: &crate::WorldEvent,
+    ) -> Result<(), PagedActionError> {
+        self.prepare
+            .take()
+            .expect("instance preparation called once")(stage, event)
+    }
+    fn apply_fields(
+        &mut self,
+        stage: &mut TrustedCommandStage<'world>,
+        body: &WorldEventBody,
+    ) -> Result<(), PagedActionError> {
+        self.apply.take().expect("instance application called once")(stage, body)
+    }
+}
 // The module action uses its original single-kind fee policy. Only the
 // concrete private resource-patch transport is shared with runtime charging.
-impl TrustedCommandStage<'_> {
+impl<'world> TrustedCommandStage<'world> {
     pub(in crate::world) fn append_indexed_module_instance_with_fee<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -575,7 +620,38 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
+        let mut preparation = ClosureInstancePreparation {
+            read_stock: sources.read_stock,
+            prepare: Some(precheck),
+            apply: Some(apply),
+        };
+        self.append_indexed_module_instance_preparing(
+            io,
+            action_id,
+            event,
+            sources.treasury,
+            sources.maximum,
+            &mut preparation,
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_module_instance_preparing<R, W, C, P>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: oasis7_world_state::control_page_cbor::OwnedTickEvent,
+        treasury: &BTreeMap<ResourceKind, i64>,
+        maximum: usize,
+        preparation: &mut P,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+        P: ModuleInstancePreparation<'world>,
+    {
         let prepared = std::cell::RefCell::new(None);
+        let preparation = std::cell::RefCell::new(preparation);
         self.append_indexed_module_instance_event_using(
             io,
             action_id,
@@ -587,24 +663,27 @@ impl TrustedCommandStage<'_> {
                 let request = oasis7_world_state::state::module_instance_transition::ModuleInstanceRequest::try_from_event(body)
                     .ok_or(PagedActionError::Invalid("module action fee request"))?;
                 let (agent_id, fee_kind, fee_amount) = request.actor_fee();
-                let ready = stage.prepare_indexed_module_action_fee_patch(
-                    io,
-                    oasis7_world_state::state::module_instance_transition::ModuleActionFeeRequest {
-                        agent_id, fee_kind, fee_amount, now: stage.now,
-                    },
-                    |payer| (sources.read_stock)(payer),
-                    sources.treasury,
-                    sources.maximum,
-                )?;
-                // This callback performs original instance/material/freeze/
-                // schedule preparation. No resource patch is accepted yet.
-                precheck(stage, event)?;
+                let ready = {
+                    let source = preparation.borrow();
+                    stage.prepare_indexed_module_action_fee_patch(
+                        io,
+                        oasis7_world_state::state::module_instance_transition::ModuleActionFeeRequest {
+                            agent_id, fee_kind, fee_amount, now: stage.now,
+                        },
+                        |payer| source.stock(payer),
+                        treasury,
+                        maximum,
+                    )?
+                };
+                // No stock borrow escapes the owned fee plan. The next loan
+                // can update activity/mailboxes in this same actual Frame.
+                preparation.borrow_mut().prepare_fields(stage, event)?;
                 *prepared.borrow_mut() = Some(ready);
                 Ok(())
             },
             |stage, body| {
                 prepared.borrow_mut().take().expect("module fee prechecked").install(stage);
-                apply(stage, body)
+                preparation.borrow_mut().apply_fields(stage, body)
             },
         )
     }

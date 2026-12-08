@@ -490,10 +490,10 @@ impl ModuleRows<'_> {
         ctx.contribute(|ctx| {
             self.check(ctx)?;
             ctx.charge_work(1, 0)?;
-            if let Some(value) = &value {
-                if !value.uses_budget(ctx.memory_budget()) {
-                    return Err(PagedActionError::Invalid("module contribution value pool"));
-                }
+            if let Some(value) = &value
+                && !value.uses_budget(ctx.memory_budget())
+            {
+                return Err(PagedActionError::Invalid("module contribution value pool"));
             }
             super::agents::pay_lookup(self.records.len(), key, ctx)?;
             if let Some((physical, old)) = self.records.get_key_value(key) {
@@ -520,10 +520,10 @@ impl ModuleRows<'_> {
         ctx.contribute(|ctx| {
             self.check(ctx)?;
             ctx.charge_work(1, 0)?;
-            if let Some(value) = &value {
-                if !value.uses_budget(ctx.memory_budget()) {
-                    return Err(PagedActionError::Invalid("module contribution value pool"));
-                }
+            if let Some(value) = &value
+                && !value.uses_budget(ctx.memory_budget())
+            {
+                return Err(PagedActionError::Invalid("module contribution value pool"));
             }
             super::agents::pay_lookup(self.instances.len(), key, ctx)?;
             if let Some((physical, old)) = self.instances.get_key_value(key) {
@@ -550,10 +550,10 @@ impl ModuleRows<'_> {
         ctx.contribute(|ctx| {
             self.check(ctx)?;
             ctx.charge_work(1, 0)?;
-            if let Some(value) = &value {
-                if !value.uses_budget(ctx.memory_budget()) {
-                    return Err(PagedActionError::Invalid("module contribution value pool"));
-                }
+            if let Some(value) = &value
+                && !value.uses_budget(ctx.memory_budget())
+            {
+                return Err(PagedActionError::Invalid("module contribution value pool"));
             }
             super::agents::pay_lookup(self.targets.len(), key, ctx)?;
             if let Some((physical, old)) = self.targets.get_key_value(key) {

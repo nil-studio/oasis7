@@ -66,9 +66,9 @@ fn old_fee_oracle(
     Ok((Some(actor), treasury_after))
 }
 
-fn plan<'agent, 'stock>(
+fn plan<'agent>(
     request: ModuleActionFeeRequest<'agent>,
-    actor: Option<&'stock ResourceStock>,
+    actor: Option<&ResourceStock>,
     treasury: &BTreeMap<ResourceKind, i64>,
     phases: &mut Vec<Phase>,
 ) -> Result<Result<ModuleActionFeePlan<'agent>, ModuleActionFeeFailure<'agent>>, Infallible> {

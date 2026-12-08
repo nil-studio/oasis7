@@ -12,6 +12,7 @@ mod bounded_debug;
 mod emitter;
 mod fixtures;
 mod industrial_profile;
+mod key_backend;
 mod model_fields;
 mod owned_graph;
 mod prepare_profile;
@@ -667,6 +668,7 @@ impl Model {
 fn closed_model(root: &Path) -> Result<(Model, String), String> {
     let mut model = Model::load(root)?;
     let bounded_debug_types = bounded_debug::qualify(&mut model)?;
+    key_backend::qualify(root, &mut model)?;
     // Resolve every generated outlet and field before checking the explicit
     // semantic contracts. A changed binding is never approved by regeneration.
     let source = model.generate()?;
@@ -678,6 +680,7 @@ fn closed_model(root: &Path) -> Result<(Model, String), String> {
         closed.insert(model.graph.definition(path, &name)?);
     }
     closed.extend(bounded_debug_types);
+    closed.extend(owned_graph::key_source_ids(&model)?);
     model.graph.audit_closed_effects(closed)?;
     Ok((model, source))
 }
@@ -733,7 +736,7 @@ fn run() -> Result<(), String> {
                 | "--inspect-wire-contracts"
         )
     }) {
-        bounded_debug::validate(&root)?;
+        owned_graph::validate_source_qualifiers(&root)?;
     }
     if args.iter().any(|a| a == "--inspect-registration-contracts") {
         if args

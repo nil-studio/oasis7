@@ -825,3 +825,6 @@ fn verify_derives_replays_lexical_route_contracts_after_audit_cache_warmup() {
 
 #[path = "bounded_debug_tests.rs"]
 mod bounded_debug_tests;
+
+#[path = "key_source_tests.rs"]
+mod key_source_tests;

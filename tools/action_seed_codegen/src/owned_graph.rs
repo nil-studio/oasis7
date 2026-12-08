@@ -149,6 +149,31 @@ fn fields(model: &Model, path: &Path, fields: &Fields) -> Result<String, String>
     }
 }
 
+/// Specialized read-only inspections share memory-source qualification without
+/// importing the unrelated Action contracts or changing their own output.
+pub(super) fn validate_source_qualifiers(root: &Path) -> Result<(), String> {
+    let mut model = Model::load(root)?;
+    let mut closed = super::bounded_debug::qualify(&mut model)?;
+    super::key_backend::qualify(root, &mut model)?;
+    closed.extend(key_source_ids(&model)?);
+    model.graph.audit_closed_effects(closed)
+}
+
+/// The two original key constructors participate in allocation admission.
+/// Reuse the closed implementation/namespace audit; do not reimplement keys.
+pub(super) fn key_source_ids(model: &Model) -> Result<BTreeSet<super::bindings::Identity>, String> {
+    ["ModuleRegistry", "ModuleAdmissionFreeze"]
+        .into_iter()
+        .map(|name| {
+            let (path, _) = model
+                .types
+                .get(name)
+                .ok_or_else(|| format!("missing key source {name}"))?;
+            model.graph.pin_key_constructor(path, name)
+        })
+        .collect()
+}
+
 fn render(model: &Model) -> Result<BTreeMap<String, String>, String> {
     let mut files = BTreeMap::new();
     let mut chunks = Vec::new();

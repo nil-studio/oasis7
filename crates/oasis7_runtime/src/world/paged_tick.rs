@@ -15,6 +15,11 @@ use oasis7_world_state::control_page_cbor::{
     consume_indexed_action_front, read_action_owner_metadata, read_effect_owner_metadata,
 };
 
+#[path = "paged_tick_module_instance_prepare.rs"]
+mod module_instance_prepare;
+#[path = "paged_tick_module_instance_publication.rs"]
+mod module_instance_publication;
+
 #[path = "paged_tick_agents.rs"]
 mod agents;
 #[path = "paged_tick_manifest_hash.rs"]

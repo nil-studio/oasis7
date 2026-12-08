@@ -16,6 +16,7 @@ mod locked;
 mod lookup;
 use lookup::{LookupHitCache, LookupMissDepsCache};
 mod bounded_debug;
+mod key_sources;
 mod macro_imports;
 mod method_scope;
 mod registration;

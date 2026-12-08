@@ -2,13 +2,6 @@
 //! This admits std Debug; it does not implement a replacement formatter.
 use super::*;
 use quote::ToTokens;
-/// Specialized inspections retain their own contracts/output, but cannot
-/// bypass the same two diagnostic leaves' namespace/implementation gate.
-pub(super) fn validate(root: &Path) -> Result<(), String> {
-    let mut model = Model::load(root)?;
-    let closed = qualify(&mut model)?;
-    model.graph.audit_implementations(&closed)
-}
 pub(super) fn qualify(model: &mut Model) -> Result<BTreeSet<bindings::Identity>, String> {
     let mut closed = BTreeSet::new();
     for (name, maximum) in [("ResourceKind", 32usize), ("StockError", 192usize)] {
