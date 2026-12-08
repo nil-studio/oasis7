@@ -2,6 +2,19 @@
 use super::*;
 use serde::ser::SerializeMap;
 
+mod action_fee_plan;
+mod instance_plan;
+// dark: #8600 consumes the same borrowed lifecycle and fee plans.
+pub use action_fee_plan::{
+    ModuleActionFeeFailure, ModuleActionFeePlan, ModuleActionFeeRequest, ModuleActionFeeWork,
+    prepare_module_action_fee_plan,
+};
+pub use instance_plan::{
+    ModuleInstancePlan, ModuleInstancePlanFailure, ModuleInstancePlanView, ModuleInstanceRequest,
+};
+#[cfg(test)]
+mod instance_plan_tests;
+
 #[derive(Debug)]
 pub struct PreparedModuleInstance {
     event: DomainEvent,
@@ -151,40 +164,33 @@ impl WorldState {
         fee_amount: i64,
         now: WorldTime,
     ) -> Result<(AgentCell, BTreeMap<ResourceKind, i64>), WorldError> {
-        if fee_amount < 0 {
-            return Err(WorldError::ResourceBalanceInvalid {
-                reason: format!("module action fee must be >= 0, got {}", fee_amount),
-            });
-        }
-        let mut cell = self
-            .agents
-            .get(agent_id)
-            .ok_or_else(|| WorldError::AgentNotFound {
-                agent_id: agent_id.to_string(),
-            })?
-            .clone();
-        let mut resources = BTreeMap::new();
-        if fee_amount > 0 {
-            cell.state
-                .resources
-                .remove(fee_kind, fee_amount)
-                .map_err(|err| WorldError::ResourceBalanceInvalid {
-                    reason: format!(
-                        "module action fee debit failed: agent={} kind={:?} amount={} err={:?}",
-                        agent_id, fee_kind, fee_amount, err
-                    ),
-                })?;
-            resources.insert(
+        let mut cell = None;
+        let planned = prepare_module_action_fee_plan(
+            ModuleActionFeeRequest {
+                agent_id,
                 fee_kind,
-                self.resources
-                    .get(&fee_kind)
-                    .copied()
-                    .unwrap_or(0)
-                    .saturating_add(fee_amount),
-            );
-        }
-        cell.last_active = now;
-        Ok((cell, resources))
+                fee_amount,
+                now,
+            },
+            |_| Ok::<_, std::convert::Infallible>(()),
+            |id| {
+                let Some(source) = self.agents.get(id) else {
+                    return Ok(None);
+                };
+                // Preserve the original full-cell clone phase: after the
+                // nonnegative check and actor lookup, before debit validation.
+                cell = Some(source.clone());
+                Ok(Some(&source.state.resources))
+            },
+            |kind| Ok(self.resources.get(&kind).copied().unwrap_or(0)),
+        );
+        let plan = match planned {
+            Ok(Ok(plan)) => plan,
+            Ok(Err(failure)) => return Err(failure.into_world_error()),
+            Err(never) => match never {},
+        };
+        let cell = cell.expect("a successful module action fee has an actor cell");
+        action_fee_plan::apply_hot_module_action_fee_plan(cell, plan)
     }
 
     pub fn prepare_module_instance_event(
@@ -201,139 +207,37 @@ impl WorldState {
         now: WorldTime,
         registry: Option<&oasis7_wasm_abi::ModuleRegistry>,
     ) -> Result<PreparedModuleInstance, WorldError> {
-        let (agent_id, fee_kind, fee_amount) = match event {
-            DomainEvent::ModuleInstalled {
-                installer_agent_id,
-                fee_kind,
-                fee_amount,
-                ..
-            } => (installer_agent_id, *fee_kind, *fee_amount),
-            DomainEvent::ModuleUpgraded {
-                upgrader_agent_id,
-                fee_kind,
-                fee_amount,
-                ..
-            } => (upgrader_agent_id, *fee_kind, *fee_amount),
-            DomainEvent::ModuleRollbackApplied {
-                operator_agent_id,
-                fee_kind,
-                fee_amount,
-                ..
-            } => (operator_agent_id, *fee_kind, *fee_amount),
-            _ => unreachable!("module instance preparation requires a lifecycle event"),
-        };
+        let request = ModuleInstanceRequest::try_from_event(event).unwrap_or_else(|| {
+            unreachable!("module instance preparation requires a lifecycle event")
+        });
+        let (agent_id, fee_kind, fee_amount) = request.actor_fee();
         let (cell, resources) =
             self.prepare_module_action_fee(agent_id, fee_kind, fee_amount, now)?;
-        let (instance, target, next_instance_id) = match event {
-            DomainEvent::ModuleInstalled {
-                instance_id,
-                module_id,
-                install_target,
-                module_version,
-                wasm_hash,
-                active,
-                ..
-            } => {
-                let resolved = if instance_id.trim().is_empty() {
-                    module_id.clone()
-                } else {
-                    instance_id.trim().to_string()
-                };
-                (
-                    ModuleInstanceState {
-                        instance_id: resolved,
-                        module_id: module_id.clone(),
-                        module_version: module_version.clone(),
-                        wasm_hash: wasm_hash.clone(),
-                        owner_agent_id: agent_id.clone(),
-                        install_target: install_target.clone(),
-                        active: *active,
-                        installed_at: now,
-                    },
-                    install_target.clone(),
-                    self.next_module_instance_id.saturating_add(1),
-                )
-            }
-            DomainEvent::ModuleUpgraded {
-                instance_id,
-                module_id,
-                from_module_version,
-                to_module_version,
-                wasm_hash,
-                install_target,
-                active,
-                ..
-            }
-            | DomainEvent::ModuleRollbackApplied {
-                instance_id,
-                module_id,
-                from_module_version,
-                to_module_version,
-                wasm_hash,
-                install_target,
-                active,
-                ..
-            } => {
-                let (operation, actor_label) =
-                    if matches!(event, DomainEvent::ModuleRollbackApplied { .. }) {
-                        ("rollback", "operator")
-                    } else {
-                        ("upgrade", "upgrader")
-                    };
-                let mut instance = self
-                    .module_instances
-                    .get(instance_id)
-                    .ok_or_else(|| WorldError::ResourceBalanceInvalid {
-                        reason: format!("module instance missing for {operation} {instance_id}"),
-                    })?
-                    .clone();
-                if instance.owner_agent_id != *agent_id {
-                    return Err(WorldError::ResourceBalanceInvalid {
-                        reason: format!(
-                            "module instance owner mismatch for {operation}: instance={} owner={} {actor_label}={}",
-                            instance_id, instance.owner_agent_id, agent_id
-                        ),
-                    });
-                }
-                if instance.module_id != *module_id {
-                    return Err(WorldError::ResourceBalanceInvalid {
-                        reason: format!(
-                            "module instance module_id mismatch for {operation}: instance={} state_module_id={} event_module_id={}",
-                            instance_id, instance.module_id, module_id
-                        ),
-                    });
-                }
-                if instance.module_version != *from_module_version {
-                    return Err(WorldError::ResourceBalanceInvalid {
-                        reason: format!(
-                            "module instance from_version mismatch for {operation}: instance={} state_version={} event_from={}",
-                            instance_id, instance.module_version, from_module_version
-                        ),
-                    });
-                }
-                instance.module_version = to_module_version.clone();
-                instance.wasm_hash = wasm_hash.clone();
-                instance.install_target = install_target.clone();
-                instance.active = *active;
-                (
-                    instance,
-                    install_target.clone(),
-                    self.next_module_instance_id,
-                )
-            }
-            _ => unreachable!(),
+        let plan_result = match request.prepare_plan(
+            now,
+            self.next_module_instance_id,
+            |instance_id, _work| {
+                Ok::<_, std::convert::Infallible>(self.module_instances.get(instance_id))
+            },
+            |_, _| Ok::<_, std::convert::Infallible>(()),
+        ) {
+            Ok(result) => result,
+            Err(never) => match never {},
         };
+        let plan = plan_result.map_err(|failure| WorldError::ResourceBalanceInvalid {
+            reason: failure.to_string(),
+        })?;
+        let planned = plan.materialize();
+        let instance = planned.instance;
+        let target = planned.target;
+        let next_instance_id = planned.next_module_instance_id;
         let world_materials = self
             .material_ledgers
             .get(&MaterialLedgerId::world())
             .filter(|ledger| !ledger.is_empty())
             .unwrap_or(&self.materials)
             .clone();
-        let instance_key = match event {
-            DomainEvent::ModuleUpgraded { instance_id, .. }
-            | DomainEvent::ModuleRollbackApplied { instance_id, .. } => instance_id.clone(),
-            _ => instance.instance_id.clone(),
-        };
+        let instance_key = planned.instance_key.to_owned();
         let admission_freeze = match event {
             DomainEvent::ModuleRollbackApplied {
                 module_id,
@@ -382,7 +286,7 @@ impl WorldState {
         };
         Ok(PreparedModuleInstance {
             event: event.clone(),
-            agents: BTreeMap::from([(agent_id.clone(), cell)]),
+            agents: BTreeMap::from([(agent_id.to_owned(), cell)]),
             resources,
             instance,
             instance_key,

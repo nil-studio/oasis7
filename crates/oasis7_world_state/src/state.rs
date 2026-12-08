@@ -95,7 +95,7 @@ pub use command_projection::{
     CommandResourceMapProjection, CommandStateOverlay,
 };
 pub use logistics_path_authority::LogisticsPathAuthorityV1;
-pub use projection::{BodyOverlay, WorldStateProjection};
+pub use projection::{BodyOverlay, TickModuleStateFields, WorldStateProjection};
 pub use tick_projection::{TickAgentFields, TickFactoryFields, TickStateOverlay};
 
 pub use self::industry_state::{

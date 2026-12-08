@@ -96,6 +96,25 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
             })
         })
     }
+    /// Visits actual retained storage only, never reserves an unknown source.
+    pub fn visit_tick_world_manifest_drop_source(
+        &mut self,
+        source: &crate::manifest::Manifest,
+        depth: usize,
+    ) -> Result<()> {
+        self.run(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            let _ = children::<true, _, _>(
+                source,
+                &mut Work {
+                    ctx,
+                    fresh_empty_trees: false,
+                },
+                depth,
+            )?;
+            Ok(())
+        })
+    }
 }
 
 #[cfg(test)]
