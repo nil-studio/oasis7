@@ -2,7 +2,8 @@
 //! production owner or retire. No execution permission is established here.
 use super::{ConsensusActionPayloadBody, ConsensusActionPayloadEnvelope};
 use oasis7_client_api::consensus_action_wire::{
-    ConsensusActionPayloadBody as SharedBody, read_runtime_envelope_in_frame_v1,
+    ConsensusActionPayloadBody as SharedBody,
+    trusted_runtime_envelope_seed_v1::read_runtime_envelope_in_frame_v1,
 };
 use oasis7_proto::{
     budgeted_cbor::{CborSpan, DecodeError, DecodeFrame, DecodeResult, decode_budgeted_cbor_root},
