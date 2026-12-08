@@ -55,7 +55,7 @@ ISSUE_METADATA_INPUTS = {
     '.github/ISSUE_TEMPLATE/test.yml',
 }
 
-# Exact non-Rust/non-Markdown files in fixed vendor patches. Neighboring or
+# Exact metadata and documentation inputs in fixed vendor patches. Neighboring or
 # version-bumped paths remain unregistered and fail closed until reviewed.
 VENDOR_RUST_METADATA_INPUTS = {
     'vendor/rustls-0.23.46/.cargo_vcs_info.json',
@@ -64,6 +64,7 @@ VENDOR_RUST_METADATA_INPUTS = {
     'vendor/rustls-0.23.46/LICENSE-APACHE',
     'vendor/rustls-0.23.46/LICENSE-ISC',
     'vendor/rustls-0.23.46/LICENSE-MIT',
+    'vendor/rustls-0.23.46/README.md',
     'vendor/snow-0.10.0/Cargo.toml.orig',
     'vendor/snow-0.10.0/LICENSE-APACHE',
     'vendor/snow-0.10.0/LICENSE-MIT',

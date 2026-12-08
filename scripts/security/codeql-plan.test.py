@@ -492,6 +492,7 @@ class PlannerTests(unittest.TestCase):
                      'vendor/rustls-0.23.46/LICENSE-APACHE',
                      'vendor/rustls-0.23.46/LICENSE-ISC',
                      'vendor/rustls-0.23.46/LICENSE-MIT',
+                     'vendor/rustls-0.23.46/README.md',
                      'vendor/snow-0.10.0/LICENSE-APACHE',
                      'vendor/snow-0.10.0/LICENSE-MIT',
                      'vendor/snow-0.10.0/tests/vectors/cacophony.txt',
