@@ -19,6 +19,7 @@ pub(in super::super) struct CaseView<'a> {
     pub(in super::super) row: &'a OrganizationContinuityCaseV1,
     pub(in super::super) phase: OrganizationContinuityPhaseV1,
     pub(in super::super) revision: u64,
+    pub(super) disposition_stage: OrganizationDispositionStageV1,
     pub(super) notified_at_clock: Option<u64>,
     pub(super) notified_at_world_tick: Option<u64>,
     pub(super) recipients: &'a BTreeSet<String>,
@@ -37,6 +38,7 @@ impl<'a> CaseView<'a> {
             row,
             phase: row.phase,
             revision: row.revision,
+            disposition_stage: row.disposition_stage,
             notified_at_clock: row.notified_at_clock,
             notified_at_world_tick: row.notified_at_world_tick,
             recipients: &row.recipients,
@@ -89,6 +91,12 @@ impl<'a> CaseView<'a> {
                             (Some(change.stage_receipt.as_str()), None)
                         }
                         OrganizationCaseChange::Resolution(change) => {
+                            (Some(change.stage_receipt.as_str()), None)
+                        }
+                        OrganizationCaseChange::Disposition(change) => {
+                            (Some(change.stage_receipt.as_str()), None)
+                        }
+                        OrganizationCaseChange::Custody(change) => {
                             (Some(change.stage_receipt.as_str()), None)
                         }
                     }
@@ -435,6 +443,13 @@ pub(super) fn staged_asset<'a>(
                 key: candidate,
                 row,
             } if *candidate == key => return Ok(Some(row)),
+            OrganizationActivityStage::Case(delta) => {
+                if let OrganizationCaseChange::Custody(change) = &delta.change
+                    && change.asset_key == key
+                {
+                    return Ok(Some(&change.asset));
+                }
+            }
             OrganizationActivityStage::Registration(delta) => {
                 if let Some(row) = registration_asset(delta, key, meter)? {
                     return Ok(Some(row));
@@ -528,6 +543,14 @@ fn get_case<'a>(
                             }
                         }
                     }
+                    OrganizationCaseChange::Disposition(change) => {
+                        view.revision = change.revision;
+                        view.disposition_stage = change.stage;
+                        if change.started_at_clock.is_some() {
+                            view.phase = OrganizationContinuityPhaseV1::Disposition;
+                        }
+                    }
+                    OrganizationCaseChange::Custody(change) => view.revision = change.revision,
                 }
             }
             OrganizationActivityStage::Close(delta) => {

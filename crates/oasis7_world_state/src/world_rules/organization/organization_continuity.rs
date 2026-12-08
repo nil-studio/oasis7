@@ -4,9 +4,7 @@
 //! Agent activity timestamps, and self-reported external facts are never used
 //! as evidence for continuity, qualification, or estate ownership.
 
-use super::super::{
-    PreparedWorldRule, WorldRulesStateV1, invalid, require_governance, verify_world_rule_authority,
-};
+use super::super::{PreparedWorldRule, WorldRulesStateV1, invalid, verify_world_rule_authority};
 use crate::{MaterialLedgerId, WorldError, WorldState};
 use oasis7_agent_api::world_action::{
     GovernanceFinalityCertificate, OrganizationContinuityCommandV1 as Command,
@@ -50,7 +48,8 @@ pub use activity_close::{
 #[path = "organization_cases.rs"]
 mod cases;
 pub use cases::{
-    OrganizationCaseChange, OrganizationCaseDelta, OrganizationHandoffChange,
+    OrganizationCaseChange, OrganizationCaseDelta, OrganizationCustodyChange,
+    OrganizationCustodyCredit, OrganizationDispositionChange, OrganizationHandoffChange,
     OrganizationNoticeChange, OrganizationPhaseChange, OrganizationReclaimChange,
     OrganizationRemedyChange, OrganizationRemedyResolution, OrganizationSuccessorChange,
     OwnedOrganizationCaseDelta,

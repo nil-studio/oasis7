@@ -42,6 +42,48 @@ impl<'a> CaseView<'a> {
         Ok(self.row.candidates.get(candidate))
     }
 
+    pub(super) fn candidate_appointed(
+        self,
+        case_key: &str,
+        actor: &str,
+        candidate: &OrganizationSuccessorCandidateV1,
+        meter: &mut Meter<'_>,
+    ) -> Result<bool> {
+        for stage in self.after_open.iter().rev() {
+            meter.charge(1, case_key.len().saturating_add(actor.len()))?;
+            let OrganizationActivityStage::Case(delta) = stage else {
+                continue;
+            };
+            if delta.case_key != case_key {
+                continue;
+            }
+            match &delta.change {
+                OrganizationCaseChange::Handoff(change) if change.candidate_id == actor => {
+                    return Ok(true);
+                }
+                OrganizationCaseChange::Handoff(change)
+                    if change.previous_candidate_id.as_deref() == Some(actor) =>
+                {
+                    return Ok(false);
+                }
+                OrganizationCaseChange::Successor(change) if change.candidate_key == actor => {
+                    return Ok(change.candidate.appointed);
+                }
+                OrganizationCaseChange::Resolution(change)
+                    if change
+                        .reclaim
+                        .as_ref()
+                        .and_then(|reclaim| reclaim.unappoint.as_deref())
+                        == Some(actor) =>
+                {
+                    return Ok(false);
+                }
+                _ => {}
+            }
+        }
+        Ok(candidate.appointed)
+    }
+
     pub(super) fn for_each_candidate_key(
         self,
         case_key: &str,
@@ -290,7 +332,7 @@ pub(super) fn member_qualified(
         && notice_clock.saturating_sub(joined_clock) >= ORGANIZATION_CANDIDATE_TICKS_V1)
 }
 
-fn staged_amount(
+pub(super) fn staged_amount(
     read: OrganizationAvailabilityRead<'_>,
     id: &MaterialLedgerId,
     candidate: &str,
@@ -299,13 +341,24 @@ fn staged_amount(
 ) -> Result<Option<(usize, i64)>> {
     for (position, stage) in read.activity.iter().enumerate().rev() {
         meter.charge(1, candidate.len())?;
-        if let OrganizationActivityStage::Material { ledger, balances } = stage
-            && *ledger == id
-        {
-            meter.lookup(balances.len(), kind.len())?;
-            if let Some(&amount) = balances.get(kind) {
-                return Ok(Some((position, amount)));
+        match stage {
+            OrganizationActivityStage::Material { ledger, balances } if *ledger == id => {
+                meter.lookup(balances.len(), kind.len())?;
+                if let Some(&amount) = balances.get(kind) {
+                    return Ok(Some((position, amount)));
+                }
             }
+            OrganizationActivityStage::Case(delta) => {
+                if let OrganizationCaseChange::Custody(change) = &delta.change
+                    && &change.credit.ledger == id
+                {
+                    meter.charge(1, kind.len())?;
+                    if change.credit.material == kind {
+                        return Ok(Some((position, change.credit.balance)));
+                    }
+                }
+            }
+            _ => {}
         }
     }
     Ok(None)
@@ -339,28 +392,41 @@ pub(super) fn positive_budget(
     }
     for (position, stage) in facts.read.activity.iter().enumerate() {
         meter.charge(1, candidate.len())?;
-        if let OrganizationActivityStage::Material { ledger, balances } = stage
-            && *ledger == &id
-        {
-            present = true;
-            meter.scan(balances.len())?;
-            for (kind, &amount) in *balances {
-                if amount <= 0 {
-                    continue;
-                }
-                if let Some(base) = base {
-                    meter.lookup(base.len(), kind.len())?;
-                    if base.contains_key(kind) {
-                        continue;
-                    }
-                }
-                if staged_amount(facts.read, &id, candidate, kind, meter)?
-                    .is_some_and(|(latest, _)| latest == position)
-                {
-                    visit(kind, amount, meter)?;
-                    count += 1;
+        let mut consider = |kind: &str, amount: i64, meter: &mut Meter<'_>| -> Result<()> {
+            if amount <= 0 {
+                return Ok(());
+            }
+            if let Some(base) = base {
+                meter.lookup(base.len(), kind.len())?;
+                if base.contains_key(kind) {
+                    return Ok(());
                 }
             }
+            if staged_amount(facts.read, &id, candidate, kind, meter)?
+                .is_some_and(|(latest, _)| latest == position)
+            {
+                visit(kind, amount, meter)?;
+                count += 1;
+            }
+            Ok(())
+        };
+        match stage {
+            OrganizationActivityStage::Material { ledger, balances } if *ledger == &id => {
+                present = true;
+                meter.scan(balances.len())?;
+                for (kind, &amount) in *balances {
+                    consider(kind, amount, meter)?;
+                }
+            }
+            OrganizationActivityStage::Case(delta) => {
+                if let OrganizationCaseChange::Custody(change) = &delta.change
+                    && change.credit.ledger == id
+                {
+                    present = true;
+                    consider(&change.credit.material, change.credit.balance, meter)?;
+                }
+            }
+            _ => {}
         }
     }
     Ok(present.then_some(count))

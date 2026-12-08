@@ -17,7 +17,7 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。验收仅覆盖已登�
 | 源或既有测试 | 已能定位的内容 | 本咨询仍需证明的前置 |
 | --- | --- | --- |
 | [typed commands](../../../crates/oasis7_agent_api/src/world_action/world_rule_organization.rs)、[托管入账](../../../crates/oasis7_world_state/src/world_rules/organization.rs) | `Enable`、`DepositOrganizationEstate`、`SubmitSuccessor`、`CommitHandoff` 与 `SettleEstateAsset` 的真实输入 | 同候选正式入口、原登记/托管/身份与提交证明闭合；命令定义本身不证明已执行 |
-| [交接](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_handoff_commands.rs)、[返还](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_remedy_commands.rs) | 有限任期与直接返还分支；完整托管项返还至原 contributor 账本 | 原执行切点的授权、资格、阶段、scope、治理、账本和唯一 effect；当前 `appointed` 不能恢复历史任期 |
+| [交接](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_handoff_commands.rs)、[返还](../../../crates/oasis7_world_state/src/world_rules/organization/organization_estate_replay.rs) | 有限任期与直接返还分支；完整托管项返还至原 contributor 账本 | 原执行切点的授权、资格、阶段、scope、治理、账本和唯一 effect；当前 `appointed` 不能恢复历史任期 |
 | 同一返还文件的 `AdvanceDisposition` | `ExistingContracts` 阶段返回 `organization_contract_inventory_adapter_unavailable` | 直接返还须先有真实可用的原合同清单/阶段 adapter；缺失时该真实路径为 `blocked` |
 | [transfer tests](../../../crates/oasis7_runtime/src/world_rules/tests/organization_continuity_transfer_tests.rs) | `active_handoff_executes_only_scoped_custody_return_and_rejects_old_actor_and_expiry`、`appointment_authority_can_return_custody_only_at_the_custody_stage` | 两者含直接构造的状态；后者手设 `Disposition/CustodyReturn`，只可作窄分支测试定位，不能代签正式流程可达 |
 | [组织读面](../../../crates/oasis7_world_state/src/world_rules/organization/organization_continuity_types.rs)与[原请求读面](../../../crates/oasis7_world_state/src/world_rules.rs) | 前者按 Agent ID/名单过滤并先 clone；后者仅保留 reader 是 actor 的 requests | 新 profile 的当前身份/读权、历史证明、有界读取和完整覆盖须单验；贡献者看不到执行人原请求，不等于没有返还 |
@@ -28,7 +28,7 @@ Trace refs: O7-REQ-5197cd23-8409-4cea-860a-96d2048c7905。验收仅覆盖已登�
 
 ```bash
 rg -n 'SubmitSuccessor|CommitHandoff|controller_root_id|handoff_expires_at_clock' crates/oasis7_world_state/src/world_rules/organization/organization_continuity_handoff_commands.rs
-rg -n 'organization_contract_inventory_adapter_unavailable|scope_includes_asset|ReturnCustody|consumed_effects' crates/oasis7_world_state/src/world_rules/organization/organization_continuity_remedy_commands.rs
+rg -n 'organization_contract_inventory_adapter_unavailable|ReturnCustody|consumed_effects' crates/oasis7_world_state/src/world_rules/organization/organization_estate_replay.rs
 rg -n '^fn (active_handoff_executes_only_scoped_custody_return_and_rejects_old_actor_and_expiry|appointment_authority_can_return_custody_only_at_the_custody_stage)' crates/oasis7_runtime/src/world_rules/tests/organization_continuity_transfer_tests.rs
 rg -n 'pub fn for_reader|let mut value = self.clone|controller_player_id.clear' crates/oasis7_world_state/src/world_rules/organization/organization_continuity_types.rs
 ```
