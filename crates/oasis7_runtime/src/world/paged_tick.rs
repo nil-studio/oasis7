@@ -199,6 +199,22 @@ where
             .with_io(|tx, _, _, ctx| tx.contribute(|_| ctx.contribute(f)))
     }
 
+    fn prepare_organization_with_latest_actors(
+        &self,
+        event: &DomainEvent,
+        maximum: usize,
+    ) -> Result<organization::OrganizationPreparation, PagedActionError> {
+        self.contribute(|ctx| {
+            self.organization.prepare_with_actor_rows(
+                event,
+                self.clock.time(),
+                Some(&self.agents),
+                maximum,
+                ctx,
+            )
+        })
+    }
+
     fn next_front(&self, maximum: usize) -> Result<Option<FrontData>, PagedActionError> {
         self.control
             .with_control(|tx, source, sink, ctx| {

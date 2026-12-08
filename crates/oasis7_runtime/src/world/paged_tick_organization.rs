@@ -1,5 +1,8 @@
 //! Paid organization replay within the private ordinary Tick.
-use super::{ControlPageContext, PagedActionError, agents::pay_lookup};
+use super::{
+    ControlPageContext, PagedActionError,
+    agents::{AgentRows, pay_lookup},
+};
 use crate::world::World;
 use crate::{DomainEvent, GovernanceProposalState, WorldError, WorldState};
 use oasis7_agent_api::world_action::{
@@ -52,6 +55,31 @@ pub(super) enum OrganizationEvidence<'a> {
         key: &'a str,
         row: &'a GovernanceProposalState,
     },
+}
+
+/// A short loan from an earlier accepted producer at its observed position
+/// in the organization prefix. The producer keeps ownership of the raw row.
+pub(super) struct OrganizationInputLoan<'a> {
+    position: usize,
+    evidence: ReservedValue<OrganizationEvidence<'a>>,
+}
+
+impl<'a> OrganizationInputLoan<'a> {
+    pub(super) fn activity(
+        position: usize,
+        source: OrganizationActivityStage<'a>,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<Self> {
+        ctx.qualify_owned_control_allocations()?;
+        ctx.charge_work(1, size_of::<OrganizationEvidence<'_>>() as u64)?;
+        let fee = ctx
+            .memory_budget()
+            .reserve(size_of::<OrganizationEvidence<'_>>(), MemoryClass::Ordinary)?;
+        Ok(Self {
+            position,
+            evidence: fee.retain(OrganizationEvidence::Activity(source)),
+        })
+    }
 }
 
 enum OrganizationEffect {
@@ -157,70 +185,108 @@ impl<'a> OrganizationRows<'a> {
         Ok(())
     }
 
-    fn views(
-        &self,
+    pub(super) fn input_position(&self) -> usize {
+        self.entries.len()
+    }
+
+    fn views<'r>(
+        &'r self,
+        actors: Option<&'r AgentRows<'_>>,
+        loans: &'r [OrganizationInputLoan<'r>],
         maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
-    ) -> Result<OrganizationViews<'_>> {
+    ) -> Result<OrganizationViews<'r>> {
         self.qualify(ctx)?;
-        let mut counts = [0usize; 3];
+        let mut counts = [0usize; 4];
+        if let Some(actors) = actors {
+            actors.visit_organization_actors(ctx, |_, _| {
+                counts[1] = counts[1].checked_add(1).ok_or_else(invalid)?;
+                Ok(())
+            })?;
+        }
+        let mut prior = 0;
+        for loan in loans {
+            ctx.charge_work(1, 0)?;
+            if loan.position < prior
+                || loan.position > self.entries.len()
+                || !loan.evidence.uses_budget(ctx.memory_budget())
+            {
+                return Err(invalid());
+            }
+            prior = loan.position;
+            count_evidence(&loan.evidence, &mut counts)?;
+        }
         for entry in &self.entries {
             ctx.charge_work(1, 0)?;
-            let kind = match entry {
-                Entry::Effect(effect, _)
-                    if matches!(&effect.delta, OrganizationEffect::Availability(_)) =>
-                {
-                    0
+            match entry {
+                Entry::Effect(effect, _) => {
+                    let slot = usize::from(!matches!(
+                        &effect.delta,
+                        OrganizationEffect::Availability(_)
+                    ));
+                    counts[slot] = counts[slot].checked_add(1).ok_or_else(invalid)?;
+                    counts[3] = counts[3]
+                        .checked_add(usize::from(effect.delta.receipt().is_some()))
+                        .ok_or_else(invalid)?;
                 }
-                Entry::Evidence(evidence)
-                    if matches!(&***evidence, OrganizationEvidence::Proposal { .. }) =>
-                {
-                    2
-                }
-                _ => 1,
-            };
-            counts[kind] = counts[kind].checked_add(1).ok_or_else(invalid)?;
+                Entry::Evidence(evidence) => count_evidence(evidence, &mut counts)?,
+            }
         }
-        let charged = bytes::<&OrganizationAvailabilityDelta>(counts[0])?
-            .checked_add(bytes::<OrganizationActivityStage<'_>>(counts[1])?)
-            .and_then(|total| {
-                total.checked_add(bytes::<(&str, &GovernanceProposalState)>(counts[2]).ok()?)
-            })
-            .ok_or_else(invalid)?;
-        ctx.charge_work(self.entries.len() as u64 + 1, charged as u64)?;
+        let charged = [
+            bytes::<&OrganizationAvailabilityDelta>(counts[0])?,
+            bytes::<OrganizationActivityStage<'_>>(counts[1])?,
+            bytes::<(&str, &GovernanceProposalState)>(counts[2])?,
+            bytes::<(&str, &WorldRuleReceiptV1)>(counts[3])?,
+        ]
+        .into_iter()
+        .try_fold(0usize, |sum, bytes| {
+            sum.checked_add(bytes).ok_or_else(invalid)
+        })?;
+        ctx.charge_work(
+            self.entries.len().saturating_add(loans.len()) as u64 + 1,
+            charged as u64,
+        )?;
         let fee = reserve(charged, maximum, ctx)?;
         let mut views = OrganizationViews {
             availability: Vec::with_capacity(counts[0]),
             activity: Vec::with_capacity(counts[1]),
             governance: Vec::with_capacity(counts[2]),
+            receipts: Vec::with_capacity(counts[3]),
             _fee: fee,
         };
         if [
             views.availability.capacity(),
             views.activity.capacity(),
             views.governance.capacity(),
+            views.receipts.capacity(),
         ] != counts
         {
             return Err(invalid());
         }
-        for entry in &self.entries {
+        let mut loans = loans.iter().peekable();
+        for position in 0..=self.entries.len() {
             ctx.charge_work(1, 0)?;
-            match entry {
-                Entry::Evidence(evidence) => {
+            while loans.peek().is_some_and(|loan| loan.position == position) {
+                ctx.charge_work(1, 0)?;
+                views.push_evidence(
+                    &loans
+                        .next()
+                        .expect("available earlier organization loan")
+                        .evidence,
+                );
+            }
+            match self.entries.get(position) {
+                Some(Entry::Evidence(evidence)) => {
                     if !evidence.uses_budget(ctx.memory_budget()) {
                         return Err(invalid());
                     }
-                    match &***evidence {
-                        OrganizationEvidence::Activity(stage) => views.activity.push(*stage),
-                        OrganizationEvidence::Proposal { key, row } => {
-                            views.governance.push((key, row))
-                        }
-                    }
+                    views.push_evidence(evidence);
                 }
-                Entry::Effect(effect, _storage) => {
+                Some(Entry::Effect(effect, _)) => {
                     if !effect.fee.uses_budget(ctx.memory_budget()) {
                         return Err(invalid());
                     }
+                    views.receipts.extend(effect.delta.receipt());
                     match &effect.delta {
                         OrganizationEffect::Registration(row) => views
                             .activity
@@ -234,7 +300,17 @@ impl<'a> OrganizationRows<'a> {
                         }
                     }
                 }
+                None => break,
             }
+        }
+        if let Some(actors) = actors {
+            actors.visit_organization_actors(ctx, |key, row| {
+                views.activity.push(OrganizationActivityStage::Actor {
+                    key,
+                    row: Some(row),
+                });
+                Ok(())
+            })?;
         }
         Ok(views)
     }
@@ -243,6 +319,29 @@ impl<'a> OrganizationRows<'a> {
         &self,
         event: &DomainEvent,
         now: u64,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<OrganizationPreparation> {
+        self.prepare_with_sources(event, now, None, &[], maximum, ctx)
+    }
+
+    pub(super) fn prepare_with_actor_rows(
+        &self,
+        event: &DomainEvent,
+        now: u64,
+        actors: Option<&AgentRows<'_>>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<OrganizationPreparation> {
+        self.prepare_with_sources(event, now, actors, &[], maximum, ctx)
+    }
+
+    pub(super) fn prepare_with_sources(
+        &self,
+        event: &DomainEvent,
+        now: u64,
+        actors: Option<&AgentRows<'_>>,
+        loans: &[OrganizationInputLoan<'_>],
         maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     ) -> Result<OrganizationPreparation> {
@@ -255,14 +354,14 @@ impl<'a> OrganizationRows<'a> {
             else {
                 return Err(invalid());
             };
-            let views = self.views(maximum, ctx)?;
-            if let Some(rejection) = self.check_authority(event, ctx)? {
-                return Ok(OrganizationPreparation::Rejected(rejection));
-            }
+            let views = self.views(actors, loans, maximum, ctx)?;
             let read = OrganizationAvailabilityRead::from_world(&self.base.state)
                 .with_staged(&views.availability)
                 .with_staged_activity(&views.activity)
                 .with_staged_governance(&views.governance);
+            if let Some(rejection) = self.check_authority(event, read, &views.receipts, ctx)? {
+                return Ok(OrganizationPreparation::Rejected(rejection));
+            }
             let mut fee = reserve(0, maximum, ctx)?;
             let delta = match command {
                 Command::Enable { .. } | Command::RegisterActivityContract { .. } => ctx
@@ -322,12 +421,20 @@ impl<'a> OrganizationRows<'a> {
             };
             match delta {
                 Ok(Some(delta)) => {
+                    let target = MailboxTarget::read(
+                        event,
+                        &self.base.state,
+                        &views.activity,
+                        maximum,
+                        ctx,
+                    )?;
                     let body = ctx.clone_tick_domain_event_graph(event, maximum)?;
                     let storage = reserve(size_of::<PreparedOrganization>(), maximum, ctx)?;
                     Ok(OrganizationPreparation::Changed(Box::new(
                         PreparedOrganization {
                             delta,
                             body: Some(body),
+                            target,
                             fee,
                             source: self.identity.clone(),
                             prefix: self.entries.len(),
@@ -366,8 +473,13 @@ impl<'a> OrganizationRows<'a> {
                     .install_backing(&self.base.state, &self.entries, maximum, ctx)?;
             let mut strings = prepared.delta.install_strings(maximum, ctx)?;
             let body = prepared.body.take().expect("prepared organization event");
-            let mut mailbox =
-                Publication::prepare(body, &self.base.state, self.entries.len(), maximum, ctx)?;
+            let mut mailbox = Publication::prepare(
+                body,
+                prepared.target.take(),
+                self.entries.len(),
+                maximum,
+                ctx,
+            )?;
             let storage = reserve(size_of::<InstallEffect>(), maximum, ctx)?;
             self.reserve_next(maximum, ctx)?;
             prepared
@@ -481,6 +593,18 @@ impl OrganizationInstall {
         if !published.uses_budget(&self.pool) {
             return Err(invalid());
         }
+        // Earlier Actor writers materialize their accepted generation before
+        // the organization queue can install into it.
+        for row in &self.writes {
+            if !row.mailbox.matches_actor(&world.state)
+                || row
+                    .delta
+                    .activity()
+                    .is_some_and(|(actor, _)| !world.state.agents.contains_key(actor))
+            {
+                return Err(ExecutionError::ParentConflict.into());
+            }
+        }
         // Every retained charge was created in this pool by the candidate.
         // Their sum is bounded by the pool and the source fees have no escrow owner.
         for row in &mut self.writes {
@@ -496,16 +620,48 @@ impl OrganizationInstall {
     }
 }
 
+fn count_evidence(evidence: &OrganizationEvidence<'_>, counts: &mut [usize; 4]) -> Result<()> {
+    let slot = if matches!(evidence, OrganizationEvidence::Proposal { .. }) {
+        2
+    } else {
+        1
+    };
+    counts[slot] = counts[slot].checked_add(1).ok_or_else(invalid)?;
+    if matches!(
+        evidence,
+        OrganizationEvidence::Activity(OrganizationActivityStage::RuleReceipt { .. })
+    ) {
+        counts[3] = counts[3].checked_add(1).ok_or_else(invalid)?;
+    }
+    Ok(())
+}
+
 struct OrganizationViews<'a> {
     availability: Vec<&'a OrganizationAvailabilityDelta>,
     activity: Vec<OrganizationActivityStage<'a>>,
     governance: Vec<(&'a str, &'a GovernanceProposalState)>,
+    receipts: Vec<(&'a str, &'a WorldRuleReceiptV1)>,
     _fee: MemoryReservation,
+}
+
+impl<'a> OrganizationViews<'a> {
+    fn push_evidence(&mut self, evidence: &OrganizationEvidence<'a>) {
+        match evidence {
+            OrganizationEvidence::Activity(stage) => {
+                if let OrganizationActivityStage::RuleReceipt { key, row } = stage {
+                    self.receipts.push((key, row));
+                }
+                self.activity.push(*stage);
+            }
+            OrganizationEvidence::Proposal { key, row } => self.governance.push((key, row)),
+        }
+    }
 }
 
 pub(super) struct PreparedOrganization {
     delta: OrganizationEffect,
     body: Option<OwnedTickDomainEvent>,
+    target: Option<MailboxTarget>,
     fee: MemoryReservation,
     source: Arc<MemoryReservation>,
     prefix: usize,
@@ -521,11 +677,17 @@ impl PreparedOrganization {
     }
 
     pub(super) fn activity(&self) -> Option<(&str, u64)> {
-        let row = match &self.delta {
-            OrganizationEffect::Availability(delta) => delta.activity.as_ref(),
-            OrganizationEffect::Registration(delta) => delta.activity.as_ref(),
-            OrganizationEffect::Case(delta) => delta.activity.as_ref(),
-            OrganizationEffect::Close(_) => None,
+        self.delta.activity()
+    }
+}
+
+impl OrganizationEffect {
+    fn activity(&self) -> Option<(&str, u64)> {
+        let row = match self {
+            Self::Availability(delta) => delta.activity.as_ref(),
+            Self::Registration(delta) => delta.activity.as_ref(),
+            Self::Case(delta) => delta.activity.as_ref(),
+            Self::Close(_) => None,
         };
         row.map(|(id, at)| (id.as_str(), *at))
     }
@@ -540,65 +702,100 @@ pub(super) enum OrganizationPreparation {
 struct Publication {
     events: std::collections::VecDeque<DomainEvent>,
     event_fees: Vec<MemoryReservation>,
-    recipient: Option<String>,
+    recipient: Option<(String, usize)>,
     _event_backing: MemoryReservation,
     _fee_backing: MemoryReservation,
+}
+
+struct MailboxTarget {
+    key: String,
+    source_len: usize,
+    fee: MemoryReservation,
+}
+
+impl MailboxTarget {
+    fn read(
+        event: &DomainEvent,
+        base: &WorldState,
+        activity: &[OrganizationActivityStage<'_>],
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<Option<Self>> {
+        let mut target = None;
+        let context = std::cell::RefCell::new(ctx);
+        oasis7_world_state::state::try_visit_domain_event_mailbox_recipients(
+            event,
+            |id| {
+                let mut ctx = context.borrow_mut();
+                let mut staged = None;
+                for input in activity.iter().rev() {
+                    ctx.charge_work(1, id.len() as u64)?;
+                    if let OrganizationActivityStage::Actor { key, row } = input
+                        && *key == id
+                    {
+                        staged = Some(row.map(|row| (*key, row.mailbox.len())));
+                        break;
+                    }
+                }
+                let row = if let Some(staged) = staged {
+                    staged
+                } else {
+                    pay_lookup(base.agents.len(), id, &mut ctx)?;
+                    base.agents
+                        .get_key_value(id)
+                        .map(|(key, row)| (key.as_str(), row.mailbox.len()))
+                };
+                if let Some((key, source_len)) = row {
+                    if target.is_some() {
+                        return Err(invalid());
+                    }
+                    ctx.charge_work(1, key.len() as u64)?;
+                    let fee = reserve(key.len(), maximum, &mut ctx)?;
+                    target = Some(Self {
+                        key: key.into(),
+                        source_len,
+                        fee,
+                    });
+                }
+                Ok(())
+            },
+            |left, right| {
+                context
+                    .borrow_mut()
+                    .charge_work(1, left.len().saturating_add(right.len()) as u64)?;
+                Ok(())
+            },
+        )?;
+        Ok(target)
+    }
 }
 
 impl Publication {
     fn prepare(
         event: OwnedTickDomainEvent,
-        base: &WorldState,
+        target: Option<MailboxTarget>,
         prior: usize,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     ) -> Result<Self> {
-        let source = event.value();
-        // Native WorldRule events have at most one visitor. Match the actual
-        // event routing (system observations intentionally have no target).
-        let mut recipient = None;
-        {
-            let callbacks = std::cell::RefCell::new(&mut *ctx);
-            oasis7_world_state::state::try_visit_domain_event_mailbox_recipients(
-                source,
-                |id| {
-                    let mut ctx = callbacks.borrow_mut();
-                    pay_lookup(base.agents.len(), id, &mut ctx)?;
-                    if let Some((key, _)) = base.agents.get_key_value(id) {
-                        if recipient.is_some() {
-                            return Err(invalid());
-                        }
-                        recipient = Some(key.as_str());
-                    }
-                    Ok(())
-                },
-                |left, right| {
-                    callbacks
-                        .borrow_mut()
-                        .charge_work(1, left.len().saturating_add(right.len()) as u64)?;
-                    Ok(())
-                },
-            )?;
-        }
-        let key_bytes = recipient.map_or(0, str::len);
-        let mut key_fee = reserve(key_bytes, maximum, ctx)?;
-        ctx.charge_work(1, key_bytes as u64)?;
         let mut owned = Self {
             events: std::collections::VecDeque::new(),
             event_fees: Vec::new(),
-            recipient: recipient.map(str::to_owned),
+            recipient: None,
             _event_backing: reserve(0, maximum, ctx)?,
             _fee_backing: reserve(0, maximum, ctx)?,
         };
-        if let Some(recipient) = recipient {
-            let old = base.agents[recipient].mailbox.len();
-            let capacity = old
+        if let Some(MailboxTarget {
+            key,
+            source_len,
+            mut fee,
+        }) = target
+        {
+            let capacity = source_len
                 .checked_add(prior)
                 .and_then(|n| n.checked_add(1))
                 .ok_or_else(invalid)?;
             let destination = bytes::<DomainEvent>(capacity)?;
-            // The new immutable event and all earlier mailbox graphs retain
-            // separate original fees. Moving the old deque only needs slots.
             ctx.charge_work(capacity as u64, destination as u64)?;
             owned._event_backing = reserve(destination, maximum, ctx)?;
             owned._fee_backing = reserve(size_of::<MemoryReservation>(), maximum, ctx)?;
@@ -614,16 +811,23 @@ impl Publication {
                 &owned._fee_backing,
                 ctx,
             )?;
+            owned._fee_backing.merge(&mut fee).map_err(|_| invalid())?;
+            owned.recipient = Some((key, source_len));
         }
-        owned
-            ._fee_backing
-            .merge(&mut key_fee)
-            .map_err(|_| invalid())?;
         Ok(owned)
     }
 
+    fn matches_actor(&self, world: &WorldState) -> bool {
+        self.recipient.as_ref().is_none_or(|(key, len)| {
+            world
+                .agents
+                .get(key)
+                .is_some_and(|actor| actor.mailbox.len() == *len)
+        })
+    }
+
     fn write(mut self, world: &mut WorldState) {
-        if let Some(recipient) = self.recipient {
+        if let Some((recipient, _)) = self.recipient {
             let mailbox = &mut world
                 .agents
                 .get_mut(&recipient)

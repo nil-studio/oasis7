@@ -138,6 +138,27 @@ impl<'a> AgentRows<'a> {
         Ok(self.base.state.agents.get(id))
     }
 
+    /// Lend only accepted Actor registrations from this Tick. The raw file
+    /// stays in the actual Actor slot throughout the consumer's short read.
+    pub(super) fn visit_organization_actors<'loan, C: FnMut() -> bool>(
+        &'loan self,
+        ctx: &mut ControlPageContext<'_, C>,
+        mut visit: impl FnMut(&'loan str, &'loan AgentCell) -> Result<(), PagedActionError>,
+    ) -> Result<(), PagedActionError> {
+        ctx.qualify_owned_control_allocations()?;
+        ctx.charge_work(1, 0)?;
+        for (key, row) in &self.registered {
+            ctx.charge_work(1, key.len() as u64)?;
+            if !row.fee.uses_budget(ctx.memory_budget())
+                || !row._key_fee.uses_budget(ctx.memory_budget())
+            {
+                return Err(PagedActionError::Invalid("tick organization Actor source"));
+            }
+            visit(key, row.value.cell())?;
+        }
+        Ok(())
+    }
+
     pub(super) fn read<C: FnMut() -> bool>(
         &self,
         id: &str,
