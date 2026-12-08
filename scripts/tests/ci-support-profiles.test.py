@@ -1053,6 +1053,8 @@ run_selected_workspace_support
                                        ACTION_FAIL='' if fail == 'parallel-success' else fail,
                                        OASIS7_ACTION_JSON_FEATURES_WORKERS='3' if fail == 'parallel-success' else '1',
                                        OASIS7_LOCAL_CHECK='0')
+                    environment.pop('OASIS7_CI_PROFILE', None)
+                    environment.pop('OASIS7_CI_SCOPE', None)
                     result = subprocess.run(['bash', '-c', script, 'test', sys.executable,
                                              str(ROOT / 'scripts'), 'plan:' + json.dumps(plan)],
                                             text=True, capture_output=True, cwd=ROOT,
@@ -1086,6 +1088,42 @@ run_selected_workspace_support
                                 self.assertIn('tests::actual_unified_json_features_gate_the_public_action_reader_before_source_or_allocation', event[2])
                             self.assertEqual(event[2][-1], '--test-threads=1')
 
+            fast_cases = ['normal', 'preserve_order', 'unknown_rustc']
+            fast_fixture = [name for case in fast_cases for name in (case, case + '-rule')]
+            tier_matrix = (
+                ('pr-fast-targeted-serial', {'OASIS7_CI_PROFILE': 'pr-fast', 'OASIS7_CI_SCOPE': 'targeted', 'OASIS7_LOCAL_CHECK': '0', 'OASIS7_ACTION_JSON_FEATURES_WORKERS': '1'}, fast_fixture, 1, '', True),
+                ('pr-fast-targeted-parallel', {'OASIS7_CI_PROFILE': 'pr-fast', 'OASIS7_CI_SCOPE': 'targeted', 'OASIS7_LOCAL_CHECK': '0', 'OASIS7_ACTION_JSON_FEATURES_WORKERS': '3'}, fast_fixture, 3, '', True),
+                ('pr-fast-targeted-fail', {'OASIS7_CI_PROFILE': 'pr-fast', 'OASIS7_CI_SCOPE': 'targeted', 'OASIS7_LOCAL_CHECK': '0', 'OASIS7_ACTION_JSON_FEATURES_WORKERS': '1'}, fast_fixture, 1, 'preserve_order-rule', False),
+                ('local-check-overrides-fast', {'OASIS7_CI_PROFILE': 'pr-fast', 'OASIS7_CI_SCOPE': 'targeted', 'OASIS7_LOCAL_CHECK': '1'}, fixture_cases, 1, '', True),
+                ('pr-fast-full-scope', {'OASIS7_CI_PROFILE': 'pr-fast', 'OASIS7_CI_SCOPE': 'full', 'OASIS7_LOCAL_CHECK': '0', 'OASIS7_ACTION_JSON_FEATURES_WORKERS': '1'}, fixture_cases, 1, '', True),
+                ('pr-fast-explicit-full-scope', {'OASIS7_CI_PROFILE': 'pr-fast', 'OASIS7_CI_SCOPE': 'explicit-full', 'OASIS7_LOCAL_CHECK': '0', 'OASIS7_ACTION_JSON_FEATURES_WORKERS': '1'}, fixture_cases, 1, '', True),
+                ('pr-fast-missing-scope', {'OASIS7_CI_PROFILE': 'pr-fast', 'OASIS7_LOCAL_CHECK': '0', 'OASIS7_ACTION_JSON_FEATURES_WORKERS': '1'}, fixture_cases, 1, '', True),
+                ('main-fast-targeted', {'OASIS7_CI_PROFILE': 'main-fast', 'OASIS7_CI_SCOPE': 'targeted', 'OASIS7_LOCAL_CHECK': '0', 'OASIS7_ACTION_JSON_FEATURES_WORKERS': '1'}, fixture_cases, 1, '', True),
+                ('periodic-full', {'OASIS7_CI_PROFILE': 'periodic-full', 'OASIS7_CI_SCOPE': 'explicit-full', 'OASIS7_LOCAL_CHECK': '0', 'OASIS7_ACTION_JSON_FEATURES_WORKERS': '1'}, fixture_cases, 1, '', True),
+                ('candidate-full', {'OASIS7_CI_PROFILE': 'candidate-full', 'OASIS7_CI_SCOPE': 'explicit-full', 'OASIS7_LOCAL_CHECK': '0', 'OASIS7_ACTION_JSON_FEATURES_WORKERS': '1'}, fixture_cases, 1, '', True),
+            )
+            for label, extra_env, exp_fixture, exp_targets, fail_case, exp_ok in tier_matrix:
+                with self.subTest(tier=label):
+                    calls.unlink(missing_ok=True)
+                    env_tier = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
+                                    ACTION_CALLS=str(calls), ACTION_FAIL=fail_case)
+                    env_tier.pop('OASIS7_CI_PROFILE', None)
+                    env_tier.pop('OASIS7_CI_SCOPE', None)
+                    env_tier.pop('OASIS7_ACTION_JSON_FEATURES_WORKERS', None)
+                    env_tier.update(extra_env)
+                    res_tier = subprocess.run(['bash', '-c', script, 'test', sys.executable,
+                                               str(ROOT / 'scripts'), 'plan:' + json.dumps(plan)],
+                                              text=True, capture_output=True, cwd=ROOT,
+                                              env=env_tier, timeout=90)
+                    self.assertEqual(res_tier.returncode == 0, exp_ok, res_tier.stdout + res_tier.stderr)
+                    ev_tier = [json.loads(line) for line in calls.read_text().splitlines()] if calls.exists() else []
+                    act_tier = [e[1] if e[0] == 'fixture' else e[0] for e in ev_tier]
+                    if exp_ok:
+                        self.assertEqual(act_tier[:2], ['tool-test', 'tool-clippy'])
+                        self.assertEqual(sorted(act_tier[2:]), sorted(exp_fixture))
+                        tdirs = {e[2][e[2].index('--target-dir') + 1] for e in ev_tier if e[0] == 'fixture'}
+                        self.assertEqual(len(tdirs), exp_targets)
+
     def test_action_seed_codegen_tiers_normal_in_required_and_escalates_sensitive_paths_and_full_scopes(self):
         import importlib.util
         cjf_spec = importlib.util.spec_from_file_location(
@@ -1098,7 +1136,11 @@ run_selected_workspace_support
         cmd_spec.loader.exec_module(local_cmd)
 
         self.assertEqual(tuple(name for name, _, _ in cjf.CASES), local_cmd.FULL_JSON_FEATURE_CASES)
+        self.assertEqual(tuple(name for name, _, _ in cjf.FAST_CASES), ('normal', 'preserve_order', 'unknown_rustc'))
         self.assertEqual(tuple(name for name, _, _ in cjf.REQUIRED_CASES), local_cmd.REQUIRED_JSON_FEATURE_CASES)
+        self.assertEqual(cjf.parse_tier(['--tier', 'full'], {'OASIS7_CI_PROFILE': 'pr-fast', 'OASIS7_CI_SCOPE': 'targeted', 'OASIS7_LOCAL_CHECK': '0'}), 'full')
+        self.assertEqual(cjf.parse_tier([], {'OASIS7_CI_PROFILE': 'pr-fast', 'OASIS7_CI_SCOPE': 'targeted', 'OASIS7_LOCAL_CHECK': '0'}), 'fast')
+        self.assertEqual(cjf.parse_tier([], {'OASIS7_CI_PROFILE': 'pr-fast', 'OASIS7_CI_SCOPE': 'targeted', 'OASIS7_LOCAL_CHECK': '1'}), 'full')
         self.assertEqual(cjf.JSON_FEATURES_LOCAL_MANIFESTS, local_cmd.JSON_FEATURES_LOCAL_MANIFESTS)
         fixture_lock = tomllib.loads(
             (ROOT / 'tools/action_seed_codegen/tests/fixtures/json_features/Cargo.lock').read_text())
@@ -1109,11 +1151,12 @@ run_selected_workspace_support
         )
         self.assertEqual(cjf.JSON_FEATURES_LOCAL_MANIFESTS, expected_local_manifests)
 
-        bad_flag = subprocess.run(
-            [sys.executable, str(ROOT / 'tools/action_seed_codegen/check-json-features.py'), '--tier', 'bogus'],
-            text=True, capture_output=True, cwd=ROOT, timeout=30,
-        )
-        self.assertEqual(bad_flag.returncode, 2)
+        for bad_arg in ('bogus', 'fast'):
+            bad_flag = subprocess.run(
+                [sys.executable, str(ROOT / 'tools/action_seed_codegen/check-json-features.py'), '--tier', bad_arg],
+                text=True, capture_output=True, cwd=ROOT, timeout=30,
+            )
+            self.assertEqual(bad_flag.returncode, 2)
 
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -1187,6 +1230,10 @@ run_selected_workspace_support
                 'tool-test', 'tool-clippy',
                 *[name for case in local_cmd.FULL_JSON_FEATURE_CASES for name in (case, case + '-rule')],
             ]
+            fast_expected = [
+                'tool-test', 'tool-clippy',
+                *[name for case, _, _ in cjf.FAST_CASES for name in (case, case + '-rule')],
+            ]
             required_expected = ['tool-test', 'tool-clippy', 'normal', 'normal-rule']
 
             def invoke_for(plan_overrides, changed_path, extra_env=None, *, gha=False):
@@ -1204,6 +1251,8 @@ run_selected_workspace_support
                     OASIS7_SUPPORT_TESTED_SHA=head_sha,
                 )
                 env.pop('OASIS7_LOCAL_CHECK_COMMAND_RUNNER', None)
+                env.pop('OASIS7_CI_PROFILE', None)
+                env.pop('OASIS7_CI_SCOPE', None)
                 if extra_env:
                     env.update(extra_env)
                 plan_data = dict(base_plan, **plan_overrides)
@@ -1245,6 +1294,13 @@ run_selected_workspace_support
             ):
                 with self.subTest(sensitive_path=sensitive_path):
                     self.assertEqual(sorted(invoke_for({}, sensitive_path)), sorted(full_expected))
+                    self.assertEqual(
+                        sorted(invoke_for({}, sensitive_path, {
+                            'OASIS7_CI_PROFILE': 'pr-fast',
+                            'OASIS7_CI_SCOPE': 'targeted',
+                        })),
+                        sorted(fast_expected),
+                    )
 
             for label, plan_overrides, env_overrides in (
                 ('periodic-full', {'execution_profile': 'periodic-full'}, None),
@@ -1265,6 +1321,13 @@ run_selected_workspace_support
                         sorted(invoke_for(plan_overrides, 'crates/oasis7_formal_protocol/src/lib.rs', env_overrides)),
                         sorted(full_expected),
                     )
+            self.assertEqual(
+                sorted(invoke_for({'test_policy_changed': True}, 'crates/oasis7_formal_protocol/src/lib.rs', {
+                    'OASIS7_CI_PROFILE': 'pr-fast',
+                    'OASIS7_CI_SCOPE': 'targeted',
+                })),
+                sorted(fast_expected),
+            )
 
             def invoke_at_head(tested_sha, source_sha):
                 subprocess.run(['git', 'checkout', '-q', tested_sha], cwd=repo, env=git_env, check=True)
@@ -1280,6 +1343,8 @@ run_selected_workspace_support
                     OASIS7_SUPPORT_SOURCE_SHA=source_sha,
                     OASIS7_SUPPORT_TESTED_SHA=tested_sha,
                 )
+                env.pop('OASIS7_CI_PROFILE', None)
+                env.pop('OASIS7_CI_SCOPE', None)
                 res = subprocess.run(
                     ['bash', '-c', script, 'test', sys.executable, str(ROOT / 'scripts'),
                      'plan:' + json.dumps(base_plan), str(repo)],
