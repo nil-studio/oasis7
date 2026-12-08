@@ -143,7 +143,12 @@ fn action_scope(action: &Action) -> Option<(&'static str, String)> {
 impl World {
     /// Test bootstrap only: retain the production source/object/budget validation.
     /// This is not an owner-facing grant issuance API.
-    #[cfg(any(test, feature = "test_tier_required", feature = "test_tier_full"))]
+    #[cfg(any(
+        test,
+        feature = "test-support",
+        feature = "test_tier_required",
+        feature = "test_tier_full"
+    ))]
     pub fn install_test_native_delegation_grant(
         &mut self,
         grant: AgentDelegationGrantV1,
@@ -189,7 +194,12 @@ impl World {
     }
 
     /// Test bootstrap transaction; authenticated production issuance uses authorization below.
-    #[cfg(any(test, feature = "test_tier_required", feature = "test_tier_full"))]
+    #[cfg(any(
+        test,
+        feature = "test-support",
+        feature = "test_tier_required",
+        feature = "test_tier_full"
+    ))]
     pub(crate) fn install_agent_delegation_grant(
         &mut self,
         grant: AgentDelegationGrantV1,
