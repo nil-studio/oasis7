@@ -16,6 +16,8 @@ use std::path::Path;
 
 #[path = "stage_s1_intent_history.rs"]
 mod history;
+#[path = "stage_s1_intent_preparation.rs"]
+mod preparation;
 #[path = "stage_s1_intent_recovery.rs"]
 mod recovery;
 
