@@ -16,7 +16,7 @@ use serde_json::Value;
 mod manifest;
 pub use manifest::*;
 
-fn profile(field: CognitionProofLedgerFieldV1) -> JsonRecordProfileV1 {
+pub(crate) fn profile(field: CognitionProofLedgerFieldV1) -> JsonRecordProfileV1 {
     use CognitionProofLedgerFieldV1::*;
     let (name, shape) = match field {
         CommitRecords => ("proof_ledger.commit_records.json.v1", FieldShape::Map),
@@ -97,4 +97,4 @@ where
 
 #[cfg(all(test, unix))]
 #[path = "incremental_cognition_proof_ledger_genesis_tests.rs"]
-mod tests;
+pub(crate) mod tests;

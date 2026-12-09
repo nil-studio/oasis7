@@ -14,7 +14,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 type Bytes = Arc<ReservedValue<Vec<u8>>>;
 
-pub(super) struct Objects {
+pub(crate) struct Objects {
     memory: MemoryBudget,
     pub(super) data: BTreeMap<[u8; 32], Bytes>,
 }
@@ -106,7 +106,7 @@ pub(super) fn work() -> FormalBoundedWorkV1 {
     FormalBoundedWorkV1::new(1 << 30, 1 << 30).unwrap()
 }
 
-pub(super) fn signed_results<T>(
+pub(crate) fn signed_results<T>(
     s: &incremental::Setup,
     values: Vec<Vec<u8>>,
     test: impl FnOnce(&CognitionProofBindingRequestV1<'_>, &mut Objects, &[[u8; 32]]) -> T,
