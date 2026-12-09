@@ -59,7 +59,11 @@ pub fn seal_wal_segment_to_cas(
         options.mode(0o600);
     }
     #[cfg(windows)]
-    crate::windows_local::options(&mut options);
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        crate::windows_local::options(&mut options);
+        options.share_mode(0);
+    }
     let opened = options.open(&path)?;
     let _scratch = Scratch(path);
     // Windows cannot remove a staging file with this share mode until it closes.
@@ -284,6 +288,47 @@ mod tests {
         assert!(
             stream_cold_wal_bundle(&reopened, bundle, |r| io::copy(r, &mut io::sink())).is_err()
         );
+        fs::remove_dir_all(store.root()).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_cold_bundle_scratch_refuses_a_second_writer() {
+        struct CheckExclusive<'a> {
+            root: &'a std::path::Path,
+            bytes: &'a [u8],
+            checked: bool,
+        }
+
+        impl Read for CheckExclusive<'_> {
+            fn read(&mut self, destination: &mut [u8]) -> io::Result<usize> {
+                if !self.checked {
+                    let scratch = fs::read_dir(self.root)?
+                        .map(|entry| entry.unwrap().path())
+                        .find(|path| path.extension().is_some_and(|extension| extension == "zst"))
+                        .expect("physical cold bundle scratch");
+                    let denied = OpenOptions::new().write(true).open(scratch).unwrap_err();
+                    assert_eq!(denied.raw_os_error(), Some(32));
+                    self.checked = true;
+                }
+                self.bytes.read(destination)
+            }
+        }
+
+        let store = store();
+        let bytes = b"indivisible cold WAL scratch";
+        seal_wal_segment_to_cas(
+            &store,
+            "archive",
+            original(bytes),
+            CheckExclusive {
+                root: store.root(),
+                bytes,
+                checked: false,
+            },
+        )
+        .unwrap();
+        assert_staging_clean(&store);
         fs::remove_dir_all(store.root()).unwrap();
     }
 
