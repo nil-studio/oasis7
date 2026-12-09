@@ -1,7 +1,9 @@
 //! Live-owner committed cold reads. No repair, namespace publication or sync.
 use super::{
+    anchored_archive_source::ARCHIVE_LIVE_WORK,
     anchored_metadata::*,
     anchored_writer::*,
+    archive_inventory::ArchiveInventoryV2,
     command_wal::{self, ScanOptions, ScanWork, WalFrame},
 };
 use oasis7_proto::memory_budget::MemoryBudget;
@@ -32,6 +34,32 @@ impl AnchoredWriter {
         memory: &MemoryBudget,
         work: &mut AnchorRecoveryWork,
         fence: WalFence<'_>,
+        visit: impl FnMut(&WalFrame, [u8; 32]) -> io::Result<[u8; 32]>,
+    ) -> io::Result<()> {
+        self.scan_linked_from(None, memory, work, fence, visit)
+    }
+
+    /// Read only committed frames after a physically checked archive prefix.
+    /// Uses the still-retained sealed boundary and original live WAL fence.
+    /// The caller separately verifies the checkpoint and archived records.
+    // dark: #8601
+    pub fn scan_after_archive_boundary(
+        &mut self,
+        inventory: &ArchiveInventoryV2,
+        memory: &MemoryBudget,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        visit: impl FnMut(&WalFrame, [u8; 32]) -> io::Result<[u8; 32]>,
+    ) -> io::Result<()> {
+        self.scan_linked_from(Some(inventory), memory, work, fence, visit)
+    }
+
+    fn scan_linked_from(
+        &mut self,
+        archive: Option<&ArchiveInventoryV2>,
+        memory: &MemoryBudget,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
         mut visit: impl FnMut(&WalFrame, [u8; 32]) -> io::Result<[u8; 32]>,
     ) -> io::Result<()> {
         if self.poisoned {
@@ -41,13 +69,17 @@ impl AnchoredWriter {
         // The two live checks each check the named inventory and current
         // segment. Charge both plus the separate scan inventory before I/O.
         let endpoint_visits = 2 * 32 + 8;
+        let archive_checks = u64::from(archive.is_some());
         work.metadata_ops = work
             .metadata_ops
-            .checked_sub(fence_visits + endpoint_visits)
+            .checked_sub(fence_visits + endpoint_visits + archive_checks * ARCHIVE_LIVE_WORK.0)
             .ok_or_else(exhausted)?;
         charge(
             work,
-            fence_bytes + 3 * INVENTORY_LEN as u64 + 2 * PREFIX_LEN,
+            fence_bytes
+                + 3 * INVENTORY_LEN as u64
+                + 2 * PREFIX_LEN
+                + archive_checks * ARCHIVE_LIVE_WORK.1,
         )?;
         let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
@@ -60,16 +92,21 @@ impl AnchoredWriter {
             if orphan || temporary {
                 return Err(invalid());
             }
-            let mut expected = Header {
-                scope: self.scope.digest,
-                index: 1,
-                previous: 0,
-                previous_seal: [0; 32],
-                base_tick: 0,
-                base_epoch: 0,
-                base_ledger: self.initial_ledger,
+            let mut expected = match archive {
+                Some(archive) => {
+                    self.checked_archive_successor(archive, work, permit.maximum_epoch())?
+                }
+                None => Header {
+                    scope: self.scope.digest,
+                    index: 1,
+                    previous: 0,
+                    previous_seal: [0; 32],
+                    base_tick: 0,
+                    base_epoch: 0,
+                    base_ledger: self.initial_ledger,
+                },
             };
-            for index in 1..=inventory.active {
+            for index in expected.index..=inventory.active {
                 work.metadata_ops = work.metadata_ops.checked_sub(1).ok_or_else(exhausted)?;
                 charge(work, PREFIX_LEN)?;
                 let mut file = open_regular(&segment_path(&self.directory, index), false)
