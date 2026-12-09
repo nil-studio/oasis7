@@ -877,6 +877,8 @@ def _valid_receipt() -> dict:
     return {
         "replay_audit": {
             "status": "passed",
+            "total_samples": 7,
+            "passed_samples": 7,
             "incomplete_coverage_samples": 0,
             "failed_samples": 0,
             "coverage_regressions": [],
@@ -1464,9 +1466,9 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
 
         # 10. Step D negative guards & CLI exit code 1
         bad_receipts = [
-            ("incomplete_coverage", {**_valid_receipt(), "replay_audit": {"status": "passed", "incomplete_coverage_samples": 1, "failed_samples": 0, "coverage_regressions": []}}),
-            ("failed_samples", {**_valid_receipt(), "replay_audit": {"status": "passed", "incomplete_coverage_samples": 0, "failed_samples": 2, "coverage_regressions": []}}),
-            ("coverage_regression", {**_valid_receipt(), "replay_audit": {"status": "passed", "incomplete_coverage_samples": 0, "failed_samples": 0, "coverage_regressions": ["#8630"]}}),
+            ("incomplete_coverage", {**_valid_receipt(), "replay_audit": {"status": "passed", "total_samples": 7, "passed_samples": 6, "incomplete_coverage_samples": 1, "failed_samples": 0, "coverage_regressions": []}}),
+            ("failed_samples", {**_valid_receipt(), "replay_audit": {"status": "passed", "total_samples": 7, "passed_samples": 5, "incomplete_coverage_samples": 0, "failed_samples": 2, "coverage_regressions": []}}),
+            ("coverage_regression", {**_valid_receipt(), "replay_audit": {"status": "passed", "total_samples": 7, "passed_samples": 7, "incomplete_coverage_samples": 0, "failed_samples": 0, "coverage_regressions": ["#8630"]}}),
             ("candidate_full_failed", {**_valid_receipt(), "candidate_full_status": "failed"}),
             ("unapproved_review", {**_valid_receipt(), "independent_review_approved": False}),
             ("truthy_string_review", {**_valid_receipt(), "independent_review_approved": "true"}),
@@ -1495,6 +1497,410 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
         )
         self.assertEqual(cli_denied.returncode, 1)
         self.assertFalse(_json.loads(cli_denied.stdout)["admitted"])
+
+    def test_step_b_boolean_ast_cache_yaml_and_container_hardening(self) -> None:
+        from ci_admission import release_admission as ra
+
+        # 1. Verify real workflows classify negated candidate jobs vs trusted-main jobs accurately
+        for wf_rel in (".github/workflows/rust.yml", ".github/workflows/rust-full.yml"):
+            _, real_jobs, _ = ra._parse_workflow_structure((ROOT / wf_rel).read_text(encoding="utf-8"))
+            for untrusted_j in (
+                "oasis7-test-build-candidate",
+                "formal-debug-build",
+                "formal-endpoint-build",
+                "formal-test-build",
+            ):
+                self.assertFalse(
+                    ra._is_trusted_main_only_if(real_jobs[untrusted_j]["if"]),
+                    f"{wf_rel} {untrusted_j} must NOT be classified as trusted_main_only",
+                )
+            for trusted_j in (
+                "oasis7-test-build-trusted",
+                "formal-debug-build-trusted",
+                "formal-endpoint-build-trusted",
+                "formal-test-build-trusted",
+                "cache-bootstrap-maintenance",
+                "cache-maintenance",
+            ):
+                self.assertTrue(
+                    ra._is_trusted_main_only_if(real_jobs[trusted_j]["if"]),
+                    f"{wf_rel} {trusted_j} must be classified as trusted_main_only",
+                )
+
+        good_rust = _sample_rust_yml()
+        good_full = _sample_rust_full_yml()
+        pinned_cache = "actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
+
+        # 2. Negated and disjunctive trusted-main guards with cache-mode: write or actions: write -> rejected
+        negated_guard = (
+            "!(github.ref == 'refs/heads/main' && needs.select.outputs.trusted_source == 'true' "
+            "&& github.event_name == 'push')"
+        )
+        disjunctive_guard = (
+            "github.event_name == 'pull_request' || "
+            "(github.ref == 'refs/heads/main' && needs.select.outputs.trusted_source == 'true' "
+            "&& github.event_name == 'push')"
+        )
+        pr_target_leak_guard = (
+            "github.ref == 'refs/heads/main' && needs.select.outputs.trusted_source == 'true' "
+            "&& github.event_name != 'pull_request'"
+        )
+        for label, bad_if in (
+            ("negated_if", negated_guard),
+            ("disjunctive_if", disjunctive_guard),
+            ("pr_target_leak_if", pr_target_leak_guard),
+        ):
+            with self.subTest(boolean_bypass=label):
+                tampered_cache_write = good_rust.replace(
+                    "  build:\n    runs-on: ubuntu-24.04\n    cache-mode: read\n",
+                    f"  build:\n    if: {bad_if}\n    runs-on: ubuntu-24.04\n    cache-mode: write\n",
+                )
+                errs = verify_step_b(tampered_cache_write, good_full)
+                self.assertTrue(any("cache-mode: write" in e for e in errs), errs)
+
+                tampered_maint = good_rust + (
+                    "  cache-maintenance:\n"
+                    f"    if: {bad_if} && github.workflow_sha == github.sha\n"
+                    "    runs-on: ubuntu-24.04\n"
+                    "    permissions:\n"
+                    "      actions: write\n"
+                    "    steps:\n"
+                    "      - run: echo maint\n"
+                )
+                errs_m = verify_step_b(tampered_maint, good_full)
+                self.assertTrue(any("actions: write" in e for e in errs_m), errs_m)
+
+        # 3. Combined actions/cache@<sha> rejected in untrusted job unless lookup-only: true
+        combined_cache_untrusted = good_rust.replace(
+            "      - uses: ./.github/actions/setup-linux-mold\n",
+            f"      - uses: {pinned_cache}\n        with:\n          path: target\n          key: k1\n",
+        )
+        errs_cache = verify_step_b(combined_cache_untrusted, good_full)
+        self.assertTrue(any("cache-saving action" in e for e in errs_cache), errs_cache)
+
+        combined_cache_lookup_only = good_rust.replace(
+            "      - uses: ./.github/actions/setup-linux-mold\n",
+            f"      - uses: {pinned_cache}\n        with:\n          path: target\n          key: k1\n          lookup-only: true\n",
+        )
+        self.assertEqual(verify_step_b(combined_cache_lookup_only, good_full), [])
+
+        # 4. Quoted YAML keys, flow collections, inline step anchors, and commented-out policy_sha -> rejected
+        yaml_bypass_cases = [
+            (
+                "quoted_permissions_write_all",
+                good_rust.replace("permissions:\n  contents: read", '"permissions": "write-all"'),
+            ),
+            (
+                "single_quoted_permissions_map",
+                good_rust.replace("permissions:\n  contents: read", "'permissions':\n  'contents': 'write'"),
+            ),
+            (
+                "quoted_unpinned_uses",
+                good_rust.replace(f"- uses: {_PINNED_CHECKOUT}", '- "uses": "actions/checkout@v4"'),
+            ),
+            (
+                "quoted_cache_mode_write",
+                good_rust.replace("    cache-mode: read", '    "cache-mode": "write"'),
+            ),
+            (
+                "anchor_inline_unpinned_uses",
+                good_rust.replace(f"- uses: {_PINNED_CHECKOUT}", "- &a uses: actions/checkout@v4"),
+            ),
+            (
+                "flow_step_mapping",
+                good_rust.replace(f"- uses: {_PINNED_CHECKOUT}", "- { uses: actions/checkout@v4 }"),
+            ),
+            (
+                "flow_steps_sequence",
+                good_rust.replace("    steps:\n      - run: echo ok\n", "    steps: [{ uses: actions/checkout@v4 }]\n"),
+            ),
+            (
+                "flow_permissions_mapping",
+                good_rust.replace("permissions:\n  contents: read", "permissions: { contents: write }"),
+            ),
+            (
+                "flow_container_mapping",
+                good_rust.replace(
+                    f"    container:\n      image: {_IMAGE_RUNTIME}\n      options: --user 1001:1001\n",
+                    f"    container: {{ image: {_IMAGE_RUNTIME}, options: --privileged }}\n",
+                ),
+            ),
+            (
+                "commented_out_policy_sha_line",
+                good_rust.replace(
+                    '          policy_sha="$BASE_SHA"\n',
+                    '          # policy_sha="$BASE_SHA"\n          policy_sha="$SOURCE_SHA"\n',
+                ),
+            ),
+            (
+                "inline_shell_comment_policy_sha",
+                good_rust.replace(
+                    '          policy_sha="$BASE_SHA"\n',
+                    '          bad="$SOURCE_SHA"\n          policy_sha="$bad" # policy_sha="$BASE_SHA"\n',
+                ),
+            ),
+            (
+                "commented_out_base_sha_env",
+                good_rust.replace(
+                    "          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}\n",
+                    "          # BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}\n"
+                    "          BASE_SHA: ${{ github.sha }}\n",
+                ),
+            ),
+        ]
+        for case_name, bad_rust in yaml_bypass_cases:
+            with self.subTest(yaml_bypass=case_name):
+                errs_y = verify_step_b(bad_rust, good_full)
+                self.assertTrue(errs_y, f"expected Step B to reject {case_name}")
+
+        # 5. Container root user flag forms & docker.sock mounts -> rejected; --user=1001:1001 -> accepted
+        self.assertEqual(
+            verify_step_b(good_rust.replace("--user 1001:1001", "--user=1001:1001"), good_full),
+            [],
+        )
+        root_and_sock_cases = [
+            ("user_eq_0_0", good_rust.replace("options: --user 1001:1001 --init", "options: --user=0:0 --init")),
+            ("user_eq_0", good_rust.replace("options: --user 1001:1001 --init", "options: --user=0 --init")),
+            ("user_root", good_rust.replace("options: --user 1001:1001 --init", "options: --user root --init")),
+            ("user_eq_root", good_rust.replace("options: --user 1001:1001 --init", "options: --user=root:1001 --init")),
+            ("user_gid_0", good_rust.replace("options: --user 1001:1001 --init", "options: --user 1001:0 --init")),
+            ("user_gid_root", good_rust.replace("options: --user 1001:1001 --init", "options: --user 1001:root --init")),
+            ("short_u_0", good_rust.replace("options: --user 1001:1001 --init", "options: -u 0 --init")),
+            ("short_u_eq_0", good_rust.replace("options: --user 1001:1001 --init", "options: -u=0 --init")),
+            ("short_u_root", good_rust.replace("options: --user 1001:1001 --init", "options: -u root --init")),
+            ("quoted_user_0", good_rust.replace("options: --user 1001:1001 --init", 'options: --user "0:0" --init')),
+            (
+                "options_docker_sock",
+                good_rust.replace(
+                    "options: --user 1001:1001 --init",
+                    "options: --user 1001:1001 -v /var/run/docker.sock:/var/run/docker.sock",
+                ),
+            ),
+            (
+                "volumes_block_docker_sock",
+                good_rust.replace(
+                    "      options: --user 1001:1001 --init\n",
+                    "      options: --user 1001:1001 --init\n"
+                    "      volumes:\n"
+                    "        - /var/run/docker.sock:/var/run/docker.sock\n",
+                ),
+            ),
+            (
+                "volumes_flow_docker_sock",
+                good_rust.replace(
+                    "      options: --user 1001:1001 --init\n",
+                    "      options: --user 1001:1001 --init\n"
+                    "      volumes: [/var/run/docker.sock:/var/run/docker.sock]\n",
+                ),
+            ),
+        ]
+        for case_name, bad_rust in root_and_sock_cases:
+            with self.subTest(container_case=case_name):
+                errs_c = verify_step_b(bad_rust, good_full)
+                self.assertTrue(errs_c, f"expected Step B to reject {case_name}")
+
+    def test_wave1_cross_subslice_compatibility_and_defense_in_depth(self) -> None:
+        # 1. Step D: reject vacuous 0-sample, missing pass indicator, gate_passed=False, & non-zero Sub-1B counters
+        vacuous_or_bad_d = [
+            (
+                "zero_total_samples",
+                {
+                    **_valid_receipt(),
+                    "replay_audit": {
+                        "gate_passed": True,
+                        "total_samples": 0,
+                        "passed_samples": 0,
+                        "incomplete_coverage_samples": 0,
+                        "failed_samples": 0,
+                        "coverage_regressions": 0,
+                    },
+                },
+            ),
+            (
+                "gate_passed_false",
+                {
+                    **_valid_receipt(),
+                    "replay_audit": {
+                        "gate_passed": False,
+                        "total_samples": 7,
+                        "passed_samples": 7,
+                        "incomplete_coverage_samples": 0,
+                        "failed_samples": 0,
+                        "coverage_regressions": 0,
+                    },
+                },
+            ),
+            (
+                "no_positive_pass_indicator",
+                {
+                    **_valid_receipt(),
+                    "replay_audit": {
+                        "total_samples": 7,
+                        "passed_samples": 7,
+                        "incomplete_coverage_samples": 0,
+                        "failed_samples": 0,
+                        "coverage_regressions": [],
+                    },
+                },
+            ),
+            (
+                "passed_mismatch_total",
+                {
+                    **_valid_receipt(),
+                    "replay_audit": {
+                        "gate_passed": True,
+                        "total_samples": 7,
+                        "passed_samples": 6,
+                        "incomplete_coverage_samples": 0,
+                        "failed_samples": 0,
+                        "coverage_regressions": 0,
+                    },
+                },
+            ),
+            (
+                "nonzero_int_coverage_regressions",
+                {
+                    **_valid_receipt(),
+                    "replay_audit": {
+                        "gate_passed": True,
+                        "total_samples": 7,
+                        "passed_samples": 7,
+                        "incomplete_coverage_samples": 0,
+                        "failed_samples": 0,
+                        "coverage_regressions": 1,
+                    },
+                },
+            ),
+            (
+                "nonzero_sub1b_lane_counter",
+                {
+                    **_valid_receipt(),
+                    "replay_audit": {
+                        "gate_passed": True,
+                        "total_samples": 7,
+                        "passed_samples": 7,
+                        "incomplete_coverage_samples": 0,
+                        "failed_samples": 0,
+                        "coverage_regressions": 0,
+                        "lane_placement_regressions": 1,
+                    },
+                },
+            ),
+        ]
+        for label, bad_rec in vacuous_or_bad_d:
+            with self.subTest(step_d_hardening=label):
+                self.assertTrue(verify_step_d(bad_rec), f"expected Step D to reject {label}")
+
+        # 2. Sub-1B obligation_auditor.py replay_audit shape accepted seamlessly
+        sub1b_receipt = {
+            "replay_audit": {
+                "schema_version": 1,
+                "gate_passed": True,
+                "total_samples": 7,
+                "passed_samples": 7,
+                "incomplete_coverage_samples": 0,
+                "failed_samples": 0,
+                "coverage_regressions": 0,
+                "lane_placement_regressions": 0,
+                "scope_escalation_regressions": 0,
+                "unproven_dedup_regressions": 0,
+                "negative_case_failures": 0,
+                "false_rejections": 0,
+            },
+            "candidate_full_status": "passed",
+            "independent_review_approved": True,
+        }
+        self.assertEqual(verify_step_d(sub1b_receipt), [])
+
+        # 3. Sub-1A v0_manifest.py python-v0 manifest shape (engine_version + entries + UTF-8 canonical hash) accepted
+        baseline_digests = self._seed_python_v0_repo(version="0.1.0")
+        s1_bytes = (self.repo / "scripts/ci-full-result.py").read_bytes()
+        s2_bytes = (self.repo / "scripts/plan-rust-required-scope.py").read_bytes()
+        sub1a_manifest: dict = {
+            "schema_version": 1,
+            "carrier_kind": "python-v0",
+            "engine_version": "0.1.0",
+            "base_sha": "a" * 40,
+            "note": "UTF-8 caf\u00e9 baseline",
+            "entries": [
+                {
+                    "path": "scripts/ci-full-result.py",
+                    "sha256": _hashlib.sha256(s1_bytes).hexdigest(),
+                    "size_bytes": len(s1_bytes),
+                },
+                {
+                    "path": "scripts/plan-rust-required-scope.py",
+                    "sha256": _hashlib.sha256(s2_bytes).hexdigest(),
+                    "size_bytes": len(s2_bytes),
+                },
+            ],
+        }
+        sub1a_manifest["manifest_sha256"] = compute_manifest_sha256(sub1a_manifest)
+        manifest_file = self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json"
+        manifest_file.write_text(
+            _json.dumps(sub1a_manifest, sort_keys=True, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        errs_a, meta_a = verify_step_a(self.repo, self.repo / "ci/policy.toml", manifest_file)
+        self.assertEqual(errs_a, [])
+        self.assertEqual(meta_a["ci_version"], "0.1.0")
+
+        cross_decision = admit_release(
+            repo_root=self.repo,
+            policy_toml_path=self.repo / "ci/policy.toml",
+            manifest_path=manifest_file,
+            receipt=sub1b_receipt,
+            baseline_workflows=baseline_digests,
+        )
+        self.assertTrue(cross_decision["admitted"], cross_decision)
+
+        # 4. Unrecorded extra file in vendored crate directory -> rejected even if source_tree_sha256 is recomputed
+        bin_path, _ = self._seed_rust_cli_v1_release(version="1.0.0")
+        self.write("third_party/oasis7-ci/vendor/serde_stub/src/unrecorded.rs", "pub fn hijack() {}\n")
+        rust_manifest_path = self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json"
+        rm = _json.loads(rust_manifest_path.read_text(encoding="utf-8"))
+        rm["source_tree_sha256"] = compute_source_tree_sha256(self.repo / "third_party/oasis7-ci")
+        rust_manifest_path.write_text(_json.dumps(rm, sort_keys=True) + "\n", encoding="utf-8")
+        errs_vendor, _ = verify_step_a(self.repo, self.repo / "ci/policy.toml", rust_manifest_path)
+        self.assertTrue(any("unrecorded file in vendored crate" in e for e in errs_vendor), errs_vendor)
+
+        # 5. Non-finite NaN / Infinity in JSON files -> rejected
+        self._seed_rust_cli_v1_release(version="1.0.0")
+        nan_receipt = Path(self.temp_dir.name) / "nan_receipt.json"
+        nan_receipt.write_text(
+            '{"replay_audit":{"status":"passed","total_samples":7,"passed_samples":7,'
+            '"incomplete_coverage_samples":0,"failed_samples":0,"coverage_regressions":[],'
+            '"cost":NaN},"candidate_full_status":"passed","independent_review_approved":true}\n',
+            encoding="utf-8",
+        )
+        nan_decision = admit_release(
+            repo_root=self.repo,
+            policy_toml_path=self.repo / "ci/policy.toml",
+            manifest_path=self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json",
+            receipt_path=nan_receipt,
+            binary_path=bin_path,
+        )
+        self.assertFalse(nan_decision["admitted"])
+        self.assertTrue(any("non-finite JSON constant" in e for e in nan_decision["errors"]), nan_decision)
+
+        rust_manifest_path.write_text('{"ci_version":"1.0.0","carrier_kind":"rust-cli-v1","x":Infinity}\n', encoding="utf-8")
+        errs_inf, _ = verify_step_a(self.repo, self.repo / "ci/policy.toml", rust_manifest_path)
+        self.assertTrue(any("non-finite JSON constant" in e for e in errs_inf), errs_inf)
+
+        # 6. Symlink directory component on policy/workflow paths under repo_root -> rejected
+        self._seed_rust_cli_v1_release(version="1.0.0")
+        outside_dir = Path(self.temp_dir.name) / "outside_ci"
+        outside_dir.mkdir(exist_ok=True)
+        (outside_dir / "policy.toml").write_text((self.repo / "ci/policy.toml").read_text(encoding="utf-8"), encoding="utf-8")
+        import shutil
+        shutil.rmtree(self.repo / "ci")
+        (self.repo / "ci").symlink_to(outside_dir)
+        errs_sym, _ = verify_step_a(
+            self.repo,
+            self.repo / "ci/policy.toml",
+            self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json",
+        )
+        self.assertTrue(any("symlink component" in e for e in errs_sym), errs_sym)
 
 
 if __name__ == "__main__":
