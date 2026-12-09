@@ -503,6 +503,212 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "ring")]
+    fn encoded_handshake<'a>(message: &'a Message<'_>) -> &'a [u8] {
+        match &message.payload {
+            MessagePayload::Handshake { encoded, .. } => Some(encoded.bytes()),
+            _ => None,
+        }
+        .unwrap()
+    }
+
+    #[cfg(feature = "ring")]
+    fn select_streamed_ring_offers(encoded: &[u8]) -> crate::server::RingTls13ServerSelection {
+        use crate::unbuffered::{
+            ClientHelloExtensionStep, ClientHelloExtensionStream, RingClientHelloGroups,
+            RingClientHelloPrefix, CLIENT_HELLO_EXTENSION_BITMAP_BYTES,
+        };
+        let body = &encoded[4..];
+        let mut prefix = RingClientHelloPrefix::new(body.len().try_into().unwrap());
+        let mut extensions = &body[body.len()..];
+        for (index, piece) in body.chunks(7).enumerate() {
+            if let Some(rest) = prefix.push(piece).unwrap() {
+                extensions = &body[index * 7 + piece.len() - rest.len()..];
+                break;
+            }
+        }
+        let prefix = prefix.finish().unwrap();
+        let mut seen = [0; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
+        let mut scanner = ClientHelloExtensionStream::new(extensions.len(), &mut seen);
+        let mut groups = None;
+        let mut reducer = None;
+        let mut complete = false;
+        for mut piece in extensions.chunks(5).chain([&[][..]]) {
+            loop {
+                match scanner.push(piece).unwrap() {
+                    ClientHelloExtensionStep::NeedMore => break,
+                    ClientHelloExtensionStep::End => {
+                        complete = true;
+                        break;
+                    }
+                    ClientHelloExtensionStep::Body {
+                        typ,
+                        offset,
+                        body_len,
+                        bytes,
+                        rest,
+                        ..
+                    } => {
+                        if typ == 10 {
+                            if offset == 0 {
+                                reducer = Some(RingClientHelloGroups::decoder(body_len));
+                            }
+                            reducer.as_mut().unwrap().push(bytes).unwrap();
+                            if offset + bytes.len() == body_len {
+                                groups = Some(reducer.take().unwrap().finish().unwrap());
+                            }
+                        }
+                        piece = rest;
+                    }
+                }
+            }
+        }
+        ::core::assert!(complete && reducer.is_none());
+        let algorithm = crate::SignatureAlgorithm::RSA;
+        ::core::assert_eq!(
+            crate::server::RingTls13ServerSelection::choose(&prefix, None, algorithm).err(),
+            Some(PeerIncompatible::NoKxGroupsInCommon)
+        );
+        crate::server::RingTls13ServerSelection::choose(&prefix, groups.as_ref(), algorithm)
+            .unwrap()
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_ring_selection_matches_the_real_server_and_retry_transcript() {
+        use crate::crypto::ring::{default_provider, DEFAULT_KX_GROUPS};
+        use crate::hash_hs::HandshakeHashBuffer;
+        use crate::msgs::deframer::DeframerIter;
+
+        let config = Arc::new(
+            ServerConfig::builder_with_provider(default_provider().into())
+                .with_protocol_versions(&[&version::TLS13])
+                .unwrap()
+                .with_no_client_auth()
+                .with_single_cert(server_cert(), server_key())
+                .unwrap(),
+        );
+        let group = DEFAULT_KX_GROUPS
+            .iter()
+            .find(|group| group.name() == NamedGroup::secp384r1)
+            .unwrap();
+        let hello_message = |hello| Message {
+            version: ProtocolVersion::TLSv1_3,
+            payload: MessagePayload::handshake(HandshakeMessagePayload(
+                HandshakePayload::ClientHello(hello),
+            )),
+        };
+        for (preferred, alternative) in [
+            (
+                CipherSuite::TLS13_AES_256_GCM_SHA384,
+                CipherSuite::TLS13_AES_128_GCM_SHA256,
+            ),
+            (
+                CipherSuite::TLS13_AES_128_GCM_SHA256,
+                CipherSuite::TLS13_AES_256_GCM_SHA384,
+            ),
+        ] {
+            let mut server = ServerConnection::new(config.clone()).unwrap();
+            let mut first = minimal_client_hello();
+            first.cipher_suites = Vec::from([
+                CipherSuite::Unknown(0xfafa),
+                preferred,
+                alternative,
+                preferred,
+            ]);
+            first.extensions.named_groups = Some(Vec::from([
+                NamedGroup::Unknown(0xfafa),
+                group.name(),
+                NamedGroup::X25519,
+            ]));
+            first.extensions.key_shares = Some(Vec::new());
+            let mut second = first.clone();
+            let exchange = group.start().unwrap();
+            second.extensions.key_shares = Some(Vec::from([KeyShareEntry::new(
+                group.name(),
+                exchange.pub_key().to_vec(),
+            )]));
+
+            let first = hello_message(first);
+            let selected = select_streamed_ring_offers(encoded_handshake(&first));
+            ::core::assert_eq!(selected.cipher_suite(), preferred);
+            ::core::assert_eq!(selected.key_exchange_group(), group.name());
+            ::core::assert_eq!(
+                selected.check_retry_suite(alternative),
+                Err(PeerMisbehaved::CipherSuiteDifferedOnRetry)
+            );
+            let provider = selected.suite.common.hash_provider;
+            let mut message_hash = HandshakeHashBuffer::new().start_hash(provider);
+            let mut stream_hash = HandshakeHashBuffer::new().start_hash(provider);
+            message_hash.add_message(&first);
+            for bytes in encoded_handshake(&first).chunks(11) {
+                stream_hash.add(bytes);
+            }
+            ::core::assert_eq!(
+                message_hash.current_hash().as_ref(),
+                stream_hash.current_hash().as_ref()
+            );
+
+            server
+                .read_tls(&mut first.into_wire_bytes().as_slice())
+                .unwrap();
+            server.process_new_packets().unwrap();
+            let mut server_wire = Vec::new();
+            server.write_tls(&mut server_wire).unwrap();
+            let retry = Message::try_from(
+                DeframerIter::new(&mut server_wire)
+                    .next()
+                    .unwrap()
+                    .unwrap()
+                    .into_plain_message(),
+            )
+            .unwrap();
+            let request = match &retry.payload {
+                MessagePayload::Handshake {
+                    parsed: HandshakeMessagePayload(HandshakePayload::HelloRetryRequest(request)),
+                    ..
+                } => Some(request),
+                _ => None,
+            }
+            .unwrap();
+            ::core::assert_eq!(request.cipher_suite, selected.cipher_suite());
+            ::core::assert_eq!(
+                request.extensions.key_share,
+                Some(selected.key_exchange_group())
+            );
+
+            message_hash.rollup_for_hrr();
+            stream_hash.rollup_for_hrr();
+            message_hash.add_message(&retry);
+            stream_hash.add(encoded_handshake(&retry));
+            let second = hello_message(second);
+            let retry_selection = select_streamed_ring_offers(encoded_handshake(&second));
+            retry_selection
+                .check_retry_suite(request.cipher_suite)
+                .unwrap();
+            message_hash.add_message(&second);
+            for bytes in encoded_handshake(&second).chunks(3) {
+                stream_hash.add(bytes);
+            }
+            ::core::assert_eq!(
+                message_hash.current_hash().as_ref(),
+                stream_hash.current_hash().as_ref()
+            );
+            server
+                .read_tls(&mut second.into_wire_bytes().as_slice())
+                .unwrap();
+            server.process_new_packets().unwrap();
+            ::core::assert_eq!(
+                server.negotiated_cipher_suite().unwrap().suite(),
+                retry_selection.cipher_suite()
+            );
+            ::core::assert_eq!(
+                server.negotiated_key_exchange_group().unwrap().name(),
+                retry_selection.key_exchange_group()
+            );
+        }
+    }
+
     #[test]
     fn second_client_hello_cannot_change_cipher_suite() {
         // RFC 9846 section 4.2.4 requires the server to negotiate the same cipher suite it

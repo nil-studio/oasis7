@@ -473,18 +473,14 @@ impl ExpectClientHello {
 
         // RFC 9846 section 4.2.4: the server must negotiate the same cipher suite it
         // named in its HelloRetryRequest
-        if let Some(PreviousClientHello {
-            suite: before_retry,
-            ..
-        }) = self.previous_hello
-        {
-            if before_retry != suite.suite() {
-                return Err(cx.common.send_fatal_alert(
-                    AlertDescription::IllegalParameter,
-                    PeerMisbehaved::CipherSuiteDifferedOnRetry,
-                ));
-            }
-        }
+        check_retry_suite(
+            suite.suite(),
+            self.previous_hello.as_ref().map(|hello| hello.suite),
+        )
+        .map_err(|error| {
+            cx.common
+                .send_fatal_alert(AlertDescription::IllegalParameter, error)
+        })?;
 
         debug!("decided upon suite {suite:?}");
         cx.common.suite = Some(suite);
@@ -554,42 +550,71 @@ impl ExpectClientHello {
         client_groups: &[NamedGroup],
         client_suites: &[CipherSuite],
     ) -> Result<(SupportedCipherSuite, &'static dyn SupportedKxGroup), PeerIncompatible> {
-        // Determine which `KeyExchangeAlgorithm`s are theoretically possible, based
-        // on the offered and supported groups.
-        let mut ecdhe_possible = false;
-        let mut ffdhe_possible = false;
-        let mut ffdhe_offered = false;
-        let mut supported_groups = Vec::with_capacity(client_groups.len());
+        ServerSuiteSelector {
+            suites: &self.config.provider.cipher_suites,
+            groups: &self.config.provider.kx_groups,
+            ignore_client_order: self.config.ignore_client_order,
+        }
+        .choose(
+            selected_version,
+            sig_key_algorithm,
+            protocol,
+            client_groups.iter().copied().enumerate(),
+            |suite| client_suites.iter().position(|offered| *offered == suite),
+        )
+    }
+}
 
-        for offered_group in client_groups {
+struct ServerSuiteSelector<'a> {
+    suites: &'a [SupportedCipherSuite],
+    groups: &'a [&'static dyn SupportedKxGroup],
+    ignore_client_order: bool,
+}
+
+impl ServerSuiteSelector<'_> {
+    fn choose(
+        &self,
+        selected_version: ProtocolVersion,
+        sig_key_algorithm: SignatureAlgorithm,
+        protocol: Protocol,
+        offered_groups: impl Iterator<Item = (usize, NamedGroup)>,
+        suite_position: impl Fn(CipherSuite) -> Option<usize>,
+    ) -> Result<(SupportedCipherSuite, &'static dyn SupportedKxGroup), PeerIncompatible> {
+        // A suite selects key exchange by algorithm. Keep only the first
+        // supported group of each algorithm and its position in the offer.
+        let mut first_ecdhe = None;
+        let mut first_ffdhe = None;
+        let mut ffdhe_offered = false;
+        for (position, offered_group) in offered_groups {
             let supported = self
-                .config
-                .provider
-                .kx_groups
+                .groups
                 .iter()
                 .find(|skxg| {
-                    skxg.usable_for_version(selected_version) && skxg.name() == *offered_group
-                });
+                    skxg.usable_for_version(selected_version) && skxg.name() == offered_group
+                })
+                .copied()
+                .map(|group| (position, group));
 
-            match offered_group.key_exchange_algorithm() {
+            let first = match offered_group.key_exchange_algorithm() {
                 KeyExchangeAlgorithm::DHE => {
-                    ffdhe_possible |= supported.is_some();
                     ffdhe_offered = true;
+                    &mut first_ffdhe
                 }
-                KeyExchangeAlgorithm::ECDHE => {
-                    ecdhe_possible |= supported.is_some();
-                }
+                KeyExchangeAlgorithm::ECDHE => &mut first_ecdhe,
+            };
+            if let Some(group) =
+                supported.filter(|_| first.map_or(true, |(previous, _)| position < previous))
+            {
+                *first = Some(group);
             }
-
-            supported_groups.push(supported);
         }
 
+        let ecdhe_possible = first_ecdhe.is_some();
+        let mut ffdhe_possible = first_ffdhe.is_some();
         let first_supported_dhe_kxg = if selected_version == ProtocolVersion::TLSv1_2 {
             // https://datatracker.ietf.org/doc/html/rfc7919#section-4 (paragraph 2)
             let first_supported_dhe_kxg = self
-                .config
-                .provider
-                .kx_groups
+                .groups
                 .iter()
                 .find(|skxg| skxg.name().key_exchange_algorithm() == KeyExchangeAlgorithm::DHE);
             ffdhe_possible |= !ffdhe_offered && first_supported_dhe_kxg.is_some();
@@ -603,14 +628,9 @@ impl ExpectClientHello {
             return Err(PeerIncompatible::NoKxGroupsInCommon);
         }
 
-        let mut suitable_suites_iter = self
-            .config
-            .provider
-            .cipher_suites
-            .iter()
-            .filter(|suite| {
-                // Reduce our supported ciphersuites by the certified key's algorithm.
-                suite.usable_for_signature_algorithm(sig_key_algorithm)
+        let mut suitable_suites_iter = self.suites.iter().filter(|suite| {
+            // Reduce our supported ciphersuites by the certified key's algorithm.
+            suite.usable_for_signature_algorithm(sig_key_algorithm)
                 // And version
                 && suite.version().version == selected_version
                 // And protocol
@@ -618,7 +638,7 @@ impl ExpectClientHello {
                 // And support one of key exchange groups
                 && (ecdhe_possible && suite.usable_for_kx_algorithm(KeyExchangeAlgorithm::ECDHE)
                 || ffdhe_possible && suite.usable_for_kx_algorithm(KeyExchangeAlgorithm::DHE))
-            });
+        });
 
         // RFC 7919 (https://datatracker.ietf.org/doc/html/rfc7919#section-4) requires us to send
         // the InsufficientSecurity alert in case we don't recognize client's FFDHE groups (i.e.,
@@ -626,41 +646,37 @@ impl ExpectClientHello {
         // proposes FFDHE4096 and we only support FFDHE2048), so we ignore that requirement here,
         // and continue to send HandshakeFailure.
 
-        let suite = if self.config.ignore_client_order {
-            suitable_suites_iter.find(|suite| client_suites.contains(&suite.suite()))
+        let suite = if self.ignore_client_order {
+            suitable_suites_iter.find(|suite| suite_position(suite.suite()).is_some())
         } else {
-            let suitable_suites = suitable_suites_iter.collect::<Vec<_>>();
-            client_suites
-                .iter()
-                .find_map(|client_suite| {
-                    suitable_suites
-                        .iter()
-                        .find(|x| *client_suite == x.suite())
-                })
-                .copied()
+            // Preserve the client's order, using provider order to break ties.
+            suitable_suites_iter
+                .filter_map(|suite| suite_position(suite.suite()).map(|position| (position, suite)))
+                .min_by_key(|(position, _)| *position)
+                .map(|(_, suite)| suite)
         }
         .ok_or(PeerIncompatible::NoCipherSuitesInCommon)?;
 
         // Finally, choose a key exchange group that is compatible with the selected cipher
         // suite.
-        let maybe_skxg = supported_groups
-            .iter()
-            .find_map(|maybe_skxg| match maybe_skxg {
-                Some(skxg) => suite
-                    .usable_for_kx_algorithm(skxg.name().key_exchange_algorithm())
-                    .then_some(*skxg),
-                None => None,
-            });
+        let maybe_skxg = [first_ecdhe, first_ffdhe]
+            .into_iter()
+            .flatten()
+            .filter(|(_, group)| {
+                suite.usable_for_kx_algorithm(group.name().key_exchange_algorithm())
+            })
+            .min_by_key(|(position, _)| *position)
+            .map(|(_, group)| group);
 
         if selected_version == ProtocolVersion::TLSv1_3 {
             // This unwrap is structurally guaranteed by the early return for `!ffdhe_possible && !ecdhe_possible`
-            return Ok((*suite, *maybe_skxg.unwrap()));
+            return Ok((*suite, maybe_skxg.unwrap()));
         }
 
         // For TLS1.2, the server can unilaterally choose a DHE group if it has one and
         // there was no better option.
         match maybe_skxg {
-            Some(skxg) => Ok((*suite, *skxg)),
+            Some(skxg) => Ok((*suite, skxg)),
             None if suite.usable_for_kx_algorithm(KeyExchangeAlgorithm::DHE) => {
                 // If kx for the selected cipher suite is DHE and no DHE groups are specified in the extension,
                 // the server is free to choose DHE params, we choose the first DHE kx group of the provider.
@@ -672,6 +688,77 @@ impl ExpectClientHello {
             }
             None => Err(PeerIncompatible::NoKxGroupsInCommon),
         }
+    }
+}
+
+fn check_retry_suite(
+    selected: CipherSuite,
+    first: Option<CipherSuite>,
+) -> Result<(), PeerMisbehaved> {
+    if first.is_some_and(|suite| suite != selected) {
+        return Err(PeerMisbehaved::CipherSuiteDifferedOnRetry);
+    }
+    Ok(())
+}
+
+/// Cipher suite and group selected from a validated ClientHello for stock Ring TLS 1.3.
+#[cfg(feature = "ring")]
+pub struct RingTls13ServerSelection {
+    pub(crate) suite: &'static crate::Tls13CipherSuite,
+    pub(crate) group: &'static dyn SupportedKxGroup,
+}
+
+#[cfg(feature = "ring")]
+impl RingTls13ServerSelection {
+    /// Applies the ordinary server selection to compact offers and the certified key's algorithm.
+    ///
+    /// This is the TLS 1.3 TCP checkpoint after version negotiation and certificate
+    /// resolution, using Ring's default suites and groups and the client's suite order.
+    /// The caller validates ClientHello syntax and applies any retry checks.
+    pub fn choose(
+        prefix: &crate::unbuffered::RingClientHelloPrefixFields,
+        offered_groups: Option<&crate::unbuffered::RingClientHelloGroups>,
+        certified_key_algorithm: SignatureAlgorithm,
+    ) -> Result<Self, PeerIncompatible> {
+        use crate::crypto::ring::{DEFAULT_CIPHER_SUITES, DEFAULT_KX_GROUPS};
+        let groups = DEFAULT_KX_GROUPS.iter().filter_map(|group| {
+            let name = group.name();
+            offered_groups?
+                .first_offer(name)
+                .map(|position| (position, name))
+        });
+        let (suite, group) = ServerSuiteSelector {
+            suites: DEFAULT_CIPHER_SUITES,
+            groups: DEFAULT_KX_GROUPS,
+            ignore_client_order: false,
+        }
+        .choose(
+            ProtocolVersion::TLSv1_3,
+            certified_key_algorithm,
+            Protocol::Tcp,
+            groups,
+            |suite| prefix.first_suite_offer(suite),
+        )?;
+        match suite {
+            SupportedCipherSuite::Tls13(suite) => Ok(Self { suite, group }),
+            #[cfg(feature = "tls12")]
+            SupportedCipherSuite::Tls12(_) => Err(PeerIncompatible::NoCipherSuitesInCommon),
+        }
+    }
+
+    /// The negotiated cipher suite's wire identifier.
+    pub fn cipher_suite(&self) -> CipherSuite {
+        self.suite.common.suite
+    }
+
+    /// The group that a ServerHello or HelloRetryRequest uses at this checkpoint.
+    pub fn key_exchange_group(&self) -> NamedGroup {
+        self.group.name()
+    }
+
+    /// Checks that a second ClientHello selects the cipher suite sent in HelloRetryRequest.
+    pub fn check_retry_suite(&self, first: CipherSuite) -> Result<(), PeerMisbehaved> {
+        check_retry_suite(self.cipher_suite(), Some(first))
     }
 }
 
