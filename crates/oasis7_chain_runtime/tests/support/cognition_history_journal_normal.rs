@@ -344,23 +344,26 @@ pub(super) fn append_two_events(
     .unwrap();
     assert_eq!(append.rows().len(), 2);
     assert_eq!(append.index().record_count(), 2);
-    let mut twin = ExecutionTransaction::begin(
-        ExecutionParent {
-            roots: verification_parent.roots.clone(),
-            commit: verification_parent.commit,
-            authority: verification_parent.authority,
-        },
-        [61; 32],
-        &state,
-        memory,
-        TransactionLimits {
-            max_reads: 4,
-            max_writes: 2,
-            max_facts: 4,
-            max_pending_node_bytes: 4 << 20,
-        },
-    )
-    .unwrap();
+    let open_candidate = || {
+        ExecutionTransaction::begin(
+            ExecutionParent {
+                roots: verification_parent.roots.clone(),
+                commit: verification_parent.commit,
+                authority: verification_parent.authority,
+            },
+            [61; 32],
+            &state,
+            memory,
+            TransactionLimits {
+                max_reads: 4,
+                max_writes: 2,
+                max_facts: 4,
+                max_pending_node_bytes: 4 << 20,
+            },
+        )
+        .unwrap()
+    };
+    let mut twin = open_candidate();
     let twin_guard = twin.guard();
     let mut frontier_source = CognitionJournalFrontierReadV2 {
         objects,
@@ -390,6 +393,82 @@ pub(super) fn append_two_events(
     ));
     assert_eq!(twin.ordered_fact_count(), 0);
     drop(twin);
+
+    // The second original has a valid own digest but a wrong predecessor.
+    // Both originals enter the actual store before frontier proof rejects it.
+    let mut unlinked = events.clone();
+    unlinked[1]["parent_event_digest"] = serde_json::json!(format!("blake3:{}", "0".repeat(64)));
+    unlinked[1].as_object_mut().unwrap().remove("event_digest");
+    let digest = oasis7_world_state::cognition_recovery::cognition_digest_v1(
+        "oasis7.cognition.event.v1",
+        &unlinked[1],
+    );
+    unlinked[1]["event_digest"] = serde_json::json!(digest);
+    let mut unlinked_tx = open_candidate();
+    let guard = unlinked_tx.guard();
+    let unlinked_append = contribute_cognition_journal_append_v1(
+        CognitionJournalAppendRequestV1 {
+            records: &journal_records(&unlinked),
+            parent_view: view,
+            parent_current: &parent_binding,
+            parent_index: &journal,
+            guard: &guard,
+            live: &fence,
+        },
+        &mut unlinked_tx,
+        &mut read,
+        &mut write,
+        &mut CognitionHistoryWriteContextV1::new(
+            memory,
+            CanonicalCborWorkV1 {
+                visits_remaining: 100000,
+                bytes_remaining: 16 << 20,
+                max_depth: 16,
+                max_map_keys: 64,
+                max_key_bytes: 4096,
+            },
+            2,
+            || false,
+        ),
+        &mut CognitionHistoryObjectSinkV1 {
+            objects,
+            io: &mut *frontier_source.io,
+            cancelled: || false,
+        },
+        &mut index_work(),
+    )
+    .unwrap()
+    .unwrap();
+    let guard = unlinked_tx.guard();
+    let refused = prepare_cognition_journal_frontier_v2(
+        CognitionJournalFrontierRequestV2 {
+            parent: &parent,
+            append: &unlinked_append,
+            guard: &guard,
+            live: &fence,
+        },
+        &mut unlinked_tx,
+        &mut frontier_source,
+        &mut CognitionJournalFrontierWorkV2 {
+            cbor: cbor_work(),
+            head: hash_work(),
+        },
+        || false,
+    );
+    assert!(matches!(
+        refused,
+        Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Invalid(
+            "Cognition Journal frontier sequence or parent"
+        )))
+    ));
+    assert!(matches!(
+        unlinked_tx.contribute::<(), ExecutionError>(|_| panic!("rejected frontier accepted work")),
+        Err(ExecutionError::Aborted)
+    ));
+    assert_eq!(parent.frontier().body_bytes(), 0);
+    drop(unlinked_append);
+    drop(unlinked_tx);
+
     let guard = tx.guard();
     let frontier = prepare_cognition_journal_frontier_v2(
         CognitionJournalFrontierRequestV2 {
