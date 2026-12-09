@@ -10,6 +10,7 @@ use crate::{Action, ActionEnvelope, DomainEvent};
 #[cfg(test)]
 use oasis7_agent_api::world_action::GeoPos;
 use oasis7_formal_protocol::{
+    incremental_execution::RootSetV1,
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
@@ -21,7 +22,7 @@ use oasis7_world_state::{
     },
     state::core_policy_transition::BodyScalarChange,
 };
-use std::mem::size_of;
+use std::{mem::size_of, sync::Arc};
 
 #[path = "paged_tick_agents.rs"]
 mod agents;
@@ -137,6 +138,8 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     starter_claims: starter_claims::StarterRows<'frame>,
     stage_s1_authority: Option<stage_s1_authority::PreparedSessionPrefix<'frame>>,
     threat: Option<threat_heatmap::PaidThreatHeatmap>,
+    stage_s1_session_allocations: &'frame super::super::stage_s1_session_owner::SessionAllocationBank,
+    stage_s1_parent_roots: &'frame Arc<ReservedValue<RootSetV1>>,
     _fee: MemoryReservation,
 }
 
@@ -231,6 +234,8 @@ where
             starter_claims: starter_claims::StarterRows::new(&state.world.state, &state.memory),
             stage_s1_authority: None,
             threat: None,
+            stage_s1_session_allocations: &state.stage_s1_session_allocations,
+            stage_s1_parent_roots: &state.roots,
             _fee: fee,
         })
     }

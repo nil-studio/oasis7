@@ -123,6 +123,14 @@ pub(in super::super) fn with_frame<C: FnMut() -> bool, T>(
     cancelled: C,
     run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
 ) -> T {
+    with_frame_owner(world, cancelled, run).1
+}
+
+pub(in super::super) fn with_frame_owner<C: FnMut() -> bool, T>(
+    world: World,
+    cancelled: C,
+    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+) -> (PagedActionWorld<Pages>, T) {
     let memory = MemoryBudget::new(POOL_SIZE, 0).unwrap();
     let pages = pages(&memory);
     let mut sink = pages.clone();
@@ -151,20 +159,33 @@ pub(in super::super) fn with_frame<C: FnMut() -> bool, T>(
             .map_err(|(_, error)| error)
             .unwrap()
     };
+    with_live_owner_frame(owner, cancelled, run)
+}
+
+pub(in super::super) fn with_live_owner_frame<C: FnMut() -> bool, T>(
+    owner: PagedActionWorld<Pages>,
+    cancelled: C,
+    run: impl FnOnce(&mut TickFrame<'_, '_, '_, '_, Pages, Pages, C>, &MemoryBudget) -> T,
+) -> (PagedActionWorld<Pages>, T) {
+    let memory = owner.state().memory.clone();
+    let pages = owner.state().source.clone();
+    let mut sink = (*pages).clone();
     let mut io = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1_000_000, cancelled).unwrap();
     let mut tx = ExecutionTransaction::begin(
         parent(owner.roots().clone()),
         [8; 32],
-        &pages,
+        &*pages,
         &memory,
         limits(),
     )
     .unwrap();
     let control =
-        IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
+        IndexedCommandControl::new(&mut tx, &*pages, &mut sink, &mut ctx, 8192, 8 << 20).unwrap();
     let mut frame = TickFrame::begin(&owner, &control).unwrap();
-    run(&mut frame, &memory)
+    let result = run(&mut frame, &memory);
+    drop(frame);
+    (owner, result)
 }
 
 fn environment(
