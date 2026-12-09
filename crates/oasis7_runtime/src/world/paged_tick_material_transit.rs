@@ -435,6 +435,20 @@ struct TransferWrites {
     pending: Option<NewRow<MaterialTransitJobState>>,
 }
 
+/// One tariff amount derived from the real paid native replay predecessor.
+pub(in crate::world) struct NativeTransitTariff<'a> {
+    original: TransitStartReplay<'a>,
+    stock: NativeActorStock<'a>,
+}
+
+impl<'a> NativeTransitTariff<'a> {
+    pub(in crate::world) fn into_stage_input(
+        self,
+    ) -> (TransitStartReplay<'a>, NativeActorStock<'a>) {
+        (self.original, self.stock)
+    }
+}
+
 impl TransferWrites {
     fn apply(
         self,
@@ -1018,14 +1032,16 @@ where
                     }
                     stage.prepare_native_transit_stock(
                         tx.guard(),
-                        original,
-                        NativeActorStock {
-                            id,
-                            stock,
-                            kind: ResourceKind::Electricity,
-                            amount: electricity,
-                            other_edit: data.map(|data| (ResourceKind::Data, data)),
-                            last_active: self.clock.time(),
+                        NativeTransitTariff {
+                            original,
+                            stock: NativeActorStock {
+                                id,
+                                stock,
+                                kind: ResourceKind::Electricity,
+                                amount: electricity,
+                                other_edit: data.map(|data| (ResourceKind::Data, data)),
+                                last_active: self.clock.time(),
+                            },
                         },
                         maximum,
                         ctx,

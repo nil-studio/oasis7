@@ -1,9 +1,9 @@
 //! Funded payer stock replacement for the exact original native result.
 use super::*;
+use crate::world::paged_actions::commands::authorization::tick::material_transit::NativeTransitTariff;
 use crate::{ActionId, DomainEvent, WorldEvent};
 use oasis7_formal_protocol::incremental_execution::PreparedGuard;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
-use oasis7_world_state::state::industry_transition::material_replay::TransitStartReplay;
 
 /// An ordinary producer's absolute stock after its native transition.
 pub(in crate::world) struct NativeActorStock<'a> {
@@ -195,11 +195,11 @@ impl TrustedCommandStage<'_> {
     pub(in crate::world) fn prepare_native_transit_stock<C: FnMut() -> bool>(
         &self,
         guard: PreparedGuard,
-        input: TransitStartReplay<'_>,
-        stock: NativeActorStock<'_>,
+        tariff: NativeTransitTariff<'_>,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedNativeActorStocks, PagedActionError> {
+        let (input, stock) = tariff.into_stage_input();
         ctx.charge_work(3, input.actor.len() as u64)?;
         if input.tariff <= 0 || stock.kind != ResourceKind::Electricity || stock.id != input.actor {
             return Err(PagedActionError::Invalid(
