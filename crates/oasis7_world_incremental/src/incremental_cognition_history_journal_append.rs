@@ -10,7 +10,7 @@ use crate::{
     incremental_field_read::WorldFieldReadContextV1,
 };
 use oasis7_formal_protocol::{
-    incremental_execution::{ExecutionFence, ExecutionTransaction, PreparedGuard},
+    incremental_execution::{ExecutionError, ExecutionFence, ExecutionTransaction, PreparedGuard},
     incremental_material::FactLocationV1,
     incremental_state::{MerkleNodeReader, StatePageWriter},
     incremental_value::{ValueNodeReader, ValueTreeError},
@@ -32,6 +32,8 @@ pub struct CognitionJournalAppendRequestV1<'a> {
 pub struct CognitionJournalAppendV1 {
     index: ReservedValue<CognitionHistoryIndexQualificationV1>,
     rows: Vec<CognitionHistoryIndexRowV1>,
+    operation: PreparedGuard,
+    parent_head: [u8; 32],
 }
 
 impl CognitionJournalAppendV1 {
@@ -41,6 +43,22 @@ impl CognitionJournalAppendV1 {
 
     pub fn rows(&self) -> &[CognitionHistoryIndexRowV1] {
         &self.rows
+    }
+
+    /// A later frontier contribution must use the exact provisional branch
+    /// which appended these Event facts, even when its revision has advanced.
+    pub fn validate_frontier_source<K: MerkleNodeReader>(
+        &self,
+        parent_head: [u8; 32],
+        transaction: &ExecutionTransaction<'_, K>,
+    ) -> Result<(), ExecutionError> {
+        transaction.validate_exact_transaction_identity(&self.operation)?;
+        if self.parent_head != parent_head {
+            return Err(ExecutionError::Invalid(
+                "Cognition Journal append parent head",
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -157,7 +175,12 @@ where
         }
         check(read, write, originals)?;
         let index = index.ok_or(ValueTreeError::Invalid("Cognition Journal append count"))?;
-        Ok(Some(fee.retain(CognitionJournalAppendV1 { index, rows })))
+        Ok(Some(fee.retain(CognitionJournalAppendV1 {
+            index,
+            rows,
+            operation: tx.guard(),
+            parent_head: request.parent_current.head_record_id(),
+        })))
     })
 }
 
