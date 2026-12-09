@@ -28,6 +28,51 @@ fn refs(values: &[BlobRef]) -> BlobRefList {
     list
 }
 #[test]
+fn world_bound_asset_admission_checks_the_original_scope_budget_and_commit_tick() {
+    let f = Fixture::new();
+    let scope = f.create().unwrap();
+    let blob = publish(&f, &scope, b"world-bound lease", 2);
+    let held = refs(&[blob]);
+    let foreign = MemoryBudget::new(8 << 20, 0).unwrap();
+    let baseline = f.budget.used();
+    for (world, budget, tick, error) in [
+        ([0xfe; 16], &f.budget, 602, Error::Invalid),
+        (super::super::tests::WORLD, &foreign, 602, Error::Invalid),
+        (
+            super::super::tests::WORLD,
+            &f.budget,
+            603,
+            Error::MissingBlob,
+        ),
+    ] {
+        assert_eq!(
+            scope
+                .lease_assets_for_world(&held, tick, world, budget)
+                .err(),
+            Some(error)
+        );
+        assert_eq!(f.budget.used(), baseline);
+        assert_eq!(foreign.used(), 0);
+    }
+    let lease = scope
+        .lease_assets_for_world(&held, 602, super::super::tests::WORLD, &f.budget)
+        .unwrap();
+    assert_eq!(
+        lease.references().iter().copied().collect::<Vec<_>>(),
+        [blob]
+    );
+    assert_eq!(scope.expire(603), Err(Error::Backpressure));
+    drop(lease);
+    assert_eq!(f.budget.used(), baseline);
+    assert_eq!(scope.expire(603), Ok(1));
+    assert_eq!(
+        f.store.prune_orphan_blobs().unwrap(),
+        u64::from(blob.byte_len)
+    );
+    assert!(!f.store.has(&hex::encode(blob.cid)).unwrap());
+}
+
+#[test]
 fn consumed_subset_promotes_only_actual_members_and_preserves_renewed_unused_ttl() {
     let f = Fixture::new();
     let scope = f.create().unwrap();
