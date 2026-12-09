@@ -13,9 +13,14 @@ struct Current {
     originals: ReservedValue<CheckedFactOriginals>,
 }
 fn current() -> Current {
+    current_with_result(|_| RESULT.to_vec())
+}
+
+fn current_with_result(prepare: impl FnOnce(&RootSetV1) -> Vec<u8>) -> Current {
     let s = setup();
+    let result = prepare(&s.roots);
     let _scratch = s.memory.reserve(128 << 10, MemoryClass::Ordinary).unwrap();
-    let id = *blake3::hash(RESULT).as_bytes();
+    let id = *blake3::hash(&result).as_bytes();
     let mut facts = s.history.facts.facts.clone();
     facts.extend([
         ExecutionFactRefV1 {
@@ -66,11 +71,9 @@ fn current() -> Current {
     let (mut objects, pages) = sources(&s, &history);
     let charge = s
         .memory
-        .reserve(RESULT.len(), MemoryClass::Ordinary)
+        .reserve(result.capacity(), MemoryClass::Ordinary)
         .unwrap();
-    objects
-        .values
-        .insert(id, Arc::new(charge.retain(RESULT.to_vec())));
+    objects.values.insert(id, Arc::new(charge.retain(result)));
     let core = verify_commit_core(
         &request(&s, &candidate),
         &mut objects,
@@ -420,6 +423,19 @@ fn normal_extension(
     ReservedValue<CheckedCommitCore>,
     ReservedValue<RootSetV1>,
 ) {
+    let (head, core, roots, _) = normal_extension_with_results(f, &[]);
+    (head, core, roots)
+}
+
+fn normal_extension_with_results(
+    f: &mut Current,
+    results: &[Vec<u8>],
+) -> (
+    VerifiedFormalCommitV1,
+    ReservedValue<CheckedCommitCore>,
+    ReservedValue<RootSetV1>,
+    VerifiedCandidateContextV1,
+) {
     use crate::incremental_execution::{ExecutionTransaction, TransactionLimits};
     let _scratch =
         f.s.memory
@@ -455,7 +471,7 @@ fn normal_extension(
         TransactionLimits {
             max_reads: 4,
             max_writes: 4,
-            max_facts: 1,
+            max_facts: 1 + results.len(),
             max_pending_node_bytes: 4 << 20,
         },
     )
@@ -466,6 +482,13 @@ fn normal_extension(
         id: input,
     })
     .unwrap();
+    for bytes in results {
+        tx.append_fact(ExecutionFactRefV1 {
+            kind: ExecutionFactKindV1::Result,
+            id: *blake3::hash(bytes).as_bytes(),
+        })
+        .unwrap();
+    }
     let guard = tx.guard();
     let sealed = tx.seal(&guard, &fence, 1).unwrap();
     let next = HeaderPreparation {
@@ -567,7 +590,10 @@ fn normal_extension(
         next.transition_bytes.as_ref().unwrap().to_vec(),
         after_catalog.after.canonical_bytes().unwrap(),
         b"next original input".to_vec(),
-    ] {
+    ]
+    .into_iter()
+    .chain(results.iter().cloned())
+    {
         let id = *blake3::hash(&bytes).as_bytes();
         let charge =
             f.s.memory
@@ -596,7 +622,7 @@ fn normal_extension(
             .reserve(16 << 10, MemoryClass::Ordinary)
             .unwrap()
             .retain(sealed.record.after.clone());
-    (head, core, roots)
+    (head, core, roots, candidate)
 }
 
 #[test]
@@ -998,3 +1024,6 @@ fn raw_recovery_fact_and_legacy_event_cannot_implicitly_become_ordinary() {
 }
 #[path = "incremental_fact_promotion_tests.rs"]
 mod promotion;
+
+#[path = "incremental_ordinary_runtime_result_tests.rs"]
+mod ordinary_runtime_result;
