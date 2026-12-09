@@ -112,7 +112,11 @@ where
             self.publish_action_outcome(front, accepted, maximum)?;
         }
         self.ensure_tick_journal_stage()?;
-        let stage = self.commands.stage.as_ref().expect("admitted alliance Stage");
+        let stage = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted alliance Stage");
         let index = stage.private_event_count();
         let now = self.clock.time();
         let DomainEvent::AllianceFormed {
@@ -123,10 +127,13 @@ where
         } = original.value()
         else {
             let DomainEvent::ActionRejected { action_id, reason } = original.value() else {
-                return self.contribute(|_| Err(PagedActionError::Invalid("alliance founding body")));
+                return self
+                    .contribute(|_| Err(PagedActionError::Invalid("alliance founding body")));
             };
             if *action_id != front.original.id {
-                return self.contribute(|_| Err(PagedActionError::Invalid("alliance founding original ID")));
+                return self.contribute(|_| {
+                    Err(PagedActionError::Invalid("alliance founding original ID"))
+                });
             }
             let refusal = AllianceFoundingRejection { front, reason };
             let outcome = self.prepare_alliance_founding_rejected(front, &refusal, maximum)?;
@@ -141,23 +148,38 @@ where
                 maximum,
                 ctx,
             )?;
-            let participants = std::iter::once(proposer_agent_id.as_str()).chain(members.iter().map(String::as_str));
-            let activity = self.agents.prepare_activity_batch(participants, now, maximum, ctx)?;
+            let participants = std::iter::once(proposer_agent_id.as_str())
+                .chain(members.iter().map(String::as_str));
+            let activity = self
+                .agents
+                .prepare_activity_batch(participants, now, maximum, ctx)?;
             Ok((alliance, activity))
         })?;
         let cause = CausedBy::Action(front.original.id);
-        let meta = TickEventMeta { caused_by: Some(&cause), ..stage.module_event_metadata() };
-        let event = self.contribute(|ctx| Ok(ctx.wrap_tick_domain_event(meta, original, maximum)?))?;
+        let meta = TickEventMeta {
+            caused_by: Some(&cause),
+            ..stage.module_event_metadata()
+        };
+        let event =
+            self.contribute(|ctx| Ok(ctx.wrap_tick_domain_event(meta, original, maximum)?))?;
         let control = self.control;
         let material_rows = &mut self.materials;
         let materials = control.with_io(|tx, _, _, ctx| {
-            tx.contribute(|_| ctx.contribute(|ctx| material_rows.prepare_normalization(maximum, ctx)))
+            tx.contribute(|_| {
+                ctx.contribute(|ctx| material_rows.prepare_normalization(maximum, ctx))
+            })
         })?;
         let agents = &mut self.agents;
-        let id = self.commands.stage.as_mut().expect("admitted alliance Stage")
+        let id = self
+            .commands
+            .stage
+            .as_mut()
+            .expect("admitted alliance Stage")
             .append_indexed_alliance_founding_using(control, front.original.id, event, |body| {
                 control.with_io(|tx, _, _, ctx| {
-                    tx.contribute(|_| ctx.contribute(|ctx| agents.route_mailbox_data(body, maximum, ctx)))
+                    tx.contribute(|_| {
+                        ctx.contribute(|ctx| agents.route_mailbox_data(body, maximum, ctx))
+                    })
                 })
             })?;
         materials.apply();
@@ -269,7 +291,9 @@ mod tests {
                 let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
                 let cancelled = AtomicBool::new(false);
                 let mut worker = RawCommandWorker {
-                    executable: WorkerExecutableV1::FixturePath(Path::new("no-alliance-rule-module")),
+                    executable: WorkerExecutableV1::FixturePath(Path::new(
+                        "no-alliance-rule-module",
+                    )),
                     limits: WorkerLimitsV1 {
                         address_space_bytes: MAXIMUM as u64,
                         max_request_bytes: MAXIMUM as u64,
@@ -297,22 +321,41 @@ mod tests {
                                 if alliance_id == "new" && members.iter().map(String::as_str).eq(["a", "b"]) && charter == "native"
                         ));
                     }
-                    let settled = frame.run_and_settle_front_rule(
-                        &front,
-                        TickRulePrefix { treasury: &treasury, read_reducer_state: &no_reducer },
-                        &mut worker,
-                        &[],
-                        MAXIMUM,
-                    ).unwrap_or_else(|_| panic!("native alliance Rule admission"));
+                    let settled = frame
+                        .run_and_settle_front_rule(
+                            &front,
+                            TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer,
+                            },
+                            &mut worker,
+                            &[],
+                            MAXIMUM,
+                        )
+                        .unwrap_or_else(|_| panic!("native alliance Rule admission"));
                     hot.preflight_domain_event(&expected).unwrap();
                     hot.append_action_accepted_event(&front.original).unwrap();
-                    let id = hot.append_event(expected, Some(CausedBy::Action(front.original.id))).unwrap();
-                    let published = frame.publish_form_alliance(&front, settled, MAXIMUM).unwrap().unwrap();
-                    let events = frame.commands.stage.as_ref().unwrap().indexed_lifecycle_fields_for_test().2;
+                    let id = hot
+                        .append_event(expected, Some(CausedBy::Action(front.original.id)))
+                        .unwrap();
+                    let published = frame
+                        .publish_form_alliance(&front, settled, MAXIMUM)
+                        .unwrap()
+                        .unwrap();
+                    let events = frame
+                        .commands
+                        .stage
+                        .as_ref()
+                        .unwrap()
+                        .indexed_lifecycle_fields_for_test()
+                        .2;
                     assert_eq!(published.id, id);
                     assert_eq!(events[published.index].id, id);
                     assert_eq!(events, hot.journal.events.as_slice());
-                    assert_eq!(&*frame.prefix_state_root(8 << 20).unwrap(), &hot.current_state_root_hash().unwrap());
+                    assert_eq!(
+                        &*frame.prefix_state_root(8 << 20).unwrap(),
+                        &hot.current_state_root_hash().unwrap()
+                    );
                 }
             },
         );

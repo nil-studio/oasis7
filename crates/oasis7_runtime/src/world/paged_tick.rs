@@ -27,6 +27,8 @@ pub(in crate::world) mod action_outcome;
 mod actor_dispatch;
 #[path = "paged_tick_agents.rs"]
 mod agents;
+#[path = "paged_tick_alliance_rows.rs"]
+mod alliance_rows;
 #[path = "paged_tick_body_actions.rs"]
 mod body_actions;
 #[path = "paged_tick_build_factory.rs"]
@@ -51,8 +53,6 @@ mod factory_depreciation;
 mod factory_service;
 #[path = "paged_tick_gameplay_alliance.rs"]
 mod gameplay_alliance;
-#[path = "paged_tick_alliance_rows.rs"]
-mod alliance_rows;
 #[path = "paged_tick_gameplay_meta.rs"]
 mod gameplay_meta;
 #[path = "paged_tick_gameplay_policy.rs"]
