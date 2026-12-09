@@ -21,9 +21,7 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use oasis7_world_state::{
-    control_page_cbor::{
-        ControlPageContext, OwnedTickDomainEvent, TickEventMeta,
-    },
+    control_page_cbor::{ControlPageContext, OwnedTickDomainEvent, TickEventMeta},
     state::{
         LogisticsPathAuthorityV1, RecipePathSource,
         industry_transition::recipe_start::{
@@ -232,7 +230,15 @@ where
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
-        let Some((event, writes)) = self.prepare_recipe_start(&front.original, maximum, admit)? else {
+        self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            if !front.original.uses_budget(ctx.memory_budget()) {
+                return Err(invalid());
+            }
+            Ok(())
+        })?;
+        let Some((event, writes)) = self.prepare_recipe_start(&front.original, maximum, admit)?
+        else {
             return Ok(None);
         };
         if let Some(writes) = writes {
@@ -279,7 +285,8 @@ where
         maximum: usize,
     ) -> Result<Option<PublishedActionResult>> {
         let selected = self.admitted_rule_action(front, &settled)?;
-        let Some((event, writes)) = self.prepare_recipe_start(selected, maximum, |_, _| Ok(true))?
+        let Some((event, writes)) =
+            self.prepare_recipe_start(selected, maximum, |_, _| Ok(true))?
         else {
             return Ok(None);
         };
