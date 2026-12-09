@@ -98,18 +98,17 @@ impl GenRuntimeResultV1 {
         if !selected.uses_budget(memory) {
             return Err(ExecutionError::Invalid(RuntimeHistoryPhase::GENESIS.owner));
         }
-        selected
-            .decode_candidate(occurrence, memory, RuntimeHistoryPhase::GENESIS, work)
-            .map(drop)
+        selected.decode_candidate(occurrence, memory, RuntimeHistoryPhase::GENESIS, work, drop)
     }
 
-    pub(super) fn decode_candidate<E: From<ExecutionError>>(
+    pub(super) fn decode_candidate<T, E: From<ExecutionError>>(
         &self,
         occurrence: &ReservedValue<CheckedCandidateFactOccurrenceV1>,
         memory: &MemoryBudget,
         phase: RuntimeHistoryPhase,
         work: &mut dyn FnMut(u64, u64) -> Result<(), E>,
-    ) -> Result<RuntimeHistoryManifestV1, E> {
+        finish: fn(RuntimeHistoryManifestV1) -> T,
+    ) -> Result<T, E> {
         if !occurrence.uses_budget(memory) || self.duplicate {
             return Err(ExecutionError::Invalid(phase.owner).into());
         }
@@ -146,7 +145,7 @@ impl GenRuntimeResultV1 {
         {
             return Err(ExecutionError::Invalid(phase.roots).into());
         }
-        Ok(manifest)
+        Ok(finish(manifest))
     }
 }
 

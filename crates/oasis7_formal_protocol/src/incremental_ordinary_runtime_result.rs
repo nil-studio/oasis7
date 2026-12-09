@@ -124,15 +124,19 @@ pub fn prepare_ordinary_runtime_history_result_v1(
             MemoryClass::Ordinary,
         )
         .map_err(ExecutionError::Memory)?;
-    let manifest = observed
-        .0
-        .decode_candidate(&checked, memory, phase, &mut |steps, bytes| {
+    let manifest = observed.0.decode_candidate(
+        &checked,
+        memory,
+        phase,
+        &mut |steps, bytes| {
             if stop() {
                 return Err(CoreError::Cancelled);
             }
             work.charge(steps, bytes, &mut || false)
                 .map_err(|error| CoreError::Binding(BindingError::Protocol(error)))
-        })?;
+        },
+        |manifest| manifest,
+    )?;
     let occurrence = prepare_candidate_fact_promotion_v1(&checked, memory, &mut stop)?;
     Ok(PreparedOrdinaryRuntimeHistoryResultV1 {
         occurrence,
