@@ -4,9 +4,7 @@
 use super::super::*;
 use crate::{Action, GovernanceEvent, GovernanceThresholdSignerPolicy, WorldEventBody};
 use oasis7_formal_protocol::controlled_authority::formal::business_index::BusinessIndexNodeReader;
-use oasis7_formal_protocol::controlled_authority::formal::{
-    FormalHeadRefV1, FormalWorldIdentityV1,
-};
+use oasis7_formal_protocol::controlled_authority::formal::FormalWorldIdentityV1;
 use std::sync::{Arc, Mutex};
 
 struct EmptyNodes;
@@ -24,18 +22,14 @@ fn attach_with_nodes(
     nodes: Arc<dyn BusinessIndexNodeReader + Send + Sync>,
 ) {
     let bytes = oasis7_world_state::codec::snapshot_cbor(&world.snapshot()).unwrap();
-    let parent = crate::VerifiedFormalRetainedHistoryParentV1::for_test_governance_snapshot(
-        world.state.retained_history_root.clone().unwrap(),
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_governance_snapshot(
         &bytes,
         FormalWorldIdentityV1 {
             world_id: "governance.fixture".into(),
             chain_id: "fixture.chain".into(),
             genesis_digest: "a".repeat(64),
         },
-        FormalHeadRefV1 {
-            position,
-            record_id: "b".repeat(64),
-        },
+        position,
     );
     world.attach_verified_formal_history(parent, nodes).unwrap();
 }
@@ -56,7 +50,7 @@ fn world() -> World {
         })
         .unwrap();
     world.initialize_empty_formal_history().unwrap();
-    attach(&mut world, 1000);
+    attach(&mut world, 1);
     world
 }
 fn command() -> Action {
@@ -167,7 +161,7 @@ fn governance_history_revalidates_signed_submission_against_original_parent() {
         Some(&1)
     );
     let mut wrong_parent = parent.clone();
-    attach(&mut wrong_parent, 999);
+    attach(&mut wrong_parent, 4);
     assert!(
         verify(&wrong_parent, &next)
             .unwrap_err()
@@ -184,7 +178,7 @@ fn governance_history_revalidates_signed_submission_against_original_parent() {
         .unwrap()
         .allowed_public_keys
         .clear();
-    attach(&mut same_position_wrong_policy, 1000);
+    attach(&mut same_position_wrong_policy, 1);
     assert!(verify(&same_position_wrong_policy, &next).is_err());
 }
 #[cfg(feature = "test_tier_full")]
@@ -198,7 +192,7 @@ fn governance_history_rejects_silent_snapshot_projection_and_binding_changes() {
         .get_mut("candidate")
         .unwrap()
         .stake += 1;
-    attach(&mut changed, 1001);
+    attach(&mut changed, 2);
     assert!(
         verify(&parent, &changed)
             .unwrap_err()
@@ -209,7 +203,7 @@ fn governance_history_rejects_silent_snapshot_projection_and_binding_changes() {
         .state
         .governance_authorization_nonces
         .insert("controller".into(), 2);
-    attach(&mut changed, 1001);
+    attach(&mut changed, 2);
     assert!(
         verify(&parent, &changed)
             .unwrap_err()
@@ -220,7 +214,7 @@ fn governance_history_rejects_silent_snapshot_projection_and_binding_changes() {
         .state
         .node_identity_bindings
         .insert("node".into(), "silent".into());
-    attach(&mut changed, 1001);
+    attach(&mut changed, 2);
     assert!(
         verify(&parent, &changed)
             .unwrap_err()
@@ -231,7 +225,7 @@ fn governance_history_rejects_silent_snapshot_projection_and_binding_changes() {
         .state
         .node_main_token_account_bindings
         .insert("node".into(), "silent".into());
-    attach(&mut changed, 1001);
+    attach(&mut changed, 2);
     assert!(
         verify(&parent, &changed)
             .unwrap_err()
@@ -244,7 +238,7 @@ fn governance_history_zero_event_successor_checks_projection_and_exact_snapshot(
     let parent = world();
     let mut next = parent.clone();
     next.state.time += 1;
-    attach(&mut next, 1001);
+    attach(&mut next, 2);
     verify(&parent, &next).unwrap();
     next.state
         .governance_authorization_nonces
@@ -254,7 +248,7 @@ fn governance_history_zero_event_successor_checks_projection_and_exact_snapshot(
             .unwrap_err()
             .contains("differs from qualified parent")
     );
-    attach(&mut next, 1001);
+    attach(&mut next, 2);
     assert!(
         verify(&parent, &next)
             .unwrap_err()
@@ -327,7 +321,7 @@ fn governance_history_rejects_rotation_map_insertion_deletion_and_rewrite_withou
         .state
         .governance_finality_key_rotations
         .insert("projection-only".into(), record);
-    attach(&mut inserted, 1001);
+    attach(&mut inserted, 2);
     assert!(
         verify(&original, &inserted)
             .unwrap_err()
@@ -335,10 +329,10 @@ fn governance_history_rejects_rotation_map_insertion_deletion_and_rewrite_withou
     );
 
     let mut retained = inserted.clone();
-    attach(&mut retained, 1000);
+    attach(&mut retained, 1);
     let mut deleted = retained.clone();
     deleted.state.governance_finality_key_rotations.clear();
-    attach(&mut deleted, 1001);
+    attach(&mut deleted, 2);
     assert!(
         verify(&retained, &deleted)
             .unwrap_err()
@@ -356,7 +350,7 @@ fn governance_history_rejects_rotation_map_insertion_deletion_and_rewrite_withou
         unreachable!()
     };
     new_key_proof.signature_hex = "3".repeat(128);
-    attach(&mut rewritten, 1001);
+    attach(&mut rewritten, 2);
     assert!(
         verify(&retained, &rewritten)
             .unwrap_err()
@@ -369,7 +363,7 @@ fn governance_history_rejects_missing_out_of_order_and_bad_time_events() {
     let (parent, next) = pair();
     let mut missing = next.clone();
     missing.journal.events.clear();
-    attach(&mut missing, 1001);
+    attach(&mut missing, 2);
     assert!(
         verify(&parent, &missing)
             .unwrap_err()
@@ -377,7 +371,7 @@ fn governance_history_rejects_missing_out_of_order_and_bad_time_events() {
     );
     let mut reordered = next.clone();
     reordered.journal.events.last_mut().unwrap().id += 1;
-    attach(&mut reordered, 1001);
+    attach(&mut reordered, 2);
     assert!(
         verify(&parent, &reordered)
             .unwrap_err()
@@ -385,7 +379,7 @@ fn governance_history_rejects_missing_out_of_order_and_bad_time_events() {
     );
     let mut future = next.clone();
     future.journal.events.last_mut().unwrap().time += 1;
-    attach(&mut future, 1001);
+    attach(&mut future, 2);
     assert!(
         verify(&parent, &future)
             .unwrap_err()
@@ -398,7 +392,7 @@ fn governance_history_enforces_event_byte_and_external_deadline_budgets() {
     let parent = world();
     let mut next = parent.clone();
     next.next_event_id += 65_537;
-    attach(&mut next, 1001);
+    attach(&mut next, 2);
     assert!(
         verify(&parent, &next)
             .unwrap_err()
@@ -462,7 +456,7 @@ fn governance_history_rejects_actual_event_over_the_full_byte_budget() {
     });
     (next.next_event_id_era, next.next_event_id) =
         super::advance((next.next_event_id_era, next.next_event_id)).unwrap();
-    attach(&mut next, 1001);
+    attach(&mut next, 2);
     let before = parent.snapshot();
     let after = next.snapshot();
     assert!(
@@ -503,7 +497,7 @@ fn governance_history_signed_effect_tampering_cannot_hide_behind_matching_snapsh
         panic!("submission");
     };
     *stake += 1;
-    attach(&mut next, 1001);
+    attach(&mut next, 2);
     assert!(
         verify(&parent, &next)
             .unwrap_err()
@@ -552,7 +546,7 @@ fn governance_history_rechecks_each_admission_transition_and_rejects_unsigned_su
         panic!("approval");
     };
     *authorization = None;
-    attach(&mut unsigned, 1002);
+    attach(&mut unsigned, 3);
     assert!(
         verify(&submitted, &unsigned)
             .unwrap_err()
@@ -573,7 +567,7 @@ fn governance_history_preserves_legacy_unsigned_prefix_and_cursor_rollover() {
     };
     *authorization = None;
     legacy.state.governance_authorization_nonces.clear();
-    attach(&mut legacy, 1001);
+    attach(&mut legacy, 2);
     verify(&parent, &legacy).unwrap();
     let signed = successor(
         &legacy,
@@ -586,7 +580,7 @@ fn governance_history_preserves_legacy_unsigned_prefix_and_cursor_rollover() {
     let mut parent = world();
     parent.next_event_id = u64::MAX;
     parent.next_event_id_era = 5;
-    attach(&mut parent, 1000);
+    attach(&mut parent, 1);
     let next = successor(&parent, command());
     assert_eq!((next.next_event_id_era, next.next_event_id), (6, 1));
     verify(&parent, &next).unwrap();
@@ -632,7 +626,7 @@ fn governance_history_reads_real_cold_archive_and_rejects_corrupt_cas_without_mu
             super::advance((next.next_event_id_era, id)).unwrap();
     }
     let nodes = MemoryNodes::default();
-    attach_with_nodes(&mut next, 1001, Arc::new(nodes.clone()));
+    attach_with_nodes(&mut next, 2, Arc::new(nodes.clone()));
     let plan = next.prepare_formal_retention_candidate().unwrap();
     assert!(plan.journal_events_to_prune.contains(&(0, submission.id)));
     for write in &plan.delta.as_ref().unwrap().node_writes {
@@ -643,7 +637,7 @@ fn governance_history_reads_real_cold_archive_and_rejects_corrupt_cas_without_mu
             .insert(write.digest.clone(), write.bytes.clone());
     }
     next.apply_formal_retention_plan(&plan).unwrap();
-    attach_with_nodes(&mut next, 1001, Arc::new(nodes.clone()));
+    attach_with_nodes(&mut next, 2, Arc::new(nodes.clone()));
     assert!(
         next.journal
             .events
@@ -667,7 +661,7 @@ fn governance_history_reads_real_cold_archive_and_rejects_corrupt_cas_without_mu
     assert_eq!(*nodes.0.lock().unwrap(), nodes_before);
 
     let mut corrupt = next.clone();
-    attach_with_nodes(&mut corrupt, 1001, Arc::new(CorruptNodes));
+    attach_with_nodes(&mut corrupt, 2, Arc::new(CorruptNodes));
     assert!(
         verify(&parent, &corrupt)
             .unwrap_err()
@@ -676,7 +670,7 @@ fn governance_history_reads_real_cold_archive_and_rejects_corrupt_cas_without_mu
     assert_eq!(corrupt.snapshot(), next_before);
     assert_eq!(corrupt.journal, next_journal);
     let mut missing = next.clone();
-    attach_with_nodes(&mut missing, 1001, Arc::new(EmptyNodes));
+    attach_with_nodes(&mut missing, 2, Arc::new(EmptyNodes));
     assert!(
         verify(&parent, &missing)
             .unwrap_err()
@@ -719,11 +713,10 @@ fn governance_history_projection_preserves_full_restore_policy_rejection() {
             .parent
             .as_ref()
             .unwrap();
-        let parent = crate::VerifiedFormalRetainedHistoryParentV1::for_test_governance_snapshot(
-            snapshot.state.retained_history_root.clone().unwrap(),
+        let parent = crate::world::formal_parent_test_support::verified_parent_for_governance_snapshot(
             &bytes,
             original.effect_world().unwrap().clone(),
-            original.head().unwrap().clone(),
+            original.head().unwrap().position,
         );
         let projected = crate::VerifiedGovernanceHistorySnapshot::from_verified_snapshot_bytes(
             &bytes,
@@ -771,11 +764,10 @@ fn governance_history_projection_rejects_missing_admission_bindings_and_allocato
             .parent
             .as_ref()
             .unwrap();
-        let parent = crate::VerifiedFormalRetainedHistoryParentV1::for_test_governance_snapshot(
-            snapshot.state.retained_history_root.clone().unwrap(),
+        let parent = crate::world::formal_parent_test_support::verified_parent_for_governance_snapshot(
             &bytes,
             original.effect_world().unwrap().clone(),
-            original.head().unwrap().clone(),
+            original.head().unwrap().position,
         );
         let projected = crate::VerifiedGovernanceHistorySnapshot::from_verified_snapshot_bytes(
             &bytes,

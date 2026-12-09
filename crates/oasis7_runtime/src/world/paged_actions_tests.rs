@@ -677,11 +677,8 @@ fn effects_profile_rejects_a_real_attached_zero_archive_reader_before_io_or_fees
     let mut world = World::new();
     world.initialize_empty_formal_history().unwrap();
     let bytes = serde_cbor::to_vec(&world.snapshot()).unwrap();
-    let retained = world.state.retained_history_root.clone().unwrap();
     let parent =
-        crate::formal_retained_history::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(
-            retained, &bytes,
-        );
+        crate::world::formal_parent_test_support::verified_parent_for_snapshot(&bytes);
     let reads = Arc::new(AtomicUsize::new(0));
     world
         .attach_verified_formal_history(parent, Arc::new(Spy(Arc::clone(&reads))))
