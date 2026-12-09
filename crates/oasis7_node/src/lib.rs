@@ -241,6 +241,7 @@ impl NodePosStatusAdapter for PosConsensusStatus {
 
 pub struct NodeRuntime {
     config: NodeConfig,
+    memory_budget: oasis7_proto::memory_budget::MemoryBudget,
     bft_config: Option<node_bft_runtime::SelectedNodeBftConfigV1>,
     bft_v2_config: Option<node_bft_v2_runtime::SelectedNodeBftConfigV2>,
     bft_v3_config: Option<node_bft_v3_runtime::SelectedNodeBftConfigV3>,

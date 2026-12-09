@@ -256,6 +256,7 @@ fn worker_with_history_page(
     let bytes = actions.iter().map(|action| action.payload_cbor.len()).sum();
     Worker::restore(WorkerSetup {
         config: node_config(),
+        memory_budget: node_config().consensus_memory_budget(),
         bft,
         set,
         schedule,
@@ -314,6 +315,82 @@ fn history_request(
         after_height,
         after_block_id: after_block_id.into(),
     }
+}
+
+#[test]
+fn running_worker_keeps_processing_ticks_under_proposal_backpressure() {
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+    use std::time::{Duration, Instant};
+
+    let root = TempRoot::new();
+    let actions = vec![governance_action(10, 1)];
+    let mut worker = worker(&root, actions.clone(), Arc::new(AtomicBool::new(true)));
+    let exact = crate::consensus_support::proposal_action_copy_layout(&actions).unwrap();
+    let pool = MemoryBudget::new(exact, 0).unwrap();
+    worker.setup.memory_budget = pool.clone();
+    worker.setup.config.tick_interval = Duration::from_millis(5);
+    let occupied = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+    let state = Arc::clone(&worker.setup.state);
+    let pending = Arc::clone(&worker.setup.pending);
+    let initial = state.lock().unwrap().tick_count;
+    let (stop_tx, stop_rx) = std::sync::mpsc::channel();
+    let thread = std::thread::spawn(move || worker.run(stop_rx, None));
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while state.lock().unwrap().tick_count < initial + 2
+        && !thread.is_finished()
+        && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let progressed = state.lock().unwrap().tick_count >= initial + 2;
+    let _ = stop_tx.send(());
+    thread
+        .join()
+        .unwrap()
+        .expect("worker stops only on request");
+    assert!(progressed, "worker must publish ticks despite short pool");
+    assert_eq!(*pending.lock().unwrap(), actions);
+    assert_eq!(pool.used(), 1);
+    drop(occupied);
+    assert_eq!(pool.used(), 0);
+}
+
+#[test]
+fn actual_proposal_copy_memory_refusal_preserves_queue_and_refunds() {
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+    let root = TempRoot::new();
+    let actions = vec![governance_action(20, 2), governance_action(10, 1)];
+    let mut worker = worker(&root, actions.clone(), Arc::new(AtomicBool::new(true)));
+    let exact = crate::consensus_support::proposal_action_copy_layout(&actions).unwrap();
+    let pool = MemoryBudget::new(exact, 0).unwrap();
+    worker.setup.memory_budget = pool.clone();
+    let occupied = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+    let original_bytes = worker.setup.pending_bytes.load(Ordering::Acquire);
+    worker
+        .maybe_propose(None)
+        .expect("short pool defers without stopping the worker");
+    assert_eq!(*worker.setup.pending.lock().unwrap(), actions);
+    assert_eq!(
+        worker.setup.pending_bytes.load(Ordering::Acquire),
+        original_bytes
+    );
+    assert_eq!(pool.used(), 1);
+    assert!(
+        !worker
+            .setup
+            .wal
+            .state()
+            .events
+            .iter()
+            .any(|event| matches!(event, BftWalEventV1::Proposal { local: true, .. }))
+    );
+    drop(occupied);
+    worker.maybe_propose(None).expect("exact clone capacity");
+    assert_eq!(pool.used(), 0);
+    assert_eq!(
+        local_proposal_actions(&worker),
+        vec![actions[1].clone(), actions[0].clone()]
+    );
 }
 
 #[test]

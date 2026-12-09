@@ -31,3 +31,7 @@ mod local_files;
 
 // dark: #8601
 mod anchored_cold_read;
+
+// dark: #8601
+mod anchored_archive_source;
+pub use anchored_archive_source::{SealedWalSegment, SealedWalSegmentInfo};

@@ -1,4 +1,5 @@
 use super::World;
+use super::cognition_expiry::continuation_expires;
 use super::cognition_persistence_validation::{
     append_cognition_event, strict_optional_finality_hash,
 };
@@ -403,11 +404,7 @@ impl World {
         let mut continuations = transaction.cognition_continuations_typed()?;
         let mut expired = Vec::new();
         for continuation in &mut continuations {
-            if Self::is_terminal_continuation_status(continuation.status)
-                || continuation
-                    .valid_until_tick
-                    .is_none_or(|valid_until| tick <= valid_until)
-            {
+            if !continuation_expires(continuation, tick) {
                 continue;
             }
             ContinuationTransition::apply_at_tick(
@@ -962,7 +959,7 @@ impl World {
     ) -> Result<JsonValue, WorldError> {
         let continuations = self.active_cognition_continuations()?;
         let mut state = scheduler_state.clone();
-        for bucket in ["active", "backpressure", "in_flight"] {
+        for bucket in WAKE_BUCKETS {
             let Some(values) = state.get_mut(bucket) else {
                 continue;
             };
@@ -1128,17 +1125,7 @@ fn cognition_validation_error(code: &str) -> WorldError {
 }
 
 fn hydrate_wake_digest(entry: &mut JsonValue, continuations: &[AgentContinuation]) {
-    let Some(object) = entry.as_object_mut() else {
-        return;
-    };
-    let missing_digest = object
-        .get("request_digest")
-        .and_then(JsonValue::as_str)
-        .is_none_or(str::is_empty);
-    if !missing_digest {
-        return;
-    }
-    let Some(continuation_id) = object.get("continuation_id").and_then(JsonValue::as_str) else {
+    let Some(continuation_id) = legacy_wake_origin(entry) else {
         return;
     };
     let Some(continuation) = continuations
@@ -1147,10 +1134,31 @@ fn hydrate_wake_digest(entry: &mut JsonValue, continuations: &[AgentContinuation
     else {
         return;
     };
-    object.insert(
-        "request_digest".to_string(),
-        JsonValue::String(continuation.origin_request_digest.clone()),
-    );
+    set_legacy_wake_digest(entry, &continuation.origin_request_digest);
+}
+
+pub(super) const WAKE_BUCKETS: [&str; 3] = ["active", "backpressure", "in_flight"];
+
+pub(super) fn legacy_wake_origin(entry: &JsonValue) -> Option<&str> {
+    let object = entry.as_object()?;
+    let missing_digest = object
+        .get("request_digest")
+        .and_then(JsonValue::as_str)
+        .is_none_or(str::is_empty);
+    if !missing_digest {
+        return None;
+    }
+    object.get("continuation_id").and_then(JsonValue::as_str)
+}
+
+pub(super) fn set_legacy_wake_digest(entry: &mut JsonValue, digest: &str) {
+    entry
+        .as_object_mut()
+        .expect("a hydrated scheduler wake is an object")
+        .insert(
+            "request_digest".to_string(),
+            JsonValue::String(digest.to_string()),
+        );
 }
 
 fn scheduler_error(code: &str) -> WorldError {

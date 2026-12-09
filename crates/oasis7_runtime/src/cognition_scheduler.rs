@@ -25,7 +25,42 @@ pub struct CognitionScheduler {
     metrics: SchedulerExecutionMetrics,
 }
 
+/// The exact scheduler location removed by a terminal transition. The active
+/// index is in the original snapshot, before this batch's removals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // dark: #8600
+pub(crate) enum ExpiryWakeBucket {
+    InFlight,
+    Active(usize),
+    Backpressure,
+}
+
 impl CognitionScheduler {
+    /// Borrow the evidence a native deactivation would remove. Walk the
+    /// authoritative keys so the caller pays each attempted comparison.
+    #[allow(dead_code)] // dark: #8600, paid expiry writer follows this preparation.
+    pub(crate) fn read_expiry_wake<E>(
+        &self,
+        mut matches: impl FnMut(&str) -> Result<bool, E>,
+    ) -> Result<Option<(ExpiryWakeBucket, &SchedulerWakeV1)>, E> {
+        for (key, wake) in &self.in_flight {
+            if matches(key)? {
+                return Ok(Some((ExpiryWakeBucket::InFlight, wake)));
+            }
+        }
+        for (index, wake) in self.active.iter().enumerate() {
+            if matches(&wake.wake_id)? {
+                return Ok(Some((ExpiryWakeBucket::Active(index), wake)));
+            }
+        }
+        for (key, wake) in &self.backpressure {
+            if matches(key)? {
+                return Ok(Some((ExpiryWakeBucket::Backpressure, wake)));
+            }
+        }
+        Ok(None)
+    }
+
     pub fn try_new(policy: SchedulerPolicyV1, capacity: usize) -> Result<Self, SchedulerError> {
         policy.validate()?;
         if capacity == 0 {
@@ -353,27 +388,42 @@ impl CognitionScheduler {
     }
 
     pub fn from_snapshot_json(value: Value) -> Result<Self, SchedulerError> {
-        let scheduler: Self = serde_json::from_value(value.clone())
-            .map_err(|_| SchedulerError::new("invalid_scheduler_state"))?;
-        if value
-            .get("backpressure_count")
-            .and_then(Value::as_u64)
-            .is_some_and(|count| count != scheduler.backpressure.len() as u64)
-        {
+        let scheduler = Self::decode_snapshot(&value)?;
+        scheduler
+            .validate_snapshot_header(value.get("backpressure_count").and_then(Value::as_u64))?;
+        scheduler.validate_snapshot_bindings(&scheduler.policy.policy_config_digest())?;
+        Ok(scheduler)
+    }
+
+    pub(crate) fn decode_snapshot(value: &Value) -> Result<Self, SchedulerError> {
+        Self::deserialize(value).map_err(|_| SchedulerError::new("invalid_scheduler_state"))
+    }
+
+    pub(crate) fn validate_snapshot_header(
+        &self,
+        backpressure_count: Option<u64>,
+    ) -> Result<(), SchedulerError> {
+        if backpressure_count.is_some_and(|count| count != self.backpressure.len() as u64) {
             return Err(SchedulerError::new("scheduler_backpressure_mismatch"));
         }
-        scheduler.policy.validate()?;
-        if scheduler.capacity == 0
-            || scheduler.in_flight.len() > scheduler.capacity
-            || scheduler
-                .active
-                .len()
-                .saturating_add(scheduler.in_flight.len())
-                > scheduler.capacity
-            || scheduler.logical_tick != scheduler.cursor.logical_tick
-            || scheduler.cursor.schema_version != "scheduler-cursor.v1"
-            || scheduler.cursor.policy_config_digest != scheduler.policy.policy_config_digest()
-            || scheduler
+        self.policy.validate()?;
+        if self.capacity == 0
+            || self.in_flight.len() > self.capacity
+            || self.active.len().saturating_add(self.in_flight.len()) > self.capacity
+            || self.logical_tick != self.cursor.logical_tick
+            || self.cursor.schema_version != "scheduler-cursor.v1"
+        {
+            return Err(SchedulerError::new("scheduler_policy_digest_mismatch"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn validate_snapshot_bindings(
+        &self,
+        policy_digest: &str,
+    ) -> Result<(), SchedulerError> {
+        if self.cursor.policy_config_digest != policy_digest
+            || self
                 .cursor
                 .last_served_agent_id
                 .as_deref()
@@ -382,11 +432,11 @@ impl CognitionScheduler {
             return Err(SchedulerError::new("scheduler_policy_digest_mismatch"));
         }
         let mut wake_ids = BTreeSet::new();
-        for wake in scheduler
+        for wake in self
             .active
             .iter()
-            .chain(scheduler.backpressure.values())
-            .chain(scheduler.in_flight.values())
+            .chain(self.backpressure.values())
+            .chain(self.in_flight.values())
         {
             wake.validate()?;
             if !wake_ids.insert(wake.wake_id.as_str()) {
@@ -395,34 +445,34 @@ impl CognitionScheduler {
             if wake.starvation_deadline_tick
                 != wake
                     .eligible_since_tick
-                    .saturating_add(scheduler.policy.max_starvation_ticks)
-                || wake.initial_priority != scheduler.policy.initial_priority
+                    .saturating_add(self.policy.max_starvation_ticks)
+                || wake.initial_priority != self.policy.initial_priority
             {
                 return Err(SchedulerError::new("scheduler_wake_binding_mismatch"));
             }
         }
-        for (wake_id, wake) in &scheduler.in_flight {
+        for (wake_id, wake) in &self.in_flight {
             if wake.wake_id != *wake_id {
                 return Err(SchedulerError::new("scheduler_in_flight_identity_mismatch"));
             }
         }
-        for (wake_id, priority) in &scheduler.backpressure_priority {
-            let Some(wake) = scheduler.backpressure.get(wake_id) else {
+        for (wake_id, priority) in &self.backpressure_priority {
+            let Some(wake) = self.backpressure.get(wake_id) else {
                 return Err(SchedulerError::new("scheduler_backpressure_mismatch"));
             };
             if !(0..=7).contains(priority) || wake.wake_id != *wake_id {
                 return Err(SchedulerError::new("scheduler_backpressure_mismatch"));
             }
         }
-        if scheduler.backpressure_priority.len() != scheduler.backpressure.len() {
+        if self.backpressure_priority.len() != self.backpressure.len() {
             return Err(SchedulerError::new("scheduler_backpressure_mismatch"));
         }
-        if scheduler.recovered_wakes.iter().any(|wake_id| {
-            !is_canonical_identifier(wake_id, 128) || scheduler.backpressure.contains_key(wake_id)
+        if self.recovered_wakes.iter().any(|wake_id| {
+            !is_canonical_identifier(wake_id, 128) || self.backpressure.contains_key(wake_id)
         }) {
             return Err(SchedulerError::new("scheduler_recovered_wake_mismatch"));
         }
-        Ok(scheduler)
+        Ok(())
     }
 
     pub fn select_ready(&mut self, tick: u64) -> Vec<SchedulerWakeV1> {
