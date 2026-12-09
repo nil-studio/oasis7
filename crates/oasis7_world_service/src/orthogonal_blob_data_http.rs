@@ -4,12 +4,9 @@ use crate::{
     orthogonal_blob::{BlobProvider, CurrentWorld, TransportAdmission, UploadPermit},
     orthogonal_blob_read_http::{self as read, BlobReadHttp, Head, Timed},
 };
-use oasis7_client_api::{
-    orthogonal_blob_upload::{
-        CHUNK_BYTES, ExpectedStorageReply, MAX_DATA_REPLY, StorageResult, UPLOAD_PATH,
-        UploadTicket, validate_storage_trust,
-    },
-    orthogonal_control::PRESIGN_PATH,
+use oasis7_client_api::orthogonal_blob_upload::{
+    CHUNK_BYTES, ExpectedStorageReply, MAX_DATA_REPLY, StorageResult, UploadTicket,
+    validate_storage_trust,
 };
 use std::{
     io::{self, Read, Write},
@@ -262,34 +259,36 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         // Lazy expiry also precedes GET/OPTIONS, so stale pending tickets cannot deny a new flow.
         let admission = self.get.admit()?;
         self.cleanup()?;
-        let bytes = read::read_head(output)?;
-        let head = read::parse_head(&bytes, &self.get.origins, cors, true)?;
-        if head.path != PRESIGN_PATH && head.path != UPLOAD_PATH {
+        let wire = read::read_head(output, &self.get.origins, &admission)?;
+        let head = wire.parse(cors, true)?;
+        if !matches!(
+            head.route,
+            read::BlobRoute::Presign | read::BlobRoute::Upload
+        ) {
             let request = read::get_request(head)?;
-            drop(bytes);
+            drop(wire);
             return self
                 .get
                 .serve_read(output, started, cors, request, admission);
         }
-        if head.method == "OPTIONS" {
+        if head.method == read::BlobMethod::Options {
             preflight(&head)?;
-            let allowed = if head.path == UPLOAD_PATH {
+            let allowed = if head.route == read::BlobRoute::Upload {
                 "Content-Type, X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate, X-Oasis7-Upload-Token"
             } else {
                 "Content-Type, X-Oasis7-Session-Certificate"
             };
-            drop(head);
-            drop(bytes);
+            drop(wire);
             read::no_extra(output)?;
             *started = true;
             write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: {allowed}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|_| 408_u16)?;
             return Ok(());
         }
-        if head.method != "POST" {
+        if head.method != read::BlobMethod::Post {
             return Err(405);
         }
-        let upload = head.path == UPLOAD_PATH;
-        let length = content_length(&head)?;
+        let upload = head.route == read::BlobRoute::Upload;
+        let length = head.fields.content_length()?;
         let certificate = read::lower_hex(
             head.fields
                 .get("x-oasis7-session-certificate")
@@ -341,8 +340,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         } else {
             None
         };
-        drop(head);
-        drop(bytes);
+        drop(wire);
         if !upload {
             raw.resize(length as usize, 0);
             output.read_exact(&mut raw).map_err(|_| 408_u16)?;
@@ -518,41 +516,19 @@ fn encoded_length(length: u32) -> u64 {
     u64::from(length)
         + u64::from(length).div_ceil(CHUNK_BYTES as u64) * (8 + 32 * depth(length) as u64)
 }
-fn content_length(head: &Head<'_>) -> Result<u64> {
-    let raw = head.fields.get("content-length").ok_or(411_u16)?;
-    let length = raw.parse::<u64>().map_err(|_| 400_u16)?;
-    if length.to_string() != *raw {
-        return Err(400);
-    }
-    Ok(length)
-}
 fn preflight(head: &Head<'_>) -> Result<()> {
-    if head.fields.get("content-length").is_some_and(|v| *v != "0")
+    if !head.fields.content_length_is_zero_or_missing()
         || head.fields.get("access-control-request-method") != Some(&"POST")
     {
         return Err(400);
     }
-    if let Some(headers) = head.fields.get("access-control-request-headers") {
-        for field in headers.split(',').map(str::trim) {
-            if head.path == PRESIGN_PATH
-                && !["content-type", "x-oasis7-session-certificate"]
-                    .iter()
-                    .any(|known| field.eq_ignore_ascii_case(known))
-            {
-                return Err(400);
-            }
-            if ![
-                "content-type",
-                "x-oasis7-session-certificate",
-                "x-oasis7-signed-request",
-                "x-oasis7-upload-token",
-            ]
-            .iter()
-            .any(|known| field.eq_ignore_ascii_case(known))
-            {
-                return Err(400);
-            }
-        }
+    let scope = if head.route == read::BlobRoute::Presign {
+        read::compact_fields::HeaderList::Presign
+    } else {
+        read::compact_fields::HeaderList::Upload
+    };
+    if !head.fields.allows_requested_headers(scope) {
+        return Err(400);
     }
     Ok(())
 }

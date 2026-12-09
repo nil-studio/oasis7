@@ -10,6 +10,7 @@ use crate::{Action, ActionEnvelope, DomainEvent};
 #[cfg(test)]
 use oasis7_agent_api::world_action::GeoPos;
 use oasis7_formal_protocol::{
+    incremental_execution::RootSetV1,
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
@@ -21,8 +22,10 @@ use oasis7_world_state::{
     },
     state::core_policy_transition::BodyScalarChange,
 };
-use std::mem::size_of;
+use std::{mem::size_of, sync::Arc};
 
+#[path = "paged_tick_action_outcome.rs"]
+pub(in crate::world) mod action_outcome;
 #[path = "paged_tick_agents.rs"]
 mod agents;
 #[path = "paged_tick_body_actions.rs"]
@@ -47,6 +50,14 @@ mod factories;
 mod factory_depreciation;
 #[path = "paged_tick_factory_service.rs"]
 mod factory_service;
+#[path = "paged_tick_gameplay_meta.rs"]
+mod gameplay_meta;
+#[path = "paged_tick_gameplay_policy.rs"]
+mod gameplay_policy;
+#[path = "paged_tick_gameplay_proposal.rs"]
+mod gameplay_proposal;
+#[path = "paged_tick_gameplay_proposal_snapshot.rs"]
+mod gameplay_proposal_snapshot;
 #[path = "paged_tick_gameplay_votes.rs"]
 mod gameplay_votes;
 #[path = "paged_tick_governance.rs"]
@@ -67,6 +78,8 @@ mod module_instance_prepare;
 mod module_instance_publication;
 #[path = "paged_tick_module_read_view.rs"]
 pub(in crate::world) mod module_read_view;
+#[path = "paged_tick_module_registry.rs"]
+mod module_registry;
 #[path = "paged_tick_module_selection.rs"]
 pub(in crate::world) mod module_selection;
 // dark: #8600
@@ -92,6 +105,10 @@ mod starter_claims;
 // dark: #8600
 #[path = "paged_tick_stage_s1_authority.rs"]
 mod stage_s1_authority;
+#[path = "paged_tick_threat_heatmap.rs"]
+mod threat_heatmap;
+#[path = "paged_tick_state_root.rs"]
+mod state_root;
 
 struct FrontData {
     original: ReservedValue<ActionEnvelope>,
@@ -121,6 +138,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     materials: materials::MaterialRows<'frame>,
     transit: material_transit::TransitRows<'frame>,
     products: product_validation::ProductRows<'frame>,
+    meta_progress: gameplay_meta::MetaProgressRows<'frame>,
     governance: governance_rows::GovernanceRows<'frame>,
     contracts: economic_contracts::ContractRows<'frame>,
     modules: module_read_view::ModuleRows<'frame>,
@@ -128,6 +146,9 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     claims: claims::ClaimRows<'frame>,
     starter_claims: starter_claims::StarterRows<'frame>,
     stage_s1_authority: Option<stage_s1_authority::PreparedSessionPrefix<'frame>>,
+    threat: Option<threat_heatmap::PaidThreatHeatmap>,
+    stage_s1_session_allocations: &'frame super::super::stage_s1_session_owner::SessionAllocationBank,
+    stage_s1_parent_roots: &'frame Arc<ReservedValue<RootSetV1>>,
     _fee: MemoryReservation,
 }
 
@@ -214,6 +235,7 @@ where
             materials: materials::MaterialRows::new(&state.world.state, &state.memory),
             transit: material_transit::TransitRows::new(&state.world.state, &state.memory),
             products: product_validation::ProductRows::new(&state.world.state, &state.memory),
+            meta_progress: gameplay_meta::MetaProgressRows::new(&state.world.state),
             governance,
             contracts: economic_contracts::ContractRows::new(&state.world.state, &state.memory),
             modules,
@@ -221,6 +243,9 @@ where
             claims: claims::ClaimRows::new(&state.world.state, &state.memory),
             starter_claims: starter_claims::StarterRows::new(&state.world.state, &state.memory),
             stage_s1_authority: None,
+            threat: None,
+            stage_s1_session_allocations: &state.stage_s1_session_allocations,
+            stage_s1_parent_roots: &state.roots,
             _fee: fee,
         })
     }

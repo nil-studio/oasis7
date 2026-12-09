@@ -1,5 +1,6 @@
 //! Bounded append-only frames. Complete corrupt frames always fail closed.
 use super::crc32c::crc32c;
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 use std::{
     fs::{File, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
@@ -17,22 +18,89 @@ pub struct WalFrame {
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
+fn frame_header(tick: u64, epoch: u64, payload: &[u8]) -> io::Result<[u8; HEADER_BYTES]> {
+    if payload.len() > MAX_PAYLOAD {
+        return Err(invalid("WAL payload bound"));
+    }
+    let mut header = [0; HEADER_BYTES];
+    header[..4].copy_from_slice(b"O7W1");
+    header[4..8].copy_from_slice(&(payload.len() as u32).to_le_bytes());
+    header[16..24].copy_from_slice(&epoch.to_le_bytes());
+    header[24..32].copy_from_slice(&tick.to_le_bytes());
+    let crc = crc32c(&[payload]);
+    header[8..12].copy_from_slice(&crc.to_le_bytes());
+    let header_crc = crc32c(&[&header[..12], &header[16..32]]);
+    header[12..16].copy_from_slice(&header_crc.to_le_bytes());
+    Ok(header)
+}
 impl WalFrame {
     pub(crate) fn encode(&self) -> io::Result<Vec<u8>> {
-        if self.payload.len() > MAX_PAYLOAD {
-            return Err(invalid("WAL payload bound"));
-        }
-        let mut out = vec![0; HEADER_BYTES];
-        out[..4].copy_from_slice(b"O7W1");
-        out[4..8].copy_from_slice(&(self.payload.len() as u32).to_le_bytes());
-        out[16..24].copy_from_slice(&self.epoch.to_le_bytes());
-        out[24..32].copy_from_slice(&self.tick.to_le_bytes());
-        let crc = crc32c(&[&self.payload]);
-        out[8..12].copy_from_slice(&crc.to_le_bytes());
-        let header_crc = crc32c(&[&out[..12], &out[16..32]]);
-        out[12..16].copy_from_slice(&header_crc.to_le_bytes());
+        let header = frame_header(self.tick, self.epoch, &self.payload)?;
+        let mut out = header.to_vec();
         out.extend_from_slice(&self.payload);
         Ok(out)
+    }
+}
+
+/// Immutable original bytes and their exact allocation, kept together until
+/// the anchored append finishes. This carrier conveys no writer authority.
+// dark: #8601
+pub struct PreparedWalFrame {
+    bytes: Vec<u8>,
+    tick: u64,
+    epoch: u64,
+    digest: [u8; 32],
+    _fee: MemoryReservation,
+}
+
+impl PreparedWalFrame {
+    /// Prepay both CRC scans, the payload copy, the physical frame digest and
+    /// the later body write before producing or retaining any encoded bytes.
+    /// The callback may reject work or cancel, including at the final check.
+    pub fn prepare_with_work(
+        tick: u64,
+        epoch: u64,
+        payload: &[u8],
+        memory: &MemoryBudget,
+        mut work: impl FnMut(u64, u64) -> io::Result<()>,
+    ) -> io::Result<Self> {
+        if payload.len() > MAX_PAYLOAD {
+            return Err(invalid("WAL payload bound"));
+        }
+        let length = HEADER_BYTES + payload.len();
+        let scan_bytes = 2 * payload.len() + (HEADER_BYTES - 4) + 2 * length;
+        work(5, scan_bytes as u64)?;
+        let fee = memory
+            .reserve(length, MemoryClass::Ordinary)
+            .map_err(io::Error::other)?;
+        let header = frame_header(tick, epoch, payload)?;
+        let mut bytes = Vec::with_capacity(length);
+        if bytes.capacity() != length {
+            return Err(invalid("WAL frame allocation capacity"));
+        }
+        bytes.extend_from_slice(&header);
+        bytes.extend_from_slice(payload);
+        let digest = *blake3::hash(&bytes).as_bytes();
+        work(0, 0)?;
+        Ok(Self {
+            bytes,
+            tick,
+            epoch,
+            digest,
+            _fee: fee,
+        })
+    }
+
+    pub(super) fn tick_epoch(&self) -> (u64, u64) {
+        (self.tick, self.epoch)
+    }
+
+    pub(super) fn digest(&self) -> [u8; 32] {
+        self.digest
+    }
+
+    pub(super) fn encoded(&self) -> &[u8] {
+        &self.bytes
     }
 }
 pub struct CommandWal {

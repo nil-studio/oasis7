@@ -4,6 +4,13 @@ use super::*;
 mod commitment;
 use crate::control_page_cbor::{ControlPageContext, ControlPageError};
 pub(crate) use commitment::{SessionRegistryCommitment, prepare_registry_commitment};
+#[path = "session_delegation_install.rs"]
+mod install;
+pub use install::{
+    PreparedSessionRegistryInstall, ReadySessionRegistryInstall, SessionActorInstallAllocations,
+    SessionHistoryInstallAllocations, SessionProofInstallAllocation,
+    SessionRegistryInstallAllocations,
+};
 use oasis7_formal_protocol::incremental_value::ValueTreeError;
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use std::{marker::PhantomData, mem::size_of};

@@ -2,6 +2,7 @@
 use super::{ControlPageContext, PagedActionError, TickFrame};
 use crate::world::industrial_control::{IndustrialIdentityMeter, IndustrialIdentityWorkMeter};
 use crate::world::paged_actions::effects::paid_world_error;
+use crate::world::paged_actions::stage_s1_session_owner::PreparedStageS1SessionWrite;
 use crate::{CapabilityAuthorizationEvent, World, WorldError, WorldEvent, WorldEventBody};
 use oasis7_client_api::orthogonal_response::AuthorityOperation;
 use oasis7_formal_protocol::{
@@ -150,6 +151,38 @@ where
     // dark: #8600
     pub(super) fn stage_s1_prepared_authority(&self) -> Option<&PreparedSessionPrefix<'frame>> {
         self.stage_s1_authority.as_ref()
+    }
+
+    /// Prepare the final session and fee ownership from this actual signed
+    /// prefix. The owner binds the detached write before its durability cut.
+    // dark: #8600
+    pub(super) fn prepare_stage_s1_session_write(
+        &self,
+        commit_tick: u64,
+        maximum: usize,
+    ) -> Result<Option<PreparedStageS1SessionWrite>, PagedActionError> {
+        self.contribute(|ctx| {
+            let (wire, steps) = self.session_steps_for_tick(commit_tick, ctx)?;
+            let (steps, _fee) = step_refs(steps, ctx)?;
+            let Some(registry) = ctx.prepare_stage_s1_session_install(
+                SessionAuthorityPrefix {
+                    registry: &self.base.capability_revocation_state.session_delegations,
+                    earlier: &steps,
+                    world: wire,
+                    host_tick: commit_tick,
+                },
+                maximum,
+            )? else {
+                return Ok(None);
+            };
+            PreparedStageS1SessionWrite::prepare(
+                registry,
+                self.stage_s1_session_allocations,
+                self.stage_s1_parent_roots,
+                maximum,
+                ctx,
+            ).map(Some)
+        })
     }
 
     /// Borrow the actual completed authority prefix and latest command

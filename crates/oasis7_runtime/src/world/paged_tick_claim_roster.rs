@@ -152,4 +152,4 @@ impl ClaimRows<'_> {
 
 #[cfg(test)]
 #[path = "paged_tick_claim_roster_tests.rs"]
-mod tests;
+pub(in super::super) mod tests;

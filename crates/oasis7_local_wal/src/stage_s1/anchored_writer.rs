@@ -2,10 +2,11 @@
 pub use super::anchored_metadata::WalScope;
 use super::{
     anchored_metadata::*,
-    command_wal::{self, WalFrame},
+    command_wal::{self, PreparedWalFrame, WalFrame},
     sequencer::{EpochFencedSequencer, LocalFlockSequencer, WalWritePermit},
 };
 use std::{
+    borrow::Cow,
     fs::{self, File, OpenOptions},
     io::{self, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
@@ -84,6 +85,32 @@ pub(super) fn read_prefix(
     let mut g = [0; GUARD_LEN];
     file.read_exact(&mut g)?;
     Ok((header, Guard::decode(g, header)?))
+}
+enum AppendFrame<'a> {
+    Legacy(&'a WalFrame),
+    Prepared(&'a PreparedWalFrame),
+}
+impl AppendFrame<'_> {
+    fn tick_epoch(&self) -> (u64, u64) {
+        match self {
+            Self::Legacy(frame) => (frame.tick, frame.epoch),
+            Self::Prepared(frame) => frame.tick_epoch(),
+        }
+    }
+
+    fn bytes(&self) -> io::Result<Cow<'_, [u8]>> {
+        match self {
+            Self::Legacy(frame) => frame.encode().map(Cow::Owned),
+            Self::Prepared(frame) => Ok(Cow::Borrowed(frame.encoded())),
+        }
+    }
+
+    fn digest(&self, bytes: &[u8]) -> [u8; 32] {
+        match self {
+            Self::Legacy(_) => hash(&[], bytes),
+            Self::Prepared(frame) => frame.digest(),
+        }
+    }
 }
 impl AnchoredWriter {
     /// Only for explicit new-profile bootstrap. Existing missing metadata is an
@@ -210,25 +237,52 @@ impl AnchoredWriter {
             Ok(())
         })
     }
+    /// Append the same bytes that were metered before taking the writer fence.
+    // dark: #8601
+    pub fn commit_prepared(
+        &mut self,
+        frame: PreparedWalFrame,
+        ledger: [u8; 32],
+        fence: WalFence<'_>,
+    ) -> io::Result<()> {
+        self.commit_frame_with_io(
+            AppendFrame::Prepared(&frame),
+            ledger,
+            fence,
+            |file| file.sync_data(),
+            &mut |_| Ok(()),
+        )
+    }
+
     pub(super) fn commit_with_io(
         &mut self,
         frame: &WalFrame,
+        ledger: [u8; 32],
+        fence: WalFence<'_>,
+        sync: impl FnMut(&File) -> io::Result<()>,
+        hook: &mut dyn FnMut(u8) -> io::Result<()>,
+    ) -> io::Result<()> {
+        self.commit_frame_with_io(AppendFrame::Legacy(frame), ledger, fence, sync, hook)
+    }
+
+    fn commit_frame_with_io(
+        &mut self,
+        frame: AppendFrame<'_>,
         ledger: [u8; 32],
         fence: WalFence<'_>,
         mut sync: impl FnMut(&File) -> io::Result<()>,
         hook: &mut dyn FnMut(u8) -> io::Result<()>,
     ) -> io::Result<()> {
         supported()?;
-        if self.poisoned
-            || Some(frame.tick) != self.guard.tick.checked_add(1)
-            || frame.epoch < self.guard.epoch
+        let (tick, epoch) = frame.tick_epoch();
+        if self.poisoned || Some(tick) != self.guard.tick.checked_add(1) || epoch < self.guard.epoch
         {
             return Err(invalid());
         }
         let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
-            permit.check(parent, self.scope.wire, Some(frame.epoch))?;
-            let bytes = frame.encode()?;
+            permit.check(parent, self.scope.wire, Some(epoch))?;
+            let bytes = frame.bytes()?;
             if let Err(error) = self.check_live() {
                 self.poisoned = true;
                 return Err(error);
@@ -255,10 +309,10 @@ impl AnchoredWriter {
             self.file.write_all(&bytes)?;
             hook(4)?;
             let guard = Guard {
-                tick: frame.tick,
-                epoch: frame.epoch,
+                tick,
+                epoch,
                 end: self.guard.end + bytes.len() as u64,
-                frame_digest: hash(&[], &bytes),
+                frame_digest: frame.digest(&bytes),
                 ledger,
             };
             self.file.seek(SeekFrom::Start(HEADER_LEN as u64))?;

@@ -220,8 +220,11 @@ impl SessionDelegationRegistry {
 #[path = "session_delegation_paid.rs"]
 mod paid;
 pub use paid::{
-    PaidSessionAuthorityStep, SessionAuthorityChange, SessionAuthorityError,
+    PaidSessionAuthorityStep, PreparedSessionRegistryInstall, ReadySessionRegistryInstall,
+    SessionActorInstallAllocations, SessionAuthorityChange, SessionAuthorityError,
     SessionAuthorityOriginal, SessionAuthorityPrefix, SessionAuthorityView,
+    SessionHistoryInstallAllocations, SessionProofInstallAllocation,
+    SessionRegistryInstallAllocations,
 };
 pub(crate) use paid::{SessionRegistryCommitment, prepare_registry_commitment};
 
