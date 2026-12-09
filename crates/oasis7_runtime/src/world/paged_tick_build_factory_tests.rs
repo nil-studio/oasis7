@@ -2,7 +2,9 @@ use super::super::rule_frame::TickRulePrefix;
 use super::*;
 use crate::agent_cell::AgentCell;
 use crate::world::World;
-use crate::world::capability_authorization_command_stage::{IndexedCommandControl, RawCommandWorker};
+use crate::world::capability_authorization_command_stage::{
+    IndexedCommandControl, RawCommandWorker,
+};
 use crate::world::paged_actions::PagedActionWorld;
 use crate::world::paged_actions::tests::{Pages, limits, pages, parent, quota, work};
 use crate::{RejectReason, WorldEventBody};
@@ -18,7 +20,11 @@ use oasis7_world_state::{
         FactorySiteAuthorityV1, LocationAnchorV1,
     },
 };
-use std::{cell::Cell, path::Path, sync::{Arc, atomic::AtomicBool}};
+use std::{
+    cell::Cell,
+    path::Path,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 const BUILDER: &str = "build-actor";
 const SITE: &str = "build-site";
