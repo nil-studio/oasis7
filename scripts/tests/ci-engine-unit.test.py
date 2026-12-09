@@ -1116,5 +1116,54 @@ class CiLauncherHarnessTests(unittest.TestCase):
         self._run_forwarded_class("ReleaseAdmissionSmallLoopDrillTests")
 
 
+_CI_SHADOW_TEST_MODULE = None
+
+
+def _load_ci_shadow_test_module():
+    global _CI_SHADOW_TEST_MODULE
+    if _CI_SHADOW_TEST_MODULE is not None:
+        return _CI_SHADOW_TEST_MODULE
+    import importlib.util
+    import pathlib
+
+    target = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "governance"
+        / "ci_shadow"
+        / "test_shadow_parity.py"
+    )
+    spec = importlib.util.spec_from_file_location("ci_shadow_parity_tests", target)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    _CI_SHADOW_TEST_MODULE = module
+    return module
+
+
+class CiShadowParityTests(unittest.TestCase):
+    def _run_forwarded_class(self, class_name: str) -> None:
+        import io
+
+        module = _load_ci_shadow_test_module()
+        test_cls = getattr(module, class_name)
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(test_cls)
+        stream = io.StringIO()
+        result = unittest.TextTestRunner(stream=stream, verbosity=1).run(suite)
+        if not result.wasSuccessful():
+            self.fail(f"{class_name} failed:\n{stream.getvalue()}")
+
+    def test_real_cold_bootstrap(self) -> None:
+        self._run_forwarded_class("RealColdBootstrapTests")
+
+    def test_full_ten_subcommand_shadow_parity(self) -> None:
+        self._run_forwarded_class("FullTenSubcommandShadowParityTests")
+
+    def test_real_engine_bidirectional_admission_drill(self) -> None:
+        self._run_forwarded_class("RealEngineBidirectionalAdmissionDrillTests")
+
+    def test_zero_business_literal_ast_audit(self) -> None:
+        self._run_forwarded_class("ZeroBusinessLiteralAstAuditTests")
+
+
 if __name__ == "__main__":
     unittest.main()
