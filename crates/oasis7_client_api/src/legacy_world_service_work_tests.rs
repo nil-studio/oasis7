@@ -493,7 +493,11 @@ fn bounded_signed_read_applies_the_static_codec_to_both_paid_passes() {
     use crate::{
         orthogonal_control::{BlobReadRequest, blob_read_path},
         world_service::{
-            ServiceAuthorityWorkErrorV1, private_goal::verify_owner_signature_strict_with_work_v1,
+            ServiceAuthorityWorkErrorV1,
+            private_goal::{
+                verify_owner_signature_into_with_work_v1,
+                verify_owner_signature_strict_with_work_v1,
+            },
             sign_read_request, signing_bytes, signing_bytes_with_work_v1,
         },
     };
@@ -510,6 +514,9 @@ fn bounded_signed_read_applies_the_static_codec_to_both_paid_passes() {
     let (secret, _) = key();
     let signed = sign_read_request(&path, payload, &secret).unwrap();
     let original = signing_bytes(&path, &signed.request).unwrap();
+    // Tuple (1), service domain (24), route (76) and six-field map (245).
+    const MAX_IMAGE_BYTES: usize = 346;
+    assert_eq!(original.len(), MAX_IMAGE_BYTES);
 
     let source = |static_struct_keys| {
         let mut source = Paid::new();
@@ -554,6 +561,76 @@ fn bounded_signed_read_applies_the_static_codec_to_both_paid_passes() {
     .unwrap();
     assert_eq!(opted.memory.used(), 0);
 
+    let opted = source(true);
+    let mut backing = [0; MAX_IMAGE_BYTES];
+    let credit = opted.memory.reserve_ordinary(backing.len()).unwrap();
+    verify_owner_signature_into_with_work_v1(
+        &path,
+        &signed.request,
+        &signed.subject_public_key,
+        &signed.signature_hex,
+        &mut backing,
+        &opted,
+    )
+    .unwrap();
+    assert_eq!(backing.as_slice(), original.as_slice());
+    assert_eq!(opted.memory.used(), backing.len());
+    drop(credit);
+    assert_eq!(opted.memory.used(), 0);
+
+    let opted = source(true);
+    let short = &mut backing[..MAX_IMAGE_BYTES - 1];
+    let credit = opted.memory.reserve_ordinary(short.len()).unwrap();
+    let rejected = verify_owner_signature_into_with_work_v1(
+        &path,
+        &signed.request,
+        &signed.subject_public_key,
+        &signed.signature_hex,
+        short,
+        &opted,
+    );
+    assert!(matches!(
+        rejected,
+        Err(ServiceAuthorityWorkErrorV1::Work(WorkError::Io(error)))
+            if error.kind() == std::io::ErrorKind::WriteZero
+    ));
+    assert_eq!(opted.memory.used(), short.len());
+    drop(credit);
+    assert_eq!(opted.memory.used(), 0);
+
+    let cancelled = source(true);
+    cancelled.stop.set(true);
+    backing.fill(0xa5);
+    assert!(matches!(
+        verify_owner_signature_into_with_work_v1(
+            &path,
+            &signed.request,
+            &signed.subject_public_key,
+            &signed.signature_hex,
+            &mut backing,
+            &cancelled,
+        ),
+        Err(ServiceAuthorityWorkErrorV1::Work(WorkError::Cancelled))
+    ));
+    assert_eq!(backing, [0xa5; MAX_IMAGE_BYTES]);
+    assert_eq!(cancelled.memory.used(), 0);
+
+    let unmetered = oasis7_wasm_abi::LegacyCapabilityCanonicalWorkV1;
+    assert!(matches!(
+        verify_owner_signature_into_with_work_v1(
+            &path,
+            &signed.request,
+            &signed.subject_public_key,
+            &signed.signature_hex,
+            &mut backing,
+            &unmetered,
+        ),
+        Err(ServiceAuthorityWorkErrorV1::Work(WorkError::Invalid(
+            "owner signing image requires metered work"
+        )))
+    ));
+    assert_eq!(backing, [0xa5; MAX_IMAGE_BYTES]);
+
     let mut wrong = signed;
     wrong.request.byte_len -= 1;
     let opted = source(true);
@@ -569,5 +646,24 @@ fn bounded_signed_read_applies_the_static_codec_to_both_paid_passes() {
         Err(ServiceAuthorityWorkErrorV1::Protocol(_))
     ));
     drop(result);
+    assert_eq!(opted.memory.used(), 0);
+
+    let opted = source(true);
+    let credit = opted.memory.reserve_ordinary(backing.len()).unwrap();
+    let result = verify_owner_signature_into_with_work_v1(
+        &path,
+        &wrong.request,
+        &wrong.subject_public_key,
+        &wrong.signature_hex,
+        &mut backing,
+        &opted,
+    );
+    assert!(matches!(
+        &result,
+        Err(ServiceAuthorityWorkErrorV1::Protocol(_))
+    ));
+    drop(result);
+    assert_eq!(opted.memory.used(), backing.len());
+    drop(credit);
     assert_eq!(opted.memory.used(), 0);
 }
