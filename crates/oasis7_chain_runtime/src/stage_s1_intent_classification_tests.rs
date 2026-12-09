@@ -1,3 +1,6 @@
+#[path = "stage_s1_expired_original_tests.rs"]
+mod expired_original;
+
 use super::recovery::RecoveredIntentLedger;
 use super::*;
 use oasis7_client_api::orthogonal_response::IntentReceipt;
@@ -839,7 +842,7 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
 
 #[test]
 fn fresh_original_preflight_binds_the_actual_wal_parent_and_physical_asset_lease() {
-    use super::preparation::PrepareFreshIntentError;
+    use super::preparation::PrepareIntentError;
     use oasis7_cas::{BlobStore, LocalCasStore, verified_retention::MeteredAssetLeaseError};
     use oasis7_world_state::control_page_cbor::{
         StageS1OriginalExpectation, StageS1OriginalKind, StageS1OriginalOperation,
@@ -943,16 +946,13 @@ fn fresh_original_preflight_binds_the_actual_wal_parent_and_physical_asset_lease
                     &mut ctx,
                 )
                 .unwrap();
-            let prepared = admitted.prepare_fresh_original(&staged, HISTORY_LIMITS, &mut ctx);
+            let prepared = admitted.prepare_original(&staged, HISTORY_LIMITS, &mut ctx);
             if parent_ledger != [0; 32] {
-                assert!(matches!(
-                    prepared,
-                    Err(PrepareFreshIntentError::ForeignOriginal)
-                ));
+                assert!(matches!(prepared, Err(PrepareIntentError::ForeignOriginal)));
             } else if selected == &foreign {
                 assert!(matches!(
                     prepared,
-                    Err(PrepareFreshIntentError::Assets(
+                    Err(PrepareIntentError::Assets(
                         MeteredAssetLeaseError::Retention(RetentionError::Invalid)
                     ))
                 ));
