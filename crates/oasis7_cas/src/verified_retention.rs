@@ -248,6 +248,41 @@ impl VerifiedAssetScope {
     }
     /// Hold verified assets across data IO; maintenance waits for every lease.
     pub fn lease_assets(&self, refs: &BlobRefList, tick: u64) -> Result<AssetLease<'_>> {
+        self.lease_assets_with(refs, tick, |bytes| {
+            reserve(&self.core.budget, bytes, MemoryClass::Ordinary)
+        })
+    }
+
+    /// Take a terminal asset lease from a publication's existing Ordinary phase.
+    /// The phase funds the actual lease backing but grants no asset authority.
+    // dark: #8602, use for the native same-phase acknowledgement.
+    pub fn lease_assets_from_publication_phase(
+        &self,
+        refs: &BlobRefList,
+        tick: u64,
+        phase: &mut OrdinaryPhase,
+    ) -> Result<AssetLease<'_>> {
+        let guard = phase.guard.upgrade().ok_or(Error::Invalid)?;
+        if guard.ticket.input || !Arc::ptr_eq(&guard.ticket.index.core, &self.core) {
+            return Err(Error::Invalid);
+        }
+        self.lease_assets_with(refs, tick, |bytes| {
+            phase
+                .transport_credit(bytes)
+                .map(OrdinaryReservation::downgrade)
+                .map_err(|error| match error {
+                    PhaseCreditError::InvalidScope => Error::Invalid,
+                    PhaseCreditError::Capacity { .. } => Error::Backpressure,
+                })
+        })
+    }
+
+    fn lease_assets_with(
+        &self,
+        refs: &BlobRefList,
+        tick: u64,
+        charge: impl FnOnce(usize) -> Result<MemoryReservation>,
+    ) -> Result<AssetLease<'_>> {
         let mut state = self.lock()?;
         if state.leases == MAX_ASSET_LEASES {
             return Err(Error::Backpressure);
@@ -261,10 +296,8 @@ impl VerifiedAssetScope {
                 return Err(Error::MissingBlob);
             }
         }
-        let charge = reserve(
-            &self.core.budget,
+        let charge = charge(
             std::mem::size_of::<AssetLease<'_>>() + std::mem::size_of::<TicketCore>() + 128,
-            MemoryClass::Ordinary,
         )?;
         state.leases += 1;
         Ok(AssetLease {
