@@ -813,7 +813,7 @@ fn qualified_append_rechecks_the_original_writer_before_changing_durable_bytes()
     let path = segment_path(&fixture.path(), 1);
     let original = fs::read(&path).unwrap();
     let record = fs::metadata(fixture.root.join("BINDING")).unwrap().len();
-    let required = record + INVENTORY_LEN as u64 + PREFIX_LEN + GUARD_LEN as u64;
+    let required = record + 4 * (INVENTORY_LEN as u64 + PREFIX_LEN) + 736;
     let prepare = || {
         PreparedWalFrame::prepare_with_work(
             frame.tick,
@@ -839,7 +839,7 @@ fn qualified_append_rechecks_the_original_writer_before_changing_durable_bytes()
             [2; 32],
             WalFence::Local(&fixture.lock),
             |visits, bytes| {
-                assert_eq!((visits, bytes), (65, required));
+                assert_eq!((visits, bytes), (72, required));
                 Err(io::Error::other("short final work"))
             },
         )
@@ -877,7 +877,7 @@ fn qualified_append_rechecks_the_original_writer_before_changing_durable_bytes()
             [2; 32],
             WalFence::Local(&fixture.lock),
             |visits, bytes| {
-                assert_eq!((visits, bytes), (65, required));
+                assert_eq!((visits, bytes), (72, required));
                 Ok(())
             },
         )
@@ -944,4 +944,92 @@ fn qualified_append_refuses_a_new_physical_lease_generation() {
     drop(successor);
     drop(original);
     fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn qualified_append_prepays_the_actual_segment_rotation() {
+    let fixture = Fixture::new();
+    let mut writer = fixture.writer().unwrap();
+    let mut large = WalFrame {
+        epoch: 1,
+        tick: 1,
+        payload: vec![9; command_wal::MAX_PAYLOAD],
+    };
+    for tick in 1..=7 {
+        large.tick = tick;
+        writer
+            .commit(&large, [tick as u8; 32], WalFence::Local(&fixture.lock))
+            .unwrap();
+    }
+    large.tick = 8;
+    let remaining = (command_wal::SEGMENT_BYTES - writer.guard.end) as usize;
+    large
+        .payload
+        .truncate(remaining - command_wal::HEADER_BYTES);
+    writer
+        .commit(&large, [8; 32], WalFence::Local(&fixture.lock))
+        .unwrap();
+    drop(large);
+    assert_eq!(writer.guard.end, command_wal::SEGMENT_BYTES);
+    let sealed = writer.guard;
+    let inventory_path = fixture.path().join("INVENTORY");
+    let original_inventory = fs::read(&inventory_path).unwrap();
+    let next_path = segment_path(&fixture.path(), 2);
+    let small = frame(9);
+    let memory = MemoryBudget::new(1024, 0).unwrap();
+    let prepare = || {
+        PreparedWalFrame::prepare_with_work(9, 1, &small.payload, &memory, |_, _| Ok(())).unwrap()
+    };
+    let binding = fs::metadata(fixture.root.join("BINDING")).unwrap().len();
+    let required = binding + 16 * (INVENTORY_LEN as u64 + PREFIX_LEN) + 736;
+    let short = writer
+        .qualify_intent_append(WalFence::Local(&fixture.lock), |_, _| Ok(()))
+        .unwrap()
+        .commit_prepared(
+            prepare(),
+            [9; 32],
+            WalFence::Local(&fixture.lock),
+            |visits, bytes| {
+                assert_eq!((visits, bytes), (104, required));
+                assert!(bytes > required - 1);
+                Err(io::Error::other("short rotation work"))
+            },
+        )
+        .unwrap_err();
+    assert_eq!(short.to_string(), "short rotation work");
+    assert_eq!(writer.guard, sealed);
+    assert_eq!(memory.used(), 0);
+    assert!(!writer.is_poisoned());
+    assert!(!next_path.exists());
+    assert_eq!(fs::read(&inventory_path).unwrap(), original_inventory);
+
+    writer
+        .qualify_intent_append(WalFence::Local(&fixture.lock), |_, _| Ok(()))
+        .unwrap()
+        .commit_prepared(
+            prepare(),
+            [9; 32],
+            WalFence::Local(&fixture.lock),
+            |visits, bytes| {
+                assert_eq!((visits, bytes), (104, required));
+                Ok(())
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        read_inventory(&fixture.path(), fixture.scope)
+            .unwrap()
+            .active,
+        2
+    );
+    assert_eq!(writer.header.previous, 1);
+    assert_eq!(writer.header.base_tick, 8);
+    assert_eq!(writer.header.base_ledger, [8; 32]);
+    assert_eq!(writer.guard.ledger, [9; 32]);
+    assert_eq!(writer.last_tick(), 9);
+    assert_eq!(memory.used(), 0);
+    assert_eq!(
+        &fs::read(next_path).unwrap()[PREFIX_LEN as usize..],
+        &small.encode().unwrap()
+    );
 }

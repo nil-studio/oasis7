@@ -96,8 +96,20 @@ impl QualifiedIntentAppend<'_> {
         fence: WalFence<'_>,
         work: impl FnOnce(u64, u64) -> io::Result<()>,
     ) -> io::Result<()> {
+        let prefix_and_inventory = PREFIX_LEN + INVENTORY_LEN as u64;
+        // In addition to the endpoint I/O, bound the live metadata digest
+        // checks and the header digest, guard digest, and guard write.
+        let mut extra_visits = 8;
+        let mut extra_bytes =
+            3 * prefix_and_inventory + (2 * HEADER_LEN - 32 + 2 * GUARD_LEN) as u64;
+        if self.writer.needs_rotation(frame.encoded().len()) {
+            // Rotation seals the old guard, builds and flushes a new prefix,
+            // then writes, flushes, and renames the new named inventory.
+            extra_visits += 32;
+            extra_bytes += 12 * prefix_and_inventory;
+        }
         work_for_intent_endpoint(&fence, |visits, bytes| {
-            work(visits + 1, bytes + GUARD_LEN as u64)
+            work(visits + extra_visits, bytes + extra_bytes)
         })?;
         self.writer.commit_frame_with_io(
             AppendFrame::Qualified(&frame, self.tip),
@@ -337,6 +349,11 @@ impl AnchoredWriter {
         }
         Ok(())
     }
+
+    fn needs_rotation(&self, frame_len: usize) -> bool {
+        self.guard.end + frame_len as u64 > command_wal::SEGMENT_BYTES
+    }
+
     pub fn commit(
         &mut self,
         frame: &WalFrame,
@@ -403,7 +420,7 @@ impl AnchoredWriter {
                 return Err(error);
             }
             self.poisoned = true;
-            if self.guard.end + bytes.len() as u64 > command_wal::SEGMENT_BYTES {
+            if self.needs_rotation(bytes.len()) {
                 self.rotate(hook)?;
             }
             self.file.seek(SeekFrom::Start(self.guard.end))?;
