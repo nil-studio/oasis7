@@ -235,6 +235,64 @@ fn frozen_original_record_preserves_paid_native_events_and_receipts() {
 }
 
 #[test]
+fn paid_original_writer_matches_the_frozen_wire_and_checks_its_full_extent() {
+    let fixture = OriginalFixture::new();
+    let native = fixture.encode(1, false);
+    let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+    let retained = read(&native, EXPECTED, LIMITS, &memory, work()).unwrap();
+    let reader_bytes = memory.used();
+    let existing = retained.metadata();
+    let mut original = StageS1OriginalWrite {
+        identity: EXPECTED,
+        deterministic_time_ms: existing.deterministic_time_ms,
+        parent_roots: existing.parent_roots,
+        next_roots: existing.next_roots,
+        state_root: existing.state_root,
+        authorization_root: existing.authorization_root,
+        receipts_root: existing.receipts_root,
+        operations: existing.operations,
+        events: retained.events(),
+        tail: existing.tail,
+        consumed: existing.consumed,
+    };
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+    let exact = StageS1OriginalLimits {
+        payload_bytes: native.len(),
+        ..LIMITS
+    };
+    let output = ctx
+        .encode_stage_s1_original_record(&original, exact)
+        .unwrap();
+    assert_eq!(output.payload(), native.as_slice());
+    assert_eq!(output.ledger(), existing.ledger);
+    assert!(memory.used() >= reader_bytes + native.len());
+    drop(output);
+    assert_eq!(memory.used(), reader_bytes);
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+    let short = StageS1OriginalLimits {
+        payload_bytes: native.len() - 1,
+        ..LIMITS
+    };
+    assert!(
+        ctx.encode_stage_s1_original_record(&original, short)
+            .is_err()
+    );
+    assert_eq!(memory.used(), reader_bytes);
+
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+    // Keep the outer extent canonical and violate the native operation/tail partition.
+    original.tail.start -= 1;
+    assert!(matches!(
+        ctx.encode_stage_s1_original_record(&original, exact),
+        Err(StageS1OriginalReadError::Malformed)
+    ));
+    assert_eq!(memory.used(), reader_bytes);
+}
+
+#[test]
 fn original_reader_distinguishes_foreign_frame_stale_ledger_and_malformed_data() {
     let fixture = OriginalFixture::new();
     let input = fixture.encode(1, false);
