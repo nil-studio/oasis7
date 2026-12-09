@@ -291,9 +291,8 @@ mod tests {
         fs::remove_dir_all(store.root()).unwrap();
     }
 
-    #[cfg(windows)]
     #[test]
-    fn windows_cold_bundle_scratch_refuses_a_second_writer() {
+    fn cold_bundle_scratch_uses_native_sharing_contract() {
         struct CheckExclusive<'a> {
             root: &'a std::path::Path,
             bytes: &'a [u8],
@@ -307,8 +306,12 @@ mod tests {
                         .map(|entry| entry.unwrap().path())
                         .find(|path| path.extension().is_some_and(|extension| extension == "zst"))
                         .expect("physical cold bundle scratch");
-                    let denied = OpenOptions::new().write(true).open(scratch).unwrap_err();
-                    assert_eq!(denied.raw_os_error(), Some(32));
+                    let second = OpenOptions::new().write(true).open(scratch);
+                    if cfg!(windows) {
+                        assert_eq!(second.unwrap_err().raw_os_error(), Some(32));
+                    } else {
+                        assert!(second.unwrap().metadata()?.is_file());
+                    }
                     self.checked = true;
                 }
                 self.bytes.read(destination)
