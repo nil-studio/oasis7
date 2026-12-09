@@ -5,8 +5,8 @@ use super::*;
 use oasis7_formal_protocol::{
     controlled_authority::formal,
     incremental_execution::{
-        ExecutionError, ExecutionFactKindV1, ExecutionFactRefV1, ExecutionParent, ExecutionTransaction,
-        TransactionLimits, TransitionVerifier,
+        ExecutionError, ExecutionFactKindV1, ExecutionFactRefV1, ExecutionParent,
+        ExecutionTransaction, TransactionLimits, TransitionVerifier,
     },
     incremental_history::{CommitBodyV1, HeaderPreparation, HistoryPrefixV1},
     incremental_material::{
@@ -267,7 +267,11 @@ pub(super) fn append_two_events(
         &mut read,
         &mut write,
         &mut abort_originals,
-        &mut CognitionHistoryObjectSinkV1 { objects, io, cancelled: || false },
+        &mut CognitionHistoryObjectSinkV1 {
+            objects,
+            io,
+            cancelled: || false,
+        },
         &mut index_work(),
     );
     assert!(matches!(
@@ -297,7 +301,11 @@ pub(super) fn append_two_events(
         &mut read,
         &mut write,
         &mut originals,
-        &mut CognitionHistoryObjectSinkV1 { objects, io, cancelled: || false },
+        &mut CognitionHistoryObjectSinkV1 {
+            objects,
+            io,
+            cancelled: || false,
+        },
         &mut index_work(),
     )
     .unwrap()
