@@ -2,6 +2,9 @@
 use super::World;
 use crate::cognition_wake::AgentContinuation;
 
+#[path = "paid_cognition_originals.rs"]
+#[allow(dead_code)] // dark: #8600, consumed by the scoped expiry writer.
+pub(super) mod originals;
 #[path = "paid_cognition_expiry.rs"]
 #[allow(dead_code)] // dark: #8600, persisted source and journal installation follow.
 pub(super) mod paid;
