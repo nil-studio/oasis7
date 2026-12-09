@@ -32,6 +32,17 @@ mod scheduler_scaling;
 #[path = "support/incremental_agent_event.rs"]
 mod support;
 
+#[allow(dead_code, unused_imports)]
+#[path = "support/incremental_governance_scale_fixture.rs"]
+mod governance_scale_fixture;
+#[path = "support/incremental_governance_scaling.rs"]
+mod governance_scaling;
+#[allow(dead_code, unused_imports)]
+#[path = "support/incremental_agent_authority_scale_fixture.rs"]
+mod agent_authority_scale_fixture;
+#[path = "support/incremental_agent_authority_scaling.rs"]
+mod agent_authority_scaling;
+
 #[test]
 fn module_state_event_genesis_step_original_and_recovery_are_raw_zstd_stable() {
     // 9 MiB strictly exceeds both u16::MAX (32-bit CBOR array header) and the 8 MiB Recovery pool.
@@ -72,4 +83,25 @@ fn actual_public_agent_event_streams_large_originals_then_reopens_in_small_recov
 #[test]
 fn unchanged_32m_cursor_is_not_read_by_scalar_sender_or_complete_receiver() {
     scheduler_scaling::exercise_unchanged_cursor(&[64, 1 << 20, 32 << 20]);
+}
+
+#[test]
+fn scalar_receiver_cost_excludes_unchanged_proposal_description() {
+    use oasis7_distfs::incremental_page_store::PageCompression;
+
+    governance_scaling::exercise(
+        &[PageCompression::Raw, PageCompression::Zstd],
+        [8_000, 420_000],
+        32,
+    );
+}
+
+#[test]
+fn scalar_receiver_cost_excludes_unchanged_intent_text() {
+    use oasis7_distfs::incremental_page_store::PageCompression;
+
+    agent_authority_scaling::exercise(
+        &[PageCompression::Raw, PageCompression::Zstd],
+        [8_000, 420_000],
+    );
 }

@@ -35,6 +35,17 @@ mod scheduler_fixture;
 #[path = "support/incremental_runtime_scheduler_scaling.rs"]
 mod scheduler_scaling;
 
+#[allow(dead_code, unused_imports)]
+#[path = "support/incremental_governance_scale_fixture.rs"]
+mod governance_scale_fixture;
+#[path = "support/incremental_governance_scaling.rs"]
+mod governance_scaling;
+#[allow(dead_code, unused_imports)]
+#[path = "support/incremental_agent_authority_scale_fixture.rs"]
+mod agent_authority_scale_fixture;
+#[path = "support/incremental_agent_authority_scaling.rs"]
+mod agent_authority_scaling;
+
 #[test]
 fn actual_public_agent_event_streams_originals_across_value_chunks_then_reopens_in_small_recovery_pool()
  {
@@ -49,4 +60,26 @@ fn unchanged_cursor_is_not_read_by_scalar_sender_or_complete_receiver_across_val
         64,
         2 * oasis7_formal_protocol::incremental_value::VALUE_CHUNK_BYTES + 17,
     ]);
+}
+
+#[test]
+fn scalar_receiver_cost_excludes_unchanged_proposal_description_across_value_chunks() {
+    use oasis7_distfs::incremental_page_store::PageCompression;
+
+    let sizes = [
+        8_000,
+        2 * oasis7_formal_protocol::incremental_value::VALUE_CHUNK_BYTES + 17,
+    ];
+    governance_scaling::exercise(&[PageCompression::Raw], sizes, 4);
+}
+
+#[test]
+fn scalar_receiver_cost_excludes_unchanged_intent_text_across_value_chunks() {
+    use oasis7_distfs::incremental_page_store::PageCompression;
+
+    let sizes = [
+        8_000,
+        2 * oasis7_formal_protocol::incremental_value::VALUE_CHUNK_BYTES + 17,
+    ];
+    agent_authority_scaling::exercise(&[PageCompression::Raw], sizes);
 }

@@ -1,5 +1,4 @@
-#![cfg_attr(not(feature = "test_tier_full"), allow(dead_code, unused_imports))]
-use super::*;
+use super::governance_scale_fixture::*;
 use std::{cell::Cell, sync::Arc};
 struct CountState<'a, R> {
     source: &'a R,
@@ -60,14 +59,14 @@ fn state_error(e: oasis7_distfs::incremental_page_store::PageStoreError) -> Valu
         E::UnsupportedPlatform => ValueTreeError::Invalid("governance physical platform"),
     }
 }
-#[cfg(feature = "test_tier_full")]
-#[test]
-fn scalar_receiver_cost_excludes_unchanged_proposal_description() {
-    let compressions: &[PageCompression] = if cfg!(feature = "test_tier_full") {
-        &[PageCompression::Raw, PageCompression::Zstd]
-    } else {
-        &[PageCompression::Raw]
-    };
+pub(crate) fn exercise(
+    compressions: &[PageCompression],
+    text_sizes: [usize; 2],
+    expanded_members: usize,
+) {
+    assert_eq!(text_sizes[0], 8_000);
+    assert!(text_sizes[1] > 2 * VALUE_CHUNK_BYTES);
+    assert!(expanded_members > 0);
     for &compression in compressions {
         let directory = Directory::new();
         let memory = MemoryBudget::new(64 << 20, 8 << 20).unwrap();
@@ -78,7 +77,7 @@ fn scalar_receiver_cost_excludes_unchanged_proposal_description() {
         )
         .unwrap();
         let mut observed = Vec::new();
-        for text_bytes in [8_000, 420_000] {
+        for text_bytes in text_sizes {
             let mut original = source();
             original
                 .governance_proposals
@@ -96,7 +95,7 @@ fn scalar_receiver_cost_excludes_unchanged_proposal_description() {
                     .next()
                     .unwrap()
                     .clone();
-                for i in 0..32 {
+                for i in 0..expanded_members {
                     proposal
                         .vote_weight_snapshot
                         .insert(format!("unchanged snapshot {i}"), snapshot.clone());
@@ -333,7 +332,7 @@ fn scalar_receiver_cost_excludes_unchanged_proposal_description() {
             let bytes = counted_state.bytes.get() + counted_values.bytes.get();
             eprintln!(
                 "governance scalar codec={compression:?} unchanged_text={text_bytes} expanded_members={} state={}/{} value={}/{} total={calls}/{bytes}",
-                if text_bytes > 8_000 { 32 } else { 0 },
+                if text_bytes > 8_000 { expanded_members } else { 0 },
                 counted_state.calls.get(),
                 counted_state.bytes.get(),
                 counted_values.calls.get(),
