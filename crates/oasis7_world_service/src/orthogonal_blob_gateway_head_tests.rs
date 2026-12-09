@@ -168,7 +168,9 @@ fn assert_split_head_matches(
                     .unwrap_or(BlobRoute::Other),
             };
             assert_eq!(actual.route, route);
-            assert_eq!(actual.fields, expected.fields);
+            for name in head_fields::NAMES {
+                assert_eq!(actual.fields.get(name), expected.fields.get(name));
+            }
         }
     }
 }
@@ -289,4 +291,52 @@ fn streamed_origin_does_not_need_to_retain_a_long_ignored_field() {
             head.len() + 1,
         ],
     );
+}
+
+#[test]
+fn streamed_field_ranges_match_frozen_native_grammar_at_every_split() {
+    let origins = ["https://viewer.example".to_owned()];
+    let request = format!("GET /v1/blobs/{} HTTP/1.1", "ab".repeat(32));
+    let origin = "Origin: https://viewer.example\r\n";
+    let all_retained = [
+        "hOsT: localhost",
+        "Content-Length:0",
+        "Content-Encoding: identity",
+        "X-Oasis7-Signed-Request:",
+        "X-Oasis7-Session-Certificate: ",
+        "X-Oasis7-Upload-Token:  two spaces ",
+        "Access-Control-Request-Method: GET",
+        "Access-Control-Request-Headers: a, b",
+        "CoNtEnT-tYpE: abc:def",
+        "X-!#$%&'*+-.^_`|~: first:second",
+        "Host-alias: ignored",
+        "Content-Type-Suffix: ignored",
+    ]
+    .join("\r\n");
+    for data in [false, true] {
+        for fields in [
+            all_retained.as_str(),
+            "Host: x\r\nHost: y",
+            "Host:",
+            "Host: ",
+            "Host:  ",
+            "Host: x\r\nContent-Encoding: identity ",
+            "Host: x\r\nContent-Encoding:  identity",
+            "Host: x\r\nTransfer-Encoding:",
+            "Host: x\r\nTransfer-Encoding: chunked\r\nContent-Encoding: identity",
+            "Host: x\r\nContent-Type: a\r\ncONTENT-tYPE: b",
+            "Host: x\r\nContent-Type: a\r\ncONTENT-tYPE: \tb",
+            "Host: x\r\nHost : ignored",
+            "Host: x\r\n:empty-name",
+            "Host: x\r\nContent-Encodin",
+            "Host: x\r\nUnknown\r: header",
+            "Host: x\r\nUnknown: val\r\r",
+            "Host: x\r\nUnknown: val\n",
+            "Host: x\r\nUnknown: \u{7f}",
+            "Host: x\r\nUnknown: ü",
+        ] {
+            let head = format!("{request}\r\n{fields}\r\n{origin}\r\n");
+            assert_split_head_matches(head.as_bytes(), &origins, data, 0..=head.len() + 4);
+        }
+    }
 }
