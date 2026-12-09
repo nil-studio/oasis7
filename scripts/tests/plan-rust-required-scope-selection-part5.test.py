@@ -838,6 +838,8 @@ class SelectionPart5(unittest.TestCase):
                 'macro_rules! dormant { ($($arg:tt)*) => {} }\n'
                 'pub fn always_compiled() { dormant!("old"); }\n'
                 '#[cfg(feature = "unstable")]\npub fn hidden() -> u8 { 1 }\n'
+                'macro_rules! joint { ($left:tt >> $right:tt) => {} }\n'
+                '#[cfg(feature = "unstable")]\npub fn hidden_logic(a: bool, b: bool) -> bool { a && b }\n'
                 '#[cfg(test)]\nmod tests { #[test] fn original() {} }\n'
             ),
             'LICENSE': 'original license\n',
@@ -965,6 +967,10 @@ class SelectionPart5(unittest.TestCase):
              'macro invocation lacks a proven expansion'),
             (archived['src/lib.rs'].replace('=> {}', '=> { () }', 1),
              'macro definition lacks a proven expansion'),
+            (archived['src/lib.rs'].replace('a && b', 'a & &b'),
+             'proven original execution tuple'),
+            (archived['src/lib.rs'].replace(' >> ', ' > > '),
+             'macro definition lacks a proven expansion'),
             (archived['src/lib.rs'] + '#[cfg(feature = "unstable")] pub fn dead() {}\n',
              'proven (original )?execution tuple'),
         ):
@@ -999,6 +1005,8 @@ class SelectionPart5(unittest.TestCase):
                                'pub fn covered_removal() {}\n'
                                '#[cfg(feature = "hidden")]\n'
                                'pub fn hidden() -> u8 { 1 }\n'
+                               '#[cfg(feature = "hidden")]\n'
+                               'pub fn hidden_logic(a: bool, b: bool) -> bool { a && b }\n'
                                '#[cfg(feature = "hidden")]\n'
                                'pub fn hidden_caller() -> u8 { hidden() }\n'
                                'pub fn gated_alternative() {\n'
@@ -1159,7 +1167,7 @@ class SelectionPart5(unittest.TestCase):
             self.git('reset', '--hard', good)
             write_local_patch(archived['src/patched.rs'].replace(
                 'else {}', 'else { #[cfg(feature = "ring")] { let _ = 1; } }'))
-            with self.assertRaisesRegex(selector.TestPolicyError, 'lacks a proven execution tuple'):
+            with self.assertRaisesRegex(selector.TestPolicyError, 'lacks a proven (?:original )?execution tuple'):
                 selector.select(config, good, self.commit(), profile='pr-fast')
 
         with self.subTest(case='an unchanged cfg still governs source edits in its body'):
@@ -1169,6 +1177,12 @@ class SelectionPart5(unittest.TestCase):
                 selector.select(config, good, self.commit(), profile='pr-fast')
             write_local_patch(archived['src/patched.rs'].replace('anchored() {}', 'anchored() { let _ = 1; }'))
             selector.select(config, good, self.commit(), profile='pr-fast')
+
+        with self.subTest(case='punctuation adjacency in a disabled Rustls item is guarded'):
+            self.git('reset', '--hard', good)
+            write_local_patch(archived['src/patched.rs'].replace('a && b', 'a & &b'))
+            with self.assertRaisesRegex(selector.TestPolicyError, 'removed scoped Rustls .*execution tuple'):
+                selector.select(config, good, self.commit(), profile='pr-fast')
 
         with self.subTest(case='dormant macro body never supplies expansion evidence'):
             self.git('reset', '--hard', good)

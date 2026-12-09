@@ -5675,7 +5675,7 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                      if gate == attribute and recipient == owner]
         return scoped_vendor_positions_prove(path, positions, attribute, owner, test_only=test_only)
 
-    def scoped_vendor_macro_definitions(info):
+    def scoped_vendor_macro_definitions(source_text, info):
         tokens, closing = info[7:9]
         definitions = []
         attributes_ending = {end: start - 1 for start, end in closing.items()
@@ -5696,7 +5696,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
                 start = index
                 while start - 1 in attributes_ending:
                     start = attributes_ending[start - 1]
-                definitions.append(tuple((kind, value) for kind, value, _ in tokens[start:closing[body] + 1]))
+                _, last, end = tokens[closing[body]]
+                definitions.append(source_text[tokens[start][2]:end + len(last)])
         return definitions
 
     scoped_vendor_core_paths = {}
@@ -5752,7 +5753,8 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         # A compiled definition is no evidence that its expansion ran in any
         # attested profile. Compare whole definitions before aligning bodies;
         # repeated tokens elsewhere cannot hide an altered matcher or arm.
-        if scoped_vendor_macro_definitions(before) != scoped_vendor_macro_definitions(after):
+        if (scoped_vendor_macro_definitions(original_text, before)
+                != scoped_vendor_macro_definitions(candidate_text, after)):
             raise TestPolicyError(f'scoped {label} macro definition lacks a proven expansion route: ' + path)
         if not scoped_vendor_core_path_is_unambiguous(package):
             raise TestPolicyError(f'scoped {label} core macro path has an unproved extern crate binding: ' + path)
@@ -5761,8 +5763,16 @@ def changed_test_policy(base, source, paths, feature_owners, feature_packages, a
         if (scoped_vendor_unproved_invocations(package, original_text, before)
                 != scoped_vendor_unproved_invocations(package, candidate_text, after)):
             raise TestPolicyError(f'scoped {label} macro invocation lacks a proven expansion route: ' + path)
-        previous, current = [tuple((kind, value) for kind, value, _ in info[7])
-                             for info in (before, after)]
+        def signatures(info):
+            tokens = info[7]
+            # Single-character punctuation tokens carry Rust's adjacency
+            # semantics in their source offsets. For example, & & and &&
+            # cannot share an unchanged token sequence.
+            return tuple((kind, value, index + 1 < len(tokens)
+                          and offset + len(value) == tokens[index + 1][2])
+                         for index, (kind, value, offset) in enumerate(tokens))
+
+        previous, current = signatures(before), signatures(after)
         positions = []
         for change, old_start, old_end, start, end in SequenceMatcher(None, previous, current).get_opcodes():
             if change != 'equal':
