@@ -166,7 +166,10 @@ impl Serialize for Stock<'_> {
             None => base.get(&kind).copied(),
         };
         let entries = [
-            (ResourceKind::Electricity, select(ResourceKind::Electricity, self.1.electricity)),
+            (
+                ResourceKind::Electricity,
+                select(ResourceKind::Electricity, self.1.electricity),
+            ),
             (ResourceKind::Data, select(ResourceKind::Data, self.1.data)),
         ];
         let mut out = serializer.serialize_struct("ResourceStock", 1)?;
@@ -178,7 +181,7 @@ struct StockAmounts([(ResourceKind, Option<i64>); 2]);
 impl Serialize for StockAmounts {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut out = serializer.serialize_map(Some(
-            self.0.iter().filter(|(_, amount)| amount.is_some()).count()
+            self.0.iter().filter(|(_, amount)| amount.is_some()).count(),
         ))?;
         for (kind, amount) in &self.0 {
             if let Some(amount) = amount {

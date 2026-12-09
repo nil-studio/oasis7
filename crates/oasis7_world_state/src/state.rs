@@ -102,7 +102,9 @@ pub use projection::{
     BodyOverlay, TickAllianceRows, TickMaterialCellEdit, TickMaterialLedgerEdits,
     TickMaterialReplayFields, TickModuleStateFields, TickWarFields, WorldStateProjection,
 };
-pub use tick_projection::{TickAgentFields, TickAgentResourceEdits, TickFactoryFields, TickStateOverlay};
+pub use tick_projection::{
+    TickAgentFields, TickAgentResourceEdits, TickFactoryFields, TickStateOverlay,
+};
 
 pub use self::industry_state::{
     AgentLocationAuthorityV1, FACTORY_BUILD_STARTED_MODERN_VERSION, FactoryBuildPowerObligationV1,
