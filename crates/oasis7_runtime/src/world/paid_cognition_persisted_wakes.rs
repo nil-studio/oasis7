@@ -12,7 +12,8 @@ use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
 };
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
-use oasis7_world_state::control_page_cbor::ControlPageContext;
+use oasis7_world_incremental::incremental_cognition_proof_binding::AcceptedCognitionProofBindingV1;
+use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 use serde_json::Value;
 use std::mem::size_of;
 
@@ -21,8 +22,8 @@ const POOL: &str = "tick persisted wake source pool";
 type Result<T> = std::result::Result<T, PagedActionError>;
 
 pub(in crate::world) struct ValidatedPersistedWakes<'a> {
-    pub(in crate::world) original: &'a ReservedValue<PaidCognitionOriginals<'a>>,
-    pub(in crate::world) runtime_binding: Option<&'a ReservedValue<Value>>,
+    original: &'a ReservedValue<PaidCognitionOriginals<'a>>,
+    runtime_binding: &'a ReservedValue<AcceptedCognitionProofBindingV1>,
     source: PreparedGuard,
 }
 
@@ -37,10 +38,10 @@ impl ValidatedPersistedWakes<'_> {
 }
 
 /// The latest raw scheduler and continuations come from the staged overlay.
-/// The caller supplies the original optional value from its ProofLedger owner.
+/// The binding comes from the signed original for the current transaction parent.
 pub(in crate::world) fn validate_persisted_wakes<'a, M, C>(
     original: &'a ReservedValue<PaidCognitionOriginals<'a>>,
-    runtime_binding: Option<&'a ReservedValue<Value>>,
+    runtime_binding: &'a ReservedValue<AcceptedCognitionProofBindingV1>,
     tx: &mut ExecutionTransaction<'_, M>,
     guard: &PreparedGuard,
     live: &ExecutionFence,
@@ -62,14 +63,17 @@ where
             if !has_pending_wakes(raw) {
                 return Ok(None);
             }
-            if runtime_binding.is_some_and(|raw| !raw.uses_budget(ctx.memory_budget())) {
+            if !runtime_binding.uses_budget(ctx.memory_budget()) {
                 return Err(PagedActionError::Invalid(POOL));
             }
+            ctx.charge_work(3, 64)?;
+            let binding = runtime_binding
+                .binding_for_parent(&tx.parent_fence(), ctx.memory_budget())
+                .map_err(ControlPageError::from)?;
             let fee = ctx.memory_budget().reserve(
                 size_of::<ValidatedPersistedWakes<'_>>(),
                 MemoryClass::Ordinary,
             )?;
-            let binding = runtime_binding.map(|value| &**value);
             // The typed source has already validated wake shape and scheduler
             // constraints. Native persisted binding walks these three buckets.
             for wake in original.scheduler().persisted_wakes() {
