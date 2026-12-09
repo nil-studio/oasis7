@@ -29,9 +29,8 @@ pub(super) struct PreparedFreshIntent<'owner, 'cas, 'staged> {
 
 #[cfg(test)]
 impl PreparedFreshIntent<'_, '_, '_> {
-    pub(super) fn observations(&self) -> (&[u8], [u8; 32], [u8; 32], u64, &IntentReceipt) {
+    pub(super) fn observations(&self) -> ([u8; 32], [u8; 32], u64, &IntentReceipt) {
         (
-            self.frame.encoded(),
             self.ledger,
             self.append.tip().ledger(),
             *self.watermark_tick,

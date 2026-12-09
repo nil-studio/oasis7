@@ -841,7 +841,6 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
 fn fresh_original_preflight_binds_the_actual_wal_parent_and_physical_asset_lease() {
     use super::preparation::PrepareFreshIntentError;
     use oasis7_cas::{BlobStore, LocalCasStore, verified_retention::MeteredAssetLeaseError};
-    use oasis7_runtime::stage_s1::command_wal::HEADER_BYTES;
     use oasis7_world_state::control_page_cbor::{
         StageS1OriginalExpectation, StageS1OriginalKind, StageS1OriginalOperation,
         StageS1OriginalReceipt, StageS1OriginalWrite,
@@ -959,14 +958,18 @@ fn fresh_original_preflight_binds_the_actual_wal_parent_and_physical_asset_lease
                 ));
             } else {
                 let prepared = prepared.unwrap();
-                let (frame, ledger, parent, watermark_tick, got) = prepared.observations();
+                let (ledger, parent, watermark_tick, got) = prepared.observations();
                 assert_eq!(got, &receipt);
                 assert_eq!(watermark_tick, 0);
                 assert_eq!(parent, [0; 32]);
                 assert_eq!(scope.expire(601), Err(RetentionError::Backpressure));
+                let image = ctx
+                    .encode_stage_s1_original_record(&staged, HISTORY_LIMITS)
+                    .unwrap();
+                assert_eq!(image.ledger(), ledger);
                 let original = ctx
                     .decode_stage_s1_original_record(
-                        &frame[HEADER_BYTES..],
+                        image.payload(),
                         staged.identity,
                         HISTORY_LIMITS,
                     )
