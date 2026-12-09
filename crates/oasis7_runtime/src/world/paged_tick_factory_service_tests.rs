@@ -621,7 +621,6 @@ fn selected_factory_results_keep_original_accepted_and_native_lifecycle_journal(
                     frame
                         .run_and_settle_front_rule(
                             &front,
-                            None,
                             TickRulePrefix {
                                 treasury: &treasury,
                                 read_reducer_state: &no_reducer,

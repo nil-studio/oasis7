@@ -108,7 +108,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     })
     .unwrap();
     let settled = frame
-        .settle_front_rule(&front, None, &outcome, treasury, forbidden, MAX)
+        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
         .unwrap();
     assert!(settled.rejection.is_none());
     let movement = settled.movement.unwrap();
@@ -134,7 +134,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
         .with_io(|_, _, _, ctx| PaidRuleOutcome::from_decision_for_test(&fee, MAX, ctx))
         .unwrap();
     let rejected = frame
-        .settle_front_rule(&front, None, &outcome, treasury, forbidden, MAX)
+        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
         .unwrap();
     let result = rejected.rejection.unwrap();
     assert!(rejected.movement.is_none());
@@ -162,7 +162,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
         .with_io(|_, _, _, ctx| PaidRuleOutcome::from_decision_for_test(&denied, MAX, ctx))
         .unwrap();
     let actual = frame
-        .settle_front_rule(&front, None, &outcome, treasury, forbidden, MAX)
+        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
         .unwrap();
     let result = actual.rejection.unwrap();
     hot.append_action_accepted_event(&front.original).unwrap();
@@ -201,7 +201,6 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     let actual = frame
         .run_and_settle_front_rule(
             &front,
-            None,
             TickRulePrefix {
                 treasury,
                 read_reducer_state: &no_reducer,
@@ -244,7 +243,7 @@ fn native_rule_denial_cannot_be_reused_as_factory_admission() {
                 .with_io(|_, _, _, ctx| PaidRuleOutcome::from_decision_for_test(&denied, MAX, ctx))
                 .unwrap();
             let terminal = frame
-                .settle_front_rule(&front, None, &outcome, &treasury, &[], MAX)
+                .settle_front_rule(&front, &outcome, &treasury, &[], MAX)
                 .unwrap();
             let index = terminal.rejection.as_ref().unwrap().index;
             let stage = frame.commands.stage.as_ref().unwrap();
@@ -297,7 +296,6 @@ fn missing_native_rule_module_preserves_the_business_error_and_aborts_the_fifo()
             };
             let Err(RulePhaseFailure::Business(error)) = frame.run_and_settle_front_rule(
                 &front,
-                None,
                 TickRulePrefix {
                     treasury: &treasury,
                     read_reducer_state: &no_reducer,

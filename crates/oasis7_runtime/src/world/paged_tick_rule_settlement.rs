@@ -62,12 +62,11 @@ where
         })
     }
 
-    /// The caller supplies the actual qualified FIFO original and any native
-    /// economy rewrite. The resulting envelope keeps the original action ID.
+    /// Rule phases select from the actual FIFO front. Only the Rule outcome
+    /// can substitute the action while retaining its FIFO identity.
     pub(super) fn run_and_settle_front_rule<'front>(
         &mut self,
         front: &'front FrontData,
-        economy_resolution: Option<OwnedTickEnvelope>,
         prefix: TickRulePrefix<'_, C>,
         worker: &mut RawCommandWorker<'_>,
         forbidden_locations: &[String],
@@ -75,11 +74,10 @@ where
     ) -> Result<SettledRuleAction<'front>, RulePhaseFailure> {
         let treasury = prefix.treasury;
         let settled = self
-            .run_front_rule_phases(front, economy_resolution.as_ref(), prefix, worker, maximum)
+            .run_front_rule_phases(front, None, prefix, worker, maximum)
             .and_then(|outcome| {
                 self.settle_front_rule(
                     front,
-                    economy_resolution,
                     &outcome,
                     treasury,
                     forbidden_locations,
@@ -122,15 +120,12 @@ where
     fn settle_front_rule<'front>(
         &mut self,
         front: &'front FrontData,
-        economy_resolution: Option<OwnedTickEnvelope>,
         outcome: &PaidRuleOutcome,
         treasury: &BTreeMap<ResourceKind, i64>,
         forbidden_locations: &[String],
         maximum: usize,
     ) -> Result<SettledRuleAction<'front>, PagedActionError> {
-        let final_action = self
-            .prepare_final_rule_action(front, outcome, maximum)?
-            .or(economy_resolution);
+        let final_action = self.prepare_final_rule_action(front, outcome, maximum)?;
         let guard = self.control.with_io(|tx, _, _, _| tx.guard());
         if outcome.decision().verdict == RuleVerdict::Deny {
             let rejection = self.publish_rule_rejection(
@@ -214,7 +209,7 @@ where
         let outcome = self.control.with_io(|_, _, _, ctx| {
             PaidRuleOutcome::from_decision_for_test(&decision, maximum, ctx)
         })?;
-        self.settle_front_rule(front, None, &outcome, treasury, &[], maximum)
+        self.settle_front_rule(front, &outcome, treasury, &[], maximum)
     }
 }
 
