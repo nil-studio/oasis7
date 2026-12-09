@@ -208,6 +208,21 @@ fn continuation_writer_matches_hot_and_rejects_a_late_unfunded_write() {
         let mut paid =
             ControlPageContext::new(&memory, &mut work_io, work(), 8192, || false).unwrap();
         let original = read_typed_originals(&raw, &mut paid).unwrap().unwrap();
+        if cap == 0 {
+            let mut other_io = quota();
+            let mut other_ctx =
+                ControlPageContext::new(&memory, &mut other_io, work(), 8192, || false).unwrap();
+            let other = read_typed_originals(&raw, &mut other_ctx).unwrap().unwrap();
+            let other_expiry = other
+                .prepare_expiry(2, 8192, &mut other_ctx)
+                .unwrap()
+                .unwrap();
+            assert!(matches!(
+                prepare_continuation_rewrites(&original, &other_expiry, 8 << 20, &mut other_ctx),
+                Err(PagedActionError::Invalid(LIMIT))
+            ));
+            assert!(other_ctx.is_poisoned());
+        }
         let expiry = original
             .prepare_expiry(2, 8192, &mut paid)
             .unwrap()

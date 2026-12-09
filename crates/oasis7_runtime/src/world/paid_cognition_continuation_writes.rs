@@ -52,17 +52,17 @@ pub(in crate::world) fn prepare_continuation_rewrites<'source, C: FnMut() -> boo
     ctx.contribute(|ctx| {
         if !original.uses_budget(ctx.memory_budget())
             || !expiry.uses_budget(ctx.memory_budget())
-            || !std::ptr::eq(&*original.scheduler, expiry.scheduler)
+            || !std::ptr::eq(original.scheduler(), expiry.scheduler)
             || expiry.is_empty()
         {
             return Err(PagedActionError::Invalid(LIMIT));
         }
-        let source = original.raw;
+        let source = original.raw();
         let raw = source
             .continuations()
             .and_then(|rows| rows.value().as_array())
             .ok_or(PagedActionError::Invalid(LIMIT))?;
-        let (rows, fee) = plan_rows(raw, &original.continuations, expiry, maximum, ctx)?;
+        let (rows, fee) = plan_rows(raw, original.continuations(), expiry, maximum, ctx)?;
         Ok(fee.retain(PreparedContinuationRewrites { source, rows }))
     })
 }
