@@ -501,15 +501,6 @@
           "mode": "test"
         },
         {
-          "id": "test-support",
-          "target": "host",
-          "default_features": true,
-          "features": [
-            "test-support"
-          ],
-          "mode": "test"
-        },
-        {
           "id": "wasm-default",
           "target": "wasm32-unknown-unknown",
           "default_features": true,
@@ -533,7 +524,6 @@
         "lightweight",
         "test_tier_required",
         "test_tier_full",
-        "test-support",
         "wasm-default",
         "wasm-lightweight"
       ],
