@@ -692,6 +692,22 @@ class WorkflowCorePart2(unittest.TestCase):
                 proj_out.read_text(),
             )
 
+    def test_runtime_libtest_scheduling_uses_only_standard_candidate_context(self):
+        workflow = (ROOT / '.github/workflows/_reusable-rust-ordinary-builds.yml').read_text()
+        candidate, other = workflow.split('\n  oasis7-wasm-fixtures-candidate:', 1)
+        self.assertIn(
+            "ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER: ${{ inputs.candidate_runs_on == 'ubuntu-24.04' }}",
+            candidate,
+        )
+        self.assertNotIn('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER:', other)
+        preflight = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', candidate, re.M | re.S)
+                         if 'name: Verify candidate ordinary image and source' in step)
+        self.assertIn('if: job.container.id', preflight)
+        for marker in ('ORDINARY_BUILD_IMAGE=', 'OASIS7_FORBID_ORDINARY_DOCKER_WASM=1'):
+            self.assertIn(marker, preflight)
+            self.assertNotIn(marker, other)
+        self.assertNotIn('CARGO_BUILD_JOBS', workflow_step_script(candidate, 'Build ordinary test artifacts'))
+
     def test_candidate_failure_diagnostics_preserve_exit_and_bound_capacity(self):
         reusable = (ROOT / '.github/workflows/_reusable-rust-ordinary-builds.yml').read_text()
         job = reusable.split('\n  oasis7-wasm-fixtures-candidate:', 1)[0]

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Ordinary case prefixes and support handoff selection regressions split from ci-formal-process.test.py."""
 import copy
+from contextlib import redirect_stdout
+import io
 import importlib.util
 import json
 import os
@@ -442,6 +444,97 @@ class OrdinaryBootstrapCpuIsolation(unittest.TestCase):
             artifacts.execute(Path(temporary), 'ordinary', Path(temporary) / 'result', plan=selected)
         self.assertEqual(called.count(case), 1)
         self.assertEqual(called.count('runtime-tests'), 1)
+
+
+class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
+    standard_candidate = {
+        'GITHUB_JOB': 'oasis7-test-build-candidate',
+        'ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER': 'true',
+        'ORDINARY_BUILD_IMAGE': 'sha256:ordinary-image',
+        'OASIS7_FORBID_ORDINARY_DOCKER_WASM': '1',
+    }
+
+    def test_only_explicit_required_runtime_libtest_on_standard_candidate_is_limited(self):
+        required = ['oasis7_runtime/test_tier_required']
+        runtime = ['-p', 'oasis7_runtime']
+        batch = ['build', '-p', 'oasis7_node', *runtime, '--tests', '--bin', 'oasis7_viewer_live']
+        select = artifacts.limit_ordinary_runtime_libtest_jobs
+        for args, features in (
+            (batch, required),
+            (['test', *runtime, '--lib', '--no-run'], ['test_tier_required']),
+            (['test', *runtime, '--test', 'pr_fast_runtime', '--lib', '--no-run'], required),
+        ):
+            self.assertTrue(select('ordinary', args, features, self.standard_candidate))
+        for args, features in (
+            (['test', *runtime, '--test', 'incremental_full_scales', '--no-run'], required),
+            (['build', *runtime, '--lib'], required),
+            (['test', '-p', 'oasis7_node', '--tests'], required),
+            (batch, ['oasis7_node/test_tier_required']),
+            (batch, ['oasis7_runtime/test_tier_full']),
+            ([*batch, '-j', '4'], required),
+            ([*batch, '-j4'], required),
+            ([*batch, '--jobs', '4'], required),
+            ([*batch, '--jobs=4'], required),
+        ):
+            self.assertFalse(select('ordinary', args, features, self.standard_candidate))
+        for key, value in (
+            ('GITHUB_JOB', 'oasis7-test-build-trusted'),
+            ('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER', 'false'),
+            ('ORDINARY_BUILD_IMAGE', ''),
+            ('OASIS7_FORBID_ORDINARY_DOCKER_WASM', '0'),
+        ):
+            self.assertFalse(select('ordinary', batch, required, self.standard_candidate | {key: value}))
+        self.assertFalse(select('formal', batch, required, self.standard_candidate))
+
+    def test_build_applies_limit_to_actual_spawn_and_records_original_exit(self):
+        features = ['oasis7_runtime/test_tier_required']
+        for selector, expected_jobs in (
+            (['--tests'], '1'),
+            (['--tests', '-j2'], '4'),
+            (['--test', 'incremental_full_scales'], '4'),
+        ):
+            args = ['test', '-p', 'oasis7_runtime', *selector, '--features', ','.join(features), '--no-run']
+            environment = self.standard_candidate | {'CARGO_BUILD_JOBS': '4'}
+            out = io.StringIO()
+            with self.subTest(selector=selector), tempfile.TemporaryDirectory() as work, \
+                 patch.dict(os.environ, environment), \
+                 patch.object(artifacts, 'build_variants', return_value=[('required', args, features)]), \
+                 patch.object(artifacts, 'visible_build_memory', return_value={'memory.events.oom_kill': 2}), \
+                 patch.object(artifacts.subprocess, 'Popen') as popen, redirect_stdout(out):
+                child = popen.return_value.__enter__.return_value
+                child.stdout = ()
+                child.wait.return_value = 73
+                child.returncode = 73
+                with self.assertRaisesRegex(RuntimeError, 'build failed: required'):
+                    artifacts.build(Path(work) / 'bundle', 'ordinary')
+                self.assertEqual(popen.call_args.args[0], [
+                    'cargo', *args, '--locked', '--message-format=json-render-diagnostics'])
+                child_env = popen.call_args.kwargs['env']
+                self.assertEqual(child_env['CARGO_BUILD_JOBS'], expected_jobs)
+                self.assertEqual(artifacts.compiler_environment(child_env),
+                                 artifacts.compiler_environment(artifacts.build_environment('ordinary')))
+            receipts = [json.loads(line.split('=', 1)[1]) for line in out.getvalue().splitlines()
+                        if line.startswith('ordinary_runtime_libtest_memory=')]
+            if expected_jobs == '1':
+                self.assertEqual([row['phase'] for row in receipts], ['before', 'after'])
+                self.assertEqual(receipts[0]['visible_cgroup'], {'memory.events.oom_kill': 2})
+                self.assertEqual(receipts[1]['exit_code'], 73)
+                self.assertGreaterEqual(receipts[1]['elapsed_seconds'], 0)
+            else:
+                self.assertEqual(receipts, [])
+
+    def test_visible_build_memory_skips_missing_or_unreadable_fields(self):
+        with tempfile.TemporaryDirectory() as work:
+            cgroup = Path(work)
+            self.assertEqual(artifacts.visible_build_memory(cgroup), {})
+            (cgroup / 'memory.max').write_text('max\n')
+            (cgroup / 'memory.current').write_text('1024\n')
+            (cgroup / 'memory.peak').write_bytes(b'\xff')
+            (cgroup / 'memory.events').write_text('oom 3\noom_kill 2\noom_group_kill invalid\nunknown 15\n')
+            self.assertEqual(artifacts.visible_build_memory(cgroup), {
+                'memory.max': 'max', 'memory.current': 1024,
+                'memory.events.oom': 3, 'memory.events.oom_kill': 2,
+            })
 
 
 class OrdinaryUnitProfileTests(unittest.TestCase):
