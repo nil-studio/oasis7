@@ -1,5 +1,6 @@
 //! Native continuation after-images under one authenticated field write.
 use super::{
+    json_image::{admit_json_render, retain_json_image, same_json},
     originals::PaidCognitionOriginals,
     paid::{ContinuationExpiry, ContinuationExpiryBatch},
 };
@@ -9,7 +10,7 @@ use oasis7_formal_protocol::{
     incremental_state::{MerkleNodeReader, StatePageWriter},
     incremental_value::{ValueNodeReader, ValueReadContext, ValueTreeError},
 };
-use oasis7_proto::memory_budget::{MemoryClass, ReservedValue, requested_btree_bytes};
+use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use oasis7_world_incremental::{
     incremental_cognition_json::CognitionJsonFieldV1,
     incremental_cognition_json_overlay::{
@@ -146,10 +147,6 @@ fn plan_rows<C: FnMut() -> bool>(
     Ok((rows, fee))
 }
 
-fn btree(entries: usize) -> Result<usize> {
-    requested_btree_bytes::<String, Value>(entries).ok_or_else(allocation)
-}
-
 fn rewrite_row<C: FnMut() -> bool>(
     row: &AgentContinuation,
     raw: &Value,
@@ -157,41 +154,7 @@ fn rewrite_row<C: FnMut() -> bool>(
     maximum: usize,
     ctx: &mut ControlPageContext<'_, C>,
 ) -> Result<Option<ReservedValue<Value>>> {
-    let mut visits = 0usize;
-    let mut text_bytes = 0usize;
-    let walked = oasis7_client_api::world_service_correlation::prepay_json_source_scan_v1(
-        row,
-        &mut |steps, bytes| {
-            ctx.charge_work(steps, bytes)?;
-            visits = sum(visits, 1)?;
-            text_bytes = sum(
-                text_bytes,
-                usize::try_from(bytes).map_err(|_| allocation())?,
-            )?;
-            Ok::<_, PagedActionError>(())
-        },
-    )?;
-    if !walked {
-        return Err(PagedActionError::Invalid(
-            "tick continuation native field walk",
-        ));
-    }
-    // The concrete native schema derives Serialize from scalars, strings,
-    // arrays and named fields. The field walk counts all of those plus their
-    // keys/container edges. Fund the pinned Value's combined possible trees,
-    // Vec growth peak and optional digest insertion before the original codec.
-    let events = sum(visits, 8)?;
-    let size = sum(
-        sum(btree(events)?, product(events, 8 * size_of::<Value>())?)?,
-        sum(text_bytes, 1024)?,
-    )?;
-    if size > maximum {
-        return Err(allocation());
-    }
-    let mut fee = ctx.memory_budget().reserve(size, MemoryClass::Ordinary)?;
-    let height = (usize::BITS - events.leading_zeros()) as usize;
-    let comparisons = product(events, (height + 1) * 12)?;
-    ctx.charge_work(comparisons as u64, product(comparisons, 48)? as u64)?;
+    let fee = admit_json_render(row, maximum, ctx)?;
     let mut value = serde_json::to_value(row)
         .map_err(|_| PagedActionError::Invalid("tick continuation native JSON"))?;
     if let Some(expired) = expiry {
@@ -204,72 +167,7 @@ fn rewrite_row<C: FnMut() -> bool>(
     if same_json(raw, &value, 0, ctx)? {
         return Ok(None);
     }
-    let actual = sum(size_of::<Value>(), live_children(&value, 0, ctx)?)?;
-    let retained = fee.split(actual).map_err(|_| allocation())?;
-    Ok(Some(retained.retain(value)))
-}
-
-fn live_children<C: FnMut() -> bool>(
-    value: &Value,
-    depth: usize,
-    ctx: &mut ControlPageContext<'_, C>,
-) -> Result<usize> {
-    ctx.charge_work_at_depth(1, 0, depth)?;
-    match value {
-        Value::String(text) => Ok(text.capacity()),
-        Value::Array(list) => {
-            let mut bytes = product(list.capacity(), size_of::<Value>())?;
-            for item in list {
-                bytes = sum(bytes, live_children(item, depth + 1, ctx)?)?;
-            }
-            Ok(bytes)
-        }
-        Value::Object(map) => {
-            let mut bytes = btree(map.len())?;
-            for (key, item) in map {
-                bytes = sum(
-                    sum(bytes, key.capacity())?,
-                    live_children(item, depth + 1, ctx)?,
-                )?;
-            }
-            Ok(bytes)
-        }
-        _ => Ok(0),
-    }
-}
-
-fn same_json<C: FnMut() -> bool>(
-    raw: &Value,
-    native: &Value,
-    depth: usize,
-    ctx: &mut ControlPageContext<'_, C>,
-) -> Result<bool> {
-    ctx.charge_work_at_depth(1, 0, depth)?;
-    match (raw, native) {
-        (Value::Array(raw), Value::Array(native)) if raw.len() == native.len() => {
-            for (raw, native) in raw.iter().zip(native) {
-                if !same_json(raw, native, depth + 1, ctx)? {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        }
-        (Value::Object(raw), Value::Object(native)) if raw.len() == native.len() => {
-            for ((raw_key, raw), (native_key, native)) in raw.iter().zip(native) {
-                ctx.charge_work_at_depth(1, raw_key.len().min(native_key.len()) as u64, depth)?;
-                if raw_key != native_key || !same_json(raw, native, depth + 1, ctx)? {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        }
-        (Value::Array(_) | Value::Object(_), _) => Ok(false),
-        (Value::String(raw), Value::String(native)) => {
-            ctx.charge_work_at_depth(1, raw.len().min(native.len()) as u64, depth)?;
-            Ok(raw == native)
-        }
-        _ => Ok(raw == native),
-    }
+    retain_json_image(fee, value, ctx).map(Some)
 }
 
 pub(in crate::world) struct ContinuationRewriteWork {
@@ -410,4 +308,4 @@ where
 
 #[cfg(test)]
 #[path = "paid_cognition_continuation_writes_tests.rs"]
-mod tests;
+pub(in crate::world) mod tests;
