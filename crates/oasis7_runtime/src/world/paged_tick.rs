@@ -24,6 +24,8 @@ use oasis7_world_state::{
 };
 use std::{mem::size_of, sync::Arc};
 
+#[path = "paged_tick_action_outcome.rs"]
+pub(in crate::world) mod action_outcome;
 #[path = "paged_tick_agents.rs"]
 mod agents;
 #[path = "paged_tick_body_actions.rs"]
@@ -136,6 +138,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     materials: materials::MaterialRows<'frame>,
     transit: material_transit::TransitRows<'frame>,
     products: product_validation::ProductRows<'frame>,
+    meta_progress: gameplay_meta::MetaProgressRows<'frame>,
     governance: governance_rows::GovernanceRows<'frame>,
     contracts: economic_contracts::ContractRows<'frame>,
     modules: module_read_view::ModuleRows<'frame>,
@@ -232,6 +235,7 @@ where
             materials: materials::MaterialRows::new(&state.world.state, &state.memory),
             transit: material_transit::TransitRows::new(&state.world.state, &state.memory),
             products: product_validation::ProductRows::new(&state.world.state, &state.memory),
+            meta_progress: gameplay_meta::MetaProgressRows::new(&state.world.state),
             governance,
             contracts: economic_contracts::ContractRows::new(&state.world.state, &state.memory),
             modules,

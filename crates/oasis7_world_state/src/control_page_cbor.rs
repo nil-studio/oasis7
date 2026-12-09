@@ -721,6 +721,14 @@ mod cross_crate_pilot;
 #[path = "world_event_reader.rs"]
 mod world_event_reader;
 pub use world_event_reader::OwnedWorldEvent;
+// dark: #8601
+#[path = "stage_s1_original_record.rs"]
+mod stage_s1_original_record;
+pub use stage_s1_original_record::{
+    StageS1OriginalExpectation, StageS1OriginalKind, StageS1OriginalLimits,
+    StageS1OriginalMetadata, StageS1OriginalOperation, StageS1OriginalReadError,
+    StageS1OriginalReceipt, StageS1OriginalRecord,
+};
 #[path = "grant_json_reader.rs"]
 mod grant_json_reader;
 

@@ -4,19 +4,22 @@ use oasis7_cas::verified_retention::{OrdinaryPhase, RetentionError};
 use oasis7_client_api::{
     orthogonal_blob_read::ExpectedReadMetadata, orthogonal_control::BlobReadRequest,
 };
-use oasis7_proto::{memory_budget::MemoryReservation, orthogonal_intent::SessionDelegationCert};
+use oasis7_proto::{memory_budget::OrdinaryReservation, orthogonal_intent::SessionDelegationCert};
 use serde::Deserialize;
 use std::{
     io::{self, Read, Write},
     net::{Shutdown, TcpStream},
-    sync::atomic::{AtomicUsize, Ordering},
     time::{Duration, Instant},
 };
 
+#[path = "orthogonal_blob_compact_fields.rs"]
+pub(crate) mod compact_fields;
 #[path = "orthogonal_blob_head_fields.rs"]
 mod head_fields;
 #[path = "orthogonal_blob_head_semantics.rs"]
 mod head_semantics;
+#[path = "orthogonal_blob_header_admission.rs"]
+mod header_admission;
 #[path = "orthogonal_blob_header_framing.rs"]
 mod header_framing;
 #[path = "orthogonal_blob_origin_match.rs"]
@@ -25,6 +28,8 @@ mod origin_match;
 mod request_line;
 use head_fields::HeadFields;
 use head_semantics::HeadScan;
+pub(crate) use header_admission::Admission;
+use header_admission::{HeaderBytes, HeaderPool};
 use header_framing::{HEADER_LIMIT, HeaderProgress};
 use origin_match::MAX_ORIGINS;
 pub(crate) use request_line::{BlobMethod, BlobRoute};
@@ -68,14 +73,6 @@ impl Write for Timed<'_> {
         self.socket.flush()
     }
 }
-pub(crate) struct Admission<'a> {
-    count: &'a AtomicUsize,
-}
-impl Drop for Admission<'_> {
-    fn drop(&mut self) {
-        self.count.fetch_sub(1, Ordering::AcqRel);
-    }
-}
 pub(crate) struct Request {
     cid: [u8; 32],
     pub(crate) raw: Vec<u8>,
@@ -98,12 +95,12 @@ pub(crate) fn lower_hex(value: &str, limit: usize) -> Result<Vec<u8>> {
     hex::decode(value).map_err(|_| 400_u16)
 }
 
-pub(crate) struct WireHead<'o> {
-    bytes: Vec<u8>,
+pub(crate) struct WireHead<'o, 'slot> {
+    bytes: HeaderBytes<'slot>,
     scan: HeadScan<'o>,
 }
 
-impl WireHead<'_> {
+impl WireHead<'_, '_> {
     pub(crate) fn parse(&self, cors: &mut String, data: bool) -> Result<Head<'_>> {
         self.scan.finish(&self.bytes, data, |origin| {
             if let Some(origin) = origin {
@@ -113,8 +110,21 @@ impl WireHead<'_> {
     }
 }
 
-pub(crate) fn read_head<'o>(input: &mut impl Read, origins: &'o [String]) -> Result<WireHead<'o>> {
-    let mut bytes = Vec::with_capacity(HEADER_LIMIT);
+pub(crate) fn read_head<'o, 'slot>(
+    input: &mut impl Read,
+    origins: &'o [String],
+    admission: &'slot Admission<'_>,
+) -> Result<WireHead<'o, 'slot>> {
+    let mut bytes = admission.buffer(HEADER_LIMIT)?;
+    let scan = read_header_into(input, origins, |byte| bytes.push(byte))?;
+    Ok(WireHead { bytes, scan })
+}
+
+fn read_header_into<'o>(
+    input: &mut impl Read,
+    origins: &'o [String],
+    mut store: impl FnMut(u8) -> Result<()>,
+) -> Result<HeadScan<'o>> {
     let mut scan = HeadScan::new(origins);
     loop {
         // The plaintext transport has no pushback. A record carrier can feed
@@ -130,10 +140,10 @@ pub(crate) fn read_head<'o>(input: &mut impl Read, origins: &'o [String]) -> Res
                 400_u16
             }
         })?;
-        bytes.push(byte[0]);
+        store(byte[0])?;
         match scan.feed(&byte).1 {
             HeaderProgress::Incomplete => {}
-            HeaderProgress::Complete => return Ok(WireHead { bytes, scan }),
+            HeaderProgress::Complete => return Ok(scan),
             HeaderProgress::InvalidUtf8 => return Err(400),
             HeaderProgress::TooLarge => return Err(413),
         }
@@ -158,24 +168,15 @@ pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
     if method != BlobMethod::Get && !options {
         return Err(405);
     }
-    if fields.contains_key("x-oasis7-upload-token")
-        || fields.get("content-length").is_some_and(|v| *v != "0")
-    {
+    if fields.contains_key("x-oasis7-upload-token") || !fields.content_length_is_zero_or_missing() {
         return Err(400);
     }
     if options {
         if fields.get("access-control-request-method") != Some(&"GET") {
             return Err(400);
         }
-        if let Some(headers) = fields.get("access-control-request-headers") {
-            for field in headers.split(',').map(str::trim) {
-                if !["x-oasis7-signed-request", "x-oasis7-session-certificate"]
-                    .iter()
-                    .any(|known| field.eq_ignore_ascii_case(known))
-                {
-                    return Err(400);
-                }
-            }
+        if !fields.allows_requested_headers(compact_fields::HeaderList::Get) {
+            return Err(400);
         }
     }
     let raw = fields
@@ -198,8 +199,13 @@ pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
         options,
     })
 }
-fn request(input: &mut Timed<'_>, origins: &[String], cors: &mut String) -> Result<Request> {
-    get_request(read_head(input, origins)?.parse(cors, false)?)
+fn request(
+    input: &mut Timed<'_>,
+    origins: &[String],
+    cors: &mut String,
+    admission: &Admission<'_>,
+) -> Result<Request> {
+    get_request(read_head(input, origins, admission)?.parse(cors, false)?)
 }
 pub(crate) fn no_extra(input: &mut Timed<'_>) -> Result<()> {
     input.socket.set_nonblocking(true).map_err(|_| 503_u16)?;
@@ -244,8 +250,8 @@ pub struct BlobReadHttp<'a, C> {
     pub(crate) key: String,
     pub(crate) origins: Vec<String>,
     pub(crate) timeout: Duration,
-    headers: AtomicUsize,
-    _memory: MemoryReservation,
+    headers: HeaderPool,
+    _memory: OrdinaryReservation,
 }
 impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
     pub fn new(
@@ -256,8 +262,8 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         origins: Vec<String>,
         timeout: Duration,
     ) -> std::result::Result<Self, String> {
-        let memory = provider
-            .reserve_transport(HTTP_ADMISSION_BYTES)
+        let mut memory = provider
+            .reserve_transport_ordinary(HTTP_ADMISSION_BYTES)
             .map_err(|_| "HTTP admission budget")?;
         let configuration = origins.iter().fold(
             key.capacity()
@@ -266,7 +272,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
                         .capacity()
                         .saturating_mul(std::mem::size_of::<String>()),
                 )
-                .saturating_add(std::mem::size_of::<Self>()),
+                .saturating_add(std::mem::size_of::<Self>() - HeaderPool::INLINE_BYTES),
             |n, s| n.saturating_add(s.capacity()),
         );
         if key != hex::encode(signer.verifying_key().to_bytes())
@@ -278,6 +284,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         {
             return Err("invalid download HTTP configuration".into());
         }
+        let headers = HeaderPool::new(provider, &mut memory)?;
         Ok(Self {
             provider,
             current,
@@ -285,23 +292,16 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
             key,
             origins,
             timeout,
-            headers: AtomicUsize::new(0),
+            headers,
             _memory: memory,
         })
     }
     #[cfg(test)]
     pub(crate) fn active_headers(&self) -> usize {
-        self.headers.load(Ordering::Acquire)
+        self.headers.active()
     }
     pub(crate) fn admit(&self) -> Result<Admission<'_>> {
-        self.headers
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                (n < 8).then_some(n + 1)
-            })
-            .map_err(|_| 429_u16)?;
-        Ok(Admission {
-            count: &self.headers,
-        })
+        self.headers.admit()
     }
     pub fn serve_connection(&self, socket: &mut TcpStream) -> io::Result<()> {
         let result = (|| {
@@ -334,7 +334,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
 
     fn serve(&self, output: &mut Timed<'_>, started: &mut bool, cors: &mut String) -> Result<()> {
         let admission = self.admit()?;
-        let request = request(output, &self.origins, cors)?;
+        let request = request(output, &self.origins, cors, &admission)?;
         self.serve_read(output, started, cors, request, admission)
     }
     pub(crate) fn serve_read(
@@ -451,15 +451,24 @@ impl ReadTransportSink for HttpReadSink<'_, '_, '_> {
 
 #[cfg(test)]
 mod header_transport_tests {
-    use super::{HEADER_LIMIT, read_head};
+    use super::{HEADER_LIMIT, Result, read_header_into};
     use std::io::{self, Cursor, Read};
+
+    fn read_head(input: &mut impl Read) -> Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        read_header_into(input, &[], |byte| {
+            bytes.push(byte);
+            Ok(())
+        })?;
+        Ok(bytes)
+    }
 
     #[test]
     fn read_head_stops_before_the_same_input_body() {
         let head = b"POST /v1/blobs HTTP/1.1\r\nHost: localhost\r\n\r\n";
         let body = b"\xff\r\n\r\nbody";
         let mut input = Cursor::new([head.as_slice(), body.as_slice()].concat());
-        assert_eq!(read_head(&mut input, &[]).unwrap().bytes, head);
+        assert_eq!(read_head(&mut input).unwrap(), head);
         let mut unread = Vec::new();
         input.read_to_end(&mut unread).unwrap();
         assert_eq!(unread, body);
@@ -469,26 +478,23 @@ mod header_transport_tests {
     fn read_head_keeps_the_existing_length_and_io_status_order() {
         let invalid = b"GET / HTTP/1.1\r\nX-Header: \xff";
         let complete = [invalid.as_slice(), b"\r\n\r\n"].concat();
-        assert_eq!(read_head(&mut complete.as_slice(), &[]).err(), Some(400));
-        assert_eq!(read_head(&mut invalid.as_slice(), &[]).err(), Some(400));
+        assert_eq!(read_head(&mut complete.as_slice()).err(), Some(400));
+        assert_eq!(read_head(&mut invalid.as_slice()).err(), Some(400));
 
         for kind in [io::ErrorKind::TimedOut, io::ErrorKind::WouldBlock] {
             let mut timed_out = invalid.as_slice().chain(TestReadError(kind));
-            assert_eq!(read_head(&mut timed_out, &[]).err(), Some(408));
+            assert_eq!(read_head(&mut timed_out).err(), Some(408));
         }
 
         let mut full = vec![b'x'; HEADER_LIMIT];
         full[0] = 0xff;
         let mut capped = Cursor::new(full);
-        assert_eq!(read_head(&mut capped, &[]).err(), Some(413));
+        assert_eq!(read_head(&mut capped).err(), Some(413));
         assert_eq!(capped.position(), HEADER_LIMIT as u64);
         capped.get_mut()[0] = b'G';
         capped.get_mut()[HEADER_LIMIT - 4..].copy_from_slice(b"\r\n\r\n");
         capped.set_position(0);
-        assert_eq!(
-            read_head(&mut capped, &[]).unwrap().bytes.len(),
-            HEADER_LIMIT
-        );
+        assert_eq!(read_head(&mut capped).unwrap().len(), HEADER_LIMIT);
     }
 
     struct TestReadError(io::ErrorKind);

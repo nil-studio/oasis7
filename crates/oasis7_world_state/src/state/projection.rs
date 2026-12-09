@@ -40,6 +40,7 @@ pub struct WorldStateProjection<'a> {
     tick_wars: Option<TickWarFields<'a>>,
     tick_alliances: Option<TickAllianceRows<'a>>,
     tick_product_validation: Option<&'a LastProductValidationState>,
+    tick_meta_progress: Option<&'a [(&'a str, &'a MetaProgressState)]>,
     command_agent_resources: Option<&'a BTreeMap<String, CommandAgentResourceUpdate>>,
     module_visual_entities_overlay:
         Option<&'a BTreeMap<String, ModuleVisualEntity>>,
@@ -111,6 +112,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_wars: None,
             tick_alliances: None,
             tick_product_validation: None,
+            tick_meta_progress: None,
             command_agent_resources: None,
             module_visual_entities_overlay: None,
             module_instance_overlay: None,
@@ -310,6 +312,13 @@ impl<'a> WorldStateProjection<'a> {
 
     pub fn with_tick_product_validation(mut self, product: &'a LastProductValidationState) -> Self {
         self.tick_product_validation = Some(product);
+        self
+    }
+
+    /// Project the latest paid outer keys, preserving each row's embedded identity.
+    // dark: #8600
+    pub fn with_tick_meta_progress(mut self, rows: &'a [(&'a str, &'a MetaProgressState)]) -> Self {
+        self.tick_meta_progress = Some(rows);
         self
     }
 

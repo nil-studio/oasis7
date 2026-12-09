@@ -259,7 +259,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         // Lazy expiry also precedes GET/OPTIONS, so stale pending tickets cannot deny a new flow.
         let admission = self.get.admit()?;
         self.cleanup()?;
-        let wire = read::read_head(output, &self.get.origins)?;
+        let wire = read::read_head(output, &self.get.origins, &admission)?;
         let head = wire.parse(cors, true)?;
         if !matches!(
             head.route,
@@ -288,7 +288,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             return Err(405);
         }
         let upload = head.route == read::BlobRoute::Upload;
-        let length = content_length(&head)?;
+        let length = head.fields.content_length()?;
         let certificate = read::lower_hex(
             head.fields
                 .get("x-oasis7-session-certificate")
@@ -516,41 +516,19 @@ fn encoded_length(length: u32) -> u64 {
     u64::from(length)
         + u64::from(length).div_ceil(CHUNK_BYTES as u64) * (8 + 32 * depth(length) as u64)
 }
-fn content_length(head: &Head<'_>) -> Result<u64> {
-    let raw = head.fields.get("content-length").ok_or(411_u16)?;
-    let length = raw.parse::<u64>().map_err(|_| 400_u16)?;
-    if length.to_string() != *raw {
-        return Err(400);
-    }
-    Ok(length)
-}
 fn preflight(head: &Head<'_>) -> Result<()> {
-    if head.fields.get("content-length").is_some_and(|v| *v != "0")
+    if !head.fields.content_length_is_zero_or_missing()
         || head.fields.get("access-control-request-method") != Some(&"POST")
     {
         return Err(400);
     }
-    if let Some(headers) = head.fields.get("access-control-request-headers") {
-        for field in headers.split(',').map(str::trim) {
-            if head.route == read::BlobRoute::Presign
-                && !["content-type", "x-oasis7-session-certificate"]
-                    .iter()
-                    .any(|known| field.eq_ignore_ascii_case(known))
-            {
-                return Err(400);
-            }
-            if ![
-                "content-type",
-                "x-oasis7-session-certificate",
-                "x-oasis7-signed-request",
-                "x-oasis7-upload-token",
-            ]
-            .iter()
-            .any(|known| field.eq_ignore_ascii_case(known))
-            {
-                return Err(400);
-            }
-        }
+    let scope = if head.route == read::BlobRoute::Presign {
+        read::compact_fields::HeaderList::Presign
+    } else {
+        read::compact_fields::HeaderList::Upload
+    };
+    if !head.fields.allows_requested_headers(scope) {
+        return Err(400);
     }
     Ok(())
 }
