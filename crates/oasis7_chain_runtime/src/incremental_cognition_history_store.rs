@@ -29,6 +29,9 @@ pub use journal_frontier::*;
 #[path = "incremental_cognition_journal_current.rs"]
 mod journal_current;
 pub use journal_current::*;
+#[path = "incremental_cognition_expiry_history_result.rs"]
+mod expiry_history_result;
+pub use expiry_history_result::*;
 
 /// The caller owns continuous physical/logical IO and the store cancellation
 /// callback. The producer additionally checks its own cancellation channel.

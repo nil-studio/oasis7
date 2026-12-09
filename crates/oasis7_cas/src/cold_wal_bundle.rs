@@ -7,7 +7,7 @@ use crate::{
     decode_local_blob_with,
 };
 use std::{
-    fs::{self, File, OpenOptions},
+    fs::{File, OpenOptions},
     io::{self, Cursor, Read, Seek, SeekFrom, Write},
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
@@ -23,7 +23,7 @@ fn invalid(message: &str) -> io::Error {
 struct Scratch(PathBuf);
 impl Drop for Scratch {
     fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
+        let _ = crate::remove_local_file(&self.0);
     }
 }
 
@@ -36,7 +36,7 @@ pub fn seal_wal_segment_to_cas(
     original: WalOriginalV1,
     mut source: impl Read,
 ) -> Result<ArchiveBundleV1, WorldError> {
-    if !cfg!(unix)
+    if !cfg!(any(unix, windows))
         || store.hash_algorithm() != HashAlgorithm::Blake3
         || original.byte_len == 0
         || original.byte_len > MAX_RAW_WAL_BYTES
@@ -44,11 +44,13 @@ pub fn seal_wal_segment_to_cas(
         return Err(invalid("unsupported archive store or original bound").into());
     }
     crate::pin_store::check_public_pin_scope(scope)?;
-    store.ensure_dirs()?;
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let sequence = NEXT.fetch_add(1, Ordering::Relaxed);
     let prefix = format!(".cold-wal-{}-{sequence}", std::process::id());
     let path = store.root().join(format!("{prefix}.zst"));
+    #[cfg(windows)]
+    crate::windows_local::validate_path(&path)?;
+    store.ensure_dirs()?;
     let mut options = OpenOptions::new();
     options.read(true).write(true).create_new(true);
     #[cfg(unix)]
@@ -56,8 +58,18 @@ pub fn seal_wal_segment_to_cas(
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600);
     }
-    let mut file = options.open(&path)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        crate::windows_local::options(&mut options);
+        options.share_mode(0);
+    }
+    let opened = options.open(&path)?;
     let _scratch = Scratch(path);
+    // Windows cannot remove a staging file with this share mode until it closes.
+    let mut file = opened;
+    #[cfg(windows)]
+    crate::windows_local::identity(&file)?;
     let mut buffer = vec![0; BAO_CHUNK_BYTES];
     let mut original_hash = blake3::Hasher::new();
     let mut remaining = original.byte_len as usize;
@@ -200,9 +212,10 @@ pub fn stream_cold_wal_bundle<T>(
     Ok(value)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(all(test, any(unix, windows)))]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn store() -> LocalCasStore {
         static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -211,6 +224,16 @@ mod tests {
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         )))
+    }
+
+    fn assert_staging_clean(store: &LocalCasStore) {
+        assert!(fs::read_dir(store.root()).unwrap().all(|entry| {
+            !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".cold-wal-")
+        }));
     }
 
     fn original(bytes: &[u8]) -> WalOriginalV1 {
@@ -240,6 +263,7 @@ mod tests {
             bundle
         );
         assert!(bundle.compressed_len as usize > BAO_CHUNK_BYTES * 2);
+        assert_staging_clean(&store);
         let cid = hex::encode(bundle.cid);
         assert!(store.is_effectively_pinned(&cid).unwrap());
         store.prune_orphan_blobs().unwrap();
@@ -268,6 +292,50 @@ mod tests {
     }
 
     #[test]
+    fn cold_bundle_scratch_uses_native_sharing_contract() {
+        struct CheckExclusive<'a> {
+            root: &'a std::path::Path,
+            bytes: &'a [u8],
+            checked: bool,
+        }
+
+        impl Read for CheckExclusive<'_> {
+            fn read(&mut self, destination: &mut [u8]) -> io::Result<usize> {
+                if !self.checked {
+                    let scratch = fs::read_dir(self.root)?
+                        .map(|entry| entry.unwrap().path())
+                        .find(|path| path.extension().is_some_and(|extension| extension == "zst"))
+                        .expect("physical cold bundle scratch");
+                    let second = OpenOptions::new().write(true).open(scratch);
+                    if cfg!(windows) {
+                        assert_eq!(second.unwrap_err().raw_os_error(), Some(32));
+                    } else {
+                        assert!(second.unwrap().metadata()?.is_file());
+                    }
+                    self.checked = true;
+                }
+                self.bytes.read(destination)
+            }
+        }
+
+        let store = store();
+        let bytes = b"indivisible cold WAL scratch";
+        seal_wal_segment_to_cas(
+            &store,
+            "archive",
+            original(bytes),
+            CheckExclusive {
+                root: store.root(),
+                bytes,
+                checked: false,
+            },
+        )
+        .unwrap();
+        assert_staging_clean(&store);
+        fs::remove_dir_all(store.root()).unwrap();
+    }
+
+    #[test]
     fn compressible_source_and_invalid_original_bounds() {
         let store = store();
         let bytes = vec![7; 1024 * 1024];
@@ -281,6 +349,7 @@ mod tests {
         wrong.byte_len = MAX_RAW_WAL_BYTES + 1;
         assert!(seal_wal_segment_to_cas(&store, "archive", wrong, bytes.as_slice()).is_err());
         assert!(store.list_effective_pins().unwrap().is_empty());
+        assert_staging_clean(&store);
         let bundle =
             seal_wal_segment_to_cas(&store, "archive", original(&bytes), bytes.as_slice()).unwrap();
         assert!(bundle.compressed_len < 4096);

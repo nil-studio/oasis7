@@ -3,9 +3,10 @@
 use super::signed::{core_budget, facts, put};
 use super::*;
 use oasis7_chain_runtime::incremental_cognition_history_store::{
-    CognitionJournalFrontierReadV2, CognitionJournalFrontierRequestV2,
-    CognitionJournalFrontierWorkV2, contribute_cognition_journal_current_head_v2,
-    prepare_cognition_expiry_journal_frontier_v2, prepare_cognition_journal_frontier_v2,
+    CognitionExpiryHistorySealV2, CognitionJournalFrontierReadV2,
+    CognitionJournalFrontierRequestV2, CognitionJournalFrontierWorkV2,
+    contribute_cognition_journal_current_head_v2, prepare_cognition_expiry_journal_frontier_v2,
+    prepare_cognition_journal_frontier_v2,
 };
 use oasis7_formal_protocol::{
     controlled_authority::formal,
@@ -25,6 +26,10 @@ use oasis7_world_incremental::{
     incremental_cognition_lifecycle_qualification_v2::*,
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
 };
+#[path = "cognition_history_journal_expiry_seal.rs"]
+mod expiry_seal;
+use expiry_seal::{hash_work, recover_parent_caches};
+
 pub(super) struct JournalFrame<'a> {
     pub source: normal::Source<'a>,
     pub head: &'a formal::VerifiedFormalCommitV1,
@@ -41,12 +46,6 @@ fn index_work() -> CognitionHistoryIndexWorkV1 {
     CognitionHistoryIndexWorkV1 {
         cells_remaining: 64,
         max_pending_node_bytes: 1 << 20,
-    }
-}
-fn hash_work() -> CognitionHeadHashWorkV1 {
-    CognitionHeadHashWorkV1 {
-        input_bytes_remaining: 16 << 20,
-        hash_nodes_remaining: 1000000,
     }
 }
 fn cbor_work() -> CognitionHistoryCborWorkV1 {
@@ -70,29 +69,6 @@ fn journal_records(events: &[serde_json::Value; 2]) -> [CognitionHistoryRecordRe
     })
 }
 
-fn recover_parent_caches<V: oasis7_formal_protocol::incremental_value::ValueNodeReader>(
-    view: &oasis7_proto::memory_budget::ReservedValue<AcceptedCognitionHistoryViewV1>,
-    current: &oasis7_proto::memory_budget::ReservedValue<CognitionHistoryCurrentBindingV1>,
-    read: &mut ValueReadContext<'_, V>,
-) -> oasis7_proto::memory_budget::ReservedValue<BoundPersistedCognitionHeadCachesV2> {
-    let mut caches = std::array::from_fn(|_| None);
-    for (index, reference) in view.derived().unwrap().caches.into_iter().enumerate() {
-        if let Some(id) = reference {
-            caches[index] = Some(
-                recover_cognition_head_cache_v1(id, read, &mut hash_work(), || false).unwrap(),
-            );
-        }
-    }
-    bind_persisted_cognition_head_caches_v2(
-        caches,
-        view,
-        current,
-        read.memory,
-        &mut hash_work(),
-        || false,
-    )
-    .unwrap()
-}
 pub(super) fn append_two_events(
     frame: JournalFrame<'_>,
     store: &IncrementalPageStore,
@@ -508,7 +484,11 @@ pub(super) fn append_two_events(
     // The expiry-only witness uses this same real signed predecessor and
     // physical original store. A linked, locally valid non-expiry second row
     // cannot establish unchanged lifecycle for a mixed suffix.
-    for second_kind in ["ContinuationExpired", "TurnStarted"] {
+    for (second_kind, stale_current) in [
+        ("ContinuationExpired", false),
+        ("TurnStarted", false),
+        ("ContinuationExpired", true),
+    ] {
         let first_expiry = super::lifecycle_physical::event("ContinuationExpired", 1, 0, "", keys);
         let second_expiry = super::lifecycle_physical::event(
             second_kind,
@@ -582,6 +562,46 @@ pub(super) fn append_two_events(
                 derived.unchanged_lifecycle(&twin),
                 Err(ExecutionError::StaleGuard)
             ));
+            let current = contribute_cognition_journal_current_head_v2(
+                derived.frontier(),
+                &mut WorldFieldOverlayContextV1 {
+                    transaction: &mut caught,
+                    values: ValueReadContext {
+                        source: &values,
+                        memory,
+                        class: MemoryClass::Ordinary,
+                        io: &mut *read.values.io,
+                    },
+                    key_work: &mut *read.key_work,
+                    semantic_bytes: 4096,
+                    record_bytes: 8192,
+                    take_state_error: || state.take_read_error().map(state_error),
+                    cancelled: || false,
+                },
+                &mut write,
+                &guard,
+                &fence,
+            )
+            .unwrap();
+            expiry_seal::assert_seal(
+                CognitionExpiryHistorySealV2 {
+                    view,
+                    frontier: &derived,
+                    current: &current,
+                    guard: &guard,
+                    live: &fence,
+                    next_tick: source.roots.simulation_tick + 1,
+                },
+                caught,
+                store,
+                &mut frontier_source,
+                &mut read.values,
+                &append,
+                stale_current,
+            );
+            if stale_current {
+                continue;
+            }
         } else {
             assert!(matches!(
                 derived,

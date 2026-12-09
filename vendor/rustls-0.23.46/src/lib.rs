@@ -547,7 +547,11 @@ pub mod unbuffered {
     };
     #[cfg(feature = "ring")]
     // dark: #8602, wire streamed ClientHello input through the native Gateway.
-    pub use crate::msgs::handshake::{RingClientHelloPrefix, RingClientHelloPrefixFields};
+    pub use crate::msgs::handshake::{
+        RingClientHelloGroups, RingClientHelloKeyShare, RingClientHelloKeyShares,
+        RingClientHelloPrefix, RingClientHelloPrefixFields, RingClientHelloSignatures,
+        RingGroupDecoder, RingKeyShareDecoder, RingSignatureDecoder,
+    };
 }
 
 // The public interface is:
