@@ -92,8 +92,17 @@ pub fn prepare_cognition_proof_binding_original_v1(
     limits: &CborDataLimitsV1,
     common: &mut FormalBoundedContextV1<'_>,
 ) -> Result<ReservedValue<CognitionProofBindingOriginalV1>> {
-    let roots = root_digest(roots, common)?;
     let original = original.and_then(|envelope| envelope.field("runtime_binding"));
+    encode_cognition_proof_binding(roots, original, limits, common)
+}
+
+fn encode_cognition_proof_binding(
+    roots: &RootSetV1,
+    original: Option<&Value>,
+    limits: &CborDataLimitsV1,
+    common: &mut FormalBoundedContextV1<'_>,
+) -> Result<ReservedValue<CognitionProofBindingOriginalV1>> {
+    let roots = root_digest(roots, common)?;
     let payload = match original {
         Some(value) => canonical(value, limits, common, Wire::Write(&mut io::sink()))?,
         None => 0,
@@ -171,6 +180,45 @@ impl AcceptedCognitionProofBindingV1 {
         }
         Ok(self.binding.as_ref().map(Borrow::borrow))
     }
+}
+
+pub struct CognitionProofBindingCarryRequestV1<'a> {
+    pub source: &'a ReservedValue<AcceptedCognitionProofBindingV1>,
+    pub live: &'a ExecutionFence,
+    pub parent: &'a RootSetV1,
+    pub after: &'a RootSetV1,
+}
+
+/// Carry the unchanged signed optional original into the frozen after roots
+/// of the enclosing ordinary Tick. Binding replacement has its own authority.
+// dark: #8600
+pub fn prepare_cognition_proof_binding_carry_v1(
+    request: CognitionProofBindingCarryRequestV1<'_>,
+    limits: &CborDataLimitsV1,
+    common: &mut FormalBoundedContextV1<'_>,
+) -> Result<ReservedValue<CognitionProofBindingOriginalV1>> {
+    let compared = request
+        .after
+        .world_id
+        .len()
+        .checked_add(128)
+        .ok_or(ValueTreeError::ResourceLimited(INVALID))?;
+    common.charge(8, compared as u64)?;
+    if !request.source.uses_budget(common.memory())
+        || root_digest(request.parent, common)? != request.live.parent_roots
+        || request.after.world_id != request.parent.world_id
+        || request.after.genesis_config != request.parent.genesis_config
+        || request.parent.height.checked_add(1) != Some(request.after.height)
+        || request.parent.simulation_tick.saturating_add(1) != request.after.simulation_tick
+    {
+        return Err(
+            ValueTreeError::Invalid("Cognition ProofLedger binding carry roots/pool").into(),
+        );
+    }
+    let original = request
+        .source
+        .binding_for_parent(request.live, common.memory())?;
+    encode_cognition_proof_binding(request.after, original, limits, common)
 }
 
 /// Resolve exactly one typed original in the actual signed current body. Keep
