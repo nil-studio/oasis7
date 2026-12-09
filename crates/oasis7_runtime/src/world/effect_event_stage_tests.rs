@@ -741,6 +741,7 @@ mod candidate {
         assert!(parts.event_fee.is_some());
         assert!(parts.module_tick_routing_sample.is_some());
         assert_eq!(memory.used(), before);
+        drop(ctx);
         drop(parts);
         assert_eq!(memory.used(), 0);
     }
