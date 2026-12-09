@@ -134,7 +134,7 @@ where
             let id = self.publish_action_outcome(front, outcome, maximum)?;
             return Ok(Some(PublishedActionResult { id, index }));
         };
-        let (alliance, activity, materials) = self.contribute(|ctx| {
+        let (alliance, activity) = self.contribute(|ctx| {
             let alliance = self.alliances.prepare_founding(
                 (alliance_id, proposer_agent_id, members, charter),
                 now,
@@ -143,13 +143,16 @@ where
             )?;
             let participants = std::iter::once(proposer_agent_id.as_str()).chain(members.iter().map(String::as_str));
             let activity = self.agents.prepare_activity_batch(participants, now, maximum, ctx)?;
-            let materials = self.materials.prepare_normalization(maximum, ctx)?;
-            Ok((alliance, activity, materials))
+            Ok((alliance, activity))
         })?;
         let cause = CausedBy::Action(front.original.id);
         let meta = TickEventMeta { caused_by: Some(&cause), ..stage.module_event_metadata() };
         let event = self.contribute(|ctx| Ok(ctx.wrap_tick_domain_event(meta, original, maximum)?))?;
         let control = self.control;
+        let material_rows = &mut self.materials;
+        let materials = control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| ctx.contribute(|ctx| material_rows.prepare_normalization(maximum, ctx)))
+        })?;
         let agents = &mut self.agents;
         let id = self.commands.stage.as_mut().expect("admitted alliance Stage")
             .append_indexed_alliance_founding_using(control, front.original.id, event, |body| {
