@@ -34,7 +34,7 @@ pub enum DecoderError {
     InvalidTableIndex,
     /// The Huffman coding or its terminal padding is invalid.
     InvalidHuffmanCode,
-    /// The field requires UTF-8, but its bytes cannot be decoded.
+    /// The field bytes fail the codec's UTF-8 or HTTP syntax checks.
     InvalidUtf8,
     /// The indexed status pseudo-header carries an invalid status code.
     InvalidStatusCode,
