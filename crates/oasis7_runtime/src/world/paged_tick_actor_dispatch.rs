@@ -261,16 +261,19 @@ where
         prepared: PreparedActorBody<'_>,
         maximum: usize,
     ) -> Result<PublishedActorResult, PagedActionError> {
-        self.control
-            .with_io(|tx, _, _, _| tx.validate_exact_transaction_identity(&prepared.guard))?;
-        let expansion = self.contribute(|ctx| {
-            ctx.charge_work(2, 0)?;
-            if !front.original.uses_budget(ctx.memory_budget())
-                || !prepared.matches(front, ctx.memory_budget())
-            {
-                return Err(PagedActionError::Invalid("actor outcome source"));
-            }
-            preflight_actor(&self.agents, prepared.event(), maximum, ctx)
+        let expansion = self.control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|tx| {
+                ctx.contribute(|ctx| {
+                    ctx.charge_work(2, 0)?;
+                    tx.validate_exact_transaction_identity(&prepared.guard)?;
+                    if !front.original.uses_budget(ctx.memory_budget())
+                        || !prepared.matches(front, ctx.memory_budget())
+                    {
+                        return Err(PagedActionError::Invalid("actor outcome source"));
+                    }
+                    preflight_actor(&self.agents, prepared.event(), maximum, ctx)
+                })
+            })
         })?;
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;

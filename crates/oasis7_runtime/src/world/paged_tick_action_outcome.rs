@@ -125,13 +125,16 @@ where
         prepared: &PreparedActorBody<'_>,
         maximum: usize,
     ) -> Result<PreparedActionOutcome<'front>, PagedActionError> {
-        self.control
-            .with_io(|tx, _, _, _| tx.validate_exact_transaction_identity(prepared.guard()))?;
-        let reason = self.contribute(|ctx| {
-            ctx.charge_work(2, 0)?;
-            prepared
-                .rejection_for(front, ctx.memory_budget())
-                .ok_or(PagedActionError::Invalid("Actor rejection original front"))
+        let reason = self.control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|tx| {
+                ctx.contribute(|ctx| {
+                    ctx.charge_work(2, 0)?;
+                    tx.validate_exact_transaction_identity(prepared.guard())?;
+                    prepared
+                        .rejection_for(front, ctx.memory_budget())
+                        .ok_or(PagedActionError::Invalid("Actor rejection original front"))
+                })
+            })
         })?;
         self.prepare_outcome(
             front,
