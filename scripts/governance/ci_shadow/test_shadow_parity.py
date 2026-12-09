@@ -63,12 +63,17 @@ class _SharedRealOasis7CiSession:
         cls._had_tool_target_before = (REPO_ROOT / "tools" / "oasis7-ci" / "target").exists()
         work_dir = Path(tempfile.mkdtemp(prefix="oasis7-ci-test-shadow-shared-"))
         atexit.register(shutil.rmtree, work_dir, True)
+        try:
+            res = bootstrap_real_oasis7_ci(
+                REPO_ROOT,
+                work_dir=work_dir,
+                ci_version=CANONICAL_CI_VERSION,
+            )
+        except Exception:
+            shutil.rmtree(work_dir, ignore_errors=True)
+            raise
         cls._work_dir = work_dir
-        cls._result = bootstrap_real_oasis7_ci(
-            REPO_ROOT,
-            work_dir=work_dir,
-            ci_version=CANONICAL_CI_VERSION,
-        )
+        cls._result = res
         return cls._result
 
     @classmethod
@@ -112,6 +117,8 @@ class RealColdBootstrapTests(unittest.TestCase):
         self.assertTrue(boot_metrics["locked_offline"])
         self.assertTrue(boot_metrics["root_target_untouched"])
         self.assertTrue(boot_metrics["within_budget"])
+        self.assertGreater(boot_metrics["bootstrap_child_cpu_seconds"], 0.0)
+        self.assertLessEqual(boot_metrics["bootstrap_child_cpu_seconds"], 40.0)
         self.assertLessEqual(boot_metrics["normalized_4core_bootstrap_seconds"], 10.0)
         self.assertLessEqual(
             boot_metrics["bootstrap_elapsed_seconds"],

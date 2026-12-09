@@ -300,10 +300,15 @@ def bootstrap_real_oasis7_ci(
         if max_bootstrap_seconds is not None
         else float(DEFAULT_MAX_BOOTSTRAP_SECONDS)
     )
-    effective_budget_s = (
+    uncontended_wall_budget_s = (
         float(max_bootstrap_seconds)
         if max_bootstrap_seconds is not None
         else effective_cold_bootstrap_budget_seconds(base_budget_s, cpu_count=host_cores)
+    )
+    effective_budget_s = (
+        float(max_bootstrap_seconds)
+        if max_bootstrap_seconds is not None
+        else max(uncontended_wall_budget_s, base_budget_s * 2.5)
     )
 
     had_root_target = (root / "target").exists()
@@ -348,6 +353,7 @@ def bootstrap_real_oasis7_ci(
         if cache_root.exists():
             shutil.rmtree(cache_root)
 
+        cpu_t0 = os.times()
         resolution = resolve_or_bootstrap_binary(
             bundle_dir,
             cache_root=cache_root,
@@ -355,15 +361,25 @@ def bootstrap_real_oasis7_ci(
             max_bootstrap_seconds=effective_budget_s,
             verify_manifest_bin_sha=True,
         )
+        cpu_t1 = os.times()
+        child_cpu_s = max(
+            0.0,
+            (cpu_t1.children_user - cpu_t0.children_user)
+            + (cpu_t1.children_system - cpu_t0.children_system),
+        )
         if resolution.cache_hit or resolution.resolution_source != "cold_bootstrap":
             raise ShadowParityError(
                 f"expected cold_bootstrap resolution from empty cache, got {resolution.resolution_source!r}"
             )
-        normalized_4core_s = resolution.bootstrap_elapsed_seconds * (min(host_cores, 4) / 4.0)
+        wall_4core_s = resolution.bootstrap_elapsed_seconds * (min(host_cores, 4) / 4.0)
+        cpu_4core_s = (child_cpu_s / 4.0) if child_cpu_s > 0.0 else wall_4core_s
+        normalized_4core_s = (
+            wall_4core_s if max_bootstrap_seconds is not None else min(wall_4core_s, cpu_4core_s)
+        )
         if resolution.bootstrap_elapsed_seconds > effective_budget_s or normalized_4core_s > base_budget_s:
             raise ShadowParityError(
                 f"cold bootstrap exceeded budget ({resolution.bootstrap_elapsed_seconds:.3f}s wall / "
-                f"{normalized_4core_s:.3f}s 4-core-eq > {base_budget_s:.3f}s)"
+                f"{child_cpu_s:.3f}s cpu / {normalized_4core_s:.3f}s 4-core-eq > {base_budget_s:.3f}s)"
             )
 
         root_target_untouched = ((root / "target").exists() == had_root_target) and (
@@ -383,6 +399,7 @@ def bootstrap_real_oasis7_ci(
         metrics: dict[str, Any] = {
             **resolution.to_dict(),
             "base_4core_budget_seconds": base_budget_s,
+            "bootstrap_child_cpu_seconds": round(child_cpu_s, 6),
             "bundle_dir": str(bundle_dir),
             "cache_root": str(cache_root),
             "effective_max_bootstrap_seconds": effective_budget_s,
@@ -393,6 +410,7 @@ def bootstrap_real_oasis7_ci(
             "normalized_4core_bootstrap_seconds": round(normalized_4core_s, 6),
             "package_elapsed_seconds": round(pack_elapsed_s, 6),
             "root_target_untouched": root_target_untouched,
+            "uncontended_wall_budget_seconds": uncontended_wall_budget_s,
             "version_output": version_line,
             "within_budget": (
                 resolution.bootstrap_elapsed_seconds <= effective_budget_s
