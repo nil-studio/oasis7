@@ -52,6 +52,9 @@ pub mod incremental_cognition_lifecycle_row_v2;
 // dark: #8600
 pub mod incremental_cognition_proof_binding;
 #[cfg(not(target_arch = "wasm32"))]
+// dark: #8600
+pub mod incremental_cognition_proof_ledger_genesis;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_cognition_read;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_delivery_cursor;
