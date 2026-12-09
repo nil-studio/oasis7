@@ -62,45 +62,49 @@ impl Header<Option<HeaderName>> {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum HeaderKind {
+    Ordinary,
+    Authority,
+    Method,
+    Scheme,
+    Path,
+    Protocol,
+    Status,
+}
+
+pub(crate) fn classify_name(name: &[u8]) -> Result<HeaderKind, DecoderError> {
+    let (first, remaining) = name
+        .split_first()
+        .ok_or(DecoderError::NeedMore(NeedMore::UnexpectedEndOfStream))?;
+    if *first != b':' {
+        return Ok(HeaderKind::Ordinary);
+    }
+    match remaining {
+        b"authority" => Ok(HeaderKind::Authority),
+        b"method" => Ok(HeaderKind::Method),
+        b"scheme" => Ok(HeaderKind::Scheme),
+        b"path" => Ok(HeaderKind::Path),
+        b"protocol" => Ok(HeaderKind::Protocol),
+        b"status" => Ok(HeaderKind::Status),
+        _ => Err(DecoderError::InvalidPseudoheader),
+    }
+}
+
 impl Header {
     pub fn new(name: Bytes, value: Bytes) -> Result<Header, DecoderError> {
-        if name.is_empty() {
-            return Err(DecoderError::NeedMore(NeedMore::UnexpectedEndOfStream));
-        }
-        if name[0] == b':' {
-            match &name[1..] {
-                b"authority" => {
-                    let value = BytesStr::try_from(value)?;
-                    Ok(Header::Authority(value))
-                }
-                b"method" => {
-                    let method = Method::from_bytes(&value)?;
-                    Ok(Header::Method(method))
-                }
-                b"scheme" => {
-                    let value = BytesStr::try_from(value)?;
-                    Ok(Header::Scheme(value))
-                }
-                b"path" => {
-                    let value = BytesStr::try_from(value)?;
-                    Ok(Header::Path(value))
-                }
-                b"protocol" => {
-                    let value = Protocol::try_from(value)?;
-                    Ok(Header::Protocol(value))
-                }
-                b"status" => {
-                    let status = StatusCode::from_bytes(&value)?;
-                    Ok(Header::Status(status))
-                }
-                _ => Err(DecoderError::InvalidPseudoheader),
-            }
-        } else {
-            // HTTP/2 requires lower case header names
-            let name = HeaderName::from_lowercase(&name)?;
-            let value = HeaderValue::from_maybe_shared(value)?;
-
-            Ok(Header::Field { name, value })
+        match classify_name(&name)? {
+            HeaderKind::Ordinary => Ok(Header::Field {
+                // HTTP/2 requires lower case header names.
+                name: HeaderName::from_lowercase(&name)?,
+                value: HeaderValue::from_maybe_shared(value)?,
+            }),
+            HeaderKind::Authority => Ok(Header::Authority(BytesStr::try_from(value)?)),
+            HeaderKind::Method => Ok(Header::Method(Method::from_bytes(&value)?)),
+            HeaderKind::Scheme => Ok(Header::Scheme(BytesStr::try_from(value)?)),
+            HeaderKind::Path => Ok(Header::Path(BytesStr::try_from(value)?)),
+            HeaderKind::Protocol => Ok(Header::Protocol(Protocol::try_from(value)?)),
+            HeaderKind::Status => Ok(Header::Status(StatusCode::from_bytes(&value)?)),
         }
     }
 
