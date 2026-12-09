@@ -12,7 +12,9 @@ from unittest.mock import patch
 
 
 SCRIPTS = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location("git_diff_whitespace", SCRIPTS / "check-git-diff-whitespace.py")
+SPEC = importlib.util.spec_from_file_location(
+    "git_diff_whitespace", SCRIPTS / "check-governance-hygiene-whitespace.py",
+)
 assert SPEC and SPEC.loader
 CHECKER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CHECKER)
