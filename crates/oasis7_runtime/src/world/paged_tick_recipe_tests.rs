@@ -1,15 +1,18 @@
 use super::super::build_factory::tests::{POOL_SIZE, with_frame};
+use super::super::rule_frame::TickRulePrefix;
 use super::*;
+use crate::world::capability_authorization_command_stage::RawCommandWorker;
 use crate::{Action, FactoryProductionStatus, MaterialStack, RejectReason, World, WorldEventBody};
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
 use oasis7_proto::memory_budget::MemoryClass;
 use oasis7_wasm_abi::{FactoryModuleSpec, RecipeExecutionPlan};
+use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::{
     agent_cell::AgentCell,
     agent_state::AgentState,
     state::{FactoryProductionState, FactoryState},
 };
-use std::{cell::Cell, collections::BTreeMap};
+use std::{cell::Cell, collections::BTreeMap, path::Path, sync::atomic::AtomicBool};
 
 const BUILDER: &str = "recipe-builder";
 const FACTORY: &str = "recipe-factory";
@@ -390,6 +393,117 @@ fn recipe_admission_reads_the_stage_after_same_tick_factory_retirement() {
                     ..
                 } if notes[0].contains("recipe stage gate denied")
             ));
+        },
+    );
+}
+
+#[test]
+fn selected_recipe_publishes_native_result_and_next_path_reads_latest() {
+    let mut source = fixture();
+    source.state.material_ledgers.insert(
+        MaterialLedgerId::site("input"),
+        BTreeMap::from([("ore".into(), 4)]),
+    );
+    source.submit_action(Action::MoveAgent {
+        agent_id: BUILDER.into(),
+        to: GeoPos::new(2, 0, 0),
+    });
+    source.submit_action(schedule(true, 2));
+    let treasury = source.state.resources.clone();
+    let mut hot = source.clone();
+
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-recipe-rule-module")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAX as u64,
+                    max_request_bytes: MAX as u64,
+                    max_output_bytes: MAX as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAX,
+            };
+            for index in 0..2 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let settled = if index == 0 {
+                    frame
+                        .settle_rule_override_for_test(&front, schedule(true, 2), &treasury, MAX)
+                        .unwrap()
+                } else {
+                    frame
+                        .run_and_settle_front_rule(
+                            &front,
+                            TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer,
+                            },
+                            &mut worker,
+                            &[],
+                            MAX,
+                        )
+                        .unwrap_or_else(|_| panic!("native recipe Rule admission"))
+                };
+                let envelope = frame.admitted_rule_action(&front, &settled).unwrap();
+                if index == 0 {
+                    hot.record_action_override(
+                        crate::ActionOverrideRecord {
+                            action_id: front.original.id,
+                            original_action: front.original.action.clone(),
+                            override_action: schedule(true, 2),
+                        },
+                        Some(crate::CausedBy::Action(front.original.id)),
+                    )
+                    .unwrap();
+                }
+                let expected = hot.action_to_event(envelope).unwrap();
+                hot.preflight_domain_event(&expected).unwrap();
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let id = hot
+                    .append_event(expected, Some(crate::CausedBy::Action(front.original.id)))
+                    .unwrap();
+                let actual = frame
+                    .publish_recipe_start(&front, settled, MAX)
+                    .unwrap()
+                    .unwrap();
+                let events = frame
+                    .commands
+                    .stage
+                    .as_ref()
+                    .unwrap()
+                    .indexed_lifecycle_fields_for_test()
+                    .2;
+                assert_eq!(events[actual.index].id, id);
+                assert_eq!(actual.id, id);
+                assert_eq!(events, hot.journal.events.as_slice());
+                assert_eq!(
+                    frame.factories.recipes.pending_len(),
+                    hot.state.pending_recipe_jobs.len()
+                );
+                frame
+                    .contribute(|ctx| {
+                        assert_eq!(
+                            frame.agents.build_actor_electricity(BUILDER, ctx)?,
+                            hot.state.agents[BUILDER]
+                                .state
+                                .resources
+                                .get(ResourceKind::Electricity)
+                        );
+                        Ok(())
+                    })
+                    .unwrap();
+            }
+            assert_eq!(hot.state.pending_recipe_jobs.len(), 1);
+            assert_eq!(
+                hot.state.completed_logistics_paths["path"].remaining_recipe_amount,
+                1
+            );
         },
     );
 }

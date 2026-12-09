@@ -1348,14 +1348,19 @@ impl<'storage> ClientHelloExtensionStream<'storage> {
 
     fn check_duplicate(&mut self, typ: ExtensionType) -> Result<(), InvalidMessage> {
         let id = u16::from(typ);
-        let byte = &mut self.seen[usize::from(id / 8)];
-        let bit = 1 << (id % 8);
-        if *byte & bit != 0 {
+        if !insert_hello_codepoint(self.seen, id) {
             return Err(InvalidMessage::DuplicateExtension(id));
         }
-        *byte |= bit;
         Ok(())
     }
+}
+
+fn insert_hello_codepoint(seen: &mut [u8; CLIENT_HELLO_EXTENSION_BITMAP_BYTES], id: u16) -> bool {
+    let byte = &mut seen[usize::from(id / 8)];
+    let bit = 1 << (id % 8);
+    let inserted = *byte & bit == 0;
+    *byte |= bit;
+    inserted
 }
 
 /// Streaming validator for ClientHello extensions whose values reduce to flags.
@@ -1456,6 +1461,396 @@ impl ClientHelloFlagExtension {
             return Err(InvalidMessage::TrailingData("ClientExtensions"));
         }
         Ok(value)
+    }
+}
+
+#[cfg(feature = "ring")]
+pub use bounded_ring_hello_lists::{
+    RingClientHelloGroups, RingClientHelloKeyShare, RingClientHelloKeyShares,
+    RingClientHelloSignatures, RingGroupDecoder, RingKeyShareDecoder, RingSignatureDecoder,
+};
+
+#[cfg(feature = "ring")]
+mod bounded_ring_hello_lists {
+    use super::*;
+    use crate::crypto::ring::{sign::TLS13_SIGNING_SCHEMES, DEFAULT_KX_GROUPS};
+
+    const GROUPS: usize = DEFAULT_KX_GROUPS.len();
+    // The largest public key encoding among stock Ring TLS 1.3 groups is secp384r1.
+    // Shorter shapes still go through the regular selected group's validation.
+    const MAX_KEY_SHARE: usize = 97;
+
+    fn group_slot(group: NamedGroup) -> Option<usize> {
+        DEFAULT_KX_GROUPS.iter().position(|candidate| {
+            candidate.name() == group && candidate.usable_for_version(ProtocolVersion::TLSv1_3)
+        })
+    }
+
+    struct U16List {
+        remaining_body: usize,
+        length: [u8; 2],
+        length_bytes: usize,
+        remaining_items: Option<usize>,
+        failure: Option<InvalidMessage>,
+    }
+
+    impl U16List {
+        fn new(body_len: usize) -> Self {
+            Self {
+                remaining_body: body_len,
+                length: [0; 2],
+                length_bytes: 0,
+                remaining_items: None,
+                failure: None,
+            }
+        }
+
+        fn begin<T: TlsListElement>(&mut self, input: &mut &[u8]) -> Result<bool, InvalidMessage> {
+            if let Some(error) = self.failure {
+                return Err(error);
+            }
+            if input.len() > self.remaining_body {
+                return Err(InvalidMessage::TrailingData("ClientExtensions"));
+            }
+            if self.remaining_items.is_some() {
+                return Ok(true);
+            }
+            let count = copy_hello_prefix(&mut self.length[self.length_bytes..], input);
+            self.length_bytes += count;
+            self.remaining_body -= count;
+            if self.length_bytes < self.length.len() && self.remaining_body != 0 {
+                return Ok(false);
+            }
+            let len = T::SIZE_LEN.read(&mut Reader::init(&self.length[..self.length_bytes]))?;
+            self.remaining_items = Some(checked_hello_list_len(len, self.remaining_body)?);
+            Ok(true)
+        }
+
+        fn remaining(&self) -> usize {
+            self.remaining_items.unwrap_or(0)
+        }
+
+        fn take<'a>(&mut self, input: &mut &'a [u8], max: usize) -> &'a [u8] {
+            let count = self.remaining().min(max).min(input.len());
+            let (bytes, rest) = input.split_at(count);
+            *input = rest;
+            self.remaining_items = Some(self.remaining() - count);
+            self.remaining_body -= count;
+            bytes
+        }
+
+        fn remember(
+            &mut self,
+            result: Result<(), InvalidMessage>,
+        ) -> Result<(), InvalidMessage> {
+            if let Err(error) = result {
+                self.failure = Some(error);
+            }
+            result
+        }
+
+        fn finish(&self) -> Result<(), InvalidMessage> {
+            if let Some(error) = self.failure {
+                return Err(error);
+            }
+            match self.remaining_items {
+                None if self.remaining_body == 0 => Err(InvalidMessage::MissingData("u16")),
+                None => Err(InvalidMessage::MessageTooShort),
+                Some(0) if self.remaining_body == 0 => Ok(()),
+                Some(0) => Err(InvalidMessage::TrailingData("ClientExtensions")),
+                Some(_) => Err(InvalidMessage::MessageTooShort),
+            }
+        }
+    }
+
+    struct EnumOffers {
+        list: U16List,
+        first: Option<u8>,
+        ordinal: u16,
+    }
+
+    impl EnumOffers {
+        fn new(body_len: usize) -> Self {
+            Self {
+                list: U16List::new(body_len),
+                first: None,
+                ordinal: 0,
+            }
+        }
+
+        fn push<T: TlsListElement + for<'a> Codec<'a>>(
+            &mut self,
+            input: &[u8],
+            record: impl FnMut(T, u16),
+        ) -> Result<(), InvalidMessage> {
+            let result = self.advance::<T>(input, record);
+            self.list.remember(result)
+        }
+
+        fn advance<T: TlsListElement + for<'a> Codec<'a>>(
+            &mut self,
+            mut input: &[u8],
+            mut record: impl FnMut(T, u16),
+        ) -> Result<(), InvalidMessage> {
+            if !self.list.begin::<T>(&mut input)? {
+                return Ok(());
+            }
+            for &octet in self.list.take(&mut input, usize::MAX) {
+                if let Some(first) = self.first.take() {
+                    let offered = T::read_bytes(&[first, octet])?;
+                    self.ordinal += 1;
+                    record(offered, self.ordinal);
+                } else {
+                    self.first = Some(octet);
+                }
+            }
+            if self.list.remaining() == 0 {
+                if let Some(first) = self.first {
+                    T::read_bytes(&[first])?;
+                }
+                return self.list.finish();
+            }
+            Ok(())
+        }
+    }
+
+    /// The first client offer of each stock Ring TLS 1.3 exchange group.
+    pub struct RingClientHelloGroups {
+        first: [u16; GROUPS],
+    }
+
+    impl RingClientHelloGroups {
+        /// Constructs the incremental supported-groups decoder for the extension's body.
+        pub fn decoder(body_len: usize) -> RingGroupDecoder {
+            RingGroupDecoder {
+                offers: EnumOffers::new(body_len),
+                groups: Self { first: [0; GROUPS] },
+            }
+        }
+
+        /// Returns the original zero-based position of a stock Ring group.
+        pub fn first_offer(&self, group: NamedGroup) -> Option<usize> {
+            self.first[group_slot(group)?]
+                .checked_sub(1)
+                .map(usize::from)
+        }
+    }
+
+    /// Incremental decoder for the ClientHello supported-groups list.
+    pub struct RingGroupDecoder {
+        offers: EnumOffers,
+        groups: RingClientHelloGroups,
+    }
+
+    impl RingGroupDecoder {
+        /// Consumes a fragment of the supported-groups extension body.
+        /// Any encoding error is terminal.
+        pub fn push(&mut self, input: &[u8]) -> Result<(), InvalidMessage> {
+            let groups = &mut self.groups;
+            self.offers.push::<NamedGroup>(input, |group, ordinal| {
+                if let Some(slot) = group_slot(group).filter(|slot| groups.first[*slot] == 0) {
+                    groups.first[slot] = ordinal;
+                }
+            })
+        }
+
+        /// Returns the supported-group positions after consuming the entire body.
+        pub fn finish(self) -> Result<RingClientHelloGroups, InvalidMessage> {
+            self.offers.list.finish()?;
+            Ok(self.groups)
+        }
+    }
+
+    /// Client membership facts for stock Ring TLS 1.3 signing schemes.
+    pub struct RingClientHelloSignatures {
+        offered: [bool; TLS13_SIGNING_SCHEMES.len()],
+    }
+
+    impl RingClientHelloSignatures {
+        /// Constructs the incremental signature-schemes decoder for the extension's body.
+        pub fn decoder(body_len: usize) -> RingSignatureDecoder {
+            RingSignatureDecoder {
+                offers: EnumOffers::new(body_len),
+                signatures: Self {
+                    offered: [false; TLS13_SIGNING_SCHEMES.len()],
+                },
+            }
+        }
+
+        /// Whether the client offered this stock Ring TLS 1.3 signing scheme.
+        pub fn offered(&self, scheme: SignatureScheme) -> bool {
+            TLS13_SIGNING_SCHEMES
+                .iter()
+                .zip(self.offered)
+                .any(|(candidate, offered)| *candidate == scheme && offered)
+        }
+    }
+
+    /// Incremental decoder for the ClientHello signature-schemes list.
+    pub struct RingSignatureDecoder {
+        offers: EnumOffers,
+        signatures: RingClientHelloSignatures,
+    }
+
+    impl RingSignatureDecoder {
+        /// Consumes a fragment of the signature-schemes extension body.
+        /// Any encoding error is terminal.
+        pub fn push(&mut self, input: &[u8]) -> Result<(), InvalidMessage> {
+            let signatures = &mut self.signatures;
+            self.offers.push::<SignatureScheme>(input, |scheme, _| {
+                if let Some(slot) = TLS13_SIGNING_SCHEMES
+                    .iter()
+                    .position(|candidate| *candidate == scheme)
+                {
+                    signatures.offered[slot] = true;
+                }
+            })
+        }
+
+        /// Returns signing-scheme membership after consuming the entire body.
+        pub fn finish(self) -> Result<RingClientHelloSignatures, InvalidMessage> {
+            self.offers.list.finish()?;
+            Ok(self.signatures)
+        }
+    }
+
+    /// The first share provided by the client for a stock Ring exchange group.
+    pub enum RingClientHelloKeyShare<'a> {
+        /// The client did not provide a share for the group.
+        Absent,
+        /// The original key bytes, still subject to ordinary selected-group validation.
+        Bytes(&'a [u8]),
+        /// An encoding larger than any stock Ring group can use.
+        Oversized(usize),
+    }
+
+    /// First shares for the stock Ring groups and the deferred duplicate check.
+    pub struct RingClientHelloKeyShares {
+        lengths: [u16; GROUPS],
+        bytes: [[u8; MAX_KEY_SHARE]; GROUPS],
+        duplicate: bool,
+    }
+
+    impl RingClientHelloKeyShares {
+        /// Returns the first share for the group, distinguishing absence from an invalid large encoding.
+        pub fn share(&self, group: NamedGroup) -> RingClientHelloKeyShare<'_> {
+            let Some(slot) = group_slot(group) else {
+                return RingClientHelloKeyShare::Absent;
+            };
+            match usize::from(self.lengths[slot]) {
+                0 => RingClientHelloKeyShare::Absent,
+                len if len > MAX_KEY_SHARE => RingClientHelloKeyShare::Oversized(len),
+                len => RingClientHelloKeyShare::Bytes(&self.bytes[slot][..len]),
+            }
+        }
+
+        /// Whether any group was repeated, including groups unsupported by this provider.
+        pub fn has_duplicate_groups(&self) -> bool {
+            self.duplicate
+        }
+    }
+
+    /// Incremental ClientHello KeyShare decoder using a distinct caller-owned group bitmap.
+    pub struct RingKeyShareDecoder<'storage> {
+        list: U16List,
+        seen: &'storage mut [u8; CLIENT_HELLO_EXTENSION_BITMAP_BYTES],
+        shares: RingClientHelloKeyShares,
+        header: [u8; 4],
+        header_bytes: usize,
+        body: Option<ShareBody>,
+    }
+
+    struct ShareBody {
+        len: usize,
+        received: usize,
+        retained_slot: Option<usize>,
+    }
+
+    impl<'storage> RingKeyShareDecoder<'storage> {
+        /// Starts decoding a KeyShare extension with its exact declared length and a reset group bitmap.
+        pub fn new(
+            body_len: usize,
+            seen: &'storage mut [u8; CLIENT_HELLO_EXTENSION_BITMAP_BYTES],
+        ) -> Self {
+            seen.fill(0);
+            Self {
+                list: U16List::new(body_len),
+                seen,
+                shares: RingClientHelloKeyShares {
+                    lengths: [0; GROUPS],
+                    bytes: [[0; MAX_KEY_SHARE]; GROUPS],
+                    duplicate: false,
+                },
+                header: [0; 4],
+                header_bytes: 0,
+                body: None,
+            }
+        }
+
+        /// Consumes a KeyShare fragment. Any encoding error is terminal.
+        pub fn push(&mut self, input: &[u8]) -> Result<(), InvalidMessage> {
+            let result = self.advance(input);
+            self.list.remember(result)
+        }
+
+        fn advance(&mut self, mut input: &[u8]) -> Result<(), InvalidMessage> {
+            if !self.list.begin::<KeyShareEntry>(&mut input)? {
+                return Ok(());
+            }
+            while self.list.remaining() != 0 && !input.is_empty() {
+                if let Some(body) = &mut self.body {
+                    let bytes = self.list.take(&mut input, body.len - body.received);
+                    let end = body.received + bytes.len();
+                    if let Some(slot) = body.retained_slot {
+                        self.shares.bytes[slot][body.received..end].copy_from_slice(bytes);
+                    }
+                    body.received = end;
+                    if end == body.len {
+                        self.body = None;
+                    }
+                } else {
+                    self.read_share_header(&mut input)?;
+                }
+            }
+            if self.list.remaining() == 0 {
+                return self.list.finish();
+            }
+            Ok(())
+        }
+
+        fn read_share_header(&mut self, input: &mut &[u8]) -> Result<(), InvalidMessage> {
+            let bytes = self.list.take(input, self.header.len() - self.header_bytes);
+            let end = self.header_bytes + bytes.len();
+            self.header[self.header_bytes..end].copy_from_slice(bytes);
+            self.header_bytes = end;
+            if end < self.header.len() && self.list.remaining() != 0 {
+                return Ok(());
+            }
+
+            let mut reader = Reader::init(&self.header[..end]);
+            let group = NamedGroup::read(&mut reader)?;
+            let len = PayloadU16::<NonEmpty>::read_length(&mut reader)?;
+            checked_hello_list_len(len, self.list.remaining())?;
+            let first = insert_hello_codepoint(self.seen, u16::from(group));
+            self.shares.duplicate |= !first;
+            let slot = group_slot(group).filter(|_| first);
+            if let Some(slot) = slot {
+                self.shares.lengths[slot] = len as u16;
+            }
+            self.header_bytes = 0;
+            self.body = Some(ShareBody {
+                len,
+                received: 0,
+                retained_slot: slot.filter(|_| len <= MAX_KEY_SHARE),
+            });
+            Ok(())
+        }
+
+        /// Returns retained shares only after syntax validation. Duplicate-group policy remains deferred.
+        pub fn finish(self) -> Result<RingClientHelloKeyShares, InvalidMessage> {
+            self.list.finish()?;
+            Ok(self.shares)
+        }
     }
 }
 
@@ -3881,6 +4276,210 @@ fn low_quality_integer_hash(mut x: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_ring_offer_lists_keep_the_first_encoding_error() {
+        let malformed_group = [0, 1, 0];
+        let expected = Vec::<NamedGroup>::read_bytes(&malformed_group).err().unwrap();
+        let mut groups = RingClientHelloGroups::decoder(malformed_group.len());
+        ::core::assert_eq!(groups.push(&malformed_group), Err(expected));
+        ::core::assert_eq!(groups.push(&[]), Err(expected));
+        ::core::assert_eq!(groups.finish().err(), Some(expected));
+
+        let malformed_share = [0, 2, 0, 0];
+        let expected = Vec::<KeyShareEntry>::read_bytes(&malformed_share).err().unwrap();
+        let mut seen = [0; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
+        let mut shares = RingKeyShareDecoder::new(malformed_share.len(), &mut seen);
+        ::core::assert_eq!(shares.push(&malformed_share), Err(expected));
+        ::core::assert_eq!(shares.push(&[]), Err(expected));
+        ::core::assert_eq!(shares.finish().err(), Some(expected));
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_group_and_signer_offers_keep_real_ring_choices() {
+        let mut groups = Vec::from([NamedGroup::Unknown(0xfafa); 32_490]);
+        groups.extend([
+            NamedGroup::secp384r1,
+            NamedGroup::X25519,
+            NamedGroup::secp384r1,
+        ]);
+        let groups_wire = groups.get_encoding();
+        let mut signatures = Vec::from([SignatureScheme::Unknown(0xfafa); 32_490]);
+        signatures.extend([
+            SignatureScheme::RSA_PSS_SHA512,
+            SignatureScheme::RSA_PKCS1_SHA256,
+            SignatureScheme::ECDSA_NISTP384_SHA384,
+            SignatureScheme::ED25519,
+        ]);
+        let signatures_wire = signatures.get_encoding();
+        for width in [1, 2, 3, 7, 129, groups_wire.len()] {
+            let mut supported = RingClientHelloGroups::decoder(groups_wire.len());
+            for chunk in groups_wire.chunks(width) {
+                supported.push(chunk).unwrap();
+            }
+            let supported = supported.finish().unwrap();
+            for group in crate::crypto::ring::DEFAULT_KX_GROUPS {
+                ::core::assert_eq!(
+                    supported.first_offer(group.name()),
+                    groups.iter().position(|g| *g == group.name())
+                );
+            }
+            ::core::assert_eq!(supported.first_offer(NamedGroup::Unknown(0xfafa)), None);
+
+            let mut reducer = RingClientHelloSignatures::decoder(signatures_wire.len());
+            for chunk in signatures_wire.chunks(width) {
+                reducer.push(chunk).unwrap();
+            }
+            let retained = reducer.finish().unwrap();
+            for scheme in crate::crypto::ring::sign::TLS13_SIGNING_SCHEMES {
+                ::core::assert_eq!(retained.offered(scheme), signatures.contains(&scheme));
+            }
+            ::core::assert!(!retained.offered(SignatureScheme::RSA_PKCS1_SHA256));
+            ::core::assert!(!retained.offered(SignatureScheme::Unknown(0xfafa)));
+        }
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_group_and_signature_malformed_widths_match_original_codecs() {
+        let inputs: &[&[u8]] = &[
+            &[],
+            &[0],
+            &[0, 0],
+            &[0, 2, 0xff],
+            &[0, 1, 0xff, 0xff],
+            &[0, 2, 0xff, 0xff, 0],
+            &[0, 3, 0xff, 0xff, 0xff],
+            &[0, 2, 0xff, 0xff],
+        ];
+        for input in inputs {
+            let mut original = Reader::init(input);
+            let groups_error = Vec::<NamedGroup>::read(&mut original)
+                .and_then(|_| original.expect_empty("ClientExtensions"))
+                .err();
+            let mut original = Reader::init(input);
+            let sig_error = Vec::<SignatureScheme>::read(&mut original)
+                .and_then(|_| original.expect_empty("ClientExtensions"))
+                .err();
+            for width in 1..=input.len() + 1 {
+                let mut groups = RingClientHelloGroups::decoder(input.len());
+                let group_result = input
+                    .chunks(width)
+                    .try_for_each(|chunk| groups.push(chunk))
+                    .and_then(|_| groups.finish())
+                    .err();
+                ::core::assert_eq!(group_result, groups_error);
+                let mut sig = RingClientHelloSignatures::decoder(input.len());
+                let signature_result = input
+                    .chunks(width)
+                    .try_for_each(|chunk| sig.push(chunk))
+                    .and_then(|_| sig.finish())
+                    .err();
+                ::core::assert_eq!(signature_result, sig_error);
+            }
+        }
+    }
+
+    #[cfg(feature = "ring")]
+    fn decode_ring_key_shares(
+        input: &[u8],
+        width: usize,
+    ) -> Result<RingClientHelloKeyShares, InvalidMessage> {
+        let mut bitmap = [0xff; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
+        let mut reader = RingKeyShareDecoder::new(input.len(), &mut bitmap);
+        for chunk in input.chunks(width) {
+            reader.push(chunk)?;
+        }
+        reader.finish()
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_key_shares_keep_stock_wires_and_defer_duplicates_for_all_groups() {
+        let mut entries = Vec::new();
+        for group in crate::crypto::ring::DEFAULT_KX_GROUPS {
+            let exchange = group.start().unwrap();
+            entries.push(KeyShareEntry::new(
+                group.name(),
+                exchange.pub_key().to_vec(),
+            ));
+            let mut oversized = exchange.pub_key().to_vec();
+            oversized.resize(98, 0);
+            ::core::assert!(::core::matches!(
+                exchange.complete(&oversized),
+                Err(crate::Error::PeerMisbehaved(crate::PeerMisbehaved::InvalidKeyShare))
+            ));
+        }
+        let mut wire = entries.get_encoding();
+        for width in 1..=wire.len() + 1 {
+            let shares = decode_ring_key_shares(&wire, width).unwrap();
+            ::core::assert!(!shares.has_duplicate_groups());
+            for entry in &entries {
+                ::core::assert!(
+                    ::core::matches!(shares.share(entry.group), RingClientHelloKeyShare::Bytes(bytes)
+                    if bytes == entry.payload.0.as_slice())
+                );
+            }
+        }
+
+        entries = Vec::from([
+            KeyShareEntry::new(NamedGroup::Unknown(0xffff), Vec::from([0xff; 60_000])),
+            KeyShareEntry::new(NamedGroup::X25519, Vec::from([0x42; 1_028])),
+            KeyShareEntry::new(NamedGroup::secp256r1, Vec::from([0x12, 0x34])),
+            KeyShareEntry::new(NamedGroup::Unknown(0xffff), Vec::from([0x42])),
+            KeyShareEntry::new(NamedGroup::secp256r1, Vec::from([0x84])),
+        ]);
+        wire = entries.get_encoding();
+        let shares = decode_ring_key_shares(&wire, 23).unwrap();
+        ::core::assert!(shares.has_duplicate_groups());
+        ::core::assert!(::core::matches!(
+            shares.share(NamedGroup::secp384r1),
+            RingClientHelloKeyShare::Absent
+        ));
+        ::core::assert!(::core::matches!(
+            shares.share(NamedGroup::X25519),
+            RingClientHelloKeyShare::Oversized(1_028)
+        ));
+        ::core::assert!(::core::matches!(
+            shares.share(NamedGroup::secp256r1),
+            RingClientHelloKeyShare::Bytes(&[0x12, 0x34])
+        ));
+        ::core::assert!(::core::matches!(
+            shares.share(NamedGroup::Unknown(0xffff)),
+            RingClientHelloKeyShare::Absent
+        ));
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_key_share_syntax_errors_match_original_before_deferred_duplicates() {
+        let inputs: &[&[u8]] = &[
+            &[],
+            &[0],
+            &[0, 0],
+            &[0, 0, 0xff],
+            &[0, 2, 0xff],
+            &[0, 1, 0xff],
+            &[0, 2, 0, 0x1d],
+            &[0, 3, 0, 0x1d, 0],
+            &[0, 4, 0, 0x1d, 0, 0],
+            &[0, 5, 0, 0x1d, 0, 2, 0x42],
+            &[
+                0, 14, 0xff, 0xff, 0, 1, 0, 0xff, 0xff, 0, 1, 0, 0, 0x1d, 0, 0,
+            ],
+        ];
+        for input in inputs {
+            let mut reader = Reader::init(input);
+            let expected = Vec::<KeyShareEntry>::read(&mut reader)
+                .and_then(|_| reader.expect_empty("ClientExtensions"))
+                .err();
+            for width in 1..=input.len() + 1 {
+                ::core::assert_eq!(decode_ring_key_shares(input, width).err(), expected);
+            }
+        }
+    }
 
     fn extension_wire(fields: &[(u16, &[u8])]) -> Vec<u8> {
         let mut wire = Vec::from([0, 0]);

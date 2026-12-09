@@ -56,29 +56,17 @@ fn unchanged_scheduler() -> World {
 
 #[test]
 fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
-    for (case, tick, capacity, wake_changes) in [
-        (60, 2, 2, true),
-        (61, 2, 1, true),
-        (62, 1, 0, true),
-        (63, 2, 1, false),
-        (64, 2, 2, true),
-        (65, 2, 2, true),
-        (66, 2, 2, true),
-        (67, u64::MAX, 2, true),
-    ] {
-        let memory = MemoryBudget::new(128 << 20, 0).unwrap();
-        let pages = pages(&memory);
-        let base = if wake_changes {
-            mixed_world(false)
-        } else {
-            unchanged_scheduler()
-        };
-        let mut expected = base.clone();
-        expected
-            .expire_cognition_continuations_at_tick(tick)
-            .unwrap();
-        let mut roots = genesis(&base.cognition, &pages);
-        roots.simulation_tick = if case == 67 { u64::MAX } else { tick - 1 };
+    let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+    let pages = pages(&memory);
+    let mixed = mixed_world(false);
+    let unchanged = unchanged_scheduler();
+    let mixed_roots = genesis(&mixed.cognition, &pages);
+    let unchanged_roots = genesis(&unchanged.cognition, &pages);
+
+    // RootSets with different authentic prior clocks still need independent
+    // Current qualifications, even when their actual raw field trees match.
+    let qualify = |base: &World, mut roots: RootSetV1, tick: u64| {
+        roots.simulation_tick = if tick == u64::MAX { u64::MAX } else { tick - 1 };
         let mut io = quota();
         let mut read_keys = keys();
         let family = qualify_cognition_current_state_v1(
@@ -107,6 +95,38 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
             &mut 1000,
         )
         .unwrap();
+        let mut expected = base.clone();
+        expected
+            .expire_cognition_continuations_at_tick(tick)
+            .unwrap();
+        (expected, roots, io, read_keys, family)
+    };
+    let mixed_due = qualify(&mixed, mixed_roots.clone(), 2);
+    let mixed_pending = qualify(&mixed, mixed_roots.clone(), 1);
+    let mixed_saturated = qualify(&mixed, mixed_roots, u64::MAX);
+    let unchanged_due = qualify(&unchanged, unchanged_roots, 2);
+
+    for (case, tick, capacity, wake_changes) in [
+        (60, 2, 2, true),
+        (61, 2, 1, true),
+        (62, 1, 0, true),
+        (63, 2, 1, false),
+        (64, 2, 2, true),
+        (65, 2, 2, true),
+        (66, 2, 2, true),
+        (67, u64::MAX, 2, true),
+    ] {
+        let (base, qualified) = match (wake_changes, tick) {
+            (true, 1) => (&mixed, &mixed_pending),
+            (true, u64::MAX) => (&mixed, &mixed_saturated),
+            (true, _) => (&mixed, &mixed_due),
+            (false, _) => (&unchanged, &unchanged_due),
+        };
+        let (expected, roots, io, read_keys, family) = qualified;
+        // Keep each independent overlay at the same remaining allowances as
+        // its paid Current qualification left the original execution fixture.
+        let mut io = io.clone();
+        let mut read_keys = read_keys.clone();
         let parent = parent(roots.clone());
         let live = parent.fence().unwrap();
         let mut tx = ExecutionTransaction::begin(
@@ -135,7 +155,7 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
             cancelled: || false,
         };
         let request = CognitionTickOriginalsRequestV1 {
-            current: &family,
+            current: family,
             latest_scheduler: None,
             latest_continuations: None,
             scheduler_heap_bytes: 1 << 20,
@@ -180,7 +200,7 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
         }
         let pair = prepare_expiry_fields(
             &original,
-            &roots,
+            roots,
             overlay.transaction,
             &live,
             8 << 20,
@@ -249,7 +269,7 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
         let guard = overlay.transaction.guard();
         let verified = read_cognition_tick_originals_v1(
             CognitionTickOriginalsRequestV1 {
-                current: &family,
+                current: family,
                 latest_scheduler: written.scheduler(),
                 latest_continuations: Some(written.continuations()),
                 scheduler_heap_bytes: 1 << 20,

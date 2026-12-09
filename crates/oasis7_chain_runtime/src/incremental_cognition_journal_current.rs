@@ -25,6 +25,14 @@ impl PreparedCognitionJournalCurrentHeadV2 {
         &self.head
     }
 
+    pub(super) fn validate_current_source<M: MerkleNodeReader>(
+        &self,
+        transaction: &ExecutionTransaction<'_, M>,
+        live: &ExecutionFence,
+    ) -> Result<(), ExecutionError> {
+        transaction.validate_read_source_guard(&self.operation, live)
+    }
+
     pub fn validate_transaction<M: MerkleNodeReader>(
         &self,
         transaction: &ExecutionTransaction<'_, M>,
