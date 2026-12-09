@@ -67,6 +67,7 @@ mod cognition_economy_world;
 mod cognition_expiry;
 mod cognition_feedback;
 mod cognition_gpd;
+mod cognition_lifecycle_event;
 mod cognition_orchestration;
 mod cognition_persistence;
 mod cognition_persistence_validation;
