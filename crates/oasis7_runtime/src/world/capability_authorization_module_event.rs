@@ -46,12 +46,15 @@ enum Domain {
     Charge,
     ModuleInstance(u64),
     Rule(u64),
+    ActionOverride(u64),
 }
 
 impl Domain {
     fn has_cause(self, event: &WorldEvent) -> bool {
         match self {
-            Self::ModuleInstance(action_id) | Self::Rule(action_id) => {
+            Self::ModuleInstance(action_id)
+            | Self::Rule(action_id)
+            | Self::ActionOverride(action_id) => {
                 event.caused_by == Some(CausedBy::Action(action_id))
             }
             Self::Ordinary | Self::Charge => event.caused_by.is_none(),
@@ -80,6 +83,10 @@ impl Domain {
             Self::Rule(action_id) => matches!(
                 body,
                 WorldEventBody::RuleDecisionRecorded(record) if record.action_id == action_id
+            ),
+            Self::ActionOverride(action_id) => matches!(
+                body,
+                WorldEventBody::ActionOverridden(record) if record.action_id == action_id
             ),
         }
     }
@@ -184,7 +191,33 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        self.append_owned_module_event(io, event, Domain::Rule(action_id), |_, _| Ok(()), |_, _| Ok(()))
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::Rule(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
+    }
+
+    pub(super) fn append_indexed_action_override<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::ActionOverride(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
     }
 
     fn append_owned_module_event<R, W, C>(
