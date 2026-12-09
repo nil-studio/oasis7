@@ -29,19 +29,19 @@ use serde_json::json;
 
 impl StatePageWriter for Pages {}
 
-fn keys() -> SemanticKeyBudget {
+pub(in crate::world) fn keys() -> SemanticKeyBudget {
     SemanticKeyBudget {
         bytes_remaining: 64 << 20,
     }
 }
-fn record_limits() -> MemberRecordLimitsV1 {
+pub(in crate::world) fn record_limits() -> MemberRecordLimitsV1 {
     MemberRecordLimitsV1 {
         semantic_bytes: 4096,
         payload_bytes: 64 << 10,
         record_bytes: 128 << 10,
     }
 }
-fn read_work() -> JsonReadWorkV1 {
+pub(in crate::world) fn read_work() -> JsonReadWorkV1 {
     JsonReadWorkV1 {
         cells_remaining: 100_000,
         json_nodes_remaining: 20_000,
@@ -49,7 +49,7 @@ fn read_work() -> JsonReadWorkV1 {
         max_payload_bytes: 1 << 20,
     }
 }
-fn write_work() -> JsonWriteWorkV1 {
+pub(in crate::world) fn write_work() -> JsonWriteWorkV1 {
     JsonWriteWorkV1 {
         cells_remaining: 100_000,
         json_nodes_remaining: 20_000,
@@ -58,7 +58,7 @@ fn write_work() -> JsonWriteWorkV1 {
     }
 }
 
-fn genesis(cognition: &Value, pages: &Pages) -> RootSetV1 {
+pub(in crate::world) fn genesis(cognition: &Value, pages: &Pages) -> RootSetV1 {
     let memory = &pages.memory;
     let envelope = CognitionEnvelopeRefV1::new(cognition).unwrap();
     let mut sink = pages.clone();
