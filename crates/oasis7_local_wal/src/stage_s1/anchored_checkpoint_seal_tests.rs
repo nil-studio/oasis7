@@ -488,6 +488,119 @@ fn archive_inventory_sync_and_rename_failures_recover_the_visible_selection() {
 }
 
 #[test]
+fn checkpoint_heads_stay_provisional_until_the_wal_inventory_is_selected() {
+    use std::ffi::OsStr;
+
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    for failed_phase in [10, 11, 12, 1, 2, 3] {
+        let f = Fixture::new();
+        let mut writer = f.writer().unwrap();
+        let fence = || WalFence::Local(&f.lock);
+        writer.commit(&frame(1), [2; 32], fence()).unwrap();
+        writer
+            .seal_at_checkpoint(1, [2; 32], &mut work(), fence())
+            .unwrap();
+        let archive = writer
+            .open_sealed_segment(1, &memory, &mut work(), fence(), |parent, event| {
+                assert_eq!(parent, [1; 32]);
+                assert_eq!(event, &frame(1));
+                Ok([2; 32])
+            })
+            .unwrap()
+            .prepare_archive_inventory([4; 32], [5; 32], &mut work())
+            .unwrap();
+        let root = f.path();
+        let world = root.parent().unwrap();
+        let retained = segment_path(&root, 1);
+        let original = fs::read(&retained).unwrap();
+        let stopped =
+            writer.publish_archive_selection(archive, &mut work(), fence(), true, &mut |phase| {
+                if phase == failed_phase {
+                    Err(io::Error::other("interrupted checkpoint publication"))
+                } else {
+                    Ok(())
+                }
+            });
+        assert!(stopped.is_err());
+        assert!(writer.is_poisoned());
+        assert_eq!(fs::read(&retained).unwrap(), original);
+        drop(writer);
+
+        let leaf = OsStr::new("wal");
+        let selected = ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence());
+        let (mut writer, ledger) = if matches!(failed_phase, 2 | 3) {
+            assert_eq!(selected.unwrap(), archive);
+            AnchoredWriter::recover_selected_archive_paid_linked(
+                leaf,
+                f.scope,
+                archive,
+                &memory,
+                &mut work(),
+                fence(),
+                |_, _, _| panic!("empty warm suffix"),
+            )
+            .unwrap()
+        } else {
+            assert!(selected.is_err());
+            let mut recovered = AnchoredWriter::recover_genesis_paid_linked(
+                &root,
+                f.scope,
+                [1; 32],
+                &memory,
+                &mut work(),
+                fence(),
+                |_, parent, event| {
+                    assert_eq!(parent, [1; 32]);
+                    assert_eq!(event, &frame(1));
+                    Ok([2; 32])
+                },
+            )
+            .unwrap();
+            assert!(
+                recovered
+                    .0
+                    .check_archive_checkpoint_heads(&mut work(), fence())
+                    .is_err()
+            );
+            recovered
+        };
+        assert_eq!(ledger, [2; 32]);
+        writer
+            .publish_archive_with_checkpoint_heads(archive, &mut work(), fence())
+            .unwrap();
+        assert_eq!(
+            writer
+                .check_archive_checkpoint_heads(&mut work(), fence())
+                .unwrap(),
+            archive
+        );
+        assert!(!world.join("ARCHIVE_HEAD.tmp").exists());
+        assert!(!world.join("LATEST_CHECKPOINT.tmp").exists());
+        assert_eq!(fs::read(&retained).unwrap(), original);
+        writer.commit(&frame(2), [3; 32], fence()).unwrap();
+        writer
+            .seal_at_checkpoint(2, [3; 32], &mut work(), fence())
+            .unwrap();
+        let advanced = writer
+            .check_archive_checkpoint_heads(&mut work(), fence())
+            .unwrap();
+        assert_eq!(
+            advanced.archive_manifest_digest(),
+            archive.archive_manifest_digest()
+        );
+        assert_ne!(advanced, archive);
+
+        fs::write(world.join("LATEST_CHECKPOINT"), b"foreign checkpoint").unwrap();
+        assert!(
+            writer
+                .check_archive_checkpoint_heads(&mut work(), fence())
+                .is_err()
+        );
+        assert_eq!(fs::read(&retained).unwrap(), original);
+    }
+}
+
+#[test]
 fn failed_checkpoint_publication_recovers_the_original_tip() {
     for phase in 0..=3 {
         let f = Fixture::new();
