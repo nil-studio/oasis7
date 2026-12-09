@@ -63,6 +63,188 @@ fn test_process_client_hello(hello: ClientHelloPayload) -> Result<(), Error> {
     .map(|_| ())
 }
 
+#[cfg(all(feature = "ring", feature = "std"))]
+#[test]
+fn borrowed_alpn_uses_native_server_selection_and_alerts() {
+    use crate::common_state::Protocol;
+    use crate::enums::{AlertDescription, CertificateType};
+    use crate::msgs::codec::Codec;
+    use crate::msgs::handshake::{ClientHelloAlpnDecoder, ProtocolName};
+    use crate::server::hs::ExtensionProcessing;
+    use crate::server::{ResolvesServerCertUsingSni, ServerConfig};
+
+    let provider = crate::crypto::ring::default_provider();
+    let mut config = ServerConfig::builder_with_provider(provider.into())
+        .with_protocol_versions(&[&crate::version::TLS13])
+        .unwrap()
+        .with_no_client_auth()
+        .with_cert_resolver(crate::sync::Arc::new(ResolvesServerCertUsingSni::new()));
+    let server_protocols = [b"h2".to_vec(), b"http/1.1".to_vec()];
+    let both = [
+        ProtocolName::from(b"http/1.1".to_vec()),
+        ProtocolName::from(b"h2".to_vec()),
+    ];
+    let no_match = [ProtocolName::from(b"unknown".to_vec())];
+    for (transport, configured, offer, expected) in [
+        (Protocol::Tcp, true, Some(&both[..]), Ok(Some(&b"h2"[..]))),
+        (Protocol::Tcp, true, None, Ok(None)),
+        (
+            Protocol::Tcp,
+            true,
+            Some(&no_match[..]),
+            Err(Error::NoApplicationProtocol),
+        ),
+        (Protocol::Tcp, false, Some(&no_match[..]), Ok(None)),
+        (Protocol::Quic, true, None, Err(Error::NoApplicationProtocol)),
+        (
+            Protocol::Quic,
+            false,
+            Some(&no_match[..]),
+            Err(Error::NoApplicationProtocol),
+        ),
+    ] {
+        config.alpn_protocols.clear();
+        if configured {
+            config
+                .alpn_protocols
+                .extend_from_slice(&server_protocols);
+        }
+        let mut hello = minimal_client_hello();
+        hello.extensions.protocols = offer.map(<[ProtocolName]>::to_vec);
+        if transport == Protocol::Tcp && expected.is_err() {
+            // A bad ALPN offer wins over a later unsupported certificate type.
+            hello.extensions.server_certificate_types = Some([CertificateType::RawPublicKey].to_vec());
+        }
+        let selected = hello
+            .extensions
+            .protocols
+            .as_ref()
+            .map(|protocols| {
+                let wire = protocols.get_encoding();
+                let mut decoder = ClientHelloAlpnDecoder::new(wire.len(), &config.alpn_protocols);
+                for byte in &wire {
+                    decoder.push(core::slice::from_ref(byte)).unwrap();
+                }
+                decoder.finish().unwrap()
+            });
+        for borrowed in [false, true] {
+            let mut common = CommonState::new(Side::Server);
+            common.protocol = transport;
+            common.negotiated_version = Some(ProtocolVersion::TLSv1_3);
+            let mut data = ServerConnectionData::default();
+            let mut cx = Context {
+                common: &mut common,
+                data: &mut data,
+                sendable_plaintext: None,
+                borrowed_plaintext: None,
+            };
+            let mut reply = ExtensionProcessing::default();
+            let result = if borrowed {
+                reply.process_alpn(&mut cx, configured, selected)
+            } else {
+                reply.process_common(&config, &mut cx, &mut None, &hello, None)
+            };
+            ::core::assert_eq!(result.map(|()| common.alpn_protocol()), expected);
+            ::core::assert_eq!(
+                reply
+                    .extensions
+                    .selected_protocol
+                    .as_ref()
+                    .map(|name| name.as_ref().as_ref()),
+                expected.as_ref().ok().copied().flatten(),
+            );
+            if expected.is_err() && transport == Protocol::Quic {
+                ::core::assert_eq!(
+                    common.quic.alert,
+                    Some(AlertDescription::NoApplicationProtocol),
+                );
+            } else if expected.is_err() {
+                let alert = common.sendable_tls.pop().unwrap();
+                ::core::assert_eq!(
+                    &alert[5..],
+                    &[2, u8::from(AlertDescription::NoApplicationProtocol)],
+                );
+            }
+        }
+    }
+}
+
+#[cfg(feature = "ring")]
+#[test]
+fn borrowed_sni_uses_native_validation_and_retry_authority() {
+    use crate::enums::AlertDescription;
+    use crate::msgs::codec::Codec;
+    use crate::msgs::handshake::ClientHelloServerNameDecoder;
+    use crate::server::hs::{check_client_hello_sni, process_client_hello};
+
+    for borrowed in [false, true] {
+        let mut common = CommonState::new(Side::Server);
+        let mut data = ServerConnectionData::default();
+        for (host, done_retry, expected) in [
+            (&b"EXample.test"[..], false, Ok(())),
+            (&b"example.TEST"[..], true, Ok(())),
+            (
+                &b"different.test"[..],
+                true,
+                Err(Error::from(PeerMisbehaved::ServerNameDifferedOnRetry)),
+            ),
+            (
+                &b"bad host"[..],
+                true,
+                Err(Error::from(PeerMisbehaved::ServerNameMustContainOneHostName)),
+            ),
+        ] {
+            let mut cx = Context {
+                common: &mut common,
+                data: &mut data,
+                sendable_plaintext: None,
+                borrowed_plaintext: None,
+            };
+            let host_len = u16::try_from(host.len()).unwrap();
+            let mut wire = (host_len + 3).to_be_bytes().to_vec();
+            wire.push(0);
+            wire.extend_from_slice(&host_len.to_be_bytes());
+            wire.extend_from_slice(host);
+            let result = if borrowed {
+                let mut decoder = ClientHelloServerNameDecoder::new(wire.len());
+                for byte in &wire {
+                    decoder.push(core::slice::from_ref(byte)).unwrap();
+                }
+                let name = decoder.finish().unwrap();
+                check_client_hello_sni(name.session_dns_name(), done_retry, &mut cx).map(|_| ())
+            } else {
+                let mut hello = minimal_client_hello();
+                hello.extensions.server_name = Some(ServerNamePayload::read_bytes(&wire).unwrap());
+                if host == b"bad host" {
+                    // Invalid SNI must win over missing signature algorithms.
+                    hello.extensions.signature_schemes = None;
+                }
+                let message = Message {
+                    version: ProtocolVersion::TLSv1_2,
+                    payload: MessagePayload::handshake(HandshakeMessagePayload(
+                        HandshakePayload::ClientHello(hello),
+                    )),
+                };
+                process_client_hello(&message, done_retry, &mut cx).map(|_| ())
+            };
+            ::core::assert_eq!(result, expected);
+            ::core::assert_eq!(
+                data.sni.as_ref().map(|sni| sni.as_ref()),
+                Some("example.test"),
+            );
+            if host == b"bad host" {
+                let alert = common.sendable_tls.pop().unwrap();
+                ::core::assert_eq!(
+                    &alert[5..],
+                    &[2, u8::from(AlertDescription::IllegalParameter)],
+                );
+            } else {
+                ::core::assert!(common.sendable_tls.is_empty());
+            }
+        }
+    }
+}
+
 #[macro_rules_attribute::apply(test_for_each_provider)]
 mod tests {
     use alloc::vec::Vec;
