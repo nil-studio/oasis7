@@ -39,9 +39,8 @@ impl Drop for Directory {
 }
 
 struct Fixture {
-    writer: AnchoredWriter,
+    owner: StageS1IntentOwner,
     lock: LocalFlockSequencer,
-    table: DedupTable,
     memory: MemoryBudget,
     world: [u8; 16],
     key: ed25519_dalek::SigningKey,
@@ -52,20 +51,24 @@ impl Fixture {
         let directory = Directory::new();
         let lock = LocalFlockSequencer::acquire(&directory.0).unwrap();
         let scope = WalScope::new("fixture-world", "fixture-genesis").unwrap();
-        let writer = AnchoredWriter::create_genesis(
-            &directory.0.join("wal"),
-            scope,
-            [0; 32],
-            WalFence::Local(&lock),
-        )
-        .unwrap();
         let memory = MemoryBudget::new(32 << 20, 0).unwrap();
-        let table = DedupTable::new_paid(&memory).unwrap();
+        let owner = {
+            let mut io = quota();
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut io, work(32 << 20), 1000, || false).unwrap();
+            StageS1IntentOwner::create_genesis(
+                &directory.0.join("wal"),
+                scope,
+                [0; 32],
+                WalFence::Local(&lock),
+                &mut ctx,
+            )
+            .unwrap()
+        };
         let world = world_wire_id("fixture-world", "fixture-genesis");
         Self {
-            writer,
+            owner,
             lock,
-            table,
             memory,
             world,
             key: ed25519_dalek::SigningKey::from_bytes(&[9; 32]),
@@ -75,7 +78,8 @@ impl Fixture {
 
     fn advance_watermark(&mut self, tick: u64) {
         let receipt = [tick as u8; 32];
-        self.writer
+        self.owner
+            .writer
             .commit(
                 &WalFrame {
                     tick,
@@ -88,7 +92,8 @@ impl Fixture {
             .unwrap();
         // The fixture seeds only a durable watermark. The missing original
         // receipt proof is deliberate and must always require history.
-        self.table
+        self.owner
+            .watermarks
             .prepare_publish_batch(
                 &[DedupSlot64 {
                     last_seq: tick,
@@ -103,6 +108,7 @@ impl Fixture {
             )
             .unwrap()
             .install();
+        self.owner.watermark_tick = tick;
     }
 
     fn authority(&self) -> SessionAuthorityView {
@@ -116,7 +122,7 @@ impl Fixture {
             allowed_scope_mask: SCOPE_GAMEPLAY,
             cumulative_quota_spend: 100,
             max_quota_spend: 100,
-            current_tick: self.writer.last_tick(),
+            current_tick: self.owner.writer.last_tick(),
         }
     }
 
@@ -156,14 +162,8 @@ impl Fixture {
         authority: SessionAuthorityView,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     ) -> Result<ClassifiedIntent<'owner, 'wire>, HostAdmissionError> {
-        classify_current_intent(
-            &mut self.writer,
-            &self.table,
-            WalFence::Local(&self.lock),
-            intent,
-            authority,
-            ctx,
-        )
+        self.owner
+            .classify_current_intent(WalFence::Local(&self.lock), intent, authority, ctx)
     }
 }
 
@@ -222,20 +222,21 @@ fn only_a_fresh_continuous_original_exposes_its_actual_blob_refs() {
         ControlPageContext::new(&memory, &mut quota, work(1 << 20), 1000, || false).unwrap();
 
     let signed = host.encoded(world, 41, 40, "expired");
-    let expired = host
-        .admit(
-            intent(world, 41, 40, authority, &signed),
-            authority,
-            &mut ctx,
-        )
-        .unwrap();
-    assert!(matches!(
-        expired.path(),
-        IntentPath::Expired { commit_tick: 41 }
-    ));
-    assert_eq!(expired.original().signed_bytes, signed);
-    assert!(expired.fresh_blob_refs().is_none());
-    drop(expired);
+    {
+        let expired = host
+            .admit(
+                intent(world, 41, 40, authority, &signed),
+                authority,
+                &mut ctx,
+            )
+            .unwrap();
+        assert!(matches!(
+            expired.path(),
+            IntentPath::Expired { commit_tick: 41 }
+        ));
+        assert_eq!(expired.original().signed_bytes, signed);
+        assert!(expired.fresh_blob_refs().is_none());
+    }
     // Preparing a tombstone does not install it or advance the watermark.
     let signed = host.encoded(world, 42, 42, "gap");
     assert!(matches!(
@@ -261,8 +262,8 @@ fn only_a_fresh_continuous_original_exposes_its_actual_blob_refs() {
         assert_eq!(historical.original().signed_bytes, signed);
         assert!(historical.fresh_blob_refs().is_none());
     }
-    assert_eq!(host.writer.last_tick(), 40);
-    assert_eq!(host.table.slots()[0].last_seq, 40);
+    assert_eq!(host.owner.writer.last_tick(), 40);
+    assert_eq!(host.owner.watermarks.slots()[0].last_seq, 40);
     // The fixture's real durable transition is separate from classification.
     host.advance_watermark(41);
     let authority = host.authority();
@@ -287,9 +288,9 @@ fn only_a_fresh_continuous_original_exposes_its_actual_blob_refs() {
             kind: BlobKind::Blueprint
         }]
     );
-    let (writer, table, original, path) = fresh.into_inputs();
-    assert_eq!(writer.last_tick(), 41);
-    assert_eq!(table.slots()[0].last_seq, 41);
+    let (owner, original, path) = fresh.into_inputs();
+    assert_eq!(owner.writer.last_tick(), 41);
+    assert_eq!(owner.watermarks.slots()[0].last_seq, 41);
     assert_eq!(original.signed_bytes, signed);
     assert!(matches!(path, IntentPath::Fresh { commit_tick: 42 }));
     drop(ctx);
@@ -338,9 +339,7 @@ fn wrong_writer_fence_authority_signature_or_budget_cannot_reach_cas() {
     assert!(!ctx.is_poisoned());
     let foreign = LocalFlockSequencer::acquire(&host.directory.0.join("foreign")).unwrap();
     assert!(matches!(
-        classify_current_intent(
-            &mut host.writer,
-            &host.table,
+        host.owner.classify_current_intent(
             WalFence::Local(&foreign),
             intent(world, 1, 1, authority, &signed),
             authority,
@@ -367,8 +366,41 @@ fn wrong_writer_fence_authority_signature_or_budget_cannot_reach_cas() {
         Err(HostAdmissionError::Persistence(_))
     ));
     assert!(ctx.is_poisoned());
-    assert_eq!(host.writer.last_tick(), 1);
-    assert_eq!(host.table.slots()[0].last_seq, 1);
+    assert_eq!(host.owner.writer.last_tick(), 1);
+    assert_eq!(host.owner.watermarks.slots()[0].last_seq, 1);
     drop(ctx);
     assert_eq!(memory.used(), baseline);
+}
+
+#[test]
+fn advanced_writer_without_its_watermark_publication_requires_recovery() {
+    let mut host = Fixture::new();
+    host.advance_watermark(1);
+    host.owner
+        .writer
+        .commit(
+            &WalFrame {
+                epoch: 1,
+                tick: 2,
+                payload: vec![2],
+            },
+            [2; 32],
+            WalFence::Local(&host.lock),
+        )
+        .unwrap();
+
+    // The real endpoint has advanced, but its paired watermark has not.
+    let authority = host.authority();
+    let world = host.world;
+    let signed = host.encoded(world, 2, 3, "already durable writer endpoint");
+    let memory = host.memory.clone();
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(1 << 20), 1000, || false).unwrap();
+    assert!(matches!(
+        host.admit(intent(world, 2, 3, authority, &signed), authority, &mut ctx),
+        Err(HostAdmissionError::RecoveryRequired)
+    ));
+    assert_eq!(host.owner.writer.last_tick(), 2);
+    assert_eq!(host.owner.watermarks.slots()[0].last_seq, 1);
+    assert!(!host.owner.writer.is_poisoned());
 }
