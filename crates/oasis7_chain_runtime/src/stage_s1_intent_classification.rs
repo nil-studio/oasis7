@@ -1,7 +1,9 @@
 //! Classify one authenticated original against the actual writer before CAS.
 use crate::stage_s1_intent_verification::verify_current_intent;
-use oasis7_cas::verified_retention::{AssetLease, RetentionError, VerifiedAssetScope};
-use oasis7_proto::orthogonal_intent::{BlobRef, BlobRefList};
+use oasis7_cas::verified_retention::{
+    AssetLease, MeteredAssetLeaseError, RetentionError, VerifiedAssetScope,
+};
+use oasis7_proto::{memory_budget::MemoryBudget, orthogonal_intent::BlobRefList};
 use oasis7_runtime::stage_s1::{
     anchored_writer::{AnchoredWriter, WalFence, WalScope},
     dedup_table::{DedupTable, SequenceDecision},
@@ -182,25 +184,28 @@ impl<'owner, 'wire> ClassifiedIntent<'owner, 'wire> {
                     .fresh_blob_refs
                     .as_ref()
                     .ok_or(AssetAdmissionError::Source)?;
-                ctx.contribute(|ctx| {
+                let budget = ctx.contribute(|ctx| {
                     ctx.qualify_owned_control_allocations()?;
-                    ctx.charge_work(2, 16)?;
+                    ctx.charge_work(1, size_of::<MemoryBudget>() as u64)?;
                     if !self.owner.watermarks.uses_paid_budget(ctx.memory_budget()) {
                         return Err(AssetAdmissionError::Source);
                     }
-                    for _ in refs.iter() {
-                        ctx.charge_work(1, std::mem::size_of::<BlobRef>() as u64)?;
-                    }
-                    Ok(())
+                    Ok(ctx.memory_budget().clone())
                 })?;
                 let lease = scope
-                    .lease_assets_for_world(
+                    .lease_assets_for_world_metered(
                         refs,
                         commit_tick,
                         self.original.world_wire_id,
-                        ctx.memory_budget(),
+                        &budget,
+                        |visits, bytes| ctx.charge_work(visits, bytes),
                     )
-                    .map_err(AssetAdmissionError::Retention)?;
+                    .map_err(|error| match error {
+                        MeteredAssetLeaseError::Work(error) => AssetAdmissionError::Control(error),
+                        MeteredAssetLeaseError::Retention(error) => {
+                            AssetAdmissionError::Retention(error)
+                        }
+                    })?;
                 // The physical owner check can outlast the preceding poll.
                 // A cancelled cut refunds the private lease before returning.
                 ctx.charge_work(0, 0)?;
