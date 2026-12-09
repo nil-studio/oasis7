@@ -280,28 +280,30 @@ fn original_replay_keeps_exact_owned_and_work_ceilings_and_latches_cancellation(
     ctx.decode_stage_s1_original_record(&input, EXPECTED, LIMITS)
         .unwrap();
     let remaining = ctx.work.as_ref().unwrap();
-    let exact_work = CanonicalCborWorkV1 {
-        bytes_remaining: work().bytes_remaining - remaining.bytes_remaining,
-        visits_remaining: work().visits_remaining - remaining.visits_remaining,
+    let bytes_remaining = work().bytes_remaining - remaining.bytes_remaining;
+    let visits_remaining = work().visits_remaining - remaining.visits_remaining;
+    drop(ctx);
+    let exact_work = || CanonicalCborWorkV1 {
+        bytes_remaining,
+        visits_remaining,
         ..work()
     };
-    drop(ctx);
     let exact_limits = StageS1OriginalLimits {
         metadata_bytes: exact_metadata,
         ..LIMITS
     };
-    assert!(read(&input, EXPECTED, exact_limits, &memory, exact_work).is_ok());
+    assert!(read(&input, EXPECTED, exact_limits, &memory, exact_work()).is_ok());
     let short = StageS1OriginalLimits {
         metadata_bytes: exact_metadata - 1,
         ..LIMITS
     };
     assert!(matches!(
-        read(&input, EXPECTED, short, &memory, exact_work),
+        read(&input, EXPECTED, short, &memory, exact_work()),
         Err(StageS1OriginalReadError::Control(_))
     ));
     let short = CanonicalCborWorkV1 {
-        bytes_remaining: exact_work.bytes_remaining - 1,
-        ..exact_work
+        bytes_remaining: bytes_remaining - 1,
+        ..exact_work()
     };
     assert!(matches!(
         read(&input, EXPECTED, exact_limits, &memory, short),
