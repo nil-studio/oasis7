@@ -32,6 +32,11 @@ use oasis7_world_state::{
 };
 use std::{collections::BTreeMap, mem::size_of};
 
+#[path = "paged_tick_claim_token_treasury.rs"]
+mod terminal_treasury;
+use terminal_treasury::OtherTreasuries;
+pub(super) use terminal_treasury::PreparedTerminalTokens;
+
 type Result<T> = std::result::Result<T, PagedActionError>;
 const CAPACITY: &str = "tick starter claim capacity or source pool";
 fn invalid() -> PagedActionError {
@@ -58,6 +63,7 @@ pub(super) struct StarterRows<'a> {
     supply: Option<MainTokenSupplyState>,
     ecosystem_treasury: Option<u64>,
     liveops_treasury: Option<u64>,
+    other_treasury: OtherTreasuries,
     memory: MemoryBudget,
 }
 
@@ -72,6 +78,7 @@ impl<'a> StarterRows<'a> {
             supply: None,
             ecosystem_treasury: None,
             liveops_treasury: None,
+            other_treasury: OtherTreasuries::default(),
             memory: memory.clone(),
         }
     }
@@ -193,9 +200,7 @@ impl<'a> StarterRows<'a> {
         key: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<u64> {
-        self.qualify(ctx)?;
-        ctx.charge_work(1, key.len() as u64)?;
-        if let Some(value) = self.accepted_treasury(key) {
+        if let Some(value) = self.accepted_terminal_treasury(key, ctx)? {
             return Ok(value);
         }
         pay_lookup(self.base.main_token_treasury_balances.len(), key, ctx)?;
@@ -217,6 +222,50 @@ impl<'a> StarterRows<'a> {
         }
         pay_lookup(self.base.starter_oc_claims.len(), key, ctx)?;
         Ok(self.base.starter_oc_claims.contains_key(key))
+    }
+
+    /// Lend the native signed collection decision the count of matching
+    /// latest claims and whether its sole match belongs to this collector.
+    // dark: #8600 wires this latest binding into native signed collection.
+    pub(super) fn collect_data_binding<C: FnMut() -> bool>(
+        &self,
+        player: &str,
+        public_key: &str,
+        collector: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<(usize, bool)> {
+        self.qualify(ctx)?;
+        let mut matches = 0_usize;
+        let mut last = None;
+        let mut record = |row: &StarterOcClaimState, ctx: &mut ControlPageContext<'_, C>| -> Result<bool> {
+            ctx.charge_work(2, player.len().min(row.player_id.len()) as u64)?;
+            if row.player_id != player {
+                return Ok(false);
+            }
+            let expected = row.public_key.as_deref().unwrap_or_default();
+            ctx.charge_work(1, public_key.len().min(expected.len()) as u64)?;
+            let matched = row.public_key.as_deref() == Some(public_key);
+            matches = matches.checked_add(usize::from(matched)).ok_or_else(invalid)?;
+            Ok(matched)
+        };
+        for (key, row) in &self.base.starter_oc_claims {
+            if self.write_at(key, ctx)?.is_none() && record(row, ctx)? {
+                last = Some(row.agent_id.as_str());
+            }
+        }
+        for row in self.rows.values() {
+            Self::check_row(row, ctx)?;
+            if record(&row.value, ctx)? {
+                last = Some(row.value.agent_id.as_str());
+            }
+        }
+        let belongs = if let (1, Some(sole)) = (matches, last) {
+            ctx.charge_work(1, collector.len().min(sole.len()) as u64)?;
+            sole == collector
+        } else {
+            false
+        };
+        Ok((matches, belongs))
     }
 
     fn claimed_value<C: FnMut() -> bool>(
@@ -393,6 +442,13 @@ pub(super) struct PreparedTokens {
 }
 
 impl PreparedTokens {
+    /// Loan the funded detached upkeep result to its actual terminal followup.
+    pub(super) fn projected(
+        &self,
+    ) -> (&MainTokenAccountBalance, &MainTokenSupplyState, Option<u64>) {
+        (&self.account.value, &self.supply, self.ecosystem)
+    }
+
     pub(super) fn apply(self, rows: &mut StarterRows<'_>) {
         let Self {
             mut account,

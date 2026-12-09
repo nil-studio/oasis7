@@ -61,6 +61,8 @@ pub(super) fn serialize_world_state<S>(
     tick_module_fields: Option<&TickModuleStateFields<'_>>,
     tick_material_replay: Option<&TickMaterialReplayFields<'_>>,
     tick_product_validation: Option<&LastProductValidationState>,
+    tick_wars: Option<&TickWarFields<'_>>,
+    tick_alliances: Option<&TickAllianceRows<'_>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -604,6 +606,8 @@ where
         overlay.serialize_alliances(state, &mut output)?;
     } else if let Some(overlay) = alliance_war_overlay {
         overlay.serialize_alliances(state, &mut output)?;
+    } else if let Some(rows) = tick_alliances {
+        rows.serialize(state, &mut output)?;
     } else {
         output.serialize_field("alliances", &state.alliances)?;
     }
@@ -666,13 +670,17 @@ where
             "reputation_reward_window_accumulated",
             &state.reputation_reward_window_accumulated,
         )?;
-        if let Some(overlay) = alliance_war_overlay {
+        if let Some(fields) = tick_wars {
+            fields.serialize_reputation(state, &mut output)?;
+        } else if let Some(overlay) = alliance_war_overlay {
             overlay.serialize_reputation(state, &mut output)?;
         } else {
             output.serialize_field("reputation_scores", &state.reputation_scores)?;
         }
     }
-    if let Some(overlay) = alliance_war_overlay {
+    if let Some(fields) = tick_wars {
+        fields.serialize_wars(state, &mut output)?;
+    } else if let Some(overlay) = alliance_war_overlay {
         overlay.serialize_wars(state, &mut output)?;
     } else {
         output.serialize_field("wars", &state.wars)?;

@@ -6,9 +6,11 @@ use oasis7_formal_protocol::{
 };
 use oasis7_world_state::commitment_envelope::AuthorizationRootCommitmentView;
 use oasis7_world_state::control_page_cbor::{
-    MixedCommandAuthorizationOverlay, ReceiptClosure, indexed_effect_authorization_root,
-    indexed_mixed_authorization_root,
+    MixedCommandAuthorizationOverlay, ReceiptClosure, StageS1AuthorizationOverlay,
+    indexed_effect_authorization_root, indexed_mixed_authorization_root,
+    indexed_stage_s1_authorization_root,
 };
+use oasis7_world_state::session_delegation::SessionAuthorityPrefix;
 
 /// A borrowed DATA prefix of the private mixed frame, not an execution fact.
 #[derive(Clone, Copy)]
@@ -225,6 +227,21 @@ impl<'a> CommandReadView<'a> {
         ctx: &mut ControlPageContext<'_, C>,
         maximum: usize,
     ) -> Result<[u8; 32], PagedActionError> {
+        self.root_with_session_prefix(tx, source, ctx, None, maximum)
+    }
+
+    pub(super) fn root_with_session_prefix<'b, R, C>(
+        &'b self,
+        tx: &ExecutionTransaction<'_, R>,
+        source: &R,
+        ctx: &mut ControlPageContext<'_, C>,
+        sessions: Option<&SessionAuthorityPrefix<'b, 'b>>,
+        maximum: usize,
+    ) -> Result<[u8; 32], PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        C: FnMut() -> bool,
+    {
         let base = self.base;
         let view = AuthorizationRootCommitmentView {
             grants: &base.capability_grants_v2,
@@ -236,6 +253,20 @@ impl<'a> CommandReadView<'a> {
             effect_receipt_links: &base.capability_effect_receipt_links,
         };
         let Some(updates) = self.updates else {
+            if let Some(sessions) = sessions {
+                return Ok(indexed_stage_s1_authorization_root(
+                    tx,
+                    source,
+                    ctx,
+                    &view,
+                    &StageS1AuthorizationOverlay {
+                        session_prefix: sessions,
+                        commands: None,
+                        closures: self.closures,
+                    },
+                    maximum,
+                )?);
+            }
             return Ok(indexed_effect_authorization_root(
                 tx,
                 source,
@@ -257,6 +288,20 @@ impl<'a> CommandReadView<'a> {
             audits: &audits.values,
             contexts: &contexts.values,
         };
+        if let Some(sessions) = sessions {
+            return Ok(indexed_stage_s1_authorization_root(
+                tx,
+                source,
+                ctx,
+                &view,
+                &StageS1AuthorizationOverlay {
+                    session_prefix: sessions,
+                    commands: Some(&overlay),
+                    closures: self.closures,
+                },
+                maximum,
+            )?);
+        }
         Ok(indexed_mixed_authorization_root(
             tx,
             source,

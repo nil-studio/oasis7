@@ -61,7 +61,7 @@ members = [
     "tools/wasm_build_suite",
     "tools/wasm_module_observe",
 ]
-exclude = ["vendor/rustls-0.23.46", "vendor/snow-0.10.0", "vendor/if-watch-3.2.2", "vendor/libp2p-quic-0.15.0", "tools/oasis7-command-center", "docker/wasm-builder"]
+exclude = ["vendor/h2-0.4.15", "vendor/rustls-0.23.46", "vendor/snow-0.10.0", "vendor/if-watch-3.2.2", "vendor/libp2p-quic-0.15.0", "tools/oasis7-command-center", "docker/wasm-builder"]
 resolver = "2"
 
 # Shared values are opt-in; package versions and publication policy stay local.
@@ -76,13 +76,20 @@ correctness = "deny"
 suspicious = "warn"
 
 [workspace.dependencies]
+crypto-common = { version = "0.2", features = ["rand_core", "getrandom"] }
+digest = { version = "0.11", features = ["mac", "rand_core"] }
+ed25519-dalek = { version = "3", features = ["rand_core"] }
+getrandom = { version = "0.4", features = ["std", "sys_rng"] }
 hex = "0.4"
+libc = { version = "0.2", features = ["extra_traits"] }
+memchr = "2"
 reqwest = { version = "0.13.4", default-features = false }
 serde = { version = "1", features = ["derive"] }
 # Maintained API-compatible fork; the serde_cbor alias preserves protocol call sites.
 serde_cbor = { package = "serde_cbor_2", version = "0.13" }
 serde_json = "1"
 sha2 = "0.11"
+subtle = { version = "2.6.1", default-features = false, features = ["const-generics", "std"] }
 wasm-encoder = "0.258"
 wasmparser = "0.258"
 

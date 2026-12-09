@@ -29,5 +29,5 @@ blake3 = "1"
 oasis7_runtime_host = { path = "../oasis7_runtime_host" }
 oasis7_simulator = { path = "../oasis7_simulator" }
 oasis7_runtime = { path = "../oasis7_runtime", default-features = false }
-oasis7_world_service = { path = "../oasis7_world_service", default-features = false, features = ["test_tier_required", "wasmtime"] }
+oasis7_world_service = { path = "../oasis7_world_service", default-features = false, features = ["wasmtime"] }
 oasis7_legacy_viewer_host = { path = "../oasis7_legacy_viewer_host", default-features = false, features = ["test_tier_required"] }

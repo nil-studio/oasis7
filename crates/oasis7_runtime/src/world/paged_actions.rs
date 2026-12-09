@@ -9,6 +9,10 @@ pub use commands::{PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCom
 pub use commands::authorization::mixed::{PagedMixedRequest, PagedMixedLimits, PagedMixedOutcome, PreparedPagedMixed, ReadyPagedMixed};
 #[cfg(test)]
 pub(in crate::world) use commands::authorization::mixed::PagedMixedLegacyRequest;
+// dark: #8600
+#[allow(dead_code)]
+#[path = "paged_stage_s1_session_owner.rs"]
+mod stage_s1_session_owner;
 use crate::{Action, ActionEnvelope, ActionId, CommittedRecipeOrigin};
 use oasis7_formal_protocol::{
     incremental_execution::{
@@ -74,6 +78,7 @@ struct PagedOwnerState<R> {
     world: Box<World>,
     event_allocations: super::effect_event_stage::EventStageAllocations,
     receipt_allocations: effects::ReceiptAllocations,
+    stage_s1_session_allocations: stage_s1_session_owner::SessionAllocationBank,
     command_allocations: commands::authorization::CommandAllocations,
     command_fields: commands::fields::CommandFieldAllocations,
     effects: Option<EffectOwnerMetadata>,
@@ -177,6 +182,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
                     world,
                     event_allocations: Default::default(),
                     receipt_allocations: Default::default(),
+                    stage_s1_session_allocations: Default::default(),
                     command_allocations: Default::default(),
                     command_fields: Default::default(),
                     effects: None,

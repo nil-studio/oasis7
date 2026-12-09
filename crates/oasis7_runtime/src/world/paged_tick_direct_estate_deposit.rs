@@ -1,0 +1,185 @@
+//! Atomically admit the original user estate-deposit result into Tick.
+use super::super::{
+    FrontData, OwnedTickEnvelope, TickFrame,
+    agents::{PreparedAgentMailbox, PreparedBuildActor},
+    materials::PreparedBuildMaterials,
+    organization_deposit_action::{DepositActionLimits, DepositActionPlan, DepositActionRead},
+};
+use super::*;
+use crate::Action;
+use oasis7_formal_protocol::{incremental_state::MerkleNodeReader, incremental_value::{ValueNodeReader, ValueNodeWriter}};
+use oasis7_world_state::world_rules::OwnedOrganizationDepositDelta;
+
+pub(super) struct SharedMaterialEntry<'a> {
+    entry: Entry<'a>,
+    growth: Option<EntryGrowth<'a>>,
+}
+
+impl<'a> SharedMaterialEntry<'a> {
+    pub(super) fn apply(self, rows: &mut OrganizationRows<'a>) {
+        if let Some(growth) = self.growth {
+            growth.apply(rows);
+        }
+        rows.entries.push(self.entry);
+    }
+}
+
+struct DepositState<'a> {
+    organization: SharedMaterialEntry<'a>,
+    material: PreparedBuildMaterials,
+    actor: Option<PreparedBuildActor>,
+}
+
+impl<'a> OrganizationRows<'a> {
+    fn prepare_deposit_entry(
+        &self,
+        owned: OwnedOrganizationDepositDelta,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<SharedMaterialEntry<'a>> {
+        self.qualify(ctx)?;
+        let mut fee = reserve(0, maximum, ctx)?;
+        // The WorldState owner has already paid for the separately boxed
+        // delta and all of its retained children.
+        let delta = OrganizationEffect::Deposit(Box::new(owned.transfer_into(&mut fee)?));
+        self.prepare_shared_material_entry(delta, fee, false, maximum, ctx)
+    }
+
+    pub(super) fn prepare_shared_material_entry(
+        &self,
+        delta: OrganizationEffect,
+        mut fee: MemoryReservation,
+        shared_custody: bool,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
+    ) -> Result<SharedMaterialEntry<'a>> {
+        self.qualify(ctx)?;
+        let mut structural = delta.install_backing(
+            &self.base.state, &self.entries, shared_custody, maximum, ctx,
+        )?;
+        let mut strings = delta.install_strings(maximum, ctx)?;
+        let storage = reserve(size_of::<InstallEffect>(), maximum, ctx)?;
+        let growth = self.prepare_next(maximum, ctx)?;
+        fee.merge(&mut structural).expect("same-pool organization backing");
+        fee.merge(&mut strings._fee).expect("same-pool organization keys");
+        let effect = InstallEffect {
+            delta,
+            strings,
+            // This writer uses the shared ActorRows mailbox in action order.
+            mailbox: Publication::empty(maximum, ctx)?,
+            shared_custody,
+            fee,
+        };
+        Ok(SharedMaterialEntry {
+            entry: Entry::Effect(Box::new(effect), storage),
+            growth,
+        })
+    }
+}
+
+impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
+where
+    R: MerkleNodeReader + ValueNodeReader + Send + Sync,
+    W: ValueNodeWriter,
+    C: FnMut() -> bool,
+{
+    /// Prepare the typed domain event and all of its fields before the
+    /// caller's normal event/audit admission. The final cancellation check
+    /// happens before any source can observe an accepted effect.
+    // dark: #8600
+    pub(in super::super) fn contribute_direct_estate_deposit(
+        &mut self,
+        front: &FrontData,
+        rewritten: Option<&OwnedTickEnvelope>,
+        loans: &[OrganizationInputLoan<'_>],
+        maximum: usize,
+        admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<OwnedTickDomainEvent>> {
+        let now = self.clock.time();
+        let planned = self.contribute(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(1, 0)?;
+            if !front.original.uses_budget(ctx.memory_budget())
+                || rewritten.is_some_and(|envelope| {
+                    !envelope.uses_budget(ctx.memory_budget())
+                        || envelope.envelope().id != front.original.id
+                })
+            {
+                return Err(invalid());
+            }
+            let envelope = rewritten.map_or(&*front.original, OwnedTickEnvelope::envelope);
+            let Action::WorldRule {
+                command: WorldRuleCommandV1::DepositOrganizationEstate { .. },
+                ..
+            } = &envelope.action
+            else {
+                return Ok(None);
+            };
+
+            let (body, delta) = {
+                let edits = self.materials.organization_material_edits(ctx)?;
+                let views = self.organization.views(Some(&self.agents), loans, maximum, ctx)?;
+                let read = OrganizationAvailabilityRead::from_world(&self.organization.base.state)
+                    .with_staged(&views.availability)
+                    .with_staged_activity(&views.activity)
+                    .with_staged_governance(&views.governance)
+                    .with_latest_material_edits(edits);
+                let DepositActionPlan { body, delta } = DepositActionRead {
+                    world: self.organization.base,
+                    organization: read,
+                }
+                .prepare_action(
+                    envelope,
+                    now,
+                    DepositActionLimits { event_bytes: maximum, delta_bytes: maximum },
+                    ctx,
+                )?;
+                (body, delta)
+            };
+            let mailbox: Option<PreparedAgentMailbox> = if let Some(actor) = body.value().agent_id() {
+                Some(self.agents.prepare_mailbox_data(actor, body.value(), maximum, ctx)?.ok_or_else(invalid)?)
+            } else {
+                None
+            };
+            let state = delta
+                .map(|owned| {
+                    let row = owned.change();
+                    let material = self.materials.prepare_raw_agent_material_write(
+                        &row.debit.ledger,
+                        &row.debit.material,
+                        row.debit.balance,
+                        maximum,
+                        ctx,
+                    )?;
+                    let actor = row.activity.as_ref().map(|(actor, at)| {
+                        self.agents.prepare_build_actor(actor, None, *at, ctx)
+                    }).transpose()?;
+                    Ok::<_, PagedActionError>(DepositState {
+                        organization: self.organization.prepare_deposit_entry(owned, maximum, ctx)?,
+                        material,
+                        actor,
+                    })
+                })
+                .transpose()?;
+            Ok(admit(&body, ctx)?.then_some((body, mailbox, state)))
+        })?;
+        let Some((body, mailbox, state)) = planned else {
+            return Ok(None);
+        };
+        if let Some(mailbox) = mailbox {
+            mailbox.apply(&mut self.agents);
+        }
+        if let Some(state) = state {
+            if let Some(actor) = state.actor {
+                actor.apply(&mut self.agents);
+            }
+            state.material.apply(&mut self.materials);
+            state.organization.apply(&mut self.organization);
+        }
+        Ok(Some(body))
+    }
+}
+
+#[cfg(test)]
+#[path = "paged_tick_direct_estate_deposit_tests.rs"]
+mod tests;

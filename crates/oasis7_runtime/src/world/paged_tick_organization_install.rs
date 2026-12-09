@@ -15,12 +15,13 @@ impl OrganizationEffect {
             Self::Registration(row) => Some((&row.receipt.0, &row.receipt.1)),
             Self::Case(row) => Some((&row.receipt.0, &row.receipt.1)),
             Self::Close(_) => None,
+            Self::Deposit(row) => Some((&row.receipt.0, &row.receipt.1)),
         }
     }
 
     /// The enclosing prepared install owns node/backing fees and the unchanged
     /// base generation. Every branch only moves an already selected row.
-    pub(super) fn write(self, state: &mut WorldState, extra: InstallStrings) {
+    pub(super) fn write(self, state: &mut WorldState, extra: InstallStrings, shared_custody: bool) {
         let rules = state.world_rules.get_or_insert_with(Default::default);
         let continuity = &mut rules.organization_continuity;
         let (receipt, governance, activity) = match self {
@@ -129,6 +130,22 @@ impl OrganizationEffect {
                 registration.activity_evidence_paused_reason = watermark.paused_reason;
                 (None, None, None)
             }
+            Self::Deposit(row) => {
+                let registration = continuity
+                    .registrations
+                    .get_mut(&row.deposit.organization_id)
+                    .expect("prepared deposit registration");
+                registration.manifest_root = row.manifest_root;
+                registration.manifest_asset_refs = row.manifest_asset_refs;
+                rules.organization_estate.insert(
+                    extra.secondary_key.expect("prepared estate key"),
+                    row.deposit,
+                );
+                continuity.assets.insert(row.asset_key, row.asset);
+                // The shared material and actor banks already own the raw
+                // debit, activity and mailbox for this same accepted event.
+                (Some(row.receipt), None, None)
+            }
             Self::Case(row) => {
                 if let OrganizationCaseChange::Open(case) = row.change {
                     continuity.cases.insert(row.case_key, *case);
@@ -152,11 +169,13 @@ impl OrganizationEffect {
                         extra.secondary_key.expect("prepared custody asset key"),
                     );
                     continuity.assets.insert(change.asset_key, change.asset);
-                    state
-                        .material_ledgers
-                        .entry(change.credit.ledger)
-                        .or_default()
-                        .insert(change.credit.material, change.credit.balance);
+                    if !shared_custody {
+                        state
+                            .material_ledgers
+                            .entry(change.credit.ledger)
+                            .or_default()
+                            .insert(change.credit.material, change.credit.balance);
+                    }
                 } else {
                     let case = continuity
                         .cases
@@ -169,7 +188,7 @@ impl OrganizationEffect {
         };
         rules.requests.extend(receipt);
         rules.governance_effects.extend(governance);
-        if let Some((actor, at)) = activity {
+        if !shared_custody && let Some((actor, at)) = activity {
             state
                 .agents
                 .get_mut(&actor)
@@ -200,6 +219,7 @@ impl OrganizationEffect {
                 ),
                 _ => (None, None),
             },
+            Self::Deposit(row) => (Some(row.asset_key.as_str()), None),
             _ => (None, None),
         };
         let bytes = key
@@ -348,6 +368,7 @@ impl OrganizationEffect {
         &self,
         base: &WorldState,
         prior_entries: &[Entry<'_>],
+        shared_custody: bool,
         maximum: usize,
         ctx: &mut ControlPageContext<'_, impl FnMut() -> bool>,
     ) -> Result<MemoryReservation> {
@@ -406,6 +427,17 @@ impl OrganizationEffect {
                 .ok_or_else(invalid)
         };
         match self {
+            Self::Deposit(_) => {
+                use oasis7_world_state::world_rules::OrganizationEstateDepositV1;
+                backing.tree::<String, OrganizationEstateDepositV1>(
+                    plus(rules.map_or(0, |rules| rules.organization_estate.len()))?,
+                    1,
+                )?;
+                backing.tree::<String, OrganizationManifestAssetV1>(
+                    keys(org.map_or(0, |org| org.assets.len()))?,
+                    1,
+                )?;
+            }
             Self::Availability(row)
                 if matches!(
                     &row.change.interval,
@@ -527,16 +559,18 @@ impl OrganizationEffect {
                             plus(org.map_or(0, |org| org.consumed_effects.len()))?,
                             1,
                         )?;
-                        backing
-                            .tree::<oasis7_agent_api::world_action::MaterialLedgerId, BalanceMap>(
-                                plus(base.material_ledgers.len())?,
-                                1,
-                            )?;
-                        let count = base
-                            .material_ledgers
-                            .get(&change.credit.ledger)
-                            .map_or(0, BalanceMap::len);
-                        backing.tree::<String, i64>(plus(count)?, 1)?;
+                        if !shared_custody {
+                            backing
+                                .tree::<oasis7_agent_api::world_action::MaterialLedgerId, BalanceMap>(
+                                    plus(base.material_ledgers.len())?,
+                                    1,
+                                )?;
+                            let count = base
+                                .material_ledgers
+                                .get(&change.credit.ledger)
+                                .map_or(0, BalanceMap::len);
+                            backing.tree::<String, i64>(plus(count)?, 1)?;
+                        }
                     }
                     _ => {}
                 }
