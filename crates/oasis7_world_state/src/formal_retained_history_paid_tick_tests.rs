@@ -90,8 +90,11 @@ fn original_record() -> TickConsensusRecord {
     }
 }
 
-fn parent_with(leaves: Vec<BusinessIndexLeafV1>) -> (VerifiedFormalRetainedHistoryParentV1, Nodes) {
+fn parent_with(
+    mut leaves: Vec<BusinessIndexLeafV1>,
+) -> (VerifiedFormalRetainedHistoryParentV1, Nodes) {
     let mut nodes = Nodes::default();
+    leaves.sort_unstable_by(|left, right| left.key_digest.cmp(&right.key_digest));
     let delta =
         BusinessIndexDeltaV1::build(BusinessIndexRootV1::empty().unwrap(), leaves, &nodes).unwrap();
     nodes.0.extend(
