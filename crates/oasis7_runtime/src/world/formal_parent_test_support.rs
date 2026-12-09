@@ -21,6 +21,14 @@ fn build_anchor_for_snapshot(
     let snapshot_root = blake3::hash(snapshot_cbor).to_hex().to_string();
     let (mut certificate, _, _, _) = fixtures::initial_with_profile(2);
     certificate.body.authority.world = world;
+    for binding in [
+        &mut certificate.body.authority.primary,
+        &mut certificate.body.authority.replica,
+    ] {
+        binding.instance.world_id = certificate.body.authority.world.world_id.clone();
+        binding.instance.chain_id = certificate.body.authority.world.chain_id.clone();
+        binding.instance.genesis_digest = certificate.body.authority.world.genesis_digest.clone();
+    }
     certificate.body.initial_state_root = snapshot_root.clone();
     certificate
         .body
@@ -40,8 +48,7 @@ fn build_anchor_for_snapshot(
     let input = blake3::hash(&initial_activation_input_bytes(&certificate).unwrap())
         .to_hex()
         .to_string();
-    let base_roots = certificate.body.artifact_roots.clone();
-    let mut initial_roots = base_roots.clone();
+    let mut initial_roots = certificate.body.artifact_roots.clone();
     initial_roots.insert(ArtifactRole::Input, input.clone());
     let initial_record = CanonicalRecordV1 {
         schema_version: 1,
@@ -86,41 +93,19 @@ fn build_anchor_for_snapshot(
     let mut anchor = VerifiedFormalReadAnchorV1::from_initial(&certificate, &trust, &initial_proof)
         .unwrap();
 
-    for step_pos in 2..=target_position {
-        let step_input_digest = fixtures::h((step_pos % 200) as u8 + 10);
-        let mut step_roots = base_roots.clone();
-        step_roots.insert(ArtifactRole::Input, step_input_digest.clone());
-        let step_record = CanonicalRecordV1 {
-            schema_version: 1,
-            durable_set_transition_digest: None,
-            kind: FormalRecordKindV1::Execution,
-            world: authority.definition().world.clone(),
-            position: step_pos,
-            parent_record_id: anchor.head().head().record_id,
-            original_authority_id: authority.authority_id().unwrap(),
-            original_epoch: 1,
-            activation_ref: authority.activation_ref().to_owned(),
-            request_digest: fixtures::h(61),
-            payload_digest: step_input_digest,
-            frozen_reservation_id: None,
-            runtime_manifest_digest: certificate.body.runtime_manifest_digest.clone(),
-            governing_manifest_digest: certificate.body.governing_manifest_digest.clone(),
-            execution_policy_digest: certificate.body.execution_policy_digest.clone(),
-            before_state_root: anchor.head().record().after_state_root.clone(),
-            after_state_root: snapshot_root.clone(),
-            action_root: fixtures::h(63),
-            event_root: fixtures::h(64),
-            result_root: fixtures::h(65),
-            projection_root: fixtures::h(66),
-            artifact_roots: step_roots,
-            handoff: None,
-        };
+    for _step_pos in 2..=target_position {
+        let frozen = fixtures::frozen(&authority, anchor.head(), None);
+        let mut step_record = fixtures::execution(&authority, &frozen);
+        step_record.after_state_root = snapshot_root.clone();
+        step_record
+            .artifact_roots
+            .insert(ArtifactRole::Snapshot, snapshot_root.clone());
         let step_proof = fixtures::proof(
             step_record,
             &authority,
             FormalCompletionBranchV1::Normal,
             None,
-            None,
+            Some(frozen),
             4,
             5,
             6,
