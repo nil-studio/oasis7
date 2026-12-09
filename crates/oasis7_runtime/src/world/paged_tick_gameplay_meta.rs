@@ -603,7 +603,6 @@ mod tests {
                         frame
                             .run_and_settle_front_rule(
                                 &front,
-                                None,
                                 TickRulePrefix {
                                     treasury: &treasury,
                                     read_reducer_state: &no_reducer,
@@ -615,6 +614,17 @@ mod tests {
                             .unwrap_or_else(|_| panic!("native MetaProgress Rule admission"))
                     };
                     let selected = frame.admitted_rule_action(&front, &settled).unwrap();
+                    if index == 0 {
+                        hot.record_action_override(
+                            crate::ActionOverrideRecord {
+                                action_id: front.original.id,
+                                original_action: front.original.action.clone(),
+                                override_action: grant("recipient", 100),
+                            },
+                            Some(CausedBy::Action(front.original.id)),
+                        )
+                        .unwrap();
+                    }
                     let body = hot.action_to_event(selected).unwrap();
                     hot.preflight_domain_event(&body).unwrap();
                     hot.append_action_accepted_event(&front.original).unwrap();
