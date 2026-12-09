@@ -3,6 +3,7 @@ use crate::world::paged_actions::commands::authorization::tick::build_factory::t
     with_frame_owner, with_live_owner_frame,
 };
 use crate::world::paged_actions::tests::{quota, work};
+use oasis7_proto::memory_budget::MemoryBudget;
 
 #[test]
 fn paid_tick_registry_install_retires_replaced_runtime_allocation() {

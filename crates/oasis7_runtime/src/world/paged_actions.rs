@@ -9,6 +9,8 @@ pub use commands::{PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCom
 pub use commands::authorization::mixed::{PagedMixedRequest, PagedMixedLimits, PagedMixedOutcome, PreparedPagedMixed, ReadyPagedMixed};
 #[cfg(test)]
 pub(in crate::world) use commands::authorization::mixed::PagedMixedLegacyRequest;
+// dark: #8600
+#[allow(dead_code)]
 #[path = "paged_stage_s1_session_owner.rs"]
 mod stage_s1_session_owner;
 use crate::{Action, ActionEnvelope, ActionId, CommittedRecipeOrigin};
