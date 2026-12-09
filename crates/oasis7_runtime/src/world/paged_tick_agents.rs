@@ -556,6 +556,12 @@ impl AgentRows<'_> {
                 ))?;
                 pay_lookup(resources.len(), id, ctx)?;
                 let stock = resources.get(id);
+                let mut resource_edits = oasis7_world_state::state::TickAgentResourceEdits::default();
+                if let (None, Some(fields)) = (stock, read.construction) {
+                    ctx.charge_work(64, 4 * std::mem::size_of::<(ResourceKind, i64)>() as u64)?;
+                    resource_edits.electricity = fields.electricity;
+                    resource_edits.data = fields.data;
+                }
                 let (mailbox, appended) = read.mailbox.projection_parts(ctx)?;
                 ctx.charge_work(
                     1,
@@ -567,6 +573,7 @@ impl AgentRows<'_> {
                     pos: read.position(),
                     last_active: stock.map_or(read.last_active(), |stock| stock.last_active),
                     resources: stock.map_or(&read.cell.state.resources, |stock| &stock.resources),
+                    resource_edits,
                     body_view: read.body_view(),
                     body_state: read.body_state(),
                     mailbox,
