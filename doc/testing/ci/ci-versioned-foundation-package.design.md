@@ -1,6 +1,6 @@
 # 版本化 CI 独立基础包（`oasis7-ci`）与五层防回退系统设计
 
-- 状态：proposed target architecture（由 [#8835](https://github.com/nil-studio/oasis7/issues/8835) 跟踪按“先回灌基线、再等价封装、后性能重构”分阶段落地；在对应实施切片合入 `main` 前，现行运行合同仍以 [CI 分级执行设计](ci-tiered-execution.design.md)、[PR 快速反馈与周期完整回归设计](ci-pr-fast-and-periodic-full-design.md)、[CI 控制面通用引擎与业务策略解耦](ci-engine-and-policy-decoupling.design.md) 与 [CI 瘦身治理规范](ci-slimming-and-retirement-governance.md) 为准）
+- 状态：proposed target architecture（由 [#8835](https://github.com/nil-studio/oasis7/issues/8835) 跟踪分阶段落地，严格执行**“实现与启用物理分离、未验证通过严禁启用”**原则；各拆分能力在完成离线双语料回灌与 Hosted 旁路实证并经独立切流切片显式启用前一律保持默认关闭/未接线，现行运行合同仍以 [CI 分级执行设计](ci-tiered-execution.design.md)、[PR 快速反馈与周期完整回归设计](ci-pr-fast-and-periodic-full-design.md)、[CI 控制面通用引擎与业务策略解耦](ci-engine-and-policy-decoupling.design.md) 与 [CI 瘦身治理规范](ci-slimming-and-retirement-governance.md) 为唯一生效权威）
 - 专业 owner：`repository_health_engineer`；涉及 `policy_sha` 受信隔离、发版准入、容器权限、架构边界矩阵或分支保护调整时须经独立审读
 - 固定审读基线：`nil-studio/oasis7@5a4a9860e854c1b3eecb8e18925b3891cb373bf0`（30 天演进审计窗口：`89be6f27..32decad7`，并衔接 `#8646` 已合入防回退基线 `#8812`/`#8818`/`#8833` @ `038b021f`；统计数据待后续 Phase 1 回灌工具链独立复算留证）
 - 上游要求：[PR 快速反馈与四小时完整回归](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full)、[由单一真源生成工作流与防漂移校验](ci-tiered-execution.prd.md#ci-generated-contract-jobs)、[未登记路径门禁](ci-tiered-execution.prd.md#ci-unknown-inputs)、[可信工作区缓存与分层产物](ci-tiered-execution.prd.md#ci-formal-process)、[工程遥测观测](ci-tiered-execution.prd.md#engineering-telemetry)、[架构边界检查](../../engineering/rust-governance/rust-engineering-contracts.prd.md#req-rust-002)
@@ -21,17 +21,18 @@
 
 ### 1.2 设计目标
 
-1. **先建“固定精选集 + 发版前滚动 100-PR”双语料历史回灌与独立义务对账底座**：在实施任何性能或配置切流前，先冻结现行稳定 `v0.x` 基线，建立由**永不滚出的固定精选/高风险回归 PR 集（如 `#8630`）+ 发版前最近 100 个真实已合入 PR** 组成的发版回灌门禁，以**独立义务对账器**（而非单纯新旧输出相等或历史绿灯假定）验证覆盖完备性、容器/宿主车道、编译量与 `scope=full` 比例。
-2. **产品化版本锁定、四类控制面精确分权与受控跨版本准入（`oasis7-ci@vX.Y.Z`）**：将零业务标识的 CI 引擎收敛为双态同源版本包，明确划分**冻结引擎包、最小稳定发版准入层、编译生成 Rust 工作流、非生成独立治理/发布工作流、声明式业务配置**的权责与保护范围；由 `policy_sha` 最小发版准入层无死锁承接 `[Slice: CI-Release]` 升级与 `N -> N-1` 一键回滚。
-3. **单一拓扑编译双 Rust 工作流与控制面复杂度棘轮**：由 `oasis7-ci render-workflows` 从唯一 DAG 规范确定性编译只读 `rust.yml` 与 `rust-full.yml`（吸收 `#8240`），配套过渡开关 TTL（`<= 3`）与零额外重型 Job 的代码净量/耗时/Runner 成本棘轮 `R6`。
-4. **承接既有隔离棘轮的全模式容器化、精确编译身份去重与同源缓存配对**：无损保留 `#8812` / `#8818` / `#8833` 已合入隔离棘轮及 `#8663` / `#8664` 合同；非 `host_docker` Linux Rust（含 `inline`）100% 进预制容器并与容器 Writer 同函数派生缓存 Key；按完整解析后的 `CompileUnitIdentity` 与义务包含关系跨 Job 去重（严禁 Feature Unification 连坐），先达成 Phase 3 阶段指标 **`P50 <= 8m`、`P90 <= 12m`**，最终收敛并锁死上游 PRD / `#5374` **普通 PR `P95 <= 10m`** 权威目标。
-5. **复用 `package_capabilities` 的去中心化配置（禁自降验证义务）与 Tier-2 分池止血**：`crates/*/Cargo.toml` `[package.metadata.ci]` 直接编译汇入既有 `package_capabilities` 与物化执行契约（不建平行注册表，候选修改不得自行缩减基线验证义务，合规新增/拆包 1 PR 完成）；`v1.0.0` 落地 Tier-2 时间窗串行分池与只读失败归属观测，将复杂自适应缓存调度与自动 PR 背压解耦为 `Post-v1.0` 独立增强。
+1. **先建“固定精选集 + 发版前滚动 100-PR”双语料历史回灌与分阶段暗发布安全网**：在实施任何切流前，先冻结现行稳定 `v0.x` 基线，建立由**永不滚出的固定精选/高风险回归 PR 集（如 `#8630`）+ 发版前最近 100 个真实已合入 PR** 组成的回灌门禁与独立义务对账器；**全部后续拆分改动均采用“暗落盘默认关闭 -> 离线回灌与 Hosted 旁路影子验证 -> 单项受控切流”三步推进，未验证通过绝不启用**。
+2. **产品化版本锁定、五类控制面精确分权与受控跨版本准入（`oasis7-ci@vX.Y.Z`）**：将零业务标识的 CI 引擎收敛为双态同源版本包，明确划分**可编辑引擎源码真源、双态冻结消费包、最小稳定发版准入层、编译生成 Rust 工作流、非生成独立治理/发布工作流、声明式业务配置**的权责与保护范围；由 `policy_sha` 最小发版准入层无死锁承接 `[Slice: CI-Release]` 升级与 `N -> N-1` 一键回滚。
+3. **单一拓扑编译双 Rust 工作流与控制面维护经济性棘轮**：由 `oasis7-ci render-workflows` 仅基于静态拓扑配置投影确定性编译只读 `rust.yml` 与 `rust-full.yml`（普通路由与包级配置修改零 YAML 漂移，吸收 `#8240`），配套过渡开关 TTL（`<= 3`）与全仓总成本/摊销成本棘轮 `R6`。
+4. **承接既有隔离棘轮的全模式容器化、逐调用单元证据编译消重与同源缓存配对**：无损保留 `#8812` / `#8818` / `#8833` 已合入隔离棘轮及 `#8663` / `#8664` 合同；非 `host_docker` Linux Rust（含 `inline`）100% 进预制容器并与容器 Writer 同函数派生缓存 Key；绑定实际调用具名 target 与逐单元编译证据跨 Job 消重（缺证保留原检查、零 Feature Unification 连坐），达成阶段指标 **`P50 <= 8m`、`P90 <= 12m`** 并最终收敛至上游 PRD / `#5374` **普通 PR `P95 <= 10m`** 权威目标。
+5. **按包渐进复用 `package_capabilities` 的防降级配置与 Tier-2 分池止血**：`crates/*/Cargo.toml` `[package.metadata.ci]` 按包渐进归一化汇入既有 `package_capabilities`（零平行注册表，候选修改不得自行缩减基线验证义务，合规新增/拆包 1 PR 完成）；`v1.0.0` 落地 Tier-2 时间窗串行分池与只读失败归属观测，将复杂自适应缓存调度与自动 PR 背压解耦为 `Post-v1.0` 独立增强。
 
 ### 1.3 非目标（Non-Goals）
 
+- **禁止在验证通过前提前启用任何拆分改动**：严禁把未完成双语料回灌与 Hosted 旁路验证的半成品引擎、新工作流、新配置解析、编译消重或只读拦截直接挂载到 `required-gate` / `pr-boundary-gate` 生产必过路径，亦严禁把多项高风险行为变更捆绑在同一切流 PR 内一次性开启。
 - **初期不采用跨私有 Git 仓 Submodule 或远程私有 Action 载体**：避免跨仓 Token 权限、离线沙箱网络限制、本地 [`scripts/check-local.py`](../../../scripts/check-local.py) 断流及跨两仓同步死锁。
-- **不重造平行选择器或削弱 `policy_sha` 零信任边界**：复用 `#7344` / `#7471` `package_capabilities` 与 `#8646`（`#8812` / `#8818` / `#8833` / `#8663` / `#8664`）已建立的隔离合同；候选分支严禁自授边界豁免、`host_docker` 特权、跨分支写缓存或自降必跑测试覆盖。
-- **不放松既有性能与分层终验合同**：不以阶段性 `P50/P90` 指标替代 PRD 普通 PR `P95 <= 10m` 终极要求；不把重型 Formal / 超长分布式套件塞回普通 `pr-fast`；不改变 `required-gate`、`Slice, Scope-Lock & Architecture Ring Gate` 及 `oasis7.ci-full-result/v1` 外部契约名。
+- **不重造平行选择器或削弱 `policy_sha` 零信任边界**：复用 `#7344` / `#7471` `package_capabilities` 与 `#8646`（`#8812` / `#8818` / `#8833` / `#8663` / `#8664`）隔离合同；候选分支严禁自授边界豁免、`host_docker` 特权、跨分支写缓存或自降必跑测试覆盖。
+- **不放松既有性能与分层终验合同**：不以阶段性 `P50/P90` 或暖缓存子集替代 PRD 普通 PR `P95 <= 10m` 终极要求；不把重型 Formal / 超长分布式套件塞回普通 `pr-fast`；不改变 `required-gate`、`Slice, Scope-Lock & Architecture Ring Gate` 及 `oasis7.ci-full-result/v1` 外部契约名。
 
 ---
 
@@ -258,25 +259,28 @@ flowchart TD
 
 ---
 
-## 10. 分阶段实施路线与并行推进边界
+## 10. 分阶段暗发布推进路线与“未验证通过不启用”准入边界
 
-核心原则：**Phase 1 -> Phase 4 的阶段顺序约束生产切流安全，而互不冲突的组件实现、回归夹具准备与包级配置采用按真实依赖并行推进**（遵循[并行开发规范](../../engineering/workflow/parallel-decomposition.md)：单写入者只负责同一共享生成/版本锁资产的整合与原子切换，不把引擎各支线或业务包压成全局串行）。
+### 10.1 三步暗发布铁律（实现与启用物理分离，未验证通过严禁启用）
 
-1. **Phase 0 — 设计合同与验收口径定稿（当前批次 `PR 1/1`）**：
-   - 定稿本设计文档及五类控制面分权、静态配置投影隔离、基于实际调用证据的编译消重、双语料回灌材料/兼容边界、`created_at` 性能口径与全仓总成本 `R6` 口径。
-2. **Phase 1 — 冻结稳定 `v0.x` 基线、回灌材料/兼容边界与全仓总成本基线（首个独立代码子任务，零生产选测变更）**：
-   - 冻结现行稳定控制面为 `v0.x` 基线（纳入 `#8812`/`#8818`/`#8833` 已合入棘轮），并采集可比较的**全仓总成本、摊销成本与开发流转基线**（供后续决定合理发版频率与预算，不新建人工填报或每日重型治理系统）；
-   - 交付**双语料历史回灌门禁（`R4`）**：**固定精选集**（含 `#8630` 等缺陷样本，永久保留）+ **发版前滚动 100-PR 集**；明确**最小重放材料保留方式**（固化 Git 对象 bundle/树快照与需真实执行代表样本的构建夹具，不单靠可能过期不可取的裸 SHA），将**必要历史输入格式归一严格放在回灌测试侧适配层**（允许生产 Planner 正常淘汰旧过渡分支），并将“材料缺失/无法重放/缺证”明确定义为 `incomplete_coverage`（不计入通过），同时记录离线对账与代表样本真实执行的耗时与算力成本；落地 §7.2 最小稳定发版/回滚准入层。
-3. **Phase 2 — 明确可编辑源码真源、行为等价封装与单一拓扑生成（先打通一个真实闭环再扩展）**：
-   - 落定引擎可编辑源码真源目录、本地可复现的定向调试测试入口与单一打包构建入口，明确**“组件分支并行开发合入候选真源 — 单写入者整合执行 `[Slice: CI-Release]` 原子切换版本锁/manifest/镜像/生成工作流”**的协作闭环，先用一个小范围真实改动跑通完整“定向开发 -> 候选打包 -> 回灌验收 -> 原子激活”闭环再全面铺开；
-   - 剥离业务专属断言回各自 Crate `tests/`（达成 `R1`），落地仅消费 `static_topology_projection` 的单一拓扑编译器生成 `rust.yml` 与 `rust-full.yml`（吸收 `#8240`），在 Phase 1 双语料回灌证明行为等价后切流。
-4. **Phase 3 — 回灌门禁保护下的并行组件实现、按包渐进配置迁移与共享整合切流**：
-   - 配置防降级、`inline` 容器化与同源缓存配对、基于调用单元证据的编译消重、Tier-2 BFT 串行分池四个子方向**按真实文件依赖并行开发与准备证据**（沿用 `#8663`/`#8664` 模式），仅在触及同一生成工作流或版本锁切流时由整合者排序合入；
-   - `[package.metadata.ci]` 采用**有限迁移窗按包渐进推进**（新旧声明归一至同一 `package_capabilities`，每包唯一生效源、冲突拒绝，迁完即删旧适配，免除全仓同步 rebase），并用真实演进案例验证两个互不冲突业务包的配置/代码 PR 可完全独立合入、无需等待引擎发版或前置微 PR。
-5. **Phase 4 — `oasis7-ci v1.0.0` 稳态实证、跨版本升级/回滚演练与正式物理锁定**：
-   - 执行 `v0.x -> v1.0.0 -> v0.x` 升级与单 Commit 回滚实证，退场旧过渡分支（`<= 3`），开启日常切片物理只读锁，按 §9.2 `created_at` 全样本口径签收普通代码 PR **`P95 <= 10m`**，并核验全仓总成本/摊销成本与实际等待时间净下降。
-6. **Post-v1.0 — 独立后续增强（不阻塞 `v1.0.0` 封版）**：
-   - 基于实际缓存发布滞后与全仓成本数据，独立评估多维自适应缓存刷新调度（含单飞/请求合并）及遵守“重型 Formal 不入 `pr-fast`”红线的 Tier-2 定向背压。
+所有拆分改动严格遵循[暗发布切片规范](../../engineering/workflow/pr-slicing-and-circuit-breaker.md)与[并行开发规范](../../engineering/workflow/parallel-decomposition.md)：**互不冲突的组件开发与证据准备可并行推进，但任何一项拆分能力进入生产路径必须依次跨越以下三步状态机，绝不允许边实现边启用或多能力捆绑同时切流**：
+
+1. **Step 1 — 暗落盘默认关闭（Dark / Unwired Landing）**：实现与适配切片合入 `main` 时一律处于**未接线或开关默认 `false` 状态**；现行生产工作流、`plan-rust-required-scope.py`、`ci-required-scope.json` 与 `check-pr-boundaries.sh` 保持 **100% 唯一生效裁决权**，新代码不参与 `required-gate` 阻断、不写生产共享缓存、不阻塞日常业务 PR。
+2. **Step 2 — 离线双语料回灌 + Hosted 旁路影子实证（Offline Replay & Non-Blocking Shadow Verification）**：在独立发版/候选流水线完成双语料回灌对账（`R4`，含代表样本真实 Cargo/Hosted 容器构建跑测），并在 Hosted 环境通过**只读非阻断旁路影子对账（Shadow Diff / Advisory，零合并否决权、零缓存写入）或 `candidate-full` 受控运行**与现行生效权威逐项比对，拿齐零漏测、零误拦、性能与总成本不恶化的实测证据。
+3. **Step 3 — 单项最小切流与秒级回退保留（Single-Capability Gated Cutover & Kill-Switch）**：**未完整通过 Step 2 前，严禁开启对应开关或替换现行入口**；每项验证达标的能力必须通过**单独的最小切流 PR（`Cutover` / `CI-Release`）**逐项启用，并在至少一个稳定观测窗内保留单开关/单 Commit 秒级回退至上一生效路径的能力，稳定确认后再安排旧兼容代码退场。
+
+### 10.2 各阶段默认暗态、启用前置验证门槛与切流/回退矩阵
+
+| 阶段 / 拆分能力项 | 实现期合入状态（未验证前默认不启用） | 允许启用（Cutover）的硬性前置验证门槛 | 独立启用方式与秒级回退开关 |
+| --- | --- | --- | --- |
+| **Phase 0：设计合同定稿**（当前 `PR 1/1`） | 纯设计文档与索引；现行运行时代码 `0` 改动 | 本地 `doc-governance-check` / `check-local.py`、Hosted `required-gate` 通过并经用户审阅确认 | 合入文档后解锁 Phase 1 开发；不触碰任何运行时开关 |
+| **Phase 1：冻结 `v0.x` 基线、双语料回灌与最小准入层** | 回灌工具、精选集保全材料（含 `#8630` + 回灌侧历史格式归一）、最小准入检查器与全仓总成本基线脚本**仅离线/旁路合入**；现行生产选测与门禁 **100% 不变** | ① 永久精选集 + 最近 100-PR 样本 `100%` 可重放（`0` `incomplete_coverage`）；② 对现行 `v0.x` 自对账与升级/回滚仿真单测全绿；③ Phase 1 全 Runner 池总成本基线产出 | 仅挂载至候选发版验收入口启用，对日常业务 PR 零行为变更 |
+| **Phase 2：可编辑引擎真源封装与单一拓扑生成工作流** | 建立可编辑源码真源、本地定向测试入口与单构建打包入口，剥离业务专属检查至 Crate `tests/`；新封装冻结包与 `render-workflows` 产出的候选 YAML **仅在候选分支/影子目录生成比对，不替换现行生效 `rust.yml` / `rust-full.yml`** | ① `R1` 全包零业务字面量通过；② 双语料回灌证明新封装引擎相对 `v0.x` 选测与车道 **100% 行为等价**；③ 基于 `static_topology_projection` 生成的工作流在受控候选/影子运行中完整跑通一个小闭环 | 由单写入者提交首个独立 `[Slice: CI-Release]` 原子切换至生成工作流；异常时 1-commit `git revert` 秒级退回 `v0.x` |
+| **Phase 3a：`[package.metadata.ci]` 按包渐进配置与防降级单调图** | 解析器与 `reconcile` 暗落盘，**默认仍以现行中心配置为唯一生效源**，新解析与单调图仅运行于旁路只读影子对账模式（只记录差异日志，不阻断 PR、不改变选测结果） | ① 影子窗口确认新旧归一化至同一 `package_capabilities` 零漏测、零自降验证义务；② `R4` 验证单 PR 拆包、普通路由单 PR 通过及互不冲突双包独立合入正负例全绿 | 在有限迁移窗按包渐进切换单包唯一生效源（迁完前保留未迁包旧源，迁完后删旧适配）；任一包异常可单包切回旧声明 |
+| **Phase 3b：`inline` 容器化、同源缓存配对与逐调用证据编译消重** | 容器路由、新缓存 Key 派生与逐调用 `CompileUnitIdentity` 消重逻辑均置于**默认关闭（`false`）的独立能力开关**后；旁路仅输出缓存 Key 配对与消重证据审计日志，生产仍跑原完整检查 | ① `R2` 冷缓存跑通与宿主车道隔离负例（`#8818`/`#8664`）全绿；② `R3` 逐调用具名 target/Feature 闭包证据核验通过（缺证保留原检查、零连坐）；③ 双语料回灌 + 风险代表样本真实容器跑测 `0` 覆盖缩水且耗时达阶段线 `P50 <= 8m, P90 <= 12m` | **逐项分单独立开启**（先开 `inline` 容器+同源缓存配对，稳定观察后再单开编译消重，严禁捆绑齐开）；保留单开关秒级切回原路径 |
+| **Phase 3c：Tier-2 双池物理隔离与只读归属观测** | `--test-threads=1` `serial-timing-pool` 与 `oasis7-ci health` 归属识别先在 `candidate-full` 与只读观测态试运行；正式 `periodic-full` 发布资格判定维持原路径不变 | `candidate-full` 连续多轮实测确认时间窗敏感 BFT 套件（如 `wire3_*`）零争用稳定全绿、无漏跑用例且整轮墙钟 `<= 90m` | 独立切流 PR 启用 `rust-full.yml` 双池路由；保留单开关退回原池 |
+| **Phase 4：`v1.0.0` 稳态封版与日常 PR 物理只读锁** | `check-pr-boundaries.sh` 对五类控制面的新增物理只读规则先以 **Advisory 只告警不阻断模式**在真实 PR 流上旁路试运行 | ① `v0.x <-> v1.0.0` 双向升级与单 Commit 回滚实证通过；② 标准 Runner `created_at` 全样本（含冷暖缓存、`>= 30` 个代码 PR）达成 **`P95 <= 10m`** 且 `R6` 全仓总成本/摊销值与等待时长净下降；③ Advisory 试运行确认 `0` 合法业务/受控 `Chore` 误拦 | 最后一个独立最小 `Cutover` PR 将物理只读锁从 Advisory 切换为 Blocking 硬门禁，并退场已过稳定窗的旧过渡分支 |
+| **Post-v1.0：自适应缓存调度与 Tier-2 自动背压** | `v1.0.0` 全程保持关闭（仅保留实际缓存发布滞后与 Tier-2 `known_degraded` 只读遥测） | 待 `v1.0.0` 稳态运行后，基于真实滞后与全仓成本数据另行立项并完成影子验证后评估，严守重型 Formal 不入普通 `pr-fast` 红线 | 未经独立立项与影子验证达标，永久保持关闭 |
 
 ---
 
