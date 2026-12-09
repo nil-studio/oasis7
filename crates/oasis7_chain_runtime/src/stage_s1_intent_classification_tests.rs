@@ -145,6 +145,17 @@ impl Fixture {
                 kind: BlobKind::Blueprint,
             })
             .unwrap();
+        self.encoded_with_refs(world, seq, expiry, target, blob_refs)
+    }
+
+    fn encoded_with_refs(
+        &self,
+        world: [u8; 16],
+        seq: u64,
+        expiry: u64,
+        target: &str,
+        blob_refs: BlobRefList,
+    ) -> Vec<u8> {
         let mut request = IntentEnvelope {
             world_id: world,
             actor_id: ACTOR,
@@ -642,6 +653,115 @@ fn only_a_fresh_continuous_original_exposes_its_actual_blob_refs() {
     assert!(matches!(path, IntentPath::Fresh { commit_tick: 42 }));
     drop(ctx);
     assert_eq!(memory.used(), baseline);
+}
+
+#[test]
+fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
+    use oasis7_cas::{BlobStore, LocalCasStore};
+
+    let mut host = Fixture::new();
+    host.advance_watermark(1);
+    let world = host.world;
+    let authority = host.authority();
+    let memory = host.memory.clone();
+    let store = LocalCasStore::new(host.directory.0.join("fresh-cas"));
+    let scope = VerifiedAssetScope::create_new(store.clone(), &memory, world).unwrap();
+    let foreign_store = LocalCasStore::new(host.directory.0.join("foreign-cas"));
+    let foreign = VerifiedAssetScope::create_new(foreign_store, &memory, [0xfe; 16]).unwrap();
+    let separate = MemoryBudget::new(32 << 20, 0).unwrap();
+    let separate_store = LocalCasStore::new(host.directory.0.join("separate-pool-cas"));
+    let separate_scope = VerifiedAssetScope::create_new(separate_store, &separate, world).unwrap();
+
+    let bytes = b"actually published immutable blueprint";
+    let item = BlobRef {
+        cid: *blake3::hash(bytes).as_bytes(),
+        byte_len: u32::try_from(bytes.len()).unwrap(),
+        kind: BlobKind::Blueprint,
+    };
+    let mut refs = BlobRefList::default();
+    refs.push(item).unwrap();
+    let signed = host.encoded_with_refs(world, 2, 2, "fresh at its inclusive expiry", refs);
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(2 << 20), 1000, || false).unwrap();
+    for (source, failure) in [
+        (&foreign, RetentionError::Invalid),
+        (&separate_scope, RetentionError::Invalid),
+        (&scope, RetentionError::MissingBlob),
+    ] {
+        let before = memory.used();
+        let classified = host
+            .admit(intent(world, 2, 2, authority, &signed), authority, &mut ctx)
+            .unwrap();
+        assert!(matches!(
+            classified.lease_for_preparation(source, &mut ctx),
+            Err(AssetAdmissionError::Retention(error)) if error == failure
+        ));
+        assert_eq!(memory.used(), before);
+        assert_eq!(host.owner.writer.last_tick(), 1);
+    }
+
+    let cid = store.put_bytes(bytes).unwrap();
+    assert_eq!(cid, hex::encode(item.cid));
+    assert!(
+        scope
+            .begin_publication(0)
+            .unwrap()
+            .commit_existing(item.cid, item.byte_len)
+            .unwrap()
+    );
+    let baseline = memory.used();
+    let classified = host
+        .admit(intent(world, 2, 2, authority, &signed), authority, &mut ctx)
+        .unwrap();
+    let admitted = classified.lease_for_preparation(&scope, &mut ctx).unwrap();
+    let lease = admitted.lease().unwrap();
+    assert_eq!(
+        lease.references().iter().copied().collect::<Vec<_>>(),
+        [item]
+    );
+    assert_eq!(scope.expire(601), Err(RetentionError::Backpressure));
+    assert_eq!(store.prune_orphan_blobs().unwrap(), 0);
+    assert_eq!(store.get(&cid).unwrap(), bytes);
+    let (owner, original, path, lease) = admitted.into_inputs();
+    assert_eq!(owner.writer.last_tick(), 1);
+    assert_eq!(owner.watermarks.slots()[0].last_seq, 1);
+    assert_eq!(original.signed_bytes, signed);
+    assert!(matches!(path, IntentPath::Fresh { commit_tick: 2 }));
+    drop(lease);
+    assert_eq!(memory.used(), baseline);
+    assert_eq!(scope.expire(601).unwrap(), 1);
+    assert_eq!(store.prune_orphan_blobs().unwrap(), 1);
+
+    scope.require_recovery();
+    for (sequence, expiry) in [(1, 1), (2, 1)] {
+        let signed = host.encoded(world, sequence, expiry, "original references absent CAS");
+        let classified = host
+            .admit(
+                intent(world, sequence, expiry, authority, &signed),
+                authority,
+                &mut ctx,
+            )
+            .unwrap();
+        let admitted = classified.lease_for_preparation(&scope, &mut ctx).unwrap();
+        let (_, original, path, lease) = admitted.into_inputs();
+        assert_eq!(original.signed_bytes, signed);
+        assert!(lease.is_none());
+        assert!(matches!(
+            (sequence, path),
+            (1, IntentPath::HistoryRequired) | (2, IntentPath::Expired { commit_tick: 2 })
+        ));
+    }
+    let classified = host
+        .admit(intent(world, 2, 2, authority, &signed), authority, &mut ctx)
+        .unwrap();
+    assert!(matches!(
+        classified.lease_for_preparation(&scope, &mut ctx),
+        Err(AssetAdmissionError::Retention(
+            RetentionError::RecoveryRequired
+        ))
+    ));
+    assert_eq!(host.owner.writer.last_tick(), 1);
+    assert_eq!(host.owner.watermarks.slots()[0].last_seq, 1);
 }
 
 #[test]

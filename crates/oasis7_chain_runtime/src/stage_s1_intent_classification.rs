@@ -1,6 +1,7 @@
 //! Classify one authenticated original against the actual writer before CAS.
 use crate::stage_s1_intent_verification::verify_current_intent;
-use oasis7_proto::orthogonal_intent::BlobRefList;
+use oasis7_cas::verified_retention::{AssetLease, RetentionError, VerifiedAssetScope};
+use oasis7_proto::orthogonal_intent::{BlobRef, BlobRefList};
 use oasis7_runtime::stage_s1::{
     anchored_writer::{AnchoredWriter, WalFence, WalScope},
     dedup_table::{DedupTable, SequenceDecision},
@@ -155,6 +156,46 @@ impl<'owner, 'wire> ClassifiedIntent<'owner, 'wire> {
         &self.original
     }
 
+    pub(crate) fn lease_for_preparation<'cas, C: FnMut() -> bool>(
+        self,
+        scope: &'cas VerifiedAssetScope,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<AssetAdmittedIntent<'owner, 'wire, 'cas>, AssetAdmissionError> {
+        let lease = match self.path {
+            IntentPath::Fresh { commit_tick } => {
+                let refs = self
+                    .fresh_blob_refs
+                    .as_ref()
+                    .ok_or(AssetAdmissionError::Source)?;
+                ctx.contribute(|ctx| {
+                    ctx.qualify_owned_control_allocations()?;
+                    ctx.charge_work(2, 16)?;
+                    if !self.owner.watermarks.uses_paid_budget(ctx.memory_budget()) {
+                        return Err(AssetAdmissionError::Source);
+                    }
+                    for _ in refs.iter() {
+                        ctx.charge_work(1, std::mem::size_of::<BlobRef>() as u64)?;
+                    }
+                    Ok(())
+                })?;
+                let lease = scope
+                    .lease_assets_for_world(
+                        refs,
+                        commit_tick,
+                        self.original.world_wire_id,
+                        ctx.memory_budget(),
+                    )
+                    .map_err(AssetAdmissionError::Retention)?;
+                Some(lease)
+            }
+            IntentPath::Expired { .. } | IntentPath::HistoryRequired => None,
+        };
+        Ok(AssetAdmittedIntent {
+            classified: self,
+            lease,
+        })
+    }
+
     pub(crate) fn into_inputs(
         self,
     ) -> (
@@ -163,6 +204,44 @@ impl<'owner, 'wire> ClassifiedIntent<'owner, 'wire> {
         IntentPath,
     ) {
         (self.owner, self.original, self.path)
+    }
+}
+
+/// Keep the original writer exclusively borrowed beside its actual input lease
+/// until Stage S1 hands both owners into batch preparation.
+pub(crate) struct AssetAdmittedIntent<'owner, 'wire, 'cas> {
+    classified: ClassifiedIntent<'owner, 'wire>,
+    lease: Option<AssetLease<'cas>>,
+}
+
+impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
+    pub(crate) fn lease(&self) -> Option<&AssetLease<'cas>> {
+        self.lease.as_ref()
+    }
+
+    pub(crate) fn into_inputs(
+        self,
+    ) -> (
+        &'owner mut StageS1IntentOwner,
+        VerifiedIntent<'wire>,
+        IntentPath,
+        Option<AssetLease<'cas>>,
+    ) {
+        let (owner, original, path) = self.classified.into_inputs();
+        (owner, original, path, self.lease)
+    }
+}
+
+#[derive(Debug)]
+pub(crate) enum AssetAdmissionError {
+    Source,
+    Control(ControlPageError),
+    Retention(RetentionError),
+}
+
+impl From<ControlPageError> for AssetAdmissionError {
+    fn from(error: ControlPageError) -> Self {
+        Self::Control(error)
     }
 }
 
