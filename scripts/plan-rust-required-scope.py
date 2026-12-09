@@ -1411,6 +1411,65 @@ def extract_candidate_added_rules(config, comparisons, paths, *, repo=None):
         return ()
 
 
+_ALLOWED_STANDALONE_WORKSPACE_EXCLUDES = frozenset({'tools/oasis7-ci'})
+
+
+def _strict_toml_equal(left, right):
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return (left.keys() == right.keys()
+                and all(_strict_toml_equal(left[key], right[key]) for key in left))
+    if isinstance(left, list):
+        return (len(left) == len(right)
+                and all(_strict_toml_equal(a, b) for a, b in zip(left, right)))
+    return left == right
+
+
+def _is_scoped_root_cargo_exclude_addition(comparisons, root_dirs, *, repo=None):
+    if not comparisons or any(
+        d == item or d.startswith(item + '/') or item.startswith(d + '/')
+        for d in root_dirs if d
+        for item in _ALLOWED_STANDALONE_WORKSPACE_EXCLUDES
+    ):
+        return False
+    saw_addition = False
+    for before, after in comparisons:
+        old_raw = _git_regular_blob_bytes(before, 'Cargo.toml', repo=repo)
+        new_raw = _git_regular_blob_bytes(after, 'Cargo.toml', repo=repo)
+        if old_raw is None or new_raw is None:
+            return False
+        if old_raw == new_raw:
+            continue
+        old_toml = tomllib.loads(old_raw.decode('utf-8'))
+        new_toml = tomllib.loads(new_raw.decode('utf-8'))
+        old_ws = old_toml.get('workspace')
+        new_ws = new_toml.get('workspace')
+        if not isinstance(old_ws, dict) or not isinstance(new_ws, dict) or 'exclude' not in new_ws:
+            return False
+        old_exclude = old_ws.get('exclude', [])
+        new_exclude = new_ws['exclude']
+        if (not isinstance(old_exclude, list) or not isinstance(new_exclude, list)
+                or not all(type(item) is str for item in old_exclude)
+                or not all(type(item) is str for item in new_exclude)
+                or len(old_exclude) != len(set(old_exclude))
+                or len(new_exclude) != len(set(new_exclude))):
+            return False
+        old_set = set(old_exclude)
+        new_set = set(new_exclude)
+        if not old_set.issubset(new_set):
+            return False
+        added = new_set - old_set
+        if not added or not added.issubset(_ALLOWED_STANDALONE_WORKSPACE_EXCLUDES):
+            return False
+        old_rest = dict(old_toml, workspace={k: v for k, v in old_ws.items() if k != 'exclude'})
+        new_rest = dict(new_toml, workspace={k: v for k, v in new_ws.items() if k != 'exclude'})
+        if not _strict_toml_equal(old_rest, new_rest):
+            return False
+        saw_addition = True
+    return saw_addition
+
+
 def _classify_standalone_cargo_path(path, config=None):
     if (not isinstance(path, str) or posixpath.normpath(path) != path
             or path.startswith('/') or '..' in path.split('/')
@@ -1433,6 +1492,11 @@ def _classify_standalone_cargo_path(path, config=None):
     }:
         return {'rust_baseline', 'cargo_tooling_contracts'}, set()
     if path in {
+        'tools/oasis7-ci/Cargo.toml',
+        'tools/oasis7-ci/Cargo.lock',
+    }:
+        return {'rust_baseline', 'cargo_tooling_contracts', 'workflow_governance'}, set()
+    if path in {
         'tools/wasm_build_suite/templates/minimal_module/Cargo.toml',
         'tools/wasm_build_suite/templates/minimal_module/Cargo.lock',
     }:
@@ -1453,7 +1517,8 @@ def standalone_cargo_manifest_selection(config, graphs, graph_refs, comparisons,
             entry = _classify_standalone_cargo_path(path, config)
             if entry is not None:
                 classified[path] = entry
-    if not classified:
+    has_root_manifest = 'Cargo.toml' in paths
+    if not classified and not has_root_manifest:
         return {}
     try:
         root_dirs = {directory for manifests, _, _ in graphs for directory, _ in manifests.values()}
@@ -1471,7 +1536,16 @@ def standalone_cargo_manifest_selection(config, graphs, graph_refs, comparisons,
                     for dep in registry.values():
                         if isinstance(dep, dict) and isinstance(dep.get('path'), str):
                             root_dirs.add(posixpath.normpath(dep['path']))
+        if has_root_manifest:
+            if not _is_scoped_root_cargo_exclude_addition(comparisons, root_dirs, repo=repo):
+                return {}
+            classified['Cargo.toml'] = (
+                {'rust_baseline', 'cargo_tooling_contracts', 'workflow_governance'},
+                set(),
+            )
         for path in classified:
+            if path == 'Cargo.toml':
+                continue
             directory = posixpath.dirname(path)
             if directory in root_dirs:
                 return {}
@@ -9778,11 +9852,12 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                             reasons.append('same-PR controlled rule registration (' + rule['reason'] + '): ' + path)
             # Add an audited cross-package test consumer without flattening the
             # support group. This does not register ownership for unknown paths.
-            for support_profile, patterns in config.get('workspace_support_profile_paths', {}).items():
-                if any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns):
-                    chosen.add('workspace_support')
-                    path_support_profiles.add(support_profile)
-                    reasons.append('workspace support profile consumer ' + support_profile + ': ' + path)
+            if not (path == 'Cargo.toml' and path in standalone_manifests):
+                for support_profile, patterns in config.get('workspace_support_profile_paths', {}).items():
+                    if any(fnmatch.fnmatchcase(path, pattern) for pattern in patterns):
+                        chosen.add('workspace_support')
+                        path_support_profiles.add(support_profile)
+                        reasons.append('workspace support profile consumer ' + support_profile + ': ' + path)
             for support_profile in non_cargo_support_profiles:
                 matched = True
                 chosen.add('workspace_support')
