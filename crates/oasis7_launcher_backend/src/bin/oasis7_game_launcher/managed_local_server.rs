@@ -161,6 +161,11 @@ fn validate_ready(frame: LocalReadyFrame, world_id: &str) -> Result<ManagedLocal
     {
         return Err("local service key encoding invalid".into());
     }
+    let key = ed25519_dalek::VerifyingKey::from_bytes(&service_public_key)
+        .map_err(|_| "local service verification key invalid")?;
+    if key.is_weak() {
+        return Err("local service verification key invalid".into());
+    }
     Ok(ManagedLocalOrigin {
         endpoint: frame.endpoint,
         world: frame.world,
@@ -192,13 +197,19 @@ impl Drop for ManagedLocalServer {
 mod tests {
     use super::*;
 
+    pub(super) fn service_key() -> [u8; 32] {
+        ed25519_dalek::SigningKey::from_bytes(&[7; 32])
+            .verifying_key()
+            .to_bytes()
+    }
+
     pub(super) fn frame(endpoint: &str, world: &str) -> serde_json::Value {
         serde_json::json!({
             "type": "LocalServerReadyFrame",
             "endpoint": endpoint,
             "world_id": world,
             "world": { "world_id": world, "genesis_digest": "genesis-digest" },
-            "service_public_key": "a1".repeat(32),
+            "service_public_key": hex::encode(service_key()),
         })
     }
 
@@ -214,7 +225,7 @@ mod tests {
         assert_eq!(origin.endpoint, "http://127.0.0.1:1234");
         assert_eq!(origin.world.world_id, "world");
         assert_eq!(origin.world.genesis_digest, "genesis-digest");
-        assert_eq!(origin.service_public_key, [0xa1; 32]);
+        assert_eq!(origin.service_public_key, service_key());
         for endpoint in [
             "http://0.0.0.0:1234",
             "http://127.0.0.2:1234",
@@ -235,6 +246,7 @@ mod tests {
             ),
             ("service_public_key", serde_json::json!("a1".repeat(31))),
             ("service_public_key", serde_json::json!("A1".repeat(32))),
+            ("service_public_key", serde_json::json!("00".repeat(32))),
         ] {
             let mut bad = valid.clone();
             bad[field] = value;
@@ -292,7 +304,7 @@ mod process_tests {
         .unwrap();
         assert_eq!(child.origin.endpoint, "http://127.0.0.1:9000");
         assert_eq!(child.origin.world.world_id, "w");
-        assert_eq!(child.origin.service_public_key, [0xa1; 32]);
+        assert_eq!(child.origin.service_public_key, super::tests::service_key());
         drop(child);
         assert_eq!(std::fs::read(root.join("closed")).unwrap(), b"closed");
         std::fs::write(&binary, "#!/bin/sh\nwhile IFS= read -r line; do :; done\n").unwrap();
