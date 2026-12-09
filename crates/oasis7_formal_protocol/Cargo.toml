@@ -17,6 +17,3 @@ oasis7_proto = { version = "0.1.0", path = "../oasis7_proto" }
 [dev-dependencies]
 oasis7_formal_fixture_source = { path = "../oasis7_formal_fixture_source" }
 oasis7_cas = { version = "0.1.0", path = "../oasis7_cas" }
-
-[features]
-test-support = []

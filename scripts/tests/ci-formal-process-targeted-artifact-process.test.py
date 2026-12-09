@@ -958,6 +958,108 @@ pub fn mark(name: &str) {
         }), expected)
 
 
+class PolicyIsolationCargoProof(unittest.TestCase):
+    def test_real_cargo_forwarding_isolation_and_exact_risk_execution(self):
+        # Minimal workspace models the real upper-owner full forwarding edge.
+        # No candidate code or external registry dependencies are executed.
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / 'Cargo.toml').write_text(
+                '[workspace]\nresolver="2"\nmembers=["runtime","service","client"]\n')
+            for package in ('runtime', 'service', 'client'):
+                (root / package / 'src').mkdir(parents=True)
+                manifest = ('[package]\nname="' + package + '"\nversion="0.1.0"\n'
+                            'edition="2024"\n[features]\ndefault=[]\ntest_tier_required=[]\n')
+                if package == 'runtime':
+                    manifest += ('test_tier_full=["test_tier_required"]\n'
+                                 '[[test]]\nname="scale"\npath="tests/scale.rs"\n'
+                                 'required-features=["test_tier_full"]\n')
+                elif package == 'service':
+                    manifest += ('test_tier_full=["test_tier_required","runtime/test_tier_full"]\n'
+                                 '[dependencies]\nruntime={path="../runtime",default-features=false}\n')
+                else:
+                    manifest += '[dependencies]\nruntime={path="../runtime",default-features=false}\n'
+                (root / package / 'Cargo.toml').write_text(manifest)
+                source = ('pub fn value() -> u8 { 7 }\n'
+                          '#[test] fn required_behavior() { assert_eq!(value(), 7); }\n')
+                if package == 'runtime':
+                    source += ('#[cfg(feature="test_tier_full")]\n'
+                               '#[test] fn unrelated_full_only() { assert_eq!(value(), 7); }\n')
+                    (root / package / 'tests').mkdir()
+                    (root / package / 'tests/scale.rs').write_text(
+                        '#[test] fn risk_recovery() { assert_eq!(runtime::value(), 7); }\n')
+                if package == 'service':
+                    source += ('#[cfg(feature="test_tier_full")]\n'
+                               '#[test] fn changed_owner_full() { assert_eq!(runtime::value(), 7); }\n')
+                (root / package / 'src/lib.rs').write_text(source)
+            env = dict(os.environ, CARGO_TARGET_DIR=str(root / 'target'), CARGO_NET_OFFLINE='true')
+            subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=root, env=env,
+                           capture_output=True, check=True, timeout=60)
+
+            def observe(args):
+                output = subprocess.run(['cargo', *args, '--offline', '--locked',
+                                         '--message-format=json'], cwd=root, env=env,
+                                        capture_output=True, text=True, check=True, timeout=120)
+                tests, features = set(), {}
+                for line in output.stdout.splitlines():
+                    record = json.loads(line)
+                    if record.get('reason') != 'compiler-artifact' or not record.get('executable'):
+                        continue
+                    if not record['profile']['test']:
+                        continue
+                    package = Path(record['manifest_path']).parent.name
+                    target = record['target']['name']
+                    key = (package, target)
+                    self.assertNotIn(key, features)
+                    features[key] = set(record['features'])
+                    listing = subprocess.check_output(
+                        [record['executable'], '--list', '--format', 'terse'], cwd=root,
+                        text=True, timeout=30)
+                    for entry in listing.splitlines():
+                        if not entry.endswith(': test'):
+                            continue
+                        case = entry[:-6]
+                        tests.add((package, target, case))
+                        result = subprocess.run([record['executable'], '--exact', case],
+                                                cwd=root, capture_output=True, text=True,
+                                                check=True, timeout=30)
+                        self.assertIn('1 passed', result.stdout)
+                self.assertTrue(tests)
+                return tests, features
+
+            roots = ['runtime', 'service', 'client']
+            flags = ['runtime/test_tier_required', 'service/test_tier_full',
+                     'client/test_tier_required']
+            args = ['test', *(arg for pkg in roots for arg in ('-p', pkg)),
+                    '--tests', '--features', ','.join(flags), '--no-run']
+            original, old_features = observe(args)
+            self.assertIn('test_tier_full', old_features[('runtime', 'runtime')])
+            self.assertIn(('runtime', 'runtime', 'unrelated_full_only'), original)
+            self.assertIn(('runtime', 'scale', 'risk_recovery'), original)
+            variants = list(artifacts.isolate_ordinary_builds(
+                [('required', args, flags)], {'service'}))
+            self.assertEqual(len(variants), 2)
+            combined = set()
+            for name, command, _ in variants:
+                cases, features = observe(command)
+                self.assertFalse(combined & cases)
+                combined.update(cases)
+                if name == 'required':
+                    self.assertNotIn('test_tier_full', features[('runtime', 'runtime')])
+                    self.assertNotIn(('runtime', 'scale'), features)
+                else:
+                    self.assertIn('test_tier_full', features[('service', 'service')])
+            risk, risk_features = observe(['test', '-p', 'runtime', '--test', 'scale',
+                                           '--features', 'test_tier_full', '--no-run'])
+            self.assertEqual(risk, {('runtime', 'scale', 'risk_recovery')})
+            self.assertIn('test_tier_full', risk_features[('runtime', 'scale')])
+            # Only the explicitly designated unrelated full-only case is deferred
+            # in this fixture. Actual repository inventory needs separate proof.
+            self.assertEqual(original - (combined | risk),
+                             {('runtime', 'runtime', 'unrelated_full_only')})
+            self.assertFalse((combined | risk) - original)
+
+
 class TestPolicyFeatureScoping(unittest.TestCase):
     def test_changed_test_policy_scopes_full_features_to_policy_owners_and_fails_closed(self):
         base_plan = fast_execution_selection(('oasis7_runtime', 'oasis7_world_state')) | {'test_policy_changed': True}

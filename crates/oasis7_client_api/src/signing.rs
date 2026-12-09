@@ -280,18 +280,26 @@ pub(super) fn build_transfer_signing_payload_borrowed(
 ) -> Result<Vec<u8>, ClientSigningError> {
     let account_id = normalize_required(account_id, "main token auth account_id")?;
     let public_key = normalize_public_key(signer_public_key_hex)?;
-    let envelope = MainTokenTransferSigningEnvelope {
-        version: MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION,
-        operation: "transfer_main_token",
-        account_id: account_id.as_str(),
-        public_key: public_key.as_str(),
-        action: MainTokenTransferAction::TransferMainToken(transfer),
-    };
+    let envelope = transfer_signing_envelope(transfer, account_id.as_str(), public_key.as_str());
     serde_json::to_vec(&envelope).map_err(|err| {
         ClientSigningError::InvalidRequest(format!(
             "encode main token auth signing payload failed: {err}"
         ))
     })
+}
+
+pub(super) fn transfer_signing_envelope<'a>(
+    transfer: MainTokenTransferSigningData<'a>,
+    account_id: &'a str,
+    public_key: &'a str,
+) -> impl Serialize + 'a {
+    MainTokenTransferSigningEnvelope {
+        version: MAIN_TOKEN_ACTION_AUTH_PAYLOAD_VERSION,
+        operation: "transfer_main_token",
+        account_id,
+        public_key,
+        action: MainTokenTransferAction::TransferMainToken(transfer),
+    }
 }
 
 pub fn build_transfer_signing_payload(
