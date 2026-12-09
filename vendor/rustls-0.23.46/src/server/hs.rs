@@ -21,7 +21,8 @@ use crate::msgs::enums::{Compression, ExtensionType, NamedGroup};
 #[cfg(feature = "tls12")]
 use crate::msgs::handshake::SessionId;
 use crate::msgs::handshake::{
-    ClientHelloPayload, HandshakePayload, KeyExchangeAlgorithm, ProtocolName, Random,
+    ClientHelloCertificateTypes, ClientHelloPayload, HandshakePayload, KeyExchangeAlgorithm,
+    ProtocolName, Random,
     ServerExtensions, ServerExtensionsInput, ServerNamePayload, SingleProtocolName,
     TransportParameters, check_client_hello_server_name_on_retry,
 };
@@ -63,6 +64,16 @@ pub(super) struct ExtensionProcessing {
     pub(super) extensions: Box<ServerExtensions<'static>>,
     #[cfg(feature = "tls12")]
     pub(super) send_ticket: bool,
+}
+
+pub(super) struct ClientHelloExtensionOffers<'a> {
+    // None means the client omitted ALPN; Some(None) means no mutual protocol.
+    pub(super) alpn: Option<Option<&'a [u8]>>,
+    pub(super) quic_parameters: Option<&'a [u8]>,
+    pub(super) dns_name_offered: bool,
+    pub(super) certificate_status_requested: bool,
+    pub(super) server_certificate_types: ClientHelloCertificateTypes,
+    pub(super) client_certificate_types: ClientHelloCertificateTypes,
 }
 
 impl ExtensionProcessing {
@@ -149,17 +160,55 @@ impl ExtensionProcessing {
                 })
                 .map(Vec::as_slice)
         });
-        self.process_alpn(cx, !our_protocols.is_empty(), alpn)?;
+        self.process_offers(
+            config,
+            cx,
+            ocsp_response,
+            ClientHelloExtensionOffers {
+                alpn,
+                quic_parameters: hello
+                    .transport_parameters
+                    .as_ref()
+                    .or(hello.transport_parameters_draft.as_ref())
+                    .map(|payload| payload.bytes()),
+                dns_name_offered: ::core::matches!(
+                    &hello.server_name,
+                    Some(ServerNamePayload::SingleDnsName(_))
+                ),
+                certificate_status_requested: hello.certificate_status_request.is_some(),
+                server_certificate_types: hello
+                    .server_certificate_types
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .copied()
+                    .collect(),
+                client_certificate_types: hello
+                    .client_certificate_types
+                    .as_deref()
+                    .unwrap_or_default()
+                    .iter()
+                    .copied()
+                    .collect(),
+            },
+            resumedata.is_some(),
+        )
+    }
+
+    /// Apply the common server policy using the facts used by the handshake.
+    pub(super) fn process_offers(
+        &mut self,
+        config: &ServerConfig,
+        cx: &mut ServerContext<'_>,
+        ocsp_response: &mut Option<&[u8]>,
+        offers: ClientHelloExtensionOffers<'_>,
+        for_resume: bool,
+    ) -> Result<(), Error> {
+        self.process_alpn(cx, !config.alpn_protocols.is_empty(), offers.alpn)?;
 
         if cx.common.is_quic() {
-            let transport_params = hello
-                .transport_parameters
-                .as_ref()
-                .or(hello
-                    .transport_parameters_draft
-                    .as_ref());
-            match transport_params {
-                Some(params) => cx.common.quic.params = Some(params.to_owned().into_vec()),
+            match offers.quic_parameters {
+                Some(params) => cx.common.quic.params = Some(params.to_vec()),
                 None => {
                     return Err(cx
                         .common
@@ -168,21 +217,15 @@ impl ExtensionProcessing {
             }
         }
 
-        let for_resume = resumedata.is_some();
         // SNI
-        if let (false, Some(ServerNamePayload::SingleDnsName(_))) = (for_resume, &hello.server_name)
-        {
+        if !for_resume && offers.dns_name_offered {
             self.extensions.server_name_ack = Some(());
         }
 
         // Send status_request response if we have one.  This is not allowed
         // if we're resuming, and is only triggered if we have an OCSP response
         // to send.
-        if !for_resume
-            && hello
-                .certificate_status_request
-                .is_some()
-        {
+        if !for_resume && offers.certificate_status_requested {
             if ocsp_response.is_some() && !cx.common.is_tls13() {
                 // Only TLS1.2 sends confirmation in ServerHello
                 self.extensions
@@ -193,8 +236,18 @@ impl ExtensionProcessing {
             ocsp_response.take();
         }
 
-        self.validate_server_cert_type_extension(hello, config, cx)?;
-        self.validate_client_cert_type_extension(hello, config, cx)?;
+        self.process_cert_type_extension(
+            offers.server_certificate_types,
+            config.cert_resolver.only_raw_public_keys(),
+            ExtensionType::ServerCertificateType,
+            cx,
+        )?;
+        self.process_cert_type_extension(
+            offers.client_certificate_types,
+            config.verifier.requires_raw_public_keys(),
+            ExtensionType::ClientCertificateType,
+            cx,
+        )?;
 
         Ok(())
     }
@@ -234,51 +287,9 @@ impl ExtensionProcessing {
         }
     }
 
-    fn validate_server_cert_type_extension(
-        &mut self,
-        hello: &ClientHelloPayload,
-        config: &ServerConfig,
-        cx: &mut ServerContext<'_>,
-    ) -> Result<(), Error> {
-        let client_supports = hello
-            .server_certificate_types
-            .as_deref()
-            .unwrap_or_default();
-
-        self.process_cert_type_extension(
-            client_supports,
-            config
-                .cert_resolver
-                .only_raw_public_keys(),
-            ExtensionType::ServerCertificateType,
-            cx,
-        )
-    }
-
-    fn validate_client_cert_type_extension(
-        &mut self,
-        hello: &ClientHelloPayload,
-        config: &ServerConfig,
-        cx: &mut ServerContext<'_>,
-    ) -> Result<(), Error> {
-        let client_supports = hello
-            .client_certificate_types
-            .as_deref()
-            .unwrap_or_default();
-
-        self.process_cert_type_extension(
-            client_supports,
-            config
-                .verifier
-                .requires_raw_public_keys(),
-            ExtensionType::ClientCertificateType,
-            cx,
-        )
-    }
-
     fn process_cert_type_extension(
         &mut self,
-        client_supports: &[CertificateType],
+        client_supports: ClientHelloCertificateTypes,
         requires_raw_keys: bool,
         extension_type: ExtensionType,
         cx: &mut ServerContext<'_>,
@@ -289,8 +300,8 @@ impl ExtensionProcessing {
         );
         let raw_key_negotation_result = match (
             requires_raw_keys,
-            client_supports.contains(&CertificateType::RawPublicKey),
-            client_supports.contains(&CertificateType::X509),
+            client_supports.raw_public_key,
+            client_supports.x509,
         ) {
             (true, true, _) => Ok((extension_type, CertificateType::RawPublicKey)),
             (false, _, true) => Ok((extension_type, CertificateType::X509)),
