@@ -127,6 +127,7 @@ pub mod frame;
 pub mod client;
 pub mod ext;
 pub mod server;
+pub mod unbuffered;
 mod share;
 
 #[cfg(fuzzing)]
