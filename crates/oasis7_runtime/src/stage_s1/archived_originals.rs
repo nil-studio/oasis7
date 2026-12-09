@@ -1,0 +1,263 @@
+//! Authenticate sealed original records before isolated archive replay.
+use super::{
+    anchored_writer::{AnchorRecoveryWork, WalScope},
+    archived_wal_scan::{ArchivedWalLink, ArchivedWalSegment, scan_archived_wal_segment_linked},
+};
+use oasis7_cas::{
+    CheckpointReadBudget, LocalCasStore, archive_manifest::ArchiveSegmentV1,
+    cold_wal_bundle::stream_retained_cold_wal_bundle,
+};
+use oasis7_formal_protocol::incremental_execution::{ExecutionError, RootSetV1};
+use oasis7_proto::{memory_budget::MemoryClass, world_error::WorldError};
+use oasis7_world_state::control_page_cbor::{
+    ControlPageContext, StageS1OriginalExpectation, StageS1OriginalLimits, StageS1OriginalRecord,
+};
+use std::{io, ops::RangeInclusive};
+
+/// The exact manifest selected by the caller's trusted archive authority.
+pub struct ArchivedOriginalSelection<'a> {
+    pub pin_scope: &'a str,
+    pub wal_scope: WalScope,
+    pub manifest_cid: [u8; 32],
+    pub maximum_segments: usize,
+    pub segments: RangeInclusive<u64>,
+}
+
+/// The authenticated state preceding the selected archive segment.
+#[derive(Clone, Copy)]
+pub struct ArchivedOriginalParent<'a> {
+    pub checkpoint_cid: [u8; 32],
+    pub durable_tick: u64,
+    pub ledger: [u8; 32],
+    pub wal_link: ArchivedWalLink,
+    pub roots: &'a RootSetV1,
+    pub state_root: [u8; 32],
+}
+
+pub struct ArchivedOriginalWork<'a> {
+    pub physical_bytes: &'a mut u64,
+    pub frame_work: &'a mut AnchorRecoveryWork,
+    pub original_limits: StageS1OriginalLimits,
+}
+
+/// Verified wire commitments for the last original. Native replay separately
+/// proves the materialized state and its receipts before any installation.
+#[derive(Debug, PartialEq, Eq)]
+pub struct ArchivedOriginalEndpoint {
+    pub tick: u64,
+    pub ledger: [u8; 32],
+    pub wal_link: ArchivedWalLink,
+    pub canonical_roots_digest: [u8; 32],
+    pub state_root: [u8; 32],
+    pub receipts_root: [u8; 32],
+}
+
+struct ArchiveBoundary<'a> {
+    ledger: [u8; 32],
+    wal_link: ArchivedWalLink,
+    roots_digest: [u8; 32],
+    root_identity: &'a RootSetV1,
+}
+
+/// Read whole original segments selected by one authenticated retained manifest.
+/// Start from the actual checkpoint and preserve its physical WAL seal, ledger
+/// and canonical RootSet continuity. Visitor effects stay private until the
+/// last segment and any later native replay both succeed.
+pub fn scan_archived_originals<C: FnMut() -> bool>(
+    store: &LocalCasStore,
+    selection: ArchivedOriginalSelection<'_>,
+    parent: ArchivedOriginalParent<'_>,
+    mut work: ArchivedOriginalWork<'_>,
+    ctx: &mut ControlPageContext<'_, C>,
+    mut visit: impl FnMut(&StageS1OriginalRecord, &mut ControlPageContext<'_, C>) -> io::Result<()>,
+) -> Result<ArchivedOriginalEndpoint, WorldError> {
+    ctx.charge_work(5, 4 * 32).map_err(io::Error::other)?;
+    let first = selection
+        .segments
+        .start()
+        .checked_sub(1)
+        .and_then(|value| usize::try_from(value).ok())
+        .ok_or_else(|| invalid("archive original segment index"))?;
+    let end = usize::try_from(*selection.segments.end())
+        .map_err(|_| invalid("archive original segment index"))?;
+    let memory = ctx.memory_budget().clone();
+    let manifest = store.read_metered_retained_archive_manifest(
+        selection.pin_scope,
+        selection.wal_scope.scope_digest(),
+        selection.manifest_cid,
+        selection.maximum_segments,
+        &memory,
+        CheckpointReadBudget {
+            physical_bytes: work.physical_bytes,
+            charge_work: &mut |visits, bytes| {
+                ctx.charge_work(visits, bytes).map_err(io::Error::other)
+            },
+        },
+    )?;
+    let segments = manifest
+        .segments()
+        .get(first..end)
+        .ok_or_else(|| invalid("archive original segment index"))?;
+    let initial = segments
+        .first()
+        .ok_or_else(|| invalid("archive original segment index"))?;
+    if parent.durable_tick.checked_add(1) != Some(initial.first_tick)
+        || parent.checkpoint_cid != initial.base_checkpoint_cid
+        || parent.state_root != initial.start_root
+    {
+        return Err(invalid("archive original checkpoint anchor").into());
+    }
+    let mut boundary = ArchiveBoundary {
+        ledger: parent.ledger,
+        wal_link: parent.wal_link,
+        roots_digest: ctx.root_digest(parent.roots).map_err(io::Error::other)?,
+        root_identity: parent.roots,
+    };
+    let mut endpoint = None;
+    for segment in segments {
+        ctx.charge_work(1, 0).map_err(io::Error::other)?;
+        let verified = scan_segment(
+            store,
+            &selection,
+            segment,
+            &mut work,
+            &mut boundary,
+            ctx,
+            &mut visit,
+        )?;
+        boundary.ledger = verified.ledger;
+        boundary.wal_link = verified.wal_link;
+        endpoint = Some(verified);
+    }
+    endpoint.ok_or_else(|| invalid("archive original ledger endpoint").into())
+}
+
+fn scan_segment<C: FnMut() -> bool>(
+    store: &LocalCasStore,
+    selection: &ArchivedOriginalSelection<'_>,
+    selected: &ArchiveSegmentV1,
+    work: &mut ArchivedOriginalWork<'_>,
+    boundary: &mut ArchiveBoundary<'_>,
+    ctx: &mut ControlPageContext<'_, C>,
+    visit: &mut impl FnMut(&StageS1OriginalRecord, &mut ControlPageContext<'_, C>) -> io::Result<()>,
+) -> Result<ArchivedOriginalEndpoint, WorldError> {
+    let expected = ArchivedWalSegment {
+        segment_index: selected.wal_segment_index,
+        first_tick: selected.first_tick,
+        last_tick: selected.last_tick,
+        byte_len: selected.bundle.original.byte_len,
+        byte_digest: selected.bundle.original.hash,
+        previous_ledger: boundary.ledger,
+    };
+    let memory = ctx.memory_budget().clone();
+    let mut endpoint = None;
+    let (guard_ledger, wal_link) = stream_retained_cold_wal_bundle(
+        store,
+        selection.pin_scope,
+        selected.bundle,
+        &memory,
+        work.physical_bytes,
+        |reader| {
+            scan_archived_wal_segment_linked(
+                reader,
+                selection.wal_scope,
+                expected,
+                boundary.wal_link,
+                &memory,
+                work.frame_work,
+                |ledger, frame| {
+                    let original = ctx
+                        .decode_stage_s1_original_record(
+                            &frame.payload,
+                            StageS1OriginalExpectation {
+                                tick: frame.tick,
+                                leader_epoch: frame.epoch,
+                                parent_ledger: ledger,
+                            },
+                            work.original_limits,
+                        )
+                        .map_err(io::Error::other)?;
+                    let commit = original.metadata();
+                    ctx.charge_work(
+                        5,
+                        (3 * 64 + boundary.root_identity.world_id.len() + 32) as u64,
+                    )
+                    .map_err(io::Error::other)?;
+                    if hash_roots(ctx, commit.parent_roots)? != boundary.roots_digest {
+                        return Err(invalid("archive original RootSet continuity"));
+                    }
+                    let next_roots = RootSetV1::from_canonical_bytes_bounded_with_work(
+                        commit.next_roots,
+                        &memory,
+                        MemoryClass::Ordinary,
+                        &mut |visits, bytes| {
+                            ctx.charge_work(visits, bytes)
+                                .map_err(|_| ExecutionError::Aborted)
+                        },
+                    )
+                    .map_err(io::Error::other)?;
+                    if next_roots.world_id != boundary.root_identity.world_id
+                        || next_roots.genesis_config != boundary.root_identity.genesis_config
+                    {
+                        return Err(invalid("archive original RootSet identity"));
+                    }
+                    boundary.roots_digest = hash_roots(ctx, commit.next_roots)?;
+                    let state_root = root(commit.state_root)?;
+                    root(commit.authorization_root)?;
+                    let receipts_root = root(commit.receipts_root)?;
+                    if frame.tick == selected.last_tick {
+                        if state_root != selected.end_root
+                            || receipts_root != selected.end_receipts_root
+                        {
+                            return Err(invalid("archive original end commitments"));
+                        }
+                        endpoint = Some((frame.tick, commit.ledger, state_root, receipts_root));
+                    }
+                    visit(&original, ctx)?;
+                    Ok(commit.ledger)
+                },
+            )
+        },
+    )?;
+    let (tick, ledger, state_root, receipts_root) = endpoint
+        .filter(|(_, ledger, _, _)| *ledger == guard_ledger)
+        .ok_or_else(|| invalid("archive original ledger endpoint"))?;
+    Ok(ArchivedOriginalEndpoint {
+        tick,
+        ledger,
+        wal_link,
+        canonical_roots_digest: boundary.roots_digest,
+        state_root,
+        receipts_root,
+    })
+}
+
+fn hash_roots<C: FnMut() -> bool>(
+    ctx: &mut ControlPageContext<'_, C>,
+    bytes: &[u8],
+) -> io::Result<[u8; 32]> {
+    ctx.charge_work(1 + bytes.len().div_ceil(64) as u64, bytes.len() as u64)
+        .map_err(io::Error::other)?;
+    Ok(*blake3::hash(bytes).as_bytes())
+}
+
+fn root(text: &str) -> io::Result<[u8; 32]> {
+    let mut root = [0; 32];
+    if text.len() != 64
+        || !text
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
+    {
+        return Err(invalid("archive original root encoding"));
+    }
+    hex::decode_to_slice(text, &mut root).map_err(io::Error::other)?;
+    Ok(root)
+}
+
+fn invalid(message: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+#[cfg(all(test, unix))]
+#[path = "archived_originals_tests.rs"]
+mod tests;

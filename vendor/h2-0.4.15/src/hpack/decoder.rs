@@ -26,15 +26,25 @@ pub struct Decoder {
 /// of an HPACK header set.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum DecoderError {
+    /// The first octet does not select a supported HPACK representation.
     InvalidRepresentation,
+    /// An integer decoder received an invalid prefix width.
     InvalidIntegerPrefix,
+    /// The index does not select a retained static or dynamic entry.
     InvalidTableIndex,
+    /// The Huffman coding or its terminal padding is invalid.
     InvalidHuffmanCode,
+    /// The field bytes fail the codec's UTF-8 or HTTP syntax checks.
     InvalidUtf8,
+    /// The indexed status pseudo-header carries an invalid status code.
     InvalidStatusCode,
+    /// The field carries an unsupported pseudo-header.
     InvalidPseudoheader,
+    /// The stream requests an invalid dynamic table size update.
     InvalidMaxDynamicSize,
+    /// The encoded integer exceeds the range of the native HPACK decoder.
     IntegerOverflow,
+    /// The current input ends before the planned HPACK field is complete.
     NeedMore(NeedMore),
 }
 
@@ -547,7 +557,7 @@ impl Table {
         }
 
         // Convert the index for lookup in the entries structure.
-        match self.entries.get(index - (STATIC_TABLE_LEN + 1)) {
+        match self.entries.get(index - FIRST_DYNAMIC_INDEX) {
             Some(e) => Ok(e.clone()),
             None => Err(DecoderError::InvalidTableIndex),
         }
@@ -647,6 +657,7 @@ impl From<DecoderError> for frame::Error {
 }
 
 const STATIC_TABLE_LEN: usize = 61;
+pub(crate) const FIRST_DYNAMIC_INDEX: usize = STATIC_TABLE_LEN + 1;
 
 pub(crate) fn require_table_index(index: usize) -> Result<(), DecoderError> {
     if index == 0 {
@@ -874,7 +885,8 @@ fn get_static(idx: usize) -> Header {
 mod test {
     use super::*;
     use crate::unbuffered::{
-        with_hpack_static_field, HpackHeadDecoder, HpackHeadError, HpackInteger, HpackIntegerError,
+        with_hpack_static_field, HpackDynamicTable, HpackHeadDecoder, HpackHeadError,
+        HpackInteger, HpackIntegerError, HpackTableError, HPACK_DYNAMIC_TABLE_BYTES,
     };
 
     #[test]
@@ -1142,5 +1154,192 @@ mod test {
             with_hpack_static_field(2, |name, value| name == b":method" && value == b"GET"),
             Some(true)
         );
+    }
+
+    fn assert_dynamic_fields<B: std::ops::DerefMut<Target = [u8]>>(
+        original: &Table,
+        retained: &HpackDynamicTable<B>,
+    ) {
+        for index in FIRST_DYNAMIC_INDEX..=FIRST_DYNAMIC_INDEX + original.entries.len() {
+            match original.get(index) {
+                Ok(field) => {
+                    let (name, value) = retained.get(index).unwrap();
+                    ::core::assert_eq!(name, field.name().as_slice());
+                    ::core::assert_eq!(value, field.value_slice());
+                }
+                Err(error) => {
+                    ::core::assert_eq!(error, DecoderError::InvalidTableIndex);
+                    ::core::assert_eq!(retained.get(index), Err(HpackTableError::InvalidIndex));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn retained_dynamic_table_matches_native_reuse_eviction_and_resize() {
+        let mut backing = [0; HPACK_DYNAMIC_TABLE_BYTES];
+        let mut retained = HpackDynamicTable::new(&mut backing[..]).unwrap();
+        let mut original = Table::new(100);
+        retained.resize(100).unwrap();
+        {
+            let mut block = retained.begin_block().unwrap();
+            for (name, value) in [
+                (b"x-old".as_slice(), b"first".as_slice()),
+                (b"x-recent".as_slice(), b"later".as_slice()),
+            ] {
+                block.begin_literal().unwrap();
+                for byte in name {
+                    block.name(std::slice::from_ref(byte)).unwrap();
+                }
+                block.value(value).unwrap();
+                block.finish_validated().unwrap();
+                original.insert(
+                    Header::new(Bytes::copy_from_slice(name), Bytes::copy_from_slice(value))
+                        .unwrap(),
+                );
+            }
+            block.finish().unwrap();
+        }
+        assert_dynamic_fields(&original, &retained);
+
+        // The name came from the oldest entry, which must be evicted during
+        // this insertion. The retained entry must still receive the exact name.
+        let name = original.get(63).unwrap();
+        original.insert(
+            name.name()
+                .into_entry(Bytes::from_static(b"second passed"))
+                .unwrap(),
+        );
+        {
+            let mut block = retained.begin_block().unwrap();
+            block.begin_indexed_name(63).unwrap();
+            block.value(b"second ").unwrap();
+            block.value(b"passed").unwrap();
+            block.finish_validated().unwrap();
+            block.finish().unwrap();
+        }
+        assert_dynamic_fields(&original, &retained);
+
+        for capacity in [50, 100, 0, HPACK_DYNAMIC_TABLE_BYTES] {
+            retained.resize(capacity).unwrap();
+            original.set_max_size(capacity);
+            assert_dynamic_fields(&original, &retained);
+        }
+        ::core::assert_eq!(
+            retained.resize(HPACK_DYNAMIC_TABLE_BYTES + 1),
+            Err(HpackTableError::Capacity)
+        );
+    }
+
+    #[test]
+    fn retained_dynamic_table_owns_exact_backing_and_discards_oversized_entries() {
+        let backing: Box<[u8]> = Box::new([0; HPACK_DYNAMIC_TABLE_BYTES]);
+        let address = backing.as_ptr();
+        let mut retained = HpackDynamicTable::new(backing).unwrap();
+        let mut original = Table::new(HPACK_DYNAMIC_TABLE_BYTES);
+        let value = [b'v'; HPACK_DYNAMIC_TABLE_BYTES - 33];
+        {
+            let mut block = retained.begin_block().unwrap();
+            block.begin_literal().unwrap();
+            block.name(b"x").unwrap();
+            block.value(&value).unwrap();
+            block.finish_validated().unwrap();
+            ::core::assert_eq!(
+                block.get(62).unwrap().0.as_ptr(),
+                address.wrapping_add(32)
+            );
+            block.finish().unwrap();
+        }
+        original.insert(
+            Header::new(Bytes::from_static(b"x"), Bytes::copy_from_slice(&value)).unwrap(),
+        );
+        assert_dynamic_fields(&original, &retained);
+        {
+            let mut block = retained.begin_block().unwrap();
+            block.begin_literal().unwrap();
+            block.name(b"x").unwrap();
+            block.value(&value).unwrap();
+            block.value(b"v").unwrap();
+            block.finish_validated().unwrap();
+            block.finish().unwrap();
+        }
+        let oversized = [b'v'; HPACK_DYNAMIC_TABLE_BYTES - 32];
+        original.insert(
+            Header::new(Bytes::from_static(b"x"), Bytes::copy_from_slice(&oversized)).unwrap(),
+        );
+        assert_dynamic_fields(&original, &retained);
+    }
+
+    #[test]
+    fn retained_dynamic_table_outlives_application_refusal_but_rejects_abandoned_field() {
+        let mut backing = [0; HPACK_DYNAMIC_TABLE_BYTES];
+        let mut retained = HpackDynamicTable::new(&mut backing[..]).unwrap();
+        let mut original = Decoder::new(HPACK_DYNAMIC_TABLE_BYTES);
+        let mut wire = BytesMut::from(&b"\x40\x0aconnection\x05close"[..]);
+        original
+            .decode(&mut Cursor::new(&mut wire), |field| {
+                // This valid HPACK field is forbidden by HTTP/2 request semantics.
+                ::core::assert_eq!(field.name().as_slice(), b"connection");
+                ControlFlow::Continue(())
+            })
+            .unwrap();
+        {
+            let mut block = retained.begin_block().unwrap();
+            block.begin_literal().unwrap();
+            block.name(b"connection").unwrap();
+            block.value(b"close").unwrap();
+            block.finish_validated().unwrap();
+            block.finish().unwrap();
+        }
+        assert_dynamic_fields(&original.table, &retained);
+        {
+            let block = retained.begin_block().unwrap();
+            let mut index = BytesMut::from(&[0xbe][..]);
+            original
+                .decode(&mut Cursor::new(&mut index), |field| {
+                    ::core::assert_eq!(
+                        block.get(62),
+                        Ok((field.name().as_slice(), field.value_slice()))
+                    );
+                    ControlFlow::Continue(())
+                })
+                .unwrap();
+            block.finish().unwrap();
+        }
+
+        {
+            let mut partial = retained.begin_block().unwrap();
+            partial.resize(60).unwrap();
+            partial.begin_literal().unwrap();
+            partial.name(b"x-second").unwrap();
+            partial.value(b"corrupt").unwrap();
+            // A compression failure prevents committing this staged field.
+        }
+        ::core::assert_eq!(retained.get(62), Err(HpackTableError::Unusable));
+        ::core::assert_eq!(retained.resize(0), Err(HpackTableError::Unusable));
+        ::core::assert_eq!(
+            retained.begin_block().unwrap_err(),
+            HpackTableError::Unusable
+        );
+    }
+
+    #[test]
+    fn retained_dynamic_table_rejects_short_backing_and_out_of_order_literal() {
+        let mut backing = [0; HPACK_DYNAMIC_TABLE_BYTES];
+        ::core::assert_eq!(
+            HpackDynamicTable::new(&mut backing[1..]).unwrap_err(),
+            HpackTableError::Capacity
+        );
+        let mut retained = HpackDynamicTable::new(&mut backing[..]).unwrap();
+        {
+            let mut block = retained.begin_block().unwrap();
+            block.begin_literal().unwrap();
+            block.name(b"x-first").unwrap();
+            block.value(b"valid").unwrap();
+            ::core::assert_eq!(block.name(b"late"), Err(HpackTableError::Unusable));
+            ::core::assert_eq!(block.finish_validated(), Err(HpackTableError::Unusable));
+            ::core::assert_eq!(block.finish(), Err(HpackTableError::Unusable));
+        }
+        ::core::assert_eq!(retained.get(62), Err(HpackTableError::Unusable));
     }
 }

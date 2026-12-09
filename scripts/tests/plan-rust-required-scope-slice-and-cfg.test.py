@@ -746,6 +746,104 @@ class ScopeSliceAndDirectSupportGateTests(_ScopeFixtureBase):
         with self.assertRaises(selector.UnknownInputsError):
             selector.select(base_cfg, unreg_base, unreg_head, profile='pr-fast')
 
+    def test_standalone_oasis7_ci_workspace_and_root_exclude_addition_scope_safely(self):
+        expected_groups = {'baseline', 'rust_baseline', 'cargo_tooling_contracts', 'workflow_governance'}
+        base_root_toml = (
+            '[workspace]\n'
+            'members=["crates/oasis7_runtime", "crates/oasis7_context", '
+            '"crates/oasis7_local_signer", "crates/oasis7_custody_worker"]\n'
+            'exclude=["vendor/if-watch-3.2.2", "tools/oasis7-command-center"]\n'
+            'resolver="2"\n'
+            '[workspace.dependencies]\n'
+            'serde="1"\n'
+            '[profile.ecs]\n'
+            'inherits="release"\n'
+            'lto=false\n'
+            '[patch.crates-io]\n'
+            'if-watch={path="vendor/if-watch-3.2.2"}\n'
+        )
+        self.write('Cargo.toml', base_root_toml)
+        root_base = self.commit()
+
+        # (a) Adding ONLY "tools/oasis7-ci" to root Cargo.toml [workspace].exclude (even with
+        #     unchanged [patch.crates-io]) + creating tools/oasis7-ci/{Cargo.toml,Cargo.lock,src/main.rs}
+        #     selects targeted governance scope without pulling workspace_support.
+        excluded_root_toml = base_root_toml.replace(
+            'exclude=["vendor/if-watch-3.2.2", "tools/oasis7-command-center"]',
+            'exclude=["vendor/if-watch-3.2.2", "tools/oasis7-command-center", "tools/oasis7-ci"]',
+        )
+        ci_manifest = '[package]\nname="oasis7-ci"\nversion="0.1.0"\nedition="2024"\n\n[workspace]\n'
+        ci_lock = 'version = 4\n\n[[package]]\nname = "oasis7-ci"\nversion = "0.1.0"\n'
+        self.write('Cargo.toml', excluded_root_toml)
+        self.write('tools/oasis7-ci/Cargo.toml', ci_manifest)
+        self.write('tools/oasis7-ci/Cargo.lock', ci_lock)
+        self.write('tools/oasis7-ci/src/main.rs', 'fn main() {}\n')
+        init_head = self.commit()
+        init_plan = selector.select(self.config, root_base, init_head, profile='pr-fast')
+        self.assertEqual(init_plan['scope'], 'targeted', init_plan['reasons'])
+        self.assertEqual(set(init_plan['groups']), expected_groups)
+        self.assertEqual(init_plan['workspace_support_profiles'], [])
+
+        # (b) Subsequent edits to tools/oasis7-ci/Cargo.toml and tools/oasis7-ci/Cargo.lock stay targeted;
+        #     adding [patch.crates-io] inside tools/oasis7-ci/Cargo.toml fails closed to full.
+        for path, body in (
+            ('tools/oasis7-ci/Cargo.toml', ci_manifest + '# updated\n'),
+            ('tools/oasis7-ci/Cargo.lock', ci_lock + '# updated\n'),
+        ):
+            with self.subTest(path=path):
+                self.git('checkout', '-q', init_head)
+                self.write(path, body)
+                sub_head = self.commit()
+                sub_plan = selector.select(self.config, init_head, sub_head, profile='pr-fast')
+                self.assertEqual(sub_plan['scope'], 'targeted', sub_plan['reasons'])
+                self.assertEqual(set(sub_plan['groups']), expected_groups)
+
+        self.git('checkout', '-q', init_head)
+        self.write('tools/oasis7-ci/Cargo.toml', ci_manifest + '[patch.crates-io]\nfoo={path="../foo"}\n')
+        ci_patch_head = self.commit()
+        self.assertEqual(selector.select(self.config, init_head, ci_patch_head, profile='pr-fast')['scope'], 'full')
+
+        # (c) Negative root Cargo.toml cases: removing an existing exclude, adding an unallowlisted exclude,
+        #     duplicate exclude, or altering [workspace.dependencies] / members / [patch.crates-io] / [profile]
+        #     alongside "tools/oasis7-ci" all fail closed to scope='full'.
+        negative_roots = {
+            'removed_existing_exclude': base_root_toml.replace(
+                'exclude=["vendor/if-watch-3.2.2", "tools/oasis7-command-center"]',
+                'exclude=["tools/oasis7-command-center", "tools/oasis7-ci"]',
+            ),
+            'unallowlisted_exclude_crate': base_root_toml.replace(
+                'exclude=["vendor/if-watch-3.2.2", "tools/oasis7-command-center"]',
+                'exclude=["vendor/if-watch-3.2.2", "tools/oasis7-command-center", "crates/core"]',
+            ),
+            'unallowlisted_exclude_vendor_alongside': base_root_toml.replace(
+                'exclude=["vendor/if-watch-3.2.2", "tools/oasis7-command-center"]',
+                'exclude=["vendor/if-watch-3.2.2", "tools/oasis7-command-center", "tools/oasis7-ci", "vendor/foo"]',
+            ),
+            'duplicate_exclude': base_root_toml.replace(
+                'exclude=["vendor/if-watch-3.2.2", "tools/oasis7-command-center"]',
+                'exclude=["vendor/if-watch-3.2.2", "tools/oasis7-command-center", "tools/oasis7-ci", "tools/oasis7-ci"]',
+            ),
+            'workspace_dependencies_changed': excluded_root_toml.replace('serde="1"', 'serde="1.0.210"'),
+            'members_changed': excluded_root_toml.replace(
+                '"crates/oasis7_custody_worker"]',
+                '"crates/oasis7_custody_worker", "crates/oasis7_context"]',
+            ),
+            'patch_changed': excluded_root_toml.replace(
+                'if-watch={path="vendor/if-watch-3.2.2"}',
+                'if-watch={path="vendor/if-watch-3.2.3"}',
+            ),
+            'profile_bool_to_int_drift': excluded_root_toml.replace('lto=false', 'lto=0'),
+        }
+        for label, bad_root in negative_roots.items():
+            with self.subTest(negative=label):
+                self.git('checkout', '-q', root_base)
+                self.write('Cargo.toml', bad_root)
+                bad_head = self.commit()
+                self.assertEqual(
+                    selector.select(self.config, root_base, bad_head, profile='pr-fast')['scope'],
+                    'full',
+                )
+
 
 if __name__ == '__main__':
     unittest.main()

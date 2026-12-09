@@ -4046,6 +4046,17 @@
       ],
       "groups": ["compile_metrics"],
       "reason": "compile_metrics_contracts"
+    },
+    {
+      "match": [
+        "tools/oasis7-ci/**"
+      ],
+      "groups": [
+        "rust_baseline",
+        "cargo_tooling_contracts",
+        "workflow_governance"
+      ],
+      "reason": "oasis7_ci_standalone_workspace"
     }
   ]
 }

@@ -1,5 +1,8 @@
 //! Ownership transfer for ordinary module events in the private indexed stage.
-use super::{CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage};
+use super::{
+    CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage,
+    module_charge::PreparedNativeActorStocks,
+};
 use crate::world::{
     effect_event_stage::StageError,
     paged_actions::{
@@ -78,6 +81,8 @@ enum Domain {
     MaterialTransferResult(u64),
     MaterialTransferReroute(u64),
     RecipeStart(u64),
+    ClaimRelease(u64),
+    StarterClaim(u64),
 }
 
 impl Domain {
@@ -97,7 +102,9 @@ impl Domain {
             | Self::MaterialTransferResult(action_id)
             | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
-            | Self::RecipeStart(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
+            | Self::RecipeStart(action_id)
+            | Self::StarterClaim(action_id)
+            | Self::ClaimRelease(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
             Self::Ordinary
             | Self::Charge
             | Self::OrganizationActivityClose
@@ -165,6 +172,14 @@ impl Domain {
                         | crate::DomainEvent::EconomicContractAccepted { .. }
                         | crate::DomainEvent::EconomicContractSettled { .. }
                 )
+            ),
+            Self::ClaimRelease(_) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::AgentClaimReleaseRequested { .. })
+            ),
+            Self::StarterClaim(_) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::StarterOcClaimed { .. })
             ),
             Self::MaterialTransferResult(id) => match body {
                 WorldEventBody::Domain(crate::DomainEvent::MaterialTransferred {
@@ -751,6 +766,68 @@ impl TrustedCommandStage<'_> {
         )
     }
 
+    // dark: #8600
+    pub(in crate::world) fn append_indexed_claim_release<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let gate =
+            io.with_control(|_, _, _, ctx| ctx.charge_work(3, std::mem::size_of::<u64>() as u64));
+        if io.record(gate).is_err() {
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("claim release event work"),
+            ));
+        }
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::ClaimRelease(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
+    }
+
+    // dark: #8600
+    pub(in crate::world) fn append_indexed_starter_claim_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        route: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        let charge = io.with_control(|_, _, _, ctx| {
+            ctx.charge_work(2, std::mem::size_of::<u64>() as u64)
+        });
+        if io.record(charge).is_err() {
+            return Err(fatal(io, PagedActionError::Invalid("starter claim event work")));
+        }
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::StarterClaim(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("starter claim domain body"));
+                };
+                route(body)
+            },
+        )
+    }
+
     pub(in crate::world) fn append_indexed_recipe_start_using<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -783,6 +860,7 @@ impl TrustedCommandStage<'_> {
         action_id: u64,
         event: OwnedTickEvent,
         kind: MaterialTransferEventKind,
+        stocks: Option<PreparedNativeActorStocks>,
         apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -803,18 +881,27 @@ impl TrustedCommandStage<'_> {
             MaterialTransferEventKind::Result => Domain::MaterialTransferResult(action_id),
             MaterialTransferEventKind::Reroute => Domain::MaterialTransferReroute(action_id),
         };
-        self.append_owned_module_event(
+        let id = self.append_owned_module_event(
             io,
             event,
             domain,
-            |_, _| Ok(()),
+            |stage, event| {
+                if let Some(stocks) = &stocks {
+                    stocks.qualify(stage, io, action_id, event)?;
+                }
+                Ok(())
+            },
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("material transfer domain body"));
                 };
                 apply(body)
             },
-        )
+        )?;
+        if let Some(stocks) = stocks {
+            stocks.install(self);
+        }
+        Ok(id)
     }
 
     pub(in crate::world) fn append_indexed_economic_contract_using<R, W, C>(
@@ -822,6 +909,7 @@ impl TrustedCommandStage<'_> {
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         action_id: u64,
         event: OwnedTickEvent,
+        stocks: Option<PreparedNativeActorStocks>,
         apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -836,18 +924,27 @@ impl TrustedCommandStage<'_> {
                 PagedActionError::Invalid("economic contract event work"),
             ));
         }
-        self.append_owned_module_event(
+        let id = self.append_owned_module_event(
             io,
             event,
             Domain::EconomicContract(action_id),
-            |_, _| Ok(()),
+            |stage, event| {
+                if let Some(stocks) = &stocks {
+                    stocks.qualify(stage, io, action_id, event)?;
+                }
+                Ok(())
+            },
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("economic contract domain body"));
                 };
                 apply(body)
             },
-        )
+        )?;
+        if let Some(stocks) = stocks {
+            stocks.install(self);
+        }
+        Ok(id)
     }
 
     fn append_owned_module_event<R, W, C>(

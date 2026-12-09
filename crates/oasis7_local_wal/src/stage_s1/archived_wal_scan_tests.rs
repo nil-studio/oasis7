@@ -171,3 +171,80 @@ fn physical_archived_segment_replays_original_frames_only_after_full_verificatio
     assert_eq!(memory.used(), 0);
     assert!(!writer.is_poisoned());
 }
+
+#[test]
+fn linked_archive_rejects_a_different_physical_predecessor_before_the_visitor() {
+    let fixture = Fixture::new();
+    let mut writer = fixture.writer().unwrap();
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let mut ledger = [1; 32];
+    let mut link = ArchivedWalLink::default();
+    for index in 1..=2 {
+        let frame = frame(index);
+        ledger = replay(ledger, &frame).unwrap();
+        writer
+            .commit(&frame, ledger, WalFence::Local(&fixture.lock))
+            .unwrap();
+        writer
+            .seal_at_checkpoint(index, ledger, &mut work(), WalFence::Local(&fixture.lock))
+            .unwrap();
+        let mut sealed = writer
+            .open_sealed_segment(
+                index,
+                &memory,
+                &mut work(),
+                WalFence::Local(&fixture.lock),
+                replay,
+            )
+            .unwrap();
+        let info = sealed.info();
+        let descriptor = ArchivedWalSegment {
+            segment_index: info.segment_index,
+            first_tick: info.first_tick,
+            last_tick: info.last_tick,
+            byte_len: info.byte_len,
+            byte_digest: info.byte_digest,
+            previous_ledger: info.previous_ledger,
+        };
+        let mut original = Vec::new();
+        sealed.read_to_end(&mut original).unwrap();
+        for foreign in [
+            ArchivedWalLink {
+                epoch: link.epoch + 1,
+                ..link
+            },
+            ArchivedWalLink {
+                seal: *blake3::hash(&link.seal).as_bytes(),
+                ..link
+            },
+        ] {
+            assert!(
+                scan_archived_wal_segment_linked(
+                    &mut original.as_slice(),
+                    fixture.scope,
+                    descriptor,
+                    foreign,
+                    &memory,
+                    &mut work(),
+                    |_, _| panic!("foreign archive link reached the visitor"),
+                )
+                .is_err()
+            );
+        }
+        let (verified_ledger, next_link) = scan_archived_wal_segment_linked(
+            &mut original.as_slice(),
+            fixture.scope,
+            descriptor,
+            link,
+            &memory,
+            &mut work(),
+            replay,
+        )
+        .unwrap();
+        assert_eq!(verified_ledger, ledger);
+        assert_eq!(next_link.epoch, frame.epoch);
+        assert_ne!(next_link.seal, link.seal);
+        link = next_link;
+    }
+    assert_eq!(memory.used(), 0);
+}

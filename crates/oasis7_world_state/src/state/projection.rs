@@ -18,6 +18,7 @@ use oasis7_agent_api::world_entity::ModuleVisualEntity;
 use serde::Serialize;
 use serde::ser::SerializeStruct;
 // dark: #8600 supplies selected native module maps.
+pub use claims::{TickClaimFields, TickClaimTokenFields};
 pub use tick_alliances::TickAllianceRows;
 pub use tick_contracts::TickContractFields;
 pub use tick_material_replay::{
@@ -39,6 +40,8 @@ pub struct WorldStateProjection<'a> {
     tick_overlay: Option<TickStateOverlay<'a>>,
     tick_module_fields: Option<TickModuleStateFields<'a>>,
     tick_contract_fields: Option<TickContractFields<'a>>,
+    tick_claim_fields: Option<TickClaimFields<'a>>,
+    tick_claim_tokens: Option<TickClaimTokenFields<'a>>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
     tick_wars: Option<TickWarFields<'a>>,
     tick_alliances: Option<TickAllianceRows<'a>>,
@@ -112,6 +115,8 @@ impl<'a> WorldStateProjection<'a> {
             tick_overlay: None,
             tick_module_fields: None,
             tick_contract_fields: None,
+            tick_claim_fields: None,
+            tick_claim_tokens: None,
             tick_material_replay: None,
             tick_wars: None,
             tick_alliances: None,
@@ -293,6 +298,17 @@ impl<'a> WorldStateProjection<'a> {
 
     pub fn with_tick_contract_fields(mut self, fields: TickContractFields<'a>) -> Self {
         self.tick_contract_fields = Some(fields);
+        self
+    }
+
+    // dark: #8600
+    pub fn with_tick_claim_fields(mut self, fields: TickClaimFields<'a>) -> Self {
+        self.tick_claim_fields = Some(fields);
+        self
+    }
+
+    pub fn with_tick_claim_tokens(mut self, fields: TickClaimTokenFields<'a>) -> Self {
+        self.tick_claim_tokens = Some(fields);
         self
     }
 

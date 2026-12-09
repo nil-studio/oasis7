@@ -277,33 +277,10 @@ mod client_hello {
             let mut resumedata = None;
 
             if let Some(psk_offer) = &client_hello.preshared_key_offer {
-                // "A client MUST provide a "psk_key_exchange_modes" extension if it
-                //  offers a "pre_shared_key" extension. If clients offer
-                //  "pre_shared_key" without a "psk_key_exchange_modes" extension,
-                //  servers MUST abort the handshake." - RFC8446 4.2.9
-                if client_hello
-                    .preshared_key_modes
-                    .is_none()
-                {
-                    return Err(cx.common.send_fatal_alert(
-                        AlertDescription::MissingExtension,
-                        PeerMisbehaved::MissingPskModesExtension,
-                    ));
-                }
-
-                if psk_offer.binders.is_empty() {
-                    return Err(cx.common.send_fatal_alert(
-                        AlertDescription::DecodeError,
-                        PeerMisbehaved::MissingBinderInPskExtension,
-                    ));
-                }
-
-                if psk_offer.binders.len() != psk_offer.identities.len() {
-                    return Err(cx.common.send_fatal_alert(
-                        AlertDescription::IllegalParameter,
-                        PeerMisbehaved::PskExtensionWithMismatchedIdsAndBinders,
-                    ));
-                }
+                psk_offer
+                    .shape()
+                    .check_tls13_policy(client_hello.preshared_key_modes.is_some())
+                    .map_err(|(alert, error)| cx.common.send_fatal_alert(alert, error))?;
 
                 let now = self.config.current_time()?;
 

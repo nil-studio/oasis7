@@ -42,7 +42,7 @@ mod segmentation;
 pub use challenge::*;
 pub use challenge_scheduler::*;
 pub use checkpoint_chunks::{CHECKPOINT_CHUNK_BYTES, CheckpointExport};
-pub use checkpoint_restore::{PinnedCheckpoint, RestoredCheckpoint};
+pub use checkpoint_restore::{CheckpointReadBudget, PinnedCheckpoint, RestoredCheckpoint};
 pub use manifest::*;
 pub use segmentation::{assemble_journal, assemble_snapshot, segment_journal, segment_snapshot};
 

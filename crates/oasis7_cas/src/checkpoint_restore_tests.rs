@@ -2,6 +2,7 @@ use super::*;
 use crate::{BlobStore, CHECKPOINT_CHUNK_BYTES, CheckpointExport};
 use std::{
     fs::{self, OpenOptions},
+    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -15,11 +16,15 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        let mut input = vec![42; CHECKPOINT_CHUNK_BYTES];
+        input.push(7);
+        Self::with_input(input)
+    }
+
+    fn with_input(input: Vec<u8>) -> Self {
         let root = crate::tests::temp_dir("checkpoint-restore");
         fs::create_dir(&root).unwrap();
         let store = LocalCasStore::new(root.join("cas"));
-        let mut input = vec![42; CHECKPOINT_CHUNK_BYTES];
-        input.push(7);
         let path = root.join("source");
         fs::write(&path, &input).unwrap();
         let memory = MemoryBudget::new(
@@ -76,6 +81,30 @@ impl Fixture {
     }
 }
 
+#[test]
+fn raw_checkpoint_chunk_with_magic_does_not_admit_a_compressed_decoder() {
+    let mut original = vec![0; 96];
+    original[..crate::COMPRESSED_BLOB_MAGIC.len()].copy_from_slice(crate::COMPRESSED_BLOB_MAGIC);
+    let fixture = Fixture::with_input(original);
+    let manifest = fixture.manifest();
+    let chunk = &manifest.chunks[0];
+    assert_eq!(
+        fs::read(fixture.store.blob_path(&chunk.content_hash).unwrap()).unwrap(),
+        fixture.input
+    );
+    let memory = MemoryBudget::new(crate::verified_retention::PREPARATION_BYTES - 1, 0).unwrap();
+    let mut output = fixture.output("raw-magic");
+    let restored = fixture
+        .store
+        .restore_checkpoint_file("archive", "4", fixture.descriptor(), &mut output, &memory)
+        .unwrap();
+    assert_eq!(restored.blake3, blake3::hash(&fixture.input));
+    let mut bytes = Vec::new();
+    output.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, fixture.input);
+    assert_eq!(memory.used(), 0);
+}
+
 impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
@@ -89,6 +118,146 @@ fn empty_file(path: &Path) -> File {
         .create_new(true)
         .open(path)
         .unwrap()
+}
+
+#[test]
+fn checkpoint_physical_read_budget_charges_the_manifest_and_every_chunk() {
+    let fixture = Fixture::new();
+    let manifest = fixture.manifest();
+    let manifest_cid = fixture.cid.to_hex();
+    let physical_bytes = std::iter::once(manifest_cid.as_str())
+        .chain(
+            manifest
+                .chunks
+                .iter()
+                .map(|chunk| chunk.content_hash.as_str()),
+        )
+        .map(|cid| {
+            fs::metadata(fixture.store.blob_path(cid).unwrap())
+                .unwrap()
+                .len()
+                + 1
+        })
+        .sum::<u64>();
+
+    let mut exact = physical_bytes;
+    let mut output = fixture.output("restored-exact-physical");
+    let restored = fixture
+        .store
+        .restore_paid_checkpoint_file(
+            "archive",
+            "4",
+            fixture.descriptor(),
+            &mut output,
+            &fixture.memory,
+            CheckpointReadBudget {
+                physical_bytes: &mut exact,
+                charge_work: &mut |_, _| Ok(()),
+            },
+        )
+        .unwrap();
+    assert_eq!(exact, 0);
+    assert_eq!(restored.byte_len, fixture.input.len() as u64);
+    assert_eq!(
+        fs::read(fixture.root.join("restored-exact-physical")).unwrap(),
+        fixture.input
+    );
+
+    let mut short = physical_bytes - 1;
+    let mut output = fixture.output("restored-short-physical");
+    let error = fixture
+        .store
+        .restore_paid_checkpoint_file(
+            "archive",
+            "4",
+            fixture.descriptor(),
+            &mut output,
+            &fixture.memory,
+            CheckpointReadBudget {
+                physical_bytes: &mut short,
+                charge_work: &mut |_, _| Ok(()),
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        WorldError::DistributedValidationFailed { reason }
+            if reason == "retained local blob physical read budget"
+    ));
+    assert_eq!(output.metadata().unwrap().len(), 0);
+    assert_eq!(output.stream_position().unwrap(), 0);
+    assert_eq!(fixture.memory.used(), 0);
+
+    let mut physical = physical_bytes;
+    let mut output = fixture.output("restored-stopped-before-final-chunk");
+    let error = fixture
+        .store
+        .restore_paid_checkpoint_file(
+            "archive",
+            "4",
+            fixture.descriptor(),
+            &mut output,
+            &fixture.memory,
+            CheckpointReadBudget {
+                physical_bytes: &mut physical,
+                charge_work: &mut |visits, bytes| {
+                    if (visits, bytes) == (4, 4) {
+                        return Err(std::io::Error::other("checkpoint test cancellation"));
+                    }
+                    Ok(())
+                },
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(error, WorldError::Io(message) if message == "checkpoint test cancellation"));
+    let final_cid = &manifest.chunks.last().unwrap().content_hash;
+    assert_eq!(
+        physical,
+        fs::metadata(fixture.store.blob_path(final_cid).unwrap())
+            .unwrap()
+            .len()
+            + 1
+    );
+    assert_eq!(output.metadata().unwrap().len(), 0);
+    assert_eq!(output.stream_position().unwrap(), 0);
+    assert_eq!(fixture.memory.used(), 0);
+}
+
+#[test]
+fn checkpoint_rejects_a_physically_oversized_valid_compressed_chunk() {
+    let fixture = Fixture::new();
+    let manifest = fixture.manifest();
+    let first = &manifest.chunks[0];
+    let path = fixture.store.blob_path(&first.content_hash).unwrap();
+    let mut encoded = fs::read(&path).unwrap();
+    assert!(encoded.starts_with(crate::COMPRESSED_BLOB_MAGIC));
+    let padding = zstd::zstd_safe::compress_bound(CHECKPOINT_CHUNK_BYTES);
+    // A valid zstd skippable frame contributes bytes without changing the CID.
+    encoded.extend_from_slice(&0x184D2A50_u32.to_le_bytes());
+    encoded.extend_from_slice(&(padding as u32).to_le_bytes());
+    encoded.resize(encoded.len() + padding, 0);
+    fs::write(&path, &encoded).unwrap();
+    assert_eq!(
+        fixture.store.get_verified(&first.content_hash).unwrap(),
+        &fixture.input[..CHECKPOINT_CHUNK_BYTES]
+    );
+    let mut output = fixture.output("oversized-physical-checkpoint");
+    let error = fixture
+        .store
+        .restore_checkpoint_file(
+            "archive",
+            "4",
+            fixture.descriptor(),
+            &mut output,
+            &fixture.memory,
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        WorldError::DistributedValidationFailed { reason }
+            if reason == "retained local blob physical length"
+    ));
+    assert_eq!(output.metadata().unwrap().len(), 0);
 }
 
 #[test]

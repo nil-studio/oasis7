@@ -1030,5 +1030,42 @@ class FeaturePolicyDeltaTests(unittest.TestCase):
         self.assertIsNone(classify_feature_policy_delta(base, [(after, blob([])), (base, after)]))
 
 
+def _load_ci_replay_test_module():
+    import importlib.util
+    import pathlib
+
+    target = pathlib.Path(__file__).resolve().parents[1] / "governance" / "ci_replay" / "test_ci_replay.py"
+    spec = importlib.util.spec_from_file_location("ci_replay_harness_tests", target)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class CiReplayHarnessTests(unittest.TestCase):
+    def _run_forwarded_class(self, class_name: str) -> None:
+        import io
+
+        module = _load_ci_replay_test_module()
+        test_cls = getattr(module, class_name)
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(test_cls)
+        stream = io.StringIO()
+        result = unittest.TextTestRunner(stream=stream, verbosity=1).run(suite)
+        if not result.wasSuccessful():
+            self.fail(f"{class_name} failed:\n{stream.getvalue()}")
+
+    def test_curated_corpus_and_selfcheck(self) -> None:
+        self._run_forwarded_class("CuratedCorpusTests")
+
+    def test_normalizer(self) -> None:
+        self._run_forwarded_class("NormalizerTests")
+
+    def test_obligation_auditor(self) -> None:
+        self._run_forwarded_class("ObligationAuditorTests")
+
+    def test_rolling_and_compare_runner(self) -> None:
+        self._run_forwarded_class("RollingAndCompareRunnerTests")
+
+
 if __name__ == "__main__":
     unittest.main()

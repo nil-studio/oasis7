@@ -487,6 +487,8 @@ impl PosNodeEngine {
             }
             return Err(err);
         }
+        // Snapshot the complete decision before transferring its original actions.
+        let consensus_snapshot = self.snapshot_from_decision(&decision);
         let committed_action_batch = if matches!(decision.status, PosConsensusStatus::Committed)
             && !decision.committed_actions.is_empty()
             && decision.height > prev_committed_height
@@ -498,13 +500,12 @@ impl PosNodeEngine {
                 block_hash: decision.block_hash.clone(),
                 action_root: decision.action_root.clone(),
                 committed_at_unix_ms: decision_time,
-                actions: decision.committed_actions.clone(),
+                actions: decision.committed_actions,
             })
         } else {
             None
         };
 
-        let consensus_snapshot = self.snapshot_from_decision(&decision);
         if let Some(callback) = progress_callback {
             callback(consensus_snapshot.clone())?;
         }

@@ -12,6 +12,10 @@ use oasis7_agent_api::world_action::GeoPos;
 use oasis7_world_state::agent_state::AgentState;
 use std::{cell::Cell, collections::BTreeSet};
 
+#[path = "paged_tick_economic_contract_stock_tests.rs"]
+mod stock_tests;
+use stock_tests::{charge_contract_module, install_contract_module_fixture};
+
 const ID: &str = "contract.fixture";
 const CREATOR: &str = "seller";
 const PEER: &str = "buyer";
@@ -500,7 +504,7 @@ fn paid_settlement_publishes_terminal_stock_and_windows_and_releases_same_tick_q
             assert!(matches!(staged.as_slice(), [OrganizationActivityStage::EconomicContract {
                 key: ID, row,
             }] if *row == &hot.state.economic_contracts[ID]));
-            let mut read = ContractSource { contracts: &frame.contracts, actors: &frame.agents, treasury: None, ctx };
+            let mut read = ContractSource { contracts: &frame.contracts, actors: &frame.agents, stage: None, ctx };
             assert_eq!(read.active_count(CREATOR)?, 0);
             for id in [CREATOR, PEER] {
                 assert_eq!(read.balance(id, ResourceKind::Data)?, Some(hot.state.agents[id].state.resources.get(ResourceKind::Data)));
@@ -741,6 +745,7 @@ fn paid_selected_contract_result_and_treasury_follow_the_native_fifo() {
     source.chain_resource_manifest.chain_id = "contract-chain".into();
     source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
     source.state.resources.insert(ResourceKind::Electricity, 11);
+    let (manifest, output) = install_contract_module_fixture(&mut source);
     let treasury = source.state.resources.clone();
     let chosen_open = open(ResourceKind::Electricity);
     let original = Action::ClaimAgent {
@@ -799,6 +804,43 @@ fn paid_selected_contract_result_and_treasury_follow_the_native_fifo() {
                         )
                         .unwrap_or_else(|_| panic!("native contract Rule admission"))
                 };
+                if index >= 2 {
+                    let trace = if index == 2 {
+                        "before-settlement"
+                    } else {
+                        "after-settlement"
+                    };
+                    hot.try_charge_module_runtime(
+                        "contract-instance",
+                        trace,
+                        &manifest,
+                        1,
+                        &output,
+                    )
+                    .unwrap();
+                    charge_contract_module(frame, &manifest, &output, &treasury, trace);
+                    let control = frame.control;
+                    let resources = frame
+                        .commands
+                        .stage
+                        .as_ref()
+                        .unwrap()
+                        .indexed_state_root_fields(control)
+                        .unwrap()
+                        .agent_resources;
+                    assert_eq!(
+                        resources[CREATOR].resources,
+                        hot.state.agents[CREATOR].state.resources
+                    );
+                    assert!(matches!(
+                        hot.journal.events.last().unwrap().body,
+                        WorldEventBody::ModuleRuntimeCharged(_)
+                    ));
+                    assert_eq!(
+                        &*frame.prefix_state_root(8 << 20).unwrap(),
+                        &hot.current_state_root_hash().unwrap()
+                    );
+                }
                 if index == 2 {
                     let cost = crate::ResourceDelta {
                         entries: BTreeMap::from([(ResourceKind::Electricity, -10)]),
@@ -873,15 +915,19 @@ fn paid_selected_contract_result_and_treasury_follow_the_native_fifo() {
             };
             paid.install();
             assert_eq!(hot.state.resources[&ResourceKind::Electricity], 0);
-            let staged_treasury = frame
+            let fields = frame
                 .commands
                 .stage
                 .as_ref()
                 .unwrap()
                 .indexed_state_root_fields(frame.control)
-                .unwrap()
-                .treasury;
-            assert_eq!(staged_treasury.get(&ResourceKind::Electricity), Some(&0));
+                .unwrap();
+            assert_eq!(fields.treasury.get(&ResourceKind::Electricity), Some(&0));
+            assert_eq!(
+                fields.agent_resources[CREATOR].resources,
+                hot.state.agents[CREATOR].state.resources
+            );
+            assert!(fields.agent_resources[CREATOR].resources.get(ResourceKind::Data) < 7);
             assert_eq!(
                 hot.state.economic_contracts[ID].status,
                 EconomicContractStatus::Settled

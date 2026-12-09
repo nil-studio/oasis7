@@ -186,6 +186,67 @@ fn admit_policy(
     Ok((source.reserve(bytes)?, refusal))
 }
 
+// Private owner qualification only. The pointer backing has its own fee;
+// each boxed entry moves the already paid wrapper and its original children.
+// No live queue or stateful admission uses this candidate yet.
+struct PaidPendingOwnerV1 {
+    entries: std::collections::VecDeque<Box<ReservedValue<crate::NodeConsensusAction>>>,
+    capacity: usize,
+    pool: MemoryBudget,
+    _backing: MemoryReservation,
+}
+
+impl PaidPendingOwnerV1 {
+    fn new(pool: &MemoryBudget, capacity: usize) -> Result<Self, WorkError> {
+        let bytes = mul(
+            capacity,
+            std::mem::size_of::<Box<ReservedValue<crate::NodeConsensusAction>>>(),
+        )?;
+        let fee = pool
+            .reserve(bytes, MemoryClass::Ordinary)
+            .map_err(|_| WorkError::ResourceLimited("Node paid pending backing"))?;
+        let mut entries = std::collections::VecDeque::new();
+        entries
+            .try_reserve_exact(capacity)
+            .map_err(|_| WorkError::ResourceLimited("Node paid pending allocation"))?;
+        if entries.capacity() != capacity {
+            return Err(WorkError::ResourceLimited("Node paid pending capacity"));
+        }
+        Ok(Self {
+            entries,
+            capacity,
+            pool: pool.clone(),
+            _backing: fee,
+        })
+    }
+
+    // Keep the entire owner on refusal. This method does not establish
+    // action identity, stateful admission or authorization.
+    fn try_push(
+        &mut self,
+        entry: ReservedValue<crate::NodeConsensusAction>,
+    ) -> Result<(), ReservedValue<crate::NodeConsensusAction>> {
+        let required = add(
+            std::mem::size_of::<ReservedValue<crate::NodeConsensusAction>>(),
+            entry.payload_cbor.capacity(),
+        )
+        .and_then(|n| add(n, entry.submitter_player_id.capacity()))
+        .and_then(|n| add(n, entry.payload_hash.capacity()));
+        if self.entries.len() == self.capacity
+            || !entry.uses_budget(&self.pool)
+            || !required.is_ok_and(|n| entry.reserved_bytes() >= n)
+        {
+            return Err(entry);
+        }
+        self.entries.push_back(Box::new(entry));
+        Ok(())
+    }
+
+    fn pop(&mut self) -> Option<ReservedValue<crate::NodeConsensusAction>> {
+        self.entries.pop_front().map(|entry| *entry)
+    }
+}
+
 impl NodeRuntime {
     /// The actual raw owner remains live during strict decoding and both
     /// verification phases. This private seam is a prerequisite to cutover,
@@ -455,6 +516,66 @@ mod tests {
             assert_eq!(candidate.used(), input.reserved_bytes());
         }
         drop(original);
+        assert_eq!(pool.used(), 0);
+    }
+
+    #[test]
+    fn paid_pending_owner_preserves_originals_and_refunds_independently() {
+        let (bytes, config) = fixture();
+        let pool = MemoryBudget::new(16 << 20, 0).unwrap();
+        let runtime = NodeRuntime::new_with_memory_budget(config.clone(), pool.clone());
+        let input = raw(&bytes, &pool);
+        let first = runtime
+            .prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || false)
+            .unwrap();
+        let second = runtime
+            .prepare_paid_main_token_original_v1(8, &input, &mut allowance(), &mut || false)
+            .unwrap();
+        let first_ptr = first.payload_cbor.as_ptr();
+        let second_ptr = second.payload_cbor.as_ptr();
+        let first_fee = first.reserved_bytes();
+        let second_fee = second.reserved_bytes();
+        drop(input);
+
+        let backing = std::mem::size_of::<Box<ReservedValue<crate::NodeConsensusAction>>>();
+        let short = MemoryBudget::new(backing - 1, 0).unwrap();
+        assert!(PaidPendingOwnerV1::new(&short, 1).is_err());
+        assert_eq!(short.used(), 0);
+        let exact = MemoryBudget::new(backing, 0).unwrap();
+        let empty = PaidPendingOwnerV1::new(&exact, 1).unwrap();
+        assert_eq!(exact.used(), backing);
+        drop(empty);
+        assert_eq!(exact.used(), 0);
+
+        let mut queue = PaidPendingOwnerV1::new(&pool, 1).unwrap();
+        assert!(queue.try_push(first).is_ok());
+        let rejected = queue.try_push(second).unwrap_err();
+        assert_eq!(rejected.payload_cbor.as_ptr(), second_ptr);
+        assert_eq!(pool.used(), backing + first_fee + second_fee);
+        let moved = queue.pop().unwrap();
+        assert_eq!(moved.payload_cbor.as_ptr(), first_ptr);
+        assert_eq!(moved.action_id, 7);
+        assert!(queue.try_push(rejected).is_ok());
+        drop(moved);
+        assert_eq!(pool.used(), backing + second_fee);
+        let foreign = MemoryBudget::new(16 << 20, 0).unwrap();
+        let other_node = NodeRuntime::new_with_memory_budget(config, foreign.clone());
+        let other_raw = raw(&bytes, &foreign);
+        let other = other_node
+            .prepare_paid_main_token_original_v1(9, &other_raw, &mut allowance(), &mut || false)
+            .unwrap();
+        drop(other_raw);
+        let moved = queue.pop().unwrap();
+        assert_eq!(moved.payload_cbor.as_ptr(), second_ptr);
+        assert_eq!(moved.action_id, 8);
+        let foreign_owner = queue.try_push(other).unwrap_err();
+        assert_eq!(foreign_owner.action_id, 9);
+        drop(foreign_owner);
+        assert_eq!(foreign.used(), 0);
+        assert!(queue.pop().is_none());
+        drop(queue);
+        assert_eq!(pool.used(), second_fee);
+        drop(moved);
         assert_eq!(pool.used(), 0);
     }
 

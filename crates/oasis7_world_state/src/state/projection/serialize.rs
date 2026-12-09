@@ -90,6 +90,8 @@ pub(super) fn serialize_world_state<S>(
     tick_meta_progress: Option<&[(&str, &MetaProgressState)]>,
     tick_wars: Option<&TickWarFields<'_>>,
     tick_alliances: Option<&TickAllianceRows<'_>>,
+    tick_claim_fields: Option<&TickClaimFields<'_>>,
+    tick_claim_tokens: Option<&TickClaimTokenFields<'_>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -213,9 +215,12 @@ where
         + usize::from(!rotations.is_empty())
         + usize::from(!authorization_nonces.is_empty())
         + usize::from(
-            !state.agent_claim_acquisition_sequences.is_empty()
-                || agent_claim_economic_overlay
-                    .is_some_and(|overlay| overlay.has_acquisition_sequence_update()),
+            tick_claim_fields.map_or(
+                !state.agent_claim_acquisition_sequences.is_empty()
+                    || agent_claim_economic_overlay
+                        .is_some_and(|overlay| overlay.has_acquisition_sequence_update()),
+                |claims| claims.has_acquisition_sequences(state),
+            ),
         )
         + usize::from(
             state.world_rules.is_some()
@@ -240,7 +245,12 @@ where
                 )
                 }),
         )
-        - usize::from(state.starter_oc_claims.is_empty() && starter_oc_claim_overlay.is_none())
+        - usize::from(
+            starter_oc_claim_overlay.is_none()
+                && tick_claim_tokens.map_or(state.starter_oc_claims.is_empty(), |tokens| {
+                    !tokens.has_starter_claims(state)
+                }),
+        )
         - usize::from(
             state.authenticated_collect_data_last_nonces.is_empty()
                 && economy_data_overlay.is_none_or(|overlay| !overlay.has_projected_nonces(state)),
@@ -675,8 +685,15 @@ where
         agent_claim_terminal_overlay,
         agent_claim_economic_overlay,
         agent_claim_light_lifecycle_overlay,
-        starter_oc_claim_overlay,
+        tick_claim_fields,
     )?;
+    if let Some(tokens) = tick_claim_tokens {
+        tokens.serialize_starter_claims(state, &mut output)?;
+    } else if let Some(overlay) = starter_oc_claim_overlay {
+        overlay.serialize_claims(state, &mut output)?;
+    } else if !state.starter_oc_claims.is_empty() {
+        output.serialize_field("starter_oc_claims", &state.starter_oc_claims)?;
+    }
     if let Some(overlay) = economy_data_overlay
         && overlay.has_projected_nonces(state)
     {
@@ -687,7 +704,9 @@ where
             &state.authenticated_collect_data_last_nonces,
         )?;
     }
-    if let Some(overlay) = agent_claim_terminal_overlay {
+    if let Some(claims) = tick_claim_fields {
+        output.serialize_field("agent_claim_last_processed_epoch", &claims.last_epoch)?;
+    } else if let Some(overlay) = agent_claim_terminal_overlay {
         overlay.serialize_last_epoch(&mut output)?;
     } else if let Some(overlay) = agent_claim_economic_overlay {
         overlay.serialize_last_epoch(&mut output)?;
@@ -872,7 +891,9 @@ where
         )?;
     }
     output.serialize_field("main_token_config", &state.main_token_config)?;
-    if let Some(overlay) = world_rule_overlay.filter(|o| o.claim.is_none()) {
+    if let Some(tokens) = tick_claim_tokens {
+        tokens.serialize_balances(state, &mut output)?;
+    } else if let Some(overlay) = world_rule_overlay.filter(|o| o.claim.is_none()) {
         output.serialize_field("main_token_supply", &state.main_token_supply)?;
         output.serialize_field(
             "main_token_balances",
@@ -921,7 +942,9 @@ where
             &state.main_token_epoch_issuance_records,
         )?;
     }
-    if let Some(overlay) = agent_claim_terminal_overlay {
+    if let Some(tokens) = tick_claim_tokens {
+        tokens.serialize_treasury(state, &mut output)?;
+    } else if let Some(overlay) = agent_claim_terminal_overlay {
         overlay.serialize_treasury(state, &mut output)?;
     } else if let Some(overlay) = agent_claim_economic_overlay {
         overlay.serialize_treasury(state, &mut output)?;

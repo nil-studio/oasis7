@@ -10,6 +10,10 @@ pub struct WalScope {
     pub(super) wire: [u8; 16],
 }
 impl WalScope {
+    pub fn scope_digest(self) -> [u8; 32] {
+        self.digest
+    }
+
     pub fn new(world: &str, genesis: &str) -> io::Result<Self> {
         if world.is_empty() || genesis.is_empty() {
             return Err(invalid());
