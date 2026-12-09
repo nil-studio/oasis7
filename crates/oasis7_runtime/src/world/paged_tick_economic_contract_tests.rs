@@ -127,6 +127,11 @@ fn same_tick_open_accept_and_detached_settlement_match_native_latest_rows() {
                         Ok(())
                     })
                     .unwrap();
+                assert_eq!(
+                    &*frame.prefix_state_root(MAX).unwrap(),
+                    &hot.current_state_root_hash().unwrap(),
+                    "canonical contract row after native front {index}"
+                );
             }
             let prior = frame
                 .contribute(|ctx| {
@@ -450,7 +455,13 @@ fn exact_open_capacity_and_final_cancellation_do_not_leave_contract_or_activity(
 #[test]
 fn paid_settlement_publishes_terminal_stock_and_windows_and_releases_same_tick_quota() {
     let mut source = world(ResourceKind::Data);
+    source.chain_resource_manifest.world_id = "economic-world".into();
+    source.chain_resource_manifest.chain_id = "economic-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
     source.state.gameplay_policy.max_open_contracts_per_agent = 1;
+    source.state.gameplay_policy.data_tax_bps = 0;
+    source.state.resources.insert(ResourceKind::Data, 11);
+    source.state.reputation_scores.insert("retained-reputation".into(), 17);
     source.state.data_access_permissions.insert(CREATOR.into(), BTreeSet::from([PEER.into()]));
     let new_id = "contract.next";
     let mut next = open(ResourceKind::Data);
@@ -476,7 +487,9 @@ fn paid_settlement_publishes_terminal_stock_and_windows_and_releases_same_tick_q
             frame.agents.prepare_actor_stock(CREATOR, Some((ResourceKind::Data, 82)), None, ctx)
         }).unwrap();
         staged_data.apply(&mut frame.agents);
-        hot.state.agents.get_mut(CREATOR).unwrap().state.resources.set(ResourceKind::Data, 82).unwrap();
+        let hot_stock = &mut hot.state.agents.get_mut(CREATOR).unwrap().state.resources;
+        hot_stock.set(ResourceKind::Data, 82).unwrap();
+        hot_stock.set(ResourceKind::Electricity, 61).unwrap();
         let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
         let expected = hot.action_to_event(&front.original).unwrap();
         let event = frame.contribute_contract_settlement(&front, &[], MAX, |_, _| Ok(true)).unwrap().unwrap();
@@ -500,6 +513,11 @@ fn paid_settlement_publishes_terminal_stock_and_windows_and_releases_same_tick_q
             assert_eq!(read.pair_last(CREATOR, PEER)?, Some(now));
             Ok(())
         }).unwrap();
+        assert_eq!(
+            &*frame.prefix_state_root(MAX).unwrap(),
+            &hot.current_state_root_hash().unwrap(),
+            "canonical settled contract, reward windows and payer stock"
+        );
         // A stock-only change cannot shadow a later native Actor touch.
         frame.contribute_movement(PEER, GeoPos::new(1, 2, 3)).unwrap();
         frame.contribute(|ctx| {

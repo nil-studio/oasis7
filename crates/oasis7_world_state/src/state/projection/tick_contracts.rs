@@ -26,6 +26,7 @@ impl TickContractFields<'_> {
     pub(super) fn serialize_reputation<S: SerializeStruct>(
         &self,
         state: &WorldState,
+        wars: Option<&TickWarFields<'_>>,
         out: &mut S,
     ) -> Result<(), S::Error> {
         out.serialize_field(
@@ -49,10 +50,14 @@ impl TickContractFields<'_> {
                 self.window_accumulated,
             ),
         )?;
-        out.serialize_field(
-            "reputation_scores",
-            &Rows(&state.reputation_scores, self.scores),
-        )
+        if let Some(wars) = wars.filter(|_| self.scores.is_empty()) {
+            wars.serialize_reputation(state, out)
+        } else {
+            out.serialize_field(
+                "reputation_scores",
+                &Rows(&state.reputation_scores, self.scores),
+            )
+        }
     }
 }
 

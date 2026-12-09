@@ -685,7 +685,7 @@ where
         )?;
     }
     if let Some(fields) = tick_contract_fields {
-        fields.serialize_reputation(state, &mut output)?;
+        fields.serialize_reputation(state, tick_wars, &mut output)?;
     } else if let Some(overlay) = economic_contract_overlay {
         overlay.serialize_reputation(state, &mut output)?;
     } else {

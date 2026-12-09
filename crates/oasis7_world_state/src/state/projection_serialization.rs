@@ -19,10 +19,18 @@ impl Serialize for WorldStateProjection<'_> {
     where
         S: serde::Serializer,
     {
-        if self.tick_contract_fields.is_some()
-            && (self.economic_contract_overlay.is_some() || self.alliance_war_overlay.is_some())
+        if let Some(contracts) = &self.tick_contract_fields
+            && (self.economic_contract_overlay.is_some()
+                || self.alliance_war_overlay.is_some()
+                || !contracts.scores.is_empty()
+                    && self
+                        .tick_wars
+                        .as_ref()
+                        .is_some_and(|wars| !wars.reputation.is_empty()))
         {
-            return Err(serde::ser::Error::custom("conflicting tick contract field projections"));
+            return Err(serde::ser::Error::custom(
+                "conflicting tick contract field projections",
+            ));
         }
         if let Some(modules) = self.tick_module_fields.as_ref() {
             if self.module_instance_overlay.is_some() || self.module_marketplace_overlay.is_some() {
