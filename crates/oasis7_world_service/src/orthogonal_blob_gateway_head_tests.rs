@@ -127,11 +127,11 @@ fn assert_split_head_matches(
             "split {split}"
         );
         let mut cors = String::new();
-        let framed = WireHead {
-            bytes: head.to_vec(),
-            scan,
-        };
-        let actual = framed.parse(&mut cors, data);
+        let actual = scan.finish(head, data, |origin| {
+            if let Some(origin) = origin {
+                cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
+            }
+        });
         assert_eq!(
             actual.as_ref().err(),
             expected.as_ref().err(),

@@ -259,7 +259,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         // Lazy expiry also precedes GET/OPTIONS, so stale pending tickets cannot deny a new flow.
         let admission = self.get.admit()?;
         self.cleanup()?;
-        let wire = read::read_head(output, &self.get.origins)?;
+        let wire = read::read_head(output, &self.get.origins, &admission)?;
         let head = wire.parse(cors, true)?;
         if !matches!(
             head.route,

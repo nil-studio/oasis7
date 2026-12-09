@@ -6651,6 +6651,7 @@ dependencies = [
  "oasis7_proto",
  "oasis7_runtime",
  "oasis7_simulator",
+ "oasis7_transport_storage",
  "oasis7_wasm_abi",
  "oasis7_world_projection",
  "oasis7_world_state",
