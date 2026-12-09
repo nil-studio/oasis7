@@ -839,11 +839,8 @@ impl oasis7_formal_protocol::controlled_authority::formal::business_index::Busin
 }
 fn archive_task_history(world: &mut World) -> TaskHistoryNodes {
     let nodes = TaskHistoryNodes::default();
-    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&serde_cbor::to_vec(&world.snapshot()).unwrap(),
-    );
-    world
-        .attach_verified_formal_history(parent, std::sync::Arc::new(nodes.clone()))
-        .unwrap();
+    // Keep the fixture's earlier verified parent while compacting the actual
+    // candidate Tick. Qualify the resulting snapshot after applying the plan.
     let plan = world.prepare_formal_retention_candidate().unwrap();
     let delta = plan.delta.as_ref().unwrap();
     for node in &delta.node_writes {
