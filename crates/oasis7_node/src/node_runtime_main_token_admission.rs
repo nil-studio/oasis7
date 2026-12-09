@@ -279,7 +279,9 @@ impl NodeRuntime {
                 || action.submitter_player_id.capacity() != player.len()
                 || action.payload_hash.capacity() != 64
             {
-                return Err(WorkError::ResourceLimited("Node original retained capacity"));
+                return Err(WorkError::ResourceLimited(
+                    "Node original retained capacity",
+                ));
             }
             source.charge_work(0, 0)?;
             Ok(fee.retain(action))
@@ -459,16 +461,19 @@ mod tests {
     #[test]
     fn prepared_original_keeps_both_owners_and_existing_wire_identity() {
         let (bytes, config) = fixture();
-        let expected = crate::NodeConsensusAction::from_payload(
-            7, config.player_id.clone(), bytes.clone(),
-        ).unwrap();
+        let expected =
+            crate::NodeConsensusAction::from_payload(7, config.player_id.clone(), bytes.clone())
+                .unwrap();
         let pool = MemoryBudget::new(16 << 20, 0).unwrap();
         let runtime = NodeRuntime::new_with_memory_budget(config.clone(), pool.clone());
         let input = raw(&bytes, &pool);
         let mut calls = 0usize;
-        let result = runtime.prepare_paid_main_token_original_v1(
-            7, &input, &mut allowance(), &mut || { calls += 1; false },
-        ).unwrap();
+        let result = runtime
+            .prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || {
+                calls += 1;
+                false
+            })
+            .unwrap();
         assert_eq!(&*result, &expected);
         assert!(result.uses_budget(&pool));
         assert_ne!(result.payload_cbor.as_ptr(), input.as_ptr());
@@ -483,21 +488,23 @@ mod tests {
         let input = raw(&bytes, &pool);
         let mut seen = 0usize;
         assert!(matches!(
-            runtime.prepare_paid_main_token_original_v1(
-                7, &input, &mut allowance(), &mut || { seen += 1; seen == calls },
-            ),
+            runtime.prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || {
+                seen += 1;
+                seen == calls
+            },),
             Err(QualificationError::Work(WorkError::Cancelled))
         ));
         assert_eq!(pool.used(), input.reserved_bytes());
-        assert!(runtime.prepare_paid_main_token_original_v1(
-            0, &input, &mut allowance(), &mut || false,
-        ).is_err());
+        assert!(
+            runtime
+                .prepare_paid_main_token_original_v1(0, &input, &mut allowance(), &mut || false,)
+                .is_err()
+        );
         let foreign = MemoryBudget::new(16 << 20, 0).unwrap();
         let other = raw(&bytes, &foreign);
         assert!(matches!(
-            runtime.prepare_paid_main_token_original_v1(
-                7, &other, &mut allowance(), &mut || false,
-            ),
+            runtime
+                .prepare_paid_main_token_original_v1(7, &other, &mut allowance(), &mut || false,),
             Err(QualificationError::Decode(DecodeError::Memory))
         ));
         drop(other);
@@ -512,9 +519,10 @@ mod tests {
             let pool = MemoryBudget::new(limit, 0).unwrap();
             let node = NodeRuntime::new_with_memory_budget(config.clone(), pool.clone());
             let input = raw(&bytes, &pool);
-            let result = node.prepare_paid_main_token_original_v1(
-                7, &input, &mut allowance(), &mut || false,
-            );
+            let result =
+                node.prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || {
+                    false
+                });
             let success = result.is_ok();
             drop(result);
             assert_eq!(pool.used(), input.reserved_bytes());
@@ -529,9 +537,10 @@ mod tests {
             let pool = MemoryBudget::new(limit, 0).unwrap();
             let node = NodeRuntime::new_with_memory_budget(config.clone(), pool.clone());
             let input = raw(&bytes, &pool);
-            let result = node.prepare_paid_main_token_original_v1(
-                7, &input, &mut allowance(), &mut || false,
-            );
+            let result =
+                node.prepare_paid_main_token_original_v1(7, &input, &mut allowance(), &mut || {
+                    false
+                });
             assert_eq!(result.is_ok(), success);
             drop(result);
             assert_eq!(pool.used(), input.reserved_bytes());
