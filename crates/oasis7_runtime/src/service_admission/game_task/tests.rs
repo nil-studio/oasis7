@@ -859,6 +859,21 @@ fn archive_task_history(world: &mut World) -> TaskHistoryNodes {
     nodes
 }
 
+fn begin_task_history_successor(world: &mut World) -> crate::RuntimeCommittedTickContext {
+    let parent = world.state().time;
+    let context = crate::RuntimeCommittedTickContext {
+        height: parent + 1,
+        slot: parent,
+        epoch: 0,
+        node_block_hash: "a".repeat(64),
+        action_root: "task-history-successor".into(),
+        authority_node_id: world.tick_consensus_authority_source().into(),
+        committed_at_unix_ms: 0,
+    };
+    world.begin_formal_execution_tick(&context).unwrap();
+    context
+}
+
 #[test]
 fn game_goal_cold_revision_chain_restores_and_accepts_next_publication() {
     let (mut world, private) = fixture_with_formal_history(true);
@@ -900,6 +915,7 @@ fn game_goal_cold_revision_chain_restores_and_accepts_next_publication() {
         current_control(&restored, "agent").unwrap().unwrap(),
         expected
     );
+    let successor = begin_task_history_successor(&mut restored);
     let next = goal_result(
         &restored,
         goal_request(&private, &expected, "after-cold"),
@@ -907,6 +923,7 @@ fn game_goal_cold_revision_chain_restores_and_accepts_next_publication() {
         43,
     );
     restored.record_world_service_result(next).unwrap();
+    restored.finish_formal_administrative_tick(&successor).unwrap();
     assert_eq!(
         current_control(&restored, "agent")
             .unwrap()
