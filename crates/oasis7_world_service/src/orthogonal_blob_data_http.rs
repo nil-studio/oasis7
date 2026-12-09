@@ -289,54 +289,31 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         }
         let upload = head.route == read::BlobRoute::Upload;
         let length = head.fields.content_length()?;
-        let certificate = read::lower_hex(
-            head.fields
-                .get("x-oasis7-session-certificate")
-                .ok_or(400_u16)?,
-            256,
-        )?;
+        let certificate = read::lower_hex(head.fields.certificate.ok_or(400_u16)?, 256)?;
         oasis7_proto::orthogonal_intent::SessionDelegationCert::decode(&certificate)
             .map_err(|_| 400_u16)?;
         let mut raw = if upload {
-            read::lower_hex(
-                head.fields.get("x-oasis7-signed-request").ok_or(400_u16)?,
-                4096,
-            )?
+            read::lower_hex(head.fields.signed_request.ok_or(400_u16)?, 4096)?
         } else {
             if length > 4096 {
                 return Err(413);
             }
-            if length == 0
-                || head.fields.contains_key("x-oasis7-signed-request")
-                || head.fields.contains_key("x-oasis7-upload-token")
+            if length == 0 || head.fields.signed_request.is_some() || head.fields.has_upload_token()
             {
                 return Err(400);
             }
             Vec::with_capacity(length as usize)
         };
         let expected_type = if upload {
-            "application/octet-stream"
+            read::NativeContentType::OctetStream
         } else {
-            "application/json"
+            read::NativeContentType::Json
         };
-        if head
-            .fields
-            .get("content-type")
-            .is_none_or(|value| !value.eq_ignore_ascii_case(expected_type))
-        {
+        if !head.fields.matches_content_type(expected_type) {
             return Err(415);
         }
         let supplied = if upload {
-            let value = head.fields.get("x-oasis7-upload-token").ok_or(400_u16)?;
-            let (generation, token) = value.split_once('.').ok_or(400_u16)?;
-            Some((
-                read::lower_hex(generation, 32)?
-                    .try_into()
-                    .map_err(|_| 400_u16)?,
-                read::lower_hex(token, 32)?
-                    .try_into()
-                    .map_err(|_| 400_u16)?,
-            ))
+            Some(head.fields.upload_token()?)
         } else {
             None
         };
@@ -518,7 +495,7 @@ fn encoded_length(length: u32) -> u64 {
 }
 fn preflight(head: &Head<'_>) -> Result<()> {
     if !head.fields.content_length_is_zero_or_missing()
-        || head.fields.get("access-control-request-method") != Some(&"POST")
+        || !head.fields.matches_preflight_method(read::BlobMethod::Post)
     {
         return Err(400);
     }

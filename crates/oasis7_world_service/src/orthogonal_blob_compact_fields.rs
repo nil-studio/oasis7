@@ -1,5 +1,8 @@
 //! Allocation-free field state used by the whole and fragmented HTTP head.
 //! These are DATA validators, never origin/World authorization capabilities.
+use super::head_hex::HexField;
+use std::convert::Infallible;
+
 #[derive(Clone, Copy)]
 pub(crate) enum HeaderList {
     Get,
@@ -146,6 +149,76 @@ impl ContentLength {
             length.feed(byte);
         }
         length.finish()
+    }
+}
+
+pub(crate) type UploadTokenValue = ([u8; 32], [u8; 32]);
+
+/// Original split_once('.') -> generation lower_hex -> exact32 -> token
+/// lower_hex -> exact32 order. No temporary encoded or decoded Vec is needed.
+pub(crate) struct UploadToken {
+    generation: HexField,
+    token: HexField,
+    generation_bytes: [u8; 32],
+    token_bytes: [u8; 32],
+    generation_used: usize,
+    token_used: usize,
+    separator: bool,
+}
+impl UploadToken {
+    pub(crate) fn new() -> Self {
+        Self {
+            generation: HexField::new(32),
+            token: HexField::new(32),
+            generation_bytes: [0; 32],
+            token_bytes: [0; 32],
+            generation_used: 0,
+            token_used: 0,
+            separator: false,
+        }
+    }
+    pub(crate) fn feed(&mut self, byte: u8) {
+        if byte == b'.' && !self.separator {
+            self.separator = true;
+            return;
+        }
+        let result = if self.separator {
+            self.token.feed(byte, |value| {
+                self.token_bytes[self.token_used] = value;
+                self.token_used += 1;
+                Ok::<(), Infallible>(())
+            })
+        } else {
+            self.generation.feed(byte, |value| {
+                self.generation_bytes[self.generation_used] = value;
+                self.generation_used += 1;
+                Ok::<(), Infallible>(())
+            })
+        };
+        match result {
+            Ok(()) => {}
+            Err(never) => match never {},
+        }
+    }
+    pub(crate) fn finish(self) -> Result<UploadTokenValue, u16> {
+        if !self.separator {
+            return Err(400);
+        }
+        if self.generation.finish()? != 32 {
+            return Err(400);
+        }
+        if self.token.finish()? != 32 {
+            return Err(400);
+        }
+        Ok((self.generation_bytes, self.token_bytes))
+    }
+    #[cfg(test)]
+    pub(crate) fn parse(value: &str) -> Result<UploadTokenValue, u16> {
+        let mut token = Self::new();
+        for byte in value.bytes() {
+            token.feed(byte);
+        }
+        token.finish()
     }
 }
 

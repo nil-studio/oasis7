@@ -16,6 +16,8 @@ use std::{
 pub(crate) mod compact_fields;
 #[path = "orthogonal_blob_head_fields.rs"]
 mod head_fields;
+#[path = "orthogonal_blob_head_hex.rs"]
+mod head_hex;
 #[path = "orthogonal_blob_head_semantics.rs"]
 mod head_semantics;
 #[path = "orthogonal_blob_header_admission.rs"]
@@ -27,6 +29,7 @@ mod origin_match;
 #[path = "orthogonal_blob_request_line.rs"]
 mod request_line;
 use head_fields::HeadFields;
+pub(crate) use head_fields::NativeContentType;
 use head_semantics::HeadScan;
 pub(crate) use header_admission::Admission;
 use header_admission::{HeaderBytes, HeaderPool};
@@ -168,11 +171,11 @@ pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
     if method != BlobMethod::Get && !options {
         return Err(405);
     }
-    if fields.contains_key("x-oasis7-upload-token") || !fields.content_length_is_zero_or_missing() {
+    if fields.has_upload_token() || !fields.content_length_is_zero_or_missing() {
         return Err(400);
     }
     if options {
-        if fields.get("access-control-request-method") != Some(&"GET") {
+        if !fields.matches_preflight_method(BlobMethod::Get) {
             return Err(400);
         }
         if !fields.allows_requested_headers(compact_fields::HeaderList::Get) {
@@ -180,12 +183,12 @@ pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
         }
     }
     let raw = fields
-        .get("x-oasis7-signed-request")
+        .signed_request
         .map(|v| lower_hex(v, 4096))
         .transpose()?
         .unwrap_or_default();
     let certificate = fields
-        .get("x-oasis7-session-certificate")
+        .certificate
         .map(|v| lower_hex(v, 256))
         .transpose()?
         .unwrap_or_default();
