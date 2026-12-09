@@ -725,7 +725,6 @@ mod tests {
         );
         assert_eq!(physical_bytes, u64::MAX);
         assert_eq!(small.used(), 0);
-        drop(read);
         assert_eq!(full.used(), 0);
         fs::remove_dir_all(root).unwrap();
     }
