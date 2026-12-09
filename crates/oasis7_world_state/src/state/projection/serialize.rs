@@ -25,6 +25,33 @@ impl Serialize for MetaProgressProjection<'_> {
     }
 }
 
+struct PendingFactoryBuildProjection<'a> {
+    retained: &'a BTreeMap<ActionId, FactoryBuildJobState>,
+    started: &'a BTreeMap<ActionId, ReservedValue<FactoryBuildJobState>>,
+}
+
+impl Serialize for PendingFactoryBuildProjection<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let count = self
+            .retained
+            .len()
+            .checked_add(self.started.len())
+            .ok_or_else(|| serde::ser::Error::custom("pending factory build projection size"))?;
+        let mut output = serializer.serialize_map(Some(count))?;
+        tick_material_replay::visit_sorted(
+            self.retained.iter(),
+            self.started.iter().map(|(key, row)| (key, &**row)),
+            |key, retained, started| match (retained, started) {
+                (Some(row), None) | (None, Some(row)) => output.serialize_entry(key, row),
+                _ => Err(serde::ser::Error::custom(
+                    "duplicate pending factory build projection key",
+                )),
+            },
+        )?;
+        output.end()
+    }
+}
+
 #[expect(clippy::too_many_arguments)]
 pub(super) fn serialize_world_state<S>(
     state: &WorldState,
@@ -86,6 +113,7 @@ pub(super) fn serialize_world_state<S>(
     tick_overlay: Option<&TickStateOverlay<'_>>,
     tick_module_fields: Option<&TickModuleStateFields<'_>>,
     tick_material_replay: Option<&TickMaterialReplayFields<'_>>,
+    tick_pending_factory_builds: Option<&BTreeMap<ActionId, ReservedValue<FactoryBuildJobState>>>,
     tick_product_validation: Option<&LastProductValidationState>,
     tick_meta_progress: Option<&[(&str, &MetaProgressState)]>,
     tick_wars: Option<&TickWarFields<'_>>,
@@ -97,6 +125,13 @@ pub(super) fn serialize_world_state<S>(
 where
     S: serde::Serializer,
 {
+    if tick_pending_factory_builds.is_some_and(|jobs| !jobs.is_empty())
+        && industry_overlay.is_some()
+    {
+        return Err(serde::ser::Error::custom(
+            "conflicting pending factory build projections",
+        ));
+    }
     let WorldState {
         world_rules: _,
         time: _,
@@ -585,7 +620,17 @@ where
             "settled_factory_build_ids",
             &state.settled_factory_build_ids,
         )?;
-        output.serialize_field("pending_factory_builds", &state.pending_factory_builds)?;
+        if let Some(started) = tick_pending_factory_builds {
+            output.serialize_field(
+                "pending_factory_builds",
+                &PendingFactoryBuildProjection {
+                    retained: &state.pending_factory_builds,
+                    started,
+                },
+            )?;
+        } else {
+            output.serialize_field("pending_factory_builds", &state.pending_factory_builds)?;
+        }
         output.serialize_field("pending_recipe_jobs", &state.pending_recipe_jobs)?;
         output.serialize_field("settled_recipe_job_ids", &state.settled_recipe_job_ids)?;
     }

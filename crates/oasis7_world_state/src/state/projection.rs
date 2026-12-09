@@ -15,6 +15,7 @@ use super::module_admission_freeze::serialize_module_instance_projection;
 use super::module_release_transition::ReleaseMapProjection;
 use super::*;
 use oasis7_agent_api::world_entity::ModuleVisualEntity;
+use oasis7_proto::memory_budget::ReservedValue;
 use serde::Serialize;
 use serde::ser::SerializeStruct;
 // dark: #8600 supplies selected native module maps.
@@ -43,6 +44,7 @@ pub struct WorldStateProjection<'a> {
     tick_claim_fields: Option<TickClaimFields<'a>>,
     tick_claim_tokens: Option<TickClaimTokenFields<'a>>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
+    tick_pending_factory_builds: Option<&'a BTreeMap<ActionId, ReservedValue<FactoryBuildJobState>>>,
     tick_wars: Option<TickWarFields<'a>>,
     tick_alliances: Option<TickAllianceRows<'a>>,
     tick_product_validation: Option<&'a LastProductValidationState>,
@@ -118,6 +120,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_claim_fields: None,
             tick_claim_tokens: None,
             tick_material_replay: None,
+            tick_pending_factory_builds: None,
             tick_wars: None,
             tick_alliances: None,
             tick_product_validation: None,
@@ -320,6 +323,15 @@ impl<'a> WorldStateProjection<'a> {
     // dark: #8600
     pub fn with_tick_material_replay(mut self, fields: TickMaterialReplayFields<'a>) -> Self {
         self.tick_material_replay = Some(fields);
+        self
+    }
+
+    /// Merge accepted Tick build starts in the native numeric job-key order.
+    pub fn with_tick_pending_factory_builds(
+        mut self,
+        jobs: &'a BTreeMap<ActionId, ReservedValue<FactoryBuildJobState>>,
+    ) -> Self {
+        self.tick_pending_factory_builds = Some(jobs);
         self
     }
 

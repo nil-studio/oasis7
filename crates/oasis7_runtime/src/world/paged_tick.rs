@@ -131,7 +131,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     clock: TickClockDelta,
     agents: agents::AgentRows<'frame>,
     factories: factories::FactoryRows<'frame>,
-    pending_builds: build_factory::PendingBuildRows,
+    pending_builds: build_factory::PendingBuildRows<'frame>,
     gameplay_votes: gameplay_votes::GameplayVoteRows<'frame>,
     alliances: alliance_rows::AllianceRows<'frame>,
     materials: materials::MaterialRows<'frame>,
@@ -227,7 +227,7 @@ where
             clock,
             agents: agents::AgentRows::new(&state.world),
             factories: factories::FactoryRows::new(&state.world, &state.memory),
-            pending_builds: build_factory::PendingBuildRows::default(),
+            pending_builds: build_factory::PendingBuildRows::new(&state.world.state),
             alliances: alliance_rows::AllianceRows::new(&state.world.state),
             gameplay_votes: gameplay_votes::GameplayVoteRows::new(
                 &state.world.state,

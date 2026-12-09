@@ -77,13 +77,68 @@ impl MapGrowth {
     }
 }
 
-#[derive(Default)]
-pub(super) struct PendingBuildRows {
-    jobs: BTreeMap<ActionId, ReservedValue<FactoryBuildJobState>>,
+type PendingBuildJobs = BTreeMap<ActionId, ReservedValue<FactoryBuildJobState>>;
+
+pub(super) struct PendingBuildRows<'base> {
+    base: &'base WorldState,
+    jobs: PendingBuildJobs,
     nodes: Option<MemoryReservation>,
 }
 
-impl PendingBuildRows {
+impl<'base> PendingBuildRows<'base> {
+    pub(super) fn new(base: &'base WorldState) -> Self {
+        Self {
+            base,
+            jobs: BTreeMap::new(),
+            nodes: None,
+        }
+    }
+
+    pub(super) fn project<C: FnMut() -> bool>(
+        &self,
+        base: &WorldState,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&PendingBuildJobs>> {
+        const INVALID: PagedActionError =
+            PagedActionError::Invalid("tick pending build projection source");
+        ctx.qualify_owned_control_allocations()?;
+        ctx.charge_work(1, 0)?;
+        if !std::ptr::eq(self.base, base) {
+            return Err(INVALID);
+        }
+        if self.jobs.is_empty() {
+            return Ok(None);
+        }
+        if !self
+            .nodes
+            .as_ref()
+            .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
+        {
+            return Err(INVALID);
+        }
+        let retained = &base.pending_factory_builds;
+        let count = retained.len().checked_add(self.jobs.len()).ok_or(INVALID)?;
+        // The canonical source walk and hash each merge both maps by numeric key.
+        let visits = u64::try_from(count)
+            .ok()
+            .and_then(|count| count.checked_mul(12))
+            .ok_or(INVALID)?;
+        let bytes = visits
+            .checked_mul(2 * size_of::<ActionId>() as u64)
+            .ok_or(INVALID)?;
+        ctx.charge_work(visits, bytes)?;
+        for (&id, row) in &self.jobs {
+            pay_job_lookup(retained.len(), ctx)?;
+            if !row.uses_budget(ctx.memory_budget())
+                || row.job_id != id
+                || retained.contains_key(&id)
+            {
+                return Err(INVALID);
+            }
+        }
+        Ok(Some(&self.jobs))
+    }
+
     fn get<C: FnMut() -> bool>(
         &self,
         id: ActionId,
@@ -138,7 +193,7 @@ struct PreparedPendingBuild {
 }
 
 impl PreparedPendingBuild {
-    fn apply(self, pending: &mut PendingBuildRows) {
+    fn apply(self, pending: &mut PendingBuildRows<'_>) {
         self.growth.apply(&mut pending.nodes);
         pending.jobs.insert(self.job.job_id, self.job);
     }
@@ -154,7 +209,7 @@ struct BuildRead<'a, 'base> {
     agents: &'a AgentRows<'base>,
     factories: &'a FactoryRows<'base>,
     materials: &'a MaterialRows<'base>,
-    pending: &'a PendingBuildRows,
+    pending: &'a PendingBuildRows<'base>,
     environment: Option<&'a ReservedValue<BuildEnvironment<'a>>>,
 }
 

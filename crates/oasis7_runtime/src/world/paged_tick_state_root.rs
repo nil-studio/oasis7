@@ -158,6 +158,7 @@ pub(super) struct TickRootRows<'a, 'base> {
     pub(super) meta_progress: &'a super::gameplay_meta::MetaProgressRows<'base>,
     pub(super) alliances: &'a super::alliance_rows::AllianceRows<'base>,
     pub(super) factories: &'a FactoryRows<'base>,
+    pub(super) pending_builds: &'a super::build_factory::PendingBuildRows<'base>,
     pub(super) modules: &'a ModuleRows<'base>,
     pub(super) governance: &'a GovernanceRows<'base>,
     pub(super) maximum_projection: usize,
@@ -186,6 +187,7 @@ where
         meta_progress,
         alliances,
         factories,
+        pending_builds,
         modules,
         governance,
         maximum_projection,
@@ -238,6 +240,7 @@ where
                 let claims = claims.project(&world.state, maximum_projection, ctx)?;
                 let claim_tokens = claim_tokens.project(&world.state, maximum_projection, ctx)?;
                 let factories = factories.projection(ctx)?;
+                let pending_builds = pending_builds.project(&world.state, ctx)?;
                 let modules = modules.projection(maximum_projection, ctx)?;
                 let meta_progress = meta_progress.project(&world.state, maximum_projection, ctx)?;
                 let alliances = alliances.project(&world.state, maximum_projection, ctx)?;
@@ -333,6 +336,9 @@ where
                         factories: Some(&factories.rows),
                     })
                     .with_tick_module_fields(modules.fields());
+                if let Some(jobs) = pending_builds {
+                    projection = projection.with_tick_pending_factory_builds(jobs);
+                }
                 if let Some(replay) = replay {
                     pay_material_replay(&world.state, &replay, ctx)?;
                     projection = projection.with_tick_material_replay(replay);
@@ -399,6 +405,7 @@ where
                 meta_progress: &self.meta_progress,
                 alliances: &self.alliances,
                 factories: &self.factories,
+                pending_builds: &self.pending_builds,
                 modules: &self.modules,
                 governance: &self.governance,
                 maximum_projection: maximum,
