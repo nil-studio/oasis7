@@ -967,7 +967,11 @@ fn fresh_original_preflight_binds_the_actual_wal_parent_and_physical_asset_lease
                     .encode_stage_s1_original_record(&staged, HISTORY_LIMITS)
                     .unwrap();
                 assert_eq!(image.ledger(), ledger);
-                let original = ctx
+                let mut read_io = quota();
+                let mut read =
+                    ControlPageContext::new(&memory, &mut read_io, work(16 << 20), 1000, || false)
+                        .unwrap();
+                let original = read
                     .decode_stage_s1_original_record(
                         image.payload(),
                         staged.identity,
