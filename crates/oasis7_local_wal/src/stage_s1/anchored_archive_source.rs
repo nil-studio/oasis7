@@ -135,7 +135,7 @@ impl AnchoredWriter {
         }
         let (fence_visits, fence_bytes) = fence.binding_check_work();
         let (live_visits, live_bytes) = archive_live_work(self.inventory_wire_len());
-        let (head_visits, head_bytes) = checkpoint_heads::WORK;
+        let (head_visits, head_bytes) = checkpoint_heads::CHECK_WORK;
         charge(
             work,
             fence_visits + live_visits + head_visits,
@@ -156,6 +156,90 @@ impl AnchoredWriter {
             checkpoint_heads::check(parent, self.scope, inventory)?;
             Ok(inventory)
         })
+    }
+
+    /// Lend one still-present physical original below the exact selected
+    /// archive. The reader must consume its entire paid extent under the same
+    /// fence. The caller separately verifies it against retained CAS bytes.
+    // dark: #8601
+    pub fn read_retired_archive_original<T>(
+        &mut self,
+        inventory: ArchiveInventoryV2,
+        index: u64,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        consume: impl FnOnce(u64, &mut dyn Read) -> io::Result<T>,
+    ) -> io::Result<Option<T>> {
+        if self.poisoned || self.archive != Some(inventory) {
+            return Err(invalid());
+        }
+        if index == 0 || index > inventory.retired_up_to_index() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "segment is not retired",
+            ));
+        }
+        let (fence_visits, fence_bytes) = fence.binding_check_work();
+        let (live_visits, live_bytes) = archive_live_work(self.inventory_wire_len());
+        let (head_visits, head_bytes) = checkpoint_heads::CHECK_WORK;
+        charge(
+            work,
+            2 * (fence_visits + live_visits + head_visits) + 16,
+            2 * (fence_bytes + live_bytes + head_bytes) + 4 * PREFIX_LEN,
+        )?;
+        let result = fence.run(|permit| {
+            let parent = permit.directory();
+            permit.check(
+                self.directory.parent().ok_or_else(invalid)?,
+                self.scope.wire,
+                None,
+            )?;
+            self.checked_archive_successor(
+                ArchiveBoundary::Retired(&inventory),
+                work,
+                permit.maximum_epoch(),
+            )?;
+            checkpoint_heads::check(parent, self.scope, inventory)?;
+            let path = segment_path(&self.directory, index);
+            let mut file = match open_regular(&path, false) {
+                Ok(file) => file,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            let (header, guard) = read_prefix(&mut file, self.scope, index)?;
+            if file.metadata()?.len() != guard.end
+                || guard.tick <= header.base_tick
+                || permit
+                    .maximum_epoch()
+                    .is_some_and(|epoch| guard.epoch > epoch)
+                || (index == inventory.retired_up_to_index()
+                    && !inventory.matches_retired(RetiredArchivePrefix {
+                        segment: index,
+                        tick: guard.tick,
+                        epoch: guard.epoch,
+                        ledger: guard.ledger,
+                        seal: guard.seal(header),
+                    }))
+            {
+                return Err(invalid());
+            }
+            charge(work, 0, guard.end + 1)?;
+            file.rewind()?;
+            let mut source = (&mut file).take(guard.end);
+            let observed = consume(guard.end, &mut source)?;
+            if source.limit() != 0 || file.read(&mut [0])? != 0 {
+                return Err(invalid());
+            }
+            super::fence_identity::same_file(&file, &path)?;
+            permit.check(parent, self.scope.wire, None)?;
+            self.check_live().inspect_err(|_| self.poisoned = true)?;
+            checkpoint_heads::check(parent, self.scope, inventory)?;
+            Ok(Some(observed))
+        });
+        if result.as_ref().is_err_and(owned_lock::release_unknown) {
+            self.poisoned = true;
+        }
+        result
     }
 
     pub(super) fn publish_archive_selection(
