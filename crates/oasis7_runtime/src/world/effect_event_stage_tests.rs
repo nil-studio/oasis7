@@ -501,3 +501,238 @@ fn command_module_events_pay_children_before_copy_and_keep_exact_bodies() {
 
 #[path = "effect_receipt_work_cause_tests.rs"]
 mod receipt_first_cause;
+
+mod candidate {
+    use super::*;
+    use crate::world::capability_authorization_command_stage::{
+        IndexedCommandControl, IndexedCommandParts, TrustedCommandStage,
+    };
+    use crate::world::paged_actions::{
+        commands::fields::ReadyCommandFields,
+        tests::{bootstrap, limits, owner_world, pages, parent, quota},
+    };
+    use crate::world::step_staged_clock::TickClockDelta;
+    use oasis7_formal_protocol::incremental_execution::ExecutionTransaction;
+    use oasis7_wasm_abi::{ModuleCallErrorCode, ModuleCallFailure};
+    use std::cell::Cell;
+
+    const MAXIMUM: usize = 1 << 20;
+
+    fn body(detail: &str) -> WorldEventBody {
+        WorldEventBody::ModuleCallFailed(ModuleCallFailure {
+            module_id: "fixture-module".into(),
+            trace_id: "fixture-candidate".into(),
+            code: ModuleCallErrorCode::Trap,
+            detail: detail.into(),
+        })
+    }
+
+    fn indexed_parts(
+        world: &World,
+        memory: &MemoryBudget,
+        tick: u64,
+        details: &[&str],
+    ) -> IndexedCommandParts {
+        let pages = pages(memory);
+        let owner = bootstrap(world.clone(), &pages);
+        assert_eq!(owner_world(&owner).state.time, world.state.time);
+        let mut quota = quota();
+        let mut ctx =
+            ControlPageContext::new(memory, &mut quota, work(), 1_000_000, || false).unwrap();
+        let mut tx = ExecutionTransaction::begin(
+            parent(owner.roots().clone()),
+            [8; 32],
+            &pages,
+            memory,
+            limits(),
+        )
+        .unwrap();
+        let mut sink = pages.clone();
+        let control =
+            IndexedCommandControl::new(&mut tx, &pages, &mut sink, &mut ctx, 8192, MAXIMUM)
+                .unwrap();
+        let mut stage = TrustedCommandStage::new_indexed_at(world, tick, &control).unwrap();
+        stage.record_tick_routing_metrics(3, 2, 1, 0, Some(1), std::time::Duration::ZERO);
+        for detail in details {
+            let meta = stage.module_event_metadata();
+            let event = WorldEvent {
+                id: meta.id,
+                time: meta.time,
+                caused_by: None,
+                body: body(detail),
+            };
+            let paid = control
+                .with_io(|_, _, _, ctx| ctx.clone_tick_event_graph(&event, MAXIMUM))
+                .unwrap();
+            stage.append_indexed_module_event(&control, paid).unwrap();
+        }
+        stage.into_indexed_parts().unwrap()
+    }
+
+    #[test]
+    fn next_tick_adopts_the_complete_original_batch_and_native_consensus() {
+        // The complete private original outlives the bounded native journal.
+        let mut world = world(1);
+        world.append_event(body("retained parent"), None).unwrap();
+        let before = world.snapshot();
+        let clock = TickClockDelta::ordinary_after(world.state.time);
+        let mut native = world.clone();
+        native.state.time = clock.time();
+        let details = ["first original", "second original"];
+        for detail in details {
+            native.append_event(body(detail), None).unwrap();
+        }
+        let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+        let mut parts = indexed_parts(&world, &memory, clock.time(), &details);
+        let pointer = parts.events.as_ptr();
+        let source_fee = parts.fee.bytes();
+        let mut io = io();
+        let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1000, || false).unwrap();
+        let original = ReadyCommandFields::detach_tick_events(&mut parts, &mut ctx)
+            .unwrap()
+            .unwrap();
+        assert_eq!(original.events().as_ptr(), pointer);
+        assert_eq!(original.events().len(), 2);
+        assert_eq!(original.events().last(), native.journal.events.last());
+        assert!(parts.events.is_empty());
+        assert!(parts.event_fee.is_none());
+        assert!(parts.module_tick_routing_sample.is_some());
+        assert_eq!(parts.fee.bytes(), source_fee);
+        drop(parts);
+
+        let stage =
+            EffectEventStage::from_owned_next_tick(&world, clock, original, &mut ctx).unwrap();
+        assert_eq!(stage.events().count(), 2);
+        assert_eq!(stage.events().last(), native.journal.events.last());
+        let mut fees = EventStageAllocations::default();
+        let ready = stage
+            .finish(
+                &world,
+                &fees,
+                native.current_state_root_hash().unwrap(),
+                &mut ctx,
+            )
+            .unwrap();
+        assert_eq!(world.snapshot(), before);
+        assert_eq!(ready.events().count(), 2);
+        // Clock install belongs to the root; journal readiness never advances it.
+        world.state.time = clock.time();
+        ready.install(&mut world, &mut fees);
+        assert_eq!(world.journal, native.journal);
+        assert_eq!(world.tick_consensus_records, native.tick_consensus_records);
+        assert_eq!(world.next_event_id, native.next_event_id);
+        assert_eq!(world.next_event_id_era, native.next_event_id_era);
+        assert_eq!(
+            world.runtime_backpressure_stats.journal_events_evicted,
+            native.runtime_backpressure_stats.journal_events_evicted
+        );
+        drop(ctx);
+        drop(world);
+        drop(fees);
+        assert_eq!(memory.used(), 0);
+    }
+
+    #[test]
+    fn detached_events_require_the_qualified_clock_pool_and_retained_parent() {
+        for expected in [
+            "owned event candidate clock",
+            "owned event pool",
+            "owned event prefix",
+            "owned event retained parent",
+            "effect event stage base/pool",
+        ] {
+            let mut world = world(8);
+            world.append_event(body("retained parent"), None).unwrap();
+            let before = world.snapshot();
+            let clock = TickClockDelta::ordinary_after(world.state.time);
+            let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+            let mut parts = indexed_parts(&world, &memory, clock.time(), &["original"]);
+            let mut quota = io();
+            let mut ctx =
+                ControlPageContext::new(&memory, &mut quota, work(), 1000, || false).unwrap();
+            let original = ReadyCommandFields::detach_tick_events(&mut parts, &mut ctx)
+                .unwrap()
+                .unwrap();
+            let error = match expected {
+                "owned event candidate clock" => {
+                    let wrong = TickClockDelta::ordinary_after(clock.time());
+                    EffectEventStage::from_owned_next_tick(&world, wrong, original, &mut ctx)
+                        .err()
+                        .unwrap()
+                }
+                "owned event pool" => {
+                    let foreign = MemoryBudget::new(8 << 20, 0).unwrap();
+                    let mut quota = io();
+                    let mut foreign_ctx =
+                        ControlPageContext::new(&foreign, &mut quota, work(), 1000, || false)
+                            .unwrap();
+                    EffectEventStage::from_owned_next_tick(
+                        &world,
+                        clock,
+                        original,
+                        &mut foreign_ctx,
+                    )
+                    .err()
+                    .unwrap()
+                }
+                "owned event prefix" => EffectEventStage::from_owned(&world, original, &mut ctx)
+                    .err()
+                    .unwrap(),
+                "owned event retained parent" => {
+                    let other_parent = world.clone();
+                    EffectEventStage::from_owned_next_tick(&other_parent, clock, original, &mut ctx)
+                        .err()
+                        .unwrap()
+                }
+                _ => {
+                    let stage =
+                        EffectEventStage::from_owned_next_tick(&world, clock, original, &mut ctx)
+                            .unwrap();
+                    world.state.time = clock.time();
+                    let rejected = stage
+                        .finish(
+                            &world,
+                            &EventStageAllocations::default(),
+                            String::new(),
+                            &mut ctx,
+                        )
+                        .err()
+                        .unwrap();
+                    world.state.time = before.state.time;
+                    rejected
+                }
+            };
+            assert!(matches!(error, StageError::Invalid(reason) if reason == expected));
+            assert_eq!(world.snapshot(), before);
+            drop(ctx);
+            drop(parts);
+            assert_eq!(memory.used(), 0);
+        }
+    }
+
+    #[test]
+    fn canceled_handoff_preserves_indexed_rows_and_their_fees() {
+        let world = world(8);
+        let clock = TickClockDelta::ordinary_after(world.state.time);
+        let memory = MemoryBudget::new(128 << 20, 0).unwrap();
+        let mut parts = indexed_parts(&world, &memory, clock.time(), &["original"]);
+        let mut io = io();
+        let canceled = Cell::new(false);
+        let mut ctx =
+            ControlPageContext::new(&memory, &mut io, work(), 1000, || canceled.get()).unwrap();
+        let before = memory.used();
+        let pointer = parts.events.as_ptr();
+        canceled.set(true);
+        assert!(matches!(
+            ReadyCommandFields::detach_tick_events(&mut parts, &mut ctx),
+            Err(StageError::Control(_))
+        ));
+        assert_eq!(parts.events.as_ptr(), pointer);
+        assert_eq!(parts.events.len(), 1);
+        assert!(parts.event_fee.is_some());
+        assert!(parts.module_tick_routing_sample.is_some());
+        assert_eq!(memory.used(), before);
+        drop(parts);
+        assert_eq!(memory.used(), 0);
+    }
+}
