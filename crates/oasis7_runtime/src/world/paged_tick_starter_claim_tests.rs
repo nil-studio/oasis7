@@ -250,18 +250,16 @@ fn selected_starter_claim_publishes_native_results_and_its_token_state() {
                     .unwrap()
                     .unwrap();
                 assert_eq!(published.result().id, id);
-            assert_eq!(published.result().index + 1, hot.journal.events.len());
+                assert_eq!(published.result().index + 1, hot.journal.events.len());
                 assert!(pending.is_none());
-                assert_eq!(
-                    frame
-                        .commands
-                        .stage
-                        .as_ref()
-                        .unwrap()
-                        .indexed_tick_events(frame.control)
-                        .unwrap(),
-                    hot.journal.events.as_slice()
-                );
+                let stage = frame.commands.stage.as_ref().unwrap();
+                assert_eq!(stage.private_event_count(), hot.journal.events.len());
+                for (index, expected) in hot.journal.events.iter().enumerate() {
+                    let actual = stage
+                        .clone_private_tick_event(frame.control, index, MAX)
+                        .unwrap();
+                    assert_eq!(actual.value(), expected);
+                }
                 assert_eq!(
                     frame
                         .run_settled_pre_post_events(
