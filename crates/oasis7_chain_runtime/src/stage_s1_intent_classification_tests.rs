@@ -740,6 +740,7 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
     let mut measured_io = quota();
     let mut measured_ctx =
         ControlPageContext::new(&memory, &mut measured_io, work(2 << 20), 1000, &poll).unwrap();
+    let measured_baseline = memory.used();
     let admitted = host
         .admit_with_assets(
             intent(world, 2, 2, authority, &signed),
@@ -763,6 +764,8 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
     assert_eq!(original.signed_bytes, signed);
     assert!(matches!(path, IntentPath::Fresh { commit_tick: 2 }));
     drop(lease);
+    assert_eq!(memory.used(), measured_baseline);
+    drop(measured_ctx);
     assert_eq!(memory.used(), baseline);
 
     calls.set(0);
@@ -770,6 +773,7 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
     let mut late_io = quota();
     let mut late_ctx =
         ControlPageContext::new(&memory, &mut late_io, work(2 << 20), 1000, &poll).unwrap();
+    let late_baseline = memory.used();
     assert!(matches!(
         host.admit_with_assets(
             intent(world, 2, 2, authority, &signed),
@@ -781,6 +785,8 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
             ValueTreeError::Cancelled
         )))
     ));
+    assert_eq!(memory.used(), late_baseline);
+    drop(late_ctx);
     assert_eq!(memory.used(), baseline);
     assert_eq!(scope.expire(601).unwrap(), 1);
     assert_eq!(
