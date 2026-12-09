@@ -120,6 +120,10 @@ impl<'a> TransitRows<'a> {
         Ok(committed.contains(id))
     }
 
+    pub(super) fn projection_base_matches(&self, state: &WorldState) -> bool {
+        std::ptr::eq(self.base, state)
+    }
+
     pub(super) fn projection<'row, C: FnMut() -> bool>(
         &'row self,
         materials: &'row MaterialRows<'_>,

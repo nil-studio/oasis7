@@ -1,4 +1,5 @@
 use super::World;
+use super::cognition_lifecycle_event::{EVENT_DOMAIN, EVENT_SCHEMA, HEAD_DOMAIN, PAYLOAD_DOMAIN};
 use crate::cognition::{finality_binding_is_legal, world_state_binding_digest_v1};
 use crate::cognition_recovery::{
     CognitionRecoveryReport, CognitionResponseRecordV1, RuntimeCognitionResponseArtifactV1,
@@ -18,7 +19,6 @@ pub(super) fn append_cognition_event(
     kind: &str,
     details: JsonValue,
 ) -> Result<u64, WorldError> {
-    const EVENT_SCHEMA: &str = "cognition-journal-event.v1";
     let binding = projection
         .get("runtime_binding")
         .filter(|value| value.is_object())
@@ -131,14 +131,11 @@ pub(super) fn append_cognition_event(
             .entry("causal_refs".to_string())
             .or_insert_with(|| json!([]));
         let payload_digest = cognition_digest_v1(
-            "oasis7.cognition.event-payload.v1",
+            PAYLOAD_DOMAIN,
             &cognition_event_payload_projection(&JsonValue::Object(event.clone())),
         );
         event.insert("payload_digest".to_string(), json!(payload_digest));
-        let event_digest = cognition_digest_v1(
-            "oasis7.cognition.event.v1",
-            &JsonValue::Object(event.clone()),
-        );
+        let event_digest = cognition_digest_v1(EVENT_DOMAIN, &JsonValue::Object(event.clone()));
         event.insert("event_digest".to_string(), json!(event_digest));
         events.push(JsonValue::Object(event));
     }
@@ -150,7 +147,7 @@ pub(super) fn append_cognition_event(
     journal.insert(
         "head_digest".to_string(),
         cognition_digest_v1(
-            "oasis7.cognition.journal-head.v1",
+            HEAD_DOMAIN,
             &json!({"head_seq": next_seq, "events": events}),
         )
         .into(),
@@ -324,10 +321,8 @@ pub(super) fn validate_cognition_journal_integrity(journal: &JsonValue) -> Resul
         if payload_digest.is_none() {
             return Err(validation("cognition_event_payload_digest_missing"));
         }
-        let expected_payload_digest = cognition_digest_v1(
-            "oasis7.cognition.event-payload.v1",
-            &cognition_event_payload_projection(event),
-        );
+        let expected_payload_digest =
+            cognition_digest_v1(PAYLOAD_DOMAIN, &cognition_event_payload_projection(event));
         if payload_digest != Some(expected_payload_digest.as_str()) {
             return Err(validation("cognition_event_payload_digest_mismatch"));
         }
@@ -353,7 +348,7 @@ pub(super) fn validate_cognition_journal_integrity(journal: &JsonValue) -> Resul
             .as_object_mut()
             .ok_or_else(|| validation("cognition_event_not_object"))?
             .remove("event_digest");
-        let expected = cognition_digest_v1("oasis7.cognition.event.v1", &unsigned);
+        let expected = cognition_digest_v1(EVENT_DOMAIN, &unsigned);
         if expected != event_digest {
             return Err(validation("cognition_event_digest_mismatch"));
         }
@@ -462,7 +457,7 @@ pub(super) fn validate_cognition_journal_head(journal: &JsonValue) -> Result<(),
         return Err(validation("cognition_journal_head_sequence_mismatch"));
     }
     let expected_head = cognition_digest_v1(
-        "oasis7.cognition.journal-head.v1",
+        HEAD_DOMAIN,
         &json!({"head_seq": head_seq, "events": events}),
     );
     if journal.get("head_digest").and_then(JsonValue::as_str) != Some(expected_head.as_str()) {
@@ -504,7 +499,7 @@ pub(super) fn validate_response_record(
         .cloned()
         .unwrap_or_else(|| JsonValue::Array(Vec::new()));
     let expected = cognition_digest_v1(
-        "oasis7.cognition.journal-head.v1",
+        HEAD_DOMAIN,
         &json!({"head_seq": head_seq, "events": events}),
     );
     if response.journal_head.trim().is_empty()
@@ -624,7 +619,7 @@ fn journal_head_history_contains(projection: &JsonValue, candidate: &str) -> boo
             prefix_seq
         };
         if cognition_digest_v1(
-            "oasis7.cognition.journal-head.v1",
+            HEAD_DOMAIN,
             &json!({"head_seq": sequence, "events": prefix}),
         ) == candidate
         {
@@ -714,11 +709,18 @@ pub(super) fn cognition_validation(code: impl Into<String>) -> WorldError {
 pub(super) fn strict_optional_finality_hash(
     value: Option<&JsonValue>,
 ) -> Result<Option<String>, WorldError> {
+    borrowed_optional_finality_hash(value)
+        .map(|hash| hash.map(str::to_owned))
+        .map_err(validation)
+}
+
+pub(super) fn borrowed_optional_finality_hash(
+    value: Option<&JsonValue>,
+) -> Result<Option<&str>, &'static str> {
     match value {
-        None => Ok(None),
-        Some(JsonValue::Null) => Ok(None),
-        Some(JsonValue::String(hash)) => Ok(Some(hash.clone())),
-        _ => Err(validation("recovery_pending")),
+        None | Some(JsonValue::Null) => Ok(None),
+        Some(JsonValue::String(hash)) => Ok(Some(hash)),
+        _ => Err("recovery_pending"),
     }
 }
 

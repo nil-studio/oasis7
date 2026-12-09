@@ -35,6 +35,8 @@ mod family_faults;
 #[allow(dead_code)]
 #[path = "../support/incremental_inventory_fixture.rs"]
 mod fixture;
+#[path = "../support/incremental_cognition_tick_originals.rs"]
+mod tick_originals;
 
 #[test]
 fn cognition_actual_gen_reopens_control_and_json_entries_without_snapshot_or_old_pool() {
@@ -204,6 +206,7 @@ fn run_cognition(all_optional: bool, groups_only: bool, faults_only: bool) {
                     &store, &memory, &parent, &family, &path,
                 );
                 cognition_source_faults::group_noop_final_cancel(&store, &memory, &parent, &family);
+                tick_originals::exercise(&store, &memory, &parent, &family);
             }
             return;
         }

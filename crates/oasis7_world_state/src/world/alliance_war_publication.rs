@@ -1,16 +1,100 @@
 //! Sparse atomic projection for alliance and war events.
 
-use oasis7_agent_api::world_action::ResourceKind;
+use oasis7_agent_api::{
+    world_action::ResourceKind,
+    world_resource::{StockError, checked_resource_add_v1, checked_resource_remove_v1},
+};
 use serde::ser::SerializeStruct;
 use std::collections::BTreeMap;
 
 use super::super::{
-    AgentCell, AllianceState, DomainEvent, MaterialLedgerId, WarState, WorldError, WorldState,
-    WorldTime,
+    AgentCell, AllianceState, DomainEvent, MaterialLedgerId, WarParticipantOutcome, WarState,
+    WorldError, WorldState, WorldTime,
 };
 use super::economy_data_publication::SparseMapProjection;
 
 const MIN_MEMBERS: usize = 2;
+
+/// Original conclusion fields over a retained war declaration.
+#[derive(Debug, Clone, Copy)]
+pub struct WarConclusionFields<'a> {
+    pub(crate) winner: &'a str,
+    loser: &'a str,
+    pub(crate) aggressor_score: i64,
+    pub(crate) defender_score: i64,
+    pub(crate) summary: &'a str,
+    pub(crate) outcomes: &'a [WarParticipantOutcome],
+    pub(crate) at: WorldTime,
+}
+
+impl<'a> WarConclusionFields<'a> {
+    pub fn from_event(event: &'a DomainEvent, at: WorldTime) -> Option<(&'a str, Self)> {
+        let DomainEvent::WarConcluded {
+            war_id,
+            winner_alliance_id,
+            loser_alliance_id,
+            aggressor_score,
+            defender_score,
+            summary,
+            participant_outcomes,
+        } = event
+        else {
+            return None;
+        };
+        Some((
+            war_id,
+            Self {
+                winner: winner_alliance_id,
+                loser: loser_alliance_id,
+                aggressor_score: *aggressor_score,
+                defender_score: *defender_score,
+                summary,
+                outcomes: participant_outcomes,
+                at,
+            },
+        ))
+    }
+
+    pub(crate) fn loser<'row>(self, war: &'row WarState) -> &'row str
+    where
+        'a: 'row,
+    {
+        if !self.loser.is_empty() {
+            self.loser
+        } else if war.aggressor_alliance_id == self.winner {
+            &war.defender_alliance_id
+        } else {
+            &war.aggressor_alliance_id
+        }
+    }
+
+    fn apply(self, war: &mut WarState) {
+        let loser = self.loser(war).to_owned();
+        war.active = false;
+        war.aggressor_score = self.aggressor_score;
+        war.defender_score = self.defender_score;
+        war.concluded_at = Some(self.at);
+        war.winner_alliance_id = Some(self.winner.to_owned());
+        war.loser_alliance_id = Some(loser);
+        war.settlement_summary = Some(self.summary.to_owned());
+        war.participant_outcomes = self.outcomes.to_vec();
+    }
+}
+
+/// Replay one original war outcome without making a temporary stock map.
+pub fn war_resource_update(
+    kind: ResourceKind,
+    current: i64,
+    delta: i64,
+) -> Result<Option<i64>, StockError> {
+    match delta.cmp(&0) {
+        std::cmp::Ordering::Equal => Ok(None),
+        std::cmp::Ordering::Greater => checked_resource_add_v1(kind, current, delta).map(Some),
+        std::cmp::Ordering::Less => {
+            checked_resource_remove_v1(kind, current, delta.saturating_abs()).map(Some)
+        }
+    }
+}
 
 #[derive(Debug)]
 pub struct PreparedAllianceWarEvent {
@@ -43,22 +127,7 @@ impl PreparedAllianceWarEvent {
         {
             return Err(invalid("organization_risk_frozen"));
         }
-        let organization = match event {
-            DomainEvent::AllianceDissolved { alliance_id, .. }
-            | DomainEvent::AllianceJoined { alliance_id, .. }
-            | DomainEvent::AllianceLeft { alliance_id, .. } => Some(alliance_id),
-            _ => None,
-        };
-        if organization.is_some_and(|id| {
-            state.organization_risk_frozen(id)
-                || matches!(event, DomainEvent::AllianceDissolved { .. })
-                    && state.world_rules.as_ref().is_some_and(|r| {
-                        r.organization_continuity.registrations.contains_key(id)
-                            || r.organization_estate
-                                .values()
-                                .any(|d| &d.organization_id == id && !d.disposed)
-                    })
-        }) {
+        if state.organization_alliance_event_protected(event) {
             return Err(invalid("organization_case_required"));
         }
         let mut world_rules = None;
@@ -288,36 +357,15 @@ impl PreparedAllianceWarEvent {
                     },
                 );
             }
-            DomainEvent::WarConcluded {
-                war_id,
-                winner_alliance_id,
-                loser_alliance_id,
-                aggressor_score,
-                defender_score,
-                summary,
-                participant_outcomes,
-            } => {
+            DomainEvent::WarConcluded { .. } => {
+                let (war_id, conclusion) = WarConclusionFields::from_event(event, now)
+                    .expect("matched native war conclusion");
                 let mut war =
                     state.wars.get(war_id).cloned().ok_or_else(|| {
                         invalid(format!("war not found for conclusion: {war_id}"))
                     })?;
-                war.active = false;
-                war.aggressor_score = *aggressor_score;
-                war.defender_score = *defender_score;
-                war.concluded_at = Some(now);
-                war.winner_alliance_id = Some(winner_alliance_id.clone());
-                war.loser_alliance_id = Some(if loser_alliance_id.is_empty() {
-                    if war.aggressor_alliance_id == *winner_alliance_id {
-                        war.defender_alliance_id.clone()
-                    } else {
-                        war.aggressor_alliance_id.clone()
-                    }
-                } else {
-                    loser_alliance_id.clone()
-                });
-                war.settlement_summary = Some(summary.clone());
-                war.participant_outcomes = participant_outcomes.clone();
-                for outcome in participant_outcomes {
+                conclusion.apply(&mut war);
+                for outcome in conclusion.outcomes {
                     let mut cell = agents
                         .get(&outcome.agent_id)
                         .cloned()
@@ -353,7 +401,7 @@ impl PreparedAllianceWarEvent {
                         );
                     }
                 }
-                wars.insert(war_id.clone(), war);
+                wars.insert(war_id.to_owned(), war);
             }
             _ => {
                 return Err(invalid(
@@ -527,18 +575,108 @@ fn apply_delta(
     id: &str,
     context: &str,
 ) -> Result<(), WorldError> {
-    if delta == 0 {
+    let Some(next) = war_resource_update(kind, cell.state.resources.get(kind), delta)
+        .map_err(|err| invalid(format!("{context} apply failed for {id}: {err:?}")))?
+    else {
         return Ok(());
+    };
+    cell.state
+        .resources
+        .set(kind, next)
+        .map_err(|err| invalid(format!("{context} apply failed for {id}: {err:?}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::{TickWarFields, WorldStateProjection};
+
+    #[test]
+    fn projected_war_conclusion_preserves_native_original_fields_and_reputation_order() {
+        let retained = WarState {
+            war_id: "war".into(),
+            initiator_agent_id: "initiator".into(),
+            aggressor_alliance_id: "aggressor".into(),
+            defender_alliance_id: "defender".into(),
+            objective: "objective".into(),
+            intensity: 2,
+            active: true,
+            declared_mobilization_electricity_cost: 12,
+            declared_mobilization_data_cost: 8,
+            max_duration_ticks: 10,
+            aggressor_score: 0,
+            defender_score: 0,
+            concluded_at: None,
+            winner_alliance_id: None,
+            loser_alliance_id: None,
+            settlement_summary: None,
+            participant_outcomes: Vec::new(),
+            declared_at: 1,
+        };
+        let mut base = WorldState::default();
+        base.wars.insert("war".into(), retained.clone());
+        base.wars.insert("unchanged".into(), retained);
+        base.reputation_scores.insert("active".into(), 9);
+        base.reputation_scores.insert("unchanged".into(), 4);
+
+        let event = DomainEvent::WarConcluded {
+            war_id: "war".into(),
+            winner_alliance_id: "aggressor".into(),
+            loser_alliance_id: String::new(),
+            aggressor_score: 23,
+            defender_score: 21,
+            summary: "native result".into(),
+            participant_outcomes: vec![WarParticipantOutcome {
+                agent_id: "active".into(),
+                electricity_delta: 2,
+                data_delta: 0,
+                reputation_delta: -3,
+            }],
+        };
+        let (key, conclusion) = WarConclusionFields::from_event(&event, 11).unwrap();
+        let mut expected = base.clone();
+        conclusion.apply(expected.wars.get_mut(key).unwrap());
+        expected.reputation_scores.insert("active".into(), 6);
+        expected.reputation_scores.insert("absent".into(), 2);
+
+        let settled = [(key, conclusion)];
+        let reputation = [("absent", &2), ("active", &6)];
+        let projected = WorldStateProjection::borrowed(&base).with_tick_wars(TickWarFields {
+            settled: &settled,
+            reputation: &reputation,
+        });
+        assert_eq!(
+            serde_cbor::to_vec(&projected).unwrap(),
+            serde_cbor::to_vec(&expected).unwrap(),
+        );
+        assert_eq!(
+            expected.wars[key].loser_alliance_id.as_deref(),
+            Some("defender")
+        );
+        assert!(base.wars[key].active);
+        assert!(
+            serde_cbor::to_vec(&WorldStateProjection::borrowed(&base).with_tick_wars(
+                TickWarFields {
+                    settled: &[("absent", conclusion)],
+                    reputation: &[]
+                }
+            ))
+            .is_err()
+        );
     }
-    if delta > 0 {
-        cell.state
-            .resources
-            .add(kind, delta)
-            .map_err(|err| invalid(format!("{context} apply failed for {id}: {err:?}")))
-    } else {
-        cell.state
-            .resources
-            .remove(kind, delta.saturating_abs())
-            .map_err(|err| invalid(format!("{context} apply failed for {id}: {err:?}")))
+
+    #[test]
+    fn original_war_scalar_updates_preserve_unchanged_legacy_values_and_overflow() {
+        let kind = ResourceKind::Electricity;
+        assert_eq!(war_resource_update(kind, -1, 0), Ok(None));
+        assert_eq!(war_resource_update(kind, 4, -4), Ok(Some(0)));
+        assert!(matches!(
+            war_resource_update(kind, 3, -4),
+            Err(StockError::Insufficient { .. })
+        ));
+        assert!(matches!(
+            war_resource_update(kind, i64::MAX, 1),
+            Err(StockError::Overflow { .. })
+        ));
     }
 }

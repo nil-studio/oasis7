@@ -31,6 +31,7 @@ mod transport;
 
 pub(super) struct WorkerSetup {
     pub config: NodeConfig,
+    pub memory_budget: oasis7_proto::memory_budget::MemoryBudget,
     pub bft: NodeBftConfigV1,
     pub set: BftValidatorSetV1,
     pub schedule: BftHeightProposerScheduleV1,

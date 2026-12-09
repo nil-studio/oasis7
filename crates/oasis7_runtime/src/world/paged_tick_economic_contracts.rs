@@ -84,6 +84,19 @@ impl<'a> ContractRows<'a> {
         Ok(())
     }
 
+    pub(super) fn current_reputation<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<i64> {
+        if let Some(latest) = self.economy.score(id, ctx)? {
+            return Ok(latest);
+        }
+        let scores = &self.base.reputation_scores;
+        pay_lookup(scores.len(), id, ctx)?;
+        Ok(scores.get(id).copied().unwrap_or_default())
+    }
+
     fn patch<C: FnMut() -> bool>(
         &self,
         id: &str,
@@ -335,12 +348,7 @@ impl<'a, C: FnMut() -> bool> SettlementRead<'a> for ContractSource<'a, '_, '_, '
             .unwrap_or_default())
     }
     fn reputation(&mut self, id: &str) -> Result<i64> {
-        if let Some(latest) = self.contracts.economy.score(id, self.ctx)? {
-            return Ok(latest);
-        }
-        let scores = &self.contracts.base.reputation_scores;
-        pay_lookup(scores.len(), id, self.ctx)?;
-        Ok(scores.get(id).copied().unwrap_or_default())
+        self.contracts.current_reputation(id, self.ctx)
     }
 }
 

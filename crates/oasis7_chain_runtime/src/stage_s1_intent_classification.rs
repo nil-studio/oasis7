@@ -1,0 +1,191 @@
+//! Classify one authenticated original against the actual writer before CAS.
+use crate::stage_s1_intent_verification::verify_current_intent;
+use oasis7_proto::orthogonal_intent::BlobRefList;
+use oasis7_runtime::stage_s1::{
+    anchored_writer::{AnchoredWriter, WalFence, WalScope},
+    dedup_table::{DedupTable, SequenceDecision},
+    host_contract::{HostAdmissionError, SessionAuthorityView, VerifiedIntent, actor_key_digest},
+};
+use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
+use std::path::Path;
+
+#[path = "stage_s1_intent_history.rs"]
+mod history;
+#[path = "stage_s1_intent_recovery.rs"]
+mod recovery;
+
+pub(crate) enum IntentPath {
+    /// Only this outcome lends the actual signed blob references to CAS.
+    Fresh { commit_tick: u64 },
+    /// Runtime still has to stage the original zero-spend tombstone.
+    Expired { commit_tick: u64 },
+    /// An exact matching durable original and receipt must be found separately.
+    HistoryRequired,
+}
+
+/// The Host admits only against the watermark table owned with this writer.
+/// Genesis starts at an empty table. Recovery and durable publication must
+/// establish the same owner invariant through their actual ordered replay.
+pub(crate) struct StageS1IntentOwner {
+    writer: AnchoredWriter,
+    watermarks: DedupTable,
+    watermark_tick: u64,
+}
+
+impl StageS1IntentOwner {
+    pub(crate) fn create_genesis<C: FnMut() -> bool>(
+        directory: &Path,
+        scope: WalScope,
+        initial_ledger: [u8; 32],
+        fence: WalFence<'_>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self, HostAdmissionError> {
+        // A budget failure must happen before publishing the actual genesis.
+        let watermarks = ctx
+            .contribute(prepare_intent_watermarks)
+            .map_err(PreflightError::into_host)?;
+        let writer = AnchoredWriter::create_genesis(directory, scope, initial_ledger, fence)
+            .map_err(HostAdmissionError::Persistence)?;
+        Ok(Self {
+            writer,
+            watermarks,
+            watermark_tick: 0,
+        })
+    }
+
+    pub(crate) fn classify_current_intent<'owner, 'wire, C: FnMut() -> bool>(
+        &'owner mut self,
+        fence: WalFence<'_>,
+        intent: VerifiedIntent<'wire>,
+        authority: SessionAuthorityView,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ClassifiedIntent<'owner, 'wire>, HostAdmissionError> {
+        let tick = self.writer.last_tick();
+        if self.writer.is_poisoned()
+            || authority.current_tick != tick
+            || self.watermark_tick != tick
+        {
+            return Err(HostAdmissionError::RecoveryRequired);
+        }
+        let (world, current_tick) = ctx
+            .contribute(|ctx| -> Result<_, PreflightError> {
+                if !self.watermarks.uses_paid_budget(ctx.memory_budget()) {
+                    return Err(ControlPageError::Invalid("Stage S1 watermark source pool").into());
+                }
+                self.writer
+                    .qualify_intent_endpoint(fence, |visits, bytes| {
+                        ctx.charge_work(visits, bytes)
+                            .map_err(std::io::Error::other)
+                    })
+                    .map_err(PreflightError::Io)
+            })
+            .map_err(PreflightError::into_host)?;
+
+        let blob_refs = verify_current_intent(world, &intent, authority, ctx)?;
+        let sequence = ctx
+            .contribute(|ctx| -> Result<_, PreflightError> {
+                // The existing entry key hashes fixed world and actor bytes with its
+                // domain context; the actual table charges each following probe.
+                ctx.charge_work(1, (2 * (16 + 32 + 32) + "oasis7.dedup.key.v1".len()) as u64)?;
+                self.watermarks
+                    .classify_metered(
+                        &actor_key_digest(world, intent.actor_pubkey),
+                        intent.session_epoch,
+                        intent.client_seq,
+                        &mut |visits, bytes| {
+                            ctx.charge_work(visits, bytes)
+                                .map_err(std::io::Error::other)
+                        },
+                    )
+                    .map_err(PreflightError::Io)
+            })
+            .map_err(PreflightError::into_host)?;
+        let (path, fresh_blob_refs) = match sequence {
+            SequenceDecision::Execute => {
+                let commit_tick = current_tick
+                    .checked_add(1)
+                    .ok_or(HostAdmissionError::Sequence(SequenceDecision::Exhausted))?;
+                if intent.max_tick_expiry < commit_tick {
+                    (IntentPath::Expired { commit_tick }, None)
+                } else {
+                    (IntentPath::Fresh { commit_tick }, Some(blob_refs))
+                }
+            }
+            SequenceDecision::Cached(_) | SequenceDecision::StaleSequence => {
+                (IntentPath::HistoryRequired, None)
+            }
+            decision => return Err(HostAdmissionError::Sequence(decision)),
+        };
+        Ok(ClassifiedIntent {
+            owner: self,
+            original: intent,
+            path,
+            fresh_blob_refs,
+        })
+    }
+}
+
+fn prepare_intent_watermarks<C: FnMut() -> bool>(
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<DedupTable, PreflightError> {
+    ctx.qualify_owned_control_allocations()?;
+    ctx.charge_work(1, DedupTable::allocation_bytes() as u64)?;
+    DedupTable::new_paid(ctx.memory_budget()).map_err(PreflightError::Io)
+}
+
+/// Borrow the actual writer and private watermarks through pre-CAS admission.
+/// A classified original is never a durable result.
+pub(crate) struct ClassifiedIntent<'owner, 'wire> {
+    owner: &'owner mut StageS1IntentOwner,
+    original: VerifiedIntent<'wire>,
+    path: IntentPath,
+    fresh_blob_refs: Option<BlobRefList>,
+}
+
+impl<'owner, 'wire> ClassifiedIntent<'owner, 'wire> {
+    pub(crate) fn path(&self) -> &IntentPath {
+        &self.path
+    }
+
+    pub(crate) fn fresh_blob_refs(&self) -> Option<&BlobRefList> {
+        self.fresh_blob_refs.as_ref()
+    }
+
+    pub(crate) fn original(&self) -> &VerifiedIntent<'wire> {
+        &self.original
+    }
+
+    pub(crate) fn into_inputs(
+        self,
+    ) -> (
+        &'owner mut StageS1IntentOwner,
+        VerifiedIntent<'wire>,
+        IntentPath,
+    ) {
+        (self.owner, self.original, self.path)
+    }
+}
+
+enum PreflightError {
+    Control(ControlPageError),
+    Io(std::io::Error),
+}
+
+impl From<ControlPageError> for PreflightError {
+    fn from(error: ControlPageError) -> Self {
+        Self::Control(error)
+    }
+}
+
+impl PreflightError {
+    fn into_host(self) -> HostAdmissionError {
+        HostAdmissionError::Persistence(match self {
+            Self::Control(error) => std::io::Error::other(error),
+            Self::Io(error) => error,
+        })
+    }
+}
+
+#[cfg(all(test, unix))]
+#[path = "stage_s1_intent_classification_tests.rs"]
+mod tests;
