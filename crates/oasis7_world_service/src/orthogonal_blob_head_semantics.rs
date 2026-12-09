@@ -64,7 +64,7 @@ impl<'o> HeadScan<'o> {
     }
 
     pub(super) fn finish<'a>(
-        &self,
+        &'a self,
         bytes: &'a [u8],
         data: bool,
         accept_origin: impl FnOnce(Option<&'o str>),

@@ -1,5 +1,8 @@
 //! Authenticated CAS GET transport; stream metadata is provisional until EOF.
-use crate::orthogonal_blob::{BlobError, BlobProvider, CurrentWorld, ReadTransportSink};
+use crate::{
+    orthogonal_auth::AuthorizedBlobRead,
+    orthogonal_blob::{BlobError, BlobProvider, CurrentWorld, ReadTransportSink},
+};
 use oasis7_cas::verified_retention::{OrdinaryPhase, RetentionError};
 use oasis7_client_api::{
     orthogonal_blob_read::ExpectedReadMetadata, orthogonal_control::BlobReadRequest,
@@ -16,6 +19,8 @@ use std::{
 pub(crate) mod compact_fields;
 #[path = "orthogonal_blob_head_fields.rs"]
 mod head_fields;
+#[path = "orthogonal_blob_head_hex.rs"]
+mod head_hex;
 #[path = "orthogonal_blob_head_semantics.rs"]
 mod head_semantics;
 #[path = "orthogonal_blob_header_admission.rs"]
@@ -27,6 +32,7 @@ mod origin_match;
 #[path = "orthogonal_blob_request_line.rs"]
 mod request_line;
 use head_fields::HeadFields;
+pub(crate) use head_fields::NativeContentType;
 use head_semantics::HeadScan;
 pub(crate) use header_admission::Admission;
 use header_admission::{HeaderBytes, HeaderPool};
@@ -168,11 +174,11 @@ pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
     if method != BlobMethod::Get && !options {
         return Err(405);
     }
-    if fields.contains_key("x-oasis7-upload-token") || !fields.content_length_is_zero_or_missing() {
+    if fields.has_upload_token() || !fields.content_length_is_zero_or_missing() {
         return Err(400);
     }
     if options {
-        if fields.get("access-control-request-method") != Some(&"GET") {
+        if !fields.matches_preflight_method(BlobMethod::Get) {
             return Err(400);
         }
         if !fields.allows_requested_headers(compact_fields::HeaderList::Get) {
@@ -180,12 +186,12 @@ pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
         }
     }
     let raw = fields
-        .get("x-oasis7-signed-request")
+        .signed_request
         .map(|v| lower_hex(v, 4096))
         .transpose()?
         .unwrap_or_default();
     let certificate = fields
-        .get("x-oasis7-session-certificate")
+        .certificate
         .map(|v| lower_hex(v, 256))
         .transpose()?
         .unwrap_or_default();
@@ -335,21 +341,24 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
     fn serve(&self, output: &mut Timed<'_>, started: &mut bool, cors: &mut String) -> Result<()> {
         let admission = self.admit()?;
         let request = request(output, &self.origins, cors, &admission)?;
-        self.serve_read(output, started, cors, request, admission)
+        let Some(prepared) = self.prepare_read(output, started, cors, request)? else {
+            return Ok(());
+        };
+        self.serve_read(output, started, cors, prepared, admission)
     }
-    pub(crate) fn serve_read(
+
+    pub(crate) fn prepare_read(
         &self,
         output: &mut Timed<'_>,
         started: &mut bool,
-        cors: &mut String,
+        cors: &str,
         request: Request,
-        admission: Admission<'_>,
-    ) -> Result<()> {
+    ) -> Result<Option<PreparedRead>> {
         no_extra(output)?;
         if request.options {
             *started = true;
             write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: GET\r\nAccess-Control-Allow-Headers: X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|_| 408_u16)?;
-            return Ok(());
+            return Ok(None);
         }
         // Validate the closed fixed-size shape before the existing authority's
         // generic JSON pass, avoiding a large attacker-selected Value tree.
@@ -384,21 +393,37 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         let secret = zeroize::Zeroizing::new(hex::encode(self.signer.to_bytes()));
         let metadata = expected.sign(tick, &secret).map_err(|_| 503_u16)?;
         drop(secret);
-        let metadata = Some(hex::encode(metadata));
-        drop(expected);
-        drop(request);
+        let metadata = hex::encode(metadata);
+        Ok(Some(PreparedRead { token, metadata }))
+    }
+
+    pub(crate) fn serve_read(
+        &self,
+        output: &mut Timed<'_>,
+        started: &mut bool,
+        cors: &mut String,
+        prepared: PreparedRead,
+        admission: Admission<'_>,
+    ) -> Result<()> {
         let mut sink = HttpReadSink {
             output,
             started,
             cors,
-            metadata,
+            metadata: Some(prepared.metadata),
             admission: Some(admission),
         };
         self.provider
-            .read_transport_sink(self.current, &token, &mut sink)
+            .read_transport_sink(self.current, &prepared.token, &mut sink)
             .map_err(storage)?;
         Ok(())
     }
+}
+
+// Authority owns the verified request and reply metadata before the header
+// guard moves to the CAS stream, so request bytes can borrow that guard.
+pub(crate) struct PreparedRead {
+    token: AuthorizedBlobRead,
+    metadata: String,
 }
 
 struct HttpReadSink<'output, 'socket, 'headers> {

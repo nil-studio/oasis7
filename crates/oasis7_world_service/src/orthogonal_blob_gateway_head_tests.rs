@@ -149,12 +149,43 @@ fn assert_frozen_fields(actual: &HeadFields<'_>, expected: &LegacyHead<'_>) {
         });
         assert_eq!(actual.allows_requested_headers(scope), expected);
     }
-    for key in head_fields::NAMES {
-        let field = actual.get(key).copied();
-        if matches!(key, "content-length" | "access-control-request-headers") {
-            assert_eq!(field, None, "parsed field still borrows wire: {key}");
-            continue;
-        }
+    let method = expected
+        .fields
+        .get("access-control-request-method")
+        .copied();
+    assert_eq!(
+        actual.matches_preflight_method(BlobMethod::Get),
+        method == Some("GET")
+    );
+    assert_eq!(
+        actual.matches_preflight_method(BlobMethod::Post),
+        method == Some("POST")
+    );
+
+    let mime = expected.fields.get("content-type").copied();
+    for (kind, literal) in [
+        (NativeContentType::Json, "application/json"),
+        (NativeContentType::OctetStream, "application/octet-stream"),
+    ] {
+        assert_eq!(
+            actual.matches_content_type(kind),
+            mime.is_some_and(|v| v.eq_ignore_ascii_case(literal))
+        );
+    }
+
+    let token = expected.fields.get("x-oasis7-upload-token").copied();
+    assert_eq!(actual.has_upload_token(), token.is_some());
+    assert_eq!(
+        actual.upload_token(),
+        token
+            .ok_or(400_u16)
+            .and_then(compact_fields::UploadToken::parse)
+    );
+
+    for (field, key) in [
+        (actual.signed_request, "x-oasis7-signed-request"),
+        (actual.certificate, "x-oasis7-session-certificate"),
+    ] {
         let original = expected.fields.get(key).copied();
         assert_eq!(field, original, "{key}");
         if let (Some(field), Some(original)) = (field, original) {
@@ -452,4 +483,54 @@ fn streamed_requested_headers_and_content_length_match_legacy_at_every_split() {
             head.len(),
         ],
     );
+}
+
+#[test]
+fn streamed_method_mime_token_and_carrier_fields_match_frozen_native_grammar() {
+    let origins = ["https://viewer.example".to_owned()];
+    let request = format!("OPTIONS /v1/blobs/{} HTTP/1.1", "ab".repeat(32));
+    let origin = "Origin: https://viewer.example\r\n";
+    let valid = format!(
+        "X-Oasis7-Upload-Token: {}.{}",
+        "ab".repeat(32),
+        "cd".repeat(32)
+    );
+    let oversized_generation = format!(
+        "X-Oasis7-Upload-Token: {}.{}",
+        "ab".repeat(33),
+        "cd".repeat(32)
+    );
+    let oversized_token = format!(
+        "X-Oasis7-Upload-Token: {}.{}",
+        "ab".repeat(32),
+        "cd".repeat(33)
+    );
+    for fields in [
+        valid.as_str(),
+        oversized_generation.as_str(),
+        oversized_token.as_str(),
+        "X-Oasis7-Upload-Token:",
+        "X-Oasis7-Upload-Token: 00\r\nX-Oasis7-Upload-Token: 00",
+        "Access-Control-Request-Method: GET",
+        "Access-Control-Request-Method: POST",
+        "Access-Control-Request-Method: get",
+        "Access-Control-Request-Method: GET ",
+        "Access-Control-Request-Method:  GET",
+        "Access-Control-Request-Method: GET\r\nAccess-Control-Request-Method: POST",
+        "Content-Type: Application/JSON",
+        "Content-Type: APPLICATION/OCTET-STREAM",
+        "Content-Type: application/json; charset=utf-8",
+        "Content-Type: application/json ",
+        "Content-Type:  application/json",
+        "Content-Type: application/json\r\nContent-Type: application/octet-stream",
+        "Content-Encoding: identity",
+        "Content-Encoding: Identity",
+        "Content-Encoding:  identity",
+        "Transfer-Encoding:",
+    ] {
+        let head = format!("{request}\r\nHost: x\r\n{fields}\r\n{origin}\r\n");
+        for data in [false, true] {
+            assert_split_head_matches(head.as_bytes(), &origins, data, 0..=head.len() + 4);
+        }
+    }
 }
