@@ -4,19 +4,21 @@ use super::{
     FrontData, TickFrame,
     agents::{AgentRows, PreparedActivityBatch, PreparedAgentMailbox, pay_lookup},
     build_factory::MapGrowth,
+    rule_settlement::SettledRuleAction,
 };
 use crate::world::{
     gameplay_meta_admission::{Denial, Grant, Read, admit},
     paged_actions::PagedActionError,
 };
+use crate::{ActionEnvelope, CausedBy, DomainEvent, RejectReason};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use oasis7_world_state::control_page_cbor::{
-    ControlPageContext, DomainEventParts, OwnedTickDomainEvent, OwnedTickEnvelope,
-    RejectReasonParts, TickTextList,
+    ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts, TickEventMeta,
+    TickTextList,
 };
 use oasis7_world_state::{
     gameplay_state::MetaProgressState, state::WorldState,
@@ -25,6 +27,22 @@ use oasis7_world_state::{
 use std::{collections::BTreeMap, mem::size_of};
 
 type Result<T> = std::result::Result<T, PagedActionError>;
+
+pub(super) struct MetaProgressResult {
+    pub(super) id: u64,
+    pub(super) index: usize,
+}
+
+pub(super) struct MetaProgressRejection<'a> {
+    front: &'a FrontData,
+    reason: &'a RejectReason,
+}
+
+impl MetaProgressRejection<'_> {
+    pub(super) fn reason_for(&self, front: &FrontData) -> Option<&RejectReason> {
+        std::ptr::eq(self.front, front).then_some(self.reason)
+    }
+}
 
 fn invalid() -> PagedActionError {
     PagedActionError::Invalid("Tick MetaProgress source or allocation")
@@ -157,14 +175,14 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    #[cfg(test)]
     pub(super) fn contribute_meta_progress(
         &mut self,
         front: &FrontData,
-        selected: Option<&OwnedTickEnvelope>,
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
-        let Some(event) = self.prepare_meta_progress(front, selected, maximum)? else {
+        let Some(event) = self.prepare_meta_progress(&front.original, maximum)? else {
             return Ok(None);
         };
         let prepared = self.contribute(|ctx| {
@@ -180,6 +198,72 @@ where
             writes.apply(&mut self.meta_progress, &mut self.agents);
         }
         Ok(Some(event))
+    }
+
+    // dark: #8600
+    pub(super) fn publish_meta_progress(
+        &mut self,
+        front: &FrontData,
+        settled: SettledRuleAction<'_>,
+        maximum: usize,
+    ) -> Result<Option<MetaProgressResult>> {
+        let selected = self.admitted_rule_action(front, &settled)?;
+        let Some(event) = self.prepare_meta_progress(selected, maximum)? else {
+            return Ok(None);
+        };
+        drop(settled);
+        if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
+            self.publish_action_outcome(front, accepted, maximum)?;
+        }
+        self.ensure_tick_journal_stage()?;
+        let index = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted MetaProgress Stage")
+            .private_event_count();
+        let Some(grant) = MetaProgressGrant::from_event(event.value()) else {
+            let DomainEvent::ActionRejected { action_id, reason } = event.value() else {
+                return self.contribute(|_| Err(invalid()));
+            };
+            if *action_id != front.original.id {
+                return self.contribute(|_| Err(invalid()));
+            }
+            let rejection = MetaProgressRejection { front, reason };
+            let outcome = self.prepare_meta_progress_rejected(front, &rejection, maximum)?;
+            drop(event);
+            let id = self.publish_action_outcome(front, outcome, maximum)?;
+            return Ok(Some(MetaProgressResult { id, index }));
+        };
+        // The Accepted body may already have written Actor state or a mailbox.
+        // Prepare the grant against those exact latest rows.
+        let writes =
+            self.contribute(|ctx| self.prepare_meta_progress_row(grant, &event, maximum, ctx))?;
+        let control = self.control;
+        let stage = self
+            .commands
+            .stage
+            .as_mut()
+            .expect("admitted MetaProgress Stage");
+        let cause = CausedBy::Action(front.original.id);
+        let meta = TickEventMeta {
+            caused_by: Some(&cause),
+            ..stage.module_event_metadata()
+        };
+        let materials = &mut self.materials;
+        let (event, normalization) = control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.contribute(|ctx| {
+                    let event = ctx.wrap_tick_domain_event(meta, event, maximum)?;
+                    let normalization = materials.prepare_normalization(maximum, ctx)?;
+                    Ok::<_, PagedActionError>((event, normalization))
+                })
+            })
+        })?;
+        let id = stage.append_indexed_meta_progress(control, front.original.id, event)?;
+        normalization.apply();
+        writes.apply(&mut self.meta_progress, &mut self.agents);
+        Ok(Some(MetaProgressResult { id, index }))
     }
 
     fn prepare_meta_progress_row(
@@ -248,28 +332,16 @@ where
         })
     }
 
-    pub(super) fn prepare_meta_progress(
+    fn prepare_meta_progress(
         &self,
-        front: &FrontData,
-        selected: Option<&OwnedTickEnvelope>,
+        envelope: &ActionEnvelope,
         maximum: usize,
     ) -> Result<Option<OwnedTickDomainEvent>> {
         self.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             ctx.charge_work(2, 0)?;
-            let action_id = front.original.id;
-            if !front.original.uses_budget(ctx.memory_budget())
-                || selected.is_some_and(|selected| {
-                    !selected.uses_budget(ctx.memory_budget())
-                        || selected.envelope().id != action_id
-                })
-            {
-                return Err(PagedActionError::Invalid("ordinary meta progress source"));
-            }
-            let action = selected.map_or(&front.original.action, |selected| {
-                &selected.envelope().action
-            });
-            let Some(grant) = Grant::from_action(action) else {
+            let action_id = envelope.id;
+            let Some(grant) = Grant::from_action(&envelope.action) else {
                 return Ok(None);
             };
             let behavior = admit(
@@ -312,9 +384,13 @@ where
 #[cfg(test)]
 mod tests {
     use super::super::build_factory::tests::with_frame;
+    use super::super::rule_frame::TickRulePrefix;
     use super::*;
+    use crate::world::capability_authorization_command_stage::RawCommandWorker;
     use crate::{Action, AgentCell, DomainEvent, World, WorldEventBody, agent_state::AgentState};
     use oasis7_agent_api::world_action::GeoPos;
+    use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
+    use std::{path::Path, sync::atomic::AtomicBool};
 
     #[test]
     fn meta_progress_preserves_native_first_rejection_and_negative_grant() {
@@ -357,7 +433,7 @@ mod tests {
                 for index in 0..6 {
                     let front = frame.next_governance_front(CAP, CAP).unwrap().unwrap();
                     let paid = frame
-                        .prepare_meta_progress(&front, None, CAP)
+                        .prepare_meta_progress(&front.original, CAP)
                         .unwrap()
                         .unwrap();
                     assert_eq!(
@@ -427,7 +503,7 @@ mod tests {
                     if index == 1 {
                         let baseline = memory.used();
                         let refused = frame
-                            .contribute_meta_progress(&front, None, CAP, |_, _| Ok(false))
+                            .contribute_meta_progress(&front, CAP, |_, _| Ok(false))
                             .unwrap();
                         assert!(refused.is_none());
                         assert_eq!(memory.used(), baseline);
@@ -437,7 +513,7 @@ mod tests {
                         );
                     }
                     let body = frame
-                        .contribute_meta_progress(&front, None, CAP, |_, _| Ok(true))
+                        .contribute_meta_progress(&front, CAP, |_, _| Ok(true))
                         .unwrap()
                         .unwrap();
                     assert_eq!(
@@ -456,6 +532,126 @@ mod tests {
                 assert_eq!(row.agent_id, "embedded-legacy-id");
                 assert_eq!(row.track_points["track"], 1_000);
                 assert_eq!(row, &hot.state.meta_progress["recipient"]);
+            },
+        );
+    }
+    #[test]
+    fn published_meta_progress_matches_original_fifo_journal_and_latest_hot_root() {
+        const CAP: usize = 2 << 20;
+        let mut world = World::new();
+        for id in ["operator", "recipient"] {
+            world.state.agents.insert(
+                id.into(),
+                AgentCell::new(AgentState::new(id, GeoPos::new(0, 0, 0)), 0),
+            );
+        }
+        world
+            .state
+            .materials
+            .insert("legacy-compatibility".into(), 5);
+        world.state.material_ledgers.clear();
+        let grant = |recipient: &str, points| Action::GrantMetaProgress {
+            operator_agent_id: "operator".into(),
+            target_agent_id: recipient.into(),
+            track: "track".into(),
+            points,
+            achievement_id: Some("milestone".into()),
+        };
+        let actions: Vec<Action> = serde_json::from_str(include_str!(
+            "../../../oasis7_agent_api/src/world_action/test_data/action_serde_legacy_v1/action-all-variants-v1.json"
+        ))
+        .unwrap();
+        let original = actions
+            .into_iter()
+            .find(|action| matches!(action, Action::ClaimAgent { .. }))
+            .unwrap();
+        for action in [
+            original,
+            grant("recipient", 900),
+            grant("missing", 3),
+            grant("operator", -9),
+        ] {
+            world.submit_action(action);
+        }
+        let treasury = world.state.resources.clone();
+        let mut hot = world.clone();
+        with_frame(
+            world,
+            || false,
+            |frame, _| {
+                hot.state.time = frame.clock.time();
+                let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+                let cancelled = AtomicBool::new(false);
+                let mut worker = RawCommandWorker {
+                    executable: WorkerExecutableV1::FixturePath(Path::new(
+                        "no-progress-rule-module",
+                    )),
+                    limits: WorkerLimitsV1 {
+                        address_space_bytes: CAP as u64,
+                        max_request_bytes: CAP as u64,
+                        max_output_bytes: CAP as u64,
+                        wall_time_ms: 1000,
+                    },
+                    cancelled: &cancelled,
+                    maximum_owned: CAP,
+                };
+                for index in 0..4 {
+                    let front = frame.next_governance_front(CAP, CAP).unwrap().unwrap();
+                    let settled = if index == 0 {
+                        frame
+                            .settle_rule_override_for_test(
+                                &front,
+                                grant("recipient", 100),
+                                &treasury,
+                                CAP,
+                            )
+                            .unwrap()
+                    } else {
+                        frame
+                            .run_and_settle_front_rule(
+                                &front,
+                                TickRulePrefix {
+                                    treasury: &treasury,
+                                    read_reducer_state: &no_reducer,
+                                },
+                                &mut worker,
+                                &[],
+                                CAP,
+                            )
+                            .unwrap_or_else(|_| panic!("native MetaProgress Rule admission"))
+                    };
+                    let selected = frame.admitted_rule_action(&front, &settled).unwrap();
+                    if index == 0 {
+                        hot.record_action_override(
+                            crate::ActionOverrideRecord {
+                                action_id: front.original.id,
+                                original_action: front.original.action.clone(),
+                                override_action: grant("recipient", 100),
+                            },
+                            Some(CausedBy::Action(front.original.id)),
+                        )
+                        .unwrap();
+                    }
+                    let body = hot.action_to_event(selected).unwrap();
+                    hot.preflight_domain_event(&body).unwrap();
+                    hot.append_action_accepted_event(&front.original).unwrap();
+                    let id = hot
+                        .append_event(body, Some(CausedBy::Action(front.original.id)))
+                        .unwrap();
+                    let result = frame
+                        .publish_meta_progress(&front, settled, CAP)
+                        .unwrap()
+                        .unwrap();
+                    let stage = frame.commands.stage.as_ref().unwrap();
+                    let events = stage.indexed_lifecycle_fields_for_test().2;
+                    assert_eq!(result.id, id);
+                    assert_eq!(events[result.index].id, id);
+                    assert_eq!(events, hot.journal.events.as_slice());
+                    assert_eq!(
+                        &*frame.prefix_state_root(8 << 20).unwrap(),
+                        &hot.current_state_root_hash().unwrap()
+                    );
+                }
             },
         );
     }
