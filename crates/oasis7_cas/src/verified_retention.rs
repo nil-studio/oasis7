@@ -5,7 +5,7 @@ use oasis7_proto::{
     orthogonal_intent::BlobRefList,
 };
 use std::{
-    collections::HashMap,
+    collections::BTreeMap,
     fs::{File, OpenOptions},
     sync::{
         Arc, Mutex, MutexGuard, Weak,
@@ -44,6 +44,19 @@ pub enum RetentionError {
     RecoveryRequired,
     Storage(String),
 }
+/// Keep the caller's cancelled or exhausted Work distinct from CAS failures.
+#[derive(Debug, PartialEq, Eq)]
+pub enum MeteredAssetLeaseError<E> {
+    Work(E),
+    Retention(RetentionError),
+}
+
+impl<E> From<RetentionError> for MeteredAssetLeaseError<E> {
+    fn from(error: RetentionError) -> Self {
+        Self::Retention(error)
+    }
+}
+
 use RetentionError as Error;
 type Result<T> = std::result::Result<T, RetentionError>;
 #[derive(Clone, Copy, Debug)]
@@ -52,7 +65,38 @@ pub struct BlobDescriptor {
     pub byte_len: u32,
     pub expiry: Option<u64>,
 }
-type Entries = HashMap<[u8; 32], BlobDescriptor>;
+type Entries = BTreeMap<[u8; 32], BlobDescriptor>;
+
+// Rust 1.96 alloc: B=6, eleven entries per node, at least five keys
+// per non-root node, and at least two children at an internal root.
+const MAX_INDEX_LOOKUP_NODES: usize = 5;
+const _: () = {
+    use std::{mem::align_of, ptr::NonNull};
+
+    assert!(MAX_VERIFIED_BLOBS < 2 * 6_usize.pow(MAX_INDEX_LOOKUP_NODES as u32) - 1);
+    let occupied_nodes = 1 + MAX_VERIFIED_BLOBS / 5;
+    let internal_nodes = (occupied_nodes + 3) / 6;
+    let ptr = size_of::<Option<NonNull<()>>>();
+    let alignment = if align_of::<BlobDescriptor>() > align_of::<usize>() {
+        align_of::<BlobDescriptor>()
+    } else {
+        align_of::<usize>()
+    };
+    // LeafNode uses Rust field layout. Allow every field and the tail
+    // its own maximum padding regardless of compiler field order.
+    let leaf = ptr
+        + 2 * size_of::<u16>()
+        + 11 * (size_of::<[u8; 32]>() + size_of::<BlobDescriptor>())
+        + 5 * (alignment - 1);
+    let leaf = leaf.div_ceil(alignment) * alignment;
+    let edges = 12 * ptr;
+    let steady = occupied_nodes * leaf + internal_nodes * edges;
+    let retirement = MAX_VERIFIED_BLOBS * size_of::<[u8; 32]>();
+    let splits = (MAX_INDEX_LOOKUP_NODES + 1) * (leaf + edges);
+    // Both operations hold the same mutex. The expiry vector and insertion
+    // split scratch cannot be outstanding together.
+    assert!(steady + retirement <= INDEX_BYTES && steady + splits <= INDEX_BYTES);
+};
 struct State {
     checkpoint: Option<RetentionCheckpoint>,
     entries: Entries,
@@ -127,7 +171,7 @@ impl VerifiedAssetScope {
                 Err(error) => return Err(storage(error)),
             }
         }
-        let entries = HashMap::with_capacity(MAX_VERIFIED_BLOBS);
+        let entries = Entries::new();
         initialize(&lease_path, &entries)?;
         owner.check()?;
         Ok(Self {
@@ -269,6 +313,43 @@ impl VerifiedAssetScope {
         self.lease_assets(refs, tick)
     }
 
+    /// Pay for the physical owner check and every native lookup before opening
+    /// the retained lease. An ordinary budget also backs owner-check scratch.
+    // dark: #8601
+    pub fn lease_assets_for_world_metered<E>(
+        &self,
+        refs: &BlobRefList,
+        tick: u64,
+        world: [u8; 16],
+        budget: &MemoryBudget,
+        mut work: impl FnMut(u64, u64) -> std::result::Result<(), E>,
+    ) -> std::result::Result<AssetLease<'_>, MeteredAssetLeaseError<E>> {
+        work(3, 16).map_err(MeteredAssetLeaseError::Work)?;
+        if self.core._owner.world() != world || !self.core.budget.same_pool(budget) {
+            return Err(Error::Invalid.into());
+        }
+        let owner = &self.core._owner;
+        let path_bytes = owner.lease_path_bytes()?;
+        work(2, path_bytes as u64).map_err(MeteredAssetLeaseError::Work)?;
+        let check = owner.lease_check_work(path_bytes)?;
+        work(check.visits, check.bytes).map_err(MeteredAssetLeaseError::Work)?;
+        for _ in refs.iter() {
+            // Bound the full native table search independently of mutations
+            // between Work admission and acquiring the physical owner lock.
+            let comparisons = MAX_INDEX_LOOKUP_NODES * 11;
+            let visits = comparisons + MAX_INDEX_LOOKUP_NODES + 2;
+            let bytes = 2 * comparisons * size_of::<[u8; 32]>()
+                + size_of::<oasis7_proto::orthogonal_intent::BlobRef>()
+                + size_of::<BlobDescriptor>();
+            work(visits as u64, bytes as u64).map_err(MeteredAssetLeaseError::Work)?;
+        }
+        work(2, size_of::<BlobRefList>() as u64).map_err(MeteredAssetLeaseError::Work)?;
+        let _scratch = reserve(budget, check.temporary, MemoryClass::Ordinary)?;
+        Ok(self.lease_assets_with(refs, tick, |bytes| {
+            reserve(budget, bytes, MemoryClass::Ordinary)
+        })?)
+    }
+
     /// Take a terminal asset lease from a publication's existing Ordinary phase.
     /// The phase funds the actual lease backing but grants no asset authority.
     // dark: #8602, use for the native same-phase acknowledgement.
@@ -336,12 +417,13 @@ impl VerifiedAssetScope {
         if state.leases != 0 || state.publications != 0 {
             return Err(Error::Backpressure);
         }
-        let expired: Vec<_> = state
+        let expired_keys = state
             .entries
             .iter()
             .filter(|(_, blob)| !blob.alive(tick))
-            .map(|(cid, _)| *cid)
-            .collect();
+            .map(|(cid, _)| *cid);
+        let mut expired = Vec::with_capacity(expired_keys.clone().count());
+        expired.extend(expired_keys);
         for cid in &expired {
             self.remove_pin(cid)
                 .inspect_err(|_| self.core.failed.store(true, Ordering::Release))?;
