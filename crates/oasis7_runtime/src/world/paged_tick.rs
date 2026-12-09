@@ -101,6 +101,8 @@ mod recipe;
 mod recipe_rows;
 #[path = "paged_tick_rule_frame.rs"]
 mod rule_frame;
+#[path = "paged_tick_rule_settlement.rs"]
+mod rule_settlement;
 #[path = "paged_tick_starter_claims.rs"]
 mod starter_claims;
 // dark: #8600
