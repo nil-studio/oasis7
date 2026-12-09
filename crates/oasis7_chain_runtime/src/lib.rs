@@ -22,3 +22,8 @@ pub mod issuer_evidence_server;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod stage_s1_snapshot_source;
+
+// dark: #8601 connects the current-session authenticator to the sole writer.
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(dead_code)]
+mod stage_s1_intent_verification;
