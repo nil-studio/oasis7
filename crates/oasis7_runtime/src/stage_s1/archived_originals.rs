@@ -1,15 +1,18 @@
 //! Authenticate sealed original records before isolated archive replay.
 use super::{
     anchored_writer::{AnchorRecoveryWork, WalScope},
-    archived_wal_scan::{ArchivedWalSegment, scan_archived_wal_segment},
+    archived_wal_scan::{ArchivedWalLink, ArchivedWalSegment, scan_archived_wal_segment_linked},
 };
-use oasis7_cas::{LocalCasStore, cold_wal_bundle::stream_retained_cold_wal_bundle};
+use oasis7_cas::{
+    LocalCasStore, archive_manifest::ArchiveSegmentV1,
+    cold_wal_bundle::stream_retained_cold_wal_bundle,
+};
 use oasis7_formal_protocol::incremental_execution::{ExecutionError, RootSetV1};
 use oasis7_proto::{memory_budget::MemoryClass, world_error::WorldError};
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, StageS1OriginalExpectation, StageS1OriginalLimits, StageS1OriginalRecord,
 };
-use std::io;
+use std::{io, ops::RangeInclusive};
 
 /// The exact manifest selected by the caller's trusted archive authority.
 pub struct ArchivedOriginalSelection<'a> {
@@ -17,16 +20,17 @@ pub struct ArchivedOriginalSelection<'a> {
     pub wal_scope: WalScope,
     pub manifest_cid: [u8; 32],
     pub maximum_segments: usize,
-    pub segment_index: u64,
+    pub segments: RangeInclusive<u64>,
 }
 
 /// The authenticated state preceding the selected archive segment.
 #[derive(Clone, Copy)]
-pub struct ArchivedOriginalParent {
+pub struct ArchivedOriginalParent<'a> {
     pub checkpoint_cid: [u8; 32],
     pub durable_tick: u64,
     pub ledger: [u8; 32],
-    pub canonical_roots_digest: [u8; 32],
+    pub wal_link: ArchivedWalLink,
+    pub roots: &'a RootSetV1,
     pub state_root: [u8; 32],
 }
 
@@ -42,28 +46,40 @@ pub struct ArchivedOriginalWork<'a> {
 pub struct ArchivedOriginalEndpoint {
     pub tick: u64,
     pub ledger: [u8; 32],
+    pub wal_link: ArchivedWalLink,
     pub canonical_roots_digest: [u8; 32],
     pub state_root: [u8; 32],
     pub receipts_root: [u8; 32],
 }
 
-/// Read an authenticated archive manifest entry from the original retained CAS
-/// bundle. The caller brings the authenticated base and keeps visitor effects
-/// private until the whole segment and any later native replay both succeed.
+struct ArchiveBoundary<'a> {
+    ledger: [u8; 32],
+    wal_link: ArchivedWalLink,
+    roots_digest: [u8; 32],
+    root_identity: &'a RootSetV1,
+}
+
+/// Read whole original segments selected by one authenticated retained manifest.
+/// Start from the actual checkpoint and preserve its physical WAL seal, ledger
+/// and canonical RootSet continuity. Visitor effects stay private until the
+/// last segment and any later native replay both succeed.
 pub fn scan_archived_originals<C: FnMut() -> bool>(
     store: &LocalCasStore,
     selection: ArchivedOriginalSelection<'_>,
-    parent: ArchivedOriginalParent,
-    work: ArchivedOriginalWork<'_>,
+    parent: ArchivedOriginalParent<'_>,
+    mut work: ArchivedOriginalWork<'_>,
     ctx: &mut ControlPageContext<'_, C>,
     mut visit: impl FnMut(&StageS1OriginalRecord, &mut ControlPageContext<'_, C>) -> io::Result<()>,
 ) -> Result<ArchivedOriginalEndpoint, WorldError> {
     ctx.charge_work(5, 4 * 32).map_err(io::Error::other)?;
-    let ordinal = selection
-        .segment_index
+    let first = selection
+        .segments
+        .start()
         .checked_sub(1)
         .and_then(|value| usize::try_from(value).ok())
         .ok_or_else(|| invalid("archive original segment index"))?;
+    let end = usize::try_from(*selection.segments.end())
+        .map_err(|_| invalid("archive original segment index"))?;
     let memory = ctx.memory_budget().clone();
     let manifest = store.read_paid_retained_archive_manifest(
         selection.pin_scope,
@@ -73,37 +89,83 @@ pub fn scan_archived_originals<C: FnMut() -> bool>(
         &memory,
         work.physical_bytes,
     )?;
-    let selected = manifest
+    let segments = manifest
         .segments()
-        .get(ordinal)
+        .get(first..end)
         .ok_or_else(|| invalid("archive original segment index"))?;
-    if parent.durable_tick.checked_add(1) != Some(selected.first_tick)
-        || parent.checkpoint_cid != selected.base_checkpoint_cid
-        || parent.state_root != selected.start_root
+    let initial = segments
+        .first()
+        .ok_or_else(|| invalid("archive original segment index"))?;
+    if parent.durable_tick.checked_add(1) != Some(initial.first_tick)
+        || parent.checkpoint_cid != initial.base_checkpoint_cid
+        || parent.state_root != initial.start_root
     {
         return Err(invalid("archive original checkpoint anchor").into());
     }
+    let root_bytes = parent
+        .roots
+        .canonical_bytes_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |visits, bytes| {
+            ctx.charge_work(visits, bytes)
+                .map_err(|_| ExecutionError::Aborted)
+        })
+        .map_err(io::Error::other)?;
+    let mut boundary = ArchiveBoundary {
+        ledger: parent.ledger,
+        wal_link: parent.wal_link,
+        roots_digest: hash_roots(ctx, &root_bytes)?,
+        root_identity: parent.roots,
+    };
+    drop(root_bytes);
+    let mut endpoint = None;
+    for segment in segments {
+        ctx.charge_work(1, 0).map_err(io::Error::other)?;
+        let verified = scan_segment(
+            store,
+            &selection,
+            segment,
+            &mut work,
+            &mut boundary,
+            ctx,
+            &mut visit,
+        )?;
+        boundary.ledger = verified.ledger;
+        boundary.wal_link = verified.wal_link;
+        endpoint = Some(verified);
+    }
+    endpoint.ok_or_else(|| invalid("archive original ledger endpoint").into())
+}
+
+fn scan_segment<C: FnMut() -> bool>(
+    store: &LocalCasStore,
+    selection: &ArchivedOriginalSelection<'_>,
+    selected: &ArchiveSegmentV1,
+    work: &mut ArchivedOriginalWork<'_>,
+    boundary: &mut ArchiveBoundary<'_>,
+    ctx: &mut ControlPageContext<'_, C>,
+    visit: &mut impl FnMut(&StageS1OriginalRecord, &mut ControlPageContext<'_, C>) -> io::Result<()>,
+) -> Result<ArchivedOriginalEndpoint, WorldError> {
     let expected = ArchivedWalSegment {
         segment_index: selected.wal_segment_index,
         first_tick: selected.first_tick,
         last_tick: selected.last_tick,
         byte_len: selected.bundle.original.byte_len,
         byte_digest: selected.bundle.original.hash,
-        previous_ledger: parent.ledger,
+        previous_ledger: boundary.ledger,
     };
-    let mut preceding_roots = parent.canonical_roots_digest;
+    let memory = ctx.memory_budget().clone();
     let mut endpoint = None;
-    let guard_ledger = stream_retained_cold_wal_bundle(
+    let (guard_ledger, wal_link) = stream_retained_cold_wal_bundle(
         store,
         selection.pin_scope,
         selected.bundle,
         &memory,
         work.physical_bytes,
         |reader| {
-            scan_archived_wal_segment(
+            scan_archived_wal_segment_linked(
                 reader,
                 selection.wal_scope,
                 expected,
+                boundary.wal_link,
                 &memory,
                 work.frame_work,
                 |ledger, frame| {
@@ -121,13 +183,13 @@ pub fn scan_archived_originals<C: FnMut() -> bool>(
                     let commit = original.metadata();
                     ctx.charge_work(
                         5,
-                        (commit.parent_roots.len() + commit.next_roots.len() + 3 * 64) as u64,
+                        (3 * 64 + boundary.root_identity.world_id.len() + 32) as u64,
                     )
                     .map_err(io::Error::other)?;
-                    if blake3::hash(commit.parent_roots).as_bytes() != &preceding_roots {
+                    if hash_roots(ctx, commit.parent_roots)? != boundary.roots_digest {
                         return Err(invalid("archive original RootSet continuity"));
                     }
-                    RootSetV1::from_canonical_bytes_bounded_with_work(
+                    let next_roots = RootSetV1::from_canonical_bytes_bounded_with_work(
                         commit.next_roots,
                         &memory,
                         MemoryClass::Ordinary,
@@ -137,7 +199,12 @@ pub fn scan_archived_originals<C: FnMut() -> bool>(
                         },
                     )
                     .map_err(io::Error::other)?;
-                    preceding_roots = *blake3::hash(commit.next_roots).as_bytes();
+                    if next_roots.world_id != boundary.root_identity.world_id
+                        || next_roots.genesis_config != boundary.root_identity.genesis_config
+                    {
+                        return Err(invalid("archive original RootSet identity"));
+                    }
+                    boundary.roots_digest = hash_roots(ctx, commit.next_roots)?;
                     let state_root = root(commit.state_root)?;
                     root(commit.authorization_root)?;
                     let receipts_root = root(commit.receipts_root)?;
@@ -147,13 +214,7 @@ pub fn scan_archived_originals<C: FnMut() -> bool>(
                         {
                             return Err(invalid("archive original end commitments"));
                         }
-                        endpoint = Some(ArchivedOriginalEndpoint {
-                            tick: frame.tick,
-                            ledger: commit.ledger,
-                            canonical_roots_digest: preceding_roots,
-                            state_root,
-                            receipts_root,
-                        });
+                        endpoint = Some((frame.tick, commit.ledger, state_root, receipts_root));
                     }
                     visit(&original, ctx)?;
                     Ok(commit.ledger)
@@ -161,9 +222,26 @@ pub fn scan_archived_originals<C: FnMut() -> bool>(
             )
         },
     )?;
-    endpoint
-        .filter(|end| end.ledger == guard_ledger)
-        .ok_or_else(|| invalid("archive original ledger endpoint").into())
+    let (tick, ledger, state_root, receipts_root) = endpoint
+        .filter(|(_, ledger, _, _)| *ledger == guard_ledger)
+        .ok_or_else(|| invalid("archive original ledger endpoint"))?;
+    Ok(ArchivedOriginalEndpoint {
+        tick,
+        ledger,
+        wal_link,
+        canonical_roots_digest: boundary.roots_digest,
+        state_root,
+        receipts_root,
+    })
+}
+
+fn hash_roots<C: FnMut() -> bool>(
+    ctx: &mut ControlPageContext<'_, C>,
+    bytes: &[u8],
+) -> io::Result<[u8; 32]> {
+    ctx.charge_work(1 + bytes.len().div_ceil(64) as u64, bytes.len() as u64)
+        .map_err(io::Error::other)?;
+    Ok(*blake3::hash(bytes).as_bytes())
 }
 
 fn root(text: &str) -> io::Result<[u8; 32]> {

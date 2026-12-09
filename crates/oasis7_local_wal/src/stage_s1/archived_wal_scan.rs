@@ -20,6 +20,13 @@ pub struct ArchivedWalSegment {
     pub previous_ledger: [u8; 32],
 }
 
+/// Physical predecessor identity recorded by the sole writer on rotation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ArchivedWalLink {
+    pub epoch: u64,
+    pub seal: [u8; 32],
+}
+
 /// Verify an isolated read of one original segment with continuing Work. The
 /// caller supplies an authenticated segment descriptor and the actual replay
 /// base's ledger. Callback effects must remain private until this returns and
@@ -30,8 +37,50 @@ pub fn scan_archived_wal_segment(
     expected: ArchivedWalSegment,
     memory: &MemoryBudget,
     work: &mut AnchorRecoveryWork,
-    mut ledger_after: impl FnMut([u8; 32], &WalFrame) -> io::Result<[u8; 32]>,
+    ledger_after: impl FnMut([u8; 32], &WalFrame) -> io::Result<[u8; 32]>,
 ) -> io::Result<[u8; 32]> {
+    scan_segment(input, scope, expected, None, memory, work, ledger_after)
+        .map(|(guard, _, _)| guard.ledger)
+}
+
+/// Verify the original segment and its link to the preceding verified segment
+/// or checkpoint. The all-zero predecessor is the genesis link.
+pub fn scan_archived_wal_segment_linked(
+    input: &mut dyn Read,
+    scope: WalScope,
+    expected: ArchivedWalSegment,
+    previous: ArchivedWalLink,
+    memory: &MemoryBudget,
+    work: &mut AnchorRecoveryWork,
+    ledger_after: impl FnMut([u8; 32], &WalFrame) -> io::Result<[u8; 32]>,
+) -> io::Result<([u8; 32], ArchivedWalLink)> {
+    let (guard, header, raw_guard) = scan_segment(
+        input,
+        scope,
+        expected,
+        Some(previous),
+        memory,
+        work,
+        ledger_after,
+    )?;
+    Ok((
+        guard.ledger,
+        ArchivedWalLink {
+            epoch: guard.epoch,
+            seal: hash(&header.digest(), &raw_guard),
+        },
+    ))
+}
+
+fn scan_segment(
+    input: &mut dyn Read,
+    scope: WalScope,
+    expected: ArchivedWalSegment,
+    previous: Option<ArchivedWalLink>,
+    memory: &MemoryBudget,
+    work: &mut AnchorRecoveryWork,
+    mut ledger_after: impl FnMut([u8; 32], &WalFrame) -> io::Result<[u8; 32]>,
+) -> io::Result<(Guard, Header, [u8; GUARD_LEN])> {
     let length = u64::from(expected.byte_len);
     if expected.segment_index == 0
         || expected.first_tick == 0
@@ -41,10 +90,11 @@ pub fn scan_archived_wal_segment(
         return Err(invalid());
     }
     // Pay the whole-stream hash, CRC and guarded frame digest in addition to
-    // the prefix, bounded EOF probe and the native scanner's paid reads.
+    // the prefix, verified seal, bounded EOF probe and native scanner reads.
+    let seal_bytes = u64::from(previous.is_some()) * (PREFIX_LEN + 32);
     work.bytes = work
         .bytes
-        .checked_sub(3 * length + PREFIX_LEN + 1)
+        .checked_sub(3 * length + PREFIX_LEN + 1 + seal_bytes)
         .ok_or_else(|| io::Error::other("archived WAL work exhausted"))?;
 
     let mut reader = HashingReader {
@@ -58,6 +108,9 @@ pub fn scan_archived_wal_segment(
         || header.index != expected.segment_index
         || header.base_tick.checked_add(1) != Some(expected.first_tick)
         || header.base_ledger != expected.previous_ledger
+        || previous.is_some_and(|link| {
+            header.base_epoch != link.epoch || header.previous_seal != link.seal
+        })
     {
         return Err(invalid());
     }
@@ -104,7 +157,7 @@ pub fn scan_archived_wal_segment(
     {
         return Err(invalid());
     }
-    Ok(latest.ledger)
+    Ok((latest, header, raw_guard))
 }
 
 struct HashingReader<'a> {
