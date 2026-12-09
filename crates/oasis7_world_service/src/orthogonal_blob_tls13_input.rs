@@ -1,7 +1,7 @@
 //! Paid TLS record input for the staged Linux Native carrier.
 use super::{Admission, HeaderBytes, Timed};
 use bounded_rustls::{
-    InvalidMessage, ServerConfig,
+    ContentType, InvalidMessage, ServerConfig,
     server::ResolvesServerCert,
     unbuffered::{TLS_RECORD_HEADER_BYTES, record_wire_len},
 };
@@ -11,8 +11,12 @@ use std::{
     sync::Arc,
 };
 
+#[path = "orthogonal_blob_tls13_client_hello.rs"]
+pub(crate) mod client_hello;
+
 // RFC 8446 section 5.2: the TLSCiphertext length excludes the record header.
 pub(crate) const TLS13_MAX_WIRE_RECORD: usize = TLS_RECORD_HEADER_BYTES + (1 << 14) + 256;
+pub(crate) const PLAINTEXT_HANDSHAKE_READ_WINDOW: usize = 1024;
 
 #[derive(Debug)]
 pub(crate) enum RecordReadError {
@@ -58,6 +62,53 @@ impl Tls13ServerProfile {
         input: &mut Timed<'_>,
         admission: &'slot Admission<'_>,
     ) -> Result<Option<Tls13WireRecord<'slot>>, RecordReadError> {
+        PendingTls13Record::next(input)?
+            .map(|record| record.read_whole(admission))
+            .transpose()
+    }
+
+    /// Before ClientHello, only outer Handshake records use the short window.
+    /// Other records are returned at the first unread body byte.
+    pub(crate) fn read_pre_client_hello<'read, 'socket, 'slot>(
+        &self,
+        input: &'read mut Timed<'socket>,
+        admission: &'slot Admission<'_>,
+    ) -> Result<Option<PreClientHelloRecord<'read, 'socket, 'slot>>, RecordReadError> {
+        let Some(record) = PendingTls13Record::next(input)? else {
+            return Ok(None);
+        };
+        if record.content_type() != ContentType::Handshake {
+            return Ok(Some(PreClientHelloRecord::Other(record)));
+        }
+        let remaining = record.wire_len - TLS_RECORD_HEADER_BYTES;
+        let capacity = remaining.min(PLAINTEXT_HANDSHAKE_READ_WINDOW);
+        let bytes = record.paid_bytes(capacity, admission)?;
+        Ok(Some(PreClientHelloRecord::Handshake(
+            PlaintextHandshakeRecord {
+                record,
+                remaining,
+                bytes,
+                failed: None,
+            },
+        )))
+    }
+}
+
+pub(crate) enum PreClientHelloRecord<'read, 'socket, 'slot> {
+    Handshake(PlaintextHandshakeRecord<'read, 'socket, 'slot>),
+    Other(PendingTls13Record<'read, 'socket>),
+}
+
+/// A validated header holding its socket at the first unread body byte.
+/// Only continue to the next record after consuming this one's body.
+pub(crate) struct PendingTls13Record<'read, 'socket> {
+    input: &'read mut Timed<'socket>,
+    header: [u8; TLS_RECORD_HEADER_BYTES],
+    wire_len: usize,
+}
+
+impl<'read, 'socket> PendingTls13Record<'read, 'socket> {
+    fn next(input: &'read mut Timed<'socket>) -> Result<Option<Self>, RecordReadError> {
         let mut header = [0; TLS_RECORD_HEADER_BYTES];
         let count = loop {
             match input.read(&mut header) {
@@ -78,19 +129,86 @@ impl Tls13ServerProfile {
             return Err(RecordReadError::Oversized { wire_len });
         }
         input.remaining().map_err(RecordReadError::Io)?;
+        Ok(Some(Self {
+            input,
+            header,
+            wire_len,
+        }))
+    }
 
+    pub(crate) fn content_type(&self) -> ContentType {
+        ContentType::from(self.header[0])
+    }
+
+    fn paid_bytes<'slot>(
+        &self,
+        capacity: usize,
+        admission: &'slot Admission<'_>,
+    ) -> Result<HeaderBytes<'slot>, RecordReadError> {
+        self.input.remaining().map_err(RecordReadError::Io)?;
         let mut bytes = admission
-            .buffer(wire_len)
+            .buffer(capacity)
             .map_err(|_| RecordReadError::Storage)?;
         bytes
-            .extend_zeroed(wire_len)
+            .extend_zeroed(capacity)
             .map_err(|_| RecordReadError::Storage)?;
-        bytes[..TLS_RECORD_HEADER_BYTES].copy_from_slice(&header);
-        input
+        Ok(bytes)
+    }
+
+    pub(crate) fn read_whole<'slot>(
+        self,
+        admission: &'slot Admission<'_>,
+    ) -> Result<Tls13WireRecord<'slot>, RecordReadError> {
+        let mut bytes = self.paid_bytes(self.wire_len, admission)?;
+        bytes[..TLS_RECORD_HEADER_BYTES].copy_from_slice(&self.header);
+        self.input
             .read_exact(&mut bytes[TLS_RECORD_HEADER_BYTES..])
             .map_err(RecordReadError::Io)?;
-        input.remaining().map_err(RecordReadError::Io)?;
-        Ok(Some(Tls13WireRecord(bytes)))
+        self.input.remaining().map_err(RecordReadError::Io)?;
+        Ok(Tls13WireRecord(bytes))
+    }
+}
+
+pub(crate) struct PlaintextHandshakeRecord<'read, 'socket, 'slot> {
+    record: PendingTls13Record<'read, 'socket>,
+    remaining: usize,
+    bytes: HeaderBytes<'slot>,
+    failed: Option<io::ErrorKind>,
+}
+
+pub(crate) struct PlaintextHandshakeChunk<'a> {
+    payload: &'a [u8],
+    legacy_record_version: [u8; 2],
+    record_end: bool,
+}
+
+impl PlaintextHandshakeRecord<'_, '_, '_> {
+    /// Borrows the same paid window until the next read. An IO error is terminal.
+    pub(crate) fn read_next(
+        &mut self,
+    ) -> Result<Option<PlaintextHandshakeChunk<'_>>, RecordReadError> {
+        if let Some(kind) = self.failed {
+            return Err(RecordReadError::Io(kind.into()));
+        }
+        if self.remaining == 0 {
+            return Ok(None);
+        }
+        let count = self.remaining.min(self.bytes.len());
+        let read = self
+            .record
+            .input
+            .read_exact(&mut self.bytes[..count])
+            .and_then(|()| self.record.input.remaining());
+        if let Err(error) = read {
+            self.failed = Some(error.kind());
+            return Err(RecordReadError::Io(error));
+        }
+        self.remaining -= count;
+        Ok(Some(PlaintextHandshakeChunk {
+            payload: &self.bytes[..count],
+            legacy_record_version: [self.record.header[1], self.record.header[2]],
+            record_end: self.remaining == 0,
+        }))
     }
 }
 
