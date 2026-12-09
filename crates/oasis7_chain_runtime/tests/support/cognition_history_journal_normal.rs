@@ -22,7 +22,7 @@ use oasis7_world_incremental::{
     incremental_cognition_history_hash_outboard::*,
     incremental_cognition_lifecycle_index_v2::*,
     incremental_cognition_lifecycle_qualification_v2::*,
-    incremental_field_overlay::WorldFieldOverlayContextV1,
+    incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
 };
 pub(super) struct JournalFrame<'a> {
     pub source: normal::Source<'a>,
@@ -270,7 +270,12 @@ pub(super) fn append_two_events(
         &mut CognitionHistoryObjectSinkV1 { objects, io, cancelled: || false },
         &mut index_work(),
     );
-    assert!(attempted.is_err());
+    assert!(matches!(
+        attempted,
+        Err(WorldFieldOverlayErrorV1::Value(ValueTreeError::Invalid(
+            "Cognition original semantic digest"
+        )))
+    ));
     assert_eq!(aborted.ordered_fact_count(), 1);
     assert!(matches!(
         aborted.contribute::<(), ExecutionError>(|_| panic!("aborted Journal accepted work")),
