@@ -659,10 +659,11 @@ fn funded_atomic_settlement_publishes_the_real_bound_receipt_or_integrity_pause(
                 assert_eq!(frame.materials.raw_balance(&MaterialLedgerId::World, "legacy-copper", ctx)?, 4);
                 Ok(())
             }).unwrap();
-            assert!(matches!(
-                frame.prefix_state_root(8 << 20),
-                Err(PagedActionError::Invalid("unprojected contract organization evidence"))
-            ));
+            assert_eq!(
+                &*frame.prefix_state_root(8 << 20).unwrap(),
+                &hot.current_state_root_hash().unwrap(),
+                "canonical contract settlement includes its organization receipt or integrity pause"
+            );
         });
     }
 }

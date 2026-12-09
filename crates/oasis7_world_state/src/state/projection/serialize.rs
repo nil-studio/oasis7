@@ -282,6 +282,19 @@ where
     serialize_prefix(&mut output, state, tick_overlay.map(|overlay| overlay.time))?;
     if let Some(overlay) = world_rule_overlay {
         output.serialize_field("world_rules", &overlay.rules)?;
+    } else if let Some(contract) =
+        tick_contract_fields.filter(|rows| !rows.organization_settlements.is_empty())
+    {
+        let rules = state.world_rules.as_ref().ok_or_else(|| {
+            serde::ser::Error::custom("missing Tick organization settlement rules")
+        })?;
+        output.serialize_field(
+            "world_rules",
+            &super::tick_organization_membership::project_settlement_rules(
+                rules,
+                contract.organization_settlements,
+            ),
+        )?;
     } else if let Some(continuity) =
         economic_contract_overlay.and_then(|overlay| overlay.organization_continuity_projection())
         && let Some(rules) = industry_overlay

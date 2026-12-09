@@ -22,6 +22,8 @@ impl Serialize for WorldStateProjection<'_> {
         if let Some(contracts) = &self.tick_contract_fields
             && (self.economic_contract_overlay.is_some()
                 || self.alliance_war_overlay.is_some()
+                || !contracts.organization_settlements.is_empty()
+                    && (self.world_rule_overlay.is_some() || self.industry_overlay.is_some())
                 || !contracts.scores.is_empty()
                     && self
                         .tick_wars

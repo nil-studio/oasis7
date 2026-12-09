@@ -26,7 +26,7 @@ pub use tick_material_replay::{
 pub use tick_modules::TickModuleStateFields;
 pub use tick_organization_membership::{
     TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
-    TickOrganizationMembership, TickOrganizationMembershipRow,
+    TickOrganizationMembership, TickOrganizationMembershipRow, TickOrganizationSettlement,
 };
 pub use tick_war::TickWarFields;
 /// Borrowed typed overlays preserving canonical serialization.

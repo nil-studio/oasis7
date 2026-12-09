@@ -1,5 +1,6 @@
 //! Funded absolute treasury, reputation, reward-window and pair-time writes.
 use super::*;
+use oasis7_world_state::state::TickOrganizationSettlement;
 
 #[derive(Clone, Copy, Default)]
 struct PartyEconomy {
@@ -162,6 +163,7 @@ pub(in crate::world) struct ContractProjection<'a> {
     window_started: ProjectedRows<'a, WorldTime>,
     window_accumulated: ProjectedRows<'a, i64>,
     scores: ProjectedRows<'a, i64>,
+    organization_settlements: Vec<TickOrganizationSettlement<'a>>,
     _memory: MemoryReservation,
 }
 
@@ -173,6 +175,7 @@ impl ContractProjection<'_> {
             window_started: &self.window_started,
             window_accumulated: &self.window_accumulated,
             scores: &self.scores,
+            organization_settlements: &self.organization_settlements,
         }
     }
 }
@@ -215,21 +218,74 @@ impl ContractRows<'_> {
             return Ok(None);
         }
         let economy = &self.economy;
-        let count = self.patches.len().checked_add(economy.pair_times.len())
+        let mut settlement_count = 0usize;
+        for key in self.patches.keys() {
+            let patch = self.patch(key, ctx)?.ok_or_else(invalid)?;
+            if patch.terminal.as_ref().is_some_and(|row| row.prior_organization_edits) {
+                return Err(PagedActionError::Invalid("unordered Tick organization edits"));
+            }
+            if let Some(evidence) = patch
+                .terminal
+                .as_ref()
+                .and_then(|row| row.evidence.as_ref())
+            {
+                ctx.charge_work(1, 0)?;
+                if !evidence.uses_budget(ctx.memory_budget()) {
+                    return Err(invalid());
+                }
+                settlement_count = settlement_count
+                    .checked_add(evidence.change().stages().len())
+                    .ok_or_else(invalid)?;
+            }
+        }
+        let count = self
+            .patches
+            .len()
+            .checked_add(economy.pair_times.len())
             .and_then(|count| count.checked_add(economy.parties.len().checked_mul(3)?))
             .ok_or_else(invalid)?;
-        let bytes = count.checked_mul(size_of::<(&str, &i64)>())
+        let bytes = count
+            .checked_mul(size_of::<(&str, &i64)>())
             .and_then(|vector_bytes| vector_bytes.checked_add(size_of::<ContractProjection<'_>>()))
+            .and_then(|bytes| {
+                bytes.checked_add(
+                    settlement_count.checked_mul(size_of::<TickOrganizationSettlement<'_>>())?,
+                )
+            })
             .ok_or_else(invalid)?;
         let memory = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
         let mut contracts = Vec::with_capacity(self.patches.len());
+        let mut organization_settlements = Vec::with_capacity(settlement_count);
         for key in self.patches.keys() {
             let patch = self.patch(key, ctx)?.ok_or_else(invalid)?;
-            if patch.terminal.as_ref().is_some_and(|row| row.evidence.is_some()) {
-                return Err(PagedActionError::Invalid("unprojected contract organization evidence"));
+            if let Some(evidence) = patch
+                .terminal
+                .as_ref()
+                .and_then(|row| row.evidence.as_ref())
+            {
+                for stage in evidence.change().stages() {
+                    ctx.charge_work(1, size_of::<OrganizationActivityStage<'_>>() as u64)?;
+                    let OrganizationActivityStage::Settlement {
+                        organization_id,
+                        receipt,
+                        paused_reason,
+                    } = stage
+                    else {
+                        return Err(invalid());
+                    };
+                    organization_settlements.push(TickOrganizationSettlement {
+                        organization_id,
+                        receipt,
+                        paused_reason,
+                    });
+                }
             }
-            let row = patch.terminal.as_ref().map(|terminal| &*terminal.row)
-                .or(patch.open_or_accepted.as_deref()).ok_or_else(invalid)?;
+            let row = patch
+                .terminal
+                .as_ref()
+                .map(|terminal| &*terminal.row)
+                .or(patch.open_or_accepted.as_deref())
+                .ok_or_else(invalid)?;
             contracts.push((key.as_str(), row));
         }
         let mut pair_times = Vec::with_capacity(economy.pair_times.len());
@@ -252,17 +308,109 @@ impl ContractRows<'_> {
             }
         }
         pay_projection(&base.economic_contracts, &contracts, ctx)?;
-        pay_projection(&base.contract_pair_last_success_settled_at, &pair_times, ctx)?;
-        pay_projection(&base.reputation_reward_window_started_at, &window_started, ctx)?;
-        pay_projection(&base.reputation_reward_window_accumulated, &window_accumulated, ctx)?;
+        pay_projection(
+            &base.contract_pair_last_success_settled_at,
+            &pair_times,
+            ctx,
+        )?;
+        pay_projection(
+            &base.reputation_reward_window_started_at,
+            &window_started,
+            ctx,
+        )?;
+        pay_projection(
+            &base.reputation_reward_window_accumulated,
+            &window_accumulated,
+            ctx,
+        )?;
         pay_projection(&base.reputation_scores, &scores, ctx)?;
+        order_settlements(base, &mut organization_settlements, ctx)?;
         Ok(Some(ContractProjection {
             contracts,
             pair_times,
             window_started,
             window_accumulated,
             scores,
+            organization_settlements,
             _memory: memory,
         }))
     }
+}
+
+fn order_settlements<C: FnMut() -> bool>(
+    base: &WorldState,
+    rows: &mut Vec<TickOrganizationSettlement<'_>>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let continuity = &base
+        .world_rules
+        .as_ref()
+        .ok_or_else(invalid)?
+        .organization_continuity;
+    for key in continuity
+        .registrations
+        .keys()
+        .chain(continuity.activity_receipts.keys())
+    {
+        ctx.charge_work(8, 8 * key.len() as u64)?;
+    }
+    let mut widest_key = 0usize;
+    for row in rows.iter() {
+        let (organization, receipt_key) = row.key();
+        widest_key = widest_key.max(
+            organization
+                .len()
+                .checked_add(receipt_key.map_or(0, str::len))
+                .ok_or_else(invalid)?,
+        );
+        ctx.charge_work(1, row.paused_reason.map_or(0, str::len) as u64)?;
+        for _ in 0..4 {
+            pay_lookup(continuity.registrations.len(), organization, ctx)?;
+            pay_lookup(continuity.activity_receipts.len(), organization, ctx)?;
+        }
+        if let Some((key, receipt)) = row.receipt {
+            let retained = continuity.activity_receipts.get(organization);
+            let count = retained.map_or(0, BTreeMap::len);
+            pay_lookup(count, key, ctx)?;
+            pay_lookup(count, key, ctx)?;
+            ctx.charge_work(4, 4 * receipt.source_ref.len() as u64)?;
+        }
+    }
+    let depth = (usize::BITS - rows.len().leading_zeros()) as usize;
+    let visits = rows
+        .len()
+        .checked_mul(depth)
+        .and_then(|n| n.checked_mul(64))
+        .ok_or_else(invalid)?;
+    ctx.charge_work(
+        visits as u64,
+        visits.checked_mul(widest_key).ok_or_else(invalid)? as u64,
+    )?;
+    rows.sort_unstable_by_key(TickOrganizationSettlement::key);
+    rows.dedup_by(|later, earlier| {
+        later.key() == earlier.key()
+            && later.paused_reason.is_some()
+            && later.paused_reason == earlier.paused_reason
+    });
+    if rows.windows(2).any(|pair| pair[0].key() == pair[1].key()) {
+        return Err(invalid());
+    }
+    for group in rows.chunk_by(|a, b| a.organization_id == b.organization_id) {
+        if group.last().is_some_and(|row| row.receipt.is_some()) {
+            let organization = group[0].organization_id;
+            pay_lookup(continuity.activity_receipts.len(), organization, ctx)?;
+            for key in continuity
+                .activity_receipts
+                .get(organization)
+                .into_iter()
+                .flat_map(BTreeMap::keys)
+            {
+                ctx.charge_work(8, 8 * key.len() as u64)?;
+            }
+        }
+    }
+    Ok(())
 }
