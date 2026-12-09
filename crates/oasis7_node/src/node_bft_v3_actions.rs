@@ -108,25 +108,17 @@ impl PaidProposalActions {
 }
 
 fn clone_layout(actions: &[NodeConsensusAction]) -> Result<usize, NodeError> {
-    let backing = std::mem::size_of::<NodeConsensusAction>()
-        .checked_mul(actions.len())
-        .ok_or_else(|| error("wire-3 proposal copy layout overflow"))?;
-    actions.iter().try_fold(backing, |total, action| {
-        total
-            .checked_add(action.payload_cbor.len())
-            .and_then(|n| n.checked_add(action.payload_hash.len()))
-            .and_then(|n| n.checked_add(action.submitter_player_id.len()))
-            .ok_or_else(|| error("wire-3 proposal copy layout overflow"))
-    })
+    crate::consensus_support::proposal_action_copy_layout(actions)
+        .ok_or_else(|| error("wire-3 proposal copy layout overflow"))
 }
 
 fn clone_paid_prefix(
     original: &[NodeConsensusAction],
     memory: &MemoryBudget,
-) -> Result<PaidProposalActions, NodeError> {
-    let fee = memory
-        .reserve(clone_layout(original)?, MemoryClass::Ordinary)
-        .map_err(|_| error("wire-3 proposal copy memory capacity"))?;
+) -> Result<Option<PaidProposalActions>, NodeError> {
+    let Ok(fee) = memory.reserve(clone_layout(original)?, MemoryClass::Ordinary) else {
+        return Ok(None);
+    };
     let mut actions = Vec::new();
     actions
         .try_reserve_exact(original.len())
@@ -145,7 +137,7 @@ fn clone_paid_prefix(
         }
         actions.push(copied);
     }
-    Ok(PaidProposalActions { actions, fee })
+    Ok(Some(PaidProposalActions { actions, fee }))
 }
 
 /// Select from the live queue immediately before constructing a new proposal.
@@ -155,7 +147,7 @@ pub(super) fn select_current_paid(
     context: &crate::NodeBftExecutionContextV3,
     engine_limit: usize,
     memory: &MemoryBudget,
-) -> Result<PaidProposalActions, NodeError> {
+) -> Result<Option<PaidProposalActions>, NodeError> {
     pending.sort_by_key(|a| a.action_id);
     let mut highwater = std::collections::BTreeMap::new();
     let mut released = 0usize;
@@ -184,7 +176,8 @@ fn select_current(
     engine_limit: usize,
 ) -> Result<Vec<NodeConsensusAction>, NodeError> {
     let memory = MemoryBudget::new(usize::MAX, 0).unwrap();
-    let paid = select_current_paid(pending, pending_bytes, context, engine_limit, &memory)?;
+    let paid = select_current_paid(pending, pending_bytes, context, engine_limit, &memory)?
+        .expect("unbounded test pool");
     Ok(paid.actions.clone())
 }
 #[cfg(test)]
@@ -210,7 +203,9 @@ mod tests {
             pool.clone(),
         );
         assert!(runtime.memory_budget.same_pool(&pool));
-        let paid = clone_paid_prefix(&original, &runtime.memory_budget).unwrap();
+        let paid = clone_paid_prefix(&original, &runtime.memory_budget)
+            .unwrap()
+            .unwrap();
         assert_eq!(pool.used(), n + 7);
         assert_eq!(paid.actions, original);
         assert_eq!(paid.fee.bytes(), n);
@@ -218,11 +213,11 @@ mod tests {
             paid.actions[0].payload_cbor.as_ptr(),
             original[0].payload_cbor.as_ptr()
         );
-        assert!(clone_paid_prefix(&original, &pool).is_err());
+        assert!(clone_paid_prefix(&original, &pool).unwrap().is_none());
         drop(paid);
         assert_eq!(pool.used(), 7);
         let extra = pool.reserve(1, MemoryClass::Ordinary).unwrap();
-        assert!(clone_paid_prefix(&original, &pool).is_err());
+        assert!(clone_paid_prefix(&original, &pool).unwrap().is_none());
         assert_eq!(pool.used(), 8);
         drop(extra);
         drop(occupied);
