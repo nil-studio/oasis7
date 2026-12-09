@@ -111,7 +111,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
         .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
         .unwrap();
     assert!(settled.rejection.is_none());
-    let movement = settled.movement.unwrap();
+    let movement = settled.movement.as_ref().unwrap();
     assert_eq!(
         WorldEventBody::Domain(movement.event().clone()),
         expected_movement
@@ -119,13 +119,13 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     let expected_id = hot
         .append_event(expected_movement, Some(CausedBy::Action(front.original.id)))
         .unwrap();
-    assert_eq!(
-        frame
-            .publish_actor_action(&front, movement, MAX)
-            .unwrap()
-            .id,
-        expected_id
-    );
+    let movement = frame
+        .dispatch_settled_action(&front, &mut Some(settled), MAX)
+        .unwrap()
+        .expect("priced movement must use the original prepared body");
+    assert_eq!(movement.result().id, expected_id);
+    assert!(!movement.has_replacement());
+    assert!(movement.route_before_post_action());
     assert_eq!(hot.state.resources[&ResourceKind::Data], 3);
 
     let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
@@ -164,7 +164,12 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     let actual = frame
         .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
         .unwrap();
-    let result = actual.rejection.unwrap();
+    let terminal = frame
+        .dispatch_settled_action(&front, &mut Some(actual), MAX)
+        .unwrap()
+        .expect("native Rule rejection is already journaled");
+    assert!(!terminal.route_before_post_action());
+    let result = terminal.result();
     hot.append_action_accepted_event(&front.original).unwrap();
     let expected = hot
         .append_event(
@@ -213,12 +218,130 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     assert!(actual.final_action.is_none());
     assert!(actual.rejection.is_none());
     assert!(matches!(
-        actual.movement.unwrap().event(),
+        actual.movement.as_ref().unwrap().event(),
         DomainEvent::AgentMoved { .. }
     ));
+    let original = frame
+        .dispatch_settled_action(&front, &mut Some(actual), MAX)
+        .unwrap()
+        .expect("native Move publishes the prepared selected body");
+    assert!(
+        frame
+            .run_settled_post_action(
+                &front,
+                original,
+                TickRulePrefix {
+                    treasury,
+                    read_reducer_state: &no_reducer,
+                },
+                &mut worker,
+                MAX,
+            )
+            .is_ok()
+    );
     assert!(frame.next_governance_front(MAX, MAX).unwrap().is_none());
     assert_eq!(owner.roots(), &roots);
     assert_eq!(base.state.resources[&ResourceKind::Data], 5);
+}
+
+#[test]
+fn unhandled_family_retains_the_original_transaction_bound_rule_replacement() {
+    use super::super::build_factory::tests::with_frame;
+
+    let world = fixture();
+    let treasury = world.state.resources.clone();
+    let replacement = world.pending_actions[2].action.clone();
+    assert!(matches!(replacement, Action::ClaimAgent { .. }));
+    with_frame(
+        world,
+        || false,
+        |frame, _| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let settled = frame
+                .settle_rule_override_for_test(&front, replacement.clone(), &treasury, MAX)
+                .unwrap();
+            let before = frame.commands.stage.as_ref().unwrap().private_event_count();
+            let mut selection = Some(settled);
+            assert!(
+                frame
+                    .dispatch_settled_action(&front, &mut selection, MAX)
+                    .unwrap()
+                    .is_none()
+            );
+            let selection = selection.expect("native Claim keeps its exact selected Rule input");
+            let envelope = frame.admitted_rule_action(&front, &selection).unwrap();
+            assert_eq!(envelope.action, replacement);
+            assert_eq!(envelope.id, front.original.id);
+            assert_eq!(
+                frame.commands.stage.as_ref().unwrap().private_event_count(),
+                before
+            );
+        },
+    );
+}
+
+#[test]
+fn published_post_action_refuses_a_same_pool_same_action_id_twin() {
+    use super::super::build_factory::tests::with_frame;
+    use oasis7_proto::memory_budget::MemoryClass;
+
+    let world = fixture();
+    let treasury = world.state.resources.clone();
+    with_frame(
+        world,
+        || false,
+        |frame, memory| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let twin = FrontData {
+                original: memory
+                    .reserve(1024, MemoryClass::Ordinary)
+                    .unwrap()
+                    .retain((*front.original).clone()),
+            };
+            let settled = frame
+                .settle_rule_override_for_test(
+                    &front,
+                    Action::MoveAgent {
+                        agent_id: "actor".into(),
+                        to: GeoPos::new(5, 0, 0),
+                    },
+                    &treasury,
+                    MAX,
+                )
+                .unwrap();
+            let original = frame
+                .dispatch_settled_action(&front, &mut Some(settled), MAX)
+                .unwrap()
+                .expect("native Move publishes the prepared selected body");
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-post-action-module")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAX as u64,
+                    max_request_bytes: MAX as u64,
+                    max_output_bytes: MAX as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAX,
+            };
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let result = frame.run_settled_post_action(
+                &twin,
+                original,
+                TickRulePrefix {
+                    treasury: &treasury,
+                    read_reducer_state: &no_reducer,
+                },
+                &mut worker,
+                MAX,
+            );
+            assert!(result.is_err());
+            frame
+                .control
+                .with_io(|_, _, _, ctx| assert!(ctx.is_poisoned()));
+        },
+    );
 }
 
 #[test]
@@ -259,7 +382,10 @@ fn native_rule_denial_cannot_be_reused_as_factory_admission() {
                 frame.publish_factory_service(&front, terminal, MAX),
                 Err(PagedActionError::Invalid("settled Rule action source"))
             ));
-            assert_eq!(frame.commands.stage.as_ref().unwrap().private_event_count(), before);
+            assert_eq!(
+                frame.commands.stage.as_ref().unwrap().private_event_count(),
+                before
+            );
         },
     );
 }
