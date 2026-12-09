@@ -127,6 +127,7 @@ pub mod frame;
 pub mod client;
 pub mod ext;
 pub mod server;
+// dark: #8602, wire this boundary through the native Gateway.
 pub mod unbuffered;
 mod share;
 
