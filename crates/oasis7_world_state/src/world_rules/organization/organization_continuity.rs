@@ -41,7 +41,7 @@ pub use registration::{
 mod activity_close;
 pub use activity_close::{
     OrganizationActivityCaseCancellation, OrganizationActivityCloseDelta,
-    OrganizationActivityCloseWatermark, OrganizationActivityStage,
+    OrganizationActivityCloseTarget, OrganizationActivityCloseWatermark, OrganizationActivityStage,
     OwnedOrganizationActivityCloseDelta,
 };
 
@@ -132,11 +132,33 @@ fn activity_close_preimage<'a>(
     through_event_id: u64,
     through_event_hash: &'a str,
 ) -> impl Serialize + 'a {
+    activity_close_preimage_for(
+        (
+            &registration.world_binding,
+            &registration.registration_receipt,
+            &registration.organization_id,
+        ),
+        through_world_tick,
+        previous_close_hash,
+        source_catalog_root,
+        through_event_id,
+        through_event_hash,
+    )
+}
+
+fn activity_close_preimage_for<'a>(
+    (world_binding, registration_receipt, organization_id): (&'a str, &'a str, &'a str),
+    through_world_tick: u64,
+    previous_close_hash: Option<&'a str>,
+    source_catalog_root: &'a str,
+    through_event_id: u64,
+    through_event_hash: &'a str,
+) -> impl Serialize + 'a {
     (
         "oasis7.organization-continuity.activity-close.v1",
-        &registration.world_binding,
-        &registration.registration_receipt,
-        &registration.organization_id,
+        world_binding,
+        registration_receipt,
+        organization_id,
         through_world_tick,
         previous_close_hash,
         source_catalog_root,
