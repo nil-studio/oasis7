@@ -83,6 +83,8 @@ mod proposal_prepare;
 mod recipe;
 #[path = "paged_tick_recipe_rows.rs"]
 mod recipe_rows;
+#[path = "paged_tick_rule_frame.rs"]
+mod rule_frame;
 #[path = "paged_tick_starter_claims.rs"]
 mod starter_claims;
 
