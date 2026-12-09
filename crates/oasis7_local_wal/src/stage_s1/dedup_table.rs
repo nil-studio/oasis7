@@ -197,7 +197,8 @@ impl DedupTable {
             .is_some_and(|fee| fee.uses_budget(budget))
     }
 
-    /// Preflight one actual ordered prefix; neither slots nor buckets change.
+    /// Preflight an ordered prefix using the table's original budget. Neither
+    /// slots nor buckets change during preparation.
     // dark: #8601
     pub fn prepare_publish_batch<'a>(
         &'a mut self,
@@ -206,7 +207,7 @@ impl DedupTable {
         work: &mut impl FnMut(u64, u64) -> std::io::Result<()>,
     ) -> std::io::Result<PreparedDedupBatch<'a>> {
         use std::io;
-        if slots.len() > 128 || self.allocation.is_none() {
+        if slots.len() > 128 || !self.uses_paid_budget(memory) {
             return Err(io::Error::other("dedup preparation bound/unpaid table"));
         }
         let fee = memory
