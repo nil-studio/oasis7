@@ -293,7 +293,10 @@ mod tests {
             .unwrap();
         assert_eq!(prefix.actions.len(), 1);
         assert_eq!(&prefix.actions[0], &*retained[0]);
-        assert_eq!(prefix.fee.bytes(), clone_layout(borrowed().take(1)).unwrap());
+        assert_eq!(
+            prefix.fee.bytes(),
+            clone_layout(borrowed().take(1)).unwrap()
+        );
         assert_eq!(pool.used(), source_bytes + prefix.fee.bytes());
         assert_eq!(retained[0].payload_cbor.as_ptr(), original_ptr);
         drop(prefix);
