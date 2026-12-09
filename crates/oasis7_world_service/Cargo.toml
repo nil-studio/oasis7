@@ -45,5 +45,4 @@ libc = "0.2"
 [features]
 default = ["wasmtime"]
 wasmtime = ["oasis7_runtime/wasmtime"]
-test_tier_required = []
 test_tier_full = ["oasis7_runtime/test_tier_full"]
