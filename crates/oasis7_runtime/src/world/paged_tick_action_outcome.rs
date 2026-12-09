@@ -1,7 +1,8 @@
 //! Preserve the original action's Accepted and Rejected journal results.
 use super::{
     FrontData, TickFrame, actor_dispatch::PreparedActorBody,
-    factory_service::FactoryServiceRejection, rule_frame::FrontRuleFeeRejection,
+    factory_service::FactoryServiceRejection, gameplay_alliance::AllianceFoundingRejection,
+    rule_frame::FrontRuleFeeRejection,
 };
 use crate::world::capability_authorization_command_stage::rule_phase::PaidRuleOutcome;
 use crate::world::{
@@ -157,6 +158,28 @@ where
             ctx.charge_work(1, 0)?;
             rejection.reason_for(front).ok_or(PagedActionError::Invalid(
                 "Factory rejection original front",
+            ))
+        })?;
+        self.prepare_outcome(
+            front,
+            DomainEventParts::ActionRejected {
+                action_id: front.original.id,
+                reason: RejectReasonParts::borrow_fields(reason),
+            },
+            maximum,
+        )
+    }
+
+    pub(super) fn prepare_alliance_founding_rejected<'front>(
+        &mut self,
+        front: &'front FrontData,
+        rejection: &AllianceFoundingRejection<'_>,
+        maximum: usize,
+    ) -> Result<PreparedActionOutcome<'front>, PagedActionError> {
+        let reason = self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            rejection.reason_for(front).ok_or(PagedActionError::Invalid(
+                "alliance founding rejection original front",
             ))
         })?;
         self.prepare_outcome(

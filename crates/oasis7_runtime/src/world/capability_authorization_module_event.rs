@@ -63,6 +63,7 @@ enum Domain {
     ActionOutcome(u64),
     ActorAction(u64),
     FactoryService(u64),
+    AllianceFounding(u64),
 }
 
 impl Domain {
@@ -73,7 +74,8 @@ impl Domain {
             | Self::ActionOverride(action_id)
             | Self::ActionOutcome(action_id)
             | Self::ActorAction(action_id)
-            | Self::FactoryService(action_id) => {
+            | Self::FactoryService(action_id)
+            | Self::AllianceFounding(action_id) => {
                 event.caused_by == Some(CausedBy::Action(action_id))
             }
             Self::Ordinary
@@ -118,6 +120,10 @@ impl Domain {
                         | crate::DomainEvent::FactoryRecycled { .. }
                         | crate::DomainEvent::FactoryProductionPaused { .. }
                 )
+            ),
+            Self::AllianceFounding(_) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::AllianceFormed { .. })
             ),
             Self::ActionOutcome(id) => matches!(
                 body,
@@ -562,6 +568,32 @@ impl TrustedCommandStage<'_> {
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("ordinary Factory service body"));
+                };
+                apply(body)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_alliance_founding_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::AllianceFounding(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("ordinary alliance founding body"));
                 };
                 apply(body)
             },
