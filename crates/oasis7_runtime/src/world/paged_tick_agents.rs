@@ -666,7 +666,9 @@ impl AgentRows<'_> {
         id: &str,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<i64, PagedActionError> {
-        Ok(self.latest_actor_stock(id, ResourceKind::Electricity, ctx)?.unwrap_or_default())
+        Ok(self
+            .latest_actor_stock(id, ResourceKind::Electricity, ctx)?
+            .unwrap_or_default())
     }
 
     pub(super) fn latest_actor_stock<C: FnMut() -> bool>(
@@ -737,5 +739,216 @@ impl AgentRows<'_> {
         let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
         let update = Update::new(actor, Admitted::new(fields, marker), ctx)?;
         Ok(PreparedBuildActor { update, growth })
+    }
+}
+
+/// One paid private edit for all extant participants of the original event.
+pub(super) struct PreparedActivityBatch {
+    updates: Vec<Update<BuildActorFields>>,
+    growth: MapGrowth,
+    _storage: MemoryReservation,
+}
+
+impl PreparedActivityBatch {
+    pub(super) fn apply(self, rows: &mut AgentRows<'_>) {
+        self.growth.apply(&mut rows.construction_nodes);
+        for mut update in self.updates {
+            drop(rows.construction.remove_entry(&update.key));
+            let key = std::mem::take(&mut update.key);
+            rows.construction.insert(key, update);
+        }
+    }
+}
+
+impl AgentRows<'_> {
+    /// Retained legacy membership can mention an actor already absent from the world.
+    /// Apply the native optional touch only once per live Actor.
+    pub(super) fn prepare_activity_batch<'id, C: FnMut() -> bool>(
+        &self,
+        participants: impl Iterator<Item = &'id str> + Clone,
+        now: u64,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedActivityBatch, PagedActionError> {
+        use oasis7_proto::memory_budget::requested_btree_bytes;
+        use std::mem::size_of;
+
+        let invalid = || PagedActionError::Invalid("tick Actor activity batch allocation");
+        ctx.qualify_owned_control_allocations()?;
+        let mut count = 0usize;
+        let mut longest = 0usize;
+        for id in participants.clone() {
+            ctx.charge_work(1, id.len() as u64)?;
+            count = count.checked_add(1).ok_or_else(invalid)?;
+            longest = longest.max(id.len());
+        }
+        let order_bytes = count.checked_mul(size_of::<&str>()).ok_or_else(invalid)?;
+        if order_bytes > maximum {
+            return Err(invalid());
+        }
+        let _ordering = ctx
+            .memory_budget()
+            .reserve(order_bytes, MemoryClass::Ordinary)?;
+        let mut ordered = Vec::with_capacity(count);
+        if ordered.capacity() != count {
+            return Err(invalid());
+        }
+        for id in participants {
+            if ordered.len() == count {
+                return Err(invalid());
+            }
+            ordered.push(id);
+        }
+        if ordered.len() != count {
+            return Err(invalid());
+        }
+        let height = (usize::BITS - count.max(1).leading_zeros()) as u64;
+        let comparisons = 32_u64.saturating_mul(count as u64).saturating_mul(height);
+        ctx.charge_work(comparisons, comparisons.saturating_mul(longest as u64))?;
+        ordered.sort_unstable();
+        ordered.dedup();
+
+        let mut new_count = self.construction.len();
+        let mut keys = 0usize;
+        let mut live = 0usize;
+        for id in ordered.iter().copied() {
+            if self.build_actor_exists(id, ctx)? {
+                let fields = self.build_fields(id, ctx)?;
+                new_count = new_count
+                    .checked_add(usize::from(fields.is_none()))
+                    .ok_or_else(invalid)?;
+                keys = keys.checked_add(id.len()).ok_or_else(invalid)?;
+                live = live.checked_add(1).ok_or_else(invalid)?;
+            }
+        }
+
+        let updates_bytes = live
+            .checked_mul(size_of::<Update<BuildActorFields>>())
+            .and_then(|bytes| bytes.checked_add(size_of::<PreparedActivityBatch>()))
+            .ok_or_else(invalid)?;
+        let tree_bytes = requested_btree_bytes::<String, Update<BuildActorFields>>(new_count)
+            .ok_or_else(invalid)?;
+        let extra_tree = tree_bytes.saturating_sub(
+            self.construction_nodes
+                .as_ref()
+                .map_or(0, MemoryReservation::bytes),
+        );
+        if order_bytes
+            .checked_add(updates_bytes)
+            .and_then(|bytes| bytes.checked_add(keys))
+            .and_then(|bytes| bytes.checked_add(extra_tree))
+            .is_none_or(|bytes| bytes > maximum)
+        {
+            return Err(invalid());
+        }
+        let storage = ctx
+            .memory_budget()
+            .reserve(updates_bytes, MemoryClass::Ordinary)?;
+        let growth = MapGrowth::prepare::<String, Update<BuildActorFields>, _>(
+            new_count,
+            self.construction_nodes.as_ref(),
+            ctx,
+        )?;
+        let mut updates = Vec::with_capacity(live);
+        if updates.capacity() != live {
+            return Err(invalid());
+        }
+        for id in ordered {
+            if self.build_actor_exists(id, ctx)? {
+                let previous = self.build_fields(id, ctx)?;
+                let fields = BuildActorFields {
+                    electricity: previous.and_then(|fields| fields.electricity),
+                    data: previous.and_then(|fields| fields.data),
+                    last_active: Some(now),
+                };
+                // The later replacement uses a sized-key lookup and insertion.
+                pay_lookup(new_count, id, ctx)?;
+                pay_lookup(new_count, id, ctx)?;
+                let marker = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
+                updates.push(Update::new(id, Admitted::new(fields, marker), ctx)?);
+            }
+        }
+        Ok(PreparedActivityBatch {
+            updates,
+            growth,
+            _storage: storage,
+        })
+    }
+}
+
+#[cfg(test)]
+mod activity_batch_tests {
+    use super::super::build_factory::tests::with_frame;
+    use crate::{AgentCell, World, agent_state::AgentState};
+    use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
+
+    #[test]
+    fn activity_batch_is_funded_before_touch_and_preserves_latest_stock() {
+        const MAXIMUM: usize = 1 << 20;
+        let mut source = World::new();
+        for id in ["a", "b", "c"] {
+            source.state.agents.insert(
+                id.into(),
+                AgentCell::new(AgentState::new(id, GeoPos::new(0, 0, 0)), 1),
+            );
+        }
+        with_frame(
+            source,
+            || false,
+            |frame, _| {
+                let stock = frame
+                    .contribute(|ctx| {
+                        frame.agents.prepare_actor_stock(
+                            "a",
+                            Some((ResourceKind::Data, 17)),
+                            Some(1),
+                            ctx,
+                        )
+                    })
+                    .unwrap();
+                stock.apply(&mut frame.agents);
+                let participants = ["b", "a", "b", "missing"];
+                let planned = frame
+                    .contribute(|ctx| {
+                        assert!(
+                            frame
+                                .agents
+                                .prepare_activity_batch(participants.into_iter(), 3, 1, ctx,)
+                                .is_err()
+                        );
+                        assert_eq!(frame.agents.read("b", ctx)?.unwrap().last_active(), 1);
+                        frame.agents.prepare_activity_batch(
+                            participants.into_iter(),
+                            3,
+                            MAXIMUM,
+                            ctx,
+                        )
+                    })
+                    .unwrap();
+                assert_eq!(planned.updates.len(), 2);
+                frame
+                    .contribute(|ctx| {
+                        assert_eq!(frame.agents.read("a", ctx)?.unwrap().last_active(), 1);
+                        assert_eq!(frame.agents.read("b", ctx)?.unwrap().last_active(), 1);
+                        Ok(())
+                    })
+                    .unwrap();
+                planned.apply(&mut frame.agents);
+                frame
+                    .contribute(|ctx| {
+                        assert_eq!(frame.agents.read("a", ctx)?.unwrap().last_active(), 3);
+                        assert_eq!(frame.agents.read("b", ctx)?.unwrap().last_active(), 3);
+                        assert_eq!(frame.agents.read("c", ctx)?.unwrap().last_active(), 1);
+                        assert_eq!(
+                            frame
+                                .agents
+                                .latest_actor_stock("a", ResourceKind::Data, ctx)?,
+                            Some(17)
+                        );
+                        Ok(())
+                    })
+                    .unwrap();
+            },
+        );
     }
 }
