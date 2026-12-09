@@ -58,12 +58,12 @@ pub(crate) fn verified_parent_for_snapshot(
     snapshot_cbor: &[u8],
 ) -> oasis7_runtime::VerifiedFormalRetainedHistoryParentV1 {
     use oasis7_formal_fixture_support::fixtures;
-    use oasis7_formal_protocol::controlled_authority::replicated_protocol::ArtifactRole;
     use oasis7_formal_protocol::controlled_authority::formal::{
-        CanonicalRecordV1, FormalCompletionBranchV1, FormalRecordKindV1,
-        InitialActivationTrustV1, VerifiedFormalReadAnchorV1, initial_activation_input_bytes,
+        CanonicalRecordV1, FormalCompletionBranchV1, FormalRecordKindV1, InitialActivationTrustV1,
+        VerifiedFormalReadAnchorV1, initial_activation_input_bytes,
         initial_activation_signing_bytes, verify_initial_activation,
     };
+    use oasis7_formal_protocol::controlled_authority::replicated_protocol::ArtifactRole;
 
     let snapshot_root = blake3::hash(snapshot_cbor).to_hex().to_string();
     let (mut certificate, _, _, _) = fixtures::initial_with_profile(2);
@@ -72,8 +72,10 @@ pub(crate) fn verified_parent_for_snapshot(
         .body
         .artifact_roots
         .insert(ArtifactRole::Snapshot, snapshot_root.clone());
-    certificate.signature_hex =
-        fixtures::sign(initial_activation_signing_bytes(&certificate.body).unwrap(), 9);
+    certificate.signature_hex = fixtures::sign(
+        initial_activation_signing_bytes(&certificate.body).unwrap(),
+        9,
+    );
     let trust = InitialActivationTrustV1 {
         issuer_public_key: fixtures::public(9),
         world: certificate.body.authority.world.clone(),
