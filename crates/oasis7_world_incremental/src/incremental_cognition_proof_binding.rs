@@ -445,6 +445,10 @@ fn canonical<E>(
         .map_err(Into::into)
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "incremental_cognition_proof_binding_fixture.rs"]
+pub mod test_support;
+
 #[cfg(test)]
 #[path = "incremental_cognition_proof_binding_tests.rs"]
 mod tests;
