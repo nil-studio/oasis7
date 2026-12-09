@@ -1,8 +1,7 @@
 use super::startup::{self, Hook, lock_hook};
 use super::{NodeBftStatusV3, SelectedNodeBftConfigV3, error};
 use crate::{
-    NodeBftBuildContextV3, NodeBftExecutionContextV3, NodeCommittedActionBatch, NodeConfig,
-    NodeConsensusAction, NodeError,
+    NodeBftExecutionContextV3, NodeCommittedActionBatch, NodeConfig, NodeConsensusAction, NodeError,
 };
 use oasis7_consensus::tendermint_v3::*;
 use oasis7_protected_bft::protected_bft_v3::{BftSignerCheckpointV3, BftSignerLeaseV3};
@@ -27,6 +26,7 @@ pub(super) struct Worker {
     pub effects: VecDeque<BftConsensusActionV3>,
     pub pending: Arc<Mutex<Vec<NodeConsensusAction>>>,
     pub pending_bytes: Arc<AtomicUsize>,
+    pub memory_budget: oasis7_proto::memory_budget::MemoryBudget,
     pub state: Arc<Mutex<crate::node_runtime_core::RuntimeState>>,
     pub last_commit: Instant,
     pub recovery_batches: Arc<Mutex<Vec<NodeCommittedActionBatch>>>,
@@ -225,7 +225,7 @@ impl Worker {
             {
                 Some(original) => original,
                 None => {
-                    let actions = super::actions::select_current(
+                    let actions = super::actions::select_current_paid(
                         &mut *self
                             .pending
                             .lock()
@@ -233,14 +233,9 @@ impl Worker {
                         &self.pending_bytes,
                         &expected,
                         self.config.max_engine_pending_consensus_actions,
+                        &self.memory_budget,
                     )?;
-                    hook.validate_bft_v3_action_batch(&self.schedule, &actions)
-                        .map_err(|_| error("wire-3 queued parent-policy admission rejected"))?;
-                    hook.build_bft_v3_candidate(NodeBftBuildContextV3 {
-                        execution: expected.clone(),
-                        actions,
-                    })
-                    .map_err(|_| error("wire-3 candidate construction failed"))?
+                    actions.build_candidate(&mut **hook, &self.schedule, &expected)?
                 }
             };
             startup::validate_private(

@@ -47,6 +47,10 @@ mod factories;
 mod factory_depreciation;
 #[path = "paged_tick_factory_service.rs"]
 mod factory_service;
+#[path = "paged_tick_gameplay_policy.rs"]
+mod gameplay_policy;
+#[path = "paged_tick_gameplay_proposal.rs"]
+mod gameplay_proposal;
 #[path = "paged_tick_gameplay_votes.rs"]
 mod gameplay_votes;
 #[path = "paged_tick_governance.rs"]
@@ -67,6 +71,8 @@ mod module_instance_prepare;
 mod module_instance_publication;
 #[path = "paged_tick_module_read_view.rs"]
 pub(in crate::world) mod module_read_view;
+#[path = "paged_tick_module_registry.rs"]
+mod module_registry;
 #[path = "paged_tick_module_selection.rs"]
 pub(in crate::world) mod module_selection;
 // dark: #8600
@@ -92,6 +98,8 @@ mod starter_claims;
 // dark: #8600
 #[path = "paged_tick_stage_s1_authority.rs"]
 mod stage_s1_authority;
+#[path = "paged_tick_threat_heatmap.rs"]
+mod threat_heatmap;
 
 struct FrontData {
     original: ReservedValue<ActionEnvelope>,
@@ -128,6 +136,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     claims: claims::ClaimRows<'frame>,
     starter_claims: starter_claims::StarterRows<'frame>,
     stage_s1_authority: Option<stage_s1_authority::PreparedSessionPrefix<'frame>>,
+    threat: Option<threat_heatmap::PaidThreatHeatmap>,
     _fee: MemoryReservation,
 }
 
@@ -221,6 +230,7 @@ where
             claims: claims::ClaimRows::new(&state.world.state, &state.memory),
             starter_claims: starter_claims::StarterRows::new(&state.world.state, &state.memory),
             stage_s1_authority: None,
+            threat: None,
             _fee: fee,
         })
     }

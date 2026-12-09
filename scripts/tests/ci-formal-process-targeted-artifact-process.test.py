@@ -924,6 +924,103 @@ pub fn mark(name: &str) {
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'universal sharding'):
                 artifacts.ordinary_partitions(selected | {'ordinary_universal_sharding_version': bad})
 
+    def test_environment_contract_places_full_runtime_and_ordinary_harnesses_on_separate_lanes(self):
+        owners = ['native-0', 'native-1', 'native-2', 'native-3']
+        packages = ['oasis7_runtime', 'oasis7_chain_runtime']
+        costs = targeted_artifact_costs([
+            dict(package='oasis7_runtime', target_kind='lib', target_name='oasis7_runtime',
+                 variant='required-full', mode='batch', selector='', elapsed_ms=40000),
+            *[dict(package='oasis7_chain_runtime', target_kind='test', target_name=f'ordinary_{i}',
+                   variant='required', mode='batch', selector='', elapsed_ms=1000 + i)
+              for i in range(4)],
+        ])
+        selected = fast_execution_selection(tuple(packages)) | dict(
+            ordinary_artifact_partition_version=2, ordinary_artifact_delivery_version=2,
+            ordinary_universal_sharding_version=1, ordinary_partitions=['controls', *owners],
+            ordinary_harness_costs=costs,
+            ordinary_execution_contract=dict(
+                version=1, mode='artifact-v2', candidate_container_eligible=False,
+                build_container_eligible=True, supports_universal_v2=True,
+                logical_harness_aliases={}, artifact_partitions=['controls', *owners],
+                partitions=['controls', *owners], required_wasm_packages=[],
+                required_host_docker_wasm_fixtures=[], delegated_clippy=[], deferred_cases={},
+                host_docker_partitions=owners[:2]),
+            oasis7_required_wasm_packages=[])
+        binaries = {
+            'runtime-lib': dict(package='oasis7_runtime', target='oasis7_runtime',
+                                target_kind=['lib'], variant='required', ordinary=True, test=True,
+                                features=['test_tier_full'], tests=[f'full_{i}' for i in range(8)],
+                                ignored_tests=[], path='bin/runtime-lib', sha256='a' * 64, bytes=100,
+                                libraries=[], cwd='.'),
+            **{f'ordinary-{i}': dict(package='oasis7_chain_runtime', target=f'ordinary_{i}',
+                   target_kind=['test'], variant='required', ordinary=True, test=True,
+                   features=[], tests=[f'case_{i}'], ignored_tests=[], path=f'bin/ordinary-{i}',
+                   sha256='b' * 64, bytes=100, libraries=[], cwd='.') for i in range(4)},
+        }
+        rows = [dict(package=binary['package'], target_kind=binary['target_kind'][0],
+                     target_name=binary['target'], variant=binary['variant'], features=binary['features'],
+                     requires_host=name == 'runtime-lib') for name, binary in binaries.items()]
+        selected['ordinary_environment_placement'] = dict(version=1, targets=rows)
+        # The Viewer is a delivery companion, not an ordinary behavior harness.
+        binaries['viewer'] = dict(
+            package='oasis7_viewer_runtime', target='oasis7_viewer_live', target_kind=['bin'],
+            variant='required', ordinary=False, test=False, tests=[], ignored_tests=[],
+            path='bin/viewer', sha256='c' * 64, libraries=[], cwd='.',
+        )
+        manifest = dict(scope='ordinary', execution_plan=selected, selection={'suite': 'ordinary'},
+                        ordinary_partition=None, binaries=binaries, libraries={},
+                        included_binaries=sorted(binaries))
+        coverage = []
+        for owner in owners:
+            entries = artifacts.targeted_ordinary_artifact_entries(manifest, owner, selected)
+            self.assertTrue(entries)
+            self.assertEqual({entry['binary'] == 'runtime-lib' for entry in entries},
+                             {owner in owners[:2]})
+            coverage.extend(targeted_artifact_coverage(manifest, entries))
+        self.assertEqual(len(coverage), 12)
+        self.assertEqual(len(set(coverage)), 12)
+        layout, _ = artifacts.ordinary_delivery_layout(manifest, selected)
+        self.assertIn('runtime-lib', layout['common'])
+        self.assertIn('viewer', layout['common'])
+        for invalid in (rows[:-1], [dict(rows[0], requires_host=False), *rows[1:]],
+                        [dict(rows[0], features=[]), *rows[1:]], rows + [rows[0]]):
+            bad = selected | {'ordinary_environment_placement': dict(version=1, targets=invalid)}
+            with self.assertRaises(ValueError):
+                artifacts.targeted_ordinary_artifact_entries(manifest, owners[0], bad)
+
+        # Exercise both opt-in contracts together, using the same exact
+        # behavior inventory that delivery just consumed.
+        for binary in binaries.values():
+            if binary['ordinary']:
+                binary['default_features'] = True
+        inventory = [dict(package=b['package'], target_kind=b['target_kind'][0],
+                          target_name=b['target'], features=sorted(b['features']),
+                          tests=sorted(b['tests']), ignored_tests=sorted(b['ignored_tests']))
+                     for b in binaries.values() if b['ordinary']]
+        combined = selected | dict(
+            test_policy_changed=True,
+            ordinary_policy_isolation=dict(version=1, owners=['oasis7_runtime'],
+                                           inventory=inventory))
+        combined_manifest = dict(manifest, execution_plan=combined)
+        combined_layout, _ = artifacts.ordinary_delivery_layout(combined_manifest, combined)
+        self.assertEqual(combined_layout, layout)
+        assignments = {owner: artifacts.ordinary_artifact_entries(combined_manifest, combined, owner)
+                       for owner in owners}
+        # Moving a complete image harness into a host lane preserves total
+        # behavior coverage and all shared owners, but violates placement.
+        moved = assignments[owners[2]].pop()
+        assignments[owners[0]].append(moved)
+        with patch.object(artifacts, 'ordinary_artifact_entries',
+                          side_effect=lambda _m, _p, owner: assignments[owner]), \
+             self.assertRaisesRegex(ValueError, 'authorized environment lanes'):
+            artifacts.ordinary_delivery_layout(combined_manifest, combined)
+        # Changing only the artifact's observed feature identity or case
+        # inventory cannot be legitimized by valid environment placement.
+        for changes in ({'features': ['test_tier_full']}, {'tests': ['unexpected']}):
+            altered = dict(binaries, **{'ordinary-0': dict(binaries['ordinary-0'], **changes)})
+            with self.assertRaisesRegex(ValueError, 'policy isolation artifact differs'):
+                artifacts.ordinary_delivery_layout(dict(combined_manifest, binaries=altered), combined)
+
     def test_universal_sharding_accepts_docker_backed_runtime_full_lib_plans(self):
         costs = targeted_artifact_costs([
             dict(package='oasis7_runtime', target_kind='test', target_name=f'suite_{index}',

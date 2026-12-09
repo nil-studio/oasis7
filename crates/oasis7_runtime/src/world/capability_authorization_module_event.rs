@@ -1,7 +1,10 @@
 //! Ownership transfer for ordinary module events in the private indexed stage.
 use super::{CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage};
 use crate::world::{effect_event_stage::StageError, paged_actions::PagedActionError};
-use crate::{CausedBy, ModuleRuntimeChargeEvent, World, WorldEvent, WorldEventBody};
+use crate::{
+    CausedBy, GovernanceEvent, ModuleEvent, ModuleRuntimeChargeEvent, World, WorldEvent,
+    WorldEventBody,
+};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -51,6 +54,8 @@ enum Domain {
     ActionOverride(u64),
     OrganizationActivityClose,
     StageS1Authority(u64),
+    GovernedRegistry,
+    GovernedProposal,
 }
 
 impl Domain {
@@ -64,7 +69,9 @@ impl Domain {
             Self::Ordinary
             | Self::Charge
             | Self::OrganizationActivityClose
-            | Self::StageS1Authority(_) => event.caused_by.is_none(),
+            | Self::StageS1Authority(_)
+            | Self::GovernedRegistry
+            | Self::GovernedProposal => event.caused_by.is_none(),
         }
     }
 
@@ -80,6 +87,17 @@ impl Domain {
             ),
             Self::Charge => matches!(body, WorldEventBody::ModuleRuntimeCharged(_)),
             Self::OrganizationActivityClose => organization_close_predecessor(body).is_some(),
+            Self::GovernedRegistry => matches!(body, WorldEventBody::ModuleEvent(_)),
+            Self::GovernedProposal => matches!(
+                body,
+                WorldEventBody::Governance(
+                    GovernanceEvent::Proposed { .. }
+                        | GovernanceEvent::ShadowReport { .. }
+                        | GovernanceEvent::Approved { .. }
+                        | GovernanceEvent::Queued { .. }
+                        | GovernanceEvent::Applied { .. }
+                )
+            ),
             Self::StageS1Authority(commit_tick) => matches!(
                 body,
                 WorldEventBody::CapabilityAuthorization(
@@ -361,6 +379,51 @@ impl TrustedCommandStage<'_> {
             Domain::ActionOverride(action_id),
             |_, _| Ok(()),
             |_, _| Ok(()),
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_governed_module_event_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&mut Self, &ModuleEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::GovernedRegistry,
+            |_, _| Ok(()),
+            |stage, body| {
+                let WorldEventBody::ModuleEvent(event) = body else {
+                    return Err(PagedActionError::Invalid("governed module event body"));
+                };
+                apply(stage, event)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_governed_proposal_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+        install: impl FnOnce() -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::GovernedProposal,
+            |_, _| Ok(()),
+            |_, _| install(),
         )
     }
 
