@@ -397,6 +397,97 @@ fn recovered_archive_retries_the_checkpoint_with_an_empty_first_retained_segment
 }
 
 #[test]
+fn archive_inventory_sync_and_rename_failures_recover_the_visible_selection() {
+    use super::super::archive_inventory::ARCHIVE_INVENTORY_TEMP;
+    use std::ffi::OsStr;
+
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    for failed_phase in 1..=3 {
+        let f = Fixture::new();
+        let mut writer = f.writer().unwrap();
+        let fence = || WalFence::Local(&f.lock);
+        writer.commit(&frame(1), [2; 32], fence()).unwrap();
+        writer
+            .seal_at_checkpoint(1, [2; 32], &mut work(), fence())
+            .unwrap();
+        let archive = writer
+            .open_sealed_segment(1, &memory, &mut work(), fence(), |parent, frame1| {
+                assert_eq!(parent, [1; 32]);
+                assert_eq!(frame1, &frame(1));
+                Ok([2; 32])
+            })
+            .unwrap()
+            .prepare_archive_inventory([4; 32], [5; 32], &mut work())
+            .unwrap();
+        let retired = segment_path(&f.path(), 1);
+        let old = fs::read(&retired).unwrap();
+        let result = writer.publish_archive_with(archive, &mut work(), fence(), &mut |phase| {
+            if phase == failed_phase {
+                Err(io::Error::other("archive namespace interrupted"))
+            } else {
+                Ok(())
+            }
+        });
+        assert!(result.is_err());
+        assert!(writer.is_poisoned());
+        assert_eq!(fs::read(&retired).unwrap(), old);
+        drop(writer);
+
+        let leaf = OsStr::new("wal");
+        let temporary = f.path().join(ARCHIVE_INVENTORY_TEMP);
+        let selected = ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence());
+        let mut writer = if failed_phase == 1 {
+            assert!(temporary.exists());
+            assert!(selected.is_err());
+            let (mut recovered, ledger) = AnchoredWriter::recover_genesis_paid_linked(
+                &f.path(),
+                f.scope,
+                [1; 32],
+                &memory,
+                &mut work(),
+                fence(),
+                |_, parent, original| {
+                    assert_eq!(parent, [1; 32]);
+                    assert_eq!(original, &frame(1));
+                    Ok([2; 32])
+                },
+            )
+            .unwrap();
+            assert_eq!(ledger, [2; 32]);
+            recovered
+                .publish_archive_inventory(archive, &mut work(), fence())
+                .unwrap();
+            recovered
+        } else {
+            assert_eq!(selected.unwrap(), archive);
+            let (recovered, ledger) = AnchoredWriter::recover_selected_archive_paid_linked(
+                leaf,
+                f.scope,
+                archive,
+                &memory,
+                &mut work(),
+                fence(),
+                |_, _, _| panic!("published archive has no warm original"),
+            )
+            .unwrap();
+            assert_eq!(ledger, [2; 32]);
+            recovered
+        };
+        assert!(!temporary.exists());
+        fs::remove_file(&retired).unwrap();
+        writer
+            .publish_archive_inventory(archive, &mut work(), fence())
+            .unwrap();
+        assert_eq!(
+            ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence()).unwrap(),
+            archive
+        );
+        writer.commit(&frame(2), [3; 32], fence()).unwrap();
+        assert_eq!(writer.last_tick(), 2);
+    }
+}
+
+#[test]
 fn failed_checkpoint_publication_recovers_the_original_tip() {
     for phase in 0..=3 {
         let f = Fixture::new();

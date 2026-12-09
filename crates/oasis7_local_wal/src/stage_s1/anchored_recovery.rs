@@ -2,7 +2,9 @@
 use super::{
     anchored_metadata::*,
     anchored_writer::*,
-    archive_inventory::{ARCHIVE_INVENTORY_LEN, ArchiveInventoryV2, archive_directory},
+    archive_inventory::{
+        ARCHIVE_INVENTORY_LEN, ARCHIVE_INVENTORY_TEMP, ArchiveInventoryV2, archive_directory,
+    },
     command_wal::{self, ScanOptions, ScanWork, WalFrame},
 };
 use oasis7_proto::memory_budget::MemoryBudget;
@@ -224,7 +226,10 @@ impl AnchoredWriter {
                 charge_bytes(work, INVENTORY_LEN as u64)?;
                 read_inventory(&directory, scope)?
             };
-            let (orphan, temporary) = inspect_namespace(&directory, inventory, work)?;
+            let pending = inspect_namespace(&directory, inventory, work)?;
+            if pending.archive && (pending.next_segment || pending.rotation) {
+                return Err(invalid());
+            }
             let remaining = inventory
                 .active
                 .checked_sub(expected.index - 1)
@@ -326,10 +331,28 @@ impl AnchoredWriter {
                         base_epoch: guard.epoch,
                         base_ledger: guard.ledger,
                     };
-                    if orphan || temporary {
+                    if pending.archive {
+                        if latest != guard || scan.repair {
+                            return Err(invalid());
+                        }
+                        charge_bytes(work, ARCHIVE_INVENTORY_LEN as u64 + HEADER_LEN as u64)?;
+                        let staged = ArchiveInventoryV2::read_named(
+                            &directory.join(ARCHIVE_INVENTORY_TEMP),
+                            scope,
+                        )?;
+                        if !staged.matches_active(scope, header)
+                            || staged.checkpoint_tick() > guard.tick
+                            || archive.is_some_and(|current| {
+                                staged.retired_up_to_index() <= current.retired_up_to_index()
+                            })
+                        {
+                            return Err(invalid());
+                        }
+                    }
+                    if pending.next_segment || pending.rotation {
                         // A rotation prefix cannot coexist with unguarded body
                         // adoption: it must seal this exact acknowledged guard.
-                        if latest != guard || scan.repair || !orphan {
+                        if latest != guard || scan.repair || !pending.next_segment {
                             return Err(invalid());
                         }
                         charge_bytes(work, PREFIX_LEN)?;
@@ -341,7 +364,7 @@ impl AnchoredWriter {
                         {
                             return Err(invalid());
                         }
-                        if temporary {
+                        if pending.rotation {
                             check_temporary_inventory(
                                 &directory,
                                 scope,
@@ -360,10 +383,13 @@ impl AnchoredWriter {
                         file.seek(SeekFrom::Start(HEADER_LEN as u64))?;
                         file.write_all(&latest.encode(header))?;
                     }
-                    if temporary {
+                    if pending.archive {
+                        fs::remove_file(directory.join(ARCHIVE_INVENTORY_TEMP))?;
+                    }
+                    if pending.rotation {
                         fs::remove_file(directory.join("INVENTORY.tmp"))?;
                     }
-                    if orphan {
+                    if pending.next_segment {
                         fs::remove_file(segment_path(&directory, next_header.index))?;
                     }
                     // Complete a prior writer's uncertain flush/rename even
@@ -442,13 +468,25 @@ fn charge_bytes(work: &mut AnchorRecoveryWork, bytes: u64) -> io::Result<()> {
 }
 // Enumerate without allocating a directory-sized collection. Every entry costs
 // the same continuous recovery work budget as later prefix validation.
+#[derive(Default)]
+pub(super) struct PendingNamespace {
+    next_segment: bool,
+    rotation: bool,
+    archive: bool,
+}
+
+impl PendingNamespace {
+    pub(super) fn is_empty(&self) -> bool {
+        !(self.next_segment || self.rotation || self.archive)
+    }
+}
+
 pub(super) fn inspect_namespace(
     directory: &Path,
     inventory: Inventory,
     work: &mut AnchorRecoveryWork,
-) -> io::Result<(bool, bool)> {
-    let mut orphan = false;
-    let mut temporary = false;
+) -> io::Result<PendingNamespace> {
+    let mut pending = PendingNamespace::default();
     for entry in fs::read_dir(directory)? {
         work.metadata_ops = work
             .metadata_ops
@@ -461,7 +499,11 @@ pub(super) fn inspect_namespace(
             continue;
         }
         if name == "INVENTORY.tmp" {
-            temporary = true;
+            pending.rotation = true;
+            continue;
+        }
+        if name == ARCHIVE_INVENTORY_TEMP {
+            pending.archive = true;
             continue;
         }
         let index = name
@@ -474,10 +516,10 @@ pub(super) fn inspect_namespace(
             return Err(invalid());
         }
         if index > inventory.active {
-            orphan = true;
+            pending.next_segment = true;
         }
     }
-    Ok((orphan, temporary))
+    Ok(pending)
 }
 
 #[cfg(all(test, unix))]

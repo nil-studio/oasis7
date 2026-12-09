@@ -15,6 +15,7 @@ use std::{
 };
 
 pub const ARCHIVE_INVENTORY_LEN: usize = 288;
+pub(super) const ARCHIVE_INVENTORY_TEMP: &str = "INVENTORY.archive.tmp";
 const MAGIC: &[u8; 4] = b"O7I2";
 const USED: usize = 228;
 
