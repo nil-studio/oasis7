@@ -236,7 +236,7 @@ fn prepared_append_reports_recovery_required_for_a_real_synced_tick() {
         .qualify_intent_append(fence(), |_, _| Ok(()))
         .unwrap();
     super::super::owned_lock::fail_next_release();
-    let error = loan.commit_prepared_with_outcome(prepare(), [1; 32], fence(), |_, _| Ok(()));
+    let error = loan.commit_prepared_confirmed(prepare(), [1; 32], fence(), |_, _| Ok(()));
     assert!(
         matches!(error, Err(PreparedAppendError::RecoveryRequired(error)) if super::super::owned_lock::release_unknown(&error))
     );
@@ -245,7 +245,7 @@ fn prepared_append_reports_recovery_required_for_a_real_synced_tick() {
     drop(writer);
 
     let mut restored = 0;
-    let writer = AnchoredWriter::recover_genesis_paid(
+    let mut writer = AnchoredWriter::recover_genesis_paid(
         &directory,
         scope,
         [0; 32],
@@ -265,6 +265,42 @@ fn prepared_append_reports_recovery_required_for_a_real_synced_tick() {
     .unwrap();
     assert_eq!(restored, 1);
     assert_eq!(writer.last_tick(), 1);
+    let second = frame(2);
+    let prepared = PreparedWalFrame::prepare_with_work(
+        second.tick,
+        second.epoch,
+        &second.payload,
+        &memory,
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    let different = PreparedWalFrame::prepare_with_work(
+        second.tick,
+        second.epoch,
+        b"different original",
+        &memory,
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    let loan = writer
+        .qualify_intent_append(fence(), |_, _| Ok(()))
+        .unwrap();
+    let expected = loan
+        .prepared_identity(&prepared, [2; 32], |_, _| Ok(()))
+        .unwrap();
+    let wrong_original = loan
+        .prepared_identity(&different, [2; 32], |_, _| Ok(()))
+        .unwrap();
+    let wrong_ledger = loan
+        .prepared_identity(&prepared, [3; 32], |_, _| Ok(()))
+        .unwrap();
+    let confirmed = loan
+        .commit_prepared_confirmed(prepared, [2; 32], fence(), |_, _| Ok(()))
+        .unwrap();
+    assert!(confirmed.matches(&expected));
+    assert!(!confirmed.matches(&wrong_original));
+    assert!(!confirmed.matches(&wrong_ledger));
+    assert_eq!(writer.last_tick(), 2);
     drop(writer);
     drop(epoch);
     std::fs::remove_dir_all(path).unwrap();
