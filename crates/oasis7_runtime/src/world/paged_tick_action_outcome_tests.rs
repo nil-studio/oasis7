@@ -206,7 +206,7 @@ fn actual_paid_fee_reason_rejection_is_no_state_and_does_not_route_actor_mailbox
         cost: crate::ResourceDelta { entries: [(ResourceKind::Data, -1)].into_iter().collect() },
         notes: Vec::new(),
     };
-    let outcome = frame.contribute(|ctx| Ok(PaidRuleOutcome::from_decision_for_test(&decision, 8 << 20, ctx)?)).unwrap();
+    let outcome = frame.contribute(|ctx| PaidRuleOutcome::from_decision_for_test(&decision, 8 << 20, ctx)).unwrap();
     let WorldEventBody::Domain(movement) = hot.action_to_event(&front.original).unwrap() else {
         panic!("native movement outcome");
     };
@@ -277,7 +277,7 @@ fn same_pool_fee_refusal_and_prepared_outcome_cannot_be_reused_for_another_front
                 cost: crate::ResourceDelta { entries: [(ResourceKind::Data, -1)].into_iter().collect() },
                 notes: vec!["original rule reason".into()],
             };
-            let outcome = frame.contribute(|ctx| Ok(PaidRuleOutcome::from_decision_for_test(&decision, CAP, ctx)?)).unwrap();
+            let outcome = frame.contribute(|ctx| PaidRuleOutcome::from_decision_for_test(&decision, CAP, ctx)).unwrap();
             if reuse_fee {
                 let treasury = frame.base.state.resources.clone();
                 let failure = frame.apply_final_rule_fee(&front, None, &outcome, None, &treasury).unwrap().unwrap();
