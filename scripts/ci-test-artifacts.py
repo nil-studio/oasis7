@@ -4308,6 +4308,10 @@ def ordinary_delivery_layout(manifest, plan, diagnostic=False):
             expanded = expand_ordinary_batches(ordinary_entries(manifest), manifest['binaries'])
             split_entries = targeted_ordinary_split_entries(manifest, plan, expanded, owners)
             environment = ordinary_environment_requirements(manifest, plan, expanded, owners)
+            if environment is not None and any(
+                    not assigned <= set(ordinary_environment_lanes(plan, owners, environment, name))
+                    for name, assigned in ownership.items()):
+                raise ValueError('ordinary delivery violates authorized environment lanes')
             split_owners = {entry['binary']: set(ordinary_environment_lanes(
                 plan, owners, environment, entry['binary'])) for entry in split_entries}
             expected_shared = {name for name, eligible in split_owners.items() if len(eligible) > 1}
