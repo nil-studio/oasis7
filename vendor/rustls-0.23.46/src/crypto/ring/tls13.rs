@@ -233,7 +233,7 @@ impl MessageEncrypter for Tls13MessageEncrypter {
         seq: u64,
         output: &mut [u8],
     ) -> Result<usize, Error> {
-        let plain_len = msg.payload.len();
+        let plain_len = crate::crypto::cipher::checked_plaintext_len(&msg)?;
         let encrypted_len = self.encrypted_payload_len(plain_len);
         let record_len = HEADER_SIZE + encrypted_len;
         let record = output.get_mut(..record_len).ok_or(Error::EncryptError)?;
@@ -394,6 +394,47 @@ fn direct_tls13_record_matches_owned_encoding() {
         let expected = make_encrypter().encrypt(message(), 5).unwrap().encode();
         let mut output = [0xdc; 64];
         let length = expected.len();
+        for payload in [
+            OutboundChunks::Multiple {
+                chunks: &[b"x"],
+                start: 0,
+                end: 2,
+            },
+            OutboundChunks::Multiple {
+                chunks: &[b"x"],
+                start: 2,
+                end: 2,
+            },
+            OutboundChunks::Multiple {
+                chunks: &[b"x"],
+                start: 1,
+                end: 0,
+            },
+            OutboundChunks::Multiple {
+                chunks: &[b"x"],
+                start: usize::MAX - 1,
+                end: usize::MAX,
+            },
+        ] {
+            ::core::assert_eq!(
+                encrypter.encrypt_to(OutboundPlainMessage { payload, ..message() }, 5, &mut output),
+                Err(Error::EncryptError),
+            );
+            ::core::assert_eq!(output, [0xdc; 64]);
+        }
+        // Capacity is deliberately sufficient, so the plaintext limit alone
+        // must reject this call before touching the destination.
+        let too_long = [0_u8; crate::msgs::fragmenter::MAX_FRAGMENT_LEN + 1];
+        let mut large_destination = [0xdc; crate::msgs::fragmenter::MAX_FRAGMENT_LEN + 32];
+        let oversized = OutboundPlainMessage {
+            payload: OutboundChunks::Single(&too_long),
+            ..message()
+        };
+        ::core::assert_eq!(
+            encrypter.encrypt_to(oversized, 5, &mut large_destination),
+            Err(Error::EncryptError),
+        );
+        ::core::assert!(large_destination.iter().all(|&byte| byte == 0xdc));
         ::core::assert_eq!(
             encrypter.encrypt_to(message(), 5, &mut output[..length - 1]),
             Err(Error::EncryptError),
