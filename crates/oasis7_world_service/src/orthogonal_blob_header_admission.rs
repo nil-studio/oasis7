@@ -82,6 +82,11 @@ pub(crate) struct Admission<'a> {
 }
 
 impl Admission<'_> {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn test_buffer_capacity(&self) -> usize {
+        HeaderPool::prepaid_slot_bytes() - Account::prepaid_control_bytes()
+    }
+
     pub(crate) fn buffer(&self, capacity: usize) -> Result<HeaderBytes<'_>> {
         #[cfg(target_os = "linux")]
         let backing = {
@@ -193,8 +198,8 @@ mod tests {
             }),
         };
         assert_eq!(credit.bytes(), HeaderPool::INLINE_BYTES);
-        let room = bytes - Account::prepaid_control_bytes();
         let admission = pool.admit().unwrap();
+        let room = admission.test_buffer_capacity();
         let other = pool.admit().unwrap();
         assert_eq!(pool.active(), 2);
         // Retain a whole-record-sized paid stand-in to expose any lingering
