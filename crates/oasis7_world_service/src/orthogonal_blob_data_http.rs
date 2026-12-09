@@ -379,27 +379,12 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
                 .map_err(read::storage)?;
             drop(admission);
             let total = authority.request().byte_len;
-            let depth = depth(total);
-            let chunks = (total as usize).div_ceil(CHUNK_BYTES);
             let mut chunk = vec![0; CHUNK_BYTES];
-            for index in 0..chunks {
-                let mut frame = [0; 8];
-                output.read_exact(&mut frame).map_err(|_| 408_u16)?;
-                let size = CHUNK_BYTES.min(total as usize - index * CHUNK_BYTES);
-                if u32::from_le_bytes(frame[..4].try_into().unwrap()) != index as u32
-                    || u32::from_le_bytes(frame[4..].try_into().unwrap()) != size as u32
-                {
-                    return Err(422);
-                }
-                let mut siblings = [[0; 32]; 14];
-                for sibling in &mut siblings[..depth] {
-                    output.read_exact(sibling).map_err(|_| 408_u16)?;
-                }
-                output.read_exact(&mut chunk[..size]).map_err(|_| 408_u16)?;
+            read_upload_chunks(output, total, &mut chunk, |bytes, siblings| {
                 receiver
-                    .push_chunk(self.get.current, &chunk[..size], &siblings[..depth])
-                    .map_err(read::storage)?;
-            }
+                    .push_chunk(self.get.current, bytes, siblings)
+                    .map_err(read::storage)
+            })?;
             drop(chunk);
             drop(authority);
             read::no_extra(output)?;
@@ -502,10 +487,84 @@ fn depth(length: u32) -> usize {
         .next_power_of_two()
         .trailing_zeros() as usize
 }
-fn encoded_length(length: u32) -> u64 {
+/// Read the signed upload's exact numbered payloads into the caller's I/O buffer.
+/// The transport checks its own end-of-stream after the final numbered payload.
+pub(crate) fn read_upload_chunks(
+    input: &mut impl Read,
+    total: u32,
+    buffer: &mut [u8],
+    mut consume: impl FnMut(&[u8], &[[u8; 32]]) -> Result<()>,
+) -> Result<()> {
+    let depth = depth(total);
+    let total = total as usize;
+    if buffer.len() < CHUNK_BYTES.min(total) {
+        return Err(503);
+    }
+    let mut siblings = [[0; 32]; 14];
+    for index in 0..total.div_ceil(CHUNK_BYTES) {
+        let mut frame = [0; 8];
+        input.read_exact(&mut frame).map_err(|_| 408_u16)?;
+        let size = CHUNK_BYTES.min(total - index * CHUNK_BYTES);
+        if u32::from_le_bytes(frame[..4].try_into().unwrap()) != index as u32
+            || u32::from_le_bytes(frame[4..].try_into().unwrap()) != size as u32
+        {
+            return Err(422);
+        }
+        for sibling in &mut siblings[..depth] {
+            input.read_exact(sibling).map_err(|_| 408_u16)?;
+        }
+        let bytes = &mut buffer[..size];
+        input.read_exact(bytes).map_err(|_| 408_u16)?;
+        consume(bytes, &siblings[..depth])?;
+    }
+    Ok(())
+}
+
+pub(crate) fn encoded_length(length: u32) -> u64 {
     u64::from(length)
         + u64::from(length).div_ceil(CHUNK_BYTES as u64) * (8 + 32 * depth(length) as u64)
 }
+#[cfg(test)]
+mod upload_body_tests {
+    use super::{encoded_length, read_upload_chunks};
+
+    #[test]
+    fn uploaded_chunks_consume_exact_authorized_body_and_keep_terminal_bytes() {
+        let wire = b"\0\0\0\0\x03\0\0\0abcnext";
+        let mut input = wire.as_slice();
+        let mut buffer = [0; 3];
+        let mut accepted = 0;
+        read_upload_chunks(&mut input, 3, &mut buffer, |bytes, siblings| {
+            assert_eq!(bytes, b"abc");
+            assert!(siblings.is_empty());
+            accepted += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(accepted, 1);
+        assert_eq!(input, b"next");
+        assert_eq!(encoded_length(3), (wire.len() - input.len()) as u64);
+
+        let mut input = wire.as_slice();
+        assert_eq!(
+            read_upload_chunks(&mut input, 3, &mut buffer[..2], |_, _| unreachable!()),
+            Err(503)
+        );
+        assert_eq!(input, wire);
+        let mut wrong_frame = b"\x01\0\0\0\x03\0\0\0abc".as_slice();
+        assert_eq!(
+            read_upload_chunks(&mut wrong_frame, 3, &mut buffer, |_, _| unreachable!()),
+            Err(422)
+        );
+        assert_eq!(wrong_frame, b"abc");
+        let mut truncated = &wire[..10];
+        assert_eq!(
+            read_upload_chunks(&mut truncated, 3, &mut buffer, |_, _| unreachable!()),
+            Err(408)
+        );
+    }
+}
+
 fn preflight(head: &Head) -> Result<()> {
     if !head.fields.content_length_is_zero_or_missing()
         || !head.fields.matches_preflight_method(read::BlobMethod::Post)
