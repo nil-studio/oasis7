@@ -6,6 +6,11 @@ pub use crate::hpack::Representation as HpackRepresentation;
 use crate::proto::{FlowControl, MAX_WINDOW_SIZE};
 use std::{num::NonZeroU32, ops::Range};
 
+mod hpack_table;
+pub use hpack_table::{
+    HpackDynamicTable, HpackTableBlock, HpackTableError, HPACK_DYNAMIC_TABLE_BYTES,
+};
+
 /// Length of an HTTP/2 frame's wire header.
 pub const FRAME_HEADER_BYTES: usize = frame::HEADER_LEN;
 

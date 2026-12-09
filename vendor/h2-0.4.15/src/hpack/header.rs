@@ -6,6 +6,8 @@ use http::header::{HeaderName, HeaderValue};
 use http::{Method, StatusCode};
 use std::fmt;
 
+pub(crate) const ENTRY_OVERHEAD: usize = 32;
+
 /// HTTP/2 Header
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub enum Header<T = HeaderName> {
@@ -37,7 +39,7 @@ pub struct BytesStr(Bytes);
 
 pub fn len(name: &HeaderName, value: &HeaderValue) -> usize {
     let n: &str = name.as_ref();
-    32 + n.len() + value.len()
+    ENTRY_OVERHEAD + n.len() + value.len()
 }
 
 impl Header<Option<HeaderName>> {
@@ -108,12 +110,12 @@ impl Header {
                 ref name,
                 ref value,
             } => len(name, value),
-            Header::Authority(ref v) => 32 + 10 + v.len(),
-            Header::Method(ref v) => 32 + 7 + v.as_ref().len(),
-            Header::Scheme(ref v) => 32 + 7 + v.len(),
-            Header::Path(ref v) => 32 + 5 + v.len(),
-            Header::Protocol(ref v) => 32 + 9 + v.as_str().len(),
-            Header::Status(_) => 32 + 7 + 3,
+            Header::Authority(ref v) => ENTRY_OVERHEAD + 10 + v.len(),
+            Header::Method(ref v) => ENTRY_OVERHEAD + 7 + v.as_ref().len(),
+            Header::Scheme(ref v) => ENTRY_OVERHEAD + 7 + v.len(),
+            Header::Path(ref v) => ENTRY_OVERHEAD + 5 + v.len(),
+            Header::Protocol(ref v) => ENTRY_OVERHEAD + 9 + v.as_str().len(),
+            Header::Status(_) => ENTRY_OVERHEAD + 7 + 3,
         }
     }
 
