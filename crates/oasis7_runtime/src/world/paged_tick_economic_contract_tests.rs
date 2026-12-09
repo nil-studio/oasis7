@@ -659,6 +659,10 @@ fn funded_atomic_settlement_publishes_the_real_bound_receipt_or_integrity_pause(
                 assert_eq!(frame.materials.raw_balance(&MaterialLedgerId::World, "legacy-copper", ctx)?, 4);
                 Ok(())
             }).unwrap();
+            assert!(matches!(
+                frame.prefix_state_root(8 << 20),
+                Err(PagedActionError::Invalid("unprojected contract organization evidence"))
+            ));
         });
     }
 }

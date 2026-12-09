@@ -225,6 +225,9 @@ impl ContractRows<'_> {
         let mut contracts = Vec::with_capacity(self.patches.len());
         for key in self.patches.keys() {
             let patch = self.patch(key, ctx)?.ok_or_else(invalid)?;
+            if patch.terminal.as_ref().is_some_and(|row| row.evidence.is_some()) {
+                return Err(PagedActionError::Invalid("unprojected contract organization evidence"));
+            }
             let row = patch.terminal.as_ref().map(|terminal| &*terminal.row)
                 .or(patch.open_or_accepted.as_deref()).ok_or_else(invalid)?;
             contracts.push((key.as_str(), row));
