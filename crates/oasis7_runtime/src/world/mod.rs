@@ -64,8 +64,10 @@ mod cognition_economy;
 mod cognition_economy_staged;
 #[path = "cognition_economy_world.rs"]
 mod cognition_economy_world;
+mod cognition_expiry;
 mod cognition_feedback;
 mod cognition_gpd;
+mod cognition_lifecycle_event;
 mod cognition_orchestration;
 mod cognition_persistence;
 mod cognition_persistence_validation;
@@ -75,6 +77,7 @@ mod economy;
 mod economy_product_validation;
 mod factory_build_admission;
 mod factory_service_admission;
+mod gameplay_proposal_admission;
 mod gameplay_vote_admission;
 mod paid_diagnostic;
 // dark: #8600
@@ -82,6 +85,7 @@ mod paid_diagnostic;
 mod paid_rule_preparation;
 // dark: #8600
 mod effect_publication;
+// dark: #8600 — ordinary Tick paid Rule worker integration.
 #[allow(dead_code)]
 mod paid_rule_worker;
 // dark: #8344 — the sole paged Effects owner consumes this private stage.
@@ -99,6 +103,7 @@ mod formal_retention_tick;
 mod formal_retention_tick_reads;
 mod rolling_sequence;
 mod runtime_support;
+mod threat_heatmap;
 pub use formal_retention::FormalWorldRetentionPlanV1;
 #[cfg(test)]
 use oasis7_wasm_router::PreparedSubscription;

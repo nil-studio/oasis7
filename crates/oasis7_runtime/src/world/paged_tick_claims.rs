@@ -22,6 +22,10 @@ use oasis7_world_state::control_page_cbor::{
 };
 use std::{collections::BTreeMap, mem::size_of};
 
+#[path = "paged_tick_claim_roster.rs"]
+mod roster;
+#[cfg(test)]
+pub(super) use roster::tests::with_owned_frame;
 #[path = "paged_tick_claim_tombstones.rs"]
 mod terminal;
 use terminal::ClaimTombstones;
@@ -29,6 +33,14 @@ pub(super) use terminal::PreparedClaimDeletion;
 
 type Result<T> = std::result::Result<T, PagedActionError>;
 const CAPACITY: &str = "tick agent claim capacity or source pool";
+
+/// The private publication receives every native due slot, then the marker,
+/// including on a new epoch that emits no events.
+// dark: #8600
+pub(super) enum ClaimRosterStage<'a> {
+    Due(&'a super::claim_due::PaidClaimDueEvents),
+    Epoch { previous: u64, current: u64 },
+}
 
 pub(super) struct ClaimRows<'a> {
     base: &'a WorldState,
