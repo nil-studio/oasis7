@@ -18,6 +18,7 @@ impl LocalCasStore {
     /// Retain the canonical index in an already initialized archive CAS. The
     /// caller supplies the actual previously retained checkpoints and bundles
     /// when building `manifest`. Publication here does not select a head.
+    // dark: #8601
     pub fn persist_archive_manifest(
         &self,
         scope: &str,
@@ -72,6 +73,7 @@ impl LocalCasStore {
 
     /// Reopen a retained index selected by a trusted archive head. A missing
     /// or inconsistent CAS receipt is a failure and is never repaired here.
+    // dark: #8601
     pub fn read_retained_archive_manifest(
         &self,
         scope: &str,
