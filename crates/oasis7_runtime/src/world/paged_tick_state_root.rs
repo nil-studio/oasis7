@@ -150,6 +150,7 @@ pub(super) struct TickRootRows<'a, 'base> {
     pub(super) transit: &'a TransitRows<'base>,
     pub(super) products: &'a ProductRows<'base>,
     pub(super) meta_progress: &'a super::gameplay_meta::MetaProgressRows<'base>,
+    pub(super) alliances: &'a super::alliance_rows::AllianceRows<'base>,
     pub(super) factories: &'a FactoryRows<'base>,
     pub(super) modules: &'a ModuleRows<'base>,
     pub(super) governance: &'a GovernanceRows<'base>,
@@ -174,6 +175,7 @@ where
         transit,
         products,
         meta_progress,
+        alliances,
         factories,
         modules,
         governance,
@@ -205,6 +207,7 @@ where
                 let factories = factories.projection(ctx)?;
                 let modules = modules.projection(maximum_projection, ctx)?;
                 let meta_progress = meta_progress.project(&world.state, maximum_projection, ctx)?;
+                let alliances = alliances.project(&world.state, maximum_projection, ctx)?;
                 // Each serialization validates the exact outer-key sequence and
                 // original borrowed row pointer; pay both passes before hashing.
                 ctx.charge_work(2 * (factories.rows.len() as u64 + 1), 0)?;
@@ -308,6 +311,9 @@ where
                 if let Some(meta_progress) = &meta_progress {
                     projection = projection.with_tick_meta_progress(&meta_progress.rows);
                 }
+                if let Some(alliances) = &alliances {
+                    projection = projection.with_tick_alliances(alliances.fields());
+                }
                 let manifest = governance.manifest(ctx)?;
                 let result = super::super::super::fields::hash_projection_with_configuration(
                     manifest,
@@ -346,6 +352,7 @@ where
                 transit: &self.transit,
                 products: &self.products,
                 meta_progress: &self.meta_progress,
+                alliances: &self.alliances,
                 factories: &self.factories,
                 modules: &self.modules,
                 governance: &self.governance,

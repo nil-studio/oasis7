@@ -58,6 +58,7 @@ enum Domain {
     Rule(u64),
     ActionOverride(u64),
     OrganizationActivityClose,
+    AllianceFounding(u64),
     StageS1Authority(u64),
     GovernedRegistry,
     GovernedProposal,
@@ -87,6 +88,9 @@ impl Domain {
             | Self::GovernedRegistry
             | Self::GovernedProposal
             | Self::GovernedManifest => event.caused_by.is_none(),
+            Self::AllianceFounding(action_id) => {
+                event.caused_by == Some(CausedBy::Action(action_id))
+            }
         }
     }
 
@@ -99,6 +103,10 @@ impl Domain {
                     | WorldEventBody::ModuleEmitted(_)
                     | WorldEventBody::EffectQueued(_)
                     | WorldEventBody::ModuleCallFailed(_)
+            ),
+            Self::AllianceFounding(_) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::AllianceFormed { .. })
             ),
             Self::Charge => matches!(body, WorldEventBody::ModuleRuntimeCharged(_)),
             Self::OrganizationActivityClose => organization_close_predecessor(body).is_some(),
@@ -543,6 +551,32 @@ impl TrustedCommandStage<'_> {
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("ordinary action outcome body"));
+                };
+                apply(body)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_alliance_founding_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::AllianceFounding(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("ordinary alliance founding body"));
                 };
                 apply(body)
             },
