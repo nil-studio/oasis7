@@ -258,7 +258,7 @@ fn verify_prefix<
             || (cancelled.borrow_mut())(),
         )?;
         let semantic = original.schema().semantic();
-        if semantic.sequence() != ordinal.checked_add(1) || semantic.parent() != previous {
+        if semantic.sequence() != ordinal.checked_add(1) || semantic.parent() != Some(previous) {
             return Err(
                 ValueTreeError::Invalid("Cognition accepted Journal sequence or parent").into(),
             );
