@@ -347,6 +347,56 @@ fn selected_archive_reads_the_named_inventory_with_its_real_retained_headers() {
 }
 
 #[test]
+fn recovered_archive_retries_the_checkpoint_with_an_empty_first_retained_segment() {
+    use std::ffi::OsStr;
+
+    let f = Fixture::new();
+    let mut writer = f.writer().unwrap();
+    let fence = || WalFence::Local(&f.lock);
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    writer.commit(&frame(1), [2; 32], fence()).unwrap();
+    writer
+        .seal_at_checkpoint(1, [2; 32], &mut work(), fence())
+        .unwrap();
+    let selected = writer
+        .open_sealed_segment(1, &memory, &mut work(), fence(), |_, _| Ok([2; 32]))
+        .unwrap()
+        .prepare_archive_inventory([4; 32], [5; 32], &mut work())
+        .unwrap();
+    drop(writer);
+    let encoded = selected.encode();
+    let named = f.path().join("INVENTORY");
+    fs::write(&named, encoded).unwrap();
+    let retired = segment_path(&f.path(), 1);
+    fs::remove_file(&retired).unwrap();
+    let (mut writer, ledger) = AnchoredWriter::recover_selected_archive_paid_linked(
+        OsStr::new("wal"),
+        f.scope,
+        selected,
+        &memory,
+        &mut work(),
+        fence(),
+        |_, _, _| panic!("an empty retained segment has no original to apply"),
+    )
+    .unwrap();
+    assert_eq!(ledger, [2; 32]);
+    for _ in 0..2 {
+        assert_eq!(
+            writer
+                .seal_at_checkpoint(1, ledger, &mut work(), fence())
+                .unwrap(),
+            1
+        );
+        assert!(!writer.is_poisoned());
+        assert_eq!(fs::read(&named).unwrap(), encoded);
+    }
+    writer.commit(&frame(2), [3; 32], fence()).unwrap();
+    assert_eq!(writer.last_tick(), 2);
+    assert!(!retired.exists());
+    assert!(!segment_path(&f.path(), 3).exists());
+}
+
+#[test]
 fn failed_checkpoint_publication_recovers_the_original_tip() {
     for phase in 0..=3 {
         let f = Fixture::new();

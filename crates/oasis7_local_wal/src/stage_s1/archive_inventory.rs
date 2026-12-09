@@ -271,7 +271,7 @@ impl ArchiveInventoryV2 {
         Ok(header)
     }
 
-    fn matches_retirement(&self, header: Header) -> bool {
+    pub(super) fn matches_retirement(&self, header: Header) -> bool {
         self.matches_retired(RetiredArchivePrefix {
             segment: header.previous,
             tick: header.base_tick,

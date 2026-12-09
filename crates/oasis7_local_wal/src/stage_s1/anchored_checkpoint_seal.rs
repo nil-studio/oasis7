@@ -71,7 +71,16 @@ impl AnchoredWriter {
                 return Err(invalid());
             }
             if empty {
-                open_predecessor(&self.directory, self.scope, self.header, work)?;
+                if let Some(archive) = self
+                    .archive
+                    .filter(|archive| archive.retired_up_to_index() == self.header.previous)
+                {
+                    if !archive.matches_retirement(self.header) {
+                        return Err(invalid());
+                    }
+                } else {
+                    open_predecessor(&self.directory, self.scope, self.header, work)?;
+                }
                 return Ok(self.header.previous);
             }
             let index = self.header.index;
