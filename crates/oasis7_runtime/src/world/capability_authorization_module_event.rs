@@ -786,6 +786,7 @@ impl TrustedCommandStage<'_> {
         action_id: u64,
         event: OwnedTickEvent,
         kind: MaterialTransferEventKind,
+        stocks: Option<PreparedNativeActorStocks>,
         apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -806,18 +807,27 @@ impl TrustedCommandStage<'_> {
             MaterialTransferEventKind::Result => Domain::MaterialTransferResult(action_id),
             MaterialTransferEventKind::Reroute => Domain::MaterialTransferReroute(action_id),
         };
-        self.append_owned_module_event(
+        let id = self.append_owned_module_event(
             io,
             event,
             domain,
-            |_, _| Ok(()),
+            |stage, event| {
+                if let Some(stocks) = &stocks {
+                    stocks.qualify(stage, io, action_id, event)?;
+                }
+                Ok(())
+            },
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("material transfer domain body"));
                 };
                 apply(body)
             },
-        )
+        )?;
+        if let Some(stocks) = stocks {
+            stocks.install(self);
+        }
+        Ok(id)
     }
 
     pub(in crate::world) fn append_indexed_economic_contract_using<R, W, C>(

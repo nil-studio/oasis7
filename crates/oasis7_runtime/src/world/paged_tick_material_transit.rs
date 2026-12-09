@@ -7,7 +7,10 @@ use super::{
     rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
 use crate::world::{
-    capability_authorization_command_stage::MaterialTransferEventKind,
+    capability_authorization_command_stage::{
+        MaterialTransferEventKind,
+        module_charge::{NativeActorStock, PreparedNativeActorStocks},
+    },
     effect_event_stage::StageError,
     logistics::{
         material_transit_loss_bps_for_state, material_transit_priority_for_state,
@@ -21,6 +24,7 @@ use crate::{
     ActionEnvelope, ActionId, CausedBy, DomainEvent, MaterialLedgerId, MaterialTransitJobState,
     MaterialTransitPriority, RejectReason, WorldError, WorldState,
 };
+use oasis7_agent_api::world_resource::ResourceKind;
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -32,7 +36,7 @@ use oasis7_world_state::{
     },
     events::LogisticsOwnerPayout,
     state::{
-        MaterialTransferReceiptV1, TickMaterialReplayFields,
+        CommandAgentResourceUpdate, MaterialTransferReceiptV1, TickMaterialReplayFields,
         industry_transition::material_replay::{
             DirectTransferPlan, DirectTransferReplay, MaterialReplayError, MaterialReplayRoute,
             MaterialReplaySource, TransitStartReplay, plan_direct_material_transfer,
@@ -194,7 +198,30 @@ struct TransferView<'r, 'w, 'c, 'ctx, C> {
     logistics: &'r TransitRows<'w>,
     materials: &'r MaterialRows<'w>,
     actors: &'r AgentRows<'w>,
+    stock: Option<&'r BTreeMap<String, CommandAgentResourceUpdate>>,
     ctx: &'c mut ControlPageContext<'ctx, C>,
+}
+
+fn staged_stock<'a, C: FnMut() -> bool>(
+    rows: &'a BTreeMap<String, CommandAgentResourceUpdate>,
+    id: &str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<Option<&'a CommandAgentResourceUpdate>> {
+    pay_lookup(rows.len(), id, ctx)?;
+    Ok(rows.get(id))
+}
+
+impl<C: FnMut() -> bool> TransferView<'_, '_, '_, '_, C> {
+    fn latest_electricity(&mut self, id: &str) -> Result<i64> {
+        if let Some(rows) = self.stock
+            && let Some(row) = staged_stock(rows, id, self.ctx)?
+        {
+            self.ctx
+                .charge_work(4, 2 * std::mem::size_of::<(ResourceKind, i64)>() as u64)?;
+            return Ok(row.resources.get(ResourceKind::Electricity));
+        }
+        self.actors.build_actor_electricity(id, self.ctx)
+    }
 }
 
 impl<C: FnMut() -> bool> TransferRead for TransferView<'_, '_, '_, '_, C> {
@@ -210,7 +237,7 @@ impl<C: FnMut() -> bool> TransferRead for TransferView<'_, '_, '_, '_, C> {
     }
 
     fn electricity(&mut self, id: &str) -> Result<i64> {
-        self.actors.build_actor_electricity(id, self.ctx)
+        self.latest_electricity(id)
     }
 
     fn material(&mut self, ledger: &MaterialLedgerId, kind: &str) -> Result<i64> {
@@ -311,7 +338,7 @@ impl<'r, C: FnMut() -> bool> MaterialReplaySource<'r> for TransferView<'r, '_, '
         if !self.actors.build_actor_exists(id, self.ctx)? {
             return Ok(None);
         }
-        Ok(Some(self.actors.build_actor_electricity(id, self.ctx)?))
+        Ok(Some(self.latest_electricity(id)?))
     }
 }
 
@@ -401,10 +428,25 @@ struct NewRow<T> {
 struct TransferWrites {
     materials: PreparedTransitMaterials,
     actor: Option<PreparedBuildActor>,
+    tariff_electricity: Option<i64>,
     routes: Option<PreparedRoutes>,
     completed: Option<NewRow<String>>,
     receipt: Option<NewRow<MaterialTransferReceiptV1>>,
     pending: Option<NewRow<MaterialTransitJobState>>,
+}
+
+/// One tariff amount derived from the real paid native replay predecessor.
+pub(in crate::world) struct NativeTransitTariff<'a> {
+    original: TransitStartReplay<'a>,
+    stock: NativeActorStock<'a>,
+}
+
+impl<'a> NativeTransitTariff<'a> {
+    pub(in crate::world) fn into_stage_input(
+        self,
+    ) -> (TransitStartReplay<'a>, NativeActorStock<'a>) {
+        (self.original, self.stock)
+    }
 }
 
 impl TransferWrites {
@@ -516,6 +558,7 @@ fn prepare_direct<C: FnMut() -> bool>(
                 .materials
                 .prepare_transit_materials([None, None], view.ctx)?,
             actor: None,
+            tariff_electricity: None,
             routes: None,
             completed: None,
             receipt: None,
@@ -594,6 +637,7 @@ fn prepare_direct<C: FnMut() -> bool>(
     Ok(TransferWrites {
         materials,
         actor: Some(actor),
+        tariff_electricity: None,
         routes: None,
         completed,
         receipt,
@@ -646,6 +690,7 @@ fn prepare_started<C: FnMut() -> bool>(
     Ok(TransferWrites {
         materials,
         actor,
+        tariff_electricity: plan.electricity,
         routes: Some(routes),
         completed: None,
         receipt: None,
@@ -803,7 +848,7 @@ where
             }
             Ok(())
         })?;
-        let prepared = self.prepare_material_transfer(&front.original, maximum, admit)?;
+        let prepared = self.prepare_material_transfer(&front.original, None, maximum, admit)?;
         let Some((bodies, writes)) = prepared else {
             return Ok(None);
         };
@@ -821,8 +866,15 @@ where
         maximum: usize,
     ) -> Result<Option<PublishedMaterialTransfer<'front>>> {
         let selected = self.admitted_rule_action(front, &settled)?;
+        let stock = self
+            .commands
+            .stage
+            .as_ref()
+            .map(|stage| stage.indexed_state_root_fields(self.control))
+            .transpose()?
+            .map(|fields| fields.agent_resources);
         let Some((bodies, writes)) =
-            self.prepare_material_transfer(selected, maximum, |_, _| Ok(true))?
+            self.prepare_material_transfer(selected, stock, maximum, |_, _| Ok(true))?
         else {
             return Ok(None);
         };
@@ -896,6 +948,11 @@ where
         writes: Option<TransferWrites>,
         maximum: usize,
     ) -> Result<PublishedActionResult> {
+        let stocks = writes
+            .as_ref()
+            .and_then(|writes| writes.tariff_electricity)
+            .map(|electricity| self.prepare_material_tariff(event.value(), electricity, maximum))
+            .transpose()?;
         let control = self.control;
         let stage = self
             .commands
@@ -922,6 +979,7 @@ where
             action_id,
             event,
             kind,
+            stocks,
             |body| {
                 if let Some(writes) = writes {
                     writes.apply(materials, agents, transit);
@@ -934,9 +992,69 @@ where
         Ok(PublishedActionResult { id, index })
     }
 
+    fn prepare_material_tariff(
+        &self,
+        event: &DomainEvent,
+        electricity: i64,
+        maximum: usize,
+    ) -> Result<PreparedNativeActorStocks> {
+        let stage = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted material transfer Stage");
+        let rows = stage
+            .indexed_state_root_fields(self.control)?
+            .agent_resources;
+        self.control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|tx| {
+                ctx.contribute(|ctx| {
+                    ctx.charge_work(4, size_of::<TransitStartReplay<'_>>() as u64)?;
+                    let original = TransitStartReplay::from_event(event).ok_or_else(invalid)?;
+                    let id = original.actor;
+                    let (stock, data, before) = if let Some(current) = staged_stock(rows, id, ctx)?
+                    {
+                        ctx.charge_work(4, 2 * size_of::<(ResourceKind, i64)>() as u64)?;
+                        (
+                            &current.resources,
+                            None,
+                            current.resources.get(ResourceKind::Electricity),
+                        )
+                    } else {
+                        let stock = self.agents.resources(id, ctx)?.ok_or_else(invalid)?;
+                        let data = self
+                            .agents
+                            .actor_stock_override(id, ResourceKind::Data, ctx)?;
+                        (stock, data, self.agents.build_actor_electricity(id, ctx)?)
+                    };
+                    if before.checked_sub(original.tariff) != Some(electricity) {
+                        return Err(invalid());
+                    }
+                    stage.prepare_native_transit_stock(
+                        tx.guard(),
+                        NativeTransitTariff {
+                            original,
+                            stock: NativeActorStock {
+                                id,
+                                stock,
+                                kind: ResourceKind::Electricity,
+                                amount: electricity,
+                                other_edit: data.map(|data| (ResourceKind::Data, data)),
+                                last_active: self.clock.time(),
+                            },
+                        },
+                        maximum,
+                        ctx,
+                    )
+                })
+            })
+        })
+    }
+
     fn prepare_material_transfer(
         &self,
         envelope: &ActionEnvelope,
+        stock: Option<&BTreeMap<String, CommandAgentResourceUpdate>>,
         maximum: usize,
         admit: impl FnOnce(&TransferBodies, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<(TransferBodies, Option<TransferWrites>)>> {
@@ -951,6 +1069,7 @@ where
                 logistics: &self.transit,
                 materials: &self.materials,
                 actors: &self.agents,
+                stock,
                 ctx,
             };
             let admission =
