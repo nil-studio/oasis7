@@ -9,18 +9,22 @@ use oasis7_cas::{
     archive_manifest::{ArchiveManifestV1, ArchiveSegmentV1, WalOriginalV1},
     cold_wal_bundle::seal_wal_segment_to_cas,
 };
-use oasis7_formal_protocol::incremental_value::ValueIoBudget;
+use oasis7_formal_protocol::{
+    incremental_state::{MerkleNodeReader, StateScanBudget},
+    incremental_value::{ValueIoBudget, ValueNodeReader, ValueTreeError},
+};
 use oasis7_proto::{memory_budget::MemoryBudget, orthogonal_intent::BlobRefList};
 use oasis7_wasm_abi::{CanonicalCborWorkV1, ModuleCallErrorCode, ModuleCallFailure};
 use oasis7_world_state::{
     control_page_cbor::StageS1OriginalWrite,
+    snapshot_view::{CheckpointNamespacePrefix, CheckpointNamespacePrefixWork, SnapshotView},
     world_event::{WorldEvent, WorldEventBody},
 };
 use std::{
     fs,
     io::Read,
     path::{Path, PathBuf},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{Arc, atomic::{AtomicU64, Ordering}},
 };
 
 const LIMITS: StageS1OriginalLimits = StageS1OriginalLimits {
@@ -104,6 +108,101 @@ fn restore_checkpoint_roots(
     let mut bytes = Vec::new();
     output.read_to_end(&mut bytes).unwrap();
     RootSetV1::from_canonical_bytes(&bytes).unwrap()
+}
+
+struct EmptyNamespacePages(MemoryBudget);
+
+impl MerkleNodeReader for EmptyNamespacePages {
+    type Node = Vec<u8>;
+
+    fn allocation_budget(&self) -> Option<&MemoryBudget> {
+        Some(&self.0)
+    }
+
+    fn allocation_class(&self) -> Option<MemoryClass> {
+        Some(MemoryClass::Ordinary)
+    }
+
+    fn read_node(&self, _: &str, _: usize) -> Result<Option<Self::Node>, String> {
+        Ok(None)
+    }
+}
+
+impl ValueNodeReader for EmptyNamespacePages {
+    fn read_node(
+        &self,
+        _: &[u8; 32],
+        _: usize,
+        _: &MemoryBudget,
+        _: MemoryClass,
+    ) -> Result<Arc<ReservedValue<Vec<u8>>>, ValueTreeError> {
+        Err(ValueTreeError::Invalid("unexpected page in empty namespace"))
+    }
+}
+
+impl ValueNodeWriter for EmptyNamespacePages {
+    fn put_node(&mut self, _: [u8; 32], _: ReservedValue<Vec<u8>>) -> Result<(), ValueTreeError> {
+        panic!("empty namespace did not have any physical pages")
+    }
+}
+
+fn retain_terminal_namespace<C: FnMut() -> bool>(
+    store: &LocalCasStore,
+    directory: &Path,
+    roots: &RootSetV1,
+    memory: &MemoryBudget,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> (blake3::Hash, CheckpointNamespacePrefix) {
+    let capture = memory.reserve(8192, MemoryClass::Ordinary).unwrap().retain(roots.clone());
+    let view = SnapshotView::new_bounded(
+        Arc::new(capture),
+        Arc::new(EmptyNamespacePages(memory.clone())),
+        ctx,
+    )
+    .unwrap();
+    let mut image_file = fs::OpenOptions::new()
+        .read(true).write(true).create_new(true)
+        .open(directory.join("latest-namespace"))
+        .unwrap();
+    let image = view
+        .export_checkpoint_namespace_prefix(
+            &mut image_file,
+            memory,
+            &mut CheckpointNamespacePrefixWork {
+                root_visits_remaining: 100_000,
+                root_bytes_remaining: 1 << 20,
+                state: StateScanBudget {
+                    nodes_remaining: 1024,
+                    read_bytes_remaining: 1 << 20,
+                    leaves_remaining: 16,
+                },
+                values: ValueIoBudget {
+                    nodes_remaining: 0,
+                    read_bytes_remaining: 0,
+                    write_bytes_remaining: 0,
+                },
+                max_logical_value_bytes: 1 << 20,
+                output_bytes_remaining: 1 << 20,
+            },
+            || false,
+        )
+        .unwrap();
+    let cid = store
+        .stage_checkpoint_file(
+            "archive",
+            "namespace-latest",
+            &mut image_file,
+            CheckpointExport {
+                world_id: &roots.world_id,
+                epoch: roots.height,
+                byte_len: image.byte_len,
+                blake3: image.blake3,
+                max_chunks: 1,
+            },
+            memory,
+        )
+        .unwrap();
+    (blake3::Hash::from_hex(cid).unwrap(), image)
 }
 
 #[test]
@@ -264,6 +363,7 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
     let manifest_cid = store
         .persist_archive_manifest("archive", &manifest, 3, &memory)
         .unwrap();
+    let (terminal_cid, terminal_image) = retain_terminal_namespace(&store, &root_path.0, &roots, &memory, &mut ctx);
     store.prune_orphan_blobs().unwrap();
     let store = LocalCasStore::new(store.root());
     let recovered_roots =
@@ -375,7 +475,7 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
 
     let inventory = boundary_source
         .unwrap()
-        .prepare_archive_inventory(manifest_cid, checkpoint_cids[3], &mut budget())
+        .prepare_archive_inventory(manifest_cid, *terminal_cid.as_bytes(), &mut budget())
         .unwrap();
     let named_inventory = root_path.0.join("wal/INVENTORY");
     let before = fs::read(&named_inventory).unwrap();
@@ -400,10 +500,50 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
         &mut ctx,
     )
     .unwrap();
-    assert_eq!(checked, endpoint);
+    assert_eq!(*checked.endpoint(), endpoint);
     assert!(check_work.frames < budget().frames);
     assert!(check_work.metadata_ops < budget().metadata_ops);
     assert_eq!(fs::read(&named_inventory).unwrap(), before);
+
+    let mut staged = fs::OpenOptions::new()
+        .read(true).write(true).create_new(true)
+        .open(root_path.0.join("staged-terminal-namespace"))
+        .unwrap();
+    let mut pages = EmptyNamespacePages(memory.clone());
+    let selected = || ArchivedNamespaceCheckpoint {
+        pin_scope: "archive",
+        pin_shard: "namespace-latest",
+        checkpoint: PinnedCheckpoint {
+            world_id: &roots.world_id,
+            epoch: roots.height,
+            manifest_cid: terminal_cid,
+            max_bytes: terminal_image.byte_len,
+            max_chunks: 1,
+        },
+        image: &terminal_image,
+    };
+    let mut other = selected();
+    other.checkpoint.manifest_cid = blake3::Hash::from_bytes(checkpoint_cids[3]);
+    let remaining = physical_bytes;
+    assert!(checked.restore_latest_namespace(other, &mut staged, &mut pages, &mut physical_bytes, &mut ctx).is_err());
+    assert_eq!(physical_bytes, remaining);
+    assert_eq!(staged.metadata().unwrap().len(), 0);
+
+    let wrong_image = CheckpointNamespacePrefix {
+        byte_len: terminal_image.byte_len,
+        blake3: terminal_image.blake3,
+        root_set_digest: blake3::hash(b"different terminal RootSet"),
+    };
+    let mut other = selected();
+    other.image = &wrong_image;
+    assert!(checked.restore_latest_namespace(other, &mut staged, &mut pages, &mut physical_bytes, &mut ctx).is_err());
+    assert_eq!(physical_bytes, remaining);
+    assert_eq!(staged.metadata().unwrap().len(), 0);
+
+    let restored = checked.restore_latest_namespace(selected(), &mut staged, &mut pages, &mut physical_bytes, &mut ctx).unwrap();
+    assert_eq!(*restored, roots);
+    assert_eq!(staged.metadata().unwrap().len(), terminal_image.byte_len);
+    assert!(physical_bytes < remaining);
 
     let mut wrong_segments = manifest.segments().to_vec();
     wrong_segments[2].end_receipts_root = [99; 32];
