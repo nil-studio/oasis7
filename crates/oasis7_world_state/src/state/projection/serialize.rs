@@ -62,6 +62,7 @@ pub(super) fn serialize_world_state<S>(
     tick_material_replay: Option<&TickMaterialReplayFields<'_>>,
     tick_product_validation: Option<&LastProductValidationState>,
     tick_wars: Option<&TickWarFields<'_>>,
+    tick_alliances: Option<&TickAllianceRows<'_>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -605,6 +606,8 @@ where
         overlay.serialize_alliances(state, &mut output)?;
     } else if let Some(overlay) = alliance_war_overlay {
         overlay.serialize_alliances(state, &mut output)?;
+    } else if let Some(rows) = tick_alliances {
+        rows.serialize(state, &mut output)?;
     } else {
         output.serialize_field("alliances", &state.alliances)?;
     }
