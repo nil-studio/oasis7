@@ -1,6 +1,7 @@
 //! Authenticate sealed original records before isolated archive replay.
 use super::{
     anchored_writer::{AnchorRecoveryWork, AnchoredWriter, WalFence, WalScope},
+    archived_checkpoint_namespace::{ArchivedNamespaceCheckpoint, restore_archived_checkpoint_namespace},
     archive_inventory::ArchiveInventoryV2,
     archived_wal_scan::{ArchivedWalLink, ArchivedWalSegment, scan_archived_wal_segment_linked},
 };
@@ -8,12 +9,14 @@ use oasis7_cas::{
     CheckpointReadBudget, LocalCasStore, archive_manifest::ArchiveSegmentV1,
     cold_wal_bundle::stream_retained_cold_wal_bundle,
 };
-use oasis7_formal_protocol::incremental_execution::{ExecutionError, RootSetV1};
-use oasis7_proto::{memory_budget::MemoryClass, world_error::WorldError};
+use oasis7_formal_protocol::{
+    incremental_execution::{ExecutionError, RootSetV1}, incremental_value::ValueNodeWriter,
+};
+use oasis7_proto::{memory_budget::{MemoryClass, ReservedValue}, world_error::WorldError};
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, StageS1OriginalExpectation, StageS1OriginalLimits, StageS1OriginalRecord,
 };
-use std::{io, ops::RangeInclusive};
+use std::{fs::File, io, ops::RangeInclusive};
 
 /// The exact manifest selected by the caller's trusted archive authority.
 pub struct ArchivedOriginalSelection<'a> {
@@ -61,6 +64,44 @@ pub struct ArchivedOriginalEndpoint {
     pub receipts_root: [u8; 32],
 }
 
+/// One archive selection checked against its actual live WAL boundary.
+// dark: #8601
+pub struct CheckedRetainedArchive<'archive> {
+    store: &'archive LocalCasStore,
+    pin_scope: &'archive str,
+    world: &'archive str,
+    checkpoint_cid: [u8; 32],
+    endpoint: ArchivedOriginalEndpoint,
+}
+
+impl CheckedRetainedArchive<'_> {
+    pub fn endpoint(&self) -> &ArchivedOriginalEndpoint {
+        &self.endpoint
+    }
+
+    /// Restore the same archive's terminal namespace to private staging. The
+    /// checked WAL RootSet binds the original image before pages reach the sink.
+    pub fn restore_latest_namespace<C: FnMut() -> bool>(
+        &self,
+        selected: ArchivedNamespaceCheckpoint<'_>,
+        scratch: &mut File,
+        pages: &mut impl ValueNodeWriter,
+        physical_bytes: &mut u64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<ReservedValue<RootSetV1>, WorldError> {
+        let bytes = 4 * 32 + 2 * (self.pin_scope.len() + self.world.len());
+        ctx.charge_work(4, bytes as u64).map_err(io::Error::other)?;
+        if selected.pin_scope != self.pin_scope
+            || selected.checkpoint.world_id != self.world
+            || selected.checkpoint.manifest_cid.as_bytes() != &self.checkpoint_cid
+            || selected.image.root_set_digest.as_bytes() != &self.endpoint.canonical_roots_digest
+        {
+            return Err(invalid("latest checkpoint disagrees with the retained WAL endpoint").into());
+        }
+        restore_archived_checkpoint_namespace(self.store, selected, scratch, pages, physical_bytes, ctx)
+    }
+}
+
 struct ArchiveBoundary<'a> {
     ledger: [u8; 32],
     wal_link: ArchivedWalLink,
@@ -72,16 +113,17 @@ struct ArchiveBoundary<'a> {
 /// the live writer. This only reads evidence. The caller must still qualify the
 /// latest checkpoint and recheck the fence in any publication operation.
 // dark: #8601
-pub fn check_retained_archive_boundary<C: FnMut() -> bool>(
-    store: &LocalCasStore,
-    selection: ArchivedOriginalSelection<'_>,
-    parent: ArchivedOriginalParent<'_>,
+pub fn check_retained_archive_boundary<'archive, C: FnMut() -> bool>(
+    store: &'archive LocalCasStore,
+    selection: ArchivedOriginalSelection<'archive>,
+    parent: ArchivedOriginalParent<'archive>,
     live: LiveArchiveBoundary<'_, '_>,
     work: ArchivedOriginalWork<'_>,
     ctx: &mut ControlPageContext<'_, C>,
-) -> Result<ArchivedOriginalEndpoint, WorldError> {
+) -> Result<CheckedRetainedArchive<'archive>, WorldError> {
     let index = *selection.segments.end();
     let scope = selection.wal_scope;
+    let pin_scope = selection.pin_scope;
     ctx.charge_work(2, 2 * 32 + 2 * 8).map_err(io::Error::other)?;
     if live.inventory.archive_manifest_digest() != selection.manifest_cid
         || live.inventory.retired_up_to_index() != index
@@ -100,7 +142,7 @@ pub fn check_retained_archive_boundary<C: FnMut() -> bool>(
         ctx,
         |_, _| Ok(()),
     )?;
-    ctx.charge_work(5, 8 * 32 + 6 * 8)
+    ctx.charge_work(6, 8 * 32 + 6 * 8 + size_of::<CheckedRetainedArchive<'_>>() as u64)
         .map_err(io::Error::other)?;
     if !live.inventory.matches_replayed_prefix(
         scope,
@@ -113,7 +155,13 @@ pub fn check_retained_archive_boundary<C: FnMut() -> bool>(
     }
     live.writer
         .check_archive_boundary(live.inventory, work.frame_work, live.fence)?;
-    Ok(endpoint)
+    Ok(CheckedRetainedArchive {
+        store,
+        pin_scope,
+        world: &parent.roots.world_id,
+        checkpoint_cid: live.inventory.latest_checkpoint_cid(),
+        endpoint,
+    })
 }
 
 /// Read whole original segments selected by one authenticated retained manifest.
