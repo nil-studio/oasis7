@@ -56,29 +56,8 @@ fn select_census(
     meter: &mut Meter<'_>,
     funding: &mut Funding,
 ) -> Selected<Vec<PlannedCommand>> {
-    let registrations = facts.continuity.map(|state| &state.registrations);
-    let mut count = 0;
-    for delta in facts.read.staged_registrations(meter)? {
-        meter.charge(1, 0)?;
-        if matches!(delta.change, OrganizationRegistrationChange::Enable { .. }) {
-            count += 1;
-        }
-    }
-    let _fee = meter.reserve(
-        requested_btree_bytes::<&str, &OrganizationRegistrationV1>(count)
-            .ok_or_else(allocation_limit)?,
-    )?;
-    let mut staged = BTreeMap::new();
-    for delta in facts.read.staged_registrations(meter)? {
-        meter.charge(1, 0)?;
-        if let OrganizationRegistrationChange::Enable { registration, .. } = &delta.change {
-            let key = delta.organization_id.as_str();
-            meter.lookup(staged.len(), key.len())?;
-            staged.insert(key, registration.as_ref());
-        }
-    }
     let mut selected = Vec::new();
-    availability::for_each_effective(registrations, &staged, meter, |key, registration, meter| {
+    visit_registrations(facts.read, meter, |key, registration, meter| {
         if let Some((request, command)) = select(facts, key, registration, now, meter, funding)? {
             funding.add(
                 meter,
@@ -96,9 +75,44 @@ fn select_census(
                 .map_err(|_| allocation_limit())?;
             selected.push((registration.founder_id.clone(), request, command));
         }
-        Ok::<_, Failure>(false)
+        Ok(())
     })?;
     Ok(selected)
+}
+
+pub(in super::super) fn visit_registrations<'a>(
+    read: OrganizationAvailabilityRead<'a>,
+    meter: &mut Meter<'_>,
+    mut visit: impl FnMut(&'a str, &'a OrganizationRegistrationV1, &mut Meter<'_>) -> Selected<()>,
+) -> Selected<()> {
+    let registrations = read
+        .rules
+        .map(|rules| &rules.organization_continuity.registrations);
+    let mut count = 0;
+    for delta in read.staged_registrations(meter)? {
+        meter.charge(1, 0)?;
+        if matches!(delta.change, OrganizationRegistrationChange::Enable { .. }) {
+            count += 1;
+        }
+    }
+    let _fee = meter.reserve(
+        requested_btree_bytes::<&str, &OrganizationRegistrationV1>(count)
+            .ok_or_else(allocation_limit)?,
+    )?;
+    let mut staged = BTreeMap::new();
+    for delta in read.staged_registrations(meter)? {
+        meter.charge(1, 0)?;
+        if let OrganizationRegistrationChange::Enable { registration, .. } = &delta.change {
+            let key = delta.organization_id.as_str();
+            meter.lookup(staged.len(), key.len())?;
+            staged.insert(key, registration.as_ref());
+        }
+    }
+    availability::for_each_effective(registrations, &staged, meter, |key, registration, meter| {
+        visit(key, registration, meter)?;
+        Ok::<_, Failure>(false)
+    })?;
+    Ok(())
 }
 
 fn select(
