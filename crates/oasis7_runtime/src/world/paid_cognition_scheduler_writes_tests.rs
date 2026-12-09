@@ -27,7 +27,7 @@ use oasis7_world_incremental::{
 use oasis7_world_state::control_page_cbor::ControlPageError;
 use serde_json::json;
 
-fn world(positional: bool) -> World {
+pub(in crate::world) fn world(positional: bool) -> World {
     let lease = row("lease", "wake-lease", Some(1));
     let first = row("first", "wake-first", Some(1));
     let live = row("live", "wake-live", None);
