@@ -171,9 +171,13 @@ fn admit_policy(
     }
     let map_work = mul(add(map_entries, 1)?, add(text, 1)?)?;
     let signer_work = mul(n, add(add(n, key_entries)?, 1)?)?;
-    charge(source, add(map_entries, signer_work)?, add(map_work, mul(signer_work, 64)?)?)?;
-    let tree = oasis7_proto::memory_budget::requested_btree_bytes::<&str, ()>(n)
-        .ok_or_else(overflow)?;
+    charge(
+        source,
+        add(map_entries, signer_work)?,
+        add(map_work, mul(signer_work, 64)?)?,
+    )?;
+    let tree =
+        oasis7_proto::memory_budget::requested_btree_bytes::<&str, ()>(n).ok_or_else(overflow)?;
     // All current policy errors have fixed labels, bounded integer fields,
     // and borrowed account/slot/key text. Include geometric format capacity.
     let refusal = add(mul(text, 8)?, 4096)?;
@@ -193,20 +197,19 @@ impl NodeRuntime {
         cancelled: &mut dyn FnMut() -> bool,
     ) -> Result<(), QualificationError> {
         let maximum = self.config.max_consensus_action_payload_bytes;
-        let typed = decode_paid_native_catalog_v1(
-            raw,
-            &self.memory_budget,
-            work,
-            cancelled,
-            maximum,
-        )
-        .map_err(QualificationError::Decode)?;
+        let typed =
+            decode_paid_native_catalog_v1(raw, &self.memory_budget, work, cancelled, maximum)
+                .map_err(QualificationError::Decode)?;
         let envelope = typed.value();
         let ConsensusActionPayloadBody::RuntimeAction { action } = &envelope.body else {
-            return Err(QualificationError::Work(WorkError::Invalid("Main Token runtime body required")));
+            return Err(QualificationError::Work(WorkError::Invalid(
+                "Main Token runtime body required",
+            )));
         };
         let Some(ConsensusActionAuthEnvelope::MainTokenAction(proof)) = &envelope.auth else {
-            return Err(QualificationError::Work(WorkError::Invalid("Main Token proof required")));
+            return Err(QualificationError::Work(WorkError::Invalid(
+                "Main Token proof required",
+            )));
         };
         self.qualify_typed_main_token_v1(action, proof, work, cancelled)
     }
@@ -239,8 +242,13 @@ impl NodeRuntime {
                 if message.capacity() > maximum_refusal {
                     return Err(QualificationError::Work(overflow()));
                 }
-                source.charge_work(1, message.len() as u64).map_err(QualificationError::Work)?;
-                Err(QualificationError::Policy(PolicyRefusal { message, _fee: fee }))
+                source
+                    .charge_work(1, message.len() as u64)
+                    .map_err(QualificationError::Work)?;
+                Err(QualificationError::Policy(PolicyRefusal {
+                    message,
+                    _fee: fee,
+                }))
             }
         }
     }
@@ -274,9 +282,11 @@ mod tests {
                 .verifying_key()
                 .to_bytes(),
         );
-        let action = Action::InitializeMainTokenGenesis { allocations: Vec::new() };
-        let proof = sign_main_token_runtime_action_auth(&action, "controller", &public, &private)
-            .unwrap();
+        let action = Action::InitializeMainTokenGenesis {
+            allocations: Vec::new(),
+        };
+        let proof =
+            sign_main_token_runtime_action_auth(&action, "controller", &public, &private).unwrap();
         let envelope = RuntimePayloadProjectionV1::from_runtime_action_with_auth(
             action,
             ConsensusActionAuthEnvelope::MainTokenAction(proof),
@@ -308,7 +318,9 @@ mod tests {
         let runtime = NodeRuntime::new_with_memory_budget(config.clone(), pool.clone());
         let original = raw(&bytes, &pool);
         let mut work = allowance();
-        runtime.qualify_paid_main_token_v1(&original, &mut work, &mut || false).unwrap();
+        runtime
+            .qualify_paid_main_token_v1(&original, &mut work, &mut || false)
+            .unwrap();
         assert!(work.visits_remaining < allowance().visits_remaining);
         assert_eq!(pool.used(), original.reserved_bytes());
         let foreign = MemoryBudget::new(16 << 20, 0).unwrap();
@@ -319,13 +331,23 @@ mod tests {
         ));
         drop(other);
         assert_eq!(foreign.used(), 0);
-        assert!(runtime.qualify_paid_main_token_v1(&original, &mut allowance(), &mut || true).is_err());
+        assert!(
+            runtime
+                .qualify_paid_main_token_v1(&original, &mut allowance(), &mut || true)
+                .is_err()
+        );
         assert_eq!(pool.used(), original.reserved_bytes());
         let mut wrong = config;
-        wrong.main_token_controller_binding.genesis_controller_account_id = "other".into();
+        wrong
+            .main_token_controller_binding
+            .genesis_controller_account_id = "other".into();
         let denied = NodeRuntime::new_with_memory_budget(wrong, pool.clone());
-        let error = denied.qualify_paid_main_token_v1(&original, &mut allowance(), &mut || false).unwrap_err();
-        let QualificationError::Policy(refusal) = error else { panic!("expected policy refusal") };
+        let error = denied
+            .qualify_paid_main_token_v1(&original, &mut allowance(), &mut || false)
+            .unwrap_err();
+        let QualificationError::Policy(refusal) = error else {
+            panic!("expected policy refusal")
+        };
         assert!(refusal.message.contains("genesis controller slot"));
         assert!(pool.used() > original.reserved_bytes());
         drop(refusal);
@@ -341,7 +363,11 @@ mod tests {
             let success = result.is_ok();
             drop(result);
             assert_eq!(candidate.used(), input.reserved_bytes());
-            if success { high = n; } else { low = n + 1; }
+            if success {
+                high = n;
+            } else {
+                low = n + 1;
+            }
         }
         assert!(low > bytes.len());
         for (limit, expected) in [(low - 1, false), (low, true)] {
