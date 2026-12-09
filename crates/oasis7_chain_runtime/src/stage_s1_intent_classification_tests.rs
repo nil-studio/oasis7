@@ -730,7 +730,11 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
     drop(lease);
     assert_eq!(memory.used(), baseline);
     assert_eq!(scope.expire(601).unwrap(), 1);
-    assert_eq!(store.prune_orphan_blobs().unwrap(), 1);
+    assert_eq!(
+        store.prune_orphan_blobs().unwrap(),
+        u64::from(item.byte_len)
+    );
+    assert!(!store.has(&cid).unwrap());
 
     scope.require_recovery();
     for (sequence, expiry) in [(1, 1), (2, 1)] {
