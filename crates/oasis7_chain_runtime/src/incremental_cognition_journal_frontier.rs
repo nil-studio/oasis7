@@ -113,11 +113,16 @@ pub fn prepare_cognition_journal_frontier_v2<K: MerkleNodeReader, C: FnMut() -> 
 pub struct PreparedCognitionExpiryJournalFrontierV2<'a> {
     frontier: ReservedValue<PreparedCognitionJournalFrontierV2>,
     lifecycle: &'a ReservedValue<CognitionLifecycleQualificationV2>,
+    append: &'a ReservedValue<CognitionJournalAppendV1>,
 }
 
 impl PreparedCognitionExpiryJournalFrontierV2<'_> {
     pub fn frontier(&self) -> &ReservedValue<PreparedCognitionJournalFrontierV2> {
         &self.frontier
+    }
+
+    pub(super) fn append(&self) -> &ReservedValue<CognitionJournalAppendV1> {
+        self.append
     }
 
     pub fn unchanged_lifecycle<K: MerkleNodeReader>(
@@ -138,10 +143,12 @@ pub fn prepare_cognition_expiry_journal_frontier_v2<'a, K: MerkleNodeReader, C: 
     cancelled: C,
 ) -> Result<PreparedCognitionExpiryJournalFrontierV2<'a>, WorldFieldOverlayErrorV1> {
     let lifecycle = request.parent.lifecycle();
+    let append = request.append;
     let frontier = prepare_journal_frontier(request, transaction, source, work, cancelled, true)?;
     Ok(PreparedCognitionExpiryJournalFrontierV2 {
         frontier,
         lifecycle,
+        append,
     })
 }
 
