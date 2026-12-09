@@ -52,7 +52,9 @@ enum Domain {
 impl Domain {
     fn has_cause(self, event: &WorldEvent) -> bool {
         match self {
-            Self::ModuleInstance(action_id) | Self::Rule(action_id) | Self::ActionOverride(action_id) => {
+            Self::ModuleInstance(action_id)
+            | Self::Rule(action_id)
+            | Self::ActionOverride(action_id) => {
                 event.caused_by == Some(CausedBy::Action(action_id))
             }
             Self::Ordinary | Self::Charge => event.caused_by.is_none(),
@@ -189,7 +191,13 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        self.append_owned_module_event(io, event, Domain::Rule(action_id), |_, _| Ok(()), |_, _| Ok(()))
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::Rule(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
     }
 
     pub(super) fn append_indexed_action_override<R, W, C>(
@@ -203,7 +211,13 @@ impl TrustedCommandStage<'_> {
         W: ValueNodeWriter,
         C: FnMut() -> bool,
     {
-        self.append_owned_module_event(io, event, Domain::ActionOverride(action_id), |_, _| Ok(()))
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::ActionOverride(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
     }
 
     fn append_owned_module_event<R, W, C>(
