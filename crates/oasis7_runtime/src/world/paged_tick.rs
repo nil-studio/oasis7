@@ -16,8 +16,8 @@ use oasis7_formal_protocol::{
 };
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
 use oasis7_world_state::control_page_cbor::{
-    ControlPageContext, consume_indexed_action_front, read_action_owner_metadata,
-    read_effect_owner_metadata,
+    ControlPageContext, OwnedTickEnvelope, consume_indexed_action_front,
+    read_action_owner_metadata, read_effect_owner_metadata,
 };
 use std::{mem::size_of, sync::Arc};
 
