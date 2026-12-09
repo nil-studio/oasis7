@@ -491,6 +491,30 @@ print(f'test result: ok. {count} passed; 0 failed; 0 ignored; 0 measured; 1 filt
         report = command.evidence(['bash', './scripts/lint-skills.sh'], 'Ran 13 tests in 0.3s\nOK\n', 0, 'baseline')
         self.assertEqual((report['tests_executed'], report['business_tests_executed']), (13, 0))
 
+    def test_baseline_committed_whitespace_evidence_is_bound_to_the_driver_and_range(self):
+        driver = Path('/repo/scripts/ci-tests.sh')
+        base, head = 'a' * 40, 'b' * 40
+        common = [['./scripts/' + name] for name in (
+            'tests/unified-world-code-terminology-scan.test.sh', 'doc-governance-check.sh',
+            'lint-skills.sh', 'check-windows-paths.sh', 'check-script-executable-bits.sh',
+            'check-ci-scope-paths.py', 'tests/check-governance-hygiene.test.py',
+            'validate-codex-agent-config.py',
+        )]
+        common += [['git', 'diff', '--check', '--no-ext-diff', '--no-textconv', '--cached'],
+                   ['git', 'diff', '--check', '--no-ext-diff', '--no-textconv'],
+                   ['python3', '-']]
+        helper = str(driver.with_name('check-governance-hygiene-whitespace.py'))
+        for committed, valid in (
+            (['git', 'diff', '--check', base, head], True),
+            (['/tools/bin/python3.13', '-I', helper, base, head], True),
+            (['python3', '-I', '/other/' + Path(helper).name, base, head], False),
+            (['python3', '-I', helper, head, base], False),
+            (['python3', helper, base, head], False),
+        ):
+            with self.subTest(command=committed):
+                records = [{'argv': argv} for argv in [*common, committed]]
+                self.assertEqual(entry.baseline_complete(records, base, head, driver), valid)
+
 
 class Entry(GitFixture):
     def setUp(self):
@@ -498,6 +522,8 @@ class Entry(GitFixture):
         # Real driver + real subprocess/receipt supervision, small fake
         # checkers for deterministic orchestration and failure injection.
         self.write('scripts/ci-tests.sh', (HERE / 'ci-tests.sh').read_text(), True)
+        checker = 'check-governance-hygiene-whitespace.py'
+        self.write('scripts/' + checker, (HERE / checker).read_text())
         self.write('scripts/viewer-dependency-preflight.sh', (HERE / 'viewer-dependency-preflight.sh').read_text(), True)
         self.write('scripts/find-python-with-module.sh', f'#!/bin/sh\nprintf "%s\\n" "{sys.executable}"\n', True)
         for name in ('tests/unified-world-code-terminology-scan.test.sh', 'doc-governance-check.sh', 'lint-skills.sh',

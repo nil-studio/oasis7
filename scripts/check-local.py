@@ -16,6 +16,7 @@ import math
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -674,7 +675,7 @@ def viewer_complete(commands, group, bindgen, *, viewer_tiers=None):
     return Counter(actual) == Counter(viewer_commands(group, bindgen, viewer_tiers=tiers))
 
 
-def baseline_complete(commands, base, head):
+def baseline_complete(commands, base, head, driver):
     # Fixed baseline dispatch is part of the quick contract. A partial driver
     # cannot report success merely because its remaining commands returned 0.
     actual = [item['argv'] for item in commands]
@@ -685,7 +686,14 @@ def baseline_complete(commands, base, head):
     for script in scripts:
         if not any(any(arg.endswith('/' + script) for arg in command) for command in actual):
             return False
-    return (any(command == ['git', 'diff', '--check', base, head] for command in actual)
+    committed_whitespace = ['-I', str(driver.with_name('check-governance-hygiene-whitespace.py')), base, head]
+    committed_complete = any(
+        command == ['git', 'diff', '--check', base, head]
+        or (command[1:] == committed_whitespace
+            and re.fullmatch(r'python(?:3(?:\.\d+)?)?', Path(command[0]).name))
+        for command in actual
+    )
+    return (committed_complete
             and any(command[:3] == ['git', 'diff', '--check'] and '--cached' in command for command in actual)
             and any(command == ['git', 'diff', '--check', '--no-ext-diff', '--no-textconv'] for command in actual)
             and any(len(command) == 2 and command[1] == '-' for command in actual))
@@ -895,7 +903,8 @@ def execute(root, args, result, directory, env):
         if any(item['status'] != 'passed' for item in commands) or not known:
             group.update(status='incomplete', reason='required command evidence failed, skipped or unknown')
             raise Failed(f'{group["name"]}: incomplete command evidence')
-        if group['name'] == 'baseline' and not baseline_complete(commands, result['base_sha'], result['source_sha']):
+        if group['name'] == 'baseline' and not baseline_complete(
+                commands, result['base_sha'], result['source_sha'], driver):
             group.update(status='incomplete', reason='baseline command inventory is incomplete')
             raise Failed('baseline did not execute its complete input/check inventory')
         if group['name'] == 'workspace_support' and not support_complete(
