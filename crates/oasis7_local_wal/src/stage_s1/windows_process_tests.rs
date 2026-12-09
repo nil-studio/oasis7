@@ -179,7 +179,7 @@ fn windows_identity_and_known_metadata_never_heal_or_grant_two_writers() {
     .unwrap();
     assert_eq!(identity.len(), if cfg!(windows) { 24 } else { 8 });
     assert_eq!(&binding[..4], if cfg!(windows) { b"O7F2" } else { b"O7F1" });
-    assert_eq!(&binding[4..4 + identity.len()], identity);
+    assert_eq!(&binding[4..4 + identity.len()], identity.as_slice());
     assert!(LocalFlockSequencer::acquire(&path).is_err());
     assert!(EpochFencedSequencer::acquire(&path.join("LEASE"), scope().wire, 0, 100).is_err());
     let renamed = fs::rename(path.join("LOCK"), path.join("moved"));
