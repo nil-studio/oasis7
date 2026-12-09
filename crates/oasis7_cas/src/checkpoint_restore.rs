@@ -12,7 +12,7 @@ use oasis7_proto::{
 use std::{
     collections::BTreeSet,
     fs::File,
-    io::{Seek, Write},
+    io::{self, Read, Seek, Write},
 };
 
 // O7 checkpoint manifests use the existing CBOR struct. Fixed field names,
@@ -20,6 +20,7 @@ use std::{
 // A row contains a <=41-byte epoch/index name, a 64-byte CID and a u64 size.
 const MANIFEST_HEADER_BOUND: usize = 512;
 const MANIFEST_ROW_BOUND: usize = 160;
+const CHECKPOINT_READ_SCRATCH_BYTES: usize = 128 * 1024;
 
 pub struct PinnedCheckpoint<'a> {
     pub world_id: &'a str,
@@ -81,12 +82,15 @@ impl LocalCasStore {
             .and_then(|n| n.checked_add(MANIFEST_HEADER_BOUND))
             .ok_or_else(|| invalid("checkpoint manifest bound overflow"))?;
         let _retention = self.lock_retention()?;
+        let _scratch = memory
+            .reserve(CHECKPOINT_READ_SCRATCH_BYTES, MemoryClass::Ordinary)
+            .map_err(|_| invalid("checkpoint restore read scratch exceeds memory budget"))?;
         let manifest_cid = checkpoint.manifest_cid.to_hex().to_string();
         let _metadata_memory = memory
             .reserve(maximum, MemoryClass::Ordinary)
             .map_err(|_| invalid("checkpoint restore manifest input exceeds memory budget"))?;
         let mut bytes = buffer(maximum)?;
-        let length = self.read_checkpoint_blob(&manifest_cid, &mut bytes)?;
+        let length = self.read_checkpoint_blob(&manifest_cid, &mut bytes, memory)?;
         let bytes = &bytes[..length];
         let manifest: SnapshotManifest = serde_cbor::from_slice(bytes)?;
         if manifest.world_id != checkpoint.world_id
@@ -127,7 +131,8 @@ impl LocalCasStore {
         let mut chunk_buffer = buffer(chunk_buffer_len)?;
 
         destination.rewind()?;
-        let restored = self.write_checkpoint_chunks(&manifest, &mut chunk_buffer, destination);
+        let restored =
+            self.write_checkpoint_chunks(&manifest, &mut chunk_buffer, destination, memory);
         match restored {
             Ok(blake3) => {
                 destination.rewind()?;
@@ -146,11 +151,12 @@ impl LocalCasStore {
         manifest: &SnapshotManifest,
         buffer: &mut [u8],
         destination: &mut File,
+        memory: &MemoryBudget,
     ) -> Result<blake3::Hash, WorldError> {
         let mut hash = blake3::Hasher::new();
         for chunk in &manifest.chunks {
             let content = &mut buffer[..chunk.size_bytes as usize];
-            if self.read_checkpoint_blob(&chunk.content_hash, content)? != content.len() {
+            if self.read_checkpoint_blob(&chunk.content_hash, content, memory)? != content.len() {
                 return Err(invalid("checkpoint chunk length differs from its manifest"));
             }
             hash.update(content);
@@ -163,15 +169,35 @@ impl LocalCasStore {
         Ok(digest)
     }
 
-    fn read_checkpoint_blob(&self, cid: &str, buffer: &mut [u8]) -> Result<usize, WorldError> {
-        let file =
+    fn read_checkpoint_blob(
+        &self,
+        cid: &str,
+        buffer: &mut [u8],
+        memory: &MemoryBudget,
+    ) -> Result<usize, WorldError> {
+        let mut file =
             open_existing_blob(&self.blob_path(cid)?)?.ok_or_else(|| WorldError::BlobNotFound {
                 content_hash: cid.to_owned(),
             })?;
+        let mut prefix = Vec::with_capacity(crate::COMPRESSED_BLOB_MAGIC.len());
+        (&mut file)
+            .take(crate::COMPRESSED_BLOB_MAGIC.len() as u64)
+            .read_to_end(&mut prefix)?;
+        let _decoder = if prefix == crate::COMPRESSED_BLOB_MAGIC {
+            let bytes = crate::verified_retention::PREPARATION_BYTES;
+            Some(
+                memory
+                    .reserve(bytes, MemoryClass::Ordinary)
+                    .map_err(|_| invalid("checkpoint compressed decoder exceeds memory budget"))?,
+            )
+        } else {
+            None
+        };
+        let source = io::Cursor::new(prefix).chain(file);
         let (length, _) = decode_local_blob_with(
             self.hash_algorithm(),
             cid,
-            file,
+            source,
             buffer.len(),
             // All current and legacy O7 checkpoint blobs use the local level-3 writer.
             Some(23),

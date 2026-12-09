@@ -2,7 +2,6 @@ use super::*;
 use crate::{BlobStore, CHECKPOINT_CHUNK_BYTES, CheckpointExport};
 use std::{
     fs::{self, OpenOptions},
-    io::Read,
     path::{Path, PathBuf},
 };
 
@@ -20,10 +19,16 @@ impl Fixture {
         fs::create_dir(&root).unwrap();
         let store = LocalCasStore::new(root.join("cas"));
         let mut input = vec![42; CHECKPOINT_CHUNK_BYTES];
-        input.extend_from_slice(b"original checkpoint suffix");
+        input.push(7);
         let path = root.join("source");
         fs::write(&path, &input).unwrap();
-        let memory = MemoryBudget::new(2 * CHECKPOINT_CHUNK_BYTES, 0).unwrap();
+        let memory = MemoryBudget::new(
+            2 * CHECKPOINT_CHUNK_BYTES
+                + CHECKPOINT_READ_SCRATCH_BYTES
+                + crate::verified_retention::PREPARATION_BYTES,
+            0,
+        )
+        .unwrap();
         let hash = store
             .stage_checkpoint_file(
                 "archive",
