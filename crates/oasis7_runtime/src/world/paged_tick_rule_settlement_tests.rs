@@ -223,6 +223,49 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
 }
 
 #[test]
+fn native_rule_denial_cannot_be_reused_as_factory_admission() {
+    use super::super::build_factory::tests::with_frame;
+
+    let mut world = World::new();
+    world.submit_action(Action::PauseFactoryProduction {
+        requester_agent_id: "operator".into(),
+        factory_id: "factory".into(),
+        reason: "pause".into(),
+    });
+    let treasury = world.state.resources.clone();
+    with_frame(
+        world,
+        || false,
+        |frame, _| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let denied = decision(front.original.id, RuleVerdict::Deny, -1, Vec::new());
+            let outcome = frame
+                .control
+                .with_io(|_, _, _, ctx| PaidRuleOutcome::from_decision_for_test(&denied, MAX, ctx))
+                .unwrap();
+            let terminal = frame
+                .settle_front_rule(&front, None, &outcome, &treasury, &[], MAX)
+                .unwrap();
+            let index = terminal.rejection.as_ref().unwrap().index;
+            let stage = frame.commands.stage.as_ref().unwrap();
+            let before = stage.private_event_count();
+            assert!(matches!(
+                stage.indexed_lifecycle_fields_for_test().2[index].body,
+                WorldEventBody::Domain(DomainEvent::ActionRejected {
+                    reason: RejectReason::RuleDenied { .. },
+                    ..
+                })
+            ));
+            assert!(matches!(
+                frame.publish_factory_service(&front, terminal, MAX),
+                Err(PagedActionError::Invalid("settled Rule action source"))
+            ));
+            assert_eq!(frame.commands.stage.as_ref().unwrap().private_event_count(), before);
+        },
+    );
+}
+
+#[test]
 fn missing_native_rule_module_preserves_the_business_error_and_aborts_the_fifo() {
     use super::super::build_factory::tests::with_frame;
     use crate::world::capability_authorization_command_stage::ModuleBusinessFailureView;

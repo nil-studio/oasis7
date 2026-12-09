@@ -23,8 +23,8 @@ pub(super) struct SettledRuleAction<'front> {
     front: &'front FrontData,
     guard: PreparedGuard,
     final_action: Option<OwnedTickEnvelope>,
-    pub(super) movement: Option<PreparedActorBody<'front>>,
-    pub(super) rejection: Option<PublishedActionResult>,
+    movement: Option<PreparedActorBody<'front>>,
+    rejection: Option<PublishedActionResult>,
 }
 
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
