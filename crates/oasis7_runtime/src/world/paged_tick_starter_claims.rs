@@ -34,6 +34,8 @@ use std::{collections::BTreeMap, mem::size_of};
 
 #[path = "paged_tick_claim_token_treasury.rs"]
 mod terminal_treasury;
+#[path = "paged_tick_claim_token_root.rs"]
+mod root;
 use terminal_treasury::OtherTreasuries;
 pub(super) use terminal_treasury::PreparedTerminalTokens;
 

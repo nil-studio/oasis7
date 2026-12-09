@@ -150,6 +150,7 @@ fn pay_material_replay<C: FnMut() -> bool>(
 pub(super) struct TickRootRows<'a, 'base> {
     pub(super) contracts: &'a ContractRows<'base>,
     pub(super) claims: &'a ClaimRows<'base>,
+    pub(super) claim_tokens: &'a super::starter_claims::StarterRows<'base>,
     pub(super) agents: &'a AgentRows<'base>,
     pub(super) materials: &'a MaterialRows<'base>,
     pub(super) transit: &'a TransitRows<'base>,
@@ -177,6 +178,7 @@ where
     let TickRootRows {
         contracts,
         claims,
+        claim_tokens,
         agents,
         materials,
         transit,
@@ -234,6 +236,7 @@ where
                     .map_or(fields.treasury, |(values, _)| values);
                 let contracts = contracts.project_contracts(&world.state, ctx)?;
                 let claims = claims.project(&world.state, maximum_projection, ctx)?;
+                let claim_tokens = claim_tokens.project(&world.state, maximum_projection, ctx)?;
                 let factories = factories.projection(ctx)?;
                 let modules = modules.projection(maximum_projection, ctx)?;
                 let meta_progress = meta_progress.project(&world.state, maximum_projection, ctx)?;
@@ -340,6 +343,9 @@ where
                 if let Some(claims) = &claims {
                     projection = projection.with_tick_claim_fields(claims.fields());
                 }
+                if let Some(claim_tokens) = &claim_tokens {
+                    projection = projection.with_tick_claim_tokens(claim_tokens.fields());
+                }
                 if let Some(product) = products.latest(&world.state, ctx)? {
                     projection = projection.with_tick_product_validation(product);
                 }
@@ -384,6 +390,7 @@ where
             TickRootRows {
                 contracts: &self.contracts,
                 claims: &self.claims,
+                claim_tokens: &self.starter_claims,
                 agents: &self.agents,
                 materials: &self.materials,
                 transit: &self.transit,

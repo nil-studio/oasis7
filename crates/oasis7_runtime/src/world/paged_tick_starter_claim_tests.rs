@@ -57,6 +57,9 @@ fn fixture(treasury: bool) -> World {
 #[test]
 fn paid_starter_uses_latest_treasury_supply_account_and_player_key_rows() {
     let mut source = fixture(true);
+    source.chain_resource_manifest.world_id = "starter-world".into();
+    source.chain_resource_manifest.chain_id = "starter-chain".into();
+    source.chain_resource_manifest.genesis_ref = Some("a".repeat(64));
     for action in [
         claim(" ", "", None),
         claim("unknown", "", None),
@@ -176,6 +179,10 @@ fn paid_starter_uses_latest_treasury_supply_account_and_player_key_rows() {
                     Ok(())
                 })
                 .unwrap();
+            assert_eq!(
+                &*frame.prefix_state_root(8 << 20).unwrap(),
+                &hot.current_state_root_hash().unwrap()
+            );
         },
     );
 }
