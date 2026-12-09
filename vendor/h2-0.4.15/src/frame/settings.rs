@@ -1,7 +1,7 @@
 use std::fmt;
 
 use crate::frame::{util, Error, Frame, FrameSize, Head, Kind, StreamId};
-use bytes::{BufMut, BytesMut};
+use bytes::BufMut;
 
 #[derive(Clone, Default, Eq, PartialEq)]
 pub struct Settings {
@@ -215,7 +215,7 @@ impl Settings {
         len
     }
 
-    pub fn encode(&self, dst: &mut BytesMut) {
+    pub fn encode<B: BufMut>(&self, dst: &mut B) {
         // Create & encode an appropriate frame head
         let head = Head::new(Kind::Settings, self.flags.into(), StreamId::zero());
         let payload_len = self.payload_len();
@@ -341,7 +341,7 @@ impl Setting {
         Setting::from_id(id, val)
     }
 
-    fn encode(&self, dst: &mut BytesMut) {
+    fn encode<B: BufMut>(&self, dst: &mut B) {
         use self::Setting::*;
 
         let (kind, val) = match *self {
