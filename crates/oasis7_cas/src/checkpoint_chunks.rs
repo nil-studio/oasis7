@@ -34,6 +34,7 @@ impl LocalCasStore {
     /// The budget pays for the reused input buffer. The caller's chunk limit
     /// bounds the manifest and pin metadata. Blob encoding uses the existing
     /// CAS codec and its separate workspace.
+    // dark: #8601
     pub fn stage_checkpoint_file(
         &self,
         scope: &str,
