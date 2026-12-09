@@ -113,15 +113,15 @@ fn accepted_original_front_all_variants_match_hot_and_publish_real_mailbox_mater
                     })
                     .unwrap();
                 let WorldEventBody::Domain(DomainEvent::ActionAccepted { action_kind, .. }) =
-                    &event.value().body
+                    &event.event.value().body
                 else {
                     panic!("Accepted body");
                 };
                 assert_ne!(action_kind, action_kind_label(&modified.envelope().action));
                 let expected = hot.journal.events.last().unwrap();
-                assert_eq!(&event.value().body, &expected.body);
+                assert_eq!(&event.event.value().body, &expected.body);
                 assert_eq!(
-                    event.value().caused_by,
+                    event.event.value().caused_by,
                     Some(CausedBy::Action(front.original.id))
                 );
                 frame
@@ -159,10 +159,7 @@ fn accepted_original_front_all_variants_match_hot_and_publish_real_mailbox_mater
 
 #[test]
 fn actual_paid_fee_reason_rejection_is_no_state_and_does_not_route_actor_mailbox() {
-    use crate::domains::monetary::StagedRuleFeeSettlement;
-    use crate::world::capability_authorization_command_stage::rule_fee::RuleFeeSettlementOutcome;
     use oasis7_agent_api::world_action::{MaterialLedgerId, ResourceKind};
-    use oasis7_domain_types::rule_settlement::RuleActionDisposition;
     let memory = MemoryBudget::new(128 << 20, 0).unwrap();
     let p = pages(&memory);
     let mut world = World::new();
@@ -202,30 +199,23 @@ fn actual_paid_fee_reason_rejection_is_no_state_and_does_not_route_actor_mailbox
     .unwrap();
     let mut frame = TickFrame::begin(&owner, &control).unwrap_or_else(|_| panic!("frame"));
     let front = frame.next_front(8 << 20).unwrap().unwrap();
-    let cost = crate::ResourceDelta {
-        entries: [(ResourceKind::Data, -1)].into_iter().collect(),
+    let decision = crate::RuleDecision {
+        action_id: front.original.id,
+        verdict: RuleVerdict::Allow,
+        override_action: None,
+        cost: crate::ResourceDelta { entries: [(ResourceKind::Data, -1)].into_iter().collect() },
+        notes: Vec::new(),
     };
-    let settlement = StagedRuleFeeSettlement {
-        general: &cost,
-        with_distance: &cost,
-        disposition: RuleActionDisposition::Accepted,
+    let outcome = frame.contribute(|ctx| Ok(PaidRuleOutcome::from_decision_for_test(&decision, 8 << 20, ctx)?)).unwrap();
+    let WorldEventBody::Domain(movement) = hot.action_to_event(&front.original).unwrap() else {
+        panic!("native movement outcome");
     };
-    frame.ensure_tick_journal_stage().unwrap();
-    let failure = match frame
-        .commands
-        .stage
-        .as_mut()
-        .unwrap()
-        .prepare_indexed_rule_fee(&control, &settlement, &owner_world(&owner).state.resources)
-        .unwrap()
-    {
-        RuleFeeSettlementOutcome::Insufficient(failure) => failure,
-        _ => panic!("actual zero treasury should reject cost"),
-    };
+    let failure = frame.apply_final_rule_fee(&front, None, &outcome, Some((front.original.id, &movement)), &owner_world(&owner).state.resources)
+        .unwrap().expect("actual zero treasury should reject cost");
     hot.append_event(
         WorldEventBody::Domain(DomainEvent::ActionRejected {
             action_id: front.original.id,
-            reason: failure.reason.clone(),
+            reason: failure.reason().clone(),
         }),
         Some(CausedBy::Action(front.original.id)),
     )
@@ -263,6 +253,42 @@ fn actual_paid_fee_reason_rejection_is_no_state_and_does_not_route_actor_mailbox
             hot.state.material_ledgers.get(&MaterialLedgerId::world())
         );
     });
+}
+
+#[test]
+fn same_pool_fee_refusal_and_prepared_outcome_cannot_be_reused_for_another_front() {
+    use super::super::build_factory::tests::with_frame;
+    use oasis7_agent_api::world_action::ResourceKind;
+
+    const CAP: usize = 1 << 20;
+    for reuse_fee in [true, false] {
+        let mut world = World::new();
+        world.state.resources.insert(ResourceKind::Data, 0);
+        for actor in ["original", "other"] {
+            world.submit_action(Action::QueryObservation { agent_id: actor.into() });
+        }
+        with_frame(world, || false, |frame, _| {
+            let front = frame.next_front(CAP).unwrap().unwrap();
+            let other = frame.next_front(CAP).unwrap().unwrap();
+            let decision = crate::RuleDecision {
+                action_id: front.original.id,
+                verdict: if reuse_fee { RuleVerdict::Allow } else { RuleVerdict::Deny },
+                override_action: None,
+                cost: crate::ResourceDelta { entries: [(ResourceKind::Data, -1)].into_iter().collect() },
+                notes: vec!["original rule reason".into()],
+            };
+            let outcome = frame.contribute(|ctx| Ok(PaidRuleOutcome::from_decision_for_test(&decision, CAP, ctx)?)).unwrap();
+            if reuse_fee {
+                let treasury = frame.base.state.resources.clone();
+                let failure = frame.apply_final_rule_fee(&front, None, &outcome, None, &treasury).unwrap().unwrap();
+                assert!(matches!(frame.prepare_fee_rejected(&other, &failure, CAP), Err(PagedActionError::Invalid("outcome fee rejection front or pool"))));
+            } else {
+                let accepted = frame.prepare_rule_denied(&front, &outcome, CAP).unwrap();
+                assert!(matches!(frame.publish_action_outcome(&other, accepted, CAP), Err(PagedActionError::Invalid("outcome original front"))));
+            }
+            assert_eq!(frame.commands.stage.as_ref().unwrap().private_event_count(), 0);
+        });
+    }
 }
 
 #[test]

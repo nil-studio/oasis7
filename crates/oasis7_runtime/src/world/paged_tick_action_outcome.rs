@@ -1,8 +1,6 @@
 //! Preserve the original action's Accepted and Rejected journal results.
-use super::{FrontData, TickFrame};
-use crate::world::capability_authorization_command_stage::{
-    rule_fee::PaidRuleFeeRejection, rule_phase::PaidRuleOutcome,
-};
+use super::{FrontData, TickFrame, rule_frame::FrontRuleFeeRejection};
+use crate::world::capability_authorization_command_stage::rule_phase::PaidRuleOutcome;
 use crate::world::{
     World, module_runtime_labels::action_kind_label, paged_actions::PagedActionError,
     step::ACCEPTED_ACTION_NOTE,
@@ -17,18 +15,24 @@ use oasis7_world_state::control_page_cbor::{
     WorldEventBodyParts,
 };
 
+/// An original outcome minted only by this Tick's native selectors.
+pub(super) struct PreparedActionOutcome<'a> {
+    front: &'a FrontData,
+    event: OwnedTickEvent,
+}
+
 impl<R, W, C> TickFrame<'_, '_, '_, '_, R, W, C>
 where
     R: MerkleNodeReader + ValueNodeReader + Send + Sync,
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    fn prepare_outcome(
+    fn prepare_outcome<'front>(
         &mut self,
-        front: &FrontData,
+        front: &'front FrontData,
         body: DomainEventParts<'_>,
         maximum: usize,
-    ) -> Result<OwnedTickEvent, PagedActionError> {
+    ) -> Result<PreparedActionOutcome<'front>, PagedActionError> {
         self.ensure_tick_journal_stage()?;
         let stage = self
             .commands
@@ -40,21 +44,22 @@ where
             caused_by: Some(&cause),
             ..stage.module_event_metadata()
         };
-        self.contribute(|ctx| {
+        let event = self.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             ctx.charge_work(1, 0)?;
             if !front.original.uses_budget(ctx.memory_budget()) {
                 return Err(PagedActionError::Invalid("outcome original pool"));
             }
             Ok(ctx.construct_tick_event_parts(meta, WorldEventBodyParts::Domain(body), maximum)?)
-        })
+        })?;
+        Ok(PreparedActionOutcome { front, event })
     }
 
-    pub(super) fn prepare_front_accepted(
+    pub(super) fn prepare_front_accepted<'front>(
         &mut self,
-        front: &FrontData,
+        front: &'front FrontData,
         maximum: usize,
-    ) -> Result<Option<OwnedTickEvent>, PagedActionError> {
+    ) -> Result<Option<PreparedActionOutcome<'front>>, PagedActionError> {
         let emit = self.contribute(|ctx| {
             ctx.qualify_owned_control_allocations()?;
             ctx.charge_work(3, 0)?;
@@ -81,16 +86,16 @@ where
         .map(Some)
     }
 
-    pub(super) fn prepare_fee_rejected(
+    pub(super) fn prepare_fee_rejected<'front>(
         &mut self,
-        front: &FrontData,
-        failure: &PaidRuleFeeRejection,
+        front: &'front FrontData,
+        failure: &FrontRuleFeeRejection<'_>,
         maximum: usize,
-    ) -> Result<OwnedTickEvent, PagedActionError> {
+    ) -> Result<PreparedActionOutcome<'front>, PagedActionError> {
         self.contribute(|ctx| {
             ctx.charge_work(1, 0)?;
-            if !failure._fee.uses_budget(ctx.memory_budget()) {
-                return Err(PagedActionError::Invalid("outcome fee rejection pool"));
+            if !failure.matches(front, ctx.memory_budget()) {
+                return Err(PagedActionError::Invalid("outcome fee rejection front or pool"));
             }
             Ok(())
         })?;
@@ -98,18 +103,18 @@ where
             front,
             DomainEventParts::ActionRejected {
                 action_id: front.original.id,
-                reason: RejectReasonParts::borrow_fields(&failure.reason),
+                reason: RejectReasonParts::borrow_fields(failure.reason()),
             },
             maximum,
         )
     }
 
-    pub(super) fn prepare_rule_denied(
+    pub(super) fn prepare_rule_denied<'front>(
         &mut self,
-        front: &FrontData,
+        front: &'front FrontData,
         outcome: &PaidRuleOutcome,
         maximum: usize,
-    ) -> Result<OwnedTickEvent, PagedActionError> {
+    ) -> Result<PreparedActionOutcome<'front>, PagedActionError> {
         self.contribute(|ctx| {
             ctx.charge_work(2, 0)?;
             if !outcome.uses_budget(ctx.memory_budget())
@@ -137,9 +142,16 @@ where
     pub(super) fn publish_action_outcome(
         &mut self,
         front: &FrontData,
-        event: OwnedTickEvent,
+        outcome: PreparedActionOutcome<'_>,
         maximum: usize,
     ) -> Result<u64, PagedActionError> {
+        self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            if !std::ptr::eq(outcome.front, front) {
+                return Err(PagedActionError::Invalid("outcome original front"));
+            }
+            Ok(())
+        })?;
         self.ensure_tick_journal_stage()?;
         let control = self.control;
         let stage = self
@@ -149,7 +161,7 @@ where
             .expect("admitted outcome Stage");
         let agents = &mut self.agents;
         let materials = &mut self.materials;
-        stage.append_indexed_action_outcome_using(control, front.original.id, event, |body| {
+        stage.append_indexed_action_outcome_using(control, front.original.id, outcome.event, |body| {
             let prepared = control.with_io(|tx, _, _, ctx| {
                 tx.contribute(|_| {
                     ctx.contribute(|ctx| {
