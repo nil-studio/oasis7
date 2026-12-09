@@ -422,6 +422,13 @@ where
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
+        self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            if !front.original.uses_budget(ctx.memory_budget()) {
+                return Err(PagedActionError::Invalid("tick Factory service original pool"));
+            }
+            Ok(())
+        })?;
         let Some((event, writes)) = self.prepare_factory_service(&front.original, maximum, admit)?
         else {
             return Ok(None);
