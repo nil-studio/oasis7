@@ -1,5 +1,8 @@
 //! Original Rule result and fee order at the private ordinary Tick FIFO.
-use super::{FrontData, PreparedActorBody, TickFrame, rule_frame::TickRulePrefix};
+use super::{
+    FrontData, TickFrame, action_outcome::PreparedActionOutcome, actor_dispatch::PreparedActorBody,
+    rule_frame::TickRulePrefix,
+};
 use crate::world::capability_authorization_command_stage::rule_phase::{
     PaidRuleOutcome, RulePhaseFailure,
 };
@@ -20,9 +23,9 @@ pub(super) struct PublishedRuleRejection {
     pub(super) index: usize,
 }
 
-pub(super) struct SettledRuleAction {
+pub(super) struct SettledRuleAction<'front> {
     pub(super) final_action: Option<OwnedTickEnvelope>,
-    pub(super) movement: Option<PreparedActorBody>,
+    pub(super) movement: Option<PreparedActorBody<'front>>,
     pub(super) rejection: Option<PublishedRuleRejection>,
 }
 
@@ -34,15 +37,15 @@ where
 {
     /// The caller supplies the actual qualified FIFO original and any native
     /// economy rewrite. The resulting envelope keeps the original action ID.
-    pub(super) fn run_and_settle_front_rule(
+    pub(super) fn run_and_settle_front_rule<'front>(
         &mut self,
-        front: &FrontData,
+        front: &'front FrontData,
         economy_resolution: Option<OwnedTickEnvelope>,
         prefix: TickRulePrefix<'_, C>,
         worker: &mut RawCommandWorker<'_>,
         forbidden_locations: &[String],
         maximum: usize,
-    ) -> Result<SettledRuleAction, RulePhaseFailure> {
+    ) -> Result<SettledRuleAction<'front>, RulePhaseFailure> {
         let treasury = prefix.treasury;
         let outcome = self.run_front_rule_phases(
             front,
@@ -61,15 +64,10 @@ where
         )?)
     }
 
-    fn publish_rule_rejection(
+    fn publish_rule_rejection<'front>(
         &mut self,
-        front: &FrontData,
-        build: impl FnOnce(
-            &mut Self,
-        ) -> Result<
-            oasis7_world_state::control_page_cbor::OwnedTickEvent,
-            PagedActionError,
-        >,
+        front: &'front FrontData,
+        build: impl FnOnce(&mut Self) -> Result<PreparedActionOutcome<'front>, PagedActionError>,
         maximum: usize,
     ) -> Result<PublishedRuleRejection, PagedActionError> {
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
@@ -86,15 +84,15 @@ where
         Ok(PublishedRuleRejection { event_id, index })
     }
 
-    fn settle_front_rule(
+    fn settle_front_rule<'front>(
         &mut self,
-        front: &FrontData,
+        front: &'front FrontData,
         economy_resolution: Option<OwnedTickEnvelope>,
         outcome: &PaidRuleOutcome,
         treasury: &BTreeMap<ResourceKind, i64>,
         forbidden_locations: &[String],
         maximum: usize,
-    ) -> Result<SettledRuleAction, PagedActionError> {
+    ) -> Result<SettledRuleAction<'front>, PagedActionError> {
         let final_action = self
             .prepare_final_rule_action(front, outcome, maximum)?
             .or(economy_resolution);
@@ -132,7 +130,9 @@ where
             front,
             final_action.as_ref(),
             outcome,
-            movement.as_ref().map(|body| (body.action_id, body.event())),
+            movement
+                .as_ref()
+                .map(|body| (front.original.id, body.event())),
             treasury,
         )?;
         if let Some(failure) = fee_rejection {
