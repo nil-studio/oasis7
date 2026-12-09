@@ -43,6 +43,13 @@ impl PreparedExpiryJournalLinks<'_> {
             .event(index)
     }
 
+    pub(in crate::world) fn require_native_finality<C: FnMut() -> bool>(
+        &self,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<()> {
+        require_native_finality(self.binding, ctx)
+    }
+
     pub(in crate::world) fn append_count(&self) -> usize {
         self.links.links.len()
     }
@@ -146,6 +153,36 @@ where
             }))
         })
     })
+}
+
+fn require_native_finality<C: FnMut() -> bool>(
+    binding: RuntimeBinding<'_>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<()> {
+    use serde_json::Value;
+    ctx.charge_work(1, 0)?;
+    let hash = match binding.finality_block_hash {
+        None | Some(Value::Null) => None,
+        Some(Value::String(hash)) => Some(hash.as_str()),
+        Some(_) => {
+            return Err(PagedActionError::Invalid(
+                "Cognition Journal finality binding",
+            ));
+        }
+    };
+    let status = binding.finality_status;
+    let bytes = status
+        .len()
+        .checked_mul(4)
+        .and_then(|n| n.checked_add(hash.map_or(0, str::len)))
+        .ok_or(PagedActionError::Invalid(CAPACITY))?;
+    ctx.charge_work(8, bytes as u64)?;
+    if !crate::cognition::finality_binding_is_legal(status, hash) {
+        return Err(PagedActionError::Invalid(
+            "Cognition Journal finality binding",
+        ));
+    }
+    Ok(())
 }
 
 fn read_journal_binding<'a, C: FnMut() -> bool>(
