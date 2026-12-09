@@ -4,7 +4,8 @@ use super::signed::{core_budget, facts, put};
 use super::*;
 use oasis7_chain_runtime::incremental_cognition_history_store::{
     CognitionJournalFrontierReadV2, CognitionJournalFrontierRequestV2,
-    CognitionJournalFrontierWorkV2, prepare_cognition_journal_frontier_v2,
+    CognitionJournalFrontierWorkV2, contribute_cognition_journal_current_head_v2,
+    prepare_cognition_journal_frontier_v2,
 };
 use oasis7_formal_protocol::{
     controlled_authority::formal,
@@ -18,8 +19,6 @@ use oasis7_formal_protocol::{
     incremental_state::StateNamespaceV1,
 };
 use oasis7_world_incremental::{
-    incremental_cognition_control_overlay::{CognitionControlValueV1, change_cognition_control_v1},
-    incremental_cognition_fields::CognitionControlFieldV1,
     incremental_cognition_history_cbor::*,
     incremental_cognition_history_hash_outboard::*,
     incremental_cognition_lifecycle_index_v2::*,
@@ -342,7 +341,7 @@ pub(super) fn append_two_events(
     .unwrap();
     assert_eq!(append.rows().len(), 2);
     assert_eq!(append.index().record_count(), 2);
-    let open_candidate = || {
+    let open_candidate = |max_writes| {
         ExecutionTransaction::begin(
             ExecutionParent {
                 roots: verification_parent.roots.clone(),
@@ -354,14 +353,14 @@ pub(super) fn append_two_events(
             memory,
             TransactionLimits {
                 max_reads: 4,
-                max_writes: 2,
+                max_writes,
                 max_facts: 4,
                 max_pending_node_bytes: 4 << 20,
             },
         )
         .unwrap()
     };
-    let mut twin = open_candidate();
+    let mut twin = open_candidate(2);
     let twin_guard = twin.guard();
     let mut frontier_source = CognitionJournalFrontierReadV2 {
         objects,
@@ -402,7 +401,7 @@ pub(super) fn append_two_events(
         &unlinked[1],
     );
     unlinked[1]["event_digest"] = serde_json::json!(digest);
-    let mut unlinked_tx = open_candidate();
+    let mut unlinked_tx = open_candidate(2);
     let guard = unlinked_tx.guard();
     let unlinked_append = contribute_cognition_journal_append_v1(
         CognitionJournalAppendRequestV1 {
@@ -466,6 +465,95 @@ pub(super) fn append_two_events(
     assert_eq!(parent.frontier().body_bytes(), 0);
     drop(unlinked_append);
     drop(unlinked_tx);
+
+    // The separate overlay can fund one actual Current control write.
+    // Its valid originals and frontier are acquired in that exact operation.
+    let mut limited = open_candidate(1);
+    let guard = limited.guard();
+    let limited_append = contribute_cognition_journal_append_v1(
+        CognitionJournalAppendRequestV1 {
+            records: &journal_records(&events),
+            parent_view: view,
+            parent_current: &parent_binding,
+            parent_index: &journal,
+            guard: &guard,
+            live: &fence,
+        },
+        &mut limited,
+        &mut read,
+        &mut write,
+        &mut CognitionHistoryWriteContextV1::new(
+            memory,
+            CanonicalCborWorkV1 {
+                visits_remaining: 100000,
+                bytes_remaining: 16 << 20,
+                max_depth: 16,
+                max_map_keys: 64,
+                max_key_bytes: 4096,
+            },
+            2,
+            || false,
+        ),
+        &mut CognitionHistoryObjectSinkV1 {
+            objects,
+            io: &mut *frontier_source.io,
+            cancelled: || false,
+        },
+        &mut index_work(),
+    )
+    .unwrap()
+    .unwrap();
+    let guard = limited.guard();
+    let limited_frontier = prepare_cognition_journal_frontier_v2(
+        CognitionJournalFrontierRequestV2 {
+            parent: &parent,
+            append: &limited_append,
+            guard: &guard,
+            live: &fence,
+        },
+        &mut limited,
+        &mut frontier_source,
+        &mut CognitionJournalFrontierWorkV2 {
+            cbor: cbor_work(),
+            head: hash_work(),
+        },
+        || false,
+    )
+    .unwrap();
+    let guard = limited.guard();
+    let refused = contribute_cognition_journal_current_head_v2(
+        &limited_frontier,
+        &mut WorldFieldOverlayContextV1 {
+            transaction: &mut limited,
+            values: ValueReadContext {
+                source: &values,
+                memory,
+                class: MemoryClass::Ordinary,
+                io: &mut *read.values.io,
+            },
+            key_work: &mut *read.key_work,
+            semantic_bytes: 4096,
+            record_bytes: 8192,
+            take_state_error: || state.take_read_error().map(state_error),
+            cancelled: || false,
+        },
+        &mut write,
+        &guard,
+        &fence,
+    );
+    assert!(matches!(
+        refused,
+        Err(WorldFieldOverlayErrorV1::Execution(
+            ExecutionError::ResourceLimited("write-set entries")
+        ))
+    ));
+    assert!(matches!(
+        limited.contribute::<(), ExecutionError>(|_| panic!("partial Current head accepted work")),
+        Err(ExecutionError::Aborted)
+    ));
+    drop(limited_frontier);
+    drop(limited_append);
+    drop(limited);
 
     let guard = tx.guard();
     let frontier = prepare_cognition_journal_frontier_v2(
@@ -551,56 +639,36 @@ pub(super) fn append_two_events(
         || false,
     )
     .unwrap();
-    drop(frontier);
-    let before_digest = format!(
-        "blake3:{}",
-        blake3::Hash::from(view.manifest().heads[0].digest.unwrap()).to_hex()
-    );
-    let after_digest = format!("blake3:{}", blake3::Hash::from(digest).to_hex());
-    for (field, change) in [
-        (
-            CognitionControlFieldV1::JournalHeadSeq,
-            (
-                CognitionControlValueV1::Unsigned(0),
-                CognitionControlValueV1::Unsigned(2),
-            ),
-        ),
-        (
-            CognitionControlFieldV1::JournalHeadDigest,
-            (
-                CognitionControlValueV1::Text(before_digest.as_str()),
-                CognitionControlValueV1::Text(after_digest.as_str()),
-            ),
-        ),
-    ] {
-        let guard = tx.guard();
-        change_cognition_control_v1(
-            field,
-            change,
-            &mut WorldFieldOverlayContextV1 {
-                transaction: &mut tx,
-                values: ValueReadContext {
-                    source: &values,
-                    memory,
-                    class: MemoryClass::Ordinary,
-                    io: &mut *read.values.io,
-                },
-                key_work: &mut *read.key_work,
-                semantic_bytes: 4096,
-                record_bytes: 8192,
-                take_state_error: || state.take_read_error().map(state_error),
-                cancelled: || false,
+    let guard = tx.guard();
+    let current_head = contribute_cognition_journal_current_head_v2(
+        &frontier,
+        &mut WorldFieldOverlayContextV1 {
+            transaction: &mut tx,
+            values: ValueReadContext {
+                source: &values,
+                memory,
+                class: MemoryClass::Ordinary,
+                io: &mut *read.values.io,
             },
-            &mut write,
-            &guard,
-            &fence,
-        )
-        .unwrap();
-    }
+            key_work: &mut *read.key_work,
+            semantic_bytes: 4096,
+            record_bytes: 8192,
+            take_state_error: || state.take_read_error().map(state_error),
+            cancelled: || false,
+        },
+        &mut write,
+        &guard,
+        &fence,
+    )
+    .unwrap();
+    current_head.validate_transaction(&tx).unwrap();
+    let new_head = current_head.head().clone();
+    drop(current_head);
+    drop(frontier);
     let guard = tx.guard();
     let mut manifest_id = None;
     let sealed=tx.seal_with_final_fact(&guard,&fence,source.roots.simulation_tick+1,||false,|after|{
-  let mut manifest=view.manifest().clone();manifest.roots=after.digest().unwrap();manifest.revision+=1;manifest.previous_view=Some(view.occurrence().location());manifest.heads[0]=CognitionHistoryHeadV1{sequence:2,digest:Some(digest)};
+  let mut manifest=view.manifest().clone();manifest.roots=after.digest().unwrap();manifest.revision+=1;manifest.previous_view=Some(view.occurrence().location());manifest.heads[0]=new_head;
   let index=append.index();manifest.indexes[0].root=index.root().clone();manifest.indexes[0].records=index.record_count();let mut refs=view.derived().unwrap().clone();refs.caches[0]=Some(cache_id);refs.lifecycle=Some(RecordRootRefV1::new(lifecycle_schema(),lifecycle_owner(),life_root.clone()).unwrap());
   let fact=oasis7_chain_runtime::incremental_cognition_history_store::persist_cognition_history_view_result_v2(after,&manifest,&refs,memory,objects,io,||false)?;manifest_id=Some(fact.id);Ok::<_,ValueTreeError>(fact)
  }).unwrap();

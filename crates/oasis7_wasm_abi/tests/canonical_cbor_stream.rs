@@ -987,3 +987,162 @@ fn text_and_bytes_32_and_64mib_stream_with_fixed_half_mib_operation_pool() {
         );
     }
 }
+
+struct StaticKeys<'a>(&'a Alloc);
+
+impl CanonicalCborAllocator for StaticKeys<'_> {
+    type Charge = Charge;
+
+    fn reserve(&self, bytes: usize) -> Result<Charge, CanonicalCborStreamError> {
+        self.0.reserve(bytes)
+    }
+
+    fn use_static_struct_keys(&self) -> bool {
+        true
+    }
+}
+
+#[derive(Serialize)]
+struct SignedReadImage {
+    world_wire_id: [u8; 16],
+    actor_pubkey: [u8; 32],
+    session_epoch: u32,
+    nonce: u64,
+    cid: [u8; 32],
+    byte_len: u32,
+}
+
+fn read_signing_work() -> CanonicalCborWorkV1 {
+    let mut limit = work();
+    limit.max_map_keys = 6;
+    limit.max_key_bytes = 14;
+    limit
+}
+
+#[test]
+fn static_keys_preserve_the_signed_read_image_at_its_exact_row_charge() {
+    let read = SignedReadImage {
+        world_wire_id: [255; 16],
+        actor_pubkey: [255; 32],
+        session_epoch: u32::MAX,
+        nonce: u64::MAX,
+        cid: [255; 32],
+        byte_len: u32::MAX,
+    };
+    let path = "/v1/blobs/ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
+    let image = ("oasis7.world-service.v1", path, read);
+
+    let mut expected = b"\x83\x77oasis7.world-service.v1\x78\x4a".to_vec();
+    expected.extend_from_slice(path.as_bytes());
+    expected.extend_from_slice(b"\xa6\x63cid\x98\x20");
+    expected.extend([0x18, 0xff].repeat(32));
+    expected.extend_from_slice(b"\x65nonce\x1b\xff\xff\xff\xff\xff\xff\xff\xff");
+    expected.extend_from_slice(b"\x68byte_len\x1a\xff\xff\xff\xff\x6cactor_pubkey\x98\x20");
+    expected.extend([0x18, 0xff].repeat(32));
+    expected.extend_from_slice(b"\x6dsession_epoch\x1a\xff\xff\xff\xff\x6dworld_wire_id\x90");
+    expected.extend([0x18, 0xff].repeat(16));
+    assert_eq!(encode_canonical_cbor(&image).unwrap(), expected);
+
+    let generic = Alloc::new(128 << 10);
+    let mut context = CanonicalCborStreamContextV1::new(&generic, read_signing_work(), || false);
+    assert!(compare_canonical_cbor_v1(&image, &expected, &mut context).unwrap());
+    assert!(generic.state.peak.get() >= 43_520);
+    assert_eq!(generic.state.used.get(), 0);
+
+    // Tuple, struct, array and element frames plus six (text, ordinal) rows.
+    let exact = 4 * 512 + 6 * std::mem::size_of::<(&str, usize)>();
+    for budget in [exact - 1, exact] {
+        let alloc = Alloc::new(budget);
+        let source = StaticKeys(&alloc);
+        let mut context = CanonicalCborStreamContextV1::new(&source, read_signing_work(), || false);
+        let result = compare_canonical_cbor_v1(&image, &expected, &mut context);
+        if budget == exact {
+            assert!(result.unwrap());
+            assert_eq!(alloc.state.peak.get(), exact);
+        } else {
+            assert!(matches!(
+                result,
+                Err(CanonicalCborStreamError::ResourceLimited("test allocator"))
+            ));
+        }
+        assert_eq!(alloc.state.used.get(), 0);
+    }
+}
+
+#[test]
+fn static_struct_uses_stable_text_order_and_preserves_the_dynamic_map_path() {
+    struct Keys;
+    impl Serialize for Keys {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            let mut fields = s.serialize_struct("Keys", 6)?;
+            fields.serialize_field("é", &1)?;
+            fields.serialize_field("a", &2)?;
+            fields.serialize_field("a", &3)?;
+            fields.skip_field("skipped")?;
+            fields.serialize_field("zz", &4)?;
+            fields.serialize_field("123456789012345678901234", &5)?;
+            fields.end()
+        }
+    }
+
+    let expected =
+        b"\xa5\x61a\x02\x61a\x03\x62zz\x04\x62\xc3\xa9\x01\x78\x18123456789012345678901234\x05";
+    assert_eq!(encode_canonical_cbor(&Keys).unwrap(), expected);
+    let alloc = Alloc::new(128 << 10);
+    let opted_in = StaticKeys(&alloc);
+    let mut context = CanonicalCborStreamContextV1::new(&opted_in, work(), || false);
+    assert!(compare_canonical_cbor_v1(&Keys, expected, &mut context).unwrap());
+    assert_eq!(alloc.state.used.get(), 0);
+
+    let mut too_short = work();
+    too_short.max_key_bytes = 25;
+    let mut context = CanonicalCborStreamContextV1::new(&opted_in, too_short, || false);
+    assert!(matches!(
+        stream_canonical_cbor_v1(&Keys, &mut context, &mut io::sink()),
+        Err(CanonicalCborStreamError::ResourceLimited(
+            "encoded key bytes"
+        )),
+    ));
+    assert_eq!(alloc.state.used.get(), 0);
+
+    #[derive(Serialize, PartialEq, Eq, PartialOrd, Ord)]
+    struct CompoundKey {
+        trailing: u8,
+        a: &'static str,
+    }
+    let map = std::collections::BTreeMap::from([
+        (
+            CompoundKey {
+                trailing: 1,
+                a: "b",
+            },
+            1,
+        ),
+        (
+            CompoundKey {
+                trailing: 2,
+                a: "long",
+            },
+            2,
+        ),
+        (
+            CompoundKey {
+                trailing: 2,
+                a: "a",
+            },
+            3,
+        ),
+    ]);
+    let expected = encode_canonical_cbor(&map).unwrap();
+    let default = Alloc::new(4 << 20);
+    let fallback = Alloc::new(4 << 20);
+    let opted_in = StaticKeys(&fallback);
+    let mut legacy = CanonicalCborStreamContextV1::new(&default, work(), || false);
+    let mut specialized = CanonicalCborStreamContextV1::new(&opted_in, work(), || false);
+    assert!(compare_canonical_cbor_v1(&map, &expected, &mut legacy).unwrap());
+    assert!(compare_canonical_cbor_v1(&map, &expected, &mut specialized).unwrap());
+    assert_eq!(default.state.peak.get(), fallback.state.peak.get());
+    assert_eq!(default.state.calls.get(), fallback.state.calls.get());
+    assert_eq!(legacy.metrics(), specialized.metrics());
+    assert_eq!(fallback.state.used.get(), 0);
+}

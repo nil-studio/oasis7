@@ -4,7 +4,7 @@ use super::super::{ControlPageContext, PagedActionError};
 use super::authorization::{Admitted, MapAllocations, PreparedMap, Update, Updates};
 use crate::world::World;
 use crate::world::capability_authorization_command_stage::IndexedCommandParts;
-use crate::world::effect_event_stage::StageOwnedEvents;
+use crate::world::effect_event_stage::{StageError, StageOwnedEvents};
 
 use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_entity::ModuleVisualEntity;
@@ -35,7 +35,7 @@ pub(in crate::world) struct CommandFieldAllocations {
     agent_values: BTreeMap<String, Option<MemoryReservation>>,
     agent_slots: Option<MemoryReservation>,
 }
-pub(super) struct ReadyCommandFields {
+pub(in crate::world) struct ReadyCommandFields {
     module_states: Option<PreparedMap<Vec<u8>>>,
     cache: ModuleCache,
     visuals: BTreeMap<String, ModuleVisualEntity>,
@@ -60,6 +60,17 @@ fn mul(a: usize, b: usize) -> Result<usize, PagedActionError> {
         .ok_or(PagedActionError::Invalid("command fields size"))
 }
 impl ReadyCommandFields {
+    /// Leave native Tick command fields with their owner while releasing the
+    /// complete original batch for candidate-time journal and durability prep.
+    // dark: #8600
+    #[allow(dead_code)]
+    pub(in crate::world) fn detach_tick_events<C: FnMut() -> bool>(
+        parts: &mut IndexedCommandParts,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<StageOwnedEvents>, StageError> {
+        StageOwnedEvents::detach_indexed(parts, ctx)
+    }
+
     pub(super) fn prepare<C: FnMut() -> bool>(
         world: &World,
         previous: &CommandFieldAllocations,

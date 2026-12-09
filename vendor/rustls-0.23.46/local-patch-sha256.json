@@ -7,6 +7,8 @@
   "src/crypto/ring/tls13.rs": "fa3bb878030aa3f2933674aace181976c8fa85a7655a9ef4549af7e3b56f8c50",
   "src/lib.rs": "735137c07fcce2b9dc09bcef8f1e0ecc76630c9b7a4af1eb4d5d308d70e47bf3",
   "src/msgs/deframer/mod.rs": "eb7c931a90a91bddb972cf31e585b03d7c12ff79ba22a2ee97e048535b9e01e8",
+  "src/msgs/handshake.rs": "4ee6666bc045b447a80c7aab042e0916c775948c11d4da5435817daa9523274a",
+  "src/msgs/handshake_test.rs": "2773789e91769931dad54bac3ceaf16b2ad3fb6889138c63c8ee0edc9652f30b",
   "src/msgs/message/outbound.rs": "e177567a6f73ff677e3e8689e95f079a1db5cb018cc1f5322a75c2f41c7465f2",
   "src/record_layer.rs": "e13008352a3a6a3c26344149c99e754496dd195748f8ae60639d84a720519a64",
   "src/server/test.rs": "4d4e7b3621ad0a5825d6eb28644b97447f765de683f04d41ad4c973d0cdd740b",

@@ -29,6 +29,10 @@ impl HeaderFraming {
         }
     }
 
+    pub(super) fn progress(&self) -> HeaderProgress {
+        self.progress
+    }
+
     /// Consumes only the header prefix of a chunk, including its terminator.
     /// The caller retains any same-chunk body. Terminal results are sticky.
     pub(crate) fn feed(&mut self, chunk: &[u8]) -> (usize, HeaderProgress) {

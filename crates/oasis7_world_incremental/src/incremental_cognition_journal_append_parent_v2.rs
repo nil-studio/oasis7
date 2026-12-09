@@ -28,6 +28,7 @@ pub struct CognitionJournalAppendParentV2<'a> {
     head: [u8; 32],
     body: [u8; 32],
     sequence: u64,
+    head_digest: Option<[u8; 32]>,
     count: u64,
     last_digest: Option<[u8; 32]>,
     frontier: &'a ReservedValue<CognitionHeadHashStateV1>,
@@ -48,6 +49,10 @@ impl<'a> CognitionJournalAppendParentV2<'a> {
 
     pub fn sequence(&self) -> u64 {
         self.sequence
+    }
+
+    pub fn head_digest(&self) -> Option<[u8; 32]> {
+        self.head_digest
     }
 
     pub fn records(&self) -> u64 {
@@ -168,6 +173,7 @@ pub fn bind_cognition_journal_append_parent_v2<'a>(
         head,
         body,
         sequence: declared_head.sequence,
+        head_digest: declared_head.digest,
         count,
         last_digest,
         frontier: cache.state(),
