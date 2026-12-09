@@ -478,6 +478,7 @@ impl World {
 
     pub(in crate::world) fn prepare_event_tick_context(
         &self,
+        tick: WorldTime,
         work: &mut dyn FnMut(u64, u64) -> Result<(), WorldError>,
     ) -> Result<EventTickContext<'_>, WorldError> {
         let missing = || WorldError::DistributedValidationFailed {
@@ -487,7 +488,7 @@ impl World {
         let existing = self
             .tick_consensus_records
             .iter()
-            .find(|r| r.block.header.tick == self.state.time);
+            .find(|r| r.block.header.tick == tick);
         let height = if let Some(r) = existing {
             self.check_paid_tick_certificate(r, work)?;
             r.certificate.consensus_height
@@ -508,7 +509,7 @@ impl World {
             .tick_consensus_records
             .iter()
             .rev()
-            .find(|r| r.block.header.tick < self.state.time)
+            .find(|r| r.block.header.tick < tick)
         {
             r.certificate.block_hash.as_str()
         } else if self.formal_archived_tick_consensus_count == 0 {
@@ -521,13 +522,13 @@ impl World {
             .as_ref()
             .and_then(|h| h.parent.as_ref())
         {
-            if parent.logical_tick().is_some_and(|t| self.state.time <= t) {
+            if parent.logical_tick().is_some_and(|t| tick <= t) {
                 work(parent.tick_consensus_records().len() as u64, 0)?;
                 Some(
                     parent
                         .tick_consensus_records()
                         .iter()
-                        .find(|r| r.block.header.tick == self.state.time)
+                        .find(|r| r.block.header.tick == tick)
                         .ok_or_else(missing)?,
                 )
             } else {
