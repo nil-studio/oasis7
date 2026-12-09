@@ -152,6 +152,52 @@ where
         self.stage_s1_authority.as_ref()
     }
 
+    /// Borrow the actual completed authority prefix and latest command
+    /// changes for the Runtime's provisional legacy authorization root.
+    // dark: #8600
+    pub(super) fn prepare_stage_s1_authorization_root(
+        &self,
+        commit_tick: u64,
+        maximum: usize,
+    ) -> Result<ReservedValue<String>, PagedActionError> {
+        self.control.with_io(|tx, source, _, ctx| {
+            tx.contribute(|tx| {
+                ctx.contribute(|ctx| {
+                    let (wire, steps) = self.session_steps_for_tick(commit_tick, ctx)?;
+                    let (steps, _fee) = step_refs(steps, ctx)?;
+                    let sessions = SessionAuthorityPrefix {
+                        registry: &self.base.capability_revocation_state.session_delegations,
+                        earlier: &steps,
+                        world: wire,
+                        host_tick: commit_tick,
+                    };
+                    self.commands
+                        .stage_s1_root(self.base, tx, source, ctx, &sessions, maximum)
+                })
+            })
+        })
+    }
+
+    fn session_steps_for_tick(
+        &self,
+        commit_tick: u64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<SessionStepsForTick<'_, 'frame>, PagedActionError> {
+        match self.stage_s1_authority.as_ref() {
+            Some(prefix) => {
+                if prefix.commit_tick != commit_tick
+                    || !prefix.fee.uses_budget(ctx.memory_budget())
+                {
+                    return Err(PagedActionError::Invalid(
+                        "Stage S1 authority read belongs to a different prefix",
+                    ));
+                }
+                Ok((prefix.wire_id, prefix.steps.as_slice()))
+            }
+            None => Ok((paid_wire_id(self.base, ctx)?, &[])),
+        }
+    }
+
     /// Borrow current authority for business preparation without falling back
     /// to the retained registry after a signed change in this prefix.
     // dark: #8600
@@ -162,20 +208,7 @@ where
         use_authority: impl FnOnce(Option<SessionAuthorityView<'_>>) -> Result<T, PagedActionError>,
     ) -> Result<T, PagedActionError> {
         self.contribute(|ctx| {
-            let owned = self.stage_s1_authority.as_ref();
-            let (wire, steps) = match owned {
-                Some(prefix) => {
-                    if prefix.commit_tick != commit_tick
-                        || !prefix.fee.uses_budget(ctx.memory_budget())
-                    {
-                        return Err(PagedActionError::Invalid(
-                            "Stage S1 authority read belongs to a different prefix",
-                        ));
-                    }
-                    (prefix.wire_id, prefix.steps.as_slice())
-                }
-                None => (paid_wire_id(self.base, ctx)?, &[][..]),
-            };
+            let (wire, steps) = self.session_steps_for_tick(commit_tick, ctx)?;
             let (steps, _fee) = step_refs(steps, ctx)?;
             let latest = ctx.read_stage_s1_session_authority(
                 SessionAuthorityPrefix {
@@ -190,6 +223,11 @@ where
         })
     }
 }
+
+type SessionStepsForTick<'a, 'frame> = (
+    [u8; 16],
+    &'a [ReservedValue<PaidSessionAuthorityStep<'frame>>],
+);
 
 type AuthorityPreparation<'a> = Result<
     (
