@@ -2479,12 +2479,18 @@ def validate_policy_isolation_inventory(plan, binaries):
         return
     expected = {(r['package'], r['target_kind'], r['target_name']): r for r in contract['inventory']}
     observed = {}
+    supplements = ordinary_risk_supplements(plan) if 'risk_test_inventory_version' in plan else []
+    expected_risk = {'required-risk-' + str(index): target for index, target in enumerate(supplements)}
+    observed_risk = set()
     for binary in binaries:
         if binary.get('variant') != 'required':
-            if (not isinstance(binary.get('variant'), str)
-                    or not re.fullmatch(r'required-risk-\d+', binary['variant'])):
+            variant = binary.get('variant')
+            target = expected_risk.get(variant) if isinstance(variant, str) else None
+            if target is None or variant in observed_risk:
                 raise ValueError('unexpected policy isolation artifact variant')
-            continue  # Existing exact risk inventory validates these separately.
+            validate_target_inventory([target], [binary])
+            observed_risk.add(variant)
+            continue
         kinds = binary.get('target_kind')
         if (not isinstance(kinds, list) or len(kinds) != 1 or binary.get('test') is not True
                 or binary.get('default_features') is not True):
@@ -2499,7 +2505,7 @@ def validate_policy_isolation_inventory(plan, binaries):
                     or sorted(values) != row[key]):
                 raise ValueError('policy isolation artifact differs from trusted inventory: ' + key)
         observed[identity] = binary
-    if set(observed) != set(expected):
+    if set(observed) != set(expected) or observed_risk != set(expected_risk):
         raise ValueError('missing policy isolation target')
 
 

@@ -873,6 +873,7 @@ class BuildAndBundles(unittest.TestCase):
                 artifacts_for_plan[:-1],
                 artifacts_for_plan + [artifacts_for_plan[0]],
                 artifacts_for_plan + [dict(artifacts_for_plan[0], variant='required-fast-0')],
+                artifacts_for_plan + [dict(artifacts_for_plan[0], variant='required-risk-0')],
                 [dict(artifacts_for_plan[0], default_features=False), artifacts_for_plan[1]],
                 [dict(artifacts_for_plan[0], ignored_tests=None), artifacts_for_plan[1]],
                 [dict(artifacts_for_plan[0], features=['test_tier_full']), artifacts_for_plan[1]],
@@ -889,6 +890,40 @@ class BuildAndBundles(unittest.TestCase):
             ):
                 with self.assertRaises(ValueError):
                     artifacts.policy_isolated_roots(variants, invalid)
+
+    def test_policy_isolation_risk_variants_are_exact_declared_supplements(self):
+        runtime, service = 'oasis7_runtime', 'oasis7_world_service'
+        rows = [
+            dict(package=runtime, target_kind='lib', target_name=runtime,
+                 features=[], tests=['fast'], ignored_tests=[]),
+            dict(package=service, target_kind='lib', target_name=service,
+                 features=['test_tier_full'], tests=['owner'], ignored_tests=[]),
+        ]
+        plan = dict(fast_plan_version=1, scope='targeted', execution_profile='pr-fast',
+                    test_policy_changed=True, ordinary_artifact_delivery_version=2,
+                    oasis7_required_packages=[runtime, service], risk_test_inventory_version=1,
+                    ordinary_policy_isolation=dict(version=1, owners=[service], inventory=rows))
+        required = [dict(variant='required', package=row['package'], target_kind=['lib'],
+                         target=row['target_name'], test=True, default_features=True,
+                         features=row['features'], tests=row['tests'], ignored_tests=[])
+                    for row in rows]
+        target = dict(package=runtime, target_kind='test', target_name='scale',
+                      features=['test_tier_full'], default_features=True, cases=['recovery'])
+        risk = dict(variant='required-risk-0', package=runtime, target_kind=['test'], target='scale',
+                    test=True, default_features=True, requested_features=['test_tier_full'],
+                    features=['test_tier_full'], tests=['recovery'], ignored_tests=[])
+        with patch.object(artifacts, 'ordinary_risk_supplements', return_value=[target]):
+            artifacts.validate_policy_isolation_inventory(plan, [*required, risk])
+            for invalid in (required, [*required, risk, risk],
+                            [*required, dict(risk, variant='required-risk-1')],
+                            [*required, dict(risk, target='unrelated_full')],
+                            [*required, dict(risk, ignored_tests=['recovery'])]):
+                with self.assertRaises(ValueError):
+                    artifacts.validate_policy_isolation_inventory(plan, invalid)
+        with patch.object(artifacts, 'ordinary_risk_supplements', return_value=[]):
+            artifacts.validate_policy_isolation_inventory(plan, required)
+            with self.assertRaisesRegex(ValueError, 'unexpected policy isolation artifact variant'):
+                artifacts.validate_policy_isolation_inventory(plan, [*required, risk])
 
     def test_formal_alias_requires_owning_package_and_exact_target_kind(self):
         classify = artifacts.artifact_logical_name
