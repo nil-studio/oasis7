@@ -120,18 +120,25 @@ impl Worker {
                 })
                 .ok_or_else(|| error("BFT valid value lacks its durable original block"))?
         } else {
-            let (actions, rejected_ids) = {
+            let (_proposal_fee, mut actions, rejected_ids) = {
                 let pending = self
                     .setup
                     .pending
                     .lock()
                     .map_err(|_| error("BFT pending action queue lock poisoned"))?;
                 let mut pending = pending;
-                NodeRuntime::canonicalize_bft_local_actions(
+                // The source queue is still locked and unmodified here.
+                // Pre-admit all possible selected Action clones.
+                let fee = crate::consensus_support::reserve_proposal_action_copies(
+                    &self.setup.memory_budget,
+                    &pending,
+                )?;
+                let (actions, rejected) = NodeRuntime::canonicalize_bft_local_actions(
                     &mut pending,
                     &self.setup.pending_bytes,
                     &**execution_hook,
-                )?
+                )?;
+                (fee, actions, rejected)
             };
             if !rejected_ids.is_empty() {
                 let mut state = lock_state(&self.setup.state);
@@ -150,10 +157,9 @@ impl Worker {
             }
             // Keep the canonicalized queue intact; the engine bound limits
             // each proposal, not how many valid actions remain queued.
-            let actions: Vec<_> = actions
-                .into_iter()
-                .take(self.setup.config.max_engine_pending_consensus_actions)
-                .collect();
+            // Preserve the admitted backing and drop excluded children in place.
+            // The fee was declared before actions and survives the build call.
+            actions.truncate(self.setup.config.max_engine_pending_consensus_actions);
             NodeRuntime::validate_bft_proposal_actions_with_execution_hook(
                 &self.setup.config,
                 &mut **execution_hook,

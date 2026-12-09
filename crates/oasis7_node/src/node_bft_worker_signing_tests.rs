@@ -256,6 +256,7 @@ fn worker_with_history_page(
     let bytes = actions.iter().map(|action| action.payload_cbor.len()).sum();
     Worker::restore(WorkerSetup {
         config: node_config(),
+        memory_budget: node_config().consensus_memory_budget(),
         bft,
         set,
         schedule,
@@ -314,6 +315,31 @@ fn history_request(
         after_height,
         after_block_id: after_block_id.into(),
     }
+}
+
+#[test]
+fn actual_proposal_copy_memory_refusal_preserves_queue_and_refunds() {
+    use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
+    let root = TempRoot::new();
+    let actions = vec![governance_action(20, 2), governance_action(10, 1)];
+    let mut worker = worker(&root, actions.clone(), Arc::new(AtomicBool::new(true)));
+    let exact = crate::consensus_support::proposal_action_copy_layout(&actions).unwrap();
+    let pool = MemoryBudget::new(exact, 0).unwrap();
+    worker.setup.memory_budget = pool.clone();
+    let occupied = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+    let original_bytes = worker.setup.pending_bytes.load(Ordering::Acquire);
+    let result = worker.maybe_propose(None).unwrap_err();
+    assert!(result.to_string().contains("BFT proposal copy memory capacity"));
+    assert_eq!(*worker.setup.pending.lock().unwrap(), actions);
+    assert_eq!(worker.setup.pending_bytes.load(Ordering::Acquire), original_bytes);
+    assert_eq!(pool.used(), 1);
+    assert!(!worker.setup.wal.state().events.iter().any(|event| matches!(
+        event, BftWalEventV1::Proposal { local: true, .. }
+    )));
+    drop(occupied);
+    worker.maybe_propose(None).expect("exact clone capacity");
+    assert_eq!(pool.used(), 0);
+    assert_eq!(local_proposal_actions(&worker), vec![actions[1].clone(), actions[0].clone()]);
 }
 
 #[test]

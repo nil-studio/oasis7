@@ -108,16 +108,8 @@ impl PaidProposalActions {
 }
 
 fn clone_layout(actions: &[NodeConsensusAction]) -> Result<usize, NodeError> {
-    let backing = std::mem::size_of::<NodeConsensusAction>()
-        .checked_mul(actions.len())
-        .ok_or_else(|| error("wire-3 proposal copy layout overflow"))?;
-    actions.iter().try_fold(backing, |total, action| {
-        total
-            .checked_add(action.payload_cbor.len())
-            .and_then(|n| n.checked_add(action.payload_hash.len()))
-            .and_then(|n| n.checked_add(action.submitter_player_id.len()))
-            .ok_or_else(|| error("wire-3 proposal copy layout overflow"))
-    })
+    crate::consensus_support::proposal_action_copy_layout(actions)
+        .ok_or_else(|| error("wire-3 proposal copy layout overflow"))
 }
 
 fn clone_paid_prefix(
