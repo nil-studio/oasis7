@@ -504,6 +504,9 @@ fn run_whole_proof_ledger_cases(
         if matches!(case, WholeCase::Short) {
             page_work.json_nodes_remaining = 0;
         }
+        // The raw originals register reads. Supply the current exact guard;
+        // the typed originals themselves retain their earlier read-source cut.
+        let guard = tx.guard();
         let field_nodes = reader.values.io.nodes_remaining;
         let result = validate_whole_ledger_persisted_wakes(
             &original,
