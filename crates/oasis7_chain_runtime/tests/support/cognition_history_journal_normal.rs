@@ -28,6 +28,8 @@ use oasis7_world_incremental::{
 };
 #[path = "cognition_history_journal_expiry_seal.rs"]
 mod expiry_seal;
+#[path = "cognition_history_journal_suffix_probes.rs"]
+mod probes;
 use expiry_seal::{hash_work, recover_parent_caches};
 
 pub(super) struct JournalFrame<'a> {
@@ -1129,66 +1131,19 @@ pub(super) fn append_two_events(
         caches: &accepted_caches,
         last: last.as_ref(),
     };
-    let parent = bind_cognition_journal_append_parent_v2(request, memory, || false).unwrap();
-    assert_eq!(parent.sequence(), 2);
-    assert_eq!(parent.records(), 2);
-    assert_eq!(parent.roots_id(), binding.roots_id());
-    assert_eq!(
-        parent.head_record_id(),
-        selected.occurrence().head_record_id()
+    probes::assert_accepted_parent(request, &genesis_caches, first.as_ref(), digest, memory);
+    probes::assert_nonempty_suffix(
+        request,
+        ExecutionParent {
+            roots: sealed.record.after.clone(),
+            commit: selected.occurrence().head_body_id(),
+            authority: body.authority,
+        },
+        store,
+        objects,
+        io,
+        memory,
     );
-    assert_eq!(parent.head_body_id(), selected.occurrence().head_body_id());
-    let expected = last.as_ref().unwrap().schema().identity_status();
-    assert_eq!(
-        CognitionOriginalIdentityStatusV1::DigestMatched(parent.last_event_digest().unwrap()),
-        expected
-    );
-    assert_eq!(
-        parent
-            .frontier()
-            .digest(CognitionHeadHashV1::Journal, 2, 2, &mut hash_work(), || {
-                false
-            })
-            .unwrap(),
-        digest
-    );
-    for last in [None, first.as_ref()] {
-        assert!(matches!(
-            bind_cognition_journal_append_parent_v2(
-                CognitionJournalAppendParentRequestV2 { last, ..request },
-                memory,
-                || false
-            ),
-            Err(ValueTreeError::Invalid(
-                "Cognition Journal append parent tail"
-            ))
-        ));
-    }
-    assert!(matches!(
-        bind_cognition_journal_append_parent_v2(
-            CognitionJournalAppendParentRequestV2 {
-                caches: &genesis_caches,
-                ..request
-            },
-            memory,
-            || false
-        ),
-        Err(ValueTreeError::Invalid(
-            "Cognition Journal append parent binding"
-        ))
-    ));
-    let foreign = MemoryBudget::new(4 << 20, 0).unwrap();
-    assert!(bind_cognition_journal_append_parent_v2(request, &foreign, || false).is_err());
-    assert_eq!(foreign.used(), 0);
-    let used = memory.used();
-    let mut seen = false;
-    assert!(matches!(
-        bind_cognition_journal_append_parent_v2(request, memory, || std::mem::replace(
-            &mut seen, true
-        )),
-        Err(ValueTreeError::Cancelled)
-    ));
-    assert_eq!(memory.used(), used);
     assert_eq!(selected.manifest().heads[0].sequence, 2);
     assert_eq!(
         selected.occurrence().location().original,
