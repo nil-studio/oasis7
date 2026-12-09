@@ -145,3 +145,53 @@ fn typed_originals_release_the_temporary_graph_on_memory_and_cancellation() {
     assert_eq!(memory.used(), baseline);
     assert!(cancelled.is_poisoned());
 }
+
+#[test]
+fn scheduler_prepays_long_prefix_tree_work_even_before_header_refusal() {
+    let (scheduler, _) = fixture();
+    let mut raw = scheduler.snapshot_json();
+    let keys: Vec<_> = (0..128)
+        .map(|index| format!("{}-{index:03}", "common-prefix".repeat(7)))
+        .collect();
+    raw["backpressure_count"] = json!(1);
+    raw["backpressure_priority"] =
+        Value::Object(keys.iter().map(|key| (key.clone(), json!(1))).collect());
+    raw["recovered_wakes"] = json!(keys);
+
+    let memory = MemoryBudget::new(8 << 20, 0).unwrap();
+    let narrowly_paid = || {
+        let mut limit = work();
+        limit.bytes_remaining = 512 << 10;
+        limit
+    };
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, narrowly_paid(), 1, || false).unwrap();
+    Shape::default().inspect(&raw, 0, &mut ctx).unwrap();
+    drop(ctx);
+
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, narrowly_paid(), 1, || false).unwrap();
+    let before = memory.used();
+    assert!(matches!(
+        ctx.contribute(|ctx| decode_scheduler(&raw, &[], ctx)),
+        Err(PagedActionError::Page(ControlPageError::Value(
+            ValueTreeError::ResourceLimited("control consumer bytes")
+        )))
+    ));
+    assert!(ctx.is_poisoned());
+    assert_eq!(memory.used(), before);
+    drop(ctx);
+
+    let mut io = quota();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(), 1, || false).unwrap();
+    let result = ctx.contribute(|ctx| decode_scheduler(&raw, &[], ctx));
+    let Err(PagedActionError::Effects(paid)) = result else {
+        panic!("expected the original scheduler header refusal");
+    };
+    assert_eq!(
+        paid.world_error(),
+        Some(&WorldError::DistributedValidationFailed {
+            reason: "cognition scheduler failed: scheduler_backpressure_mismatch".into(),
+        })
+    );
+}

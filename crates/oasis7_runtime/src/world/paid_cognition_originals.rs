@@ -353,6 +353,17 @@ fn decode_scheduler<C: FnMut() -> bool>(
     let recovered = array_len(source_member(source, "recovered_wakes", 5));
     let in_flight = map_len(source_member(source, "in_flight", 6));
     let wakes = sum(sum(active, backpressure)?, in_flight)?;
+    let entries = sum(wakes, sum(priorities, recovered)?)?;
+    let largest_tree = wakes.max(priorities).max(recovered).max(1);
+    let height = (usize::BITS - largest_tree.leading_zeros() + 1) as usize;
+    // Serde inserts into the three scheduler maps and the recovered set. The
+    // native validator also builds a wake-ID set and looks up priority and
+    // recovered keys. Charge all comparisons before decoding, including on
+    // inputs that the decoder or scheduler header will reject. Each search
+    // compares at most the incoming key's bytes per node slot; allow six
+    // searches at 16 comparisons per level, including long common prefixes.
+    let comparisons = product(sum(shape.text, entries)?, product(height, 96)?)?;
+    ctx.charge_work(comparisons as u64, comparisons as u64)?;
     let arrays = vec_backing::<SchedulerWakeV1>(active)?;
     let wake_maps = sum(
         btree::<String, SchedulerWakeV1>(backpressure)?,
@@ -376,16 +387,10 @@ fn decode_scheduler<C: FnMut() -> bool>(
         .validate_snapshot_header(count)
         .map_err(|error| validation_error("cognition scheduler failed", error.code(), ctx))?;
     let digest = ctx.canonical_blake3(&value.policy().policy_config_digest_preimage(), None)?;
-    // The borrowed duplicate set, identifier normalization and repeated tree
-    // comparisons are the only remaining transient validation storage/work.
+    // The native duplicate set and identifier normalization need temporary storage.
     let _validation = ctx
         .memory_budget()
         .reserve(sum(8192, btree::<&str, ()>(wakes)?)?, MemoryClass::Ordinary)?;
-    let comparisons = product(
-        sum(shape.text, sum(wakes, sum(priorities, recovered)?)?)?,
-        (usize::BITS - wakes.max(1).leading_zeros() + 1) as usize * 24,
-    )?;
-    ctx.charge_work(comparisons as u64, comparisons as u64)?;
     value
         .validate_snapshot_bindings(digest.as_str())
         .map_err(|error| validation_error("cognition scheduler failed", error.code(), ctx))?;
