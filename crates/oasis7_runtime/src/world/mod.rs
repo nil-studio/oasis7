@@ -84,6 +84,7 @@ mod paid_diagnostic;
 mod paid_rule_preparation;
 // dark: #8600
 mod effect_publication;
+// dark: #8600 — ordinary Tick paid Rule worker integration.
 #[allow(dead_code)]
 mod paid_rule_worker;
 // dark: #8344 — the sole paged Effects owner consumes this private stage.

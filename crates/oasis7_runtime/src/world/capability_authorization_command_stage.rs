@@ -41,6 +41,7 @@ mod indexed_sandbox;
 // dark: #8600
 #[path = "paged_command_visual.rs"]
 mod indexed_visual;
+// dark: #8600 — ordinary Tick raw module worker integration.
 #[allow(dead_code)]
 #[path = "capability_authorization_module_raw.rs"]
 pub(in crate::world) mod module_raw;
