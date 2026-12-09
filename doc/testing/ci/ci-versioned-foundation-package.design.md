@@ -45,14 +45,14 @@
 
 | 上游条款（`path#fragment`） | 本设计条款（`#anchor`） | 具体 obligation 与适用条件 | 验证方法与证据 | 未覆盖范围与产品适用性 |
 | --- | --- | --- | --- | --- |
-| Trace refs: `O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`；[PR 快速反馈与四小时完整回归](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full) | [全模式容器与精确编译身份去重](#hermetic-container-and-compile-dedup) | 承接 `#8812`/`#8818`/`#8833` 与 `#8663`/`#8664`，统一非宿主 Docker Linux Rust 任务进入预制容器，基于完整解析后 `CompileUnitIdentity` 跨 Job 去重且零 Feature 连坐，支撑阶段 `P50 <= 8m, P90 <= 12m` 与终态普通 PR `P95 <= 10m` | 防回退门禁 `R2`/`R3` 单测（承接 [`scripts/tests/plan-rust-required-scope.test.py`](../../../scripts/tests/plan-rust-required-scope.test.py)、[`scripts/tests/cargo-dev-architecture-tiering.test.py`](../../../scripts/tests/cargo-dev-architecture-tiering.test.py)）及 [CI 实施与验证手册](ci-execution-validation.manual.md) 统一口径 Hosted 遥测 | 产品适用性：N/A；reason=纯 CI 容器执行与编译身份去重调度，不涉及游戏逻辑或玩家协议；scope=`oasis7-ci` 规划与执行内核。当前为设计合同，Hosted `P95 <= 10m` 待 Phase 3/4 实测签收 |
+| Trace refs: `O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`；[PR 快速反馈与四小时完整回归](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full) | [全模式容器与精确编译身份去重](#hermetic-container-and-compile-dedup) | 承接 `#8812`/`#8818`/`#8833` 与 `#8663`/`#8664`，统一非宿主 Docker Linux Rust 任务进入预制容器；绑定实际调用具名 target、编译上下文与逐单元解析证据消重（缺证保留原检查、不推测合批），支撑阶段 `P50 <= 8m, P90 <= 12m` 与终态普通 PR `P95 <= 10m` | 防回退门禁 `R2`/`R3` 单测（承接 [`scripts/tests/plan-rust-required-scope.test.py`](../../../scripts/tests/plan-rust-required-scope.test.py)、[`scripts/tests/cargo-dev-architecture-tiering.test.py`](../../../scripts/tests/cargo-dev-architecture-tiering.test.py)）及 [CI 实施与验证手册](ci-execution-validation.manual.md) 统一口径 Hosted 遥测 | 产品适用性：N/A；reason=纯 CI 容器执行与逐单元编译证据去重调度，不涉及游戏逻辑或玩家协议；scope=`oasis7-ci` 规划与执行内核。当前为设计合同，Hosted `P95 <= 10m` 待 Phase 3/4 实测签收 |
 | Trace refs: `O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`；[PR 快速反馈与四小时完整回归](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full) | [Tier-2 分池止血与分层背压演进](#tier2-isolation-and-targeted-backpressure) | `v1.0.0` 将时间窗敏感多节点 BFT 测试隔离至 `--test-threads=1` 串行池并建立只读失败归属识别与 `candidate-full` 复用；自动背压作为 `Post-v1.0` 独立增强且严守重型 Formal 不入普通 `pr-fast` | 全量分池与健康归属单测（承接 [`scripts/tests/ci-full-result.test.py`](../../../scripts/tests/ci-full-result.test.py)、[`scripts/tests/plan-rust-required-scope.test.py`](../../../scripts/tests/plan-rust-required-scope.test.py)）及 [CI 实施与验证手册](ci-execution-validation.manual.md) 周期全量观察 | 产品适用性：N/A；reason=Tier-2 周期回归并发隔离与健康归属治理，不改变游戏状态机；scope=`rust-full.yml` 双池执行与 `oasis7-ci health` |
-| Trace refs: `O7-REQ-7d1dab3c-451e-4915-bf76-5bd28c117371`；[生成托管工作流与防漂移](ci-tiered-execution.prd.md#ci-generated-contract-jobs) | [单一拓扑规范编译生成双工作流](#single-topology-workflow-compiler) | 由唯一声明式 DAG 拓扑规范确定性编译产出只读 `rust.yml` 与 `rust-full.yml`（吸收 `#8240`），日常 PR Tier 0 `< 1s` 字节级防漂移，`CI-Release` 走 `policy_sha` 受信发版准入校验 | `oasis7-ci verify-workflows`、跨版本渲染准入与投影对称单测（承接 [`scripts/tests/ci-workflow.test.py`](../../../scripts/tests/ci-workflow.test.py)） | 产品适用性：N/A；reason=GitHub Actions Rust 双工作流编译生成与防漂移治理；scope=`oasis7-ci` 拓扑编译器与 `.github/workflows/{rust,rust-full}.yml` |
-| Trace refs: `O7-REQ-4e7f2e0d-9147-43d9-a593-00a8db9b21df`；[未登记路径门禁](ci-tiered-execution.prd.md#ci-unknown-inputs) | [四类控制面所有权与物理分权矩阵](#foundation-package-boundary-and-permissions) | 保持全树未知路径 fail-closed；精确划分冻结引擎包、最小稳定发版准入层、生成 Rust 工作流、非生成独立治理工作流与声明式配置的读写边界及全包 0 业务字面量红线 `R1` | 切片分权拒绝与动态 `Cargo.toml` AST 零业务标识扫描单测（承接 [`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)、[`scripts/tests/ci-workflow-cache-and-local-check.test.py`](../../../scripts/tests/ci-workflow-cache-and-local-check.test.py)） | 产品适用性：N/A；reason=仓库 CI 控制面分层所有权与 PR 切片边界门禁；scope=`third_party/oasis7-ci`、`.github/workflows/*`、`ci/policy.toml` 与 `check-pr-boundaries.sh` |
-| Trace refs: `O7-REQ-4e7f2e0d-9147-43d9-a593-00a8db9b21df`；[未登记路径门禁](ci-tiered-execution.prd.md#ci-unknown-inputs) | [受信发版准入、双语料回灌与回滚协议](#authority-and-release-protocol) | 由 `policy_sha` 最小稳定准入层校验 `CI-Release` 双态摘要、信任不变量与沙箱重渲染自洽（避免新旧渲染器互锁且不让渡基线权威），前置执行固定精选集 + 滚动 100-PR 独立义务对账回灌与 `N <-> N-1` 升级/回滚验证 | 跨版本升级/回滚准入、双语料回灌与独立义务对账套件（承接 [`scripts/tests/ci-full-result.test.py`](../../../scripts/tests/ci-full-result.test.py)、[`scripts/tests/ci-workflow-cache-and-local-check.test.py`](../../../scripts/tests/ci-workflow-cache-and-local-check.test.py)） | 产品适用性：N/A；reason=CI 基础包受信发版准入、历史 PR 回灌对账与回滚协议；scope=`/opt/oasis7-ci`、`third_party/oasis7-ci`、最小准入层与 `[Slice: CI-Release]` |
+| Trace refs: `O7-REQ-7d1dab3c-451e-4915-bf76-5bd28c117371`；[生成托管工作流与防漂移](ci-tiered-execution.prd.md#ci-generated-contract-jobs) | [单一拓扑规范编译生成双工作流](#single-topology-workflow-compiler) | 由唯一声明式 DAG 拓扑与静态配置投影确定性编译只读 `rust.yml` 与 `rust-full.yml`（普通路由与包级配置修改零 YAML 漂移），日常 PR Tier 0 `< 1s` 校验，`CI-Release` 走 `policy_sha` 受信发版准入 | `oasis7-ci verify-workflows`、静态投影隔离与跨版本渲染准入单测（承接 [`scripts/tests/ci-workflow.test.py`](../../../scripts/tests/ci-workflow.test.py)） | 产品适用性：N/A；reason=GitHub Actions Rust 双工作流编译生成与静态投影防漂移治理；scope=`oasis7-ci` 拓扑编译器与 `.github/workflows/{rust,rust-full}.yml` |
+| Trace refs: `O7-REQ-4e7f2e0d-9147-43d9-a593-00a8db9b21df`；[未登记路径门禁](ci-tiered-execution.prd.md#ci-unknown-inputs) | [五类控制面所有权与物理分权矩阵](#foundation-package-boundary-and-permissions) | 保持全树未知路径 fail-closed；精确划分可编辑引擎真源与冻结消费包、最小稳定发版准入层、生成 Rust 工作流、非生成独立治理工作流及声明式配置的读写边界与全包 0 业务字面量红线 `R1` | 切片分权拒绝与动态 `Cargo.toml` AST 零业务标识扫描单测（承接 [`scripts/check-pr-boundaries.sh`](../../../scripts/check-pr-boundaries.sh)、[`scripts/tests/ci-workflow-cache-and-local-check.test.py`](../../../scripts/tests/ci-workflow-cache-and-local-check.test.py)） | 产品适用性：N/A；reason=仓库 CI 控制面分层所有权与 PR 切片边界门禁；scope=`third_party/oasis7-ci`、引擎真源目录、`.github/workflows/*`、`ci/policy.toml` 与 `check-pr-boundaries.sh` |
+| Trace refs: `O7-REQ-4e7f2e0d-9147-43d9-a593-00a8db9b21df`；[未登记路径门禁](ci-tiered-execution.prd.md#ci-unknown-inputs) | [受信发版准入、双语料回灌与回滚协议](#authority-and-release-protocol) | 由 `policy_sha` 最小稳定准入层校验 `CI-Release` 双态摘要、信任不变量与沙箱重渲染自洽；前置执行固定精选集 + 滚动 100-PR 独立义务对账回灌（回灌侧历史格式归一、材料保留与缺证非通过判定）及 `N <-> N-1` 升级/回滚验证 | 跨版本升级/回滚准入、双语料回灌与独立义务对账套件（承接 [`scripts/tests/ci-full-result.test.py`](../../../scripts/tests/ci-full-result.test.py)、[`scripts/tests/ci-workflow-cache-and-local-check.test.py`](../../../scripts/tests/ci-workflow-cache-and-local-check.test.py)） | 产品适用性：N/A；reason=CI 基础包受信发版准入、历史 PR 回灌材料/对账与回滚协议；scope=`/opt/oasis7-ci`、`third_party/oasis7-ci`、最小准入层与 `[Slice: CI-Release]` |
 | Trace refs: `O7-REQ-d9292810-5229-417f-9fc8-262ee04759c7`；[可信工作区缓存与分层产物](ci-tiered-execution.prd.md#ci-formal-process) | [配对自证缓存层与受控刷新治理](#paired-and-invalidation-driven-cache) | 建立单一缓存家族注册表使读写同函数派生 Key、清退无 Writer 僵尸缓存并保证冷缓存正确性；刷新调度配套单飞、请求合并、资源预算与实际发布滞后度量 | 防回退门禁 `R2`（静态缓存读写配对校验）与缓存预算/单飞单测（承接 [`scripts/tests/ci-workflow-cache-and-local-check.test.py`](../../../scripts/tests/ci-workflow-cache-and-local-check.test.py)）及 [CI 实施与验证手册](ci-execution-validation.manual.md) 实际发布滞后监控 | 产品适用性：N/A；reason=GitHub Actions 20 GB 缓存池同源配对与刷新预算控制；scope=`oasis7-ci` 缓存子系统与主干 Writer |
-| Trace refs: `O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84`；[REQ-RUST-002 架构边界可检查](../../engineering/rust-governance/rust-engineering-contracts.prd.md#req-rust-002) | [复用能力模型的单调图与防降级配置](#monotonic-graph-governance-and-config) | `[package.metadata.ci]` 直接编译汇入既有 `package_capabilities`（零平行注册表）；`policy_sha` 强制单调方向矩阵、禁区闭包与**不自降既有验证义务**对账，未知/缺证保守全覆盖，合规新增/拆包 1 PR 完成 | 单 PR 演进仿真、防自降义务对账与逆向越界拒绝单测（承接 [`scripts/tests/cargo-dev-architecture.test.py`](../../../scripts/tests/cargo-dev-architecture.test.py)、[`scripts/tests/cargo-dev-architecture-features.test.py`](../../../scripts/tests/cargo-dev-architecture-features.test.py)） | 产品适用性：N/A；reason=Workspace 编译依赖方向、Feature 闭包与选测义务防降级门禁；scope=`[package.metadata.ci]`、`package_capabilities` 与 `oasis7-ci` 图检查器 |
-| Trace refs: `O7-REQ-7a766dd0-5264-4caf-9dfb-60643ca5faf6`；[工程遥测观测](ci-tiered-execution.prd.md#engineering-telemetry) | [六道防回退硬门禁与复杂度/遥测棘轮](#anti-regression-hard-gates) | 按统一统计口径观测排队至 `required-gate` 终态耗时、缓存实际发布滞后与样本充足度，并在发版测试内嵌手写代码净量、过渡分支与 Runner 成本棘轮 `R6`（不新增重型治理 Job） | 遥测分层口径与复杂度棘轮单测（承接 [`scripts/tests/ci-full-result.test.py`](../../../scripts/tests/ci-full-result.test.py)）与 [CI 实施与验证手册](ci-execution-validation.manual.md) 滚动健康报告 | 产品适用性：N/A；reason=研发流水线统一口径性能遥测与控制面复杂度棘轮；scope=CI 发版门禁与遥测哨兵 |
+| Trace refs: `O7-REQ-f2a285fe-6e46-4b51-aea7-3ba32e06cf84`；[REQ-RUST-002 架构边界可检查](../../engineering/rust-governance/rust-engineering-contracts.prd.md#req-rust-002) | [复用能力模型的单调图与防降级配置](#monotonic-graph-governance-and-config) | `[package.metadata.ci]` 按包渐进迁移汇入唯一 `package_capabilities`（零平行注册表、冲突双声明拒绝）；`policy_sha` 强制单调方向矩阵、禁区闭包与**不自降既有验证义务**对账，未知/缺证保守全覆盖，合规新增/拆包 1 PR 完成 | 单 PR 与双包独立演进仿真、防自降义务对账与逆向越界拒绝单测（承接 [`scripts/tests/cargo-dev-architecture.test.py`](../../../scripts/tests/cargo-dev-architecture.test.py)、[`scripts/tests/cargo-dev-architecture-features.test.py`](../../../scripts/tests/cargo-dev-architecture-features.test.py)） | 产品适用性：N/A；reason=Workspace 编译依赖方向、Feature 闭包与选测义务防降级门禁；scope=`[package.metadata.ci]`、`package_capabilities` 与 `oasis7-ci` 图检查器 |
+| Trace refs: `O7-REQ-7a766dd0-5264-4caf-9dfb-60643ca5faf6`；[工程遥测观测](ci-tiered-execution.prd.md#engineering-telemetry) | [六道防回退硬门禁与总成本/复杂度棘轮](#anti-regression-hard-gates) | 按 `workflow.created_at -> required-gate.completed_at` 统一计时（冷暖缓存均计入总体 `P95`），并复用全 Runner 池总成本与单合入代码 PR 摊销成本、开发流转等待与维护负担三视角评估 `R6`（零新增日常重型治理 Job） | 遥测口径与全仓总成本/摊销棘轮单测（承接 [`scripts/tests/ci-full-result.test.py`](../../../scripts/tests/ci-full-result.test.py)）与 [CI 实施与验证手册](ci-execution-validation.manual.md) 滚动健康报告 | 产品适用性：N/A；reason=研发流水线统一计时遥测与全仓总成本/维护经济性棘轮；scope=CI 发版门禁与遥测哨兵 |
 
 ---
 
@@ -60,17 +60,17 @@
 
 | 架构维度 | 当前状态（基线 `5a4a9860` / `038b021f`） | 目标状态（`oasis7-ci` 稳态） | 核心差距与阶段承接 |
 | --- | --- | --- | --- |
-| **发版回归基准与回灌门禁** | 7.7 万行合成单测散落 `scripts/tests/`，随日常控制改动同仓陪跑；缺乏跨历史真实 PR 的系统性回灌与独立义务对账基准 | 冻结稳定 `v0.x` 基线，建立**固定精选高风险/广覆盖 PR 集（如 `#8630`，永不滚出）+ 发版前滚动 100-PR 集**双语料回灌与独立义务对账门禁 `R4` | **最高优先级前置**：在任何重构前先行落地双语料回灌与最小发版准入层（Phase 1） |
-| **控制面封装、分权与发版协议** | 107 个控制脚本（`67.2k` 行）散落 `scripts/`；日常 `[Slice: Chore]` 可混改规划器与工作流；缺乏新旧渲染器升级/回滚准入协议 | 引擎封装为双态同源 `oasis7-ci@vX.Y.Z`；四类控制面精确分权，`policy_sha` 最小准入层无互锁校验 `CI-Release` 升级与 `N <-> N-1` 回滚，并受 `R6` 复杂度棘轮约束 | Phase 2 完成行为等价封装、业务测试归位与单一拓扑生成；Phase 4 完成 `v1.0.0` 升级/回滚演练与只读锁 |
-| **工作流双文件同步与版本开关** | `rust.yml` 与 `rust-full.yml` 手写同步 ~4,200 行重复 YAML；`selection.json` 累积 `30+` 个历史 `*_version` 分支 | 单一 DAG 拓扑规范确定性编译生成 `rust.yml` 与 `rust-full.yml`（吸收 `#8240`）；活跃过渡开关上限 `<= 3` 并设双版本 TTL 退场 | 在 Phase 1 回灌等价保护下落地拓扑编译器并分批退场旧版本分支（Phase 2 / Phase 4） |
-| **业务配置与架构/选测义务治理** | `ci-required-scope.json`（`4,037L`）与 `cargo-dev-architecture.json`（`3,308L`）集中抢锁；`evaluate_feature_policy` 强制两步 `pending -> active` 微 PR | `[package.metadata.ci]` 直接编译汇入既有 `package_capabilities`（零平行注册表）；`policy_sha` 校验单调边界矩阵与**不自降验证义务**对账，合规新增/拆包 1 PR 闭环 | 复用 `#7344` `package_capabilities`，在回灌门禁保护下切换单调图与防降级对账（Phase 3） |
-| **容器底座与编译身份去重** | `#8812`/`#8818`/`#8833` 已合入消费端隔离棘轮，`#8663`/`#8664` 跟进发射端隔离；`inline`（`71.1%` PR）仍跑裸机且 `rust-architecture` 重复编译成 `62.7%` PR 最慢瓶颈 | 保留 `#8812`/`#8818`/`#8833`/`#8663`/`#8664` 全部隔离合同；`inline` 进统一预制容器；按完整 `CompileUnitIdentity` 跨 Job 去重且零 Feature Unification 连坐 | 共享控制面单写入者按序落地 `inline` 容器化与精确身份去重（Phase 3） |
+| **发版回归基准与回灌门禁** | 7.7 万行合成单测散落 `scripts/tests/`，随日常控制改动同仓陪跑；缺乏跨历史真实 PR 的系统性回灌与独立义务对账基准 | 冻结稳定 `v0.x` 基线，建立**固定精选高风险/广覆盖 PR 集（如 `#8630`，永不滚出且测试侧负责历史格式归一与材料保全）+ 发版前滚动 100-PR 集**双语料回灌与独立义务对账门禁 `R4` | **最高优先级前置**：先行落地双语料回灌、材料保留边界、最小发版准入层与全仓总成本基线（Phase 1） |
+| **控制面真源、分权与发版协议** | 107 个控制脚本（`67.2k` 行）散落 `scripts/`；日常 `[Slice: Chore]` 可混改规划器与工作流；缺乏组件并行开发与生产版本切换解耦机制 | 区分**可编辑引擎源码真源**（支持组件并行开发与本地定向测试）与**双态冻结消费包**（`/opt/oasis7-ci` + `third_party/oasis7-ci`）；五类控制面精确分权，`policy_sha` 最小准入层无互锁校验 `CI-Release` 升级与 `N <-> N-1` 回滚 | Phase 2 明确可编辑真源与单构建打包闭环；Phase 4 完成 `v1.0.0` 升级/回滚演练与只读锁 |
+| **工作流双文件同步与版本开关** | `rust.yml` 与 `rust-full.yml` 手写同步 ~4,200 行重复 YAML；`selection.json` 累积 `30+` 个历史 `*_version` 分支 | 拓扑器仅消费静态拓扑配置投影生成 `rust.yml` 与 `rust-full.yml`（普通路由修改零 YAML 漂移，吸收 `#8240`）；活跃过渡开关上限 `<= 3` 并设双版本 TTL 退场 | 在 Phase 1 回灌等价保护下落地拓扑编译器并分批退场旧版本分支（Phase 2 / Phase 4） |
+| **业务配置与架构/选测义务治理** | `ci-required-scope.json`（`4,037L`）与 `cargo-dev-architecture.json`（`3,308L`）集中抢锁；`evaluate_feature_policy` 强制两步 `pending -> active` 微 PR | `[package.metadata.ci]` 按包渐进迁移汇入唯一 `package_capabilities`（零平行注册表）；`policy_sha` 校验单调边界矩阵与**不自降验证义务**对账，互不冲突包独立合入、合规拆包 1 PR 闭环 | 有限迁移窗支持按包渐进切换后清理旧适配（Phase 3） |
+| **容器底座与编译身份去重** | `#8812`/`#8818`/`#8833` 已合入消费端隔离棘轮，`#8663`/`#8664` 跟进发射端隔离；`inline`（`71.1%` PR）仍跑裸机且 `rust-architecture` 重复编译成 `62.7%` PR 最慢瓶颈 | 保留 `#8812`/`#8818`/`#8833`/`#8663`/`#8664` 全部隔离合同；`inline` 进统一预制容器；绑定实际调用具名 target 与逐单元编译身份证据消重（缺证保留原检查、零 Feature 连坐） | 独立组件并行实现，共享生成/锁资产由整合者串行切流（Phase 3） |
 | **缓存同源配对与刷新控制** | `inline` 对 `ordinary-workspace-v1` `0%` 命中并解压 `2.79 GB` 退役 `v4` 僵尸缓存；`web-wasm-cache` 因非编译器差异自锁；缓存滞后按触发而非实际发布度量 | 读写同函数派生 Key、清退僵尸缓存、镜像 ABI 预检并保证冷缓存正确性；多维刷新配套单飞、请求合并、预算上限与实际发布滞后统计 | Phase 3 落地同源配对与基础保鲜；复杂自适应刷新调度作为 `Post-v1.0` 独立量测增强 |
 | **周期全量分池与失败背压** | `rust-full.yml` 混跑争抢 4 核致时间窗敏感 BFT 用例超时（失败率 `60.9%`） | `v1.0.0` 拆出 `--test-threads=1` 时间窗串行隔离池并建立只读失败归属识别（复用 `candidate-full`）；自动 PR 背压后置且严守重型 Formal 不入 `pr-fast` | Phase 3 落地双池物理隔离与只读健康归属观测；自动背压列为 `Post-v1.0` 独立增强 |
 
 ---
 
-## 4. 边界与结构：`oasis7-ci` 产品化隔离与四类控制面所有权
+## 4. 边界与结构：`oasis7-ci` 产品化隔离与五类控制面所有权
 
 <a id="foundation-package-boundary-and-permissions"></a>
 
@@ -79,52 +79,52 @@
 ```mermaid
 flowchart TD
     subgraph Boot["L0 最小稳定发版准入与受信启动层 (驻留 policy_sha — 跨版本前后兼容)"]
-        ADM["check-pr-boundaries.sh + run-ci-authority-python.py\n(日常切片只读拦截 / CI-Release 双态摘要+信任不变量+沙箱重渲染准入)"]
+        ADM["check-pr-boundaries.sh + run-ci-authority-python.py\n(非发版分权拦截 / CI-Release 双态摘要+信任不变量+沙箱重渲染准入)"]
     end
 
-    subgraph Pkg["L1 独立版本化基础包 oasis7-ci (vX.Y.Z — 0 业务字面量 / 双态 SHA-256 同源)"]
-        WFC["拓扑编译器: render-workflows / verify-workflows\n(单一 Rust DAG 拓扑 -> 只读 rust.yml + rust-full.yml)"]
-        PLN["受信规划、义务对账与单调图内核: plan / check-graph / reconcile\n(复用 package_capabilities + 防自降义务对账 + CompileUnitIdentity)"]
+    subgraph Pkg["L1 独立版本化基础包 oasis7-ci (可编辑源码真源 -> 双态 SHA-256 冻结消费包)"]
+        WFC["拓扑编译器: render-workflows / verify-workflows\n(单一 Rust DAG 拓扑 + 静态拓扑投影 -> 只读 rust.yml + rust-full.yml)"]
+        PLN["受信规划、义务对账与单调图内核: plan / check-graph / reconcile\n(复用 package_capabilities + 防自降义务对账 + 逐调用编译证据消重)"]
         EXE["统一容器执行与缓存/健康内核: build / test / cache / health\n(承接 #8812/#8818/#8833 隔离棘轮 + 同源缓存配对 + Tier-2 双池与只读归属)"]
-        REL["独立发版验收套件 (发版流水线运行)\n固定精选缺陷/广覆盖 PR 集 + 发版前滚动 100-PR 回灌 + 7.7 万行引擎单测"]
+        REL["独立发版验收套件 (回灌测试侧历史格式归一)\n永久精选缺陷/广覆盖集(保全材料) + 发版前滚动 100-PR + 7.7 万行引擎单测"]
     end
 
-    subgraph Cfg["L2 声明式业务配置面 (Schema 校验 + policy_sha 防自降义务对账)"]
-        META["包级就近声明: crates/*/Cargo.toml [package.metadata.ci]\n(编译映射至 package_capabilities — 拆包零中心冲突，未知/缺证保守覆盖)"]
-        POL["极简中心策略锁: ci/policy.toml (<250 行)\n(锁定 ci_version + 镜像 @sha256、方向矩阵禁区、host_docker 白名单、非 Cargo 路由)"]
+    subgraph Cfg["L2 声明式业务配置面 (按包渐进迁移 + policy_sha 防自降义务对账)"]
+        META["包级就近声明: crates/*/Cargo.toml [package.metadata.ci]\n(动态规划输入，零 YAML 漂移；编译映射至唯一 package_capabilities)"]
+        POL["极简中心策略锁: ci/policy.toml (<250 行)\n(静态拓扑投影特权锁 vs 普通动态路由输入显式分离)"]
     end
 
     subgraph Wf["L3 工作流层 (明确区分生成托管与非生成治理工作流)"]
         GEN[".github/workflows/{rust,rust-full}.yml (@generated 只读产物)"]
-        GOV["非生成独立工作流: pr-boundary-gate / rust-cache / codeql / release\n(日常业务 PR 物理禁改；仅受控治理切片经独立评审维护)"]
+        GOV["非生成独立工作流: pr-boundary-gate / rust-cache / codeql / release\n(日常业务 PR 物理禁改；受控 Chore 经安全/CI 独立审读维护)"]
     end
 
     ADM --> Pkg
     META --> PLN
-    POL --> WFC
-    POL --> PLN
+    POL -->|"仅 static_topology_projection"| WFC
+    POL -->|"动态路由输入"| PLN
     WFC --> GEN
     GEN --> EXE
     PLN --> EXE
 ```
 
-1. **双态同源交付载体（Cloud-Baked + Frozen Local Bundle）**：
-   - **引擎源码与发版资产**：`oasis7-ci` 引擎源码及 7.7 万行引擎单测、双语料回灌套件独立于日常业务编译面维护；每次发版产出唯一版本号 `vX.Y.Z` 与树摘要 `RELEASE_MANIFEST.json`。
-   - **云端容器内置态**：正式发布的 `oasis7-ci@vX.Y.Z` 固化于预构建镜像（`ci-runtime`、`ci-rust-build`、`ci-rust-ordinary-builder`、`ci-rust-full-regression`）只读路径 `/opt/oasis7-ci/<version>/`，随镜像 `@sha256` 锁定，启动零源码检出依赖。
-   - **本地离线冻结态**：同一发版产物同步落盘仓内只读冻结目录 `third_party/oasis7-ci/`（仅含标准库 Python 运行字节、`RELEASE_MANIFEST.json` 及轻量消费端契约冒烟测试，不含 7.7 万行内部单测），供本地 [`scripts/check-local.py`](../../../scripts/check-local.py) 离线运行完全一致的规划与校验算法。
+1. **可编辑开发真源与双态冻结消费包分离（组件并行开发 vs 原子版本切换）**：
+   - **单一可编辑源码真源与本地定向入口**：在仓内建立唯一的引擎可编辑源码真源（同版本绑定引擎模块、内部单测与回灌工具，具体目录路径由 Phase 2 实施切片落定，初期无需新开 Git 仓库）及**单一确定性打包入口**（一键产出 `RELEASE_MANIFEST.json`、`third_party/oasis7-ci/` 冻结包与各角色镜像）。Planner、缓存、Renderer、健康观测等子组件可在独立分支针对可编辑真源**并行开发、通过本地可复现的定向测试入口快速调试并合入候选源码**，无需每次修改都碰冻结目录或等待整包发版验收；日常业务分支始终消费 `ci/policy.toml` 当前锁定的稳定发行版，遵循[并行开发规范](../../engineering/workflow/parallel-decomposition.md)（一个生产权威 Planner 不等于只能有一个引擎开发分支）。
+   - **云端容器内置消费态**：已发布的稳定版 `oasis7-ci@vX.Y.Z` 固化于预构建镜像（`ci-runtime`、`ci-rust-build`、`ci-rust-ordinary-builder`、`ci-rust-full-regression`）只读路径 `/opt/oasis7-ci/<version>/`，随镜像 `@sha256` 锁定，启动零源码检出依赖。
+   - **本地离线冻结消费态**：同一发版产物同步落盘仓内只读冻结目录 `third_party/oasis7-ci/`（仅含标准库 Python 运行字节、`RELEASE_MANIFEST.json` 及轻量消费端契约冒烟测试，不含 7.7 万行内部开发单测），供本地 [`scripts/check-local.py`](../../../scripts/check-local.py) 离线运行同版本算法。
 2. **业务专属断言归位原则**：凡绑定具体业务模块源码片段或特定补丁包语义的检查（如 `cargo-dev-architecture.py` 内 `_RUNTIME_SEED_REFERENCES` 及 `scripts/ci-prepare-linux-gateway-{rustls,h2}-fixtures.py`），迁回对应业务 Crate `tests/`，随普通受影响包增量跑测。
 
-### 4.2 四类控制面资产所有权与切片保护矩阵
+### 4.2 五类控制面资产所有权与切片保护矩阵
 
-为消除“所有 workflow 禁改”与“拓扑器仅生成两个 Rust workflow”的边界歧义，全仓控制面资产精确划分为以下五类准入域：
+全仓控制面资产精确划分为以下五类准入域（**单写入者串行约束仅针对同一共享生成/锁资产的整合及原子版本切换**，不限制互不冲突组件源码、业务包或回灌样本的并行开发）：
 
-| 控制面资产分类与精确路径 | Owner | 日常业务切片（`Dark`/`Adapter`/`Cutover`/`Bugfix`/`Docs`） | 受控治理切片（`Chore` + 强制安全/CI 独立审读） | 引擎发版切片（`CI-Release` + 双语料回灌 + 独评） | 强制校验机制 |
+| 控制面资产分类与精确路径 | Owner | 日常业务切片（`Dark`/`Adapter`/`Cutover`/`Bugfix`/`Docs`） | 受控治理/引擎开发切片（`Chore` + 强制安全/CI 独立审读） | 引擎发版切换切片（`CI-Release` + 候选版完整回灌 + 独评） | 强制校验机制 |
 | --- | --- | --- | --- | --- | --- |
-| **1. 包级与普通路由声明配置**：`crates/*/Cargo.toml` `[package.metadata.ci]`、`ci/policy.toml` 非特权路由段 | 各业务 Crate owner / `repository_health_engineer` | **允许**（受 `policy_sha` 防自降验证义务对账约束） | 允许 | 允许 | `oasis7-ci validate-config` + `policy_sha` 义务对账 |
-| **2. 冻结引擎包与中心版本/特权锁**：`third_party/oasis7-ci/**`、`docker/ci-base/**`、`ci/policy.toml` 特权段（`ci_version`、镜像 `@sha256`、`host_docker_targets`、`boundary_exemptions`） | `repository_health_engineer` | **物理拒绝** | **物理拒绝**（禁止用日常 `Chore` 给引擎打零散补丁） | **允许**（整包版本切换或 `N -> N-1` 原子回滚） | `check-pr-boundaries.sh` + `policy_sha` 发版准入层 |
-| **3. 编译生成托管工作流**：`.github/workflows/rust.yml`、`.github/workflows/rust-full.yml`（及由拓扑器同源生成的内聚子模板） | `oasis7-ci` 拓扑编译器 | **物理拒绝** | **物理拒绝**（严禁手工编辑任何 YAML 行） | **仅允许 `render-workflows` 确定性渲染产物** | `check-pr-boundaries.sh` + §7.2 发版重渲染准入 |
-| **4. 非生成独立治理/缓存/安全/发版工作流**：`.github/workflows/{pr-boundary-gate,rust-cache,codeql*,release*,command-center,*}.yml` | `repository_health_engineer` / `security_engineer` | **物理拒绝** | **允许**（不属于 Rust 双工作流编译器生成面；变更须经安全/CI 门禁独立评审） | 按需同步（仅限镜像摘要常量引用更新） | `check-pr-boundaries.sh` 切片路径门禁 + 独立评审规则 |
-| **5. 最小稳定启动与发版准入层**：`scripts/run-ci-authority-python.py`、`scripts/check-pr-boundaries.sh` | `repository_health_engineer` + `security_engineer` | **物理拒绝** | **仅限跨版本兼容准入维护**（必须保持对 `v_base` 与 `v_next` 双向兼容并配升级/回滚单测） | **物理拒绝与引擎同单混改**（防候选分支篡改准入裁判自证） | `policy_sha` 只读权威执行 + 双向兼容契约测试 |
+| **1. 包级与普通动态规划配置**：`crates/*/Cargo.toml` `[package.metadata.ci]`、`ci/policy.toml` 非特权动态路由段 | 各业务 Crate owner / `repository_health_engineer` | **允许**（仅作运行时 Planner 输入，不触发生成 YAML 变化；受 `policy_sha` 防自降义务对账约束） | 允许 | 允许 | `oasis7-ci validate-config` + `policy_sha` 义务对账 |
+| **2. 冻结消费包与中心版本/静态拓扑特权锁**：`third_party/oasis7-ci/**`、`docker/ci-base/**`、`ci/policy.toml` 特权与静态拓扑投影段（`ci_version`、镜像 `@sha256`、静态作业拓扑参数、`host_docker_targets`、`boundary_exemptions`） | `repository_health_engineer` | **物理拒绝** | **物理拒绝**（引擎组件在可编辑源码真源分支并行开发，禁止直接打补丁进冻结消费包） | **允许**（单写入者整包版本原子切换或 `N -> N-1` 回滚） | `check-pr-boundaries.sh` + `policy_sha` 发版准入层 |
+| **3. 编译生成托管工作流**：`.github/workflows/rust.yml`、`.github/workflows/rust-full.yml`（及由拓扑器同源生成的内聚子模板） | `oasis7-ci` 拓扑编译器 | **物理拒绝** | **物理拒绝**（严禁手工编辑任何 YAML 行） | **仅允许 `render-workflows` 基于静态拓扑投影确定性渲染** | `check-pr-boundaries.sh` + §5.1 / §7.2 静态投影校验 |
+| **4. 可编辑引擎源码真源与非生成独立治理工作流**：引擎可编辑源码/内部单测/回灌工具目录（Phase 2 落定路径），以及 `.github/workflows/{pr-boundary-gate,rust-cache,codeql*,release*,command-center,*}.yml` | `repository_health_engineer` / `security_engineer` | **物理拒绝** | **允许**（引擎组件改可编辑真源并跑定向单测，不改变生产锁定 `ci_version`；非生成工作流维护须经安全/CI 独立审读） | 按需同步（如引用新镜像摘要常量） | `check-pr-boundaries.sh` 切片路径门禁 + 定向测试 + 独评 |
+| **5. 最小稳定启动与发版准入层**：`scripts/run-ci-authority-python.py`、`scripts/check-pr-boundaries.sh` | `repository_health_engineer` + `security_engineer` | **物理拒绝** | **仅限跨版本兼容准入维护**（必须保持对 `v_base` 与 `v_next` 双向兼容并配升级/回滚单测） | **物理拒绝与引擎发版同单混改**（防候选分支篡改准入裁判自证） | `policy_sha` 只读权威执行 + 双向兼容契约测试 |
 
 ---
 
@@ -132,25 +132,25 @@ flowchart TD
 
 <a id="single-topology-workflow-compiler"></a>
 
-### 5.1 支柱一：单一拓扑规范编译生成双 Rust 工作流
+### 5.1 支柱一：单一拓扑规范编译生成双 Rust 工作流（静态拓扑投影与动态规划输入解耦）
 
-1. **单一声明式 DAG 模型（吸收 `#8240`）**：在 `oasis7-ci` 内以纯数据结构定义唯一五阶段 Rust 验证拓扑（Stage 1 `admission/select/fast-preflight` -> Stage 2 `baseline/graph-governance` -> Stage 3 `compile-and-artifact-build` -> Stage 4 `sharded-execution` -> Stage 5 `gate-and-receipt`），通过 Profile 描述符确定性编译生成只读 `rust.yml`（`pr-fast` / `main-fast` -> `required-gate`）与 `rust-full.yml`（`periodic-full` / `candidate-full` -> `explicit-full-gate`）。
-2. **结构性不变量一次编译保证**：`workflow-plan` 与 `&validate-complete-selection` 双处投影白名单、预制容器镜像 `@sha256`、缓存恢复条件配对及跨工作流超时单调性（同名 Job `timeout_full >= timeout_pr` 且 `inner_deadline < step_timeout < job_timeout`）均由编译器同源生成，消除 ~4,200 行重复手写 YAML 与投影漏改。
-3. **区分日常切片与发版切片的防漂移校验**：生成文件首部嵌入 `# @generated by oasis7-ci <version> topology=<sha256> policy=<sha256>`。在**非 `CI-Release` 日常 PR** 中，Tier 0 使用 `policy_sha` 引擎执行 `verify-workflows --check`（`< 1s` 字节级精确匹配）；在 **`[Slice: CI-Release]` 升版/回滚 PR** 中，则按[第 7.2 节受信发版准入协议](#authority-and-release-protocol)执行信任不变量核验与 `v_next` 沙箱确定性重渲染核验，彻底避免新旧渲染器字节互锁。
+1. **单一声明式 DAG 模型（吸收 `#8240`）**：在 `oasis7-ci` 内以纯数据结构定义唯一五阶段 Rust 验证拓扑（Stage 1 `admission/select/fast-preflight` -> Stage 2 `baseline/graph-governance` -> Stage 3 `compile-and-artifact-build` -> Stage 4 `sharded-execution` -> Stage 5 `gate-and-receipt`），确定性编译生成只读 `rust.yml`（`pr-fast` / `main-fast` -> `required-gate`）与 `rust-full.yml`（`periodic-full` / `candidate-full` -> `explicit-full-gate`）。
+2. **结构性不变量一次编译保证**：`workflow-plan` 与 `&validate-complete-selection` 双处投影白名单、预制容器镜像 `@sha256`、缓存恢复条件配对及跨工作流超时单调性（同名 Job `timeout_full >= timeout_pr` 且 `inner_deadline < step_timeout < job_timeout`）均由编译器同源生成，消除 ~4,200 行重复手写 YAML。
+3. **静态拓扑投影隔离（破除普通配置更新与只读 YAML 互锁）**：
+   - `render-workflows` **仅消费 `ci/policy.toml` 中影响静态工作流结构的投影子集 `static_topology_projection`**（如 `ci_version`、基础镜像 `@sha256`、静态分片槽位上限与固定超时参数，均属第 2 类特权锁），生成头仅绑定 `# @generated by oasis7-ci <version> topology=<sha256> static_policy_projection=<sha256>`。
+   - **包级 `[package.metadata.ci]` 与 `ci/policy.toml` 普通非 Cargo 路径路由、分片成本权重均作为运行时 `oasis7-ci plan` 动态输入，绝不编入生成 YAML 字节**。因此日常 PR 合法修改普通路由或包级元数据**完全不改变生成工作流摘要**，在 **1 个常规 PR** 内直接通过 `policy_sha` 的 `< 1s` `verify-workflows --check`，无需重渲染工作流或等待 `CI-Release`；而在 `[Slice: CI-Release]` 升级静态拓扑或渲染器时，则走[第 7.2 节受信发版准入协议](#authority-and-release-protocol)。
 
 <a id="hermetic-container-and-compile-dedup"></a>
 
-### 5.2 支柱二：全模式密封容器化与精确 `CompileUnitIdentity` 编译去重
+### 5.2 支柱二：全模式密封容器化与基于实际调用证据的编译义务消重
 
 1. **承接 `#8646`（`#8812`/`#8818`/`#8833` 及 `#8663`/`#8664`）的环境与车道隔离**：
    - 无损保留已合入的 `#8812`（原生构建与产物检查受信策略隔离）、`#8818`（原生产物投递受信环境放置校验）与 `#8833`（隔离与投递联合归属棘轮），并与 `#8663`（局部测试策略补充构建与普通 `Required` 编译身份隔离）、`#8664`（按真实宿主 Docker 需求精确隔离 native 分片车道）直接衔接。
    - 非 `host_docker` Linux Rust 任务（无论 `inline` 还是 `artifact-v2`）**100% 运行于统一工具链指纹预制容器**（无 `/var/run/docker.sock`、`--user 1001:1001`）；仅 `policy_sha` 显式授权的宿主 Docker 测试目标路由至独立 `host-docker` 车道。
-2. **基于完整解析后 `CompileUnitIdentity` 与义务包含关系的去重（严禁简化臆断或 Feature 连坐）**：
-   - **完整编译身份（`CompileUnitIdentity`）**：去重判定禁止仅比较表层 `(package, target, default_features, features, mode)` 参数，必须对齐由 `cargo metadata --filter-platform` 解析出的真实编译单元身份：
-     `CompileUnitIdentity = (package_id, target_kind_set, target_triple, cargo_profile, resolved_feature_closure_sha256, cfg_and_rustflags_sha256, build_env_inputs_sha256, toolchain_image_digest)`
-   - **严格的验证义务包含条件（Subsumption Proof）**：不能无条件假定 `cargo clippy` 恒为一切 `cargo check` 的超集——仅当先验/并行 Job（`rust-baseline` 或 `oasis7-required` 的 `inline`/`artifact-v2` 编译步）在**完全相同的 `target_kind_set`（如 `lib` vs `--all-targets`）、相同的 `resolved_feature_closure_sha256`、相同的 `cfg_and_rustflags_sha256` 与 `cargo_profile`** 下执行并校验成功时，才可将对应架构检查编译义务标记为 `satisfied_by = "<job>"`；测试二进制产物需求或特殊宏/lint flag 差异不得被错误消去。
-   - **零 Feature Unification 连坐合批规则**：Stage 2 先在 `< 20s` 内跑完全图 `cargo metadata` / `cargo tree` 禁区闭包与词法扫描；对 `rust-architecture` 残余未覆盖的正交 Profile（如 `--no-default-features` `lightweight`），**仅允许将放入同一次多包 `cargo check` 调用后工作区 Feature Unification 不会改变任一包 `resolved_feature_closure_sha256` 的等价类合批**，严禁把局部测试策略补充 feature 或非 owner full feature 混入合批引发连坐重编（保留 `#8646`/`#8663` 隔离不变量）。
-   - **正常路径预算 vs 必要义务兜底边界**：`pr-fast` 单模块常规改动下 `rust-architecture` 残余 `cargo check` 命令数 `<= 4` 条、墙钟 `<= 3m` 为**正常路径性能预算棘轮**（用于阻断无界枚举膨胀），**绝不截断**跨多环真实受影响义务或未知/缺证时的保守回退覆盖。
+2. **绑定实际调用单元证据的编译义务消重（不以 `cargo metadata` 冒充 Unit 图，缺证保留原检查）**：
+   - **数据源与身份边界**：`cargo metadata`（含 `--filter-platform`）仅用作包清单与包级依赖图输入，**不能单独作为逐次编译单元（Cargo unit graph）Feature 解析与依赖种类（normal/dev/build、host/target）激活的充分证明**。消去任一编译检查义务所依据的 `CompileUnitIdentity`，必须绑定**实际 Cargo 调用（invocation）的具体具名 target `(target_kind, target_name)`（区分同包内多个同名 kind 的 binary/integration test target）、host/target 编译上下文与 `target_triple`、执行模式（`check` / `clippy` / `test --no-run` / `build`）、有效 Cargo profile、该次调用下逐单元激活的真实 Feature/依赖闭包，以及 `cfg`/`RUSTFLAGS`/构建脚本输入环境与工具链镜像指纹**（具体证据采集机制由 Phase 3 实施切片实现，不强制生产切换 nightly Cargo，亦不新建第二套 selector）。
+   - **严格包含条件与缺证保守保留（Fail-Closed to Original Check）**：仅当证据确切证明先验/并行调用在相同具名 target、编译上下文、有效 profile、逐单元 Feature/依赖闭包与构建输入指纹下完整覆盖目标检查义务时，才登记 `satisfied_by = "<job>"`；同理，多包同次 `cargo check` 合批仅在能证明工作区 Feature Unification 不改变任一参编单元的激活 Feature 集合时启用（严守 `#8646`/`#8663` 隔离不变量）。**凡缺少逐单元等价/无连坐证明时，一律保留原独立检查，绝不登记推测性 `satisfied_by` 或推测性合批**。
+   - **正常路径预算 vs 必要义务兜底边界**：`pr-fast` 单模块常规改动下 `rust-architecture` 残余 `cargo check` 命令数 `<= 4` 条、墙钟 `<= 3m` 为正常路径性能预算棘轮，绝不截断真实受影响义务或缺证保守回退。
 
 <a id="paired-and-invalidation-driven-cache"></a>
 
@@ -159,23 +159,21 @@ flowchart TD
 1. **单一缓存家族注册表与冷缓存正确性保底（`v1.0.0` 必选底座）**：
    - 在 `oasis7-ci` 内集中定义缓存家族 `(family_id, writer_workflow, writer_job, image_role, hashed_env_keys, max_bytes)`，读写两端调用同一 `cache-identity` 纯函数生成 Key，使容器化后的 `inline` 与 `artifact-v2` 100% 对齐 `ordinary-workspace-v1` 并物理清退无活跃 Writer 的 `ci-shared-native-trusted-v4`（释放约 `2.73 GiB` 预算）。
    - 容器工具链预检仅绑定编译器与二进制工具 ABI 指纹（`rustc -vV`、`wasm-bindgen --version`、`trunk --version`、`node -v`），解除非编译器脚本变更导致的 `web-wasm-cache` 预检自锁。
-   - **冷缓存正确性不变量**：缓存仅作加速层；`cache-miss` 或缓存损坏淘汰时工作流必须能依赖容器内置工具链确定性跑通（仅耗时增加，严禁因冷缓存报门禁错误或因命中旧缓存掩盖真实编译失败）。
+   - **冷缓存正确性不变量**：缓存仅作加速层；`cache-miss` 或缓存淘汰时工作流必须能依赖容器内置工具链确定性跑通（仅耗时增加，严禁因冷缓存误判失败或因命中旧缓存掩盖真实编译错误）。
 2. **缓存刷新单飞、预算与待量测参数边界（复杂调度后置）**：
-   - 主干缓存刷新必须具备 **Writer 单飞互斥（concurrency single-flight）与并发请求合并（coalescing）**（主干连续合入时合并为最新 HEAD 的单次刷新，不排队风暴）及**每日缓存构建 Runner 分钟预算上限**。
-   - 遥测统一统计**缓存实际发布完成时刻相对候选 PR base 的提交滞后（actual published commit lag）**，而非仅看触发时刻。诸如 `commits_since_published_cache >= N_commits`（初始候选值 `15`）或 `invalidated_downstream_crates >= N_crates`（初始候选值 `12`）的多维触发阈值属于**待生产遥测量测校准的运营参数（tunable parameters）**，不写死为永久硬合同；复杂自适应缓存调度列为 `Post-v1.0` 独立增强。
+   - 主干缓存刷新必须具备 **Writer 单飞互斥（concurrency single-flight）与并发请求合并（coalescing）** 及**每日缓存构建 Runner 分钟预算上限**。
+   - 遥测统一统计**缓存实际发布完成时刻相对候选 PR base 的提交滞后（actual published commit lag）**；`commits_since_published_cache >= N_commits`（初始候选值 `15`）或 `invalidated_downstream_crates >= N_crates`（初始候选值 `12`）属**待量测校准参数**而非永久硬合同，复杂自适应缓存调度列为 `Post-v1.0` 独立增强。
 
 <a id="monotonic-graph-governance-and-config"></a>
 
-### 5.4 支柱四：复用 `package_capabilities` 的单调图与防降级声明式配置
+### 5.4 支柱四：复用 `package_capabilities` 的渐进包级配置与防降级单调图门禁
 
-1. **复用既有 `package_capabilities` 与物化执行合同（零平行注册表）**：
-   - 各包 `crates/<pkg>/Cargo.toml` 中的 `[package.metadata.ci]`（声明 `ring`、`domains`、`required_wasm`、`boundary_role` 等非特权描述）作为前端就近书写语法，由 `oasis7-ci` 直接编译归一化为 [#7344 既有 `package_capabilities` 模型](ci-engine-and-policy-decoupling.design.md#capability-schema-contract) 并产出既有的 `ordinary_execution_contract` 与 `workspace_support_execution_contract`，**绝不发明第二套平行能力注册表或第二套选择器**。
-   - 中心 `ci/policy.toml`（`< 250L`）仅保留 `ci_version` + 镜像 `@sha256`、[架构方向矩阵](../../engineering/rust-governance/rust-engineering-contracts.design.md#boundary-matrix)禁区规则、`host_docker_targets` 特权白名单及非 Cargo 顶层路径路由。
+1. **唯一 `package_capabilities` 能力模型与按包渐进迁移窗口（零平行注册表、免全仓同步 Rebase）**：
+   - 各包 `crates/<pkg>/Cargo.toml` 的 `[package.metadata.ci]` 直接编译归一化为 [#7344 既有 `package_capabilities` 模型](ci-engine-and-policy-decoupling.design.md#capability-schema-contract) 并产出既有的 `ordinary_execution_contract` 与 `workspace_support_execution_contract`，绝不新建平行注册表。
+   - **按包渐进采用（Incremental Per-Crate Adoption）**：在 `policy_sha` 支持的有限迁移窗内，允许尚未迁移包的旧中心声明与已迁移包的新 `[package.metadata.ci]` 共同归一至**同一个 `package_capabilities`**——**每个包在任一时刻必须有且仅有唯一生效来源**（新旧双处重复/冲突声明立即 fail-closed 拒绝），由 `policy_sha` 持续执行防降级对账；全部包按业务节奏渐进迁完后物理删除旧输入适配，避免一次性改动全仓 58 个 `Cargo.toml` 迫使所有在途业务分支集体 rebase。
+   - 中心 `ci/policy.toml`（`< 250L`）仅保留 `static_topology_projection` 特权锁、[架构方向矩阵](../../engineering/rust-governance/rust-engineering-contracts.design.md#boundary-matrix)禁区规则、`host_docker_targets` 特权白名单及非 Cargo 顶层动态路径路由。
 2. **可信基线防自降验证义务对账（Schema 合法 ≠ 验证义务可自减）**：
-   - 候选 PR 修改 `[package.metadata.ci]` 时，仅通过 TOML Schema 校验不足以放行；运行在 `policy_sha` 的 `oasis7-ci reconcile` 必须对比 **`policy_sha` 基线既有义务** 与 **候选树真实 Cargo 依赖/target/WASM 物理事实**：
-     - **禁止候选自行缩减既有覆盖**：对 `policy_sha` 已存在包，若候选配置试图移除 `ordinary` / `support` 域、关闭 `required_wasm`、放宽 `ring` / `boundary_role` 以规避方向禁区、或缩减反向消费者测试范围（而真实 Cargo 拓扑仍存在该 target/依赖），规划器必须 **fail-closed 拒绝**（特权调整与验证降级须走经独立对账审读的受控策略切片，并在过渡期对新旧义务取并集 `obligation_base ∪ obligation_candidate`）；
-     - **合规新增与拆包单 PR 原子闭环**：新增文件、满足方向矩阵与能力禁区闭包的顺向依赖/Feature、以及从既有包拆出新合规子包（新包完整声明 `[package.metadata.ci]` 且与原父包共同保留原反向消费者完整覆盖）可在 **1 个原子 PR** 内校验通过，淘汰两步 `pending -> active` 枚举微 PR；
-     - **未知与缺证保守回退**：凡元数据缺失、路径未分类、跨版本改名配对缺证或图解析异常，一律 fail-closed 阻断或回退至受影响闭包保守全覆盖，绝不静默漏测。
+   - 运行在 `policy_sha` 的 `oasis7-ci reconcile` 对比 **`policy_sha` 基线既有义务** 与 **候选树真实 Cargo 依赖/target/WASM 物理事实**：未经受控策略审读缩减既有 `ordinary`/`support` 域、`required_wasm`、边界角色或反向消费者覆盖时立即 **fail-closed 拒绝**；未知、未标注或改名配对缺证一律保守回退全覆盖；合规新增文件、顺向依赖、拆出新子包以及**两个互不冲突包的普通配置/代码变更均可各自独立单 PR 合入**（无需额外 CI 前置微 PR 或等待 `CI-Release`）。
 3. **AST 结构契约与 `[patch]` `vendor/` 精确闭包**：受审 `build.rs` 全文哈希锚点升级为 AST 语义契约校验；`vendor/<crate>/` 改动按 `cargo metadata` 真实反向依赖闭包在容器内跑测（缺证时保守回退 `scope=full`）。
 
 <a id="tier2-isolation-and-targeted-backpressure"></a>
@@ -184,8 +182,8 @@ flowchart TD
 
 | 执行层级 | 触发与性能目标 | 物理隔离合同 | 失败裁决、归属观测与分层边界 |
 | --- | --- | --- | --- |
-| **Tier 0 极速前置** | PR 同步必跑，`<= 45s` | `ci-runtime` / `ci-rust-build` 浅检出 | 执行切片与四类控制面边界、生成工作流校验、配置防降级对账、`rustfmt`、缓存配对与全图 `cargo tree` 禁区扫描；失败即阻断下游重编译 |
-| **Tier 1 PR 必跑** | Ready PR 必跑；阶段目标 `P50 <= 8m, P90 <= 12m`，**终态权威目标 `P95 <= 10m`** | 100% 密封容器（除 `policy_sha` 授权的独立 `host-docker` 车道）；4 核有界并发 + LPT 分片 | 执行受影响包 `test_tier_required`、精确身份去重后的 Clippy/WASM 与残余架构检查；**严守重型 Formal / 超长分布式套件不进入普通 `pr-fast` 的分层合同** |
+| **Tier 0 极速前置** | PR 同步必跑，`<= 45s` | `ci-runtime` / `ci-rust-build` 浅检出 | 执行切片与五类控制面边界、静态投影工作流校验、配置防降级对账、`rustfmt`、缓存配对与全图 `cargo tree` 禁区扫描；失败即阻断下游重编译 |
+| **Tier 1 PR 必跑** | Ready PR 必跑；阶段目标 `P50 <= 8m, P90 <= 12m`，**终态权威目标 `P95 <= 10m`** | 100% 密封容器（除 `policy_sha` 授权的独立 `host-docker` 车道）；4 核有界并发 + LPT 分片 | 执行受影响包 `test_tier_required`、有证据覆盖的去重 Clippy/WASM 与残余架构检查；**严守重型 Formal / 超长分布式套件不进入普通 `pr-fast` 的分层合同** |
 | **Tier 2 周期全量** | `main` 2–4h 定时 / `candidate-full` 手动准入，`<= 90m` | **双池物理隔离（`v1.0.0` 核心止血）**：<br>1. `cpu-parallel-pool`：满核并行跑状态/压缩矩阵；<br>2. `serial-timing-pool`：强依赖真实短挂钟/租约窗口的多节点 BFT 套件（如 `wire3_*`）独占 `--test-threads=1` 零争用执行 | **`v1.0.0` 只读健康观测与归属识别**：`oasis7-ci health` 区分瞬态 Runner 丢失与连续确定性业务失败，标记 `known_degraded` 归属包并通过既有 `candidate-full` 提供定向全量复验入口。<br>**`Post-v1.0` 可选增强（不阻塞 `v1.0.0`）**：待双池稳定后独立评估自动背压；即便启用也须基于真实依赖影响闭包、API 不可达安全降级，且重型 Formal 套件仅走 `candidate-full` 定向门禁而不塞入普通 `pr-fast` |
 
 ---
@@ -194,10 +192,10 @@ flowchart TD
 
 | 合同对象 | Producer → Consumer | 身份与版本 | 顺序、幂等与信任边界 | 失败与拒绝语义（Fail-Closed） |
 | --- | --- | --- | --- | --- |
-| **`[package.metadata.ci]` → `package_capabilities`** | 业务 Crate → `oasis7-ci plan` / `reconcile` | `schema_version = 1`；归一化映射至既有 `package_capabilities` | 同树解析幂等；禁止声明 `host_docker` 等特权键；相对 `policy_sha` 执行防自降义务对账 | 缺必填键、含未知键、违反方向矩阵或未经授权缩减 `policy_sha` 既有验证义务时立即判败；缺证保守全覆盖 |
-| **`ci/policy.toml`** | 仓库维护者 / `CI-Release` → `select`（特权段严格取自 `policy_sha`） | `ci_version = "X.Y.Z"` + 镜像 `@sha256` + `policy_revision` | 特权段在 PR 中仅认 `policy_sha`；非特权路由段经 Schema 与受影响组校验 | 日常/普通 `Chore` PR 修改特权段由 `check-pr-boundaries.sh` 物理拒绝；未知顶层路径继续报 `UnknownInputsError` |
-| **`selection.json` 物化执行契约** | `select`（`policy_sha`）→ 生成工作流 / 执行端（承接 `#7344`/`#8812`/`#8818`） | `ordinary_execution_contract`、`workspace_support_execution_contract`、`CompileUnitIdentity` 去重账本 | 字节序确定性输出；保留普通 `Required` 与局部策略补充构建隔离（`#8663`）及容器/`host-docker` 车道隔离（`#8664`） | 执行端核验 `tested_sha`、受信环境放置（`#8818`）、联合 owner ratchet（`#8833`）与分片划分不变量，失配硬失败 |
-| **双语料历史回灌样本集与对账报告** | `oasis7-ci replay` → 发版流水线门禁 `R4` | `ReplaySampleV1`：`(base_sha, source_sha, tested_sha, policy_sha)` + diff + `mandatory_obligations` + `defect_tags` | 固定精选集（含 `#8630` 等，只增不滚出）+ 发版前滚动 100-PR；同源 Git 输入下对比 `v_base`、`v_next` 与独立义务对账器 | 检出覆盖缩水、车道错放、Feature 连坐或无故 `scope=full` 激增立即阻断发版；明确区分历史 Schema 不兼容、缺证保守回退与真实退化 |
+| **`[package.metadata.ci]` → `package_capabilities`** | 业务 Crate（或迁移窗旧声明，每包唯一来源）→ `oasis7-ci plan` / `reconcile` | `schema_version = 1`；归一化至唯一 `package_capabilities` | 同树解析幂等；仅作运行时 Planner 输入（不改变生成 YAML）；相对 `policy_sha` 执行防自降义务对账 | 新旧双源重复声明、缺必填键、违反方向矩阵或未经授权缩减 `policy_sha` 既有验证义务时立即判败；缺证保守全覆盖 |
+| **`ci/policy.toml`（静态投影 vs 动态路由分离）** | 仓库维护者 / `CI-Release` → `render-workflows`（仅消费 `static_topology_projection`）与 `select`（动态路由运行时读取） | `ci_version` + 镜像 `@sha256` + `static_policy_projection_sha256` | 特权与静态拓扑投影段在 PR 中仅认 `policy_sha`；普通非 Cargo 动态路由修改不改变生成工作流字节 | 非 `CI-Release` 修改特权/静态拓扑投影段由 `check-pr-boundaries.sh` 物理拒绝；未知顶层路径继续报 `UnknownInputsError` |
+| **`selection.json` 物化执行契约** | `select`（`policy_sha`）→ 生成工作流 / 执行端（承接 `#7344`/`#8812`/`#8818`） | `ordinary_execution_contract`、`workspace_support_execution_contract`、逐调用 `CompileUnitIdentity` 证据账本 | 字节序确定性输出；保留普通 `Required` 与局部策略补充构建隔离（`#8663`）及容器/`host-docker` 车道隔离（`#8664`） | 执行端核验 `tested_sha`、受信环境放置（`#8818`）、联合 owner ratchet（`#8833`）与分片划分不变量；缺少逐单元覆盖证据时保留原检查不消重 |
+| **双语料历史回灌材料包与对账报告** | `oasis7-ci replay`（含回灌测试侧历史格式归一器）→ 发版流水线门禁 `R4` | `ReplaySampleV1`：SHA 四元组 + 保全重放材料（固定 Git bundle/树快照与代表样本构建夹具）+ 期望义务 + 缺陷标签 | 原始 Git 输入、期望义务与证据永久可追溯；**历史输入格式归一严格放在回灌测试侧**，不滞留生产 Planner 兼容分支 | **材料缺失/无法重放/缺证一律判为 `incomplete_coverage`（覆盖未完成，绝不计入通过）**；检出覆盖缩水、车道错放或连坐立即阻断发版，并分列离线对账与真实跑测成本 |
 
 ---
 
@@ -205,33 +203,35 @@ flowchart TD
 
 <a id="authority-and-release-protocol"></a>
 
-### 7.1 日常切片的 `policy_sha` 零信任权威不变
+### 7.1 非发版切片的 `policy_sha` 零信任权威（与 §4.2 五类资产矩阵严格一致）
 
-在所有非 `CI-Release` 的 `pull_request` 事件中，工作流与门禁权威 100% 锚定 `BASE_SHA`（`policy_sha`）：`check-pr-boundaries.sh` 物理拦截对 `third_party/oasis7-ci/**`、`docker/ci-base/**`、`ci/policy.toml` 特权段及 `.github/workflows/*.yml` 的改动；`select` 调用 `policy_sha` 锁定的 `oasis7-ci` 执行 `verify-workflows --check`（`< 1s` 字节级校验）与防自降义务对账；候选侧缓存恒为只读（`save-if: false`）。
+在所有非 `CI-Release` 的 `pull_request` 事件中，门禁权威 100% 锚定 `BASE_SHA`（`policy_sha`），并严格按[第 4.2 节五类控制面资产矩阵](#foundation-package-boundary-and-permissions)执行分权：
+- **日常业务切片（`Dark`/`Adapter`/`Cutover`/`Bugfix`/`Docs`）**：`check-pr-boundaries.sh` 物理拒绝触碰第 2–5 类资产（含全部 `.github/workflows/*.yml`、冻结引擎包、可编辑引擎真源及 `ci/policy.toml` 特权/静态拓扑投影段），仅允许修改第 1 类包级元数据与普通动态路由；
+- **受控治理/引擎开发切片（`[Slice: Chore]` + 强制安全/CI 独立审读）**：允许按 §4.2 第 4 类与第 5 类边界维护**非生成独立工作流**（`rust-cache`、`codeql*`、`release*` 等）、**可编辑引擎源码真源**（不影响当前生产锁定的 `ci_version`）及**双向兼容最小准入层**，但**物理拒绝**触碰第 2 类冻结消费包/特权锁与第 3 类生成托管工作流（`rust.yml`、`rust-full.yml`）；
+- 上述两类非发版 PR 均由 `policy_sha` 锁定的稳定引擎对 `rust.yml` / `rust-full.yml` 执行 `< 1s` `verify-workflows --check`（校验 `static_policy_projection` 未漂移）与防自降义务对账；候选侧缓存恒为只读（`save-if: false`）。
 
 ### 7.2 `[Slice: CI-Release]` 受信发版准入协议（破除新旧渲染器互锁且不让渡基线权威）
 
-当 `[Slice: CI-Release]` 升级（或回滚）`oasis7-ci` 渲染器/拓扑规范时，候选分支包含由目标版本 `v_target` 渲染的新 `.github/workflows/{rust,rust-full}.yml`。若无条件用 `policy_sha` 旧版本 `v_base` 做字节级重渲染比对会造成升级死锁；若直接将候选代码作为受信门禁裁判则会破坏 `policy_sha` 信任边界。为此设立**驻留 `policy_sha` 的最小稳定发版准入协议**：
+当 `[Slice: CI-Release]` 升级（或回滚）`oasis7-ci` 渲染器或 `static_topology_projection` 时，候选分支包含由目标版本 `v_target` 渲染的新 `.github/workflows/{rust,rust-full}.yml`。为避免 `v_base` 字节比对互锁且不把候选代码升格为门禁裁判，设立**驻留 `policy_sha` 的最小稳定发版准入协议**：
 
 1. **裁判权始终留在 `policy_sha` 最小准入层**：`pr-boundary-gate.yml` 与 `select` 的发版准入检查器始终从 `policy_sha` 提取执行，且 `[Slice: CI-Release]` 禁止同单修改 `scripts/check-pr-boundaries.sh`、`scripts/run-ci-authority-python.py` 或 `pr-boundary-gate.yml`（防止候选篡改裁判自证）。
 2. **`policy_sha` 执行四步零信任准入核验**：
    - **Step A（双态加密摘要绑定）**：校验候选 `ci/policy.toml` 声明的 `ci_version = v_target`、受信镜像仓库中已发布镜像的不可变 `@sha256` 摘要与候选 `third_party/oasis7-ci/RELEASE_MANIFEST.json` 树摘要严格一致；
    - **Step B（工作流安全与分支保护不变量静态审计）**：由 `policy_sha` 准入层直接解析候选 `.github/workflows/{rust,rust-full}.yml` AST，强制校验外部必过检查名（`required-gate`、`explicit-full-gate`）保留、`pull_request` 下 `policy_sha = BASE_SHA` 提取逻辑未削弱、候选缓存写保护（`save-if: false`）未放开、容器非 root（`--user 1001:1001`）与 `permissions:` 最小权限天花板未突破、且无未固定 SHA 的第三方 Action；
-   - **Step C（无特权隔离沙箱内的 `v_target` 确定性自洽重渲染）**：由 `policy_sha` 准入层在**禁网、无 Secrets / 无 Cache Token、工作区只读挂载、`--user 1001:1001`** 的 `v_target` `@sha256` 容器沙箱内运行 `v_target verify-workflows --check` 与 bundle 字节比对，证明候选工作流确系 `v_target` 对候选 `ci/policy.toml` 的 100% 确定性编译产物，且容器 `/opt/oasis7-ci/<v_target>` 与 `third_party/oasis7-ci/` 字节完全一致；
+   - **Step C（无特权隔离沙箱内的 `v_target` 确定性自洽重渲染）**：由 `policy_sha` 准入层在**禁网、无 Secrets / 无 Cache Token、工作区只读挂载、`--user 1001:1001`** 的 `v_target` `@sha256` 容器沙箱内运行 `v_target verify-workflows --check`（仅绑定 `static_topology_projection`）与 bundle 字节比对，证明候选工作流确系 `v_target` 的 100% 确定性编译产物，且容器 `/opt/oasis7-ci/<v_target>` 与 `third_party/oasis7-ci/` 字节完全一致；
    - **Step D（双语料回灌对账回执 + `candidate-full` 实证 + 独立人工审读）**：核验附带的 `R4` 双语料历史回灌 + 风险代表样本真实跑测回执及 `candidate-full`（只读缓存）通过记录，并经 `repository_health_engineer` 与安全/CI 门禁独立审读者批准后方可合入。
 3. **`N <-> N-1` 跨版本回滚兼容性与双向演练**：
-   - 任何新版本 `v_next` 对 `[package.metadata.ci]` / `ci/policy.toml` 的 Schema 扩展在相邻主/次版本窗口内必须保持向后可回滚兼容（或由回滚 PR 原子回退配置锁与双工作流）；
-   - 每次 `CI-Release` 发版测试必须同时包含 **`v_base -> v_next` 升级准入仿真** 与 **`v_next -> v_base` 单 PR `git revert` 回滚准入仿真**，确保线上检出异常时单 Commit Revert 即可无锁通过门禁恢复上一稳定版。
+   - 相邻主/次版本窗口内的配置扩展须保持向后可回滚兼容（或由回滚 PR 原子回退配置锁与双工作流）；每次 `CI-Release` 发版测试必测 **`v_base -> v_next` 升级准入** 与 **`v_next -> v_base` 单 Commit `git revert` 回滚准入**。
 
 ---
 
-## 8. 安全边界、过渡开关生命周期与控制面复杂度治理
+## 8. 安全边界、过渡开关退场与全仓维护经济性治理
 
 1. **容器最小权限与 Socket 物理隔离**：候选容器强制 `--user 1001:1001 --init`、`packages: read`、`contents: read`，预检确认连接 `/var/run/docker.sock` 被拒；仅可信 `main` WASM 生产者与 `policy_sha` `host_docker_targets` 授权的独立分片车道按 `#8818`/`#8664` 合同受控访问宿主 Docker。
 2. **20 GB 缓存池配额守卫**：维持 `CI_CACHE_REPOSITORY_BUDGET_BYTES = 20000000000` 与 `2.5 GiB` 轮换余量，清退无 Writer 历史家族并按活跃镜像代数自动回收休眠缓存。
-3. **过渡开关 TTL 与控制面复杂度防膨胀原则**：
-   - 跨 `policy_sha` 混合窗口确需引入的过渡开关必须登记 `{flag, target_version, retire_by_version, introduced_pr}`，全仓同时存活过渡开关硬上限 **`<= 3` 个**，满两个正式小版本即强制退场；
-   - **零业务字面量不等于低复杂度**：严禁把旧脚本的过程式复杂度原样搬入 `oasis7-ci` 内部——全仓只允许存在 **1 个权威 Planner 与 1 套活跃能力模型（`package_capabilities`）**，手写控制代码净量、日常自检耗时与单 PR Runner 计费总分钟数统一受门禁 `R6` 棘轮约束。
+3. **生产过渡开关 TTL 退场与总维护成本约束**：
+   - 生产引擎过渡开关必须登记 `{flag, target_version, retire_by_version, introduced_pr}`，全仓同时存活过渡开关硬上限 **`<= 3` 个**，满两个正式小版本即强制退场（历史回灌样本的老格式适配严禁滞留生产 Planner，统一收敛至回灌测试侧适配层）；
+   - **以全仓完整成本与开发流转衡量真实收益**：沿用 [CI 瘦身治理四维评估矩阵](ci-slimming-and-retirement-governance.md#evaluation-matrix)的全 Runner 池口径，防止仅将算力消耗和排障等待从日常 PR 转移到引擎发版流水线；复杂度按完整迁移后的净结果评估（允许带明确退场点的短期迁移适配），统一受门禁 `R6` 约束。
 
 ---
 
@@ -239,46 +239,44 @@ flowchart TD
 
 ### 9.1 阶段指标与终态权威目标
 
-- **终态权威目标（保持不变）**：严格承接上游 [CI 分级执行 PRD](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full)（`O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`）与 `#5374` 的**普通代码 PR 端到端 `P95 <= 10m`**，绝不以阶段性分位指标替代或放松该目标。
-- **阶段收敛里程碑**：Phase 3 完成容器化、同源缓存配对与编译身份去重后的阶段准出线为 **`P50 <= 8m`、`P90 <= 12m`**；Phase 4 完成拓扑精简、分片均衡与热缓存保鲜调优后按 **`P95 <= 10m`** 终验签收。
+- **终态权威目标（保持不变）**：严格承接上游 [CI 分级执行 PRD](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full)（`O7-REQ-a34ef03b-c8ee-4988-af23-67ad20e65e29`）与 `#5374` 的**普通代码 PR 成功反馈 `P95 <= 10m`**，绝不以阶段性分位指标替代或放松该目标。
+- **阶段收敛里程碑**：Phase 3 完成容器化、同源缓存配对与有证据编译消重后的阶段准出线为 **`P50 <= 8m`、`P90 <= 12m`**；Phase 4 按 **`P95 <= 10m`** 终验签收。
 
 | 场景分类 | 资源边界 | 阶段 / 终态目标 | 关键路径成本拆解（可行性核算） | 验证与统计入口 | 当前状态 |
 | --- | --- | --- | --- | --- | --- |
-| **普通代码 PR（单包或同环模块修改，标准 Runner）** | 标准 4-vCPU `ubuntu-24.04` Hosted Runner（只读热缓存） | Phase 3：`P50 <= 8m, P90 <= 12m`<br>**终态：`P95 <= 10m`** | Stage 1（`select` + `fast-preflight` 并行 `~1.0–1.2m`）+ Stage 3/4（密封容器恢复热缓存 `~0.8m` + 增量编译与跑测 `~4.0–6.5m`；并行 Clippy 与去重后残余架构检查均被主测试分支掩盖）+ Stage 5（`required-gate` `~0.3m`）≈ **`6.1m–8.8m`** | 统一口径滚动窗口遥测（见 §9.2） | 未验证（待 Phase 3/4 实测签收） |
+| **普通代码 PR（单包或同环模块修改，标准 Runner）** | 标准 4-vCPU `ubuntu-24.04` Hosted Runner（只读缓存） | Phase 3：`P50 <= 8m, P90 <= 12m`<br>**终态：`P95 <= 10m`** | Stage 1（`select` + `fast-preflight` 并行 `~1.0–1.2m`）+ Stage 3/4（密封容器恢复缓存 `~0.8m` + 增量编译与跑测 `~4.0–6.5m`；并行 Clippy 与去重后残余架构检查均被主测试分支掩盖）+ Stage 5（`required-gate` `~0.3m`）≈ **`6.1m–8.8m`** | 统一口径滚动窗口遥测（见 §9.2） | 未验证（待 Phase 3/4 实测签收） |
 | **底层高扇出包 / `[patch]` `vendor/*` 跨仓改动** | 标准 4-vCPU 容器构建 + 4 路 LPT 容器分片（按需 +1 `host-docker` 车道） | **受控慢路径 `<= 22m`**（消除 `50m+` 裸机全量悬崖） | Stage 1（`~1.2m`）+ Stage 3（热缓存增量构建与产物打包 `~9–12m`）+ Stage 4（4 分片并行跑测 `~5–7m`）+ Stage 5（`~0.3m`）≈ **`15.5m–20.5m`** | 慢路径分层遥测与分片偏斜比（`<= 1.20`） | 未验证（待 Phase 3 落地复测） |
 | **Tier 2 周期全量（`rust-full.yml`）** | 标准 Hosted Runner 矩阵 + 双池物理隔离 | **`<= 90m`**，时间窗争用假阴性清零 | 可信构建（`~35–45m`）+ 并行池与 `--test-threads=1` BFT 串行隔离池（`~30–40m`）+ `explicit-full-gate`（`~0.5m`）≈ **`70m–86m`** | `oasis7-ci health` 与 `verify()` 回执 | 未验证（待 Phase 3 止血验收） |
 
 ### 9.2 统一性能遥测统计口径与样本充足度守卫
 
-为消除口头抽样偏差，所有阶段与终态性能报告必须遵循同一机器可复算口径：
+严格对齐 [CI 分级执行 PRD 统计口径](ci-tiered-execution.prd.md#ci-fast-pr-periodic-full) 与 GitHub Actions `workflow-runs` API 字段语义：
 
-1. **计时起止点**：从**当前 `source_sha`（PR 最新推送 `HEAD`）触发的 `pull_request` 工作流进入排队时刻（`run_started_at / queued_at`）**起，至该 `source_sha` 对应的 **`required-gate` 到达终态完成时刻（`completed_at`）**止的完整端到端墙钟。
-2. **强制分层维度（禁止混池平均）**：必须分别按 ① **Runner 类型**（标准 `ubuntu-24.04` vs 付费 `oasis7-priority-linux`，终验仅认标准 Runner）；② **变更范围类别**（`docs-only`、`ordinary-code-pr`、`cross-workspace-full-pr`，禁止用几十秒的纯文档 PR 稀释代码 PR 分位数）；③ **执行尝试**（首次尝试 `attempt=1` vs 手动重跑 `rerun`）；④ **终态结果**（`success` vs `failure`/`cancelled`/`superseded`）；⑤ **缓存冷暖态**（`warm_hit` vs `cold_miss`）分层输出。
-3. **样本充足度门槛**：在滚动 50 个 PR 观测窗内，若剔除 `docs-only`、`oasis7-priority-linux` 及中途被新推送取消（`superseded`）的运行后，标准 Runner `ordinary-code-pr` 有效样本数 **`< 30` 个**，遥测报告强制标记为 `observational_only (insufficient_sample)`，仅作趋势观察，不得宣称阶段或终验达标（须扩大窗口至满 `>= 30` 个有效代码 PR 样本）。
+1. **端到端计时起止点（`created_at` 起算）**：固定从**当前 `source_sha`（PR 最新推送 `HEAD`）对应 workflow run 的创建时间 `created_at`** 起（完整涵盖启动前等待与排队，不用可能漏计启动前排队或受重跑重置的 `run_started_at`），至该 `source_sha` 最终 **`required-gate.completed_at`** 止；排队等待、执行阶段耗时与 `rerun` 分布另列展示。
+2. **强制分层维度与冷暖缓存总体纳入规则**：按 ① **Runner 类型**（标准 `ubuntu-24.04` vs `oasis7-priority-linux`，时延终验仅认标准 Runner）；② **变更范围类别**（`docs-only`、`ordinary-code-pr`、`cross-workspace-full-pr`，不用纯文档稀释代码 PR 分位数）；③ **执行尝试**（`attempt=1` vs `rerun`）；④ **终态结果**（`success` vs `failure`/`cancelled`/`superseded`，失败到结论耗时单列以免早失败拉低成功 P95）；⑤ **缓存冷暖态**（`warm_hit` vs `cold_miss`）输出。**所有普通成功样本（同时包含暖缓存与冷缓存运行）均计入总体成功反馈 `P95 <= 10m` 终验，冷暖分层仅用于归因解释，严禁只截取暖缓存子集代签总体 `P95`**。
+3. **样本充足度门槛**：滚动观测窗内标准 Runner `ordinary-code-pr` 成功样本数 **`< 30` 个**时，强制标记为 `observational_only (insufficient_sample)`，仅作趋势观察，不宣称阶段或终验达标。
 
 ---
 
-## 10. 分阶段实施路线与回滚边界（先回灌底座，再等价封装，后性能重构）
+## 10. 分阶段实施路线与并行推进边界
 
-核心原则：**#8835 是既有防回退与解耦成果（`#7344`、`#8240`、`#8646` / `#8663` / `#8664` / `#8812` / `#8818` / `#8833`）的统一承载底座，不重复建设；先建立可重复的稳定版本与真实历史 PR 回灌门禁，再在回灌保护下做性能重构**。触及共享控制面高扇出文件时严格遵循**单写入者单飞**。
+核心原则：**Phase 1 -> Phase 4 的阶段顺序约束生产切流安全，而互不冲突的组件实现、回归夹具准备与包级配置采用按真实依赖并行推进**（遵循[并行开发规范](../../engineering/workflow/parallel-decomposition.md)：单写入者只负责同一共享生成/版本锁资产的整合与原子切换，不把引擎各支线或业务包压成全局串行）。
 
 1. **Phase 0 — 设计合同与验收口径定稿（当前批次 `PR 1/1`）**：
-   - 定稿本设计文档及四类分权、跨版本发版准入、防自降义务对账、完整 `CompileUnitIdentity` 去重、双语料回灌前置与统一 `P95 <= 10m` 统计口径。
-2. **Phase 1 — 冻结稳定 `v0.x` 基线、交付双语料历史 PR 回灌与最小发版准入层（首个独立代码子任务，零生产选测行为变更）**：
-   - 冻结现行稳定控制面为 `v0.x` 基线（完整纳入 `#8812`/`#8818`/`#8833` 已合入棘轮）；
-   - 构建并固化**双语料历史回灌门禁（`R4`）**：① **固定精选语料集（Pinned Curated Corpus）**——精心挑选广覆盖场景（单包源码、跨环改造、拆包/改名、Feature 变更、`vendor`、WASM、`host_docker`、纯文档、未知路径）及历史真实缺陷/连坐样本（如 `#8630` `source/tested/policy` 真实三元组），**永久保留、不随窗口滚出**；② **发版前滚动 100-PR 语料集（Rolling 100-PR Corpus）**——自动抓取 `main` 最近 100 个已合入真实 PR；
-   - 实现**独立义务对账器**与两级回灌执行（全量样本离线规划对账 + 风险代表样本真实 Cargo/Hosted 容器构建跑测），并落地 §7.2 最小稳定发版/回滚准入层与 `R6` 复杂度基线采集。
-3. **Phase 2 — 行为等价的版本化封装与单一拓扑生成（双语料回灌 `100%` 等价守卫）**：
-   - 剥离业务专属断言回各自 Crate `tests/`（达成 `R1` 零业务字面量），按双态同源结构封装 `oasis7-ci` 并保留轻量消费端契约冒烟测试；
-   - 落地单一拓扑编译器生成 `rust.yml` 与 `rust-full.yml`（吸收 `#8240`），确认四类控制面所有权边界，在 Phase 1 双语料回灌证明选测与门禁行为等价后切流。
-4. **Phase 3 — 回灌门禁保护下的包级配置、容器化、编译去重、缓存配对与 Tier-2 分池（独立子切片按序推进）**：
-   - **配置与单 PR 演进**：落地汇入 `package_capabilities` 的 `[package.metadata.ci]` + `ci/policy.toml`、单调方向矩阵与防自降验证义务对账，实现合规新增/拆包 1 PR 闭环；
-   - **容器、去重与缓存配对**：衔接 `#8663`/`#8664`，将非 `host_docker` `inline` 迁入预制容器，实现同源缓存读写配对与冷缓存保底，上线基于完整 `CompileUnitIdentity` 且零 Feature 连坐的编译去重（收敛至阶段指标 `P50 <= 8m, P90 <= 12m`）；
-   - **Tier-2 双池止血**：拆出 `--test-threads=1` BFT 时间窗串行池并上线只读失败归属观测与 `candidate-full` 复用。
+   - 定稿本设计文档及五类控制面分权、静态配置投影隔离、基于实际调用证据的编译消重、双语料回灌材料/兼容边界、`created_at` 性能口径与全仓总成本 `R6` 口径。
+2. **Phase 1 — 冻结稳定 `v0.x` 基线、回灌材料/兼容边界与全仓总成本基线（首个独立代码子任务，零生产选测变更）**：
+   - 冻结现行稳定控制面为 `v0.x` 基线（纳入 `#8812`/`#8818`/`#8833` 已合入棘轮），并采集可比较的**全仓总成本、摊销成本与开发流转基线**（供后续决定合理发版频率与预算，不新建人工填报或每日重型治理系统）；
+   - 交付**双语料历史回灌门禁（`R4`）**：**固定精选集**（含 `#8630` 等缺陷样本，永久保留）+ **发版前滚动 100-PR 集**；明确**最小重放材料保留方式**（固化 Git 对象 bundle/树快照与需真实执行代表样本的构建夹具，不单靠可能过期不可取的裸 SHA），将**必要历史输入格式归一严格放在回灌测试侧适配层**（允许生产 Planner 正常淘汰旧过渡分支），并将“材料缺失/无法重放/缺证”明确定义为 `incomplete_coverage`（不计入通过），同时记录离线对账与代表样本真实执行的耗时与算力成本；落地 §7.2 最小稳定发版/回滚准入层。
+3. **Phase 2 — 明确可编辑源码真源、行为等价封装与单一拓扑生成（先打通一个真实闭环再扩展）**：
+   - 落定引擎可编辑源码真源目录、本地可复现的定向调试测试入口与单一打包构建入口，明确**“组件分支并行开发合入候选真源 — 单写入者整合执行 `[Slice: CI-Release]` 原子切换版本锁/manifest/镜像/生成工作流”**的协作闭环，先用一个小范围真实改动跑通完整“定向开发 -> 候选打包 -> 回灌验收 -> 原子激活”闭环再全面铺开；
+   - 剥离业务专属断言回各自 Crate `tests/`（达成 `R1`），落地仅消费 `static_topology_projection` 的单一拓扑编译器生成 `rust.yml` 与 `rust-full.yml`（吸收 `#8240`），在 Phase 1 双语料回灌证明行为等价后切流。
+4. **Phase 3 — 回灌门禁保护下的并行组件实现、按包渐进配置迁移与共享整合切流**：
+   - 配置防降级、`inline` 容器化与同源缓存配对、基于调用单元证据的编译消重、Tier-2 BFT 串行分池四个子方向**按真实文件依赖并行开发与准备证据**（沿用 `#8663`/`#8664` 模式），仅在触及同一生成工作流或版本锁切流时由整合者排序合入；
+   - `[package.metadata.ci]` 采用**有限迁移窗按包渐进推进**（新旧声明归一至同一 `package_capabilities`，每包唯一生效源、冲突拒绝，迁完即删旧适配，免除全仓同步 rebase），并用真实演进案例验证两个互不冲突业务包的配置/代码 PR 可完全独立合入、无需等待引擎发版或前置微 PR。
 5. **Phase 4 — `oasis7-ci v1.0.0` 稳态实证、跨版本升级/回滚演练与正式物理锁定**：
-   - 执行 `v0.x -> v1.0.0 -> v0.x` 跨版本升级与单 Commit 回滚实证，退场已固化历史 `*_version` 分支（收敛至 `<= 3`），在 `check-pr-boundaries.sh` 开启日常切片物理只读锁，并按 §9.2 充足样本口径验收普通代码 PR **`P95 <= 10m`** 终态目标。
+   - 执行 `v0.x -> v1.0.0 -> v0.x` 升级与单 Commit 回滚实证，退场旧过渡分支（`<= 3`），开启日常切片物理只读锁，按 §9.2 `created_at` 全样本口径签收普通代码 PR **`P95 <= 10m`**，并核验全仓总成本/摊销成本与实际等待时间净下降。
 6. **Post-v1.0 — 独立后续增强（不阻塞 `v1.0.0` 封版）**：
-   - 基于生产发布的实际缓存滞后与预算数据，独立评估多维自适应缓存刷新调度（含单飞/请求合并）及 Tier-2 定向背压（严守重型 Formal 不入 `pr-fast` 红线）。
+   - 基于实际缓存发布滞后与全仓成本数据，独立评估多维自适应缓存刷新调度（含单飞/请求合并）及遵守“重型 Formal 不入 `pr-fast`”红线的 Tier-2 定向背压。
 
 ---
 
@@ -286,16 +284,16 @@ flowchart TD
 
 <a id="anti-regression-hard-gates"></a>
 
-以下 **6 道机器可证门禁（`R1..R6`）** 分别嵌入日常极速 Tier 0（`<= 45s`，零新增重型治理 Job）与 `oasis7-ci` 独立发版流水线：
+以下 **6 道机器可证门禁（`R1..R6`）** 分别嵌入日常极速 Tier 0（`<= 45s`，零新增日常重型治理 Job）与 `oasis7-ci` 候选发版验收流水线：
 
 1. **R1 全包 AST 零业务标识门禁**：动态解析全仓 `Cargo.toml` 提取全体 package/target/目录名，对 `oasis7-ci` 全包做 `ast.parse` 扫描，任何业务包名、函数名或源码片段硬编码立即判红。
-2. **R2 缓存读写同源配对、冷缓存保底与容器/宿主车道隔离门禁**：静态证明生成工作流中全部 `cache/restore` 与主干活跃 Writer 共享同一容器镜像角色与环境变量哈希集合；验证非 `host_docker` Linux Rust 路径（含 `inline`）100% 进预制容器且保留 `#8818`/`#8664` 宿主车道放置负例与冷缓存可跑通冒烟用例。
-3. **R3 精确 `CompileUnitIdentity` 去重与零 Feature 连坐门禁**：断言跨 Job 编译去重严格校验解析后 Feature 闭包、`target_kind`、`RUSTFLAGS` 与义务包含关系；验证合批不引入跨包 Feature Unification 连坐且保留 `#8812`/`#8833`/`#8663` 普通 `Required` 与局部策略补充构建隔离负例；监控常规单包改动 `rust-architecture` 残余检查满足 `<= 4` 条正常路径预算。
-4. **R4 双语料历史真实 PR 回灌与独立义务对账门禁（Phase 1 首要交付）**：
-   - **双语料集构成**：**固定精选集**（涵盖全类边界与 `#8630` 等历史严重缺陷样本，只增不滚出；每样本固化 `base/source/tested/policy` SHA、diff、原始 `selection`、必跑 `targets/features/cases/lane`、运行证据与缺陷标签）+ **发版前滚动最近 100 个真实已合入 PR**；
-   - **独立义务对账与两级执行**：在同源不可变输入下重放稳定版与候选版，由**独立义务对账器**核验覆盖完备性、容器/宿主执行环境、失败传播、编译单元数与 `scope=full` 触发率（不盲信两版输出一致或历史绿灯即正确，显式区分历史 Schema 不兼容、缺证保守回退、历史缺陷修复与真实退化）；100% 样本执行离线规划对账，高风险/跨车道代表样本执行**真实 Cargo / Hosted 容器构建跑测**，同时验证合规拆包/新增内部依赖 1 PR 无死锁放行与自降验证义务拒绝负例。
-5. **R5 四类控制面分权、`< 1s` 防篡改与跨版本升级/回滚准入门禁**：日常 PR 由 `policy_sha` 执行 `< 1s` `verify-workflows --check` 与四类路径越权拦截；每次 `CI-Release` 必测 `v_base -> v_next` 受信沙箱重渲染准入与 `v_next -> v_base` 单 PR 回滚兼容性。
-6. **R6 控制面复杂度与 Runner 成本棘轮门禁（内嵌发版测试与既有遥测，零新增日常重型 Job）**：持续对账并棘轮约束：① 手写控制面代码净行数（封装演进期只降不无故膨胀）；② 权威 Planner 与能力 Schema 唯一性（禁止双套并存常驻）；③ 活跃过渡开关数（`<= 3`）及双版本 TTL 到期清零；④ 日常 Tier 0 控制面自检墙钟（`<= 45s`）与单 PR 标准 Runner 平均计费总分钟数不恶化。
+2. **R2 缓存读写同源配对、冷缓存保底与容器/宿主车道隔离门禁**：静态证明生成工作流中全部 `cache/restore` 与主干活跃 Writer 共享同一容器镜像角色与环境变量哈希集合；验证非 `host_docker` Linux Rust 路径（含 `inline`）100% 进预制容器且保留 `#8818`/`#8664` 宿主车道放置负例与冷缓存跑通冒烟用例。
+3. **R3 基于调用单元证据的编译消重与零 Feature 连坐门禁**：断言每次 `satisfied_by` 消重与同次多包合批均具备具体具名 target `(target_kind, target_name)`、host/target 编译上下文、有效 profile、逐单元 Feature/依赖闭包及构建输入指纹的一致性证明（**缺证必须保留原独立检查，判红任何无证据消重或引发跨包 Feature Unification 连坐的合批**）；保留 `#8812`/`#8833`/`#8663` 普通 `Required` 与局部策略补充构建隔离负例，并监控常规单包改动满足 `<= 4` 条残余检查正常路径预算。
+4. **R4 双语料历史真实 PR 回灌、测试侧格式归一与业务独立演进门禁（Phase 1 首要交付）**：
+   - **双语料与材料保全**：**永久精选集**（含 `#8630` 等严重缺陷样本，配齐可离线复现的最小保全材料；历史输入格式归一由回灌测试侧承担，不阻碍生产过渡分支退场）+ **发版前滚动最近 100 个已合入 PR**；**任何无法重放或材料/证据缺失的样本一律记为 `incomplete_coverage`（不计入通过）**；
+   - **独立义务对账、两级执行成本记录与业务独立性正负例**：同源输入下由独立义务对账器核验覆盖、车道、失败传播、编译量与 `scope=full` 回退率（100% 离线对账 + 风险代表样本真实 Cargo/Hosted 构建跑测，并分列两级执行耗时与 Runner 消耗）；同时自动验证**“只改合法普通非 Cargo 路由单 PR 通过”、“两个互不冲突包各自修改配置/代码或拆包独立单 PR 合入（零前置微 PR、零 YAML 漂移、无需等待 `CI-Release`）”**正例，以及候选企图自降验证义务或逆向越界的拒绝负例。
+5. **R5 五类控制面分权、静态投影 `< 1s` 防篡改与跨版本升级/回滚准入门禁**：验证日常业务切片、受控 `Chore`（维护非生成工作流/可编辑引擎真源）与 `[Slice: CI-Release]` 严格符合 §4.2 与 §7.1/§7.2 权限边界；日常/受控 `Chore` PR 执行仅绑定 `static_policy_projection` 的 `< 1s` `verify-workflows --check`；每次 `CI-Release` 必测 `v_base -> v_next` 受信沙箱重渲染准入与 `v_next -> v_base` 单 Commit 回滚兼容性。
+6. **R6 开发流转、全仓完整成本与维护负担三视角棘轮（复用既有遥测回执与瘦身治理口径，零新增重型治理系统）**：在固定对比窗口内相对 Phase 1 基线持续核验三个视角：① **开发流转**：标准包演进所需额外治理前置 PR 数（目标 `0`）、业务是否等待 `CI-Release` 及引擎候选就绪至发版等待时长；② **全仓完整成本与摊销值**：按 [CI 瘦身治理全 Runner 池口径](ci-slimming-and-retirement-governance.md#evaluation-matrix)汇总同一窗口内**普通 PR + 引擎开发/发版/回灌 + 镜像与缓存 Writer + 周期 `periodic-full`/`candidate-full`** 的全部实际计费消耗（含失败、取消与重跑），同时报告**窗口总量**与**每合入普通代码 PR 摊销成本**（防止仅迁移统计边界）；③ **维护负担**：持续跟踪真实缺陷拦截、控制面自锁/环境假失败率、Tier 0 自检墙钟（`<= 45s`）与唯一权威 Planner / `<= 3` 过渡开关 TTL；将完整迁移后的手写控制代码净量与主干纯 CI 修补提交占比（`< 2%` 作为辅助观察指标，不单独代签降本或结项）列为辅助结构诊断。
 
 ---
 
