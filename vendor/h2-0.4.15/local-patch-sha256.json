@@ -10,7 +10,7 @@
   "src/lib.rs": "6061a38ee800294bc5f177044de4092400b1eafdc4514c7ac46685ec5a93671f",
   "src/proto/mod.rs": "dd2ace76bbaad2766d09dafbb614739411736916197ad006a9d071f4ce6bf4b9",
   "src/proto/streams/mod.rs": "c7cdc64031ee35d9d84d8fa9cb50b7c0626781cfc9fbb390ad287910f8b167c6",
-  "src/unbuffered.rs": "c8da5be5cce139a19135a039a720ad34f5faac98105051ccba4931a757c4ee5d",
+  "src/unbuffered.rs": "bac50e5bfe10853a83ebb8f81a3714ad3e2bce073c1d38b6040b98fa79e35a0d",
   "src/unbuffered/hpack_header_syntax.rs": "6830cfc241707ff945a167dcc6603d8544577af148d7ed43951d2df237963396",
-  "src/unbuffered/hpack_table.rs": "69f9c706b5d13b053ccc5f644ed813216c7b98c3d48fdd52463ca1a28d3df75f"
+  "src/unbuffered/hpack_table.rs": "5ecce34f7f1f6b7e6dd06d023e4cb802fdc3aa039eb9926d8864d6de69c0b7b4"
 }
