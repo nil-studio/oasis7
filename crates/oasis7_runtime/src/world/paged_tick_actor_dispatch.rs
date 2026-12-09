@@ -1,5 +1,5 @@
 //! Journal and latest field publication for a qualified Core/Body action.
-use super::{FrontData, TickFrame, agents::AgentRows, expand_actions};
+use super::{FrontData, PublishedActionResult, TickFrame, agents::AgentRows, expand_actions};
 use crate::world::{effect_event_stage::StageError, paged_actions::PagedActionError};
 use crate::{Action, ActionEnvelope, CausedBy, DomainEvent, RejectReason, WorldError};
 use oasis7_formal_protocol::{
@@ -59,11 +59,6 @@ impl PreparedActorBody<'_> {
             _ => None,
         }
     }
-}
-
-pub(super) struct PublishedActorResult {
-    pub(super) id: u64,
-    pub(super) index: usize,
 }
 
 fn actor_error<T, C: FnMut() -> bool>(
@@ -265,7 +260,7 @@ where
         front: &FrontData,
         prepared: PreparedActorBody<'_>,
         maximum: usize,
-    ) -> Result<PublishedActorResult, PagedActionError> {
+    ) -> Result<PublishedActionResult, PagedActionError> {
         let expansion = self.control.with_io(|tx, _, _, ctx| {
             tx.contribute(|tx| {
                 ctx.contribute(|ctx| {
@@ -294,7 +289,7 @@ where
             let outcome = self.prepare_actor_rejected(front, &prepared, maximum)?;
             drop(prepared);
             let id = self.publish_action_outcome(front, outcome, maximum)?;
-            return Ok(PublishedActorResult { id, index });
+            return Ok(PublishedActionResult { id, index });
         }
         let control = self.control;
         let stage = self.commands.stage.as_mut().expect("admitted actor Stage");
@@ -326,7 +321,7 @@ where
                 normalized.apply();
                 Ok(())
             })?;
-        Ok(PublishedActorResult { id, index })
+        Ok(PublishedActionResult { id, index })
     }
 }
 

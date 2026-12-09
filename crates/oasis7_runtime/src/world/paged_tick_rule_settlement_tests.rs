@@ -108,7 +108,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     })
     .unwrap();
     let settled = frame
-        .settle_front_rule(&front, None, &outcome, treasury, forbidden, MAX)
+        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
         .unwrap();
     assert!(settled.rejection.is_none());
     let movement = settled.movement.unwrap();
@@ -134,7 +134,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
         .with_io(|_, _, _, ctx| PaidRuleOutcome::from_decision_for_test(&fee, MAX, ctx))
         .unwrap();
     let rejected = frame
-        .settle_front_rule(&front, None, &outcome, treasury, forbidden, MAX)
+        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
         .unwrap();
     let result = rejected.rejection.unwrap();
     assert!(rejected.movement.is_none());
@@ -149,7 +149,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
             Some(CausedBy::Action(front.original.id)),
         )
         .unwrap();
-    assert_eq!(result.event_id, expected);
+    assert_eq!(result.id, expected);
 
     let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
     let denied = decision(
@@ -162,7 +162,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
         .with_io(|_, _, _, ctx| PaidRuleOutcome::from_decision_for_test(&denied, MAX, ctx))
         .unwrap();
     let actual = frame
-        .settle_front_rule(&front, None, &outcome, treasury, forbidden, MAX)
+        .settle_front_rule(&front, &outcome, treasury, forbidden, MAX)
         .unwrap();
     let result = actual.rejection.unwrap();
     hot.append_action_accepted_event(&front.original).unwrap();
@@ -177,7 +177,7 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
             Some(CausedBy::Action(front.original.id)),
         )
         .unwrap();
-    assert_eq!(result.event_id, expected);
+    assert_eq!(result.id, expected);
     let stage = frame.commands.stage.as_ref().unwrap();
     let (_, paid_treasury, paid_events) = stage.indexed_lifecycle_fields_for_test();
     assert_eq!(paid_events[result.index].id, expected);
@@ -201,7 +201,6 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     let actual = frame
         .run_and_settle_front_rule(
             &front,
-            None,
             TickRulePrefix {
                 treasury,
                 read_reducer_state: &no_reducer,
@@ -220,6 +219,49 @@ fn private_rule_fifo_preserves_hot_movement_fee_rejection_and_accepted_order() {
     assert!(frame.next_governance_front(MAX, MAX).unwrap().is_none());
     assert_eq!(owner.roots(), &roots);
     assert_eq!(base.state.resources[&ResourceKind::Data], 5);
+}
+
+#[test]
+fn native_rule_denial_cannot_be_reused_as_factory_admission() {
+    use super::super::build_factory::tests::with_frame;
+
+    let mut world = World::new();
+    world.submit_action(Action::PauseFactoryProduction {
+        requester_agent_id: "operator".into(),
+        factory_id: "factory".into(),
+        reason: "pause".into(),
+    });
+    let treasury = world.state.resources.clone();
+    with_frame(
+        world,
+        || false,
+        |frame, _| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let denied = decision(front.original.id, RuleVerdict::Deny, -1, Vec::new());
+            let outcome = frame
+                .control
+                .with_io(|_, _, _, ctx| PaidRuleOutcome::from_decision_for_test(&denied, MAX, ctx))
+                .unwrap();
+            let terminal = frame
+                .settle_front_rule(&front, &outcome, &treasury, &[], MAX)
+                .unwrap();
+            let index = terminal.rejection.as_ref().unwrap().index;
+            let stage = frame.commands.stage.as_ref().unwrap();
+            let before = stage.private_event_count();
+            assert!(matches!(
+                stage.indexed_lifecycle_fields_for_test().2[index].body,
+                WorldEventBody::Domain(DomainEvent::ActionRejected {
+                    reason: RejectReason::RuleDenied { .. },
+                    ..
+                })
+            ));
+            assert!(matches!(
+                frame.publish_factory_service(&front, terminal, MAX),
+                Err(PagedActionError::Invalid("settled Rule action source"))
+            ));
+            assert_eq!(frame.commands.stage.as_ref().unwrap().private_event_count(), before);
+        },
+    );
 }
 
 #[test]
@@ -254,7 +296,6 @@ fn missing_native_rule_module_preserves_the_business_error_and_aborts_the_fifo()
             };
             let Err(RulePhaseFailure::Business(error)) = frame.run_and_settle_front_rule(
                 &front,
-                None,
                 TickRulePrefix {
                     treasury: &treasury,
                     read_reducer_state: &no_reducer,
