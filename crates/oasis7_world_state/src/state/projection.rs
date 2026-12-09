@@ -1,5 +1,6 @@
 mod governance;
 mod tick_alliances;
+mod tick_contracts;
 mod tick_material_replay;
 mod tick_modules;
 mod tick_organization_membership;
@@ -18,6 +19,7 @@ use serde::Serialize;
 use serde::ser::SerializeStruct;
 // dark: #8600 supplies selected native module maps.
 pub use tick_alliances::TickAllianceRows;
+pub use tick_contracts::TickContractFields;
 pub use tick_material_replay::{
     TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
 };
@@ -36,6 +38,7 @@ pub struct WorldStateProjection<'a> {
     command_overlay: Option<CommandStateOverlay<'a>>,
     tick_overlay: Option<TickStateOverlay<'a>>,
     tick_module_fields: Option<TickModuleStateFields<'a>>,
+    tick_contract_fields: Option<TickContractFields<'a>>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
     tick_wars: Option<TickWarFields<'a>>,
     tick_alliances: Option<TickAllianceRows<'a>>,
@@ -108,6 +111,7 @@ impl<'a> WorldStateProjection<'a> {
             command_overlay: None,
             tick_overlay: None,
             tick_module_fields: None,
+            tick_contract_fields: None,
             tick_material_replay: None,
             tick_wars: None,
             tick_alliances: None,
@@ -284,6 +288,11 @@ impl<'a> WorldStateProjection<'a> {
         updates: &'a BTreeMap<String, CommandAgentResourceUpdate>,
     ) -> Self {
         self.command_agent_resources = Some(updates);
+        self
+    }
+
+    pub fn with_tick_contract_fields(mut self, fields: TickContractFields<'a>) -> Self {
+        self.tick_contract_fields = Some(fields);
         self
     }
 

@@ -42,6 +42,7 @@ pub(super) fn serialize_world_state<S>(
     >,
     agent_intent_overlay: Option<&crate::world::agent_intent_publication::PreparedAgentIntent>,
     economy_data_overlay: Option<&crate::world::economy_data_publication::PreparedEconomyDataEvent>,
+    tick_contract_fields: Option<&TickContractFields<'_>>,
     economic_contract_overlay: Option<
         &crate::world::economic_contract_publication::PreparedEconomicContractEvent,
     >,
@@ -648,7 +649,9 @@ where
     } else {
         output.serialize_field("data_access_permissions", &state.data_access_permissions)?;
     }
-    if let Some(overlay) = economic_contract_overlay {
+    if let Some(fields) = tick_contract_fields {
+        fields.serialize_contracts(state, &mut output)?;
+    } else if let Some(overlay) = economic_contract_overlay {
         overlay.serialize_contracts(state, &mut output)?;
     } else {
         output.serialize_field("economic_contracts", &state.economic_contracts)?;
@@ -681,7 +684,9 @@ where
             &state.agent_claim_last_processed_epoch,
         )?;
     }
-    if let Some(overlay) = economic_contract_overlay {
+    if let Some(fields) = tick_contract_fields {
+        fields.serialize_reputation(state, tick_wars, &mut output)?;
+    } else if let Some(overlay) = economic_contract_overlay {
         overlay.serialize_reputation(state, &mut output)?;
     } else {
         output.serialize_field(

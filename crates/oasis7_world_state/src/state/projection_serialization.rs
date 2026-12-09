@@ -9,7 +9,7 @@ impl Serialize for WorldState {
         serialize_world_state(
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, None, None, None, None, None, None, None, serializer,
+            None, None, None, None, None, None, None, None, None, serializer,
         )
     }
 }
@@ -19,6 +19,19 @@ impl Serialize for WorldStateProjection<'_> {
     where
         S: serde::Serializer,
     {
+        if let Some(contracts) = &self.tick_contract_fields
+            && (self.economic_contract_overlay.is_some()
+                || self.alliance_war_overlay.is_some()
+                || !contracts.scores.is_empty()
+                    && self
+                        .tick_wars
+                        .as_ref()
+                        .is_some_and(|wars| !wars.reputation.is_empty()))
+        {
+            return Err(serde::ser::Error::custom(
+                "conflicting tick contract field projections",
+            ));
+        }
         if let Some(modules) = self.tick_module_fields.as_ref() {
             if self.module_instance_overlay.is_some() || self.module_marketplace_overlay.is_some() {
                 return Err(serde::ser::Error::custom(
@@ -135,6 +148,7 @@ impl Serialize for WorldStateProjection<'_> {
             self.governance_registry_overlay,
             self.agent_intent_overlay,
             self.economy_data_overlay,
+            self.tick_contract_fields.as_ref(),
             self.economic_contract_overlay,
             self.alliance_war_overlay,
             self.governance_meta_overlay,
