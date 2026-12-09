@@ -1124,19 +1124,338 @@ impl<'a> Codec<'a> for ClientExtensions<'a> {
 
         let mut checker = DuplicateExtensionChecker::new();
 
-        let len = usize::from(u16::read(r)?);
+        let len = read_client_hello_extension_list_len(r)?;
         let mut sub = r.sub(len)?;
 
         while sub.any_left() {
             let typ = out.read_one(&mut sub, |unknown| checker.check(unknown))?;
-
-            // PreSharedKey offer must come last
-            if typ == ExtensionType::PreSharedKey && sub.any_left() {
-                return Err(InvalidMessage::PreSharedKeyIsNotFinalExtension);
-            }
+            check_client_hello_psk_last(typ, sub.left())?;
         }
 
         Ok(out)
+    }
+}
+
+fn read_client_hello_extension_list_len(r: &mut Reader<'_>) -> Result<usize, InvalidMessage> {
+    Ok(usize::from(u16::read(r)?))
+}
+
+fn read_client_hello_extension_header(
+    r: &mut Reader<'_>,
+) -> Result<(ExtensionType, usize), InvalidMessage> {
+    let typ = ExtensionType::read(r)?;
+    Ok((typ, usize::from(u16::read(r)?)))
+}
+
+fn check_client_hello_psk_last(typ: ExtensionType, remaining: usize) -> Result<(), InvalidMessage> {
+    if typ == ExtensionType::PreSharedKey && remaining != 0 {
+        return Err(InvalidMessage::PreSharedKeyIsNotFinalExtension);
+    }
+    Ok(())
+}
+
+/// Number of bytes required for an exact bitmap over the extension type wire domain.
+pub const CLIENT_HELLO_EXTENSION_BITMAP_BYTES: usize = 8192;
+
+/// An incremental ClientHello extension list reader using caller-owned duplicate-check storage.
+///
+/// The caller supplies sequential fragments of the framed handshake body after the prefix.
+/// The caller validates every recognized extension body before asking for another extension.
+pub struct ClientHelloExtensionStream<'storage> {
+    seen: &'storage mut [u8; CLIENT_HELLO_EXTENSION_BITMAP_BYTES],
+    wire_len: usize,
+    list_remaining: usize,
+    state: ExtensionStreamState,
+    header: [u8; 4],
+    header_bytes: usize,
+}
+
+enum ExtensionStreamState {
+    ListLength,
+    Header,
+    Body {
+        typ: ExtensionType,
+        len: usize,
+        emitted: usize,
+    },
+    AfterBody(ExtensionType),
+    End,
+    Failed(InvalidMessage),
+}
+
+/// A single result of reading the ClientHello extension stream.
+pub enum ClientHelloExtensionStep<'a> {
+    /// All supplied bytes were consumed; the field needs more bytes.
+    NeedMore,
+    /// One portion of a length-delimited extension body.
+    Body {
+        /// Extension type as encoded on the wire.
+        typ: u16,
+        /// The ordinary Rustls ClientHello parser recognizes the extension.
+        recognized: bool,
+        /// Declared length of the entire body.
+        body_len: usize,
+        /// Offset in the body of the yielded bytes.
+        offset: usize,
+        /// Borrowed body bytes from this fragment.
+        bytes: &'a [u8],
+        /// Available bytes for the next call, after processing this event.
+        rest: &'a [u8],
+    },
+    /// The entire list was read, including the check after its final extension.
+    End,
+}
+
+impl<'storage> ClientHelloExtensionStream<'storage> {
+    /// Starts a list with the exact number of handshake-body bytes remaining after its prefix.
+    ///
+    /// Clears the supplied bitmap. A body with no extension-list length is accepted as empty.
+    pub fn new(
+        wire_len: usize,
+        seen: &'storage mut [u8; CLIENT_HELLO_EXTENSION_BITMAP_BYTES],
+    ) -> Self {
+        seen.fill(0);
+        Self {
+            seen,
+            wire_len,
+            list_remaining: 0,
+            state: if wire_len == 0 {
+                ExtensionStreamState::End
+            } else {
+                ExtensionStreamState::ListLength
+            },
+            header: [0; 4],
+            header_bytes: 0,
+        }
+    }
+
+    /// Advances to a body fragment or the end of the list.
+    ///
+    /// A body event may end exactly at a fragment boundary. Pass its `rest` in the
+    /// next call after validating those body bytes, including an empty `rest` at
+    /// the end of the handshake. The caller validates receipt of the complete
+    /// framed handshake before reporting its first parsing error to the peer.
+    /// A framing error is terminal and remains the result of later calls.
+    pub fn push<'a>(
+        &mut self,
+        input: &'a [u8],
+    ) -> Result<ClientHelloExtensionStep<'a>, InvalidMessage> {
+        if let ExtensionStreamState::Failed(error) = self.state {
+            return Err(error);
+        }
+        let result = self.advance(input);
+        if let Err(error) = result {
+            self.state = ExtensionStreamState::Failed(error);
+        }
+        result
+    }
+
+    fn advance<'a>(
+        &mut self,
+        mut input: &'a [u8],
+    ) -> Result<ClientHelloExtensionStep<'a>, InvalidMessage> {
+        use ExtensionStreamState::*;
+        if input.len() > self.wire_len {
+            return Err(InvalidMessage::TrailingData("ClientHelloPayload"));
+        }
+
+        loop {
+            match self.state {
+                ListLength => {
+                    if !self.fill_header(&mut input, 2) {
+                        if self.wire_len == 0 {
+                            return Err(InvalidMessage::MissingData("u16"));
+                        }
+                        return Ok(ClientHelloExtensionStep::NeedMore);
+                    }
+                    let len =
+                        read_client_hello_extension_list_len(&mut Reader::init(&self.header[..2]))?;
+                    self.list_remaining = checked_hello_list_len(len, self.wire_len)?;
+                    self.state = Header;
+                }
+                Header if self.list_remaining == 0 => self.state = End,
+                Header => {
+                    let width = self.list_remaining.min(self.header.len());
+                    if !self.fill_header(&mut input, width) {
+                        return Ok(ClientHelloExtensionStep::NeedMore);
+                    }
+                    let (typ, len) = read_client_hello_extension_header(&mut Reader::init(
+                        &self.header[..width],
+                    ))?;
+                    self.list_remaining -= width;
+                    checked_hello_list_len(len, self.list_remaining)?;
+                    self.check_duplicate(typ)?;
+                    self.state = Body {
+                        typ,
+                        len,
+                        emitted: 0,
+                    };
+                }
+                Body { typ, len, emitted } => {
+                    let count = (len - emitted).min(input.len());
+                    if count == 0 && emitted < len {
+                        return Ok(ClientHelloExtensionStep::NeedMore);
+                    }
+                    let (bytes, rest) = input.split_at(count);
+                    self.list_remaining -= count;
+                    self.wire_len -= count;
+                    let end = emitted + count;
+                    self.state = if end == len {
+                        AfterBody(typ)
+                    } else {
+                        Body {
+                            typ,
+                            len,
+                            emitted: end,
+                        }
+                    };
+                    return Ok(ClientHelloExtensionStep::Body {
+                        typ: u16::from(typ),
+                        recognized: ClientExtensions::ALL_EXTENSIONS.contains(&typ),
+                        body_len: len,
+                        offset: emitted,
+                        bytes,
+                        rest,
+                    });
+                }
+                AfterBody(typ) => {
+                    // A body-specific error precedes PSK-last, just as in the ordinary codec.
+                    check_client_hello_psk_last(typ, self.list_remaining)?;
+                    self.state = Header;
+                }
+                End => {
+                    if self.wire_len != 0 {
+                        return Err(InvalidMessage::TrailingData("ClientHelloPayload"));
+                    }
+                    return Ok(ClientHelloExtensionStep::End);
+                }
+                Failed(error) => return Err(error),
+            }
+        }
+    }
+
+    fn fill_header(&mut self, input: &mut &[u8], width: usize) -> bool {
+        let count = copy_hello_prefix(&mut self.header[self.header_bytes..width], input);
+        self.wire_len -= count;
+        self.header_bytes += count;
+        if self.header_bytes == width {
+            self.header_bytes = 0;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn check_duplicate(&mut self, typ: ExtensionType) -> Result<(), InvalidMessage> {
+        let id = u16::from(typ);
+        let byte = &mut self.seen[usize::from(id / 8)];
+        let bit = 1 << (id % 8);
+        if *byte & bit != 0 {
+            return Err(InvalidMessage::DuplicateExtension(id));
+        }
+        *byte |= bit;
+        Ok(())
+    }
+}
+
+/// Streaming validator for ClientHello extensions whose values reduce to flags.
+pub struct ClientHelloFlagExtension {
+    typ: ExtensionType,
+    declared: usize,
+    received: Option<usize>,
+    // Both version and mode lists start with a one-byte length.
+    encoded: [u8; 256],
+}
+
+/// Decoded values of the supported flag extensions.
+#[derive(Debug, PartialEq, Eq)]
+pub enum ClientHelloExtensionFlags {
+    /// Versions relevant to this Rustls server.
+    SupportedVersions {
+        /// The client offered TLS 1.2.
+        tls12: bool,
+        /// The client offered TLS 1.3.
+        tls13: bool,
+    },
+    /// Proposed pre-shared key exchange modes.
+    PskKeyExchangeModes {
+        /// The client offered PSK without an ephemeral key exchange.
+        psk: bool,
+        /// The client offered PSK with an ephemeral key exchange.
+        psk_dhe: bool,
+    },
+    /// The client offered early data.
+    EarlyData,
+}
+
+impl ClientHelloFlagExtension {
+    /// Starts validating a supported flag extension from an extension-stream body event.
+    /// An unhandled extension still requires its own body validator when recognized by Rustls.
+    pub fn new(typ: u16, body_len: usize) -> Option<Self> {
+        let typ = ExtensionType::from(typ);
+        match typ {
+            ExtensionType::SupportedVersions
+            | ExtensionType::PSKKeyExchangeModes
+            | ExtensionType::EarlyData => Some(Self {
+                typ,
+                declared: body_len,
+                received: Some(0),
+                encoded: [0; 256],
+            }),
+            _ => None,
+        }
+    }
+
+    /// Accepts the next bytes of this extension body, retaining only its codec's maximum prefix.
+    /// Any rejected length is terminal.
+    pub fn push(&mut self, bytes: &[u8]) -> Result<(), InvalidMessage> {
+        let invalid = InvalidMessage::TrailingData("ClientExtensions");
+        let received = self.received.ok_or(invalid)?;
+        if bytes.len() > self.declared - received {
+            self.received = None;
+            return Err(invalid);
+        }
+        let start = received.min(self.encoded.len());
+        let count = (self.encoded.len() - start).min(bytes.len());
+        self.encoded[start..start + count].copy_from_slice(&bytes[..count]);
+        self.received = Some(received + bytes.len());
+        Ok(())
+    }
+
+    /// Validates the complete body with the ordinary Rustls field codec.
+    pub fn finish(self) -> Result<ClientHelloExtensionFlags, InvalidMessage> {
+        let received = self
+            .received
+            .ok_or(InvalidMessage::TrailingData("ClientExtensions"))?;
+        if received != self.declared {
+            return Err(InvalidMessage::MessageTooShort);
+        }
+        let mut reader = Reader::init(&self.encoded[..received.min(self.encoded.len())]);
+        let value = match self.typ {
+            ExtensionType::SupportedVersions => {
+                let versions = SupportedProtocolVersions::read(&mut reader)?;
+                ClientHelloExtensionFlags::SupportedVersions {
+                    tls12: versions.tls12,
+                    tls13: versions.tls13,
+                }
+            }
+            ExtensionType::PSKKeyExchangeModes => {
+                let modes = PskKeyExchangeModes::read(&mut reader)?;
+                ClientHelloExtensionFlags::PskKeyExchangeModes {
+                    psk: modes.psk,
+                    psk_dhe: modes.psk_dhe,
+                }
+            }
+            _ => {
+                <()>::read(&mut reader)?;
+                ClientHelloExtensionFlags::EarlyData
+            }
+        };
+        reader.expect_empty("ClientExtensions")?;
+        if received > self.encoded.len() {
+            return Err(InvalidMessage::TrailingData("ClientExtensions"));
+        }
+        Ok(value)
     }
 }
 
@@ -3562,6 +3881,176 @@ fn low_quality_integer_hash(mut x: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn extension_wire(fields: &[(u16, &[u8])]) -> Vec<u8> {
+        let mut wire = Vec::from([0, 0]);
+        for (typ, bytes) in fields {
+            typ.encode(&mut wire);
+            u16::try_from(bytes.len()).unwrap().encode(&mut wire);
+            wire.extend_from_slice(bytes);
+        }
+        let length = u16::try_from(wire.len() - 2).unwrap();
+        wire[..2].copy_from_slice(&length.to_be_bytes());
+        wire
+    }
+
+    fn collect_streamed_extension_flags(
+        wire: &[u8],
+        width: usize,
+    ) -> Result<Vec<ClientHelloExtensionFlags>, InvalidMessage> {
+        let mut bitmap = [0xff; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
+        let mut stream = ClientHelloExtensionStream::new(wire.len(), &mut bitmap);
+        let mut flag = None;
+        let mut other_body = Vec::new();
+        let mut results = Vec::new();
+        for mut chunk in wire.chunks(width).chain([&[][..]]) {
+            loop {
+                match stream.push(chunk)? {
+                    ClientHelloExtensionStep::NeedMore => break,
+                    ClientHelloExtensionStep::End => return Ok(results),
+                    ClientHelloExtensionStep::Body {
+                        typ,
+                        recognized,
+                        body_len,
+                        offset,
+                        bytes,
+                        rest,
+                    } => {
+                        if offset == 0 {
+                            flag = ClientHelloFlagExtension::new(typ, body_len);
+                            other_body.clear();
+                        }
+                        if let Some(flag) = &mut flag {
+                            flag.push(bytes)?;
+                        } else if recognized {
+                            // This collector is the ordinary decoder oracle. Other field reducers
+                            // will have to validate their own syntax before advancing the stream.
+                            other_body.extend_from_slice(bytes);
+                        }
+                        if offset + bytes.len() == body_len {
+                            if let Some(flag) = flag.take() {
+                                results.push(flag.finish()?);
+                            } else if recognized {
+                                let mut reader = Reader::init(&other_body);
+                                ClientExtensions::default()
+                                    .read_extension_body(ExtensionType::from(typ), &mut reader)?;
+                                reader.expect_empty("ClientExtensions")?;
+                            }
+                        }
+                        chunk = rest;
+                    }
+                }
+            }
+        }
+        Err(InvalidMessage::MessageTooShort)
+    }
+
+    #[test]
+    fn streamed_client_hello_extension_errors_are_terminal() {
+        let ty = 12345;
+        let wire = extension_wire(&[(ty, &[]), (ty, &[])]);
+        let mut seen = [0; CLIENT_HELLO_EXTENSION_BITMAP_BYTES];
+        let mut stream = ClientHelloExtensionStream::new(wire.len(), &mut seen);
+        let remainder = match stream.push(&wire).unwrap() {
+            ClientHelloExtensionStep::Body { rest, .. } => rest,
+            _ => &[],
+        };
+        ::core::assert!(!remainder.is_empty());
+        let duplicate = Some(InvalidMessage::DuplicateExtension(ty));
+        ::core::assert_eq!(stream.push(remainder).err(), duplicate);
+        ::core::assert_eq!(stream.push(&[]).err(), duplicate);
+        ::core::assert_eq!(stream.push(&wire).err(), duplicate);
+
+        let early_data = u16::from(ExtensionType::EarlyData);
+        let mut flag = ClientHelloFlagExtension::new(early_data, 0).unwrap();
+        let invalid = InvalidMessage::TrailingData("ClientExtensions");
+        ::core::assert_eq!(flag.push(&[0]), Err(invalid));
+        ::core::assert_eq!(flag.push(&[]), Err(invalid));
+        ::core::assert_eq!(flag.finish().err(), Some(invalid));
+    }
+
+    #[test]
+    fn streamed_client_hello_extensions_keep_duplicate_and_codec_error_order() {
+        const SUPPORTED_VERSIONS: u16 = 43;
+        const EARLY_DATA: u16 = 42;
+        const PSK: u16 = 41;
+        let mut trailing = extension_wire(&[(0xffff, &[1, 2, 3])]);
+        trailing.push(0);
+        let mut bad_duplicate_len = extension_wire(&[(0xffff, &[]), (0xffff, &[])]);
+        *bad_duplicate_len.last_mut().unwrap() = 1;
+        let cases = [
+            Vec::new(),
+            Vec::from([0]),
+            Vec::from([0, 1, 0xff]),
+            Vec::from([0, 3, 0xff, 0xff, 0]),
+            Vec::from([0, 4, 0xff, 0xff, 0]),
+            extension_wire(&[(0xffff, &[1]), (0xfffe, &[]), (0x8000, &[]), (0xffff, &[])]),
+            extension_wire(&[(EARLY_DATA, &[]), (EARLY_DATA, &[0])]),
+            extension_wire(&[(SUPPORTED_VERSIONS, &[0]), (SUPPORTED_VERSIONS, &[2, 3, 4])]),
+            extension_wire(&[(PSK, &[]), (EARLY_DATA, &[])]),
+            extension_wire(&[(PSK, &[0, 0, 0, 0]), (EARLY_DATA, &[])]),
+            trailing,
+            bad_duplicate_len,
+        ];
+
+        for wire in cases {
+            let mut reader = Reader::init(&wire);
+            let expected = ClientExtensions::read(&mut reader)
+                .and_then(|_| reader.expect_empty("ClientHelloPayload"))
+                .err();
+            for width in 1..=wire.len() + 1 {
+                ::core::assert_eq!(
+                    collect_streamed_extension_flags(&wire, width).err(),
+                    expected
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn streamed_client_hello_extension_flags_reuse_ordinary_codecs() {
+        let mut modes = Vec::from([255, 0, 1]);
+        modes.resize(256, 0xff);
+        let wire = extension_wire(&[
+            (43, &[4, 3, 4, 3, 3]),
+            (0xffff, &[9]),
+            (45, &modes),
+            (42, &[]),
+        ]);
+        for width in 1..=wire.len() + 1 {
+            ::core::assert_eq!(
+                collect_streamed_extension_flags(&wire, width).unwrap(),
+                [
+                    ClientHelloExtensionFlags::SupportedVersions {
+                        tls12: true,
+                        tls13: true
+                    },
+                    ClientHelloExtensionFlags::PskKeyExchangeModes {
+                        psk: true,
+                        psk_dhe: true
+                    },
+                    ClientHelloExtensionFlags::EarlyData,
+                ]
+            );
+        }
+
+        let mut long = Vec::from([255]);
+        long.resize(1_025, 0xff);
+        for (typ, leading, expected) in [
+            (43, 255, InvalidMessage::MissingData("ProtocolVersion")),
+            (45, 255, InvalidMessage::TrailingData("ClientExtensions")),
+            (42, 255, InvalidMessage::TrailingData("Empty")),
+            (43, 0, InvalidMessage::IllegalEmptyList("ProtocolVersions")),
+        ] {
+            long[0] = leading;
+            let wire = extension_wire(&[(typ, &long)]);
+            ::core::assert_eq!(ClientExtensions::read_bytes(&wire).err(), Some(expected));
+            ::core::assert_eq!(
+                collect_streamed_extension_flags(&wire, 23).err(),
+                Some(expected)
+            );
+        }
+    }
 
     #[cfg(feature = "ring")]
     fn bounded_client_hello_prefix(
