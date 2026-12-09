@@ -628,4 +628,23 @@ fn tick_membership_serializes_the_same_native_world_rules() {
     }];
     let projection = TickOrganizationMembership::new(&invalid);
     assert!(serde_cbor::to_vec(&projection.project(base_rules)).is_err());
+
+    let duplicate = [
+        TickMembershipMember {
+            member_id: "member",
+            intervals: &intervals,
+            binding: TickMembershipBinding::Remove,
+        },
+        TickMembershipMember {
+            member_id: "member",
+            intervals: &[],
+            binding: TickMembershipBinding::Retain,
+        },
+    ];
+    let invalid = [TickOrganizationMembershipRow {
+        organization_id: "org",
+        members: &duplicate,
+    }];
+    let projection = TickOrganizationMembership::new(&invalid);
+    assert!(serde_cbor::to_vec(&projection.project(base_rules)).is_err());
 }
