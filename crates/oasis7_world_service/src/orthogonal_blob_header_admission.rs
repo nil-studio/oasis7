@@ -6,7 +6,7 @@ use oasis7_proto::memory_budget::OrdinaryReservation;
 use oasis7_transport_storage::{Account, Buffer};
 use std::{
     marker::PhantomData,
-    ops::Deref,
+    ops::{Deref, DerefMut},
     sync::atomic::{AtomicUsize, Ordering},
 };
 
@@ -82,7 +82,7 @@ pub(crate) struct Admission<'a> {
 }
 
 impl Admission<'_> {
-    pub(super) fn buffer(&self, capacity: usize) -> Result<HeaderBytes<'_>> {
+    pub(crate) fn buffer(&self, capacity: usize) -> Result<HeaderBytes<'_>> {
         #[cfg(target_os = "linux")]
         let backing = {
             let account = &self.pool.physical[self.bit.trailing_zeros() as usize];
@@ -108,7 +108,7 @@ impl Drop for Admission<'_> {
     }
 }
 
-pub(super) struct HeaderBytes<'slot> {
+pub(crate) struct HeaderBytes<'slot> {
     _admission: PhantomData<&'slot ()>,
     #[cfg(target_os = "linux")]
     backing: Buffer<u8>,
@@ -117,6 +117,16 @@ pub(super) struct HeaderBytes<'slot> {
 }
 
 impl HeaderBytes<'_> {
+    pub(crate) fn extend_zeroed(&mut self, length: usize) -> Result<()> {
+        #[cfg(target_os = "linux")]
+        self.backing
+            .try_extend_zeroed(length, |_, _| Ok::<(), std::convert::Infallible>(()))
+            .map_err(|_| 503_u16)?;
+        #[cfg(not(target_os = "linux"))]
+        self.backing.resize(self.backing.len() + length, 0);
+        Ok(())
+    }
+
     pub(super) fn push(&mut self, byte: u8) -> Result<()> {
         #[cfg(target_os = "linux")]
         self.backing
@@ -125,6 +135,12 @@ impl HeaderBytes<'_> {
         #[cfg(not(target_os = "linux"))]
         self.backing.push(byte);
         Ok(())
+    }
+}
+
+impl DerefMut for HeaderBytes<'_> {
+    fn deref_mut(&mut self) -> &mut [u8] {
+        self.backing.as_mut_slice()
     }
 }
 
@@ -139,12 +155,24 @@ impl Deref for HeaderBytes<'_> {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use crate::orthogonal_blob_read_http::{HEADER_LIMIT, read_head};
+    use crate::orthogonal_blob_read_http::{
+        StagedHead, head_hex::HexPayload, header_framing::HeaderProgress, read_head,
+    };
     use oasis7_proto::memory_budget::MemoryBudget;
     use std::io::Cursor;
 
+    fn authority_head(signed: usize, certificate: usize) -> Vec<u8> {
+        format!(
+            "GET /v1/blobs/{} HTTP/1.1\r\nHost: localhost\r\nX-Oasis7-Signed-Request: {}\r\nX-Oasis7-Session-Certificate: {}\r\n\r\n",
+            "12".repeat(32),
+            "ab".repeat(signed),
+            "cd".repeat(certificate),
+        )
+        .into_bytes()
+    }
+
     #[test]
-    fn native_header_wire_uses_and_refunds_only_its_occupied_slot() {
+    fn native_header_pays_only_decoded_authorities_in_its_occupied_slot() {
         let parent = MemoryBudget::new(SLOTS * HEADER_CHARGE, 0).unwrap();
         let mut credit = parent.reserve_ordinary(SLOTS * HEADER_CHARGE).unwrap();
         let bytes = HeaderPool::prepaid_slot_bytes();
@@ -162,20 +190,83 @@ mod tests {
         let admission = pool.admit().unwrap();
         let other = pool.admit().unwrap();
         assert_eq!(pool.active(), 2);
-        let head = b"OPTIONS /v1/blobs HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        // Retain a whole-record-sized paid stand-in to expose any lingering
+        // 16 KiB raw HTTP allocation. The plaintext reader borrows its slot.
+        let record_bytes = (1 << 14) + 256 + 5;
+        let retained_record = admission.buffer(record_bytes).unwrap();
         let body = b"after the header";
-        let mut input = Cursor::new([head.as_slice(), body.as_slice()].concat());
-        let wire = read_head(&mut input, &[], &admission).unwrap();
-        assert!(admission.buffer(room - HEADER_LIMIT + 1).is_err());
-        assert!(admission.buffer(room - HEADER_LIMIT).is_ok());
-        assert!(other.buffer(room).is_ok());
-        assert_eq!(&input.get_ref()[input.position() as usize..], body);
-        drop(wire);
-        assert!(admission.buffer(room).is_ok());
+        for (signed, certificate) in [(1, 1), (4096, 256)] {
+            let mut input = Cursor::new(authority_head(signed, certificate));
+            input.get_mut().extend_from_slice(body);
+            let (_, payloads) = read_head(&mut input, &[], &admission, false)
+                .unwrap()
+                .parse(&mut String::new())
+                .unwrap();
+            let request = payloads.signed_request.unwrap().unwrap();
+            let delegation = payloads.certificate.unwrap().unwrap();
+            assert_eq!(request.len(), signed);
+            assert!(request.iter().all(|&byte| byte == 0xab));
+            assert_eq!(delegation.len(), certificate);
+            assert!(delegation.iter().all(|&byte| byte == 0xcd));
+            assert_eq!(&input.get_ref()[input.position() as usize..], body);
+            let available = room - record_bytes - signed - certificate;
+            assert!(admission.buffer(available + 1).is_err());
+            assert!(admission.buffer(available).is_ok());
+            assert!(other.buffer(room).is_ok());
+            drop(request);
+            drop(delegation);
+            assert!(admission.buffer(room - record_bytes).is_ok());
+        }
 
-        let invalid = b"GET / HTTP/1.1\r\nX-Bad: \xff\r\n\r\n";
+        let mut chunk = authority_head(48, 1);
+        let header_len = chunk.len();
+        chunk.extend_from_slice(body);
+        let split = header_len - 3;
+        let mut staged = StagedHead::new(&[], false, &admission);
         assert_eq!(
-            read_head(&mut invalid.as_slice(), &[], &admission).err(),
+            staged.feed(&chunk[..split]),
+            (split, HeaderProgress::Incomplete)
+        );
+        assert_eq!(
+            staged.feed(&chunk[split..]),
+            (header_len - split, HeaderProgress::Complete)
+        );
+        assert_eq!(&chunk[header_len..], body);
+        let (_, payloads) = staged.parse(&mut String::new()).unwrap();
+        assert_eq!(payloads.signed_request.unwrap().unwrap().len(), 48);
+        assert_eq!(payloads.certificate.unwrap().unwrap().len(), 1);
+        assert!(admission.buffer(room - record_bytes).is_ok());
+
+        drop(retained_record);
+
+        let mut promoted = HexPayload::new(64);
+        for _ in 0..128 {
+            promoted.feed(b'a', &admission);
+        }
+        let backing = promoted.paid_address().unwrap();
+        let output = promoted.finish(&admission).unwrap();
+        assert_eq!(output.as_ptr(), backing);
+        drop(output);
+
+        let limited = admission.buffer(room - 1).unwrap();
+        for (size, expected) in [(32, 503), (4097, 413)] {
+            let (_, payloads) = read_head(
+                &mut authority_head(size, 1).as_slice(),
+                &[],
+                &admission,
+                false,
+            )
+            .unwrap()
+            .parse(&mut String::new())
+            .unwrap();
+            assert_eq!(payloads.signed_request.unwrap().err(), Some(expected));
+        }
+        drop(limited);
+        let mut invalid = authority_head(4096, 256);
+        invalid.truncate(invalid.len() - 2);
+        invalid.extend_from_slice(b"X-Bad: \xff\r\n\r\n");
+        assert_eq!(
+            read_head(&mut invalid.as_slice(), &[], &admission, false).err(),
             Some(400)
         );
         assert!(admission.buffer(room).is_ok());
