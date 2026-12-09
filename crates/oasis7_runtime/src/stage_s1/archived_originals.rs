@@ -102,20 +102,12 @@ pub fn scan_archived_originals<C: FnMut() -> bool>(
     {
         return Err(invalid("archive original checkpoint anchor").into());
     }
-    let root_bytes = parent
-        .roots
-        .canonical_bytes_bounded_with_work(&memory, MemoryClass::Ordinary, &mut |visits, bytes| {
-            ctx.charge_work(visits, bytes)
-                .map_err(|_| ExecutionError::Aborted)
-        })
-        .map_err(io::Error::other)?;
     let mut boundary = ArchiveBoundary {
         ledger: parent.ledger,
         wal_link: parent.wal_link,
-        roots_digest: hash_roots(ctx, &root_bytes)?,
+        roots_digest: ctx.root_digest(parent.roots).map_err(io::Error::other)?,
         root_identity: parent.roots,
     };
-    drop(root_bytes);
     let mut endpoint = None;
     for segment in segments {
         ctx.charge_work(1, 0).map_err(io::Error::other)?;
