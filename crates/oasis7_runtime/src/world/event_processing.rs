@@ -36,10 +36,10 @@ use oasis7_agent_api::world_action::ResourceKind;
 use oasis7_agent_api::world_geometry::space_distance_cm;
 use std::collections::BTreeSet;
 
-const GOVERNANCE_MIN_VOTING_WINDOW_TICKS: u64 = 1;
-const GOVERNANCE_MAX_VOTING_WINDOW_TICKS: u64 = 1_440;
-const GOVERNANCE_MIN_PASS_THRESHOLD_BPS: u16 = 5_000;
-const GOVERNANCE_MAX_PASS_THRESHOLD_BPS: u16 = 10_000;
+pub(super) const GOVERNANCE_MIN_VOTING_WINDOW_TICKS: u64 = 1;
+pub(super) const GOVERNANCE_MAX_VOTING_WINDOW_TICKS: u64 = 1_440;
+pub(super) const GOVERNANCE_MIN_PASS_THRESHOLD_BPS: u16 = 5_000;
+pub(super) const GOVERNANCE_MAX_PASS_THRESHOLD_BPS: u16 = 10_000;
 const WAR_MAX_INTENSITY: u32 = 10;
 const WAR_MIN_ALLIANCE_MEMBERS: usize = 2;
 const WAR_MAX_ALLIANCE_MEMBERS: usize = 16;
