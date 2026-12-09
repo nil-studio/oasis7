@@ -52,15 +52,15 @@ pub(in crate::world) fn prepare_scheduler_expiry<'source, C: FnMut() -> bool>(
     ctx.contribute(|ctx| {
         if !original.uses_budget(ctx.memory_budget())
             || !expiry.uses_budget(ctx.memory_budget())
-            || !std::ptr::eq(&*original.scheduler, expiry.scheduler)
+            || !std::ptr::eq(original.scheduler(), expiry.scheduler)
             || expiry.is_empty()
         {
             return Err(PagedActionError::Invalid(LIMIT));
         }
-        let raw = original.raw;
+        let raw = original.raw();
         let (plan, fee) = prepare(
             raw.scheduler().value(),
-            &original.scheduler,
+            original.scheduler(),
             expiry,
             maximum,
             ctx,

@@ -187,8 +187,7 @@ where
     transaction.contribute(|tx| {
         tx.validate_guard(guard, live)?;
         prepared.raw.validate_transaction(tx)?;
-        if prepared.class() != MemoryClass::Ordinary
-            || values.class != MemoryClass::Ordinary
+        if values.class != MemoryClass::Ordinary
             || !prepared.uses_budget(values.memory)
             || !tx.uses_budget(values.memory)
             || !tx.uses_budget(write.memory)

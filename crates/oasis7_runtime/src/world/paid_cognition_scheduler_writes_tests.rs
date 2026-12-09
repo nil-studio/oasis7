@@ -11,7 +11,7 @@ use crate::world::{
 use oasis7_formal_protocol::{
     incremental_execution::{ExecutionError, ExecutionTransaction, TransactionLimits},
     incremental_state::StateScanBudget,
-    incremental_value::{ValueReadContext, ValueTreeError},
+    incremental_value::ValueReadContext,
 };
 use oasis7_proto::memory_budget::MemoryBudget;
 use oasis7_world_incremental::{
