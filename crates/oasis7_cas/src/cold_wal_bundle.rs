@@ -186,8 +186,9 @@ pub fn stream_cold_wal_bundle<T>(
 }
 
 /// Reopen a bundle selected by an authenticated archive manifest. Only its
-/// actual scoped pin admits an immutable file descriptor. The decoder budget
-/// remains live through the consumer and final verification of both digests.
+/// actual scoped pin admits the physical file. The decoder budget remains
+/// live through the consumer and final verification of both digests. The
+/// physical input and one EOF probe are charged before reading the file.
 /// The consumer's state stays provisional until this returns successfully.
 // dark: #8601
 pub fn stream_retained_cold_wal_bundle<T>(
@@ -195,6 +196,7 @@ pub fn stream_retained_cold_wal_bundle<T>(
     scope: &str,
     bundle: ArchiveBundleV1,
     memory: &MemoryBudget,
+    physical_bytes: &mut u64,
     consume: impl FnOnce(&mut dyn Read) -> io::Result<T>,
 ) -> Result<T, WorldError> {
     bundle.validate()?;
@@ -216,15 +218,42 @@ pub fn stream_retained_cold_wal_bundle<T>(
             }
         })?
     };
+    let logical_len = u64::from(bundle.compressed_len);
+    let physical_len = file.metadata()?.len();
+    let maximum = (crate::COMPRESSED_BLOB_HEADER_LEN
+        + zstd::zstd_safe::compress_bound(bundle.compressed_len as usize)) as u64;
     let mut prefix = [0; 8];
+    if !(prefix.len() as u64..=maximum).contains(&physical_len) {
+        return Err(invalid("cold WAL physical length").into());
+    }
+    *physical_bytes = physical_bytes
+        .checked_sub(physical_len + 1)
+        .ok_or_else(|| invalid("cold WAL physical read budget"))?;
     file.read_exact(&mut prefix)?;
     let _legacy = if &prefix == crate::COMPRESSED_BLOB_MAGIC {
+        if physical_len <= crate::COMPRESSED_BLOB_HEADER_LEN as u64 {
+            return Err(invalid("cold WAL physical length").into());
+        }
         Some(reserve(crate::verified_retention::PREPARATION_BYTES)?)
     } else {
+        if physical_len != logical_len {
+            return Err(invalid("cold WAL physical length").into());
+        }
         None
     };
-    // Decode the same physical prefix that admitted the optional outer codec.
-    decode_cold_bundle(bundle, &cid, Cursor::new(prefix).chain(file), consume)
+    // Use the same prefix that admitted the optional codec. Bound the file
+    // handle even if another process changes its length after qualification.
+    let mut bounded = (&mut file).take(physical_len - prefix.len() as u64);
+    let value = decode_cold_bundle(
+        bundle,
+        &cid,
+        Cursor::new(prefix).chain(&mut bounded),
+        consume,
+    )?;
+    if bounded.limit() != 0 || file.read(&mut [0])? != 0 {
+        return Err(invalid("cold WAL physical length changed").into());
+    }
+    Ok(value)
 }
 
 fn decode_cold_bundle<T>(
@@ -405,27 +434,54 @@ mod tests {
         let exact = MemoryBudget::new(ordinary, 0).unwrap();
 
         for (scope, memory) in [("other-archive", &exact), ("archive", &short)] {
+            let mut budget = u64::MAX;
             assert!(
                 stream_retained_cold_wal_bundle(
                     &reopened,
                     scope,
                     bundle,
                     memory,
+                    &mut budget,
                     |_| -> io::Result<()> { panic!("unqualified consumer") }
                 )
                 .is_err()
             );
             assert_eq!(memory.used(), 0);
+            assert_eq!(budget, u64::MAX);
         }
         let read = |reader: &mut dyn Read| {
             let mut recovered = Vec::new();
             reader.read_to_end(&mut recovered)?;
             Ok(recovered)
         };
+        let raw_len = u64::from(bundle.compressed_len);
+        let mut short_read = raw_len;
+        assert!(
+            stream_retained_cold_wal_bundle(
+                &reopened,
+                "archive",
+                bundle,
+                &exact,
+                &mut short_read,
+                |_| -> io::Result<()> { panic!("unfunded physical read") }
+            )
+            .is_err()
+        );
+        assert_eq!(short_read, raw_len);
+        let mut raw_budget = raw_len + 1;
         assert_eq!(
-            stream_retained_cold_wal_bundle(&reopened, "archive", bundle, &exact, read).unwrap(),
+            stream_retained_cold_wal_bundle(
+                &reopened,
+                "archive",
+                bundle,
+                &exact,
+                &mut raw_budget,
+                read
+            )
+            .unwrap(),
             bytes
         );
+        assert_eq!(raw_budget, 0);
         assert_eq!(exact.used(), 0);
 
         // An old store may wrap the retained zstd bundle in its own blob
@@ -437,23 +493,55 @@ mod tests {
         legacy.extend_from_slice(&(raw.len() as u64).to_le_bytes());
         legacy.extend_from_slice(cid.as_bytes());
         legacy.extend_from_slice(&zstd::stream::encode_all(raw.as_slice(), 3).unwrap());
-        fs::write(path, legacy).unwrap();
+        fs::write(&path, &legacy).unwrap();
+        let wrapped_len = legacy.len() as u64;
         assert!(
             stream_retained_cold_wal_bundle(
                 &reopened,
                 "archive",
                 bundle,
                 &exact,
+                &mut (wrapped_len + 1),
                 |_| -> io::Result<()> { panic!("unfunded outer decoder") }
             )
             .is_err()
         );
         assert_eq!(exact.used(), 0);
         let double = MemoryBudget::new(ordinary + decoder, 0).unwrap();
+        let mut wrapped_budget = wrapped_len + 1;
         assert_eq!(
-            stream_retained_cold_wal_bundle(&reopened, "archive", bundle, &double, read).unwrap(),
+            stream_retained_cold_wal_bundle(
+                &reopened,
+                "archive",
+                bundle,
+                &double,
+                &mut wrapped_budget,
+                read
+            )
+            .unwrap(),
             bytes
         );
+        assert_eq!(wrapped_budget, 0);
+        // The outer codec can skip a frame without producing any logical
+        // bytes. A file exceeding the native encoder bound must fail before
+        // the consumer, even when its logical CID and pin remain correct.
+        legacy.extend_from_slice(&0x184D2A50u32.to_le_bytes());
+        legacy.extend_from_slice(&4096u32.to_le_bytes());
+        legacy.extend_from_slice(&[0; 4096]);
+        fs::write(path, legacy).unwrap();
+        let mut excess_budget = u64::MAX;
+        assert!(
+            stream_retained_cold_wal_bundle(
+                &reopened,
+                "archive",
+                bundle,
+                &double,
+                &mut excess_budget,
+                |_| -> io::Result<()> { panic!("overlong wrapped file") }
+            )
+            .is_err()
+        );
+        assert_eq!(excess_budget, u64::MAX);
         assert_eq!(double.used(), 0);
         fs::remove_dir_all(store.root()).unwrap();
     }
