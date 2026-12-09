@@ -16,6 +16,9 @@ use oasis7_world_incremental::incremental_cognition_history::{
 #[path = "incremental_cognition_journal_frontier.rs"]
 mod journal_frontier;
 pub use journal_frontier::*;
+#[path = "incremental_cognition_journal_current.rs"]
+mod journal_current;
+pub use journal_current::*;
 
 /// The caller owns continuous physical/logical IO and the store cancellation
 /// callback. The producer additionally checks its own cancellation channel.
