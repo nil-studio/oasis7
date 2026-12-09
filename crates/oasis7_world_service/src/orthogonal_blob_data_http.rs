@@ -259,7 +259,7 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         // Lazy expiry also precedes GET/OPTIONS, so stale pending tickets cannot deny a new flow.
         let admission = self.get.admit()?;
         self.cleanup()?;
-        let (head, authorities) =
+        let (head, mut authorities) =
             read::read_head(output, &self.get.origins, &admission, true)?.parse(cors)?;
         if !matches!(
             head.route,
@@ -290,14 +290,12 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         }
         let upload = head.route == read::BlobRoute::Upload;
         let length = head.fields.content_length()?;
-        let read::AuthorityPayloads {
-            signed_request,
-            certificate,
-        } = authorities;
-        let certificate = certificate.ok_or(400_u16)??;
+        let certificate = authorities.certificate.take().ok_or(400_u16)??;
+        let signed_request = authorities.signed_request.take();
+        drop(authorities);
         oasis7_proto::orthogonal_intent::SessionDelegationCert::decode(&certificate)
             .map_err(|_| 400_u16)?;
-        let raw = if upload {
+        let staged_raw = if upload {
             Some(signed_request.ok_or(400_u16)??)
         } else {
             drop(signed_request);
@@ -322,16 +320,17 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         } else {
             None
         };
-        let raw = if let Some(raw) = raw {
-            raw
-        } else {
-            let length = length as usize;
-            let mut raw = admission.buffer(length)?;
-            raw.extend_zeroed(length)?;
-            output.read_exact(&mut raw).map_err(|_| 408_u16)?;
-            read::no_extra(output)?;
-            raw
-        };
+        let raw = staged_raw.map_or_else(
+            || -> Result<_> {
+                let length = length as usize;
+                let mut raw = admission.buffer(length)?;
+                raw.extend_zeroed(length)?;
+                output.read_exact(&mut raw).map_err(|_| 408_u16)?;
+                read::no_extra(output)?;
+                Ok(raw)
+            },
+            Ok,
+        )?;
         let authority = self
             .get
             .current
