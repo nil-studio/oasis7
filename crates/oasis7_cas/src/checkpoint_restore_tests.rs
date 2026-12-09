@@ -2,6 +2,7 @@ use super::*;
 use crate::{BlobStore, CHECKPOINT_CHUNK_BYTES, CheckpointExport};
 use std::{
     fs::{self, OpenOptions},
+    io::Read,
     path::{Path, PathBuf},
 };
 

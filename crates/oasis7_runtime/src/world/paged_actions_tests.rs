@@ -202,6 +202,10 @@ fn snapshot(owner: &PagedActionWorld<Pages>, p: &Pages) -> Snapshot {
 
 #[test]
 fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
+    use crate::stage_s1::archived_checkpoint_namespace::{
+        ArchivedNamespaceCheckpoint, restore_archived_checkpoint_namespace,
+    };
+    use oasis7_cas::{CheckpointExport, LocalCasStore, PinnedCheckpoint};
     use oasis7_formal_protocol::incremental_state::StateScanBudget;
     use oasis7_world_state::snapshot_view::{
         CheckpointNamespacePrefix, CheckpointNamespacePrefixWork,
@@ -277,10 +281,55 @@ fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
     assert!(state_count > 0);
     let value_id = value_id.expect("native value objects in checkpoint output");
 
-    let mut restored = self::pages(&memory);
-    let roots = image
-        .restore_pages(&mut output, &mut restored, &memory, &mut |_, _| Ok(()))
+    let cas_path = path.with_extension("cas");
+    let restored_path = path.with_extension("restored");
+    let store = LocalCasStore::new(cas_path.clone());
+    let epoch = retained.roots().height;
+    let world_id = &retained.roots().world_id;
+    let cid = store.stage_checkpoint_file(
+        "archive",
+        "namespace",
+        &mut output,
+        CheckpointExport {
+            world_id,
+            epoch,
+            byte_len: image.byte_len,
+            blake3: image.blake3,
+            max_chunks: 4,
+        },
+        &memory,
+    ).unwrap();
+    store.prune_orphan_blobs().unwrap();
+    let store = LocalCasStore::new(cas_path.clone());
+    let selected = || ArchivedNamespaceCheckpoint {
+        pin_scope: "archive",
+        pin_shard: "namespace",
+        checkpoint: PinnedCheckpoint {
+            world_id,
+            epoch,
+            manifest_cid: blake3::Hash::from_hex(&cid).unwrap(),
+            max_bytes: image.byte_len,
+            max_chunks: 4,
+        },
+        image: &image,
+    };
+    let mut restored_file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(&restored_path)
         .unwrap();
+    let mut restored = self::pages(&memory);
+    let mut physical_bytes = 0;
+    assert!(restore_archived_checkpoint_namespace(
+        &store, selected(), &mut restored_file, &mut restored, &mut physical_bytes, &mut ctx,
+    ).is_err());
+    assert_eq!(restored_file.metadata().unwrap().len(), 0);
+    assert!(restored.nodes.lock().unwrap().is_empty());
+    physical_bytes = 16 << 20;
+    let roots = restore_archived_checkpoint_namespace(
+        &store, selected(), &mut restored_file, &mut restored, &mut physical_bytes, &mut ctx,
+    ).unwrap();
     assert_eq!(&*roots, retained.roots());
     let restored_nodes = restored.nodes.lock().unwrap();
     assert_eq!(
@@ -338,7 +387,10 @@ fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
     assert_eq!(output.metadata().unwrap().len(), 0);
     pages.nodes.lock().unwrap().insert(value_id, removed);
     drop(output);
+    drop(restored_file);
     fs::remove_file(path).unwrap();
+    fs::remove_file(restored_path).unwrap();
+    fs::remove_dir_all(cas_path).unwrap();
 }
 fn apply(
     owner: &mut PagedActionWorld<Pages>,
