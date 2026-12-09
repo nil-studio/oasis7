@@ -2,12 +2,12 @@
 use super::{
     OrganizationAvailabilityError, OrganizationAvailabilityRead, OrganizationControllerBindingV1,
     OrganizationRegistrationChange, invalid,
-    registration::{borrowed_owner, own_owner},
+    registration::{Funding, borrowed_owner, own_owner},
 };
 use crate::{
     DomainEvent,
     control_page_cbor::{ControlPageContext, ControlPageError},
-    world_rules::availability_work::{self, Failure, Funding, Meter, allocation_limit},
+    world_rules::availability_work::{self, Failure, Meter, allocation_limit},
 };
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use std::mem::size_of;
