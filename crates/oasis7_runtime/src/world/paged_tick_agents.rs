@@ -65,16 +65,18 @@ impl<'a> AgentRead<'a> {
     }
 
     pub(super) fn last_active(&self) -> u64 {
-        if let Some(activity) = self.construction.and_then(|fields| fields.last_active) {
-            return activity;
-        }
-        self.body.map_or_else(
-            || {
-                self.movement
-                    .map_or(self.cell.last_active, |m| m.last_active)
-            },
-            |body| body.last_active(),
-        )
+        self.last_active_with_stock(None)
+    }
+
+    /// Stock can carry an activity touch, but a passive stock write cannot
+    /// shadow a native activity edit. All explicit touches are for this Tick.
+    pub(super) fn last_active_with_stock(&self, stock: Option<u64>) -> u64 {
+        self.construction
+            .and_then(|fields| fields.last_active)
+            .or_else(|| self.body.map(PreparedBodyScalarFields::last_active))
+            .or_else(|| self.movement.map(|movement| movement.last_active))
+            .or(stock)
+            .unwrap_or(self.cell.last_active)
     }
 
     pub(super) fn body_view(&self) -> &'a oasis7_agent_api::world_action::BodyKernelView {
@@ -562,6 +564,8 @@ impl AgentRows<'_> {
                     resource_edits.electricity = fields.electricity;
                     resource_edits.data = fields.data;
                 }
+                ctx.charge_work(4, std::mem::size_of::<u64>() as u64)?;
+                let last_active = read.last_active_with_stock(stock.map(|stock| stock.last_active));
                 let (mailbox, appended) = read.mailbox.projection_parts(ctx)?;
                 ctx.charge_work(
                     1,
@@ -571,7 +575,7 @@ impl AgentRows<'_> {
                     id,
                     cell: read.cell,
                     pos: read.position(),
-                    last_active: stock.map_or(read.last_active(), |stock| stock.last_active),
+                    last_active,
                     resources: stock.map_or(&read.cell.state.resources, |stock| &stock.resources),
                     resource_edits,
                     body_view: read.body_view(),
@@ -687,14 +691,24 @@ impl AgentRows<'_> {
         let Some(stock) = self.resources(id, ctx)? else {
             return Ok(None);
         };
-        if let Some(value) = self.build_fields(id, ctx)?.and_then(|fields| match kind {
-            ResourceKind::Electricity => fields.electricity,
-            ResourceKind::Data => fields.data,
-        }) {
+        if let Some(value) = self.actor_stock_override(id, kind, ctx)? {
             return Ok(Some(value));
         }
         ctx.charge_work(4, 2 * std::mem::size_of::<(ResourceKind, i64)>() as u64)?;
         Ok(Some(stock.get(kind)))
+    }
+
+    pub(super) fn actor_stock_override<C: FnMut() -> bool>(
+        &self,
+        id: &str,
+        kind: ResourceKind,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<i64>, PagedActionError> {
+        ctx.charge_work(2, 0)?;
+        Ok(self.build_fields(id, ctx)?.and_then(|fields| match kind {
+            ResourceKind::Electricity => fields.electricity,
+            ResourceKind::Data => fields.data,
+        }))
     }
 
     pub(super) fn prepare_build_actor<C: FnMut() -> bool>(

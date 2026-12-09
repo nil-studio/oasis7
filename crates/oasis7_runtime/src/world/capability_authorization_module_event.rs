@@ -1,5 +1,8 @@
 //! Ownership transfer for ordinary module events in the private indexed stage.
-use super::{CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage};
+use super::{
+    CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage,
+    module_charge::PreparedNativeActorStocks,
+};
 use crate::world::{
     effect_event_stage::StageError,
     paged_actions::{
@@ -822,6 +825,7 @@ impl TrustedCommandStage<'_> {
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
         action_id: u64,
         event: OwnedTickEvent,
+        stocks: Option<PreparedNativeActorStocks>,
         apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
     ) -> Result<u64, PagedActionError>
     where
@@ -836,18 +840,27 @@ impl TrustedCommandStage<'_> {
                 PagedActionError::Invalid("economic contract event work"),
             ));
         }
-        self.append_owned_module_event(
+        let id = self.append_owned_module_event(
             io,
             event,
             Domain::EconomicContract(action_id),
-            |_, _| Ok(()),
+            |stage, event| {
+                if let Some(stocks) = &stocks {
+                    stocks.qualify(stage, io, action_id, event)?;
+                }
+                Ok(())
+            },
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("economic contract domain body"));
                 };
                 apply(body)
             },
-        )
+        )?;
+        if let Some(stocks) = stocks {
+            stocks.install(self);
+        }
+        Ok(id)
     }
 
     fn append_owned_module_event<R, W, C>(
