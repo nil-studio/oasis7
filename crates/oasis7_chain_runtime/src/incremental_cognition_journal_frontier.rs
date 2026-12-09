@@ -3,8 +3,8 @@ use super::store_error;
 use oasis7_distfs::incremental_page_store::objects::{IncrementalObjectStore, ObjectIo};
 use oasis7_formal_protocol::{
     incremental_execution::{
-        ExecutionFactKindV1, ExecutionFactRefV1, ExecutionFence, ExecutionTransaction,
-        PreparedGuard,
+        ExecutionError, ExecutionFactKindV1, ExecutionFactRefV1, ExecutionFence,
+        ExecutionTransaction, PreparedGuard,
     },
     incremental_state::MerkleNodeReader,
     incremental_value::ValueTreeError,
@@ -57,6 +57,7 @@ pub struct PreparedCognitionJournalFrontierV2 {
     sequence: u64,
     digest: [u8; 32],
     tail: [u8; 32],
+    operation: PreparedGuard,
 }
 
 impl PreparedCognitionJournalFrontierV2 {
@@ -78,6 +79,13 @@ impl PreparedCognitionJournalFrontierV2 {
 
     pub fn last_event_digest(&self) -> [u8; 32] {
         self.tail
+    }
+
+    pub fn validate_transaction<K: MerkleNodeReader>(
+        &self,
+        transaction: &ExecutionTransaction<'_, K>,
+    ) -> Result<(), ExecutionError> {
+        transaction.validate_exact_transaction_identity(&self.operation)
     }
 }
 
@@ -219,6 +227,7 @@ pub fn prepare_cognition_journal_frontier_v2<K: MerkleNodeReader, C: FnMut() -> 
             sequence,
             digest,
             tail,
+            operation: tx.guard(),
         }))
     })
 }

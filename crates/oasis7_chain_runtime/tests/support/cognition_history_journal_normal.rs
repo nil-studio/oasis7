@@ -409,6 +409,7 @@ pub(super) fn append_two_events(
     .unwrap();
     assert_eq!(frontier.sequence(), 2);
     assert_eq!(frontier.records(), 2);
+    frontier.validate_transaction(&tx).unwrap();
     for (ordinal, record) in append.rows().iter().enumerate() {
         let location = record.location;
         assert_eq!(location.ordinal, ordinal as u64 + 1);
