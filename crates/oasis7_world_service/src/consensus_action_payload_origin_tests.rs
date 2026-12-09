@@ -346,11 +346,12 @@ fn simulator_power_plant_canonical_producer_preserves_float_bits_and_submitter()
                 let decoded = decode_consensus_action_payload_envelope(bytes).unwrap();
                 assert_eq!(decoded, envelope);
                 let ConsensusActionPayloadBody::SimulatorAction {
-                    action: SimulatorAction::RegisterPowerPlant {
-                        efficiency: actual_efficiency,
-                        degradation: actual_degradation,
-                        ..
-                    },
+                    action:
+                        SimulatorAction::RegisterPowerPlant {
+                            efficiency: actual_efficiency,
+                            degradation: actual_degradation,
+                            ..
+                        },
                     ..
                 } = decoded.body
                 else {
