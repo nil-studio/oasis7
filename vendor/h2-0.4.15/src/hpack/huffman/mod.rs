@@ -5,8 +5,9 @@ use crate::hpack::DecoderError;
 
 use bytes::{BufMut, BytesMut};
 
-// Constructed in the generated `table.rs` file
-struct Decoder {
+// Uses the DFA generated in `table.rs`.
+#[derive(Debug)]
+pub(crate) struct Decoder {
     state: u8,
     maybe_eos: bool,
 }
@@ -23,14 +24,15 @@ pub fn decode(src: &[u8], buf: &mut BytesMut) -> Result<BytesMut, DecoderError> 
     // Max compression ratio is >= 0.5
     buf.reserve(src.len() << 1);
 
-    for b in src {
-        if let Some(b) = decoder.decode4(b >> 4)? {
-            buf.put_u8(b);
-        }
-
-        if let Some(b) = decoder.decode4(b & 0xf)? {
-            buf.put_u8(b);
-        }
+    for &byte in src {
+        decoder.decode_byte(
+            byte,
+            |octet| {
+                buf.put_u8(octet);
+                Ok(())
+            },
+            std::convert::identity,
+        )?;
     }
 
     if !decoder.is_final() {
@@ -66,11 +68,25 @@ pub fn encode(src: &[u8], dst: &mut BytesMut) {
 }
 
 impl Decoder {
-    fn new() -> Decoder {
+    pub(crate) fn new() -> Decoder {
         Decoder {
             state: 0,
             maybe_eos: false,
         }
+    }
+
+    pub(crate) fn decode_byte<E>(
+        &mut self,
+        byte: u8,
+        mut emit: impl FnMut(u8) -> Result<(), E>,
+        map_invalid: impl Fn(DecoderError) -> E,
+    ) -> Result<(), E> {
+        for nibble in [byte >> 4, byte & 0xf] {
+            if let Some(octet) = self.decode4(nibble).map_err(&map_invalid)? {
+                emit(octet)?;
+            }
+        }
+        Ok(())
     }
 
     // Decodes 4 bits
@@ -95,7 +111,7 @@ impl Decoder {
         Ok(ret)
     }
 
-    fn is_final(&self) -> bool {
+    pub(crate) fn is_final(&self) -> bool {
         self.state == 0 || self.maybe_eos
     }
 }

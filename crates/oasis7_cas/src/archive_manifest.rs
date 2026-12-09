@@ -52,10 +52,15 @@ impl LocalCasStore {
         }
         let blob = self.blob_path(hash.as_str())?;
         if let Some(file) = crate::store::open_existing_blob(&blob)? {
-            let (length, _) =
-                read_archive_blob(file, hash.as_str(), bytes.len(), memory, |reader| {
-                    io::copy(reader, &mut io::sink())
-                })?;
+            let mut physical_bytes = u64::MAX;
+            let (length, _) = read_archive_blob(
+                file,
+                hash.as_str(),
+                bytes.len(),
+                memory,
+                &mut physical_bytes,
+                |reader| io::copy(reader, &mut io::sink()),
+            )?;
             if length != bytes.len() as u64 {
                 return Err(invalid());
             }
@@ -82,6 +87,27 @@ impl LocalCasStore {
         max_segments: usize,
         memory: &MemoryBudget,
     ) -> Result<ReservedValue<ArchiveManifestV1>, WorldError> {
+        let mut physical_bytes = u64::MAX;
+        self.read_paid_retained_archive_manifest(
+            scope,
+            expected_scope,
+            cid,
+            max_segments,
+            memory,
+            &mut physical_bytes,
+        )
+    }
+
+    /// Verify the scoped manifest while charging the exact physical source.
+    pub fn read_paid_retained_archive_manifest(
+        &self,
+        scope: &str,
+        expected_scope: [u8; 32],
+        cid: [u8; 32],
+        max_segments: usize,
+        memory: &MemoryBudget,
+        physical_bytes: &mut u64,
+    ) -> Result<ReservedValue<ArchiveManifestV1>, WorldError> {
         self.check_archive_store(scope)?;
         let _scratch = archive_memory(memory, PIN_AND_PATH_SCRATCH_BYTES)?;
         let maximum = wire_len(max_segments)?;
@@ -104,17 +130,24 @@ impl LocalCasStore {
                 content_hash: hash.to_string(),
             },
         )?;
-        let (count, _) = read_archive_blob(file, hash.as_str(), maximum, memory, |reader| {
-            let mut filled = 0;
-            while filled < bytes.len() {
-                let read = reader.read(&mut bytes[filled..])?;
-                if read == 0 {
-                    break;
+        let (count, _) = read_archive_blob(
+            file,
+            hash.as_str(),
+            maximum,
+            memory,
+            physical_bytes,
+            |reader| {
+                let mut filled = 0;
+                while filled < bytes.len() {
+                    let read = reader.read(&mut bytes[filled..])?;
+                    if read == 0 {
+                        break;
+                    }
+                    filled += read;
                 }
-                filled += read;
-            }
-            Ok(filled)
-        })?;
+                Ok(filled)
+            },
+        )?;
         let count_segments = count.checked_sub(HEADER_BYTES).ok_or_else(invalid)? / ENTRY_BYTES;
         if count != wire_len(count_segments)? {
             return Err(invalid());
@@ -163,9 +196,19 @@ fn read_archive_blob<T>(
     hash: &str,
     maximum: usize,
     memory: &MemoryBudget,
+    physical_bytes: &mut u64,
     consume: impl FnOnce(&mut dyn Read) -> io::Result<T>,
 ) -> Result<(T, crate::BlobReadReceipt), WorldError> {
     let mut prefix = [0; 8];
+    let length = file.metadata()?.len();
+    let maximum_wrapped = crate::COMPRESSED_BLOB_HEADER_LEN
+        .checked_add(zstd::zstd_safe::compress_bound(maximum))
+        .ok_or_else(invalid)? as u64;
+    if !(prefix.len() as u64..=maximum_wrapped).contains(&length) {
+        return Err(invalid());
+    }
+    let with_probe = length.checked_add(1).ok_or_else(invalid)?;
+    *physical_bytes = physical_bytes.checked_sub(with_probe).ok_or_else(invalid)?;
     file.read_exact(&mut prefix)?;
     let _legacy = if &prefix == crate::COMPRESSED_BLOB_MAGIC {
         Some(archive_memory(
@@ -173,19 +216,26 @@ fn read_archive_blob<T>(
             crate::verified_retention::PREPARATION_BYTES,
         )?)
     } else {
+        if length > maximum as u64 {
+            return Err(invalid());
+        }
         None
     };
     // Pass the exact admitted prefix to the decoder. A reread could change
     // the physical codec after the memory decision.
-    let input = io::Cursor::new(prefix).chain(file);
-    crate::decode_local_blob_with(
+    let mut bounded = (&mut file).take(length - prefix.len() as u64);
+    let result = crate::decode_local_blob_with(
         HashAlgorithm::Blake3,
         hash,
-        input,
+        io::Cursor::new(prefix).chain(&mut bounded),
         maximum,
         Some(23),
         consume,
-    )
+    )?;
+    if bounded.limit() != 0 || file.read(&mut [0])? != 0 {
+        return Err(invalid());
+    }
+    Ok(result)
 }
 
 fn invalid() -> WorldError {
@@ -626,13 +676,55 @@ mod tests {
                 .read_retained_archive_manifest("wal", [9; 32], cid, count, &small)
                 .is_err()
         );
+        let mut physical_bytes = compressed.len() as u64;
+        assert!(
+            store
+                .read_paid_retained_archive_manifest(
+                    "wal",
+                    [9; 32],
+                    cid,
+                    count,
+                    &full,
+                    &mut physical_bytes
+                )
+                .is_err()
+        );
+        assert_eq!(physical_bytes, compressed.len() as u64);
+        physical_bytes += 1;
         let read = store
-            .read_retained_archive_manifest("wal", [9; 32], cid, count, &full)
+            .read_paid_retained_archive_manifest(
+                "wal",
+                [9; 32],
+                cid,
+                count,
+                &full,
+                &mut physical_bytes,
+            )
             .unwrap();
+        assert_eq!(physical_bytes, 0);
         assert_eq!(*read, archive);
-        assert_eq!(fs::read(path).unwrap(), compressed);
-        assert_eq!(small.used(), 0);
         drop(read);
+        assert_eq!(fs::read(&path).unwrap(), compressed);
+        let mut overlong = compressed;
+        overlong.extend_from_slice(&0x184D2A50u32.to_le_bytes());
+        overlong.extend_from_slice(&8192u32.to_le_bytes());
+        overlong.extend_from_slice(&[0; 8192]);
+        fs::write(path, overlong).unwrap();
+        physical_bytes = u64::MAX;
+        assert!(
+            store
+                .read_paid_retained_archive_manifest(
+                    "wal",
+                    [9; 32],
+                    cid,
+                    count,
+                    &full,
+                    &mut physical_bytes
+                )
+                .is_err()
+        );
+        assert_eq!(physical_bytes, u64::MAX);
+        assert_eq!(small.used(), 0);
         assert_eq!(full.used(), 0);
         fs::remove_dir_all(root).unwrap();
     }

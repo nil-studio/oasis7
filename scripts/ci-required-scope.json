@@ -73,7 +73,9 @@
           "unchanged_params_do_not_enter_handoff_sender_or_complete_typed_receiver",
           "cognition_fixed_delta_receiver_does_not_visit_unchanged_large_json",
           "actual_public_agent_event_streams_large_originals_then_reopens_in_small_recovery_pool",
-          "unchanged_32m_cursor_is_not_read_by_scalar_sender_or_complete_receiver"
+          "unchanged_32m_cursor_is_not_read_by_scalar_sender_or_complete_receiver",
+          "scalar_receiver_cost_excludes_unchanged_proposal_description",
+          "scalar_receiver_cost_excludes_unchanged_intent_text"
         ]
       }
     ],
@@ -522,7 +524,9 @@
         "runtime_allocators::allocator_raw_zstd_cold_roots_continue_without_materialized_world",
         "runtime_commit::runtime_candidate_history_reopens_and_continues_from_original_parent_material",
         "actual_public_agent_event_streams_originals_across_value_chunks_then_reopens_in_small_recovery_pool",
-        "unchanged_cursor_is_not_read_by_scalar_sender_or_complete_receiver_across_value_chunks"
+        "unchanged_cursor_is_not_read_by_scalar_sender_or_complete_receiver_across_value_chunks",
+        "scalar_receiver_cost_excludes_unchanged_proposal_description_across_value_chunks",
+        "scalar_receiver_cost_excludes_unchanged_intent_text_across_value_chunks"
       ]
     },
     "runtime-lib": {

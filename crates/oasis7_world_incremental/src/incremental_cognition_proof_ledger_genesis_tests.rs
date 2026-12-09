@@ -16,9 +16,9 @@ use std::{
     sync::atomic::{AtomicU64, Ordering},
 };
 
-struct Directory(PathBuf);
+pub(crate) struct Directory(pub(crate) PathBuf);
 impl Directory {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         let path = std::env::temp_dir().join(format!(
             "oasis7-proof-ledger-genesis-{}-{}",
@@ -35,7 +35,7 @@ impl Drop for Directory {
     }
 }
 
-fn native_source() -> Value {
+pub(crate) fn native_source() -> Value {
     serde_json::json!({
         "schema_version": "cognition-persistence.v1",
         "cognition_journal": {"schema_version":"cognition-journal.v1", "head_seq":0, "head_digest":"", "events":[]},
@@ -52,7 +52,7 @@ fn native_source() -> Value {
     })
 }
 
-fn physical() -> PageIoBudget {
+pub(crate) fn physical() -> PageIoBudget {
     PageIoBudget {
         reads_remaining: 4_000_000,
         read_bytes_remaining: 256 << 20,
@@ -60,14 +60,14 @@ fn physical() -> PageIoBudget {
         write_bytes_remaining: 256 << 20,
     }
 }
-fn logical() -> ValueIoBudget {
+pub(crate) fn logical() -> ValueIoBudget {
     ValueIoBudget {
         nodes_remaining: 500_000,
         read_bytes_remaining: 128 << 20,
         write_bytes_remaining: 128 << 20,
     }
 }
-fn work() -> JsonWriteWorkV1 {
+pub(crate) fn work() -> JsonWriteWorkV1 {
     JsonWriteWorkV1 {
         cells_remaining: 1000,
         json_nodes_remaining: 100,
@@ -75,8 +75,9 @@ fn work() -> JsonWriteWorkV1 {
         max_pending_node_bytes: 2 << 20,
     }
 }
-fn write_proof(
+pub(crate) fn write_proof(
     source: &Value,
+    roots: [u8; 32],
     store: &IncrementalPageStore,
     memory: &MemoryBudget,
     work: &mut JsonWriteWorkV1,
@@ -85,7 +86,7 @@ fn write_proof(
     let mut sink = store.value_session(physical());
     prepare_cognition_proof_ledger_genesis_v1(
         source,
-        [19; 32],
+        roots,
         &mut MemberRecordWriteContext {
             sink: &mut sink,
             memory,
@@ -117,7 +118,8 @@ fn proof_ledger_genesis_reopens_the_eight_native_detached_owner_roots() {
         let _source_fee = memory.reserve(16 << 10, MemoryClass::Ordinary).unwrap();
         let source = native_source();
         assert!(CognitionEnvelopeRefV1::new(&source).is_err());
-        let manifest = write_proof(&source, &store, &memory, &mut work(), || false).unwrap();
+        let manifest =
+            write_proof(&source, [19; 32], &store, &memory, &mut work(), || false).unwrap();
         assert_eq!(manifest.wire_version, CognitionProofLedgerWireVersionV1::V3);
         assert_eq!(manifest.roots, [19; 32]);
         assert!(manifest.previous_record.is_none());
@@ -226,24 +228,24 @@ fn proof_ledger_genesis_keeps_legacy_wires_and_refuses_partial_admission() {
     let _source_fee = memory.reserve(16 << 10, MemoryClass::Ordinary).unwrap();
     let mut source = native_source();
     let mut measured = work();
-    let present = write_proof(&source, &store, &memory, &mut measured, || false).unwrap();
+    let present = write_proof(&source, [19; 32], &store, &memory, &mut measured, || false).unwrap();
     let mut one_short = work();
     one_short.json_nodes_remaining -= measured.json_nodes_remaining + 1;
     assert!(matches!(
-        write_proof(&source, &store, &memory, &mut one_short, || false),
+        write_proof(&source, [19; 32], &store, &memory, &mut one_short, || false),
         Err(MemberRecordError::Value(ValueTreeError::ResourceLimited(_)))
     ));
     assert!(matches!(
-        write_proof(&source, &store, &memory, &mut work(), || true),
+        write_proof(&source, [19; 32], &store, &memory, &mut work(), || true),
         Err(MemberRecordError::Value(ValueTreeError::Cancelled))
     ));
     source.as_object_mut().unwrap().remove("runtime_binding");
-    let absent = write_proof(&source, &store, &memory, &mut work(), || false).unwrap();
+    let absent = write_proof(&source, [19; 32], &store, &memory, &mut work(), || false).unwrap();
     assert!(absent.fields[4].is_none());
     assert!(present.fields[4].is_some());
     source["action_digests"] = Value::Null;
     assert!(matches!(
-        write_proof(&source, &store, &memory, &mut work(), || false),
+        write_proof(&source, [19; 32], &store, &memory, &mut work(), || false),
         Err(MemberRecordError::Invalid(
             "Cognition ProofLedger service map shape"
         ))
