@@ -8,6 +8,7 @@ use super::{
     },
     archive_inventory::{ArchiveInventoryV2, RetiredArchivePrefix},
     command_wal::{self, ScanOptions, ScanWork, WalFrame},
+    owned_lock,
 };
 use oasis7_proto::memory_budget::MemoryBudget;
 use std::{
@@ -70,6 +71,77 @@ impl Read for SealedWalSegment {
 }
 
 impl AnchoredWriter {
+    /// Recheck a prepared archive boundary against the current writer. The
+    /// result describes the files observed under this fence. An archive
+    /// publisher must still qualify CAS retention and hold its own fence
+    /// through durable publication.
+    // dark: #8601
+    pub fn check_archive_boundary(
+        &mut self,
+        inventory: &ArchiveInventoryV2,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+    ) -> io::Result<()> {
+        if self.poisoned {
+            return Err(invalid());
+        }
+        let stale = || io::Error::new(io::ErrorKind::InvalidInput, "WAL archive boundary is stale");
+        let (fence_visits, fence_bytes) = fence.binding_check_work();
+        // Cover both live endpoint checks and their fixed packet digests.
+        charge(
+            work,
+            fence_visits + 2 * 32,
+            fence_bytes + 2 * (INVENTORY_LEN as u64 + 8 * PREFIX_LEN),
+        )?;
+        let result = fence.run(|permit| {
+            let parent = self.directory.parent().ok_or_else(invalid)?;
+            permit.check(parent, self.scope.wire, None)?;
+            self.check_live().inspect_err(|_| self.poisoned = true)?;
+            if permit
+                .maximum_epoch()
+                .is_some_and(|epoch| self.guard.epoch > epoch)
+            {
+                return Err(invalid());
+            }
+            if !inventory.matches_active(self.scope, self.header) {
+                return Err(stale());
+            }
+
+            let retired_index = inventory.retired_up_to_index();
+            let mut successor = self.header;
+            loop {
+                // Bound the named lookup, exact descriptor length, packet
+                // verification and seal digests before each physical link.
+                charge(work, 16, 8 * PREFIX_LEN)?;
+                let (_, predecessor, guard) =
+                    read_predecessor(&self.directory, self.scope, successor)
+                        .inspect_err(|_| self.poisoned = true)?;
+                if predecessor.index == retired_index {
+                    if guard.tick == predecessor.base_tick
+                        || !inventory.matches_retired(RetiredArchivePrefix {
+                            segment: retired_index,
+                            tick: guard.tick,
+                            epoch: guard.epoch,
+                            ledger: guard.ledger,
+                            seal: successor.previous_seal,
+                        })
+                    {
+                        return Err(stale());
+                    }
+                    break;
+                }
+                successor = predecessor;
+            }
+            self.check_live().inspect_err(|_| self.poisoned = true)
+        });
+        if result.as_ref().is_err_and(|error| {
+            error.kind() == io::ErrorKind::InvalidData || owned_lock::release_unknown(error)
+        }) {
+            self.poisoned = true;
+        }
+        result
+    }
+
     /// Follow the current anchored directory's seal chain back to a closed
     /// segment. The visitor recomputes the ledger from each original frame.
     /// Any final evidence from the visitor stays provisional until this call
@@ -203,6 +275,14 @@ pub(super) fn open_predecessor(
     work: &mut AnchorRecoveryWork,
 ) -> io::Result<(File, Header, Guard)> {
     charge(work, 1, PREFIX_LEN + GUARD_LEN as u64)?;
+    read_predecessor(directory, scope, next)
+}
+
+fn read_predecessor(
+    directory: &Path,
+    scope: WalScope,
+    next: Header,
+) -> io::Result<(File, Header, Guard)> {
     let mut file =
         open_regular(&segment_path(directory, next.previous), false).map_err(|error| {
             if error.kind() == io::ErrorKind::NotFound {

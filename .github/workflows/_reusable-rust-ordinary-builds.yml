@@ -79,6 +79,8 @@ jobs:
   oasis7-test-build-candidate:
     if: inputs.role == 'candidate'
     runs-on: ${{ inputs.candidate_runs_on }}
+    env:
+      ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER: ${{ inputs.candidate_runs_on == 'ubuntu-24.04' }}
     permissions:
       contents: read
       actions: read
