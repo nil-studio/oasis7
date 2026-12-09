@@ -494,10 +494,18 @@ class PlannerTests(unittest.TestCase):
             'pregenerated/windows.obj': 'pinned binary object',
             'src/lib.rs': 'fn original() {}',
         }
-        rows = ''.join(f'{name}\0{hashlib.sha256(data.encode()).hexdigest()}\n'
-                       for name, data in sorted(archived.items()))
+        prefix_header = 'pregenerated/ring_core_generated/prefix_symbols_asm.h'
+        archived[prefix_header] = '#define example ring_core_0_17_14__example\n'
+        switched = archived | {prefix_header: '#define example oasis7_ring_rsa_core_0_17_14__example\n'}
+
+        def digest(inputs):
+            rows = ''.join(f'{name}\0{hashlib.sha256(data.encode()).hexdigest()}\n'
+                           for name, data in sorted(inputs.items()))
+            return hashlib.sha256(rows.encode()).hexdigest()
+
         with patch.object(planner, 'PRISTINE_RING_COUNT', len(archived)), patch.object(
-                planner, 'PRISTINE_RING_TREE_SHA256', hashlib.sha256(rows.encode()).hexdigest()):
+                planner, 'PRISTINE_RING_TREE_SHA256', digest(archived)), patch.object(
+                planner, 'RING_LINUX_NAMESPACE_TREE_SHA256', digest(switched)):
             for name, content in archived.items():
                 self.write(f'{directory}/{name}', content)
             pristine = self.commit()
@@ -505,6 +513,13 @@ class PlannerTests(unittest.TestCase):
             self.assertEqual(result['selected_units'], ['rust-repo'])
             for name in archived:
                 self.assertIn(f'{directory}/{name}', result['reasons']['rust-repo'])
+
+            self.write(f'{directory}/{prefix_header}', switched[prefix_header])
+            self.commit()
+            plan = self.run_plan(base=pristine)
+            self.assertEqual(plan['selected_units'], ['rust-repo'])
+            self.assertEqual(plan['fallback_reasons'], [])
+            self.assertIn(f'{directory}/{prefix_header}', plan['reasons']['rust-repo'])
 
             self.write(f'{directory}/pregenerated/native.S', '.data')
             self.commit()

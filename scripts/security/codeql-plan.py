@@ -60,6 +60,13 @@ ISSUE_METADATA_INPUTS = {
 PRISTINE_RING_DIRECTORY = 'vendor/ring-0.17.14'
 PRISTINE_RING_COUNT = 391
 PRISTINE_RING_TREE_SHA256 = '2effe890b0ab08b17f85a1fcbbf15c36eac539489036fbd92cdea8252028b3e9'
+RING_LINUX_NAMESPACE_TREE_SHA256 = 'df06415bd91f7443e57394c7adac9e6a3e9e2fbb0c786ee5c2cae93d35ce4ebb'
+RING_NAMESPACE_PROBE_INPUTS = {
+    'scripts/fixtures/gateway-ring-namespace/probe-lock.toml.in',
+    'scripts/fixtures/gateway-ring-namespace/probe-main.rs.in',
+    'scripts/fixtures/gateway-ring-namespace/probe-manifest.toml.in',
+}
+
 
 
 VENDOR_RUST_METADATA_INPUTS = {
@@ -163,7 +170,7 @@ def _is_managed_ignore_or_license(path, name):
 
 
 def _qualified_pristine_ring_inputs(root, trees, cache):
-    """Route authentic Ring C, assembly, tests and metadata to the Rust package unit."""
+    """Route only stock or namespace-qualified Ring inputs to the Rust package unit."""
     key = 'pristine_ring_inputs'
     if cache is not None and key in cache:
         return cache[key]
@@ -187,7 +194,7 @@ def _qualified_pristine_ring_inputs(root, trees, cache):
         for name, oid in sorted(entries.items()):
             digest = hashlib.sha256(blobs[oid]).hexdigest().encode()
             fingerprint.update(name[len(prefix):] + b'\0' + digest + b'\n')
-        if fingerprint.hexdigest() != PRISTINE_RING_TREE_SHA256:
+        if fingerprint.hexdigest() not in (PRISTINE_RING_TREE_SHA256, RING_LINUX_NAMESPACE_TREE_SHA256):
             raise ValueError('pristine Ring archive content differs from the trusted pin')
         qualified.update(name.decode() for name in entries)
     if cache is not None:
@@ -507,9 +514,12 @@ def _classify_path(
         add('javascript-repo', path)
     elif path.startswith('.github/workflows/') or name in ('action.yml', 'action.yaml'):
         add('actions-repo', path)
+    elif path in RING_NAMESPACE_PROBE_INPUTS:
+        add('actions-repo', path)
+        add('rust-repo', path)
     elif path in ('scripts/ci-required-scope.json', 'scripts/cargo-dev-architecture.json',
                   'scripts/ci-h2-0.4.15-originals.json', 'scripts/ci-rustls-0.23.46-originals.json',
-                  'scripts/ci-ring-0.17.14-originals.json'):
+                  'scripts/ci-ring-0.17.14-originals.json', 'scripts/ci-ring-0.17.14-linux-namespace.json'):
         # Fixed CI policies consumed by the Python planning/architecture
         # tools and rust.yml's selection or execution. This is not a blanket
         # JSON registration; possible Rust consumers are still added below.

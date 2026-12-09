@@ -4,6 +4,7 @@ use super::{
         HEADER_LEN, Header, PREFIX_LEN, WalScope, invalid, number, packet, verify,
     },
     anchored_writer::{AnchorRecoveryWork, read_prefix},
+    archived_wal_scan::ArchivedWalLink,
     command_wal::SEGMENT_BYTES,
 };
 use std::{fs::File, io};
@@ -82,6 +83,37 @@ impl ArchiveInventoryV2 {
 
     pub fn latest_checkpoint_cid(&self) -> [u8; 32] {
         self.latest_checkpoint_cid
+    }
+
+    pub(super) fn matches_active(&self, scope: WalScope, header: Header) -> bool {
+        self.scope == scope
+            && self.active_segment == header.index
+            && self.active_header == header.digest()
+    }
+
+    pub(super) fn matches_retired(&self, retired: RetiredArchivePrefix) -> bool {
+        self.retired == retired
+    }
+
+    /// Compare the retained replay's physical endpoint with this wire image.
+    /// The live writer and the CAS source must still be checked independently.
+    // dark: #8601
+    pub fn matches_replayed_prefix(
+        &self,
+        scope: WalScope,
+        index: u64,
+        tick: u64,
+        ledger: [u8; 32],
+        link: ArchivedWalLink,
+    ) -> bool {
+        self.scope == scope
+            && self.matches_retired(RetiredArchivePrefix {
+                segment: index,
+                tick,
+                epoch: link.epoch,
+                ledger,
+                seal: link.seal,
+            })
     }
 
     pub fn encode(&self) -> [u8; ARCHIVE_INVENTORY_LEN] {

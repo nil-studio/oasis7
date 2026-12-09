@@ -3,26 +3,44 @@ use crate::consensus_support::release_action_payload_bytes;
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicUsize;
 
+pub(super) enum QueueIdStatus {
+    New,
+    Exact,
+    Conflict,
+}
+
+pub(super) fn classify_queue_id<'a>(
+    pending: impl Iterator<Item = &'a NodeConsensusAction>,
+    action: &NodeConsensusAction,
+) -> QueueIdStatus {
+    let mut found_exact = false;
+    for existing in pending.filter(|existing| existing.action_id == action.action_id) {
+        if existing != action {
+            return QueueIdStatus::Conflict;
+        }
+        found_exact = true;
+    }
+    if found_exact {
+        QueueIdStatus::Exact
+    } else {
+        QueueIdStatus::New
+    }
+}
+
 pub(super) fn reject_conflicting_queue_id(
     pending: &[NodeConsensusAction],
     action: &NodeConsensusAction,
 ) -> Result<bool, NodeError> {
-    let mut found_exact = false;
-    for existing in pending
-        .iter()
-        .filter(|existing| existing.action_id == action.action_id)
-    {
-        if existing != action {
-            return Err(NodeError::Consensus {
-                reason: format!(
-                    "conflicting BFT queued action for action_id={}",
-                    action.action_id
-                ),
-            });
-        }
-        found_exact = true;
+    match classify_queue_id(pending.iter(), action) {
+        QueueIdStatus::New => Ok(false),
+        QueueIdStatus::Exact => Ok(true),
+        QueueIdStatus::Conflict => Err(NodeError::Consensus {
+            reason: format!(
+                "conflicting BFT queued action for action_id={}",
+                action.action_id
+            ),
+        }),
     }
-    Ok(found_exact)
 }
 
 // All fallible validation and proposal copies are complete before changing the

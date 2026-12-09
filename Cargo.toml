@@ -61,7 +61,7 @@ members = [
     "tools/wasm_build_suite",
     "tools/wasm_module_observe",
 ]
-exclude = ["vendor/h2-0.4.15", "vendor/rustls-0.23.46", "vendor/snow-0.10.0", "vendor/if-watch-3.2.2", "vendor/libp2p-quic-0.15.0", "tools/oasis7-command-center", "docker/wasm-builder"]
+exclude = ["vendor/h2-0.4.15", "vendor/ring-0.17.14", "vendor/rustls-0.23.46", "vendor/snow-0.10.0", "vendor/if-watch-3.2.2", "vendor/libp2p-quic-0.15.0", "tools/oasis7-command-center", "docker/wasm-builder", "tools/oasis7-ci"]
 resolver = "2"
 
 # Shared values are opt-in; package versions and publication policy stay local.

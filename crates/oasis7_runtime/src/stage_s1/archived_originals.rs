@@ -1,10 +1,11 @@
 //! Authenticate sealed original records before isolated archive replay.
 use super::{
-    anchored_writer::{AnchorRecoveryWork, WalScope},
+    anchored_writer::{AnchorRecoveryWork, AnchoredWriter, WalFence, WalScope},
+    archive_inventory::ArchiveInventoryV2,
     archived_wal_scan::{ArchivedWalLink, ArchivedWalSegment, scan_archived_wal_segment_linked},
 };
 use oasis7_cas::{
-    LocalCasStore, archive_manifest::ArchiveSegmentV1,
+    CheckpointReadBudget, LocalCasStore, archive_manifest::ArchiveSegmentV1,
     cold_wal_bundle::stream_retained_cold_wal_bundle,
 };
 use oasis7_formal_protocol::incremental_execution::{ExecutionError, RootSetV1};
@@ -40,6 +41,14 @@ pub struct ArchivedOriginalWork<'a> {
     pub original_limits: StageS1OriginalLimits,
 }
 
+/// Local proposal to compare with the same physical history retained in CAS.
+// dark: #8601
+pub struct LiveArchiveBoundary<'writer, 'fence> {
+    pub writer: &'writer mut AnchoredWriter,
+    pub inventory: &'writer ArchiveInventoryV2,
+    pub fence: WalFence<'fence>,
+}
+
 /// Verified wire commitments for the last original. Native replay separately
 /// proves the materialized state and its receipts before any installation.
 #[derive(Debug, PartialEq, Eq)]
@@ -57,6 +66,54 @@ struct ArchiveBoundary<'a> {
     wal_link: ArchivedWalLink,
     roots_digest: [u8; 32],
     root_identity: &'a RootSetV1,
+}
+
+/// Verify an archive proposal against both the retained native originals and
+/// the live writer. This only reads evidence. The caller must still qualify the
+/// latest checkpoint and recheck the fence in any publication operation.
+// dark: #8601
+pub fn check_retained_archive_boundary<C: FnMut() -> bool>(
+    store: &LocalCasStore,
+    selection: ArchivedOriginalSelection<'_>,
+    parent: ArchivedOriginalParent<'_>,
+    live: LiveArchiveBoundary<'_, '_>,
+    work: ArchivedOriginalWork<'_>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<ArchivedOriginalEndpoint, WorldError> {
+    let index = *selection.segments.end();
+    let scope = selection.wal_scope;
+    ctx.charge_work(2, 2 * 32 + 2 * 8).map_err(io::Error::other)?;
+    if live.inventory.archive_manifest_digest() != selection.manifest_cid
+        || live.inventory.retired_up_to_index() != index
+    {
+        return Err(invalid("archive inventory selects different originals").into());
+    }
+    let endpoint = scan_archived_originals(
+        store,
+        selection,
+        parent,
+        ArchivedOriginalWork {
+            physical_bytes: work.physical_bytes,
+            frame_work: &mut *work.frame_work,
+            original_limits: work.original_limits,
+        },
+        ctx,
+        |_, _| Ok(()),
+    )?;
+    ctx.charge_work(5, 8 * 32 + 6 * 8)
+        .map_err(io::Error::other)?;
+    if !live.inventory.matches_replayed_prefix(
+        scope,
+        index,
+        endpoint.tick,
+        endpoint.ledger,
+        endpoint.wal_link,
+    ) {
+        return Err(invalid("archive replay disagrees with the WAL prefix").into());
+    }
+    live.writer
+        .check_archive_boundary(live.inventory, work.frame_work, live.fence)?;
+    Ok(endpoint)
 }
 
 /// Read whole original segments selected by one authenticated retained manifest.
@@ -81,13 +138,18 @@ pub fn scan_archived_originals<C: FnMut() -> bool>(
     let end = usize::try_from(*selection.segments.end())
         .map_err(|_| invalid("archive original segment index"))?;
     let memory = ctx.memory_budget().clone();
-    let manifest = store.read_paid_retained_archive_manifest(
+    let manifest = store.read_metered_retained_archive_manifest(
         selection.pin_scope,
         selection.wal_scope.scope_digest(),
         selection.manifest_cid,
         selection.maximum_segments,
         &memory,
-        work.physical_bytes,
+        CheckpointReadBudget {
+            physical_bytes: work.physical_bytes,
+            charge_work: &mut |visits, bytes| {
+                ctx.charge_work(visits, bytes).map_err(io::Error::other)
+            },
+        },
     )?;
     let segments = manifest
         .segments()

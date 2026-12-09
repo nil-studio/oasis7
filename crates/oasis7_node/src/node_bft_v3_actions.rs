@@ -45,11 +45,14 @@ pub(super) fn validate_single_action(action: &NodeConsensusAction) -> Result<(),
     }
     Ok(())
 }
-fn prefix_count(actions: &[NodeConsensusAction], engine_limit: usize) -> Result<usize, NodeError> {
+fn prefix_count<'a>(
+    mut actions: impl Iterator<Item = &'a NodeConsensusAction> + Clone,
+    engine_limit: usize,
+) -> Result<usize, NodeError> {
     let mut count = 0usize;
     let mut bytes = 0usize;
     for action in actions
-        .iter()
+        .clone()
         .take(engine_limit.min(BFT_PRIVATE_ACTIONS_MAX_COUNT_V3))
     {
         let size = item_bytes(action)?;
@@ -65,8 +68,10 @@ fn prefix_count(actions: &[NodeConsensusAction], engine_limit: usize) -> Result<
         bytes = total;
         count += 1;
     }
-    if !actions.is_empty() && count == 0 {
-        validate_single_action(&actions[0])?;
+    if count == 0
+        && let Some(first) = actions.next()
+    {
+        validate_single_action(first)?;
     }
     Ok(count)
 }
@@ -76,7 +81,7 @@ fn select_prefix(
     engine_limit: usize,
 ) -> Result<Vec<NodeConsensusAction>, NodeError> {
     actions.sort_by_key(|a| a.action_id);
-    let count = prefix_count(&actions, engine_limit)?;
+    let count = prefix_count(actions.iter(), engine_limit)?;
     actions.truncate(count);
     Ok(actions)
 }
@@ -107,16 +112,18 @@ impl PaidProposalActions {
     }
 }
 
-fn clone_layout(actions: &[NodeConsensusAction]) -> Result<usize, NodeError> {
-    crate::consensus_support::proposal_action_copy_layout(actions)
+fn clone_layout<'a>(
+    actions: impl ExactSizeIterator<Item = &'a NodeConsensusAction>,
+) -> Result<usize, NodeError> {
+    crate::consensus_support::proposal_action_copy_layout_from_iter(actions)
         .ok_or_else(|| error("wire-3 proposal copy layout overflow"))
 }
 
-fn clone_paid_prefix(
-    original: &[NodeConsensusAction],
+fn clone_paid_prefix<'a>(
+    original: impl ExactSizeIterator<Item = &'a NodeConsensusAction> + Clone,
     memory: &MemoryBudget,
 ) -> Result<Option<PaidProposalActions>, NodeError> {
-    let Ok(fee) = memory.reserve(clone_layout(original)?, MemoryClass::Ordinary) else {
+    let Ok(fee) = memory.reserve(clone_layout(original.clone())?, MemoryClass::Ordinary) else {
         return Ok(None);
     };
     let mut actions = Vec::new();
@@ -138,6 +145,16 @@ fn clone_paid_prefix(
         actions.push(copied);
     }
     Ok(Some(PaidProposalActions { actions, fee }))
+}
+
+// Count and copy the same borrowed prefix, with no intermediate bare vector.
+fn select_borrowed_paid_prefix<'a>(
+    original: impl ExactSizeIterator<Item = &'a NodeConsensusAction> + Clone,
+    engine_limit: usize,
+    memory: &MemoryBudget,
+) -> Result<Option<PaidProposalActions>, NodeError> {
+    let count = prefix_count(original.clone(), engine_limit)?;
+    clone_paid_prefix(original.take(count), memory)
 }
 
 /// Select from the live queue immediately before constructing a new proposal.
@@ -162,8 +179,7 @@ pub(super) fn select_current_paid(
     // Another submitter may already own a reservation while waiting for this
     // queue lock. Release only removed payloads, preserving that reservation.
     crate::consensus_support::release_action_payload_bytes(pending_bytes, released);
-    let count = prefix_count(pending, engine_limit)?;
-    clone_paid_prefix(&pending[..count], memory)
+    select_borrowed_paid_prefix(pending.iter(), engine_limit, memory)
 }
 
 // Existing selection regressions exercise the same live selector. The test
@@ -195,7 +211,7 @@ mod tests {
         let mut original = vec![action(1, 32), action(2, 48)];
         original[0].payload_cbor.reserve(128);
         original[0].submitter_player_id.reserve(128);
-        let n = clone_layout(&original).unwrap();
+        let n = clone_layout(original.iter()).unwrap();
         let pool = MemoryBudget::new(n + 7, 0).unwrap();
         let occupied = pool.reserve(7, MemoryClass::Ordinary).unwrap();
         let runtime = crate::NodeRuntime::new_with_memory_budget(
@@ -203,7 +219,7 @@ mod tests {
             pool.clone(),
         );
         assert!(runtime.memory_budget.same_pool(&pool));
-        let paid = clone_paid_prefix(&original, &runtime.memory_budget)
+        let paid = clone_paid_prefix(original.iter(), &runtime.memory_budget)
             .unwrap()
             .unwrap();
         assert_eq!(pool.used(), n + 7);
@@ -213,14 +229,86 @@ mod tests {
             paid.actions[0].payload_cbor.as_ptr(),
             original[0].payload_cbor.as_ptr()
         );
-        assert!(clone_paid_prefix(&original, &pool).unwrap().is_none());
+        assert!(clone_paid_prefix(original.iter(), &pool).unwrap().is_none());
         drop(paid);
         assert_eq!(pool.used(), 7);
         let extra = pool.reserve(1, MemoryClass::Ordinary).unwrap();
-        assert!(clone_paid_prefix(&original, &pool).unwrap().is_none());
+        assert!(clone_paid_prefix(original.iter(), &pool).unwrap().is_none());
         assert_eq!(pool.used(), 8);
         drop(extra);
         drop(occupied);
+        assert_eq!(pool.used(), 0);
+    }
+
+    #[test]
+    fn proposal_copy_borrows_retained_sources_without_an_intermediate_vector() {
+        use oasis7_proto::memory_budget::ReservedValue;
+
+        let originals = [action(1, 32), action(2, 48)];
+        let n = clone_layout(originals.iter()).unwrap();
+        let source_layout = originals
+            .iter()
+            .map(|action| {
+                std::mem::size_of::<ReservedValue<NodeConsensusAction>>()
+                    + action.payload_cbor.capacity()
+                    + action.payload_hash.capacity()
+                    + action.submitter_player_id.capacity()
+            })
+            .collect::<Vec<_>>();
+        let source_bytes = source_layout.iter().sum::<usize>();
+        let pool = MemoryBudget::new(source_bytes + n, 0).unwrap();
+        let retained = originals
+            .into_iter()
+            .zip(source_layout)
+            .map(|(original, bytes)| {
+                pool.reserve(bytes, MemoryClass::Ordinary)
+                    .unwrap()
+                    .retain(original)
+            })
+            .collect::<Vec<_>>();
+        let original_ptr = retained[0].payload_cbor.as_ptr();
+        let borrowed = || retained.iter().map(|original| &**original);
+
+        let contention = pool.reserve(1, MemoryClass::Ordinary).unwrap();
+        assert!(
+            select_borrowed_paid_prefix(borrowed(), 2, &pool)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(pool.used(), source_bytes + 1);
+        drop(contention);
+
+        let paid = select_borrowed_paid_prefix(borrowed(), 2, &pool)
+            .unwrap()
+            .unwrap();
+        assert_eq!(pool.used(), source_bytes + n);
+        assert!(paid.actions.iter().eq(borrowed()));
+        assert_ne!(paid.actions[0].payload_cbor.as_ptr(), original_ptr);
+        assert_eq!(retained[0].payload_cbor.as_ptr(), original_ptr);
+        drop(paid);
+        assert_eq!(pool.used(), source_bytes);
+
+        let prefix = select_borrowed_paid_prefix(borrowed(), 1, &pool)
+            .unwrap()
+            .unwrap();
+        assert_eq!(prefix.actions.len(), 1);
+        assert_eq!(&prefix.actions[0], &*retained[0]);
+        assert_eq!(
+            prefix.fee.bytes(),
+            clone_layout(borrowed().take(1)).unwrap()
+        );
+        assert_eq!(pool.used(), source_bytes + prefix.fee.bytes());
+        assert_eq!(retained[0].payload_cbor.as_ptr(), original_ptr);
+        drop(prefix);
+        assert_eq!(pool.used(), source_bytes);
+
+        let empty = select_borrowed_paid_prefix(borrowed(), 0, &pool)
+            .unwrap()
+            .unwrap();
+        assert!(empty.actions.is_empty());
+        assert_eq!(pool.used(), source_bytes);
+        drop(empty);
+        drop(retained);
         assert_eq!(pool.used(), 0);
     }
 

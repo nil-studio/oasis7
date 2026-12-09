@@ -54,10 +54,9 @@ fn fixture_with_initial_finality(formal: bool, finality_hash: Option<String>) ->
                 Ok(None)
             }
         }
-        let root = world.state().retained_history_root.clone().unwrap();
         let snapshot_bytes = serde_cbor::to_vec(&world.snapshot()).unwrap();
         let parent =
-            crate::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(root, &snapshot_bytes);
+            crate::world::formal_parent_test_support::verified_parent_for_snapshot(&snapshot_bytes);
         world
             .attach_verified_formal_history(parent, std::sync::Arc::new(EmptyHistoryNodes))
             .unwrap();
@@ -840,9 +839,7 @@ impl oasis7_formal_protocol::controlled_authority::formal::business_index::Busin
 }
 fn archive_task_history(world: &mut World) -> TaskHistoryNodes {
     let nodes = TaskHistoryNodes::default();
-    let parent = crate::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(
-        world.state().retained_history_root.clone().unwrap(),
-        &serde_cbor::to_vec(&world.snapshot()).unwrap(),
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&serde_cbor::to_vec(&world.snapshot()).unwrap(),
     );
     world
         .attach_verified_formal_history(parent, std::sync::Arc::new(nodes.clone()))
@@ -857,9 +854,7 @@ fn archive_task_history(world: &mut World) -> TaskHistoryNodes {
             .insert(node.digest.clone(), node.bytes.clone());
     }
     world.apply_formal_retention_plan(&plan).unwrap();
-    let parent = crate::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(
-        world.state().retained_history_root.clone().unwrap(),
-        &serde_cbor::to_vec(&world.snapshot()).unwrap(),
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&serde_cbor::to_vec(&world.snapshot()).unwrap(),
     );
     world
         .attach_verified_formal_history(parent, std::sync::Arc::new(nodes.clone()))
@@ -895,9 +890,7 @@ fn game_goal_cold_revision_chain_restores_and_accepts_next_publication() {
             < 41
     );
     assert_eq!(current_control(&world, "agent").unwrap().unwrap(), expected);
-    let parent = crate::VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(
-        world.state().retained_history_root.clone().unwrap(),
-        &serde_cbor::to_vec(&world.snapshot()).unwrap(),
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&serde_cbor::to_vec(&world.snapshot()).unwrap(),
     );
     let mut restored = World::from_verified_formal_snapshot(
         world.snapshot(),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy the committed original Ring sources and restore pinned test vectors."""
+"""Stage the committed Ring archive, fixtures and qualified Linux link probe."""
 
 import argparse
 import hashlib
@@ -12,13 +12,16 @@ import tarfile
 DIRECTORY = Path('vendor/ring-0.17.14')
 PIN_PATH = Path('scripts/ci-ring-0.17.14-originals.json')
 PIN_SHA256 = 'a5da5028b83f4e0d5c88403607c8329cc02ad55d1a07401d1a209a799754dc46'
+NAMESPACE_PIN_PATH = Path('scripts/ci-ring-0.17.14-linux-namespace.json')
+NAMESPACE_PIN_SHA256 = '70ad3dce771db7fdf2b442c95a065b62eba48a5418fed93bc6d90f7946571d78'
+
 
 
 def git(root, *args):
     return subprocess.check_output(['git', *args], cwd=root)
 
 
-def stage_archive(root, stage, pin):
+def stage_archive(root, stage, pin, namespace):
     inputs = {}
     tree = git(root, 'ls-tree', '-rz', 'HEAD', '--', str(DIRECTORY), 'rust-toolchain.toml')
     for record in filter(None, tree.split(b'\0')):
@@ -39,11 +42,35 @@ def stage_archive(root, stage, pin):
     paths = inputs.keys() - {Path('rust-toolchain.toml')}
     for path in sorted(paths, key=lambda path: path.as_posix()):
         fingerprint.update(f'{path.relative_to(DIRECTORY).as_posix()}\0{inputs[path]}\n'.encode())
+    digest = fingerprint.hexdigest()
+    namespaced = digest == namespace['namespaced_tree_sha256']
     if (Path('rust-toolchain.toml') not in inputs
             or len(paths) != pin['archive_file_count']
-            or fingerprint.hexdigest() != pin['archive_tree_sha256']):
-        raise SystemExit('Committed Ring archive differs from the authenticated original')
-    return inputs
+            or (digest != pin['archive_tree_sha256'] and not namespaced)):
+        raise SystemExit('Committed Ring archive differs from the qualified inputs')
+    return inputs, namespaced
+
+
+def stage_probe(root, stage, namespace):
+    expected = {}
+    for source, item in namespace['probe_inputs'].items():
+        records = git(root, 'ls-tree', '-z', 'HEAD', '--', source).split(b'\0')
+        if len(records) != 2 or not records[0] or records[1]:
+            raise SystemExit(f'Missing exact committed Ring probe input: {source}')
+        meta, raw_name = records[0].split(b'\t', 1)
+        mode, kind, oid = meta.decode('ascii').split()
+        if mode != '100644' or kind != 'blob' or raw_name.decode() != source:
+            raise SystemExit(f'Unexpected committed Ring probe input: {source}')
+        data = git(root, 'cat-file', 'blob', oid)
+        if hashlib.sha256(data).hexdigest() != item['sha256']:
+            raise SystemExit(f'Committed Ring probe input differs from the pin: {source}')
+        relative = Path(item['path'])
+        destination = stage / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with destination.open('xb') as output:
+            output.write(data)
+        expected[relative] = item['sha256']
+    return expected
 
 
 def stage_fixtures(archive, package, pin):
@@ -74,7 +101,13 @@ def prepare(root, stage):
     if hashlib.sha256(raw).hexdigest() != PIN_SHA256:
         raise SystemExit('Trusted Ring inventory SHA-256 mismatch')
     pin = json.loads(raw)
-    inputs = stage_archive(root, stage, pin)
+    raw = (root / NAMESPACE_PIN_PATH).read_bytes()
+    if hashlib.sha256(raw).hexdigest() != NAMESPACE_PIN_SHA256:
+        raise SystemExit('Trusted Ring namespace inventory SHA-256 mismatch')
+    namespace = json.loads(raw)
+    inputs, namespaced = stage_archive(root, stage, pin, namespace)
+    if namespaced:
+        inputs.update(stage_probe(root, stage, namespace))
     archive = stage / 'upstream-test-vectors.tar.gz'
     revision = pin['fixtures_git_revision']
     subprocess.run([

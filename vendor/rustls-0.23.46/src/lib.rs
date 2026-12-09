@@ -543,15 +543,16 @@ pub mod unbuffered {
     // dark: #8602, wire streamed ClientHello extension framing into the native Gateway.
     pub use crate::msgs::handshake::{
         CLIENT_HELLO_EXTENSION_BITMAP_BYTES, ClientHelloExtensionFlags, ClientHelloExtensionStep,
-        ClientHelloExtensionStream, ClientHelloFlagExtension, check_client_hello_server_name_on_retry,
+        ClientHelloExtensionStream, ClientHelloFlagExtension, ClientHelloPskOfferShape,
+        check_client_hello_server_name_on_retry,
     };
     #[cfg(feature = "ring")]
     // dark: #8602, wire streamed ClientHello input through the native Gateway.
     pub use crate::msgs::handshake::{
-        ClientHelloServerName, ClientHelloServerNameDecoder, RingClientHelloGroups,
-        RingClientHelloKeyShare, RingClientHelloKeyShares,
-        RingClientHelloPrefix, RingClientHelloPrefixFields, RingClientHelloSignatures,
-        RingGroupDecoder, RingKeyShareDecoder, RingSignatureDecoder,
+        ClientHelloAlpnDecoder, ClientHelloPskOfferDecoder, ClientHelloServerName,
+        ClientHelloServerNameDecoder, RingClientHelloGroups, RingClientHelloKeyShare,
+        RingClientHelloKeyShares, RingClientHelloPrefix, RingClientHelloPrefixFields,
+        RingClientHelloSignatures, RingGroupDecoder, RingKeyShareDecoder, RingSignatureDecoder,
     };
 }
 

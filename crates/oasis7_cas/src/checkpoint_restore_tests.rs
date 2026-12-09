@@ -16,11 +16,15 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        let mut input = vec![42; CHECKPOINT_CHUNK_BYTES];
+        input.push(7);
+        Self::with_input(input)
+    }
+
+    fn with_input(input: Vec<u8>) -> Self {
         let root = crate::tests::temp_dir("checkpoint-restore");
         fs::create_dir(&root).unwrap();
         let store = LocalCasStore::new(root.join("cas"));
-        let mut input = vec![42; CHECKPOINT_CHUNK_BYTES];
-        input.push(7);
         let path = root.join("source");
         fs::write(&path, &input).unwrap();
         let memory = MemoryBudget::new(
@@ -75,6 +79,30 @@ impl Fixture {
         serde_cbor::from_slice(&self.store.get_verified(self.cid.to_hex().as_str()).unwrap())
             .unwrap()
     }
+}
+
+#[test]
+fn raw_checkpoint_chunk_with_magic_does_not_admit_a_compressed_decoder() {
+    let mut original = vec![0; 96];
+    original[..crate::COMPRESSED_BLOB_MAGIC.len()].copy_from_slice(crate::COMPRESSED_BLOB_MAGIC);
+    let fixture = Fixture::with_input(original);
+    let manifest = fixture.manifest();
+    let chunk = &manifest.chunks[0];
+    assert_eq!(
+        fs::read(fixture.store.blob_path(&chunk.content_hash).unwrap()).unwrap(),
+        fixture.input
+    );
+    let memory = MemoryBudget::new(crate::verified_retention::PREPARATION_BYTES - 1, 0).unwrap();
+    let mut output = fixture.output("raw-magic");
+    let restored = fixture
+        .store
+        .restore_checkpoint_file("archive", "4", fixture.descriptor(), &mut output, &memory)
+        .unwrap();
+    assert_eq!(restored.blake3, blake3::hash(&fixture.input));
+    let mut bytes = Vec::new();
+    output.read_to_end(&mut bytes).unwrap();
+    assert_eq!(bytes, fixture.input);
+    assert_eq!(memory.used(), 0);
 }
 
 impl Drop for Fixture {

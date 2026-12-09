@@ -3,13 +3,14 @@
   "src/frame/mod.rs": "d6af944a4405cf8a5fdc11fe1ce9f2bb752e88f66be7ede62277900ebeea7a61",
   "src/frame/settings.rs": "e19d31bb057120bcfc1df945e7ebb0166607bcbe94b52dc2c93edb7996e64cef",
   "src/frame/util.rs": "9420d13d58ba7a384015cfc5d17f077b8cadf0eb1bfec9e7a39eda7734a1c10b",
-  "src/hpack/decoder.rs": "974fc45dc4718dafba2506fbb96a994ff7b436bfec234fe10ee61dcea14e10bb",
-  "src/hpack/header.rs": "a2b66a7604ed922664deb4725511cc22944caf4263072de1bd933905d6d41bd8",
+  "src/hpack/decoder.rs": "1c0648d75605a3f0ac587c022985a0949bc5d945685cc61562c112f41f28b72a",
+  "src/hpack/header.rs": "22d1a4d8b58b6b5adaf863cce83378f1943076c606b1df55f079a86935e80722",
   "src/hpack/huffman/mod.rs": "58f8339f58f047413024674c4ae0f194d27d8bafd3af3623fac7aeab0c8788c8",
   "src/hpack/mod.rs": "36753dfe1d031f32b1a598ff1ddb57c5b9e9bfa3e1b20331dc8fa2e74216a942",
   "src/lib.rs": "6061a38ee800294bc5f177044de4092400b1eafdc4514c7ac46685ec5a93671f",
   "src/proto/mod.rs": "dd2ace76bbaad2766d09dafbb614739411736916197ad006a9d071f4ce6bf4b9",
   "src/proto/streams/mod.rs": "c7cdc64031ee35d9d84d8fa9cb50b7c0626781cfc9fbb390ad287910f8b167c6",
-  "src/unbuffered.rs": "f2fbd9f7ca57d65f49a3b561578c46dc5c91ebc0bc0095c0d33d97e5e4bea67a",
+  "src/unbuffered.rs": "c8da5be5cce139a19135a039a720ad34f5faac98105051ccba4931a757c4ee5d",
+  "src/unbuffered/hpack_header_syntax.rs": "6830cfc241707ff945a167dcc6603d8544577af148d7ed43951d2df237963396",
   "src/unbuffered/hpack_table.rs": "69f9c706b5d13b053ccc5f644ed813216c7b98c3d48fdd52463ca1a28d3df75f"
 }

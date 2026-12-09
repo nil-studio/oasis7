@@ -211,8 +211,9 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
         }
     }
     let mut segments = Vec::new();
+    let mut boundary_source = None;
     for index in 1..=3 {
-        let original = writer
+        let mut original = writer
             .open_sealed_segment(
                 index,
                 &memory,
@@ -242,7 +243,7 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
                 byte_len: info.byte_len,
                 hash: info.byte_digest,
             },
-            original,
+            &mut original,
         )
         .unwrap();
         segments.push(ArchiveSegmentV1 {
@@ -255,6 +256,9 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
             end_receipts_root: [8 + info.last_tick as u8; 32],
             bundle,
         });
+        if index == 3 {
+            boundary_source = Some(original);
+        }
     }
     let manifest = ArchiveManifestV1::new(scope.scope_digest(), [4; 32], None, segments).unwrap();
     let manifest_cid = store
@@ -369,6 +373,38 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
     assert_eq!(suffix_ticks, [3, 4]);
     assert_eq!(suffix, endpoint);
 
+    let inventory = boundary_source
+        .unwrap()
+        .prepare_archive_inventory(manifest_cid, checkpoint_cids[3], &mut budget())
+        .unwrap();
+    let named_inventory = root_path.0.join("wal/INVENTORY");
+    let before = fs::read(&named_inventory).unwrap();
+    let mut check_work = budget();
+    let checked = check_retained_archive_boundary(
+        &store,
+        ArchivedOriginalSelection {
+            segments: 2..=3,
+            ..select()
+        },
+        second_checkpoint,
+        LiveArchiveBoundary {
+            writer: &mut writer,
+            inventory: &inventory,
+            fence: WalFence::Local(&lock),
+        },
+        ArchivedOriginalWork {
+            physical_bytes: &mut physical_bytes,
+            frame_work: &mut check_work,
+            original_limits: LIMITS,
+        },
+        &mut ctx,
+    )
+    .unwrap();
+    assert_eq!(checked, endpoint);
+    assert!(check_work.frames < budget().frames);
+    assert!(check_work.metadata_ops < budget().metadata_ops);
+    assert_eq!(fs::read(&named_inventory).unwrap(), before);
+
     let mut wrong_segments = manifest.segments().to_vec();
     wrong_segments[2].end_receipts_root = [99; 32];
     let wrong_manifest =
@@ -380,6 +416,30 @@ fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
         manifest_cid: wrong_cid,
         ..select()
     };
+    let remaining = physical_bytes;
+    assert!(check_retained_archive_boundary(
+        &store,
+        ArchivedOriginalSelection {
+            manifest_cid: wrong_cid,
+            ..select()
+        },
+        checkpoint,
+        LiveArchiveBoundary {
+            writer: &mut writer,
+            inventory: &inventory,
+            fence: WalFence::Local(&lock),
+        },
+        ArchivedOriginalWork {
+            physical_bytes: &mut physical_bytes,
+            frame_work: &mut budget(),
+            original_limits: LIMITS,
+        },
+        &mut ctx,
+    )
+    .is_err());
+    assert_eq!(physical_bytes, remaining);
+    assert_eq!(fs::read(&named_inventory).unwrap(), before);
+    assert!(!writer.is_poisoned());
     let mut provisional = 0;
     assert!(
         scan_archived_originals(

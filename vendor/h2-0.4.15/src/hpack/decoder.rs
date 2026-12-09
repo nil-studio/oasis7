@@ -26,15 +26,25 @@ pub struct Decoder {
 /// of an HPACK header set.
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum DecoderError {
+    /// The first octet does not select a supported HPACK representation.
     InvalidRepresentation,
+    /// An integer decoder received an invalid prefix width.
     InvalidIntegerPrefix,
+    /// The index does not select a retained static or dynamic entry.
     InvalidTableIndex,
+    /// The Huffman coding or its terminal padding is invalid.
     InvalidHuffmanCode,
+    /// The field bytes fail the codec's UTF-8 or HTTP syntax checks.
     InvalidUtf8,
+    /// The indexed status pseudo-header carries an invalid status code.
     InvalidStatusCode,
+    /// The field carries an unsupported pseudo-header.
     InvalidPseudoheader,
+    /// The stream requests an invalid dynamic table size update.
     InvalidMaxDynamicSize,
+    /// The encoded integer exceeds the range of the native HPACK decoder.
     IntegerOverflow,
+    /// The current input ends before the planned HPACK field is complete.
     NeedMore(NeedMore),
 }
 

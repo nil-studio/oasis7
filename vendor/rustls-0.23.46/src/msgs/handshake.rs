@@ -13,8 +13,8 @@ use pki_types::{CertificateDer, DnsName};
 use crate::crypto::ActiveKeyExchange;
 use crate::crypto::SecureRandom;
 use crate::enums::{
-    CertificateCompressionAlgorithm, CertificateType, CipherSuite, EchClientHelloType,
-    HandshakeType, ProtocolVersion, SignatureScheme,
+    AlertDescription, CertificateCompressionAlgorithm, CertificateType, CipherSuite,
+    EchClientHelloType, HandshakeType, ProtocolVersion, SignatureScheme,
 };
 use crate::error::{InvalidMessage, PeerMisbehaved};
 #[cfg(feature = "tls12")]
@@ -592,6 +592,52 @@ impl PresharedKeyOffer {
             identities: vec![id],
             binders: vec![PresharedKeyBinder::from(binder)],
         }
+    }
+
+    pub(crate) fn shape(&self) -> ClientHelloPskOfferShape {
+        ClientHelloPskOfferShape {
+            identities: self.identities.len(),
+            binders: self.binders.len(),
+        }
+    }
+}
+
+/// Syntax-checked counts in a ClientHello pre-shared key offer.
+///
+/// Counts are sufficient for this offer's policy checks. Resumption also
+/// requires the identity and binder bytes from the ordinary decoder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClientHelloPskOfferShape {
+    identities: usize,
+    binders: usize,
+}
+
+impl ClientHelloPskOfferShape {
+    /// Applies the TLS 1.3 offer checks after retry checks and finding a share for the selected group.
+    pub fn check_tls13_policy(
+        &self,
+        modes_present: bool,
+    ) -> Result<(), (AlertDescription, PeerMisbehaved)> {
+        // A client offering a PSK must also send psk_key_exchange_modes.
+        if !modes_present {
+            return Err((
+                AlertDescription::MissingExtension,
+                PeerMisbehaved::MissingPskModesExtension,
+            ));
+        }
+        if self.binders == 0 {
+            return Err((
+                AlertDescription::DecodeError,
+                PeerMisbehaved::MissingBinderInPskExtension,
+            ));
+        }
+        if self.binders != self.identities {
+            return Err((
+                AlertDescription::IllegalParameter,
+                PeerMisbehaved::PskExtensionWithMismatchedIdsAndBinders,
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -1502,9 +1548,10 @@ impl ClientHelloFlagExtension {
 
 #[cfg(feature = "ring")]
 pub use bounded_ring_hello_lists::{
-    ClientHelloServerName, ClientHelloServerNameDecoder, RingClientHelloGroups,
-    RingClientHelloKeyShare, RingClientHelloKeyShares, RingClientHelloSignatures, RingGroupDecoder,
-    RingKeyShareDecoder, RingSignatureDecoder,
+    ClientHelloAlpnDecoder, ClientHelloPskOfferDecoder, ClientHelloServerName,
+    ClientHelloServerNameDecoder, RingClientHelloGroups, RingClientHelloKeyShare,
+    RingClientHelloKeyShares, RingClientHelloSignatures, RingGroupDecoder, RingKeyShareDecoder,
+    RingSignatureDecoder,
 };
 
 #[cfg(feature = "ring")]
@@ -1597,6 +1644,196 @@ mod bounded_ring_hello_lists {
                 Some(0) => Err(InvalidMessage::TrailingData("ClientExtensions")),
                 Some(_) => Err(InvalidMessage::MessageTooShort),
             }
+        }
+    }
+
+    /// Decodes an offered ALPN list with one protocol of scratch storage.
+    ///
+    /// The result borrows the earliest matching entry from the server's
+    /// preference list. Every client entry is validated, even after a match.
+    pub struct ClientHelloAlpnDecoder<'config> {
+        list: U16List,
+        protocols: &'config [Vec<u8>],
+        selected: usize,
+        name: [u8; u8::MAX as usize],
+        length: usize,
+        received: usize,
+    }
+
+    impl<'config> ClientHelloAlpnDecoder<'config> {
+        /// Starts an ALPN extension with its declared body length and server order.
+        pub fn new(body_len: usize, protocols: &'config [Vec<u8>]) -> Self {
+            Self {
+                list: U16List::new(body_len),
+                protocols,
+                selected: protocols.len(),
+                name: [0; u8::MAX as usize],
+                length: 0,
+                received: 0,
+            }
+        }
+
+        /// Consumes bytes within the declared extension body.
+        pub fn push(&mut self, input: &[u8]) -> Result<(), InvalidMessage> {
+            let result = self.advance(input);
+            self.list.remember(result)
+        }
+
+        fn advance(&mut self, mut input: &[u8]) -> Result<(), InvalidMessage> {
+            if !self.list.begin(&mut input, ProtocolName::SIZE_LEN)? {
+                return Ok(());
+            }
+            while !input.is_empty() && self.list.remaining() > 0 {
+                if self.length == 0 {
+                    self.length = PayloadU8::<NonEmpty>::read_length(&mut Reader::init(
+                        self.list.take(&mut input, 1),
+                    ))?;
+                    checked_hello_list_len(self.length, self.list.remaining())?;
+                }
+                let bytes = self.list.take(&mut input, self.length - self.received);
+                let end = self.received + bytes.len();
+                self.name[self.received..end].copy_from_slice(bytes);
+                self.received = end;
+                if self.received == self.length {
+                    if let Some(index) = self.protocols[..self.selected]
+                        .iter()
+                        .position(|protocol| protocol.as_slice() == &self.name[..self.length])
+                    {
+                        self.selected = index;
+                    }
+                    self.length = 0;
+                    self.received = 0;
+                }
+            }
+            Ok(())
+        }
+
+        /// Returns the matching server entry after validating the complete list.
+        ///
+        /// `None` means the lists have no common protocol. The caller applies the
+        /// transport and server configuration rules for that outcome.
+        pub fn finish(self) -> Result<Option<&'config [u8]>, InvalidMessage> {
+            self.list.finish()?;
+            Ok(self.protocols.get(self.selected).map(Vec::as_slice))
+        }
+    }
+
+    /// Incremental pre-shared key grammar decoder for a server with resumption disabled.
+    ///
+    /// Identity, ticket age and binder bytes are consumed without being retained.
+    pub struct ClientHelloPskOfferDecoder {
+        list: U16List,
+        current: PskList,
+        shape: ClientHelloPskOfferShape,
+        length: [u8; 2],
+        length_bytes: usize,
+        entry_remaining: usize,
+    }
+
+    #[derive(Clone, Copy)]
+    enum PskList {
+        Identities,
+        Binders,
+    }
+
+    impl ClientHelloPskOfferDecoder {
+        /// Starts a PSK extension with its declared body length.
+        pub fn new(body_len: usize) -> Self {
+            Self {
+                list: U16List::new(body_len),
+                current: PskList::Identities,
+                shape: ClientHelloPskOfferShape {
+                    identities: 0,
+                    binders: 0,
+                },
+                length: [0; 2],
+                length_bytes: 0,
+                entry_remaining: 0,
+            }
+        }
+
+        /// Consumes a fragment of the offer, in wire order.
+        /// Any encoding error is terminal.
+        pub fn push(&mut self, input: &[u8]) -> Result<(), InvalidMessage> {
+            let result = self.advance(input);
+            self.list.remember(result)
+        }
+
+        fn advance(&mut self, mut input: &[u8]) -> Result<(), InvalidMessage> {
+            loop {
+                let codec = match self.current {
+                    PskList::Identities => PresharedKeyIdentity::SIZE_LEN,
+                    PskList::Binders => PresharedKeyBinder::SIZE_LEN,
+                };
+                if !self.list.begin(&mut input, codec)? {
+                    return Ok(());
+                }
+                if self.list.remaining() == 0 {
+                    match self.current {
+                        PskList::Identities => {
+                            self.current = PskList::Binders;
+                            self.list = U16List::new(self.list.remaining_body);
+                        }
+                        PskList::Binders => return self.list.finish(),
+                    }
+                    continue;
+                }
+                if input.is_empty() {
+                    return Ok(());
+                }
+                if self.entry_remaining == 0 {
+                    self.read_entry_length(&mut input)?;
+                } else {
+                    let body = self.list.take(&mut input, self.entry_remaining);
+                    self.entry_remaining -= body.len();
+                    if self.entry_remaining == 0 {
+                        match self.current {
+                            PskList::Identities => self.shape.identities += 1,
+                            PskList::Binders => self.shape.binders += 1,
+                        }
+                    }
+                }
+            }
+        }
+
+        fn read_entry_length(&mut self, input: &mut &[u8]) -> Result<(), InvalidMessage> {
+            let width = match self.current {
+                PskList::Identities => 2,
+                PskList::Binders => 1,
+            };
+            let prefix = self.list.take(input, width - self.length_bytes);
+            let end = self.length_bytes + prefix.len();
+            self.length[self.length_bytes..end].copy_from_slice(prefix);
+            self.length_bytes = end;
+            if end < width && self.list.remaining() != 0 {
+                return Ok(());
+            }
+
+            let mut length = Reader::init(&self.length[..end]);
+            self.entry_remaining = match self.current {
+                PskList::Identities => {
+                    const TICKET_AGE_BYTES: usize = 4;
+                    let identity_len = PayloadU16::<NonEmpty>::read_length(&mut length)?;
+                    let remaining = self.list.remaining();
+                    checked_hello_list_len(identity_len, remaining)?;
+                    if remaining - identity_len < TICKET_AGE_BYTES {
+                        return Err(InvalidMessage::MissingData("u32"));
+                    }
+                    identity_len + TICKET_AGE_BYTES
+                }
+                PskList::Binders => {
+                    let binder_len = PayloadU8::<NonEmpty>::read_length(&mut length)?;
+                    checked_hello_list_len(binder_len, self.list.remaining())?
+                }
+            };
+            self.length_bytes = 0;
+            Ok(())
+        }
+
+        /// Returns the offer counts after validation of both lists and the extension boundary.
+        pub fn finish(self) -> Result<ClientHelloPskOfferShape, InvalidMessage> {
+            self.list.finish()?;
+            Ok(self.shape)
         }
     }
 
@@ -4467,6 +4704,177 @@ fn low_quality_integer_hash(mut x: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_alpn_matches_codec_and_prefers_server_order() {
+        let protocols = [
+            [0xff; 256].to_vec(),
+            b"h2".to_vec(),
+            b"http/1.1".to_vec(),
+            [0xff; 255].to_vec(),
+        ];
+        let only_maximum = [ProtocolName::from([0xff; 255].to_vec())]
+            .to_vec()
+            .get_encoding();
+        let valid = [
+            ProtocolName::from(b"http/1.1".to_vec()),
+            ProtocolName::from([0xff; 255].to_vec()),
+            ProtocolName::from(b"h2".to_vec()),
+        ]
+        .to_vec()
+        .get_encoding();
+        let mut bad_after_match = valid.clone();
+        let body_len = u16::try_from(valid.len() - 1).unwrap();
+        bad_after_match[..2].copy_from_slice(&body_len.to_be_bytes());
+        bad_after_match.push(0);
+        for wire in [
+            &[][..],
+            &[0],
+            &[0, 0],
+            &[0, 1],
+            &[0, 1, 0],
+            &[0, 2, 2, b'h'],
+            &[0, 2, 1, b'x'],
+            &[0, 2, 1, b'x', 0],
+            &valid,
+            &only_maximum,
+            &bad_after_match,
+        ] {
+            let mut reader = Reader::init(wire);
+            let expected = Vec::<ProtocolName>::read(&mut reader).and_then(|offered| {
+                reader.expect_empty("ClientExtensions")?;
+                Ok(protocols
+                    .iter()
+                    .find(|protocol| {
+                        offered.iter().any(|name| name.as_ref() == protocol.as_slice())
+                    })
+                    .map(Vec::as_slice))
+            });
+            for width in 1..=wire.len() + 1 {
+                let mut stream = ClientHelloAlpnDecoder::new(wire.len(), &protocols);
+                let decoded = wire
+                    .chunks(width)
+                    .try_for_each(|chunk| stream.push(chunk))
+                    .and_then(|()| stream.finish());
+                ::core::assert_eq!(decoded, expected, "ALPN width {width}");
+                if let (Ok(Some(selected)), Ok(Some(native))) = (decoded, expected) {
+                    ::core::assert!(core::ptr::eq(selected, native));
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_alpn_preserves_first_error_after_a_match() {
+        let protocols = [b"h".to_vec()];
+        let wire = [0, 3, 1, b'h', 0];
+        let error = Vec::<ProtocolName>::read_bytes(&wire).err().unwrap();
+        let mut decoder = ClientHelloAlpnDecoder::new(wire.len(), &protocols);
+        ::core::assert_eq!(decoder.push(&wire[..4]), Ok(()));
+        ::core::assert_eq!(decoder.push(&wire[4..]), Err(error));
+        ::core::assert_eq!(decoder.push(&[]), Err(error));
+        ::core::assert_eq!(decoder.push(&[1, b'h']), Err(error));
+        ::core::assert_eq!(decoder.finish(), Err(error));
+    }
+
+    #[cfg(feature = "ring")]
+    fn decode_streamed_psk(
+        wire: &[u8],
+        width: usize,
+    ) -> Result<ClientHelloPskOfferShape, InvalidMessage> {
+        let mut decoder = ClientHelloPskOfferDecoder::new(wire.len());
+        for part in wire.chunks(width) {
+            decoder.push(part)?;
+        }
+        decoder.finish()
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_psk_keeps_the_first_error_after_switching_lists() {
+        let wire = [0, 7, 0, 1, 0x42, 0, 0, 0, 0, 0, 1, 0];
+        let error = PresharedKeyOffer::read_bytes(&wire).err().unwrap();
+        let mut decoder = ClientHelloPskOfferDecoder::new(wire.len());
+        ::core::assert_eq!(decoder.push(&wire[..9]), Ok(()));
+        ::core::assert_eq!(decoder.push(&wire[9..]), Err(error));
+        ::core::assert_eq!(decoder.push(&[1, 0x42]), Err(error));
+        ::core::assert_eq!(decoder.push(&[]), Err(error));
+        ::core::assert_eq!(decoder.finish().err(), Some(error));
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_psk_offer_grammar_matches_the_original_codec() {
+        let variants: &[&[u8]] = &[
+            &[],
+            &[0],
+            &[0, 0],
+            &[0, 4, 0, 0, 0],
+            &[0, 1, 0],
+            &[0, 2, 0, 0],
+            &[0, 3, 0, 2, 0x42],
+            &[0, 3, 0, 1, 0x42],
+            &[0, 7, 0, 1, 0x42, 0, 0, 0, 0],
+            &[0, 7, 0, 1, 0x42, 0, 0, 0, 0, 0],
+            &[0, 7, 0, 1, 0x42, 0, 0, 0, 0, 0, 0],
+            &[0, 7, 0, 1, 0x42, 0, 0, 0, 0, 0, 1, 0],
+            &[0, 7, 0, 1, 0x42, 0, 0, 0, 0, 0, 2, 2, 0x44],
+            &[0, 7, 0, 1, 0x42, 0, 0, 0, 0, 0, 2, 1, 0x44],
+            &[0, 7, 0, 1, 0x42, 0, 0, 0, 0, 0, 2, 1, 0x44, 0],
+        ];
+        for wire in variants {
+            let mut original = Reader::init(wire);
+            let expected = PresharedKeyOffer::read(&mut original).and_then(|offer| {
+                original.expect_empty("ClientExtensions")?;
+                Ok(offer.shape())
+            });
+            for width in 1..=wire.len() + 1 {
+                ::core::assert_eq!(decode_streamed_psk(wire, width), expected);
+            }
+        }
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_psk_keeps_large_offers_and_deferred_count_policy() {
+        let offer = PresharedKeyOffer {
+            identities: Vec::from([
+                PresharedKeyIdentity::new(Vec::from([0x44; 60_000]), u32::MAX),
+                PresharedKeyIdentity::new(Vec::from([0x45]), 0),
+            ]),
+            binders: Vec::from([PresharedKeyBinder::from(Vec::from([0x46; 255]))]),
+        };
+        let wire = offer.get_encoding();
+        let bounded = decode_streamed_psk(&wire, 39).unwrap();
+        ::core::assert_eq!(bounded, offer.shape());
+        ::core::assert_eq!(
+            bounded.check_tls13_policy(false),
+            Err((
+                AlertDescription::MissingExtension,
+                PeerMisbehaved::MissingPskModesExtension,
+            ))
+        );
+        ::core::assert_eq!(
+            bounded.check_tls13_policy(true),
+            Err((
+                AlertDescription::IllegalParameter,
+                PeerMisbehaved::PskExtensionWithMismatchedIdsAndBinders,
+            ))
+        );
+        let manually_assembled = ClientHelloPskOfferShape {
+            identities: 1,
+            binders: 0,
+        };
+        ::core::assert_eq!(
+            manually_assembled.check_tls13_policy(true),
+            Err((
+                AlertDescription::DecodeError,
+                PeerMisbehaved::MissingBinderInPskExtension,
+            ))
+        );
+    }
 
     #[cfg(feature = "ring")]
     fn sni_list(payload: &[u8]) -> Vec<u8> {

@@ -71,9 +71,7 @@ fn cold_tick_world(include_locator: bool) -> (World, SharedMemoryNodes) {
     (world, nodes)
 }
 fn exact_test_parent(world: &World) -> VerifiedFormalRetainedHistoryParentV1 {
-    VerifiedFormalRetainedHistoryParentV1::for_test_snapshot(
-        world.state.retained_history_root.clone().unwrap(),
-        &serde_cbor::to_vec(&world.snapshot()).unwrap(),
+    crate::world::formal_parent_test_support::verified_parent_for_snapshot(&serde_cbor::to_vec(&world.snapshot()).unwrap(),
     )
 }
 #[derive(Clone, Copy)]
@@ -287,11 +285,7 @@ fn formal_retention_cannot_rebind_qualified_tick_and_preserves_transaction() {
     world.step().unwrap();
     let nodes = SharedMemoryNodes::default();
     let bytes = serde_cbor::to_vec(&world.snapshot()).unwrap();
-    let parent = VerifiedFormalRetainedHistoryParentV1::for_test_snapshot_at_tick(
-        world.state.retained_history_root.clone().unwrap(),
-        &bytes,
-        world.state.time,
-    );
+    let parent = crate::world::formal_parent_test_support::verified_parent_for_snapshot(&bytes);
     world
         .attach_verified_formal_history(parent, Arc::new(nodes.clone()))
         .unwrap();

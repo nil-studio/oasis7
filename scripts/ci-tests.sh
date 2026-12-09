@@ -2269,7 +2269,8 @@ run_required_gate_checks() {
   run python3 ./scripts/check-ci-scope-paths.py
   run python3 ./scripts/tests/check-governance-hygiene.test.py
   if [[ -n "${OASIS7_PRODUCT_DOC_BASE:-}" && -n "${OASIS7_PRODUCT_DOC_HEAD:-}" ]]; then
-    run git diff --check "$OASIS7_PRODUCT_DOC_BASE" "$OASIS7_PRODUCT_DOC_HEAD"
+    run "$ci_python" -I "$driver_dir/check-governance-hygiene-whitespace.py" \
+      "$OASIS7_PRODUCT_DOC_BASE" "$OASIS7_PRODUCT_DOC_HEAD"
   else
     run git diff --check
   fi
@@ -2477,6 +2478,15 @@ run_rust_baseline() {
       cargo fetch --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml
       cargo test --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib --release
       cargo build --locked --release --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib
+      if [[ -f ./dual-link/Cargo.toml ]]; then
+        cargo fetch --locked --manifest-path ./dual-link/Cargo.toml
+        cargo run --locked --offline --release --manifest-path ./dual-link/Cargo.toml
+        binary="$CARGO_TARGET_DIR/release/gateway-ring-dual-link-proof"
+        readelf -h "$binary"
+        nm --defined-only "$binary" > "$stage/ring-symbols"
+        grep -E '[[:space:]][tT][[:space:]]ring_core_0_17_14__bn_mul_mont_nohw$' "$stage/ring-symbols"
+        grep -E '[[:space:]][tT][[:space:]]oasis7_ring_rsa_core_0_17_14__bn_mul_mont_nohw$' "$stage/ring-symbols"
+      fi
     )
   fi
   if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/h2-0.4.15/Cargo.toml" ]]; then
