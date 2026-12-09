@@ -988,6 +988,39 @@ pub fn mark(name: &str) {
             with self.assertRaises(ValueError):
                 artifacts.targeted_ordinary_artifact_entries(manifest, owners[0], bad)
 
+        # Exercise both opt-in contracts together, using the same exact
+        # behavior inventory that delivery just consumed.
+        for binary in binaries.values():
+            if binary['ordinary']:
+                binary['default_features'] = True
+        inventory = [dict(package=b['package'], target_kind=b['target_kind'][0],
+                          target_name=b['target'], features=sorted(b['features']),
+                          tests=sorted(b['tests']), ignored_tests=sorted(b['ignored_tests']))
+                     for b in binaries.values() if b['ordinary']]
+        combined = selected | dict(
+            test_policy_changed=True,
+            ordinary_policy_isolation=dict(version=1, owners=['oasis7_runtime'],
+                                           inventory=inventory))
+        combined_manifest = dict(manifest, execution_plan=combined)
+        combined_layout, _ = artifacts.ordinary_delivery_layout(combined_manifest, combined)
+        self.assertEqual(combined_layout, layout)
+        assignments = {owner: artifacts.ordinary_artifact_entries(combined_manifest, combined, owner)
+                       for owner in owners}
+        # Moving a complete image harness into a host lane preserves total
+        # behavior coverage and all shared owners, but violates placement.
+        moved = assignments[owners[2]].pop()
+        assignments[owners[0]].append(moved)
+        with patch.object(artifacts, 'ordinary_artifact_entries',
+                          side_effect=lambda _m, _p, owner: assignments[owner]), \
+             self.assertRaisesRegex(ValueError, 'authorized environment lanes'):
+            artifacts.ordinary_delivery_layout(combined_manifest, combined)
+        # Changing only the artifact's observed feature identity or case
+        # inventory cannot be legitimized by valid environment placement.
+        for changes in ({'features': ['test_tier_full']}, {'tests': ['unexpected']}):
+            altered = dict(binaries, **{'ordinary-0': dict(binaries['ordinary-0'], **changes)})
+            with self.assertRaisesRegex(ValueError, 'policy isolation artifact differs'):
+                artifacts.ordinary_delivery_layout(dict(combined_manifest, binaries=altered), combined)
+
     def test_universal_sharding_accepts_docker_backed_runtime_full_lib_plans(self):
         costs = targeted_artifact_costs([
             dict(package='oasis7_runtime', target_kind='test', target_name=f'suite_{index}',
