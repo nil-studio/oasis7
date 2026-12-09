@@ -1,4 +1,11 @@
-//! Pinning, version-token, runner-label, cron, and canonical baseline policy helpers.
+//! Pinning, printable-ASCII, version-token, runner-label, cron, and canonical baseline policy helpers.
+
+use crate::toml_lite::{TomlTable, TomlValue};
+
+#[must_use]
+pub fn is_printable_ascii(s: &str) -> bool {
+    s.bytes().all(|b| (0x20..=0x7E).contains(&b))
+}
 
 #[must_use]
 pub fn is_valid_version_token(v: &str) -> bool {
@@ -32,18 +39,64 @@ pub fn is_lower_hex_n(s: &str, expected_len: usize) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
+pub fn validate_printable_ascii_table(tbl: &TomlTable, scope: &str) -> Result<(), String> {
+    for (key, val) in tbl {
+        if key.is_empty() || !is_printable_ascii(key) {
+            return Err(format!(
+                "non-printable or non-ASCII key '{key}' forbidden in {scope}"
+            ));
+        }
+        validate_printable_ascii_value(val, &format!("{scope}.{key}"))?;
+    }
+    Ok(())
+}
+
+fn validate_printable_ascii_value(val: &TomlValue, scope: &str) -> Result<(), String> {
+    match val {
+        TomlValue::Str(s) => {
+            if !is_printable_ascii(s) {
+                return Err(format!(
+                    "non-printable, control, or non-ASCII character forbidden in {scope}"
+                ));
+            }
+            Ok(())
+        }
+        TomlValue::Array(items) => {
+            for (idx, item) in items.iter().enumerate() {
+                validate_printable_ascii_value(item, &format!("{scope}[{idx}]"))?;
+            }
+            Ok(())
+        }
+        TomlValue::Table(sub) => validate_printable_ascii_table(sub, scope),
+        TomlValue::Int(_) | TomlValue::Bool(_) => Ok(()),
+    }
+}
+
 pub fn validate_pinned_image_ref(role: &str, image_ref: &str) -> Result<(), String> {
-    if image_ref.bytes().any(|b| b.is_ascii_whitespace()) {
-        return Err(format!("image '{role}' contains whitespace: '{image_ref}'"));
+    if !is_printable_ascii(image_ref) || image_ref.bytes().any(|b| b.is_ascii_whitespace()) {
+        return Err(format!(
+            "image '{role}' must be printable ASCII without whitespace: '{image_ref}'"
+        ));
     }
     let Some((repo_part, digest_part)) = image_ref.split_once("@sha256:") else {
         return Err(format!(
             "image '{role}' must be pinned with '@sha256:<64 lowercase hex>': '{image_ref}'"
         ));
     };
-    if repo_part.is_empty() || repo_part.contains('@') || !is_lower_hex_n(digest_part, 64) {
+    let valid_oci_repo = !repo_part.is_empty()
+        && repo_part.as_bytes()[0].is_ascii_alphanumeric()
+        && repo_part
+            .as_bytes()
+            .last()
+            .is_some_and(u8::is_ascii_alphanumeric)
+        && !repo_part.contains("..")
+        && !repo_part.contains("//")
+        && repo_part
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b':' | b'-'));
+    if !valid_oci_repo || !is_lower_hex_n(digest_part, 64) {
         return Err(format!(
-            "image '{role}' has invalid @sha256:<64 lowercase hex> pin: '{image_ref}'"
+            "image '{role}' has invalid OCI repository or @sha256:<64 lowercase hex> pin: '{image_ref}'"
         ));
     }
     Ok(())
@@ -54,21 +107,30 @@ pub fn validate_pinned_action_ref(
     action_ref: &str,
     expected_repo: Option<&str>,
 ) -> Result<(), String> {
-    if action_ref.bytes().any(|b| b.is_ascii_whitespace()) {
-        return Err(format!("{label} contains whitespace: '{action_ref}'"));
+    if !is_printable_ascii(action_ref) || action_ref.bytes().any(|b| b.is_ascii_whitespace()) {
+        return Err(format!(
+            "{label} must be printable ASCII without whitespace: '{action_ref}'"
+        ));
     }
     let Some((repo_part, sha_part)) = action_ref.rsplit_once('@') else {
         return Err(format!(
             "{label} must be pinned to '<owner>/<repo>@<40 lowercase hex>': '{action_ref}'"
         ));
     };
-    if repo_part.is_empty()
-        || !repo_part.contains('/')
-        || repo_part.contains('@')
-        || !is_lower_hex_n(sha_part, 40)
-    {
+    let segments: Vec<&str> = repo_part.split('/').collect();
+    let valid_repo = segments.len() >= 2
+        && segments.iter().all(|seg| {
+            !seg.is_empty()
+                && *seg != "."
+                && *seg != ".."
+                && (seg.as_bytes()[0].is_ascii_alphanumeric() || seg.as_bytes()[0] == b'_')
+                && seg
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+        });
+    if !valid_repo || !is_lower_hex_n(sha_part, 40) {
         return Err(format!(
-            "{label} is not pinned to a valid 40-lowercase-hex commit SHA: '{action_ref}'"
+            "{label} is not pinned to a valid '<owner>/<repo>@<40 lowercase hex>' commit SHA: '{action_ref}'"
         ));
     }
     if let Some(exp) = expected_repo
@@ -93,16 +155,34 @@ pub fn validate_runner_label(label: &str, runner: &str) -> Result<(), String> {
 }
 
 pub fn validate_cron_expr(cron: &str) -> Result<(), String> {
-    if cron.trim().is_empty() || cron.contains(['\n', '\r', '"', '\\', '#']) {
+    if !is_printable_ascii(cron) || cron.trim() != cron {
         return Err(format!("invalid full_schedule_cron '{cron}'"));
+    }
+    let fields: Vec<&str> = cron.split(' ').collect();
+    let valid = fields.len() == 5
+        && fields.iter().all(|field| {
+            !field.is_empty()
+                && field
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || matches!(b, b'*' | b'/' | b',' | b'-'))
+        });
+    if !valid {
+        return Err(format!(
+            "invalid full_schedule_cron '{cron}' (expected 5 space-separated [0-9*/,-]+ fields)"
+        ));
     }
     Ok(())
 }
 
 pub fn validate_lane_command(scope: &str, cmd: &str) -> Result<(), String> {
-    if cmd.trim().is_empty() || cmd.contains(['\n', '\r', '\0']) {
+    if cmd.trim().is_empty() || !is_printable_ascii(cmd) {
         return Err(format!(
-            "{scope}.command must be a non-empty single-line command"
+            "{scope}.command must be a non-empty single-line printable ASCII command"
+        ));
+    }
+    if cmd.contains("${{") {
+        return Err(format!(
+            "{scope}.command must not contain GitHub Actions '${{{{' expression interpolation"
         ));
     }
     if cmd.contains("policy_sha") || cmd.contains("BASE_SHA") {

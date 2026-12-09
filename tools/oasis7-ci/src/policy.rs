@@ -189,7 +189,11 @@ pub fn parse_and_validate_policy(raw_toml: &str) -> Result<CiPolicy, String> {
 
     let routing = match root.get("routing") {
         None => TomlTable::new(),
-        Some(v) => v.as_table().ok_or("[routing] must be a table")?.clone(),
+        Some(v) => {
+            let tbl = v.as_table().ok_or("[routing] must be a table")?;
+            validate_printable_ascii_table(tbl, "[routing]")?;
+            tbl.clone()
+        }
     };
 
     let mut feature_flags = BTreeMap::new();
@@ -222,6 +226,7 @@ pub fn parse_and_validate_policy(raw_toml: &str) -> Result<CiPolicy, String> {
             let sub_tbl = sub_val
                 .as_table()
                 .ok_or_else(|| format!("[package_overrides].{pkg} must be a table"))?;
+            validate_printable_ascii_table(sub_tbl, &format!("[package_overrides].{pkg}"))?;
             package_overrides.insert(pkg.clone(), sub_tbl.clone());
         }
     }
@@ -325,7 +330,11 @@ fn parse_static_topology_projection(
     )?;
 
     let checkout_action = require_str(tbl, "checkout_action", scope)?;
-    validate_pinned_action_ref("checkout_action", &checkout_action, None)?;
+    validate_pinned_action_ref(
+        "checkout_action",
+        &checkout_action,
+        Some("actions/checkout"),
+    )?;
     let rust_cache_action = require_str(tbl, "rust_cache_action", scope)?;
     validate_pinned_action_ref(
         "rust_cache_action",
@@ -597,8 +606,10 @@ fn require_str(tbl: &TomlTable, key: &str, scope: &str) -> Result<String, String
     let s = val
         .as_str()
         .ok_or_else(|| format!("'{key}' in {scope} must be a string"))?;
-    if s.trim().is_empty() {
-        return Err(format!("'{key}' in {scope} must not be empty"));
+    if s.trim().is_empty() || !is_printable_ascii(s) {
+        return Err(format!(
+            "'{key}' in {scope} must be non-empty printable ASCII"
+        ));
     }
     Ok(s.to_string())
 }

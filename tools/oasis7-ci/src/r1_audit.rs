@@ -1,9 +1,10 @@
 //! Native Rust `R1` zero-business-dependency & zero-business-literal gate (`oasis7-ci r1-audit`).
 //!
-//! Dynamically discovers all business crates from `<repo_root>/Cargo.toml` and `<repo_root>/crates`,
-//! verifies `tools/oasis7-ci` workspace isolation in root `[workspace].exclude`, audits
-//! `tools/oasis7-ci/Cargo.toml` and `Cargo.lock` for zero business or outside-path dependencies,
-//! and lexically scans every `.rs` and `Cargo.toml` file under `tools/oasis7-ci/`.
+//! Dynamically discovers all root `[workspace].members` packages and all packages under
+//! `<repo_root>/crates`, verifies `tools/oasis7-ci` workspace isolation in root `[workspace].exclude`,
+//! audits `tools/oasis7-ci/Cargo.toml` and `Cargo.lock` for zero business or outside-path dependencies,
+//! and lexically scans every regular UTF-8 file under `tools/oasis7-ci/` (including canonical `-`/`_`
+//! normalization and backslash-newline continuation folding).
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -86,6 +87,10 @@ fn push_violation(
     });
 }
 
+fn canonical_crate_key(name: &str) -> String {
+    name.replace('-', "_")
+}
+
 pub fn run_r1_audit(repo_root: &Path) -> Result<R1AuditReport, String> {
     let root_meta = fs::symlink_metadata(repo_root)
         .map_err(|e| format!("cannot stat repo_root '{}': {e}", repo_root.display()))?;
@@ -132,25 +137,27 @@ pub fn run_r1_audit(repo_root: &Path) -> Result<R1AuditReport, String> {
                 find_line_containing(&root_manifest_raw, member).unwrap_or(1),
                 format!("root [workspace].members must not include '{member}'"),
             );
+            continue;
         }
-        let mut comps = Path::new(member).components();
+        let member_path = Path::new(member);
+        if let Some(leaf) = member_path.file_name().and_then(|s| s.to_str()) {
+            register_business_name(&mut business_crates, leaf);
+        }
+        let mut comps = member_path.components();
         if let Some(Component::Normal(first)) = comps.next()
             && first == CRATES_DIR_NAME
+            && let Some(Component::Normal(second)) = comps.next()
+            && let Some(dir_name) = second.to_str()
         {
-            if let Some(Component::Normal(second)) = comps.next()
-                && let Some(dir_name) = second.to_str()
-            {
-                register_business_name(&mut business_crates, dir_name);
-            }
-            if let Ok(Some(name)) =
-                read_package_name_if_exists(&repo_root.join(member).join("Cargo.toml"))
-            {
-                register_business_name(&mut business_crates, &name);
-            }
+            register_business_name(&mut business_crates, dir_name);
+        }
+        if let Some(name) = read_package_name_if_exists(&repo_root.join(member).join("Cargo.toml"))?
+        {
+            register_business_name(&mut business_crates, &name);
         }
     }
 
-    // 2. Enumerate top-level and nested packages under the business crates directory
+    // 2. Recursively enumerate all packages under <repo_root>/crates with symlink rejection
     let crates_dir = repo_root.join(CRATES_DIR_NAME);
     if crates_dir.exists() {
         let cmeta = fs::symlink_metadata(&crates_dir)
@@ -161,57 +168,20 @@ pub fn run_r1_audit(repo_root: &Path) -> Result<R1AuditReport, String> {
                 crates_dir.display()
             ));
         }
-        for entry in sorted_dir_entries(&crates_dir)? {
-            let fname = entry.file_name();
-            let Some(name_str) = fname.to_str().filter(|s| !s.starts_with('.')) else {
-                continue;
-            };
-            let ftype = entry.file_type().map_err(|e| e.to_string())?;
-            if ftype.is_symlink() {
-                return Err(format!(
-                    "symlink forbidden under crates directory: '{}'",
-                    entry.path().display()
-                ));
-            }
-            if ftype.is_dir() {
-                register_business_name(&mut business_crates, name_str);
-                if let Some(pkg_name) =
-                    read_package_name_if_exists(&entry.path().join("Cargo.toml"))?
-                {
-                    register_business_name(&mut business_crates, &pkg_name);
-                }
-                for nested in sorted_dir_entries(&entry.path())? {
-                    let nname = nested.file_name();
-                    let Some(nstr) = nname
-                        .to_str()
-                        .filter(|s| !s.starts_with('.') && !s.starts_with('_'))
-                    else {
-                        continue;
-                    };
-                    if nested.file_type().map_err(|e| e.to_string())?.is_dir()
-                        && let Some(pkg_name) =
-                            read_package_name_if_exists(&nested.path().join("Cargo.toml"))?
-                    {
-                        register_business_name(&mut business_crates, &pkg_name);
-                        register_business_name(&mut business_crates, nstr);
-                    }
-                }
-            }
-        }
+        discover_crates_tree_recursive(&crates_dir, &mut business_crates, true)?;
     }
 
     if business_crates.is_empty() {
         return Err("R1 audit discovered 0 business crates; refusing vacuous pass".to_string());
     }
 
-    let mut forbidden_tokens = BTreeSet::new();
+    let mut canonical_forbidden = BTreeSet::new();
     for name in &business_crates {
-        forbidden_tokens.insert(name.clone());
-        forbidden_tokens.insert(name.replace('_', "-"));
-        forbidden_tokens.insert(name.replace('-', "_"));
+        let canon = canonical_crate_key(name);
+        if canon != SELF_PACKAGE_UNDERSCORE {
+            canonical_forbidden.insert(canon);
+        }
     }
-    forbidden_tokens.remove(SELF_PACKAGE_HYPHEN);
-    forbidden_tokens.remove(SELF_PACKAGE_UNDERSCORE);
 
     // 3. Audit tools/oasis7-ci/Cargo.toml and tools/oasis7-ci/Cargo.lock structurally
     let tool_dir = repo_root.join("tools").join(SELF_PACKAGE_HYPHEN);
@@ -226,7 +196,7 @@ pub fn run_r1_audit(repo_root: &Path) -> Result<R1AuditReport, String> {
         &tool_toml,
         &tool_manifest_raw,
         &tool_manifest_rel,
-        &forbidden_tokens,
+        &canonical_forbidden,
         &mut violations,
     );
 
@@ -237,16 +207,16 @@ pub fn run_r1_audit(repo_root: &Path) -> Result<R1AuditReport, String> {
         &tool_lock_toml,
         &tool_lock_raw,
         &tool_lock_rel,
-        &forbidden_tokens,
+        &canonical_forbidden,
         &mut violations,
     );
 
-    // 4. Lexically scan every .rs and Cargo.toml file under tools/oasis7-ci/
+    // 4. Lexically scan every regular UTF-8 file under tools/oasis7-ci/ (skipping target/ and .git/)
     let mut scanned_files = Vec::new();
     collect_and_scan_tool_files(
         repo_root,
         &tool_dir,
-        &forbidden_tokens,
+        &canonical_forbidden,
         &mut scanned_files,
         &mut violations,
     )?;
@@ -259,9 +229,49 @@ pub fn run_r1_audit(repo_root: &Path) -> Result<R1AuditReport, String> {
     })
 }
 
+fn discover_crates_tree_recursive(
+    dir: &Path,
+    business_crates: &mut BTreeSet<String>,
+    is_top_level: bool,
+) -> Result<(), String> {
+    for entry in sorted_dir_entries(dir)? {
+        let path = entry.path();
+        let ftype = entry
+            .file_type()
+            .map_err(|e| format!("cannot stat '{}': {e}", path.display()))?;
+        if ftype.is_symlink() {
+            return Err(format!(
+                "symlink forbidden under crates directory: '{}'",
+                path.display()
+            ));
+        }
+        let fname = entry.file_name();
+        let Some(name_str) = fname.to_str() else {
+            continue;
+        };
+        if name_str == "target" || name_str == ".git" {
+            continue;
+        }
+        if ftype.is_dir() {
+            if is_top_level && !name_str.starts_with('.') {
+                register_business_name(business_crates, name_str);
+            }
+            if !name_str.starts_with('.')
+                && !name_str.starts_with('_')
+                && let Some(pkg_name) = read_package_name_if_exists(&path.join("Cargo.toml"))?
+            {
+                register_business_name(business_crates, &pkg_name);
+                register_business_name(business_crates, name_str);
+            }
+            discover_crates_tree_recursive(&path, business_crates, false)?;
+        }
+    }
+    Ok(())
+}
+
 fn register_business_name(set: &mut BTreeSet<String>, name: &str) {
     let trimmed = name.trim();
-    if !trimmed.is_empty() && trimmed != SELF_PACKAGE_HYPHEN && trimmed != SELF_PACKAGE_UNDERSCORE {
+    if !trimmed.is_empty() && canonical_crate_key(trimmed) != SELF_PACKAGE_UNDERSCORE {
         set.insert(trimmed.to_string());
     }
 }
@@ -270,7 +280,7 @@ fn audit_tool_manifest(
     tool_toml: &TomlTable,
     raw: &str,
     rel_file: &str,
-    forbidden_tokens: &BTreeSet<String>,
+    canonical_forbidden: &BTreeSet<String>,
     violations: &mut Vec<R1Violation>,
 ) {
     if !tool_toml.contains_key("workspace") {
@@ -305,7 +315,7 @@ fn audit_tool_manifest(
 
     for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
         if let Some(tbl) = tool_toml.get(section).and_then(TomlValue::as_table) {
-            audit_dep_table(tbl, section, raw, rel_file, forbidden_tokens, violations);
+            audit_dep_table(tbl, section, raw, rel_file, canonical_forbidden, violations);
         }
     }
     if let Some(ws_deps) = tool_toml
@@ -319,7 +329,7 @@ fn audit_tool_manifest(
             "workspace.dependencies",
             raw,
             rel_file,
-            forbidden_tokens,
+            canonical_forbidden,
             violations,
         );
     }
@@ -334,7 +344,7 @@ fn audit_tool_manifest(
                             &label,
                             raw,
                             rel_file,
-                            forbidden_tokens,
+                            canonical_forbidden,
                             violations,
                         );
                     }
@@ -349,12 +359,12 @@ fn audit_dep_table(
     section: &str,
     raw: &str,
     rel_file: &str,
-    forbidden_tokens: &BTreeSet<String>,
+    canonical_forbidden: &BTreeSet<String>,
     violations: &mut Vec<R1Violation>,
 ) {
     for (dep_key, dep_val) in dep_tbl {
         let line = find_line_containing(raw, dep_key).unwrap_or(1);
-        if is_forbidden_business_pkg(dep_key, forbidden_tokens) {
+        if is_forbidden_business_pkg(dep_key, canonical_forbidden) {
             push_violation(
                 violations,
                 rel_file,
@@ -364,7 +374,7 @@ fn audit_dep_table(
         }
         if let Some(spec) = dep_val.as_table() {
             if let Some(pkg_alias) = spec.get("package").and_then(TomlValue::as_str)
-                && is_forbidden_business_pkg(pkg_alias, forbidden_tokens)
+                && is_forbidden_business_pkg(pkg_alias, canonical_forbidden)
             {
                 push_violation(
                     violations,
@@ -403,7 +413,7 @@ fn audit_tool_lockfile(
     lock_toml: &TomlTable,
     raw: &str,
     rel_file: &str,
-    forbidden_tokens: &BTreeSet<String>,
+    canonical_forbidden: &BTreeSet<String>,
     violations: &mut Vec<R1Violation>,
 ) {
     let Some(packages) = lock_toml.get("package").and_then(TomlValue::as_array) else {
@@ -420,7 +430,7 @@ fn audit_tool_lockfile(
             continue;
         };
         if let Some(name) = pkg_tbl.get("name").and_then(TomlValue::as_str)
-            && is_forbidden_business_pkg(name, forbidden_tokens)
+            && is_forbidden_business_pkg(name, canonical_forbidden)
         {
             push_violation(
                 violations,
@@ -432,7 +442,7 @@ fn audit_tool_lockfile(
         if let Some(deps) = pkg_tbl.get("dependencies").and_then(TomlValue::as_array) {
             for dep_str in deps.iter().filter_map(TomlValue::as_str) {
                 let dep_name = dep_str.split_whitespace().next().unwrap_or(dep_str);
-                if is_forbidden_business_pkg(dep_name, forbidden_tokens) {
+                if is_forbidden_business_pkg(dep_name, canonical_forbidden) {
                     push_violation(
                         violations,
                         rel_file,
@@ -445,29 +455,20 @@ fn audit_tool_lockfile(
     }
 }
 
-fn is_forbidden_business_pkg(name: &str, forbidden_tokens: &BTreeSet<String>) -> bool {
-    name != SELF_PACKAGE_HYPHEN
-        && name != SELF_PACKAGE_UNDERSCORE
-        && (forbidden_tokens.contains(name)
-            || name.starts_with("oasis7_")
-            || name.starts_with("oasis7-"))
+fn is_forbidden_business_pkg(name: &str, canonical_forbidden: &BTreeSet<String>) -> bool {
+    let canon = canonical_crate_key(name);
+    canon != SELF_PACKAGE_UNDERSCORE
+        && (canonical_forbidden.contains(&canon) || canon.starts_with("oasis7_"))
 }
 
 fn collect_and_scan_tool_files(
     repo_root: &Path,
     dir: &Path,
-    forbidden_tokens: &BTreeSet<String>,
+    canonical_forbidden: &BTreeSet<String>,
     scanned_files: &mut Vec<String>,
     violations: &mut Vec<R1Violation>,
 ) -> Result<(), String> {
     for entry in sorted_dir_entries(dir)? {
-        let fname = entry.file_name();
-        let Some(name_str) = fname.to_str() else {
-            continue;
-        };
-        if name_str == "target" || name_str == ".git" {
-            continue;
-        }
         let path = entry.path();
         let ftype = entry
             .file_type()
@@ -478,49 +479,155 @@ fn collect_and_scan_tool_files(
                 path.display()
             ));
         }
+        let fname = entry.file_name();
+        let name_str = fname.to_str().ok_or_else(|| {
+            format!(
+                "non-UTF-8 filename forbidden inside tools/oasis7-ci: '{}'",
+                path.display()
+            )
+        })?;
+        if name_str == "target" || name_str == ".git" {
+            continue;
+        }
         if ftype.is_dir() {
             collect_and_scan_tool_files(
                 repo_root,
                 &path,
-                forbidden_tokens,
+                canonical_forbidden,
                 scanned_files,
                 violations,
             )?;
-        } else if ftype.is_file()
-            && (name_str == "Cargo.toml"
-                || Path::new(name_str).extension().and_then(|e| e.to_str()) == Some("rs"))
-        {
+        } else if ftype.is_file() {
             let rel = path
                 .strip_prefix(repo_root)
                 .unwrap_or(&path)
                 .to_string_lossy()
                 .replace('\\', "/");
-            let content = fs::read_to_string(&path)
-                .map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
-            scanned_files.push(rel.clone());
-            for (idx, line_text) in content.lines().enumerate() {
-                let line_no = idx + 1;
-                scan_line_for_violations(&rel, line_no, line_text, forbidden_tokens, violations);
-                let decoded = decode_hex_and_unicode_escapes(line_text);
-                if decoded != line_text {
-                    scan_line_for_violations(&rel, line_no, &decoded, forbidden_tokens, violations);
-                }
+            let bytes =
+                fs::read(&path).map_err(|e| format!("cannot read '{}': {e}", path.display()))?;
+            if bytes.contains(&0) {
+                return Err(format!(
+                    "binary/NUL file forbidden inside tools/oasis7-ci: '{rel}'"
+                ));
             }
+            let content = String::from_utf8(bytes).map_err(|_| {
+                format!("non-UTF-8 or binary file forbidden inside tools/oasis7-ci: '{rel}'")
+            })?;
+            scanned_files.push(rel.clone());
+            scan_file_contents(&rel, &content, canonical_forbidden, violations);
+        } else {
+            return Err(format!(
+                "non-regular file forbidden inside tools/oasis7-ci: '{}'",
+                path.display()
+            ));
         }
     }
     Ok(())
+}
+
+fn scan_file_contents(
+    rel_file: &str,
+    content: &str,
+    canonical_forbidden: &BTreeSet<String>,
+    violations: &mut Vec<R1Violation>,
+) {
+    let mut emitted = BTreeSet::new();
+    for (idx, line_text) in content.lines().enumerate() {
+        let line_no = idx + 1;
+        scan_line_with_escapes(
+            rel_file,
+            line_no,
+            line_text,
+            canonical_forbidden,
+            &mut emitted,
+            violations,
+        );
+    }
+    for (start_line, folded) in fold_backslash_newlines(content) {
+        scan_line_with_escapes(
+            rel_file,
+            start_line,
+            &folded,
+            canonical_forbidden,
+            &mut emitted,
+            violations,
+        );
+    }
+}
+
+fn scan_line_with_escapes(
+    rel_file: &str,
+    line_no: usize,
+    text: &str,
+    canonical_forbidden: &BTreeSet<String>,
+    emitted: &mut BTreeSet<(usize, String)>,
+    violations: &mut Vec<R1Violation>,
+) {
+    scan_line_for_violations(
+        rel_file,
+        line_no,
+        text,
+        canonical_forbidden,
+        emitted,
+        violations,
+    );
+    let decoded = decode_hex_and_unicode_escapes(text);
+    if decoded != text {
+        scan_line_for_violations(
+            rel_file,
+            line_no,
+            &decoded,
+            canonical_forbidden,
+            emitted,
+            violations,
+        );
+    }
+}
+
+fn fold_backslash_newlines(content: &str) -> Vec<(usize, String)> {
+    let raw_lines: Vec<&str> = content.split('\n').collect();
+    let mut folded = Vec::new();
+    let mut idx = 0;
+    while idx < raw_lines.len() {
+        let line = raw_lines[idx].strip_suffix('\r').unwrap_or(raw_lines[idx]);
+        if has_odd_trailing_backslash(line) && idx + 1 < raw_lines.len() {
+            let start_line = idx + 1;
+            let mut acc = line[..line.len() - 1].to_string();
+            idx += 1;
+            while idx < raw_lines.len() {
+                let next_raw = raw_lines[idx].strip_suffix('\r').unwrap_or(raw_lines[idx]);
+                let trimmed = next_raw.trim_start_matches([' ', '\t']);
+                if has_odd_trailing_backslash(trimmed) && idx + 1 < raw_lines.len() {
+                    acc.push_str(&trimmed[..trimmed.len() - 1]);
+                    idx += 1;
+                } else {
+                    acc.push_str(trimmed);
+                    idx += 1;
+                    break;
+                }
+            }
+            folded.push((start_line, acc));
+        } else {
+            idx += 1;
+        }
+    }
+    folded
+}
+
+fn has_odd_trailing_backslash(s: &str) -> bool {
+    let count = s.bytes().rev().take_while(|b| *b == b'\\').count();
+    count % 2 == 1
 }
 
 fn scan_line_for_violations(
     rel_file: &str,
     line_no: usize,
     line_text: &str,
-    forbidden_tokens: &BTreeSet<String>,
+    canonical_forbidden: &BTreeSet<String>,
+    emitted: &mut BTreeSet<(usize, String)>,
     violations: &mut Vec<R1Violation>,
 ) {
     let bytes = line_text.as_bytes();
-    let mut reported = BTreeSet::new();
-
     for pred in [is_ident_byte, is_ident_or_hyphen] {
         let mut i = 0;
         while i < bytes.len() {
@@ -530,7 +637,11 @@ fn scan_line_for_violations(
                     i += 1;
                 }
                 let tok = &line_text[start..i];
-                if forbidden_tokens.contains(tok) && reported.insert(tok.to_string()) {
+                let canon = canonical_crate_key(tok);
+                if canon != SELF_PACKAGE_UNDERSCORE
+                    && canonical_forbidden.contains(&canon)
+                    && emitted.insert((line_no, canon))
+                {
                     push_violation(
                         violations,
                         rel_file,
@@ -549,7 +660,7 @@ fn scan_line_for_violations(
     while k + prefix_len + 1 < bytes.len() {
         let boundary_before = k == 0 || !is_ident_or_hyphen(bytes[k - 1]);
         if boundary_before
-            && line_text[k..].starts_with(CRATES_DIR_NAME)
+            && bytes[k..].starts_with(CRATES_DIR_NAME.as_bytes())
             && bytes[k + prefix_len] == b'/'
         {
             let next_b = bytes[k + prefix_len + 1];
@@ -562,7 +673,7 @@ fn scan_line_for_violations(
                     end += 1;
                 }
                 let matched_path = &line_text[k..end];
-                if reported.insert(matched_path.to_string()) {
+                if emitted.insert((line_no, matched_path.to_string())) {
                     push_violation(
                         violations,
                         rel_file,
@@ -650,13 +761,16 @@ fn read_package_name_if_exists(manifest_path: &Path) -> Result<Option<String>, S
         return Ok(None);
     };
     if meta.file_type().is_symlink() {
-        return Err("symlink Cargo.toml forbidden".to_string());
+        return Err(format!(
+            "symlink Cargo.toml forbidden: '{}'",
+            manifest_path.display()
+        ));
     }
     if !meta.file_type().is_file() {
         return Ok(None);
     }
     let parsed = parse_toml(&fs::read_to_string(manifest_path).map_err(|e| e.to_string())?)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| format!("failed to parse '{}': {e}", manifest_path.display()))?;
     let name = parsed
         .get("package")
         .and_then(TomlValue::as_table)

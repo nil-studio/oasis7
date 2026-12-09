@@ -150,7 +150,11 @@ fn verify_static_projection_invariants(
     for (role, image_ref) in images {
         validate_pinned_image_ref(role, image_ref)?;
     }
-    validate_pinned_action_ref("checkout_action", &proj.checkout_action, None)?;
+    validate_pinned_action_ref(
+        "checkout_action",
+        &proj.checkout_action,
+        Some("actions/checkout"),
+    )?;
     validate_pinned_action_ref(
         "rust_cache_action",
         &proj.rust_cache_action,
@@ -393,14 +397,16 @@ fn render_single_workflow(
     let _ = writeln!(out, "      - uses: {}", proj.checkout_action);
     out.push_str("        with:\n");
     out.push_str("          persist-credentials: false\n");
+    out.push_str("          fetch-depth: 0\n");
     out.push_str("      - name: Anchor trusted policy_sha\n");
     out.push_str("        id: select\n");
     match flavor {
         WorkflowFlavor::PrFast => {
             out.push_str("        env:\n");
-            out.push_str("          BASE_SHA: ${{ github.event.pull_request.base.sha }}\n");
+            out.push_str("          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}\n");
             out.push_str("        run: |\n");
             out.push_str("          set -euo pipefail\n");
+            out.push_str("          git cat-file -e \"${BASE_SHA}^{commit}\"\n");
             out.push_str("          policy_sha=\"${BASE_SHA}\"\n");
             out.push_str(
                 "          printf 'policy_sha=%s\\n' \"${policy_sha}\" >> \"${GITHUB_OUTPUT}\"\n",
@@ -412,17 +418,21 @@ fn render_single_workflow(
             out.push_str("          WORKFLOW_SHA: ${{ github.workflow_sha }}\n");
             out.push_str("        run: |\n");
             out.push_str("          set -euo pipefail\n");
+            out.push_str("          if [[ \"${GITHUB_REF:-}\" == \"refs/heads/main\" ]]; then\n");
             out.push_str(
-                "          policy_sha=\"$(git rev-parse --verify \"${WORKFLOW_SHA}^{commit}\")\"\n",
+                "            policy_sha=\"$(git rev-parse --verify \"${WORKFLOW_SHA}^{commit}\")\"\n",
             );
+            out.push_str("            printf 'trusted_source=true\\n' >> \"${GITHUB_OUTPUT}\"\n");
+            out.push_str("          else\n");
+            out.push_str("            git fetch --no-tags origin '+refs/heads/main:refs/remotes/origin/main'\n");
+            out.push_str(
+                "            policy_sha=\"$(git rev-parse --verify 'refs/remotes/origin/main^{commit}')\"\n",
+            );
+            out.push_str("            printf 'trusted_source=false\\n' >> \"${GITHUB_OUTPUT}\"\n");
+            out.push_str("          fi\n");
             out.push_str(
                 "          printf 'policy_sha=%s\\n' \"${policy_sha}\" >> \"${GITHUB_OUTPUT}\"\n",
             );
-            out.push_str("          if [[ \"${GITHUB_REF:-}\" == \"refs/heads/main\" ]]; then\n");
-            out.push_str("            printf 'trusted_source=true\\n' >> \"${GITHUB_OUTPUT}\"\n");
-            out.push_str("          else\n");
-            out.push_str("            printf 'trusted_source=false\\n' >> \"${GITHUB_OUTPUT}\"\n");
-            out.push_str("          fi\n");
         }
     }
 
@@ -477,7 +487,8 @@ fn render_single_workflow(
             out.push_str("        with:\n");
             out.push_str("          persist-credentials: false\n");
             out.push_str("      - name: Refresh trusted main workspace cache\n");
-            out.push_str("        run: oasis7-ci cache-refresh --trusted-main\n");
+            out.push_str("        run: |\n");
+            out.push_str("          oasis7-ci cache-refresh --trusted-main\n");
         }
     }
 
@@ -506,7 +517,8 @@ fn render_single_workflow(
     out.push_str("      options: --user 1001:1001\n");
     out.push_str("    steps:\n");
     let _ = writeln!(out, "      - name: Verify {gate_name} completion");
-    let _ = writeln!(out, "        run: echo \"{gate_name} passed\"");
+    out.push_str("        run: |\n");
+    let _ = writeln!(out, "          echo \"{gate_name} passed\"");
 
     Ok(out)
 }
@@ -550,7 +562,8 @@ fn render_lane_job(
         out.push_str("          save-if: false\n");
     }
     let _ = writeln!(out, "      - name: Execute {}", lane.job_id);
-    let _ = writeln!(out, "        run: {}", lane.command);
+    out.push_str("        run: |\n");
+    let _ = writeln!(out, "          {}", lane.command);
     Ok(())
 }
 
