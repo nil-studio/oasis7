@@ -65,7 +65,6 @@ def assign_environment_shards(
     requires_host: Mapping[str, bool],
     partitions: Sequence[str],
     host_partitions: Set[str],
-    *, initial_loads: Mapping[str, int | float] | None = None,
 ) -> dict[str, list[str]]:
     """Deterministic placement with complete, explicit environment evidence.
 
@@ -84,11 +83,7 @@ def assign_environment_shards(
            for cost in item_costs.values()):
         raise ValueError("invalid environment placement cost")
     buckets = {owner: [] for owner in owners}
-    if initial_loads is not None and (set(initial_loads) != set(owners)
-            or any(type(cost) not in (int, float) or not isfinite(cost) or cost < 0
-                   for cost in initial_loads.values())):
-        raise ValueError("invalid environment initial loads")
-    loads = dict.fromkeys(owners, 0.0) if initial_loads is None else dict(initial_loads)
+    loads = dict.fromkeys(owners, 0.0)
     # Required host work first; reserve normal capacity for the rest. If
     # there is no image lane, host lanes may execute ordinary work as well.
     image_owners = tuple(owner for owner in owners if owner not in host_partitions)

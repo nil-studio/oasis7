@@ -6074,22 +6074,16 @@ def targeted_ordinary_artifact_entries(manifest, partition, plan=None):
     for entry, count in pinned_counts:
         buckets[pinned_owner].append(dict(entry, estimated_ms=weight(entry)) if profile is not None else entry)
         counts[pinned_owner] += count
-    if environment is None:
-        placements = [(entry, None) for entry in lpt_entries]
-    else:
-        from ci_engine.shard_scheduler import assign_environment_shards
-        item_map = {f'{index:08d}': entry for index, entry in enumerate(lpt_entries)}
-        host_parts = set(resolve_ordinary_execution_contract(effective_plan).get('host_docker_partitions', ()))
-        assignment = assign_environment_shards(
-            {key: weight(entry) for key, entry in item_map.items()},
-            {key: environment[entry['binary']] for key, entry in item_map.items()},
-            owners, host_parts, initial_loads=loads)
-        placements = [(item_map[key], owner) for owner in owners for key in assignment[owner]]
-    for entry, assigned in placements:
+    # Keep the existing executor LPT and constrain only the eligible lanes.
+    # The trusted plan supplies classifications; the executor never imports the planner.
+    for entry in lpt_entries:
         count = behavior_count(entry)
         if count < 1:
             raise ValueError('empty ordinary execution item')
-        owner = assigned if assigned is not None else min(owners, key=lambda name: (loads[name], name))
+        eligible = ordinary_environment_lanes(effective_plan, owners, environment, entry['binary'])
+        if not eligible:
+            raise ValueError('ordinary execution item has no eligible environment lane')
+        owner = min(eligible, key=lambda name: (loads[name], name))
         item_weight = weight(entry)
         buckets[owner].append(dict(entry, estimated_ms=item_weight) if profile is not None else entry)
         loads[owner] += item_weight

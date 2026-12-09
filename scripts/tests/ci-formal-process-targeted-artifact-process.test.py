@@ -961,6 +961,12 @@ pub fn mark(name: &str) {
                      target_name=binary['target'], variant=binary['variant'], features=binary['features'],
                      requires_host=name == 'runtime-lib') for name, binary in binaries.items()]
         selected['ordinary_environment_placement'] = dict(version=1, targets=rows)
+        # The Viewer is a delivery companion, not an ordinary behavior harness.
+        binaries['viewer'] = dict(
+            package='oasis7_viewer_runtime', target='oasis7_viewer_live', target_kind=['bin'],
+            variant='required', ordinary=False, test=False, tests=[], ignored_tests=[],
+            path='bin/viewer', sha256='c' * 64, libraries=[], cwd='.',
+        )
         manifest = dict(scope='ordinary', execution_plan=selected, selection={'suite': 'ordinary'},
                         ordinary_partition=None, binaries=binaries, libraries={},
                         included_binaries=sorted(binaries))
@@ -975,6 +981,7 @@ pub fn mark(name: &str) {
         self.assertEqual(len(set(coverage)), 12)
         layout, _ = artifacts.ordinary_delivery_layout(manifest, selected)
         self.assertIn('runtime-lib', layout['common'])
+        self.assertIn('viewer', layout['common'])
         for invalid in (rows[:-1], [dict(rows[0], requires_host=False), *rows[1:]],
                         [dict(rows[0], features=[]), *rows[1:]], rows + [rows[0]]):
             bad = selected | {'ordinary_environment_placement': dict(version=1, targets=invalid)}
