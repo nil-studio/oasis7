@@ -138,6 +138,12 @@ impl HeaderBytes<'_> {
     }
 }
 
+// Keep the admission borrow live until the backing is destroyed, including
+// when the caller no longer reads or writes the bytes.
+impl Drop for HeaderBytes<'_> {
+    fn drop(&mut self) {}
+}
+
 impl DerefMut for HeaderBytes<'_> {
     fn deref_mut(&mut self) -> &mut [u8] {
         self.backing.as_mut_slice()
