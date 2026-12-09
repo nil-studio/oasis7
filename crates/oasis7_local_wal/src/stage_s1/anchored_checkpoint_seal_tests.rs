@@ -209,6 +209,8 @@ fn archive_boundary_rechecks_the_physical_retained_chain_and_live_header() {
 
 #[test]
 fn selected_archive_reads_the_named_inventory_with_its_real_retained_headers() {
+    use std::ffi::OsStr;
+
     let f = Fixture::new();
     let mut writer = f.writer().unwrap();
     let fence = || WalFence::Local(&f.lock);
@@ -237,7 +239,8 @@ fn selected_archive_reads_the_named_inventory_with_its_real_retained_headers() {
         .prepare_archive_inventory([4; 32], [5; 32], &mut work())
         .unwrap();
     drop(writer);
-    assert!(ArchiveInventoryV2::read_selected(&f.path(), f.scope, &mut work(), fence()).is_err());
+    let leaf = OsStr::new("wal");
+    assert!(ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence()).is_err());
 
     let named = f.path().join("INVENTORY");
     let encoded = selected.encode();
@@ -247,23 +250,27 @@ fn selected_archive_reads_the_named_inventory_with_its_real_retained_headers() {
     fs::remove_file(&retired).unwrap();
     let mut short = AnchorRecoveryWork { bytes: 1, ..work() };
     assert_eq!(
-        ArchiveInventoryV2::read_selected(&f.path(), f.scope, &mut short, fence())
+        ArchiveInventoryV2::read_selected(leaf, f.scope, &mut short, fence())
             .unwrap_err()
             .to_string(),
         "anchor work exhausted"
     );
     assert_eq!(short.metadata_ops, work().metadata_ops);
     assert_eq!(
-        ArchiveInventoryV2::read_selected(&f.path(), f.scope, &mut work(), fence()).unwrap(),
+        ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence()).unwrap(),
         selected
     );
+    std::os::unix::fs::symlink(&f.path(), f.root.join("alias")).unwrap();
+    for foreign in [OsStr::new("alias"), OsStr::new("nested/../wal")] {
+        assert!(ArchiveInventoryV2::read_selected(foreign, f.scope, &mut work(), fence()).is_err());
+    }
     let original = fs::read(&first).unwrap();
     fs::write(
         &first,
         &original[..usize::try_from(PREFIX_LEN).unwrap() - 1],
     )
     .unwrap();
-    assert!(ArchiveInventoryV2::read_selected(&f.path(), f.scope, &mut work(), fence()).is_err());
+    assert!(ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence()).is_err());
     assert!(!retired.exists());
     assert_eq!(fs::read(&named).unwrap(), encoded);
 }

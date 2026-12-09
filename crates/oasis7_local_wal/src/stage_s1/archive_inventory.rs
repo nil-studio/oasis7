@@ -8,9 +8,10 @@ use super::{
     command_wal::SEGMENT_BYTES,
 };
 use std::{
-    fs::File,
+    ffi::OsStr,
+    fs::{self, File},
     io::{self, Read},
-    path::Path,
+    path::{Component, Path},
 };
 
 pub const ARCHIVE_INVENTORY_LEN: usize = 288;
@@ -39,27 +40,44 @@ pub struct ArchiveInventoryV2 {
 }
 
 impl ArchiveInventoryV2 {
-    /// Read the selected archive from the actual WAL namespace. The same fence
-    /// protects the named inventory and the active and first retained segment
+    /// Read the selected archive from the named WAL child of the fenced World.
+    /// The fence protects the inventory and the active and first retained
     /// headers. The caller separately authenticates CAS and replays the suffix.
     // dark: #8601
     pub fn read_selected(
-        directory: &Path,
+        directory_name: &OsStr,
         scope: WalScope,
         work: &mut AnchorRecoveryWork,
         fence: WalFence<'_>,
     ) -> io::Result<Self> {
+        let leaf_bytes = directory_name.len() as u64;
+        if leaf_bytes > 255 {
+            return Err(invalid());
+        }
         let (fence_visits, fence_bytes) = fence.binding_check_work();
         charge(
             work,
             fence_visits + 24,
-            fence_bytes + 2 * ARCHIVE_INVENTORY_LEN as u64 + 8 * PREFIX_LEN,
+            fence_bytes + 2 * leaf_bytes + 2 * ARCHIVE_INVENTORY_LEN as u64 + 8 * PREFIX_LEN,
         )?;
-        super::local_files::validate_path(directory)?;
+        let mut name = Path::new(directory_name).components();
+        if !matches!((name.next(), name.next()), (Some(Component::Normal(leaf)), None) if leaf == directory_name)
+        {
+            return Err(invalid());
+        }
         fence.run(|permit| {
-            let directory = directory.canonicalize()?;
-            let parent = directory.parent().ok_or_else(invalid)?;
+            let parent = permit.directory();
+            let path_bytes = 8 * (parent.as_os_str().len() as u64 + leaf_bytes + 1);
+            charge(work, 0, path_bytes)?;
+            // Path validation on Windows checks every prefix for reparse points.
+            let components = parent.components().count() as u64 + 1;
+            charge(work, 3 * components, path_bytes * components)?;
+            let directory = parent.join(directory_name);
+            super::local_files::validate_path(&directory)?;
             permit.check(parent, scope.wire, None)?;
+            if !fs::symlink_metadata(&directory)?.is_dir() {
+                return Err(invalid());
+            }
             let mut selected = open_regular(&directory.join("INVENTORY"), false)?;
             if selected.metadata()?.len() != ARCHIVE_INVENTORY_LEN as u64 {
                 return Err(invalid());
