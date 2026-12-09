@@ -10,7 +10,7 @@ use oasis7_formal_protocol::{
     },
     incremental_history::{CommitBodyV1, HeaderPreparation, HistoryPrefixV1},
     incremental_material::{
-        FactLocationV1, FactReadContextV1, FactRequestV1, verify_fact_occurrence_v1,
+        FactReadContextV1, FactRequestV1, verify_fact_occurrence_v1,
     },
     incremental_record_root::RecordRootRefV1,
     incremental_state::StateNamespaceV1,
