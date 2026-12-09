@@ -4,7 +4,7 @@ use super::{
     agents::{AgentRows, PreparedBuildActor, pay_lookup},
     build_factory::MapGrowth,
     materials::{MaterialRows, PreparedTransitMaterials},
-    rule_settlement::SettledRuleAction,
+    rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
 use crate::world::{
     capability_authorization_command_stage::MaterialTransferEventKind,
@@ -766,9 +766,10 @@ pub(super) struct TransferBodies {
     pub(super) reroute: Option<OwnedTickDomainEvent>,
 }
 
-pub(super) struct PublishedMaterialTransfer {
+pub(super) struct PublishedMaterialTransfer<'front> {
     pub(super) result: PublishedActionResult,
     pub(super) reroute: Option<PublishedActionResult>,
+    pub(super) origin: RuleActionOrigin<'front>,
 }
 
 pub(super) struct MaterialTransferRejection<'a> {
@@ -813,20 +814,18 @@ where
     }
 
     // dark: #8600
-    pub(super) fn publish_material_transfer(
+    pub(super) fn publish_material_transfer<'front>(
         &mut self,
         front: &FrontData,
-        settled: SettledRuleAction<'_>,
+        settled: SettledRuleAction<'front>,
         maximum: usize,
-    ) -> Result<Option<PublishedMaterialTransfer>> {
+    ) -> Result<Option<PublishedMaterialTransfer<'front>>> {
         let selected = self.admitted_rule_action(front, &settled)?;
         let Some((bodies, writes)) =
             self.prepare_material_transfer(selected, maximum, |_, _| Ok(true))?
         else {
             return Ok(None);
         };
-        drop(settled);
-
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
@@ -860,6 +859,7 @@ where
             return Ok(Some(PublishedMaterialTransfer {
                 result: PublishedActionResult { id, index },
                 reroute: None,
+                origin: settled.into_origin(),
             }));
         };
 
@@ -881,7 +881,11 @@ where
                 )
             })
             .transpose()?;
-        Ok(Some(PublishedMaterialTransfer { result, reroute }))
+        Ok(Some(PublishedMaterialTransfer {
+            result,
+            reroute,
+            origin: settled.into_origin(),
+        }))
     }
 
     fn append_material_transfer_event(

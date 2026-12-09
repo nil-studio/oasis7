@@ -1,7 +1,7 @@
 //! Borrow complete effective interval histories and sparse controller binding edits.
 use super::tick_material_replay::visit_sorted;
 use crate::world_rules::{
-    OrganizationContinuityStateV1, OrganizationControllerBindingV1,
+    OrganizationActivityReceiptV1, OrganizationContinuityStateV1, OrganizationControllerBindingV1,
     OrganizationMembershipHistoryV1, OrganizationRegistrationV1, WorldRulesContinuityProjection,
     WorldRulesStateV1,
 };
@@ -34,6 +34,31 @@ pub struct TickOrganizationMembershipRow<'a> {
     pub members: &'a [TickMembershipMember<'a>],
 }
 
+/// One original activity receipt or integrity pause selected for an organization.
+#[derive(Debug)]
+pub struct TickOrganizationSettlement<'a> {
+    pub organization_id: &'a str,
+    pub receipt: Option<(&'a str, &'a OrganizationActivityReceiptV1)>,
+    pub paused_reason: Option<&'a str>,
+}
+
+impl<'a> TickOrganizationSettlement<'a> {
+    pub fn key(&self) -> (&'a str, Option<&'a str>) {
+        (self.organization_id, self.receipt.map(|(key, _)| key))
+    }
+}
+
+pub(super) fn project_settlement_rules<'a>(
+    base: &'a WorldRulesStateV1,
+    settlements: &'a [TickOrganizationSettlement<'a>],
+) -> impl Serialize + 'a {
+    Rules {
+        base,
+        edits: &[],
+        settlements,
+    }
+}
+
 /// Latest edits in strictly sorted organization and member order.
 #[derive(Debug)]
 pub struct TickOrganizationMembership<'a> {
@@ -52,6 +77,7 @@ impl<'a> TickOrganizationMembership<'a> {
         Rules {
             base,
             edits: self.edits,
+            settlements: &[],
         }
     }
 }
@@ -59,6 +85,7 @@ impl<'a> TickOrganizationMembership<'a> {
 struct Rules<'a> {
     base: &'a WorldRulesStateV1,
     edits: &'a [TickOrganizationMembershipRow<'a>],
+    settlements: &'a [TickOrganizationSettlement<'a>],
 }
 
 impl Serialize for Rules<'_> {
@@ -82,11 +109,25 @@ impl Serialize for Rules<'_> {
                 "invalid Tick organization membership rows",
             ));
         }
+        if !self
+            .settlements
+            .windows(2)
+            .all(|pair| pair[0].key() < pair[1].key())
+            || self.settlements.iter().any(|row| {
+                !base.registrations.contains_key(row.organization_id)
+                    || row.paused_reason.is_some() == row.receipt.is_some()
+            })
+        {
+            return Err(serde::ser::Error::custom(
+                "invalid Tick organization continuity rows",
+            ));
+        }
         WorldRulesContinuityProjection {
             base: self.base,
             organization_continuity: &Continuity {
                 base,
                 edits: self.edits,
+                settlements: self.settlements,
             },
         }
         .serialize(serializer)
@@ -98,8 +139,7 @@ impl Serialize for Rules<'_> {
 struct ContinuityFields<'a> {
     registrations: Registrations<'a>,
     availability: &'a BTreeMap<String, Vec<crate::world_rules::OrganizationAvailabilityIntervalV1>>,
-    activity_receipts:
-        &'a BTreeMap<String, BTreeMap<String, crate::world_rules::OrganizationActivityReceiptV1>>,
+    activity_receipts: ActivityReceipts<'a>,
     membership_history: Histories<'a>,
     assets: &'a BTreeMap<String, crate::world_rules::OrganizationManifestAssetV1>,
     cases: &'a BTreeMap<String, crate::world_rules::OrganizationContinuityCaseV1>,
@@ -109,6 +149,7 @@ struct ContinuityFields<'a> {
 struct Continuity<'a> {
     base: &'a OrganizationContinuityStateV1,
     edits: &'a [TickOrganizationMembershipRow<'a>],
+    settlements: &'a [TickOrganizationSettlement<'a>],
 }
 
 impl Serialize for Continuity<'_> {
@@ -126,9 +167,13 @@ impl Serialize for Continuity<'_> {
             registrations: Registrations {
                 base: registrations,
                 edits: self.edits,
+                settlements: self.settlements,
             },
             availability,
-            activity_receipts,
+            activity_receipts: ActivityReceipts {
+                base: activity_receipts,
+                settlements: self.settlements,
+            },
             membership_history: Histories {
                 base: membership_history,
                 edits: self.edits,
@@ -141,14 +186,82 @@ impl Serialize for Continuity<'_> {
     }
 }
 
+struct ActivityReceipts<'a> {
+    base: &'a BTreeMap<String, BTreeMap<String, OrganizationActivityReceiptV1>>,
+    settlements: &'a [TickOrganizationSettlement<'a>],
+}
+
+impl Serialize for ActivityReceipts<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let changed = self
+            .settlements
+            .chunk_by(|a, b| a.organization_id == b.organization_id)
+            .filter(|rows| rows.last().is_some_and(|row| row.receipt.is_some()));
+        let new = changed
+            .clone()
+            .filter(|rows| !self.base.contains_key(rows[0].organization_id))
+            .count();
+        let mut output = serializer.serialize_map(Some(self.base.len() + new))?;
+        let empty = BTreeMap::new();
+        visit_sorted(
+            self.base.iter().map(|(key, row)| (key.as_str(), row)),
+            changed.map(|rows| (rows[0].organization_id, rows)),
+            |key, base, changed| {
+                if let Some(rows) = changed {
+                    output.serialize_entry(
+                        key,
+                        &ActivityReceiptRows {
+                            base: base.unwrap_or(&empty),
+                            rows,
+                        },
+                    )
+                } else {
+                    output.serialize_entry(key, base.expect("an existing receipt map"))
+                }
+            },
+        )?;
+        output.end()
+    }
+}
+
+struct ActivityReceiptRows<'a> {
+    base: &'a BTreeMap<String, OrganizationActivityReceiptV1>,
+    rows: &'a [TickOrganizationSettlement<'a>],
+}
+
+impl Serialize for ActivityReceiptRows<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let receipts = self.rows.iter().filter_map(|row| row.receipt);
+        let new = receipts
+            .clone()
+            .filter(|(key, _)| !self.base.contains_key(*key))
+            .count();
+        let mut output = serializer.serialize_map(Some(self.base.len() + new))?;
+        visit_sorted(
+            self.base.iter().map(|(key, row)| (key.as_str(), row)),
+            receipts,
+            |key, base, changed| {
+                output.serialize_entry(key, changed.or(base).expect("a receipt row"))
+            },
+        )?;
+        output.end()
+    }
+}
+
 struct Registrations<'a> {
     base: &'a BTreeMap<String, OrganizationRegistrationV1>,
     edits: &'a [TickOrganizationMembershipRow<'a>],
+    settlements: &'a [TickOrganizationSettlement<'a>],
 }
 
 impl Serialize for Registrations<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         let mut output = serializer.serialize_map(Some(self.base.len()))?;
+        let mut pauses = self
+            .settlements
+            .iter()
+            .filter(|row| row.paused_reason.is_some())
+            .peekable();
         visit_sorted(
             self.base.iter().map(|(key, row)| (key.as_str(), row)),
             self.edits
@@ -158,8 +271,18 @@ impl Serialize for Registrations<'_> {
                 let row = base.ok_or_else(|| {
                     serde::ser::Error::custom("missing organization registration")
                 })?;
-                if let Some(edits) = edits {
-                    output.serialize_entry(key, &Registration { row, edits })
+                let pause = pauses
+                    .next_if(|settlement| settlement.organization_id == key)
+                    .and_then(|settlement| settlement.paused_reason);
+                if edits.is_some() || pause.is_some() {
+                    output.serialize_entry(
+                        key,
+                        &Registration {
+                            row,
+                            edits: edits.unwrap_or_default(),
+                            pause,
+                        },
+                    )
                 } else {
                     output.serialize_entry(key, row)
                 }
@@ -172,6 +295,7 @@ impl Serialize for Registrations<'_> {
 struct Registration<'a> {
     row: &'a OrganizationRegistrationV1,
     edits: &'a [TickMembershipMember<'a>],
+    pause: Option<&'a str>,
 }
 
 impl Serialize for Registration<'_> {
@@ -215,7 +339,12 @@ impl Serialize for Registration<'_> {
             enabled_at_world_tick,
             last_accounted_world_tick,
             activity_evidence_complete_through_world_tick,
-            activity_evidence_paused_reason,
+        );
+        output.serialize_field(
+            "activity_evidence_paused_reason",
+            &self.pause.or(activity_evidence_paused_reason.as_deref()),
+        )?;
+        fields!(
             availability_paused_reason,
             world_binding,
             charter_hash,

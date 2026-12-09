@@ -7,11 +7,18 @@ use crate::{
     Action, RejectReason, World, WorldEventBody,
     agent_cell::AgentCell,
     world::{
-        capability_authorization_command_stage::RawCommandWorker,
+        capability_authorization_command_stage::{
+            RawCommandWorker, event_route::EventRouteFailure,
+        },
         paged_actions::tests::{quota, work},
     },
 };
 use oasis7_agent_api::world_action::{GeoPos, ResourceKind};
+use oasis7_wasm_abi::{
+    ModuleCallFailure, ModuleCallRequest, ModuleKind, ModuleLimits, ModuleManifest, ModuleOutput,
+    ModuleRecord, ModuleRegistry, ModuleRole, ModuleSandbox, ModuleSubscription,
+    ModuleSubscriptionStage,
+};
 use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::{
     agent_state::AgentState,
@@ -186,8 +193,28 @@ fn worker(cancelled: &AtomicBool) -> RawCommandWorker<'_> {
     }
 }
 
+struct NoModuleWorker;
+
+impl ModuleSandbox for NoModuleWorker {
+    fn call(
+        &mut self,
+        _: &ModuleCallRequest,
+    ) -> std::result::Result<ModuleOutput, ModuleCallFailure> {
+        panic!("fixture admits no module artifact")
+    }
+}
+
 #[test]
 fn published_transfer_matches_native_original_events_indices_and_latest_rows() {
+    assert_hot_transfer_prefix(false);
+}
+
+#[test]
+fn dispatched_transfer_routes_hot_followup_and_keeps_primary_post_action_source() {
+    assert_hot_transfer_prefix(true);
+}
+
+fn assert_hot_transfer_prefix(dispatch: bool) {
     let mut source = fixture();
     let target = MaterialLedgerId::site("target");
     let original = Action::ClaimAgent {
@@ -280,16 +307,81 @@ fn published_transfer_matches_native_original_events_indices_and_latest_rows() {
                     .unwrap();
                 assert_eq!(reroute.is_some(), ordinal == 1);
 
-                let publication = frame
-                    .publish_material_transfer(&front, settled, MAX)
-                    .unwrap()
-                    .unwrap();
-                assert_eq!(publication.result.id, id);
-                assert_eq!(publication.result.index, index);
-                assert_eq!(
-                    publication.reroute.map(|result| (result.index, result.id)),
-                    reroute.map(|event| (index + 1, event.id))
-                );
+                if dispatch {
+                    if let Some(reroute) = reroute.as_ref() {
+                        assert_eq!(
+                            hot.route_event_to_modules(reroute, &mut NoModuleWorker)
+                                .unwrap(),
+                            0
+                        );
+                    }
+                    let tail = hot.journal.events.last().unwrap().clone();
+                    assert_eq!(
+                        hot.route_event_to_modules(&tail, &mut NoModuleWorker)
+                            .unwrap(),
+                        0
+                    );
+                    let primary = hot.journal.events[index].clone();
+                    assert_eq!(
+                        hot.route_action_to_modules_with_stage_and_event(
+                            selected,
+                            ModuleSubscriptionStage::PostAction,
+                            Some(&primary),
+                            &mut NoModuleWorker,
+                        )
+                        .unwrap(),
+                        0
+                    );
+                    let mut pending = Some(settled);
+                    let mut publication = frame
+                        .dispatch_settled_action(&front, &mut pending, MAX)
+                        .unwrap()
+                        .unwrap();
+                    assert!(pending.is_none());
+                    assert_eq!(publication.result().id, id);
+                    assert_eq!(publication.result().index, index);
+                    assert!(publication.route_before_post_action());
+                    let prefix = || TickRulePrefix {
+                        treasury: &treasury,
+                        read_reducer_state: &no_reducer,
+                    };
+                    assert_eq!(
+                        frame
+                            .run_settled_pre_post_events(
+                                &front,
+                                &mut publication,
+                                prefix(),
+                                &mut worker,
+                                MAX
+                            )
+                            .unwrap_or_else(|_| panic!("native transfer PostEvent")),
+                        0,
+                    );
+                    assert!(!publication.route_before_post_action());
+                    assert_eq!(
+                        frame
+                            .run_settled_post_action(
+                                &front,
+                                publication,
+                                prefix(),
+                                &mut worker,
+                                MAX
+                            )
+                            .unwrap_or_else(|_| panic!("native transfer PostAction")),
+                        0
+                    );
+                } else {
+                    let publication = frame
+                        .publish_material_transfer(&front, settled, MAX)
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(publication.result.id, id);
+                    assert_eq!(publication.result.index, index);
+                    assert_eq!(
+                        publication.reroute.map(|result| (result.index, result.id)),
+                        reroute.map(|event| (index + 1, event.id))
+                    );
+                }
                 let stage = frame.commands.stage.as_ref().unwrap();
                 assert_eq!(
                     stage.indexed_lifecycle_fields_for_test().2,
@@ -301,6 +393,126 @@ fn published_transfer_matches_native_original_events_indices_and_latest_rows() {
                 );
             }
         },
+    );
+}
+
+#[test]
+fn dispatched_reroute_matches_first_hot_module_failure_and_aborts_private_prefix() {
+    let mut source = fixture();
+    let manifest = ModuleManifest {
+        module_id: "reroute-observer".into(),
+        name: "reroute-observer".into(),
+        version: "1".into(),
+        kind: ModuleKind::Reducer,
+        role: ModuleRole::Rule,
+        wasm_hash: "absent-reroute-observer".into(),
+        interface_version: "wasm-1".into(),
+        exports: vec!["run".into()],
+        subscriptions: vec![ModuleSubscription {
+            event_kinds: vec!["domain.logistics_path_rerouted".into()],
+            action_kinds: vec![],
+            stage: Some(ModuleSubscriptionStage::PostEvent),
+            filters: None,
+        }],
+        required_caps: vec![],
+        abi_contract: Default::default(),
+        artifact_identity: None,
+        limits: ModuleLimits::default(),
+    };
+    source
+        .module_registry
+        .active
+        .insert(manifest.module_id.clone(), manifest.version.clone());
+    source.module_registry.records.insert(
+        ModuleRegistry::record_key(&manifest.module_id, &manifest.version),
+        ModuleRecord {
+            manifest,
+            registered_at: 0,
+            registered_by: "root".into(),
+            audit_event_id: None,
+        },
+    );
+    let target = MaterialLedgerId::site("target");
+    source.submit_action(transfer(target.clone(), 100, Some("a-route"), false));
+    source.submit_action(transfer(target, 100, Some("a-route"), true));
+    let treasury = source.state.resources.clone();
+    let retained = source.current_state_root_hash().unwrap();
+    let mut hot = source.clone();
+
+    let (owner, ()) = with_frame_owner(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let prefix = || TickRulePrefix {
+                treasury: &treasury,
+                read_reducer_state: &no_reducer,
+            };
+            let cancelled = AtomicBool::new(false);
+            let mut worker = worker(&cancelled);
+            for ordinal in 0..2 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let body = hot.action_to_event(&front.original).unwrap();
+                hot.preflight_domain_event(&body).unwrap();
+                hot.install_action_or_factory_event(
+                    front.original.id,
+                    &front.original.action,
+                    body.clone(),
+                    Some(CausedBy::Action(front.original.id)),
+                )
+                .unwrap();
+                let reroute = hot
+                    .append_logistics_reroute_receipt(&front.original.action, &body)
+                    .unwrap();
+                assert_eq!(reroute.is_some(), ordinal == 1);
+                if reroute.is_none() {
+                    let primary = hot.journal.events.last().unwrap().clone();
+                    assert_eq!(
+                        hot.route_event_to_modules(&primary, &mut NoModuleWorker)
+                            .unwrap(),
+                        0
+                    );
+                }
+
+                let settled = frame
+                    .run_and_settle_front_rule(&front, prefix(), &mut worker, &[], MAX)
+                    .unwrap_or_else(|_| panic!("native transfer Rule admission"));
+                let mut publication = frame
+                    .dispatch_settled_action(&front, &mut Some(settled), MAX)
+                    .unwrap()
+                    .unwrap();
+                let routed = frame.run_settled_pre_post_events(
+                    &front,
+                    &mut publication,
+                    prefix(),
+                    &mut worker,
+                    MAX,
+                );
+                let Some(reroute) = reroute else {
+                    assert_eq!(
+                        routed.unwrap_or_else(|_| panic!("plain transit does not subscribe")),
+                        0
+                    );
+                    continue;
+                };
+                assert!(matches!(
+                    hot.route_event_to_modules(&reroute, &mut NoModuleWorker),
+                    Err(WorldError::ModuleCallFailed { .. })
+                ));
+                let Err(EventRouteFailure::Vm(actual)) = routed else {
+                    panic!("the actual reroute must reach the selected missing module artifact");
+                };
+                assert_eq!(Some(actual.audit.value()), hot.journal.events.last());
+                assert!(frame.control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+                assert!(frame.prefix_state_root(8 << 20).is_err());
+            }
+        },
+    );
+    assert!(owner.state().world.journal.events.is_empty());
+    assert_eq!(
+        owner.state().world.current_state_root_hash().unwrap(),
+        retained
     );
 }
 
