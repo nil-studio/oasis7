@@ -79,6 +79,7 @@ def effective_job_condition(condition, values, ancestor_results, *, cancelled=Fa
         expression = 'success() && (' + expression + ')'
     values = {
         'needs.fast-preflight.result': 'success',
+        'needs.select.outputs.ordinary_runtime_fast_bundle_v1': '',
         **values,
         'always()': True,
         'success()': not cancelled and all(result == 'success' for result in ancestor_results),
@@ -362,6 +363,7 @@ class WorkflowCorePart7(unittest.TestCase):
                             'needs.candidate-full-regression-builtins.result': result,
                             'github.workflow_sha': 'source', 'github.sha': 'source',
                             'needs.select.outputs.run_oasis7_required': 'false',
+                            'needs.select.outputs.ordinary_runtime_fast_bundle_v1': '',
                             'fromJSON(needs.select.outputs.plan).scope': scope,
                             'needs.select.outputs.trusted_source': str(ref == 'refs/heads/main').lower(),
                             'fromJSON(needs.select.outputs.plan).execution_profile': '',
@@ -394,6 +396,7 @@ class WorkflowCorePart7(unittest.TestCase):
                         'needs.oasis7-test-build-candidate.result': candidate,
                         'needs.oasis7-test-build-trusted.result': trusted,
                         'needs.select.outputs.run_oasis7_required': 'true',
+                        'needs.select.outputs.ordinary_runtime_fast_bundle_v1': '',
                         'needs.select.outputs.trusted_source': 'false',
                         'fromJSON(needs.select.outputs.plan).scope': 'targeted',
                         'fromJSON(needs.select.outputs.plan).execution_profile': 'pr-fast',

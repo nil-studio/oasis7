@@ -120,6 +120,7 @@ def effective_job_condition(condition, values, ancestor_results, *, cancelled=Fa
         expression = 'success() && (' + expression + ')'
     values = {
         'needs.fast-preflight.result': 'success',
+        'needs.select.outputs.ordinary_runtime_fast_bundle_v1': 'false',
         **values,
         'always()': True,
         'success()': not cancelled and all(result == 'success' for result in ancestor_results),
@@ -468,6 +469,92 @@ class WorkflowCorePart11(unittest.TestCase):
                         **INLINE_RUNTIME_PR_TIMEOUT_CONTEXT, runner_token: values['ordinary_runtime_lib_selected'],
                     })
                     self.assertEqual(actual, 70 if selected else 50)
+
+    def test_runtime_fast_bundle_requires_the_complete_standard_pr_shape(self):
+        select = JOBS['select']
+        project = workflow_step_script(select, 'Publish workflow scheduling projection')
+        inventory = json.loads((ROOT / 'scripts/ci-required-scope.json').read_text())['ordinary_fast_targets']
+        runtime = inventory['runtime-lib']
+        contract = dict(mode='inline', candidate_container_eligible=True, build_container_eligible=True,
+                        host_docker_partitions=[], deferred_host_docker_wasm_fixtures=[])
+        plan = dict(execution_profile='pr-fast', scope='targeted', fast_execution_version=1,
+                    ordinary_execution='inline', ordinary_fast_targets=[runtime],
+                    ordinary_partitions=['all'], test_policy_changed=False,
+                    oasis7_required_wasm_packages=[], ordinary_execution_contract=contract)
+        cases = (
+            (True, {}, True),
+            (False, {}, False),
+            (True, {'execution_profile': 'main-fast'}, False),
+            (True, {'scope': 'full'}, False),
+            (True, {'fast_execution_version': True}, False),
+            (True, {'ordinary_partitions': ['oasis7_runtime']}, False),
+            (True, {'ordinary_fast_targets': [runtime, inventory['world-state-lib']]}, False),
+            (True, {'ordinary_fast_targets': [runtime | {'target_kind': 'test'}]}, False),
+            (True, {'ordinary_fast_targets': [inventory['world-state-lib']],
+                    'oasis7_required_packages': ['oasis7_runtime', 'oasis7_world_state']}, False),
+            (True, {'test_policy_changed': True}, False),
+            (True, {'oasis7_required_wasm_packages': ['oasis7_world_state']}, False),
+            (True, {'ordinary_artifact_delivery_version': 1}, False),
+            (True, {'ordinary_execution_contract': None}, False),
+            *[(True, {'ordinary_execution_contract': contract | change}, False) for change in (
+                {'host_docker_partitions': ['all']}, {'deferred_host_docker_wasm_fixtures': ['builtin']},
+                {'candidate_container_eligible': False}, {'build_container_eligible': False},
+                {'mode': 'artifact-v2'})],
+        )
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            output = root / 'outputs'
+            for standard, overrides, expected in cases:
+                with self.subTest(standard=standard, overrides=overrides):
+                    raw = json.dumps(plan | overrides).encode()
+                    (root / 'selection.json').write_bytes(raw)
+                    output.unlink(missing_ok=True)
+                    result = subprocess.run(['bash', '-euo', 'pipefail', '-c', project],
+                        env=dict(os.environ, RUNNER_TEMP=temporary, GITHUB_OUTPUT=str(output),
+                                 STANDARD_PR_RUNNER=str(standard).lower()), text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    values = dict(line.split('=', 1) for line in output.read_text().splitlines())
+                    self.assertEqual(values['ordinary_runtime_fast_bundle_v1'], str(expected).lower())
+                    self.assertNotIn('ordinary_runtime_fast_bundle_v1', json.loads(values['plan']))
+                    self.assertEqual((root / 'selection.json').read_bytes(), raw)
+
+    def test_runtime_fast_bundle_uses_only_successful_candidate_and_no_inline_fallback(self):
+        def condition(job):
+            return re.search(r'^    if: (.*?)(?=^    [a-z-]+:|\Z)', JOBS[job], re.M | re.S)[1]
+
+        route = 'needs.select.outputs.ordinary_runtime_fast_bundle_v1'
+        values = {**INLINE_RUNTIME_PR_TIMEOUT_CONTEXT, 'github.ref': 'refs/pull/12/merge',
+                  'github.workflow_sha': 'workflow', 'github.sha': 'merge', 'inputs.run_mode': '',
+                  'needs.select.result': 'success', 'needs.select.outputs.trusted_source': 'false',
+                  'needs.select.outputs.run_oasis7_required': 'true',
+                  'fromJSON(needs.select.outputs.plan).ordinary_main_fast_cache_writer_version': None,
+                  'fromJSON(needs.select.outputs.plan).fast_plan_version': 1, route: 'true'}
+        candidate = condition('oasis7-test-build-candidate')
+        trusted = condition('oasis7-test-build-trusted')
+        consumer = condition('oasis7-required')
+        self.assertTrue(effective_job_condition(candidate, values, []))
+        self.assertFalse(effective_job_condition(trusted, values, []))
+        self.assertFalse(effective_job_condition(candidate, values | {route: 'false'}, []))
+        preflight_failed = values | {'needs.fast-preflight.result': 'failure'}
+        self.assertFalse(effective_job_condition(candidate, preflight_failed, []))
+        for cand, main in itertools.product(('success', 'skipped', 'failure', 'cancelled'), repeat=2):
+            outcomes = {'needs.oasis7-test-build-candidate.result': cand,
+                        'needs.oasis7-test-build-trusted.result': main}
+            with self.subTest(candidate=cand, trusted=main):
+                self.assertEqual(effective_job_condition(consumer, values | outcomes, []),
+                                 (cand, main) == ('success', 'skipped'))
+                self.assertFalse(effective_job_condition(consumer, preflight_failed | outcomes, []))
+                self.assertEqual(effective_job_condition(consumer, values | outcomes | {route: 'false'}, []),
+                                 (cand, main) == ('skipped', 'skipped'))
+        delivery = values | {'fromJSON(needs.select.outputs.plan).ordinary_artifact_delivery_version': None}
+        steps = [step for step in self.steps('oasis7-required') if
+                 'name: native-tests-${{ github.sha }}' in step or 'name: Unpack native executables' in step]
+        self.assertEqual(len(steps), 2)
+        for step in steps:
+            self.assertTrue(effective_job_condition(self.condition(step), delivery, []))
+            self.assertFalse(effective_job_condition(self.condition(step), delivery, ['failure']))
+        command = next(step for step in self.steps('oasis7-required') if 'name: Execute selected group\n' in step)
+        self.assertIn("|| " + route + " == 'true') && format('{0}/native-tests', runner.temp)", command)
 
     def test_host_ordinary_step_has_one_execution_and_bounds_only_its_new_phase(self):
         spec = importlib.util.spec_from_file_location('ci_test_artifacts_timeout_check', ROOT / 'scripts/ci-test-artifacts.py')
