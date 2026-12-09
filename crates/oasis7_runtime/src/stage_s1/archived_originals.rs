@@ -4,7 +4,7 @@ use super::{
     archived_wal_scan::{ArchivedWalLink, ArchivedWalSegment, scan_archived_wal_segment_linked},
 };
 use oasis7_cas::{
-    LocalCasStore, archive_manifest::ArchiveSegmentV1,
+    CheckpointReadBudget, LocalCasStore, archive_manifest::ArchiveSegmentV1,
     cold_wal_bundle::stream_retained_cold_wal_bundle,
 };
 use oasis7_formal_protocol::incremental_execution::{ExecutionError, RootSetV1};
@@ -81,13 +81,18 @@ pub fn scan_archived_originals<C: FnMut() -> bool>(
     let end = usize::try_from(*selection.segments.end())
         .map_err(|_| invalid("archive original segment index"))?;
     let memory = ctx.memory_budget().clone();
-    let manifest = store.read_paid_retained_archive_manifest(
+    let manifest = store.read_metered_retained_archive_manifest(
         selection.pin_scope,
         selection.wal_scope.scope_digest(),
         selection.manifest_cid,
         selection.maximum_segments,
         &memory,
-        work.physical_bytes,
+        CheckpointReadBudget {
+            physical_bytes: work.physical_bytes,
+            charge_work: &mut |visits, bytes| {
+                ctx.charge_work(visits, bytes).map_err(io::Error::other)
+            },
+        },
     )?;
     let segments = manifest
         .segments()
