@@ -454,6 +454,66 @@ class OrdinaryRuntimeLibtestBuildTests(unittest.TestCase):
         'OASIS7_FORBID_ORDINARY_DOCKER_WASM': '1',
     }
 
+    def test_exact_fast_runtime_bundle_keeps_live_harness_and_original_plan(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            (root / 'src').mkdir()
+            (root / 'Cargo.toml').write_text('[package]\nname="oasis7_runtime"\nversion="0.1.0"\nedition="2021"\n')
+            (root / 'src/lib.rs').write_text('#[test] fn selected_case() {}\n#[test] fn additional_original_case() {}\n')
+            (root / '.gitignore').write_text('target/\nbundle/\nconsumer/\n*.tar.gz\n')
+            (root / 'scripts').mkdir()
+            config = root / 'scripts/ci-formal-process-suites.json'
+            config.write_text('{}')
+            subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=root, check=True)
+            for command in (['git', 'init', '-q'], ['git', 'add', '.'],
+                            ['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                             'commit', '-qm', 'fixture']):
+                subprocess.run(command, cwd=root, check=True)
+            sha = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip()
+            target = fast_target(package='oasis7_runtime', target_kind='lib', target_name='oasis7_runtime',
+                                 features=[], cases=['selected_case'])
+            selected = inline_execution_selection() | dict(
+                ordinary_fast_targets=[target], ordinary_partitions=['all'], ordinary_partition_version=1,
+                ordinary_clippy_group='rust_baseline', groups=['baseline', 'rust_baseline', 'oasis7_required'],
+                oasis7_required_packages=['oasis7_runtime'], oasis7_required_wasm_packages=[],
+                source_sha=sha, tested_sha=sha, policy_sha=sha, architecture=dict(source=sha, tested=sha))
+            bundle, archive, consumer = root / 'bundle', root / 'native-tests.tar.gz', root / 'consumer'
+            with patch.object(artifacts, 'ROOT', root), patch.object(artifacts, 'CONFIG', config), \
+                 patch.dict(os.environ, SOURCE_SHA=sha, GITHUB_RUN_ID='12345'):
+                artifacts.build(bundle, 'ordinary', plan=selected)
+                artifacts.pack(bundle, archive, suite='ordinary', plan=selected)
+                consumer.mkdir()
+                with tarfile.open(archive) as compressed:
+                    compressed.extractall(consumer, filter='data')
+                artifacts.execute(bundle, 'ordinary', root / 'direct.jsonl', plan=selected)
+                blocked = root / 'no-compiler'
+                blocked.mkdir()
+                for name in ('cargo', 'rustc', 'rustup'):
+                    executable = blocked / name
+                    executable.write_text('#!/bin/sh\nexit 91\n')
+                    executable.chmod(0o755)
+                with patch.dict(os.environ, PATH=str(blocked) + os.pathsep + os.environ['PATH']):
+                    artifacts.execute(consumer, 'ordinary', root / 'downloaded.jsonl', plan=selected)
+                receipts = [json.loads((root / f'{kind}.jsonl').read_text())
+                            for kind in ('direct', 'downloaded')]
+                self.assertTrue(all(r['passed'] and r['count_ok'] and r['expected_count'] == 2 for r in receipts))
+                self.assertEqual(receipts[0]['test_name'], receipts[1]['test_name'])
+                for field in ('source_sha', 'tested_sha', 'policy_sha'):
+                    with self.subTest(field=field), self.assertRaisesRegex(ValueError, 'identity|execution plan'):
+                        artifacts.load(consumer, 'ordinary', plan=selected | {field: 'f' * 40})
+                with self.assertRaisesRegex(ValueError, 'execution plan'):
+                    artifacts.load(consumer, 'ordinary', plan=selected | {
+                        'ordinary_fast_targets': [target | {'cases': ['additional_original_case']}]})
+                with patch.dict(os.environ, GITHUB_RUN_ID='54321'), \
+                     self.assertRaisesRegex(ValueError, 'artifact identity mismatch: producer_run_id'):
+                    artifacts.load(consumer, 'ordinary', plan=selected)
+                manifest = json.loads((consumer / 'manifest.json').read_text())
+                executable, = manifest['included_binaries']
+                with (consumer / manifest['binaries'][executable]['path']).open('ab') as file:
+                    file.write(b'corrupt-download')
+                with self.assertRaisesRegex(ValueError, 'sha256|corrupt|invalid|digest'):
+                    artifacts.load(consumer, 'ordinary', plan=selected)
+
     def test_only_explicit_required_runtime_libtest_on_standard_candidate_is_limited(self):
         required = ['oasis7_runtime/test_tier_required']
         runtime = ['-p', 'oasis7_runtime']
