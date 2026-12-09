@@ -145,7 +145,7 @@ fn passive_contract_stock_does_not_shadow_a_later_original_actor_touch() {
             hot.append_event(body, Some(CausedBy::Action(front.original.id)))
                 .unwrap();
             frame
-                .publish_economic_contract(&front, settled, &[], MAX)
+                .publish_economic_contract(&front, settled, MAX)
                 .unwrap()
                 .unwrap();
             let stage = frame.commands.stage.as_ref().unwrap();
@@ -244,7 +244,13 @@ fn assert_contract_stock_refusal(intervening_fee: bool) {
                 stocks: fields.agent_resources,
             };
             let (body, mut writes) = frame
-                .prepare_contract_result(&front.original, &[], Some(source), MAX, |_, _| Ok(true))
+                .prepare_contract_result(
+                    &front.original,
+                    ContractOrganizationSource::Detached(&[]),
+                    Some(source),
+                    MAX,
+                    |_, _| Ok(true),
+                )
                 .unwrap()
                 .unwrap();
             assert!(matches!(

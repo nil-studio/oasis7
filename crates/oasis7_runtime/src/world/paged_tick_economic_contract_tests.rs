@@ -12,6 +12,8 @@ use oasis7_agent_api::world_action::GeoPos;
 use oasis7_world_state::agent_state::AgentState;
 use std::{cell::Cell, collections::BTreeSet};
 
+#[path = "paged_tick_economic_contract_organization_tests.rs"]
+mod organization_tests;
 #[path = "paged_tick_economic_contract_stock_tests.rs"]
 mod stock_tests;
 use stock_tests::{charge_contract_module, install_contract_module_fixture};
@@ -875,12 +877,15 @@ fn paid_selected_contract_result_and_treasury_follow_the_native_fifo() {
                 hot.append_action_accepted_event(&front.original).unwrap();
                 let expected_index = hot.journal.events.len();
                 let expected_id = hot.append_event(body, cause).unwrap();
-                let (actual, _) = frame
-                    .publish_economic_contract(&front, settled, &[], MAX)
+                let mut pending = Some(settled);
+                let mut actual = frame
+                    .dispatch_settled_action(&front, &mut pending, MAX)
                     .unwrap()
                     .unwrap();
-                assert_eq!(actual.index, expected_index);
-                assert_eq!(actual.id, expected_id);
+                assert!(pending.is_none());
+                assert_eq!(actual.has_replacement(), index == 0);
+                assert_eq!(actual.result().index, expected_index);
+                assert_eq!(actual.result().id, expected_id);
                 assert_eq!(
                     frame
                         .commands
@@ -890,6 +895,22 @@ fn paid_selected_contract_result_and_treasury_follow_the_native_fifo() {
                         .indexed_lifecycle_fields_for_test()
                         .2,
                     hot.journal.events.as_slice()
+                );
+                let prefix = || super::super::rule_frame::TickRulePrefix {
+                    treasury: &treasury,
+                    read_reducer_state: &no_reducer,
+                };
+                assert_eq!(
+                    frame
+                        .run_settled_pre_post_events(&front, &mut actual, prefix(), &mut worker, MAX)
+                        .unwrap_or_else(|_| panic!("native Contract PostEvent")),
+                    0
+                );
+                assert_eq!(
+                    frame
+                        .run_settled_post_action(&front, actual, prefix(), &mut worker, MAX)
+                        .unwrap_or_else(|_| panic!("native Contract PostAction")),
+                    0
                 );
             }
             let balance = hot.state.resources[&ResourceKind::Electricity];

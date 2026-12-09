@@ -203,6 +203,11 @@ where
                         SettledEventRoutes::Material(published.reroute.map(|event| event.index));
                     (published.result, published.origin)
                 }),
+            Action::OpenEconomicContract { .. }
+            | Action::AcceptEconomicContract { .. }
+            | Action::SettleEconomicContract { .. } => {
+                self.publish_economic_contract(front, settled, maximum)?
+            }
             _ => {
                 *pending = Some(settled);
                 return Ok(None);
