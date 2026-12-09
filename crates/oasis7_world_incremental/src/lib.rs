@@ -49,6 +49,8 @@ pub mod incremental_cognition_lifecycle_qualification_v2;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_cognition_lifecycle_row_v2;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod incremental_cognition_proof_binding;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_cognition_read;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod incremental_delivery_cursor;
