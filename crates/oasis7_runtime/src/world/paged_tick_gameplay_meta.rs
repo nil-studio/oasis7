@@ -217,6 +217,8 @@ where
             .len()
             .checked_add(usize::from(pending.is_none()))
             .ok_or_else(invalid)?;
+        // Apply removes the existing entry and then inserts its paid replacement.
+        pay_lookup(rows.updates.len(), grant.target, ctx)?;
         pay_lookup(next_count, grant.target, ctx)?;
         let growth = MapGrowth::prepare::<String, Update<MetaProgressState>, C>(
             next_count,
