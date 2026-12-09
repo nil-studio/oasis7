@@ -16,6 +16,15 @@ pub enum WalFence<'a> {
     Fenced(&'a EpochFencedSequencer, u64),
 }
 impl WalFence<'_> {
+    pub(super) fn binding_check_work(&self) -> (u64, u64) {
+        // Permit validation reads the binding once. The epoch lock also
+        // verifies the binding and reads the lease before granting a permit.
+        match self {
+            Self::Local(lock) => (32, lock.binding_record_bytes()),
+            Self::Fenced(lock, _) => (64, 2 * lock.binding_record_bytes() + 32),
+        }
+    }
+
     pub(super) fn run<T>(
         &self,
         action: impl FnOnce(WalWritePermit<'_>) -> io::Result<T>,
@@ -348,10 +357,7 @@ impl AnchoredWriter {
         // lease read when acquiring an epoch permit. The binding buffer and
         // native identity bytes are fixed stack storage. Separately bound
         // namespace and metadata visits for permit and live-file verification.
-        let (fence_visits, fence_bytes) = match &fence {
-            WalFence::Local(lock) => (32, lock.binding_record_bytes()),
-            WalFence::Fenced(lock, _) => (64, 2 * lock.binding_record_bytes() + 32),
-        };
+        let (fence_visits, fence_bytes) = fence.binding_check_work();
         work(
             32 + fence_visits,
             fence_bytes + INVENTORY_LEN as u64 + PREFIX_LEN,

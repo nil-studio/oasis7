@@ -9,6 +9,9 @@ use oasis7_runtime::stage_s1::{
 use oasis7_world_state::control_page_cbor::{ControlPageContext, ControlPageError};
 use std::path::Path;
 
+#[path = "stage_s1_intent_history.rs"]
+mod history;
+
 pub(crate) enum IntentPath {
     /// Only this outcome lends the actual signed blob references to CAS.
     Fresh { commit_tick: u64 },

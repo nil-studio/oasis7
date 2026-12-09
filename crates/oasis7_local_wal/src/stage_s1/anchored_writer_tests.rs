@@ -572,7 +572,7 @@ fn prepared_original_appends_the_legacy_bytes_and_replays_the_durable_guard() {
             &memory,
             &mut AnchorRecoveryWork {
                 frames: 1,
-                metadata_ops: 20,
+                metadata_ops: 256,
                 bytes: 1 << 20,
             },
             WalFence::Local(&fixture.lock),
