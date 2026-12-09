@@ -63,10 +63,16 @@ class NetworkSourceContract(unittest.TestCase):
         if ring.is_dir():
             expected_vendor.add(ring.name)
             manifest = tomllib.loads((ring / "Cargo.toml").read_text())
-            self.assertEqual((manifest["package"]["name"], manifest["package"]["version"],
-                              manifest["package"]["links"]), ("ring", "0.17.14", "ring_core_0_17_14_"))
+            self.assertIn((manifest["package"]["name"], manifest["package"]["version"],
+                           manifest["package"]["links"]), {
+                ("ring", "0.17.14", "ring_core_0_17_14_"),
+                ("oasis7_ring_rsa", "0.17.14", "oasis7_ring_rsa_core_0_17_14_"),
+            })
+            self.assertEqual(manifest["lib"]["name"], "ring")
+            self.assertFalse(any(pkg["name"] == "oasis7_ring_rsa" for pkg in lock["package"]))
             self.assertIn("vendor/ring-0.17.14", root["workspace"]["exclude"])
-            self.assertFalse(any("ring" in patches for patches in root["patch"].values()))
+            self.assertFalse(any({"ring", "oasis7_ring_rsa"} & patches.keys()
+                                 for patches in root["patch"].values()))
             ring_lock = [pkg for pkg in lock["package"] if pkg["name"] == "ring" and pkg["version"] == "0.17.14"]
             self.assertEqual(len(ring_lock), 1)
             self.assertEqual(ring_lock[0]["source"], "registry+https://github.com/rust-lang/crates.io-index")

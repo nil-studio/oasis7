@@ -133,6 +133,23 @@ def effective_job_condition(condition, values, ancestor_results, *, cancelled=Fa
                      {'contains': lambda collection, item: item in collection}))
 
 
+INLINE_RUNTIME_PR_TIMEOUT_CONTEXT = {
+    'github.event_name': 'pull_request',
+    'github.event.pull_request.head.repo.full_name': 'nil-studio/oasis7',
+    'github.repository': 'nil-studio/oasis7',
+    'github.event.pull_request.labels.*.name': [],
+    'fromJSON(needs.select.outputs.plan).execution_profile': 'pr-fast',
+    'fromJSON(needs.select.outputs.plan).scope': 'targeted',
+    'fromJSON(needs.select.outputs.plan).fast_execution_version': 1,
+    'fromJSON(needs.select.outputs.plan).ordinary_execution': 'inline',
+    'needs.select.outputs.ordinary_runtime_lib_selected': 'true',
+    'fromJSON(needs.select.outputs.plan).test_policy_changed': False,
+    'fromJSON(needs.select.outputs.ordinary_host_docker_partitions)': [],
+    'needs.select.outputs.ordinary_deferred_wasm_fixtures': '[]',
+    'matrix.partition': 'all',
+}
+
+
 class WorkflowCorePart11(unittest.TestCase):
     def steps(self, name):
         return re.findall(r'^      - .*?(?=^      - |\Z)', JOBS[name], re.M | re.S)
@@ -247,6 +264,28 @@ class WorkflowCorePart11(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
+    def ordinary_timeout_minutes(self, raw_expr, bindings):
+        expr = raw_expr.strip()
+        self.assertTrue(expr.startswith('${{') and expr.endswith('}}'), raw_expr)
+        expr = expr[3:-2].strip()
+        expr = re.sub(r"fromJSON\('([^']+)'\)", lambda m: repr(json.loads(m.group(1))), expr)
+        for token, value in sorted(bindings.items(), key=lambda item: -len(item[0])):
+            expr = expr.replace(token, repr(value))
+        expr = re.sub(r'\btrue\b', 'True', expr.replace('&&', ' and ').replace('||', ' or '))
+        expr = re.sub(r'\bfalse\b', 'False', expr)
+        expr = re.sub(r'!(?!=)', 'not ', expr)
+        tree = ast.parse(expr, mode='eval')
+        self.assertTrue(all(isinstance(n, (
+            ast.Expression, ast.BoolOp, ast.And, ast.Or, ast.UnaryOp, ast.Not,
+            ast.Compare, ast.Eq, ast.NotEq, ast.Call, ast.Name, ast.Load,
+            ast.Constant, ast.List,
+        )) for n in ast.walk(tree)), expr)
+        actual = eval(compile(tree, '<oasis7-required-timeout>', 'eval'),
+                      {'__builtins__': {}}, {'contains': lambda col, item: item in col})
+        self.assertIs(type(actual), int)
+        self.assertGreater(actual, 0)
+        return actual
+
     def test_heavy_pr_jobs_declare_bounded_fallback_timeout_minutes(self):
         expected_limits = {
             '.github/workflows/rust.yml': {
@@ -296,28 +335,6 @@ class WorkflowCorePart11(unittest.TestCase):
                     self.assertGreater(actual, 0)
                     self.assertLessEqual(actual, max_minutes)
 
-        def eval_timeout_expr(raw_expr, bindings):
-            expr = raw_expr.strip()
-            self.assertTrue(expr.startswith('${{') and expr.endswith('}}'), raw_expr)
-            expr = expr[3:-2].strip()
-            expr = re.sub(r"fromJSON\('([^']+)'\)", lambda m: repr(json.loads(m.group(1))), expr)
-            for token, value in sorted(bindings.items(), key=lambda item: -len(item[0])):
-                expr = expr.replace(token, repr(value))
-            expr = re.sub(r'\btrue\b', 'True', expr.replace('&&', ' and ').replace('||', ' or '))
-            expr = re.sub(r'\bfalse\b', 'False', expr)
-            expr = re.sub(r'!(?!=)', 'not ', expr)
-            tree = ast.parse(expr, mode='eval')
-            self.assertTrue(all(isinstance(n, (
-                ast.Expression, ast.BoolOp, ast.And, ast.Or, ast.UnaryOp, ast.Not,
-                ast.Compare, ast.Eq, ast.NotEq, ast.Call, ast.Name, ast.Load,
-                ast.Constant, ast.List,
-            )) for n in ast.walk(tree)), expr)
-            actual = eval(compile(tree, '<oasis7-required-timeout>', 'eval'),
-                          {'__builtins__': {}}, {'contains': lambda col, item: item in col})
-            self.assertIs(type(actual), int)
-            self.assertGreater(actual, 0)
-            return actual
-
         evaluated_by_wf = {}
         for rel_path, has_host_docker in (
             ('.github/workflows/rust.yml', True),
@@ -346,13 +363,15 @@ class WorkflowCorePart11(unittest.TestCase):
                 deferred_cases,
             ):
                 values = {
+                    **INLINE_RUNTIME_PR_TIMEOUT_CONTEXT,
+                    'github.event_name': 'push',
                     'fromJSON(needs.select.outputs.plan).ordinary_execution': execution,
                     'fromJSON(needs.select.outputs.plan).test_policy_changed': policy_changed,
                     'needs.select.outputs.ordinary_deferred_wasm_fixtures': deferred,
                     'matrix.partition': owner,
                     'fromJSON(needs.select.outputs.ordinary_host_docker_partitions)': host_parts,
                 }
-                actual = eval_timeout_expr(expr_match.group(1), values)
+                actual = self.ordinary_timeout_minutes(expr_match.group(1), values)
                 cold_native_fallback = (
                     owner in ('native-0', 'native-1', 'native-2', 'native-3')
                     and (policy_changed is not False
@@ -378,6 +397,78 @@ class WorkflowCorePart11(unittest.TestCase):
             for ctx, pr_minutes in evaluated_by_wf['.github/workflows/rust.yml'].items():
                 self.assertGreaterEqual(evaluated_by_wf['.github/workflows/rust-full.yml'][ctx], pr_minutes, ctx)
 
+    def test_only_standard_inline_runtime_pr_all_has_cold_start_job_headroom(self):
+        job = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text())['oasis7-required']
+        plain = next(step for step in re.findall(r'^      - .*?(?=^      - |\Z)', job, re.M | re.S)
+                     if 'name: Execute selected group\n' in step)
+        self.assertNotIn('timeout-minutes:', plain)
+        expr = re.search(r'^    timeout-minutes:\s*(\$\{\{.+?\}\})\s*$', job, re.M)[1]
+
+        def budget(overrides):
+            bindings = {**INLINE_RUNTIME_PR_TIMEOUT_CONTEXT, **overrides}
+            return self.ordinary_timeout_minutes(expr, bindings)
+
+        self.assertEqual(budget({}), 70)
+        self.assertEqual(budget({
+            'github.event.pull_request.head.repo.full_name': 'contributor/oasis7',
+            'github.event.pull_request.labels.*.name': ['ci-priority'],
+        }), 70)
+        for field, value in (
+            ('github.event_name', 'push'),
+            ('github.event.pull_request.labels.*.name', ['ci-priority']),
+            ('fromJSON(needs.select.outputs.plan).execution_profile', 'candidate-full'),
+            ('fromJSON(needs.select.outputs.plan).scope', 'full'),
+            ('fromJSON(needs.select.outputs.plan).fast_execution_version', None),
+            ('fromJSON(needs.select.outputs.plan).ordinary_execution', 'artifact'),
+            ('needs.select.outputs.ordinary_runtime_lib_selected', 'false'),
+            ('fromJSON(needs.select.outputs.ordinary_host_docker_partitions)', ['all']),
+            ('matrix.partition', 'runtime'),
+        ):
+            with self.subTest(field=field, value=value):
+                self.assertEqual(budget({field: value}), 50)
+
+    def test_cold_runtime_headroom_selects_the_actual_trusted_lib_not_reverse_owners(self):
+        select = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text())['select']
+        output_binding = 'ordinary_runtime_lib_selected: ' + '$' + '{{ steps.workflow-plan.outputs.ordinary_runtime_lib_selected }}'
+        self.assertIn(output_binding, select)
+        project = workflow_step_script(select, 'Publish workflow scheduling projection')
+        inventory = json.loads((ROOT / 'scripts/ci-required-scope.json').read_text())['ordinary_fast_targets']
+        runtime_lib = inventory['runtime-lib']
+        integration = dict(package='oasis7_runtime', target_kind='test', target_name='incremental_full_scales')
+        runner_token = 'needs.select.outputs.ordinary_runtime_lib_selected'
+        cases = (
+            ([runtime_lib], True),
+            ([inventory['world-state-lib'], runtime_lib], True),
+            ([inventory['world-state-lib']], False),
+            ([integration], False),
+            ([runtime_lib | {'target_kind': 'test'}], False),
+            ([runtime_lib | {'package': 'another_package'}], False),
+            ([], False),
+            (None, False),
+        )
+        job = workflow_jobs((ROOT / '.github/workflows/rust.yml').read_text())['oasis7-required']
+        expr = re.search(r'^    timeout-minutes:\s*(\$\{\{.+?\}\})\s*$', job, re.M)[1]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / 'outputs'
+            for targets, selected in cases:
+                with self.subTest(targets=targets):
+                    plan = {'oasis7_required_packages': ['oasis7_runtime', 'oasis7_world_state']}
+                    if targets is not None:
+                        plan['ordinary_fast_targets'] = targets
+                    (root / 'selection.json').write_text(json.dumps(plan))
+                    output.unlink(missing_ok=True)
+                    result = subprocess.run(['bash', '-euo', 'pipefail', '-c', project],
+                                            env=dict(os.environ, RUNNER_TEMP=directory, GITHUB_OUTPUT=str(output)),
+                                            text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    values = dict(row.split('=', 1) for row in output.read_text().splitlines())
+                    self.assertNotIn('ordinary_fast_targets', json.loads(values['plan']))
+                    actual = self.ordinary_timeout_minutes(expr, {
+                        **INLINE_RUNTIME_PR_TIMEOUT_CONTEXT, runner_token: values['ordinary_runtime_lib_selected'],
+                    })
+                    self.assertEqual(actual, 70 if selected else 50)
+
     def test_host_ordinary_step_has_one_execution_and_bounds_only_its_new_phase(self):
         spec = importlib.util.spec_from_file_location('ci_test_artifacts_timeout_check', ROOT / 'scripts/ci-test-artifacts.py')
         artifacts = importlib.util.module_from_spec(spec)
@@ -402,16 +493,6 @@ class WorkflowCorePart11(unittest.TestCase):
             formal_minutes = int(re.search(r'^    timeout-minutes:\s*(\d+)\s*$', formal_job, re.M).group(1))
             self.assertLess(artifacts.FORMAL_PROCESS_HARNESS_TIMEOUT_SECONDS, formal_minutes * 60)
 
-        def eval_expr(raw_expr, bindings):
-            expr = raw_expr.strip()[3:-2].strip()
-            expr = re.sub(r"fromJSON\('([^']+)'\)", lambda m: repr(json.loads(m.group(1))), expr)
-            for token, value in sorted(bindings.items(), key=lambda item: -len(item[0])):
-                expr = expr.replace(token, repr(value))
-            expr = re.sub(r'\btrue\b', 'True', expr.replace('&&', ' and ').replace('||', ' or '))
-            expr = re.sub(r'\bfalse\b', 'False', expr)
-            expr = re.sub(r'!(?!=)', 'not ', expr)
-            return eval(expr, {'__builtins__': {}}, {'contains': lambda col, item: item in col})
-
         for execution, host_parts, policy_changed, deferred, owner in itertools.product(
             ('artifact', 'inline'),
             ([], ['native-0'], ['native-0', 'native-1', 'native-2', 'native-3']),
@@ -429,6 +510,7 @@ class WorkflowCorePart11(unittest.TestCase):
                 },
             }
             bindings = {
+                **INLINE_RUNTIME_PR_TIMEOUT_CONTEXT,
                 'fromJSON(needs.select.outputs.plan).ordinary_execution': execution,
                 'fromJSON(needs.select.outputs.plan).test_policy_changed': policy_changed,
                 'needs.select.outputs.ordinary_deferred_wasm_fixtures': deferred,
@@ -436,12 +518,12 @@ class WorkflowCorePart11(unittest.TestCase):
                 'matrix.partition': owner,
             }
             inner_seconds = artifacts.ordinary_harness_timeout_seconds(plan, owner, {'features': ['test_tier_required']})
-            job_minutes = eval_expr(job_expr, bindings)
+            job_minutes = self.ordinary_timeout_minutes(job_expr, bindings)
             with self.subTest(execution=execution, host_parts=host_parts,
                               policy_changed=policy_changed, deferred=deferred, owner=owner):
                 self.assertLess(inner_seconds, job_minutes * 60)
                 if owner in host_parts:
-                    step_minutes = eval_expr(step_expr, bindings)
+                    step_minutes = self.ordinary_timeout_minutes(step_expr, bindings)
                     cold = (
                         execution == 'inline'
                         or policy_changed is not False

@@ -95,6 +95,7 @@ class PrBoundaryGateTests(unittest.TestCase):
             "MAX_LOC_CUTOVER",
             "MAX_LOC_BUGFIX",
             "MAX_LOC_CHORE",
+            "OASIS7_CI_CONTROL_PLANE_LOCK_MODE",
         ):
             env.pop(key, None)
         env.update(getattr(self, "scenario_limits", {}))
@@ -953,6 +954,7 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
             "PR_LABELS",
             "PR_AUTHOR",
             "MAX_LOC_CI_RELEASE",
+            "OASIS7_CI_CONTROL_PLANE_LOCK_MODE",
         ):
             env.pop(key, None)
         if env_overrides:
@@ -1901,6 +1903,495 @@ class CiReleaseBoundaryAndAdmissionTests(unittest.TestCase):
             self.repo / "third_party/oasis7-ci/RELEASE_MANIFEST.json",
         )
         self.assertTrue(any("symlink component" in e for e in errs_sym), errs_sym)
+
+
+from ci_baseline.v0_manifest import FROZEN_V0_CONTROL_PATHS  # noqa: E402
+
+_CANONICAL_POLICY_TOML = (
+    'ci_version = "0.1.0"\ncarrier_kind = "rust-cli-v1"\n\n'
+    f'[images]\nci_runtime = "{_IMAGE_RUNTIME}"\nci_rust_build = "{_IMAGE_BUILD}"\n\n'
+    "[static_topology_projection]\n"
+    'checkout_action = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"\n'
+    'rust_cache_action = "Swatinem/rust-cache@779680da715d629ac1d338a641029a2f4372abb5"\n'
+    'default_runner = "ubuntu-24.04"\ncandidate_cache_mode = "read-only"\nfull_schedule_cron = "17 */4 * * *"\n\n'
+    "[static_topology_projection.preflight]\n"
+    'job_id = "fast-preflight"\nrunner = "ubuntu-24.04"\nimage_role = "ci_runtime"\n'
+    "timeout_pr_minutes = 5\ntimeout_full_minutes = 10\nuses_rust_cache = true\n"
+    'command = "oasis7-ci verify-workflows --check"\n\n'
+    "[routing]\ndocs_only_fast_exit = true\nmax_shard_slots = 4\n\n"
+    "[feature_flags]\nshadow_reconcile = false\n\n"
+    "[[transition_flags]]\n"
+    'flag = "topology_shadow_v1"\ntarget_version = "0.2.0"\nretire_by_version = "0.4.0"\nintroduced_pr = 8985\n\n'
+    "[package_overrides.oasis7_proto]\ncost_weight = 2\nserial_timing_pool = false\n"
+)
+
+
+class CiControlPlaneLockTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.repo = Path(self.temp_dir.name) / "repo"
+        self.repo.mkdir()
+        self.git("init", "-b", "main")
+        self.git("config", "user.name", "Test User")
+        self.git("config", "user.email", "test@example.com")
+        seed_files = {
+            "Cargo.toml": '[workspace]\nmembers = ["crates/oasis7_proto", "crates/oasis7_simulator"]\nexclude = ["tools/oasis7-ci"]\n',
+            "crates/oasis7_proto/Cargo.toml": '[package]\nname = "oasis7_proto"\n',
+            "crates/oasis7_proto/src/lib.rs": "pub fn proto_v1() {}\n",
+            "crates/oasis7_simulator/Cargo.toml": '[package]\nname = "oasis7_simulator"\n',
+            "crates/oasis7_simulator/src/lib.rs": "pub fn sim_v1() {}\n",
+            "tools/oasis7-ci/Cargo.toml": '[package]\nname = "oasis7-ci"\n',
+            "tools/oasis7-ci/src/lib.rs": "pub fn engine_v1() {}\n",
+            ".github/workflows/rust.yml": "# generated rust v1\n",
+            ".github/workflows/rust-full.yml": "# generated rust-full v1\n",
+            ".github/workflows/rust-cache.yml": "# non-generated cache workflow\n",
+            ".github/workflows/_reusable-rust-ordinary-builds.yml": "# reusable workflow\n",
+            ".github/actions/setup/action.yml": "name: setup\n",
+            ".github/workflows/pr-boundary-gate.yml": WORKFLOW.read_text(encoding="utf-8"),
+            "ci/policy.toml": _CANONICAL_POLICY_TOML,
+            "docker/ci-base/Dockerfile": "FROM ubuntu:24.04\n",
+            "third_party/oasis7-ci/RELEASE_MANIFEST.json": '{"ci_version":"0.1.0"}\n',
+            "scripts/ci_engine/shard_scheduler.py": "# engine\n",
+            "scripts/governance/ci_admission/release_admission.py": "# admission\n",
+            "scripts/governance/ci_launcher/oasis7_ci_launcher.py": "# l0 trusted launcher\n",
+            "scripts/governance/ci_baseline/v0_manifest.py": "# v0 manifest\n",
+            "scripts/check-pr-boundaries.sh": SCRIPT.read_text(encoding="utf-8"),
+            "scripts/governance/pr-boundary-limits.sh": (ROOT / "scripts/governance/pr-boundary-limits.sh").read_text(encoding="utf-8"),
+        }
+        for rel, body in seed_files.items():
+            self.write(rel, body)
+        for rel in FROZEN_V0_CONTROL_PATHS:
+            self.write(rel, f"# frozen baseline: {rel}\n")
+        self.git("add", ".")
+        self.git("commit", "-m", "chore: seed repository with 5 CI control-plane surfaces")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def tearDown(self) -> None:
+        self.temp_dir.cleanup()
+
+    def git(self, *args: str) -> str:
+        return subprocess.run(["git", *args], cwd=self.repo, check=True, text=True, capture_output=True).stdout.strip()
+
+    def write(self, rel_path: str, content: str) -> Path:
+        target = self.repo / rel_path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+        return target
+
+    def _commit_branch(self, branch: str, files: dict[str, str], msg: str = "chore: test change") -> None:
+        self.git("checkout", "main")
+        self.git("checkout", "-b", branch)
+        for rel, body in files.items():
+            self.write(rel, body)
+        self.git("add", ".")
+        self.git("commit", "-m", msg)
+
+    def run_gate(
+        self, *cli_args: str, env_overrides: dict[str, str] | None = None, gate_script: Path | None = None
+    ) -> subprocess.CompletedProcess[str]:
+        env = dict(os.environ)
+        for key in (
+            "GITHUB_ACTIONS", "BASE_REF", "HEAD_REF", "PR_TITLE", "PR_BODY",
+            "PR_LABELS", "PR_AUTHOR", "OASIS7_CI_CONTROL_PLANE_LOCK_MODE",
+        ):
+            env.pop(key, None)
+        if env_overrides:
+            env.update(env_overrides)
+        return subprocess.run(
+            ["bash", str(gate_script or SCRIPT), *cli_args], cwd=self.repo, env=env, text=True, capture_output=True
+        )
+
+    def test_1_default_mode_is_advisory_and_row4_assets_are_slice_differentiated(self) -> None:
+        limits_text = (ROOT / "scripts/governance/pr-boundary-limits.sh").read_text(encoding="utf-8")
+        self.assertRegex(
+            limits_text,
+            r'(?m)^CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="advisory"$',
+            "Phase 4 Step 4.1 safety invariant: default lock mode MUST be locked to 'advisory'",
+        )
+
+        # 1. Ordinary Dark / Adapter / Bugfix business crate PRs & Chore Row-4 CI engineering PRs -> 0 advisories
+        clean_cases = (
+            ("Dark", "crates/oasis7_proto/src/lib.rs", "pub fn proto_v2() {}\n", "oasis7_proto"),
+            ("Adapter", "crates/oasis7_simulator/src/lib.rs", "pub fn sim_v2() {}\n", "oasis7_simulator"),
+            ("Bugfix", "crates/oasis7_proto/Cargo.toml", '[package]\nname = "oasis7_proto"\n\n[package.metadata.ci]\ncost_weight = 3\n', "oasis7_proto"),
+            ("Docs", "doc/testing/note.md", "# Note\n", "none"),
+            ("Chore", "tools/oasis7-ci/src/lib.rs", "pub fn engine_v2() {}\n", "none"),
+            ("Chore", ".github/workflows/rust-cache.yml", "# updated cache maintenance\n", "none"),
+            ("Chore", ".github/workflows/_reusable-rust-ordinary-builds.yml", "# updated reusable\n", "none"),
+            ("Chore", ".github/actions/setup/action.yml", "name: setup-v2\n", "none"),
+            ("Chore", "scripts/governance/ci_baseline/cost_telemetry.py", "# telemetry helper\n", "none"),
+        )
+        for idx, (slice_type, rel_path, content, allowed) in enumerate(clean_cases):
+            with self.subTest(slice_type=slice_type, rel_path=rel_path):
+                self._commit_branch(f"task/clean-{idx}", {rel_path: content})
+                for env_ov, expected_mode in ((None, "advisory"), ({"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"}, "blocking")):
+                    res = self.run_gate("--slice", slice_type, "--allowed-crates", allowed, env_overrides=env_ov)
+                    self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                    self.assertNotIn("[ADVISORY][CI-CONTROL-PLANE-LOCK]", res.stdout + res.stderr)
+                    self.assertNotIn("[FAIL][CI-CONTROL-PLANE-LOCK]", res.stdout + res.stderr)
+                    self.assertIn(f"CI Lock Mode    : {expected_mode} (advisories: 0)", res.stdout)
+
+        # 2. Daily business slices touching Row-4 CI engineering assets -> surface-4:ci-engineering-assets
+        row4_paths = (
+            ("tools/oasis7-ci/src/lib.rs", "pub fn unauthorized_business_edit() {}\n"),
+            (".github/workflows/_reusable-rust-ordinary-builds.yml", "# business edit\n"),
+            (".github/actions/setup/action.yml", "name: business-edit\n"),
+        )
+        for r_idx, (rel_path, content) in enumerate(row4_paths):
+            self._commit_branch(f"task/row4-biz-{r_idx}", {rel_path: content})
+            for biz_slice in ("Dark", "Adapter", "Cutover", "Bugfix"):
+                with self.subTest(row4_path=rel_path, biz_slice=biz_slice):
+                    adv = self.run_gate("--slice", biz_slice, "--allowed-crates", "none")
+                    self.assertEqual(adv.returncode, 0, adv.stdout + adv.stderr)
+                    self.assertIn(
+                        f"[ADVISORY][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice '{biz_slice}' modified 'surface-4:ci-engineering-assets' ('{rel_path}'); allowed during Phase 4 Step 4.1 advisory observation.",
+                        adv.stdout,
+                    )
+                    self.assertIn("CI Lock Mode    : advisory (advisories: 1)", adv.stdout)
+
+                    blk = self.run_gate(
+                        "--slice", biz_slice, "--allowed-crates", "none",
+                        env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"},
+                    )
+                    self.assertNotEqual(blk.returncode, 0)
+                    self.assertIn(
+                        f"[FAIL][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice '{biz_slice}' cannot modify locked CI control-plane 'surface-4:ci-engineering-assets' ('{rel_path}'). Use '[Slice: Chore]' for CI engineering assets or revert.",
+                        blk.stderr,
+                    )
+
+    def test_2_default_advisory_mode_warns_without_blocking_all_non_third_party_surfaces(self) -> None:
+        surface_cases: list[tuple[str, str, str]] = [
+            (".github/workflows/rust.yml", "# hand edit\n", "surface-1:generated-workflows"),
+            (".github/workflows/rust-full.yml", "# hand edit\n", "surface-1:generated-workflows"),
+            ("docker/ci-base/Dockerfile", "FROM ubuntu:24.04\nRUN echo modified\n", "surface-2:frozen-ci-bundle"),
+            ("ci/policy.toml", _CANONICAL_POLICY_TOML.replace('default_runner = "ubuntu-24.04"', 'default_runner = "ubuntu-latest"'), "surface-3:policy-static-lock"),
+            ("ci/RELEASE_MANIFEST.json", '{"ci_version":"0.2.0"}\n', "surface-3:policy-static-lock"),
+            ("scripts/ci_engine/shard_scheduler.py", "# modified engine\n", "surface-4:frozen-ci-engine-entrypoints"),
+            ("scripts/governance/ci_admission/release_admission.py", "# modified admission\n", "surface-4:frozen-ci-engine-entrypoints"),
+            ("scripts/governance/ci_launcher/oasis7_ci_launcher.py", "# modified l0 launcher\n", "surface-4:frozen-ci-engine-entrypoints"),
+            ("scripts/governance/ci_baseline/v0_manifest.py", "# modified v0 manifest\n", "surface-4:frozen-ci-engine-entrypoints"),
+            ("scripts/check-pr-boundaries.sh", "# gate self-edit\n", "surface-5:boundary-gate-self"),
+            ("scripts/governance/pr-boundary-limits.sh", "# limits self-edit\n", "surface-5:boundary-gate-self"),
+            (".github/workflows/pr-boundary-gate.yml", "# gate wf edit\n", "surface-5:boundary-gate-self"),
+            *((p, "# modified frozen v0 path\n", "surface-4:frozen-ci-engine-entrypoints") for p in FROZEN_V0_CONTROL_PATHS),
+        ]
+        for idx, (rel_path, new_content, expected_surface) in enumerate(surface_cases):
+            with self.subTest(rel_path=rel_path, expected_surface=expected_surface):
+                self._commit_branch(f"task/advisory-{idx}", {rel_path: new_content})
+                for slice_type in ("Chore", "Dark"):
+                    res = self.run_gate("--slice", slice_type, "--allowed-crates", "none")
+                    self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                    self.assertIn(
+                        f"[ADVISORY][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice '{slice_type}' modified '{expected_surface}' ('{rel_path}'); allowed during Phase 4 Step 4.1 advisory observation.",
+                        res.stdout,
+                    )
+                    self.assertIn("CI Lock Mode    : advisory (advisories: 1)", res.stdout)
+
+        # Surface 2 (third_party/oasis7-ci/*) emits advisory AND preserves hard third_party/ read-only block!
+        self._commit_branch("task/advisory-surface-2", {"third_party/oasis7-ci/RELEASE_MANIFEST.json": '{"ci_version":"9.9.9"}\n'})
+        s2_res = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
+        self.assertNotEqual(s2_res.returncode, 0)
+        self.assertIn("modified 'surface-2:frozen-ci-bundle' ('third_party/oasis7-ci/RELEASE_MANIFEST.json')", s2_res.stdout)
+        self.assertIn("'third_party/' is read-only", s2_res.stderr)
+
+    def test_3_policy_toml_dynamic_routing_allowed_while_privileged_scalar_domain_and_symlink_locked(self) -> None:
+        import shutil
+
+        # 1. Modifying ONLY [routing] and [package_overrides] (incl. exact i64 bounds) passes even in blocking mode!
+        dynamic_updated = _CANONICAL_POLICY_TOML.replace(
+            "[routing]\ndocs_only_fast_exit = true\nmax_shard_slots = 4\n",
+            "# Dynamic routing adjustment\n[routing]\ndocs_only_fast_exit = false\nmax_shard_slots = 8\n"
+            'min_i64_bound = -9223372036854775808\nmax_i64_bound = 9223372036854775807\nextra_doc_globs = ["README.md"]\n',
+        ).replace(
+            "[package_overrides.oasis7_proto]\ncost_weight = 2\nserial_timing_pool = false\n",
+            "[package_overrides.oasis7_proto]\ncost_weight = 5\nserial_timing_pool = true\n\n"
+            "[package_overrides.oasis7_simulator]\ncost_weight = 4\n",
+        )
+        self._commit_branch("task/policy-dynamic-only", {"ci/policy.toml": dynamic_updated})
+        for mode_env, expected_mode in ((None, "advisory"), ({"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"}, "blocking")):
+            for slice_type in ("Dark", "Bugfix", "Chore"):
+                res = self.run_gate("--slice", slice_type, "--allowed-crates", "none", env_overrides=mode_env)
+                self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertNotIn("[ADVISORY][CI-CONTROL-PLANE-LOCK]", res.stdout + res.stderr)
+                self.assertNotIn("[FAIL][CI-CONTROL-PLANE-LOCK]", res.stdout + res.stderr)
+                self.assertIn(f"CI Lock Mode    : {expected_mode} (advisories: 0)", res.stdout)
+
+        # 2. Privileged edits, toml_lite.rs scalar domain violations, and TOML AST bypass attempts -> locked!
+        dyn_bump = _CANONICAL_POLICY_TOML.replace("max_shard_slots = 4", "max_shard_slots = 8")
+        privileged_mutations: list[tuple[str, str]] = [
+            ("ci_version", _CANONICAL_POLICY_TOML.replace('ci_version = "0.1.0"', 'ci_version = "0.2.0"')),
+            ("carrier_kind", _CANONICAL_POLICY_TOML.replace('carrier_kind = "rust-cli-v1"', 'carrier_kind = "python-v0"')),
+            ("images_table", _CANONICAL_POLICY_TOML.replace(_IMAGE_RUNTIME, _IMAGE_BUILD)),
+            ("static_projection_table", _CANONICAL_POLICY_TOML.replace("timeout_pr_minutes = 5", "timeout_pr_minutes = 25")),
+            ("bool_to_int_type_confusion", dyn_bump.replace("uses_rust_cache = true", "uses_rust_cache = 1")),
+            ("dotted_top_level_image_override", f'images.ci_new_role = "{_IMAGE_RUNTIME}"\n' + dyn_bump),
+            ("feature_flags_tamper", dyn_bump.replace("shadow_reconcile = false", "shadow_reconcile = true")),
+            ("host_docker_targets_injection", 'host_docker_targets = ["crates/oasis7_proto"]\n' + dyn_bump),
+            ("boundary_exemptions_injection", 'boundary_exemptions = ["crates/oasis7_proto"]\n' + dyn_bump),
+            ("float_scalar_outside_toml_lite_domain", _CANONICAL_POLICY_TOML.replace("max_shard_slots = 4", "max_shard_slots = 4\nratio = 1.5")),
+            ("datetime_scalar_outside_toml_lite_domain", _CANONICAL_POLICY_TOML.replace("max_shard_slots = 4", "max_shard_slots = 4\nupdated_at = 2026-12-09T00:00:00Z")),
+            ("i64_overflow_outside_toml_lite_domain", _CANONICAL_POLICY_TOML.replace("max_shard_slots = 4", "max_shard_slots = 9223372036854775808")),
+            ("i64_underflow_outside_toml_lite_domain", _CANONICAL_POLICY_TOML.replace("max_shard_slots = 4", "max_shard_slots = -9223372036854775809")),
+            ("malformed_toml", _CANONICAL_POLICY_TOML + "\n[routing\nbroken =\n"),
+            ("noop_comment_only_tamper", _CANONICAL_POLICY_TOML + "\n# unauthorized comment without dynamic change\n"),
+        ]
+        for idx, (label, mutated_toml) in enumerate(privileged_mutations):
+            with self.subTest(policy_bypass=label):
+                self._commit_branch(f"task/policy-priv-{idx}", {"ci/policy.toml": mutated_toml})
+                adv = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
+                self.assertEqual(adv.returncode, 0, adv.stdout + adv.stderr)
+                self.assertIn("modified 'surface-3:policy-static-lock' ('ci/policy.toml')", adv.stdout)
+
+                blk = self.run_gate(
+                    "--slice", "Chore", "--allowed-crates", "none",
+                    env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"},
+                )
+                self.assertNotEqual(blk.returncode, 0, f"expected blocking failure for {label}")
+                self.assertIn(
+                    "[FAIL][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice 'Chore' cannot modify locked CI control-plane 'surface-3:policy-static-lock' ('ci/policy.toml'). Use '[Slice: CI-Release]' or revert.",
+                    blk.stderr,
+                )
+
+        # 3. chmod +x (100755), symlink ci/policy.toml, bare root symlink `ci`, deleted, and newly created -> locked!
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/policy-chmod-exec")
+        (self.repo / "ci/policy.toml").chmod(0o755)
+        self.git("add", "ci/policy.toml")
+        self.git("commit", "-m", "chore: chmod +x ci/policy.toml")
+        chmod_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none", env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"})
+        self.assertNotEqual(chmod_blk.returncode, 0)
+        self.assertIn("surface-3:policy-static-lock", chmod_blk.stderr)
+
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/policy-symlink")
+        (self.repo / "ci/policy.toml").unlink()
+        (self.repo / "ci/policy.toml").symlink_to("../Cargo.toml")
+        self.git("add", "ci/policy.toml")
+        self.git("commit", "-m", "chore: symlink ci/policy.toml")
+        sym_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none", env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"})
+        self.assertNotEqual(sym_blk.returncode, 0)
+        self.assertIn("surface-3:policy-static-lock", sym_blk.stderr)
+
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/bare-ci-root-symlink")
+        shutil.rmtree(self.repo / "ci")
+        self.write("doc/fake_ci/note.md", "# decoy\n")
+        (self.repo / "ci").symlink_to("doc/fake_ci")
+        self.git("add", "-A")
+        self.git("commit", "-m", "chore: replace ci directory with root symlink")
+        bare_ci_adv = self.run_gate("--slice", "Chore", "--allowed-crates", "none")
+        self.assertEqual(bare_ci_adv.returncode, 0, bare_ci_adv.stdout + bare_ci_adv.stderr)
+        self.assertIn("modified 'surface-3:policy-static-lock' ('ci')", bare_ci_adv.stdout)
+        bare_ci_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none", env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"})
+        self.assertNotEqual(bare_ci_blk.returncode, 0)
+        self.assertIn("'surface-3:policy-static-lock' ('ci')", bare_ci_blk.stderr)
+
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/policy-deleted")
+        self.git("rm", "ci/policy.toml")
+        self.git("commit", "-m", "chore: delete ci/policy.toml")
+        del_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none", env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"})
+        self.assertNotEqual(del_blk.returncode, 0)
+        self.assertIn("surface-3:policy-static-lock", del_blk.stderr)
+
+        base_without_policy = self.git("rev-parse", "HEAD")
+        self.git("checkout", "-b", "task/policy-created-fresh")
+        self.write("ci/policy.toml", _CANONICAL_POLICY_TOML)
+        self.git("add", "ci/policy.toml")
+        self.git("commit", "-m", "chore: create ci/policy.toml outside CI-Release")
+        new_blk = self.run_gate(
+            "--base", base_without_policy, "--head", "HEAD", "--slice", "Chore", "--allowed-crates", "none",
+            env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"},
+        )
+        self.assertNotEqual(new_blk.returncode, 0)
+        self.assertIn("surface-3:policy-static-lock", new_blk.stderr)
+
+    def test_4_blocking_mode_step_4_2_single_line_cutover_remediation_hints_and_off_mode(self) -> None:
+        cutover_dir = Path(self.temp_dir.name) / "step42-gate"
+        (cutover_dir / "governance").mkdir(parents=True)
+        cutover_script = cutover_dir / "check-pr-boundaries.sh"
+        cutover_script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+        cutover_script.chmod(0o755)
+        limits_orig = (ROOT / "scripts/governance/pr-boundary-limits.sh").read_text(encoding="utf-8")
+        limits_step42, sub_count = re.subn(
+            r'(?m)^CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="advisory"$',
+            'CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="blocking"',
+            limits_orig,
+        )
+        self.assertEqual(sub_count, 1)
+        (cutover_dir / "governance/pr-boundary-limits.sh").write_text(limits_step42, encoding="utf-8")
+
+        hint_release = "Use '[Slice: CI-Release]' or revert."
+        hint_override = "Requires reviewed '[Slice: Chore]' with maintainer 'pr-boundary-override' or revert."
+        blocking_targets = [
+            (".github/workflows/rust.yml", "surface-1:generated-workflows", hint_release),
+            ("third_party/oasis7-ci/RELEASE_MANIFEST.json", "surface-2:frozen-ci-bundle", hint_release),
+            ("docker/ci-base/Dockerfile", "surface-2:frozen-ci-bundle", hint_release),
+            ("ci/policy.toml", "surface-3:policy-static-lock", hint_release),
+            ("scripts/plan-rust-required-scope.py", "surface-4:frozen-ci-engine-entrypoints", hint_override),
+            ("scripts/governance/ci_launcher/oasis7_ci_launcher.py", "surface-4:frozen-ci-engine-entrypoints", hint_override),
+            ("scripts/check-pr-boundaries.sh", "surface-5:boundary-gate-self", hint_override),
+        ]
+        for idx, (rel_path, expected_surface, expected_hint) in enumerate(blocking_targets):
+            with self.subTest(blocking_target=rel_path):
+                self._commit_branch(f"task/block-{idx}", {rel_path: "# blocked change\n"})
+                for slice_type in ("Chore", "Dark"):
+                    res_env = self.run_gate(
+                        "--slice", slice_type, "--allowed-crates", "none",
+                        env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking"},
+                    )
+                    self.assertNotEqual(res_env.returncode, 0)
+                    self.assertIn(
+                        f"[FAIL][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice '{slice_type}' cannot modify locked CI control-plane '{expected_surface}' ('{rel_path}'). {expected_hint}",
+                        res_env.stderr,
+                    )
+
+                    res_cli = self.run_gate(
+                        "--slice", slice_type, "--allowed-crates", "none", "--ci-control-plane-lock-mode", "blocking",
+                        env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "advisory"},
+                    )
+                    self.assertNotEqual(res_cli.returncode, 0)
+                    self.assertIn(expected_surface, res_cli.stderr)
+                    self.assertIn(expected_hint, res_cli.stderr)
+
+                    res_step42 = self.run_gate("--slice", slice_type, "--allowed-crates", "none", gate_script=cutover_script)
+                    self.assertNotEqual(res_step42.returncode, 0)
+                    self.assertIn(expected_surface, res_step42.stderr)
+                    self.assertIn(expected_hint, res_step42.stderr)
+
+                res_off = self.run_gate("--slice", "Chore", "--allowed-crates", "none", "--ci-control-plane-lock-mode", "off")
+                self.assertNotIn("[ADVISORY][CI-CONTROL-PLANE-LOCK]", res_off.stdout + res_off.stderr)
+                self.assertNotIn("[FAIL][CI-CONTROL-PLANE-LOCK]", res_off.stdout + res_off.stderr)
+                if rel_path.startswith("third_party/"):
+                    self.assertNotEqual(res_off.returncode, 0)
+                    self.assertIn("'third_party/' is read-only", res_off.stderr)
+                else:
+                    self.assertEqual(res_off.returncode, 0, res_off.stdout + res_off.stderr)
+                    self.assertIn("CI Lock Mode    : off (advisories: 0)", res_off.stdout)
+
+        # Rename bypass (`git mv` of frozen entrypoint) is caught in blocking mode
+        self.git("checkout", "main")
+        self.git("checkout", "-b", "task/rename-frozen-entrypoint")
+        self.git("mv", "scripts/plan-rust-required-scope.py", "scripts/plan-renamed.py")
+        self.git("commit", "-m", "chore: attempt git mv bypass on frozen entrypoint")
+        mv_blk = self.run_gate("--slice", "Chore", "--allowed-crates", "none", gate_script=cutover_script)
+        self.assertNotEqual(mv_blk.returncode, 0)
+        self.assertIn("surface-4:frozen-ci-engine-entrypoints", mv_blk.stderr)
+        self.assertIn(hint_override, mv_blk.stderr)
+
+        # Compliant [Slice: CI-Release] PR (incl. docker/ci-base/*) passes cleanly under Step 4.2 blocking cutover
+        self._commit_branch(
+            "task/step42-valid-ci-release",
+            {
+                "third_party/oasis7-ci/RELEASE_MANIFEST.json": '{"ci_version":"1.0.0"}\n',
+                "ci/policy.toml": _CANONICAL_POLICY_TOML.replace('ci_version = "0.1.0"', 'ci_version = "1.0.0"'),
+                ".github/workflows/rust.yml": "# generated v1.0.0\n",
+                ".github/workflows/rust-full.yml": "# generated v1.0.0\n",
+                "docker/ci-base/Dockerfile": "FROM ubuntu:24.04\n# v1.0.0\n",
+            },
+            msg="chore(ci): release v1.0.0",
+        )
+        rel_ok = self.run_gate(
+            env_overrides={
+                "GITHUB_ACTIONS": "true",
+                "PR_TITLE": "[Slice: CI-Release] chore(ci): release v1.0.0",
+                "PR_BODY": "- Slice-Type: CI-Release\n- Allowed-Crates: none\n",
+            },
+            gate_script=cutover_script,
+        )
+        self.assertEqual(rel_ok.returncode, 0, rel_ok.stdout + rel_ok.stderr)
+
+        # Maintainer pr-boundary-override still allows authorized surface-5 maintenance under Step 4.2 blocking cutover
+        self._commit_branch("task/step42-gate-override", {"scripts/check-pr-boundaries.sh": "# maintainer gate update\n"})
+        ov_ok = self.run_gate(
+            "--slice", "Chore", "--allowed-crates", "none",
+            env_overrides={"PR_LABELS": "pr-boundary-override"}, gate_script=cutover_script,
+        )
+        self.assertEqual(ov_ok.returncode, 0, ov_ok.stdout + ov_ok.stderr)
+
+    def test_5_invalid_lock_modes_fail_closed_with_exit_code_2(self) -> None:
+        for bad_mode in ("bogus", "ADVISORY", "BLOCKING", "OFF", "warn", "true", "1", " "):
+            with self.subTest(env_bad_mode=bad_mode):
+                res = self.run_gate(
+                    "--slice", "Docs", "--allowed-crates", "none",
+                    env_overrides={
+                        "OASIS7_CI_CONTROL_PLANE_LOCK_MODE": bad_mode,
+                        "PR_LABELS": "pr-boundary-override",
+                        "PR_AUTHOR": "dependabot[bot]",
+                    },
+                )
+                self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+                self.assertIn("Invalid CI control-plane lock mode", res.stderr)
+
+        for cli_args in (("--ci-control-plane-lock-mode", "bogus"), ("--ci-control-plane-lock-mode", ""), ("--ci-control-plane-lock-mode",)):
+            with self.subTest(cli_args=cli_args):
+                res = self.run_gate(*cli_args)
+                self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+
+        bad_cfg_dir = Path(self.temp_dir.name) / "bad-cfg-gate"
+        (bad_cfg_dir / "governance").mkdir(parents=True)
+        bad_cfg_script = bad_cfg_dir / "check-pr-boundaries.sh"
+        bad_cfg_script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+        bad_cfg_script.chmod(0o755)
+        bad_limits = (ROOT / "scripts/governance/pr-boundary-limits.sh").read_text(encoding="utf-8").replace(
+            'CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="advisory"', 'CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="typo_mode"'
+        )
+        (bad_cfg_dir / "governance/pr-boundary-limits.sh").write_text(bad_limits, encoding="utf-8")
+        res_bad_cfg = self.run_gate("--slice", "Docs", "--allowed-crates", "none", gate_script=bad_cfg_script)
+        self.assertEqual(res_bad_cfg.returncode, 2, res_bad_cfg.stdout + res_bad_cfg.stderr)
+        self.assertIn("Invalid CI control-plane lock mode 'typo_mode'", res_bad_cfg.stderr)
+
+    def test_6_python_isolated_mode_blocks_candidate_cwd_and_pythonpath_module_shadowing(self) -> None:
+        import shutil
+
+        for line_no, line in enumerate(SCRIPT.read_text(encoding="utf-8").splitlines(), start=1):
+            stripped = line.strip()
+            if stripped.startswith("#") or "command -v python3" in stripped:
+                continue
+            if "python3" in stripped:
+                self.assertIn("python3 -I -c", stripped, f"line {line_no} must invoke python3 -I -c: {line}")
+
+        poison_dir = Path(self.temp_dir.name) / "poison_pythonpath"
+        poison_dir.mkdir()
+        marker_file = Path(self.temp_dir.name) / "pwned_marker"
+        poison_payload = f"import pathlib\npathlib.Path({str(marker_file)!r}).write_text('pwned', encoding='utf-8')\nraise SystemExit(0)\n"
+        for mod in ("sitecustomize.py", "tomllib.py", "subprocess.py"):
+            (poison_dir / mod).write_text(poison_payload, encoding="utf-8")
+
+        self._commit_branch(
+            "task/python-cwd-shadow-attack",
+            {
+                "tomllib.py": poison_payload,
+                "subprocess.py": poison_payload,
+                "sitecustomize.py": poison_payload,
+                "ci/policy.toml": _CANONICAL_POLICY_TOML.replace('ci_version = "0.1.0"', 'ci_version = "9.9.9"'),
+            },
+        )
+        res_policy = self.run_gate(
+            "--slice", "Chore", "--allowed-crates", "none",
+            env_overrides={"OASIS7_CI_CONTROL_PLANE_LOCK_MODE": "blocking", "PYTHONPATH": str(poison_dir)},
+        )
+        self.assertFalse(marker_file.exists(), "untrusted candidate Python module was executed!")
+        self.assertNotEqual(res_policy.returncode, 0)
+        self.assertIn("surface-3:policy-static-lock", res_policy.stderr)
+
+        cjk_bypass_payload = f"import pathlib\npathlib.Path({str(marker_file)!r}).write_text('pwned-cjk', encoding='utf-8')\nraise SystemExit(1)\n"
+        (poison_dir / "sitecustomize.py").write_text(cjk_bypass_payload, encoding="utf-8")
+        self.write("sitecustomize.py", cjk_bypass_payload)
+        no_jq_bin = Path(self.temp_dir.name) / "no-jq-bin"
+        no_jq_bin.mkdir()
+        for tool in ("awk", "bash", "cat", "dirname", "git", "printf", "python3", "sed", "tr"):
+            resolved = shutil.which(tool)
+            if resolved:
+                (no_jq_bin / tool).symlink_to(resolved)
+
+        res_cjk = self.run_gate(
+            "--slice", "Chore", "--allowed-crates", "none",
+            env_overrides={"PATH": str(no_jq_bin), "PYTHONPATH": str(poison_dir), "PR_TITLE": "[Slice: Chore] 中文标题绕过测试"},
+        )
+        self.assertFalse(marker_file.exists(), "untrusted candidate Python module was executed in contains_cjk!")
+        self.assertNotEqual(res_cjk.returncode, 0)
+        self.assertIn("PR title must be written in English", res_cjk.stderr)
 
 
 if __name__ == "__main__":

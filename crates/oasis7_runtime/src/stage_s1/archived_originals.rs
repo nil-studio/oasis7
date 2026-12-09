@@ -1,18 +1,29 @@
 //! Authenticate sealed original records before isolated archive replay.
 use super::{
-    anchored_writer::{AnchorRecoveryWork, WalScope},
+    anchored_writer::{AnchorRecoveryWork, AnchoredWriter, WalFence, WalScope},
+    archive_inventory::ArchiveInventoryV2,
+    archived_checkpoint_namespace::{
+        ArchivedNamespaceCheckpoint, restore_archived_checkpoint_namespace,
+    },
     archived_wal_scan::{ArchivedWalLink, ArchivedWalSegment, scan_archived_wal_segment_linked},
 };
 use oasis7_cas::{
     CheckpointReadBudget, LocalCasStore, archive_manifest::ArchiveSegmentV1,
     cold_wal_bundle::stream_retained_cold_wal_bundle,
 };
-use oasis7_formal_protocol::incremental_execution::{ExecutionError, RootSetV1};
-use oasis7_proto::{memory_budget::MemoryClass, world_error::WorldError};
-use oasis7_world_state::control_page_cbor::{
-    ControlPageContext, StageS1OriginalExpectation, StageS1OriginalLimits, StageS1OriginalRecord,
+use oasis7_formal_protocol::{
+    incremental_execution::{ExecutionError, RootSetV1},
+    incremental_value::ValueNodeWriter,
 };
-use std::{io, ops::RangeInclusive};
+use oasis7_proto::{
+    memory_budget::{MemoryBudget, MemoryClass, ReservedValue},
+    world_error::WorldError,
+};
+use oasis7_world_state::control_page_cbor::{
+    ControlPageContext, StageS1OriginalExpectation, StageS1OriginalLimits, StageS1OriginalMetadata,
+    StageS1OriginalRecord,
+};
+use std::{fs::File, io, ops::RangeInclusive};
 
 /// The exact manifest selected by the caller's trusted archive authority.
 pub struct ArchivedOriginalSelection<'a> {
@@ -40,6 +51,14 @@ pub struct ArchivedOriginalWork<'a> {
     pub original_limits: StageS1OriginalLimits,
 }
 
+/// Local proposal to compare with the same physical history retained in CAS.
+// dark: #8601
+pub struct LiveArchiveBoundary<'writer, 'fence> {
+    pub writer: &'writer mut AnchoredWriter,
+    pub inventory: &'writer ArchiveInventoryV2,
+    pub fence: WalFence<'fence>,
+}
+
 /// Verified wire commitments for the last original. Native replay separately
 /// proves the materialized state and its receipts before any installation.
 #[derive(Debug, PartialEq, Eq)]
@@ -52,11 +71,203 @@ pub struct ArchivedOriginalEndpoint {
     pub receipts_root: [u8; 32],
 }
 
+/// One archive selection checked against its actual live WAL boundary.
+// dark: #8601
+pub struct CheckedRetainedArchive<'archive, 'writer> {
+    store: &'archive LocalCasStore,
+    pin_scope: &'archive str,
+    world: &'archive str,
+    writer: &'writer mut AnchoredWriter,
+    inventory: ArchiveInventoryV2,
+    endpoint: ArchivedOriginalEndpoint,
+}
+
+impl<'archive, 'writer> CheckedRetainedArchive<'archive, 'writer> {
+    pub fn endpoint(&self) -> &ArchivedOriginalEndpoint {
+        &self.endpoint
+    }
+
+    /// Restore the same archive's terminal namespace to private staging. The
+    /// checked WAL RootSet binds the original image before pages reach the sink.
+    pub fn restore_latest_namespace<'restored, C: FnMut() -> bool>(
+        &'restored mut self,
+        selected: ArchivedNamespaceCheckpoint<'_>,
+        scratch: &mut File,
+        pages: &mut impl ValueNodeWriter,
+        physical_bytes: &mut u64,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<RestoredArchiveNamespace<'restored, 'archive, 'writer>, WorldError> {
+        let bytes = 4 * 32
+            + 2 * (self.pin_scope.len() + self.world.len())
+            + size_of::<RestoredArchiveNamespace<'_, '_, '_>>();
+        ctx.charge_work(5, bytes as u64).map_err(io::Error::other)?;
+        if selected.pin_scope != self.pin_scope
+            || selected.checkpoint.world_id != self.world
+            || selected.checkpoint.manifest_cid.as_bytes()
+                != &self.inventory.latest_checkpoint_cid()
+            || selected.image.root_set_digest.as_bytes() != &self.endpoint.canonical_roots_digest
+        {
+            return Err(
+                invalid("latest checkpoint disagrees with the retained WAL endpoint").into(),
+            );
+        }
+        let roots = restore_archived_checkpoint_namespace(
+            self.store,
+            selected,
+            scratch,
+            pages,
+            physical_bytes,
+            ctx,
+        )?;
+        Ok(RestoredArchiveNamespace {
+            archive: self,
+            roots,
+        })
+    }
+}
+
+/// The actual retained namespace roots and the checked archive they came from.
+// dark: #8601
+pub struct RestoredArchiveNamespace<'restored, 'archive, 'writer> {
+    archive: &'restored mut CheckedRetainedArchive<'archive, 'writer>,
+    roots: ReservedValue<RootSetV1>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct WarmOriginalEndpoint {
+    pub tick: u64,
+    pub ledger: [u8; 32],
+    pub canonical_roots_digest: [u8; 32],
+    pub state_root: [u8; 32],
+    pub authorization_root: [u8; 32],
+    pub receipts_root: [u8; 32],
+}
+
+impl RestoredArchiveNamespace<'_, '_, '_> {
+    pub fn roots(&self) -> &RootSetV1 {
+        &self.roots
+    }
+
+    /// Validate warm originals from the restored namespace under the actual
+    /// writer fence. Visitor changes stay private through the final WAL check.
+    pub fn scan_committed_suffix<C: FnMut() -> bool>(
+        &mut self,
+        fence: WalFence<'_>,
+        work: &mut AnchorRecoveryWork,
+        limits: StageS1OriginalLimits,
+        ctx: &mut ControlPageContext<'_, C>,
+        mut visit: impl FnMut(&StageS1OriginalRecord, &mut ControlPageContext<'_, C>) -> io::Result<()>,
+    ) -> Result<Option<WarmOriginalEndpoint>, WorldError> {
+        let memory = ctx.memory_budget().clone();
+        if !self.roots.uses_budget(&memory) {
+            return Err(invalid("restored archive roots use a different memory pool").into());
+        }
+        ctx.charge_work(1, 32).map_err(io::Error::other)?;
+        let mut roots_digest = self.archive.endpoint.canonical_roots_digest;
+        let mut endpoint = None;
+        let roots = &self.roots;
+        self.archive.writer.scan_after_archive_boundary(
+            &self.archive.inventory,
+            &memory,
+            work,
+            fence,
+            |frame, ledger| {
+                let original = ctx
+                    .decode_stage_s1_original_record(
+                        &frame.payload,
+                        StageS1OriginalExpectation {
+                            tick: frame.tick,
+                            leader_epoch: frame.epoch,
+                            parent_ledger: ledger,
+                        },
+                        limits,
+                    )
+                    .map_err(io::Error::other)?;
+                let commit = original.metadata();
+                roots_digest = check_root_transition(ctx, &memory, &commit, roots_digest, roots)?;
+                ctx.charge_work(1, size_of::<WarmOriginalEndpoint>() as u64)
+                    .map_err(io::Error::other)?;
+                endpoint = Some(WarmOriginalEndpoint {
+                    tick: commit.tick,
+                    ledger: commit.ledger,
+                    canonical_roots_digest: roots_digest,
+                    state_root: root(commit.state_root)?,
+                    authorization_root: root(commit.authorization_root)?,
+                    receipts_root: root(commit.receipts_root)?,
+                });
+                visit(&original, ctx)?;
+                Ok(commit.ledger)
+            },
+        )?;
+        Ok(endpoint)
+    }
+}
+
 struct ArchiveBoundary<'a> {
     ledger: [u8; 32],
     wal_link: ArchivedWalLink,
     roots_digest: [u8; 32],
     root_identity: &'a RootSetV1,
+}
+
+/// Verify an archive proposal against both the retained native originals and
+/// the live writer. This only reads evidence. The caller must still qualify the
+/// latest checkpoint and recheck the fence in any publication operation.
+// dark: #8601
+pub fn check_retained_archive_boundary<'archive, 'writer, C: FnMut() -> bool>(
+    store: &'archive LocalCasStore,
+    selection: ArchivedOriginalSelection<'archive>,
+    parent: ArchivedOriginalParent<'archive>,
+    live: LiveArchiveBoundary<'writer, '_>,
+    work: ArchivedOriginalWork<'_>,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<CheckedRetainedArchive<'archive, 'writer>, WorldError> {
+    let index = *selection.segments.end();
+    let scope = selection.wal_scope;
+    let pin_scope = selection.pin_scope;
+    ctx.charge_work(2, 2 * 32 + 2 * 8)
+        .map_err(io::Error::other)?;
+    if live.inventory.archive_manifest_digest() != selection.manifest_cid
+        || live.inventory.retired_up_to_index() != index
+    {
+        return Err(invalid("archive inventory selects different originals").into());
+    }
+    let endpoint = scan_archived_originals(
+        store,
+        selection,
+        parent,
+        ArchivedOriginalWork {
+            physical_bytes: work.physical_bytes,
+            frame_work: &mut *work.frame_work,
+            original_limits: work.original_limits,
+        },
+        ctx,
+        |_, _| Ok(()),
+    )?;
+    ctx.charge_work(
+        6,
+        8 * 32 + 6 * 8 + size_of::<CheckedRetainedArchive<'_, '_>>() as u64,
+    )
+    .map_err(io::Error::other)?;
+    if !live.inventory.matches_replayed_prefix(
+        scope,
+        index,
+        endpoint.tick,
+        endpoint.ledger,
+        endpoint.wal_link,
+    ) {
+        return Err(invalid("archive replay disagrees with the WAL prefix").into());
+    }
+    live.writer
+        .check_archive_boundary(live.inventory, work.frame_work, live.fence)?;
+    Ok(CheckedRetainedArchive {
+        store,
+        pin_scope,
+        world: &parent.roots.world_id,
+        writer: live.writer,
+        inventory: *live.inventory,
+        endpoint,
+    })
 }
 
 /// Read whole original segments selected by one authenticated retained manifest.
@@ -178,30 +389,13 @@ fn scan_segment<C: FnMut() -> bool>(
                         )
                         .map_err(io::Error::other)?;
                     let commit = original.metadata();
-                    ctx.charge_work(
-                        5,
-                        (3 * 64 + boundary.root_identity.world_id.len() + 32) as u64,
-                    )
-                    .map_err(io::Error::other)?;
-                    if hash_roots(ctx, commit.parent_roots)? != boundary.roots_digest {
-                        return Err(invalid("archive original RootSet continuity"));
-                    }
-                    let next_roots = RootSetV1::from_canonical_bytes_bounded_with_work(
-                        commit.next_roots,
+                    boundary.roots_digest = check_root_transition(
+                        ctx,
                         &memory,
-                        MemoryClass::Ordinary,
-                        &mut |visits, bytes| {
-                            ctx.charge_work(visits, bytes)
-                                .map_err(|_| ExecutionError::Aborted)
-                        },
-                    )
-                    .map_err(io::Error::other)?;
-                    if next_roots.world_id != boundary.root_identity.world_id
-                        || next_roots.genesis_config != boundary.root_identity.genesis_config
-                    {
-                        return Err(invalid("archive original RootSet identity"));
-                    }
-                    boundary.roots_digest = hash_roots(ctx, commit.next_roots)?;
+                        &commit,
+                        boundary.roots_digest,
+                        boundary.root_identity,
+                    )?;
                     let state_root = root(commit.state_root)?;
                     root(commit.authorization_root)?;
                     let receipts_root = root(commit.receipts_root)?;
@@ -230,6 +424,34 @@ fn scan_segment<C: FnMut() -> bool>(
         state_root,
         receipts_root,
     })
+}
+
+fn check_root_transition<C: FnMut() -> bool>(
+    ctx: &mut ControlPageContext<'_, C>,
+    memory: &MemoryBudget,
+    commit: &StageS1OriginalMetadata<'_>,
+    previous: [u8; 32],
+    identity: &RootSetV1,
+) -> io::Result<[u8; 32]> {
+    ctx.charge_work(5, (3 * 64 + identity.world_id.len() + 32) as u64)
+        .map_err(io::Error::other)?;
+    if hash_roots(ctx, commit.parent_roots)? != previous {
+        return Err(invalid("archive original RootSet continuity"));
+    }
+    let next = RootSetV1::from_canonical_bytes_bounded_with_work(
+        commit.next_roots,
+        memory,
+        MemoryClass::Ordinary,
+        &mut |visits, bytes| {
+            ctx.charge_work(visits, bytes)
+                .map_err(|_| ExecutionError::Aborted)
+        },
+    )
+    .map_err(io::Error::other)?;
+    if next.world_id != identity.world_id || next.genesis_config != identity.genesis_config {
+        return Err(invalid("archive original RootSet identity"));
+    }
+    hash_roots(ctx, commit.next_roots)
 }
 
 fn hash_roots<C: FnMut() -> bool>(

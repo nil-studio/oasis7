@@ -662,9 +662,10 @@ fn only_a_fresh_continuous_original_exposes_its_actual_blob_refs() {
             kind: BlobKind::Blueprint
         }]
     );
-    let (owner, original, path) = fresh.into_inputs();
-    assert_eq!(owner.writer.last_tick(), 41);
-    assert_eq!(owner.watermarks.slots()[0].last_seq, 41);
+    let (parent, original, path) = fresh.into_inputs();
+    assert_eq!(parent.append.tip().tick(), 41);
+    assert_eq!(*parent.watermark_tick, 41);
+    assert_eq!(parent.watermarks.slots()[0].last_seq, 41);
     assert_eq!(original.signed_bytes, signed);
     assert!(matches!(path, IntentPath::Fresh { commit_tick: 42 }));
     drop(ctx);
@@ -750,6 +751,12 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
         )
         .unwrap();
     let final_poll = calls.get();
+    let tip = admitted.tip();
+    assert_eq!(tip.world(), world);
+    assert_eq!(tip.tick(), 1);
+    assert_eq!(tip.ledger(), [1; 32]);
+    assert_eq!(tip.committed_epoch(), 1);
+    assert_eq!(tip.fence_epoch(), None);
     let lease = admitted.lease().unwrap();
     assert_eq!(
         lease.references().iter().copied().collect::<Vec<_>>(),
@@ -758,9 +765,10 @@ fn exclusive_native_writer_leases_only_the_authenticated_fresh_original() {
     assert_eq!(scope.expire(601), Err(RetentionError::Backpressure));
     assert_eq!(store.prune_orphan_blobs().unwrap(), 0);
     assert_eq!(store.get(&cid).unwrap(), bytes);
-    let (owner, original, path, lease) = admitted.into_inputs();
-    assert_eq!(owner.writer.last_tick(), 1);
-    assert_eq!(owner.watermarks.slots()[0].last_seq, 1);
+    let (parent, original, path, lease) = admitted.into_inputs();
+    assert_eq!(parent.append.tip().tick(), 1);
+    assert_eq!(*parent.watermark_tick, 1);
+    assert_eq!(parent.watermarks.slots()[0].last_seq, 1);
     assert_eq!(original.signed_bytes, signed);
     assert!(matches!(path, IntentPath::Fresh { commit_tick: 2 }));
     drop(lease);

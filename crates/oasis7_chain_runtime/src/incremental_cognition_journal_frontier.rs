@@ -12,11 +12,11 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use oasis7_world_incremental::{
     incremental_cognition_history::{
-        CognitionHistoryFieldV1, CognitionHistoryHeadV1, CognitionJournalAppendV1,
-        CognitionOriginalIdentityStatusV1,
+        CognitionHistoryFieldV1, CognitionHistoryHeadV1, CognitionHistoryIndexRowV1,
+        CognitionJournalAppendV1, CognitionOriginalIdentityStatusV1,
     },
     incremental_cognition_history_cbor::{
-        CognitionHistoryCborWorkV1, CognitionOriginalCborRequestV1,
+        CognitionHistoryCborWorkV1, CognitionHistoryRecordSchemaV1, CognitionOriginalCborRequestV1,
         verify_cognition_history_original_record_schema_v1,
     },
     incremental_cognition_history_hash_outboard::{
@@ -33,6 +33,23 @@ use std::{
     cell::RefCell,
     io::{self, Read},
     mem::size_of,
+};
+
+#[path = "incremental_cognition_journal_accepted_probes.rs"]
+mod accepted_probes;
+pub use accepted_probes::{
+    CognitionAcceptedJournalProbeErrorV2, CognitionAcceptedJournalProbeLookupV2,
+    CognitionAcceptedJournalProbeRequestV2, CognitionAcceptedJournalProbeWorkV2,
+    PreparedCognitionAcceptedJournalProbesV2, prepare_cognition_accepted_journal_probes_v2,
+};
+#[path = "incremental_cognition_journal_retained_index.rs"]
+mod retained_index;
+pub use retained_index::*;
+#[path = "incremental_cognition_journal_suffix_probes.rs"]
+mod suffix_probes;
+use suffix_probes::ProbeRows;
+pub use suffix_probes::{
+    PreparedCognitionJournalSuffixProbesV2, prepare_cognition_journal_suffix_probes_v2,
 };
 
 pub struct CognitionJournalFrontierRequestV2<'a> {
@@ -105,7 +122,7 @@ pub fn prepare_cognition_journal_frontier_v2<K: MerkleNodeReader, C: FnMut() -> 
     work: &mut CognitionJournalFrontierWorkV2,
     cancelled: C,
 ) -> Result<ReservedValue<PreparedCognitionJournalFrontierV2>, WorldFieldOverlayErrorV1> {
-    prepare_journal_frontier(request, transaction, source, work, cancelled, false)
+    prepare_journal_frontier(request, transaction, source, work, cancelled, false, None)
 }
 
 /// Physical exact expiry suffix proof paired with its already qualified
@@ -144,7 +161,8 @@ pub fn prepare_cognition_expiry_journal_frontier_v2<'a, K: MerkleNodeReader, C: 
 ) -> Result<PreparedCognitionExpiryJournalFrontierV2<'a>, WorldFieldOverlayErrorV1> {
     let lifecycle = request.parent.lifecycle();
     let append = request.append;
-    let frontier = prepare_journal_frontier(request, transaction, source, work, cancelled, true)?;
+    let frontier =
+        prepare_journal_frontier(request, transaction, source, work, cancelled, true, None)?;
     Ok(PreparedCognitionExpiryJournalFrontierV2 {
         frontier,
         lifecycle,
@@ -159,6 +177,7 @@ fn prepare_journal_frontier<K: MerkleNodeReader, C: FnMut() -> bool>(
     work: &mut CognitionJournalFrontierWorkV2,
     cancelled: C,
     expiry_only: bool,
+    mut probes: Option<&mut ProbeRows<'_>>,
 ) -> Result<ReservedValue<PreparedCognitionJournalFrontierV2>, WorldFieldOverlayErrorV1> {
     let cancelled = RefCell::new(cancelled);
     transaction.contribute(|tx| {
@@ -228,45 +247,7 @@ fn prepare_journal_frontier<K: MerkleNodeReader, C: FnMut() -> bool>(
                     ValueTreeError::Invalid("Cognition Journal frontier fact identity").into(),
                 );
             }
-            let mut cursor = source
-                .objects
-                .verified_original_cursor(&row.location.original, row.encoded_bytes, source.io)
-                .map_err(store_error)?;
-            if cursor.length() != row.encoded_bytes {
-                return Err(
-                    ValueTreeError::Invalid("Cognition Journal frontier original length").into(),
-                );
-            }
-            let (schema, append_error) = {
-                let mut reader = AppendRead {
-                    input: &mut cursor,
-                    builder: &mut builder,
-                    work: &mut work.head,
-                    cancelled: &cancelled,
-                    error: None,
-                };
-                let result = verify_cognition_history_original_record_schema_v1(
-                    CognitionOriginalCborRequestV1 {
-                        field: CognitionHistoryFieldV1::JournalEvents,
-                        id: row.location.original,
-                        bytes: row.encoded_bytes,
-                    },
-                    &mut reader,
-                    memory,
-                    MemoryClass::Ordinary,
-                    &mut work.cbor,
-                    || (cancelled.borrow_mut())(),
-                );
-                (result, reader.error.take())
-            };
-            if let Some(error) = append_error {
-                return Err(error.into());
-            }
-            if let Some(error) = cursor.take_error() {
-                return Err(store_error(error).into());
-            }
-            let schema = schema?;
-            cursor.finish().map_err(store_error)?;
+            let schema = verify_journal_original(*row, source, &mut builder, work, &cancelled)?;
             if expiry_only {
                 const EXPIRY: &str = "ContinuationExpired";
                 // The checked kind holds at most 256 bytes. Cover its second
@@ -300,6 +281,9 @@ fn prepare_journal_frontier<K: MerkleNodeReader, C: FnMut() -> bool>(
                 )
                 .into());
             };
+            if let Some(probes) = &mut probes {
+                probes.observe(digest, &mut work.cbor)?;
+            }
             previous = Some(digest);
         }
         let state = builder.finish(|| (cancelled.borrow_mut())())?;
@@ -324,6 +308,53 @@ fn prepare_journal_frontier<K: MerkleNodeReader, C: FnMut() -> bool>(
             operation: tx.guard(),
         }))
     })
+}
+
+fn verify_journal_original<C: FnMut() -> bool>(
+    row: CognitionHistoryIndexRowV1,
+    source: &mut CognitionJournalFrontierReadV2<'_, '_, '_>,
+    builder: &mut CognitionHeadHashBuilderV1,
+    work: &mut CognitionJournalFrontierWorkV2,
+    cancelled: &RefCell<C>,
+) -> Result<ReservedValue<CognitionHistoryRecordSchemaV1>, WorldFieldOverlayErrorV1> {
+    let mut cursor = source
+        .objects
+        .verified_original_cursor(&row.location.original, row.encoded_bytes, source.io)
+        .map_err(store_error)?;
+    if cursor.length() != row.encoded_bytes {
+        return Err(ValueTreeError::Invalid("Cognition Journal frontier original length").into());
+    }
+    let (schema, append_error) = {
+        let mut reader = AppendRead {
+            input: &mut cursor,
+            builder,
+            work: &mut work.head,
+            cancelled,
+            error: None,
+        };
+        let result = verify_cognition_history_original_record_schema_v1(
+            CognitionOriginalCborRequestV1 {
+                field: CognitionHistoryFieldV1::JournalEvents,
+                id: row.location.original,
+                bytes: row.encoded_bytes,
+            },
+            &mut reader,
+            source.memory,
+            MemoryClass::Ordinary,
+            &mut work.cbor,
+            || (cancelled.borrow_mut())(),
+        );
+        (result, reader.error.take())
+    };
+    if let Some(error) = append_error {
+        return Err(error.into());
+    }
+    if let Some(error) = cursor.take_error() {
+        return Err(store_error(error).into());
+    }
+    let schema = schema?;
+    cursor.finish().map_err(store_error)?;
+    Ok(schema)
 }
 
 struct AppendRead<'a, R, C> {

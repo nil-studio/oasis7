@@ -54,7 +54,8 @@ fn cold_tick_world(include_locator: bool) -> (World, SharedMemoryNodes) {
         }
         world.state.retained_history_root =
             Some(FormalRetainedHistoryRootV1::from_index_root(without.new).unwrap());
-        attach_test_parent(&mut world, Arc::new(nodes.clone()));
+        // Keep the earlier Tick as the parent while binding this alternate root.
+        // Qualify the deliberately incomplete snapshot after the refresh.
         let record = world.latest_tick_consensus_record().unwrap().clone();
         let events = world
             .journal

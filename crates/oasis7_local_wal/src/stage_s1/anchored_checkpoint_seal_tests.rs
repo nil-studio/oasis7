@@ -208,6 +208,195 @@ fn archive_boundary_rechecks_the_physical_retained_chain_and_live_header() {
 }
 
 #[test]
+fn selected_archive_reads_the_named_inventory_with_its_real_retained_headers() {
+    use std::ffi::OsStr;
+
+    let f = Fixture::new();
+    let mut writer = f.writer().unwrap();
+    let fence = || WalFence::Local(&f.lock);
+    for tick in 1..=3 {
+        let ledger = [tick as u8 + 1; 32];
+        writer.commit(&frame(tick), ledger, fence()).unwrap();
+        if tick != 3 {
+            writer
+                .seal_at_checkpoint(tick, ledger, &mut work(), fence())
+                .unwrap();
+        }
+    }
+    let selected = writer
+        .open_sealed_segment(
+            1,
+            &MemoryBudget::new(1 << 20, 0).unwrap(),
+            &mut work(),
+            fence(),
+            |parent, original| {
+                assert_eq!(parent, [1; 32]);
+                assert_eq!(original, &frame(1));
+                Ok([2; 32])
+            },
+        )
+        .unwrap()
+        .prepare_archive_inventory([4; 32], [5; 32], &mut work())
+        .unwrap();
+    drop(writer);
+    let leaf = OsStr::new("wal");
+    assert!(ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence()).is_err());
+
+    let named = f.path().join("INVENTORY");
+    let encoded = selected.encode();
+    fs::write(&named, encoded).unwrap();
+    let retired = segment_path(&f.path(), 1);
+    let first = segment_path(&f.path(), 2);
+    fs::remove_file(&retired).unwrap();
+    let mut short = AnchorRecoveryWork { bytes: 1, ..work() };
+    assert_eq!(
+        ArchiveInventoryV2::read_selected(leaf, f.scope, &mut short, fence())
+            .unwrap_err()
+            .to_string(),
+        "anchor work exhausted"
+    );
+    assert_eq!(short.metadata_ops, work().metadata_ops);
+    assert_eq!(
+        ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence()).unwrap(),
+        selected
+    );
+    std::os::unix::fs::symlink(&f.path(), f.root.join("alias")).unwrap();
+    for foreign in [OsStr::new("alias"), OsStr::new("nested/../wal")] {
+        assert!(ArchiveInventoryV2::read_selected(foreign, f.scope, &mut work(), fence()).is_err());
+    }
+    let original = fs::read(&first).unwrap();
+    fs::write(
+        &first,
+        &original[..usize::try_from(PREFIX_LEN).unwrap() - 1],
+    )
+    .unwrap();
+    assert!(ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence()).is_err());
+    assert!(!retired.exists());
+    assert_eq!(fs::read(&named).unwrap(), encoded);
+
+    fs::write(&first, original).unwrap();
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    let recover = |selected, expected: &[u64]| {
+        let mut seen = Vec::new();
+        let (writer, ledger) = AnchoredWriter::recover_selected_archive_paid_linked(
+            leaf,
+            f.scope,
+            selected,
+            &memory,
+            &mut work(),
+            fence(),
+            |wire, parent, original| {
+                assert_eq!(wire, f.scope.wire);
+                assert_eq!(parent, [original.tick as u8; 32]);
+                assert_eq!(original, &frame(original.tick));
+                seen.push(original.tick);
+                Ok([original.tick as u8 + 1; 32])
+            },
+        )
+        .unwrap();
+        assert_eq!(seen, expected);
+        assert_eq!(ledger, [writer.last_tick() as u8 + 1; 32]);
+        writer
+    };
+    let mut writer = recover(selected, &[2, 3]);
+    assert_eq!(writer.last_tick(), 3);
+    assert!(matches!(
+        writer.open_sealed_segment(1, &memory, &mut work(), fence(), |_, _| panic!("retired segment reached the visitor")),
+        Err(error) if error.kind() == io::ErrorKind::InvalidInput
+    ));
+    assert!(
+        writer
+            .scan_committed(&memory, &mut work(), fence(), |_| panic!(
+                "genesis reader reached archived original"
+            ))
+            .is_err()
+    );
+    assert!(!writer.is_poisoned());
+    writer
+        .seal_at_checkpoint(3, [4; 32], &mut work(), fence())
+        .unwrap();
+    writer.commit(&frame(4), [5; 32], fence()).unwrap();
+    drop(writer);
+
+    let advanced = ArchiveInventoryV2::read_selected(leaf, f.scope, &mut work(), fence()).unwrap();
+    assert_ne!(advanced, selected);
+    assert_eq!(advanced.retired_up_to_index(), 1);
+    assert_eq!(
+        advanced.archive_manifest_digest(),
+        selected.archive_manifest_digest()
+    );
+    assert_eq!(
+        advanced.latest_checkpoint_cid(),
+        selected.latest_checkpoint_cid()
+    );
+    assert!(
+        AnchoredWriter::recover_selected_archive_paid_linked(
+            leaf,
+            f.scope,
+            selected,
+            &memory,
+            &mut work(),
+            fence(),
+            |_, _, _| panic!("superseded selected image reached application"),
+        )
+        .is_err()
+    );
+    let writer = recover(advanced, &[2, 3, 4]);
+    assert_eq!(writer.last_tick(), 4);
+    assert!(!retired.exists());
+}
+
+#[test]
+fn recovered_archive_retries_the_checkpoint_with_an_empty_first_retained_segment() {
+    use std::ffi::OsStr;
+
+    let f = Fixture::new();
+    let mut writer = f.writer().unwrap();
+    let fence = || WalFence::Local(&f.lock);
+    let memory = MemoryBudget::new(1 << 20, 0).unwrap();
+    writer.commit(&frame(1), [2; 32], fence()).unwrap();
+    writer
+        .seal_at_checkpoint(1, [2; 32], &mut work(), fence())
+        .unwrap();
+    let selected = writer
+        .open_sealed_segment(1, &memory, &mut work(), fence(), |_, _| Ok([2; 32]))
+        .unwrap()
+        .prepare_archive_inventory([4; 32], [5; 32], &mut work())
+        .unwrap();
+    drop(writer);
+    let encoded = selected.encode();
+    let named = f.path().join("INVENTORY");
+    fs::write(&named, encoded).unwrap();
+    let retired = segment_path(&f.path(), 1);
+    fs::remove_file(&retired).unwrap();
+    let (mut writer, ledger) = AnchoredWriter::recover_selected_archive_paid_linked(
+        OsStr::new("wal"),
+        f.scope,
+        selected,
+        &memory,
+        &mut work(),
+        fence(),
+        |_, _, _| panic!("an empty retained segment has no original to apply"),
+    )
+    .unwrap();
+    assert_eq!(ledger, [2; 32]);
+    for _ in 0..2 {
+        assert_eq!(
+            writer
+                .seal_at_checkpoint(1, ledger, &mut work(), fence())
+                .unwrap(),
+            1
+        );
+        assert!(!writer.is_poisoned());
+        assert_eq!(fs::read(&named).unwrap(), encoded);
+    }
+    writer.commit(&frame(2), [3; 32], fence()).unwrap();
+    assert_eq!(writer.last_tick(), 2);
+    assert!(!retired.exists());
+    assert!(!segment_path(&f.path(), 3).exists());
+}
+
+#[test]
 fn failed_checkpoint_publication_recovers_the_original_tip() {
     for phase in 0..=3 {
         let f = Fixture::new();

@@ -1,17 +1,67 @@
 //! Resolve an actual Host's consumed input subset, preserving every unused TTL.
 //! This transfers retained DATA; it does not prove WAL durability or business use.
 use super::*;
+use oasis7_proto::orthogonal_intent::BlobRef;
 
-impl AssetLease<'_> {
+/// The actual leased inputs and the immutable subset staged for the original WAL.
+// dark: #8601
+pub struct PreparedConsumedAssetLease<'scope, 'consumed> {
+    lease: AssetLease<'scope>,
+    consumed: &'consumed BlobRefList,
+}
+
+impl PreparedConsumedAssetLease<'_, '_> {
+    /// Promote exactly the staged subset after the host has committed its WAL.
+    pub fn commit_after_durable(mut self) -> Result<()> {
+        self.lease
+            .commit_consumed_with(self.consumed, VerifiedAssetScope::persist)
+            .inspect_err(|_| self.lease.require_recovery())
+    }
+
+    /// Close retirement before releasing this lease on an unknown WAL outcome.
+    pub fn require_recovery(self) {
+        self.lease.require_recovery();
+    }
+}
+
+impl<'scope> AssetLease<'scope> {
+    /// Prove the original's selected subset before entering the durable path.
+    /// A known pre-commit abort can simply drop this prepared lease.
+    // dark: #8601
+    pub fn prepare_consumed<'consumed, E>(
+        self,
+        consumed: &'consumed BlobRefList,
+        mut work: impl FnMut(u64, u64) -> std::result::Result<(), E>,
+    ) -> std::result::Result<PreparedConsumedAssetLease<'scope, 'consumed>, MeteredAssetLeaseError<E>>
+    {
+        work(
+            9,
+            (size_of::<PreparedConsumedAssetLease<'_, '_>>() + size_of::<BlobRefList>()) as u64,
+        )
+        .map_err(MeteredAssetLeaseError::Work)?;
+        let held_count = self.refs.iter().count() as u64;
+        for item in consumed.iter() {
+            work(1 + held_count, 2 * held_count * size_of::<BlobRef>() as u64)
+                .map_err(MeteredAssetLeaseError::Work)?;
+            if !self.holds(item) {
+                return Err(Error::Invalid.into());
+            }
+        }
+        Ok(PreparedConsumedAssetLease {
+            lease: self,
+            consumed,
+        })
+    }
+
     /// Call only after the actual Host WAL durably records these exact consumed
     /// CID/length facts, before ACK. Known prepare aborts simply drop the lease;
     /// an unknown WAL outcome must call `require_recovery` instead.
-    pub fn commit_consumed(self, consumed: &BlobRefList) -> Result<()> {
+    pub fn commit_consumed(mut self, consumed: &BlobRefList) -> Result<()> {
         self.commit_consumed_with(consumed, VerifiedAssetScope::persist)
     }
 
     fn commit_consumed_with(
-        mut self,
+        &mut self,
         consumed: &BlobRefList,
         persist: impl FnOnce(&VerifiedAssetScope, &State) -> Result<()>,
     ) -> Result<()> {
@@ -20,10 +70,7 @@ impl AssetLease<'_> {
         // Both lists have at most eight entries. Validate ALL references before
         // touching one expiry; input kind is not a retention storage identity.
         for item in consumed.iter() {
-            if !self
-                .refs
-                .iter()
-                .any(|held| held.cid == item.cid && held.byte_len == item.byte_len)
+            if !self.holds(item)
                 || state
                     .entries
                     .get(&item.cid)
@@ -50,6 +97,12 @@ impl AssetLease<'_> {
         }
         self.ticket.done();
         Ok(())
+    }
+
+    fn holds(&self, item: &BlobRef) -> bool {
+        self.refs
+            .iter()
+            .any(|held| held.cid == item.cid && held.byte_len == item.byte_len)
     }
 }
 

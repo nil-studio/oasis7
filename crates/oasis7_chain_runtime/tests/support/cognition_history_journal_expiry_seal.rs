@@ -6,38 +6,7 @@ use oasis7_formal_protocol::{
     incremental_value::ValueNodeReader,
 };
 
-pub(super) fn hash_work() -> CognitionHeadHashWorkV1 {
-    CognitionHeadHashWorkV1 {
-        input_bytes_remaining: 16 << 20,
-        hash_nodes_remaining: 1000000,
-    }
-}
-
-pub(super) fn recover_parent_caches<
-    V: oasis7_formal_protocol::incremental_value::ValueNodeReader,
->(
-    view: &oasis7_proto::memory_budget::ReservedValue<AcceptedCognitionHistoryViewV1>,
-    current: &oasis7_proto::memory_budget::ReservedValue<CognitionHistoryCurrentBindingV1>,
-    read: &mut ValueReadContext<'_, V>,
-) -> oasis7_proto::memory_budget::ReservedValue<BoundPersistedCognitionHeadCachesV2> {
-    let mut caches = std::array::from_fn(|_| None);
-    for (index, reference) in view.derived().unwrap().caches.into_iter().enumerate() {
-        if let Some(id) = reference {
-            caches[index] = Some(
-                recover_cognition_head_cache_v1(id, read, &mut hash_work(), || false).unwrap(),
-            );
-        }
-    }
-    bind_persisted_cognition_head_caches_v2(
-        caches,
-        view,
-        current,
-        read.memory,
-        &mut hash_work(),
-        || false,
-    )
-    .unwrap()
-}
+pub(super) use super::super::normal_accept::{hash_work, recover_parent_caches};
 
 pub(super) fn assert_seal(
     request: CognitionExpiryHistorySealV2<'_, '_>,

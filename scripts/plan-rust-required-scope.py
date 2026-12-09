@@ -3957,8 +3957,10 @@ _HEX64_RE = re.compile(r'^[0-9a-f]{64}$')
 _PRISTINE_RING = 'vendor/ring-0.17.14'
 _PRISTINE_RING_PIN = 'scripts/ci-ring-0.17.14-originals.json'
 _PRISTINE_RING_PIN_SHA256 = 'a5da5028b83f4e0d5c88403607c8329cc02ad55d1a07401d1a209a799754dc46'
+_PRISTINE_RING_NAMESPACE_PIN = 'scripts/ci-ring-0.17.14-linux-namespace.json'
+_PRISTINE_RING_NAMESPACE_PIN_SHA256 = '70ad3dce771db7fdf2b442c95a065b62eba48a5418fed93bc6d90f7946571d78'
 _PRISTINE_RING_FIXTURES = 'scripts/ci-prepare-linux-gateway-ring-fixtures.py'
-_PRISTINE_RING_FIXTURES_SHA256 = '81b8c601ce2e06fbf816335b33780a4c83534cd289ffe0124c331385f5d93797'
+_PRISTINE_RING_FIXTURES_SHA256 = '89d376ad2e7ad40760ba26d82370365bedaba7c30ff938fe997486c4b71e1e4b'
 _PRISTINE_RING_DRIVER = """  if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/ring-0.17.14/Cargo.toml" ]]; then
     (
       unset GITHUB_TOKEN GH_TOKEN RING_PREGENERATE_ASM RUSTC_WRAPPER
@@ -3971,6 +3973,15 @@ _PRISTINE_RING_DRIVER = """  if [[ "${tier:-}" == required && "${group:-}" == ru
       cargo fetch --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml
       cargo test --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib --release
       cargo build --locked --release --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib
+      if [[ -f ./dual-link/Cargo.toml ]]; then
+        cargo fetch --locked --manifest-path ./dual-link/Cargo.toml
+        cargo run --locked --offline --release --manifest-path ./dual-link/Cargo.toml
+        binary="$CARGO_TARGET_DIR/release/gateway-ring-dual-link-proof"
+        readelf -h "$binary"
+        nm --defined-only "$binary" > "$stage/ring-symbols"
+        grep -E '[[:space:]][tT][[:space:]]ring_core_0_17_14__bn_mul_mont_nohw$' "$stage/ring-symbols"
+        grep -E '[[:space:]][tT][[:space:]]oasis7_ring_rsa_core_0_17_14__bn_mul_mont_nohw$' "$stage/ring-symbols"
+      fi
     )
   fi
 """
@@ -4310,12 +4321,13 @@ def _scoped_vendor_consumer(source, root_manifest, policy_ref, *,
 
 
 def _scoped_vendor_path_consumers(source, root_manifest, package, directory, label, *, repo=None):
+    packages = (package,) if isinstance(package, str) else package
     if root_manifest.get('replace'):
         raise ScopedVendorTopologyError(f'scoped {label} cannot coexist with root Cargo replacements')
     for registry in root_manifest.get('patch', {}).values():
         for name, spec in registry.items():
             dep_path = spec.get('path') if isinstance(spec, dict) else None
-            if (name == package or (isinstance(spec, dict) and spec.get('package') == package)
+            if (name in packages or (isinstance(spec, dict) and spec.get('package') in packages)
                     or (isinstance(dep_path, str) and posixpath.normpath(dep_path) == directory)):
                 raise ScopedVendorTopologyError(f'scoped {label} cannot override the root registry package')
 
@@ -4349,7 +4361,7 @@ def _scoped_vendor_path_consumers(source, root_manifest, package, directory, lab
                     if not isinstance(dep_path, str):
                         continue
                     normalized = posixpath.normpath(posixpath.join(posixpath.dirname(path), dep_path))
-                    if normalized == directory or spec.get('package', name) == package:
+                    if normalized == directory or spec.get('package', name) in packages:
                         matches.append((path, manifest.get('package', {}).get('name'),
                                         target, kind, name, spec))
     return matches
@@ -4359,6 +4371,13 @@ def _scoped_rustls_consumer(source, root_manifest, policy_ref, *, repo=None):
     return _scoped_vendor_consumer(
         source, root_manifest, policy_ref, package='rustls', directory=_SCOPED_RUSTLS,
         alias=_SCOPED_RUSTLS_ALIAS, dependency=_SCOPED_RUSTLS_DEPENDENCY, label='Rustls', repo=repo)
+
+
+def _pristine_ring_namespace(policy_ref, *, repo=None):
+    pin = _git_regular_blob_bytes(policy_ref, _PRISTINE_RING_NAMESPACE_PIN, repo=repo)
+    if pin is None or hashlib.sha256(pin).hexdigest() != _PRISTINE_RING_NAMESPACE_PIN_SHA256:
+        raise ScopedVendorTopologyError('missing or drifted trusted Ring namespace pin')
+    return _strict_json_object(pin)
 
 
 def _verify_pristine_ring(source, root_manifest, policy_ref, source_cache):
@@ -4373,7 +4392,8 @@ def _verify_pristine_ring(source, root_manifest, policy_ref, source_cache):
                 or any(fnmatch.fnmatchcase(_PRISTINE_RING, member.rstrip('/'))
                        for member in workspace.get('members', ()))):
             raise ScopedVendorTopologyError('pristine Ring must be an excluded standalone package')
-        if _scoped_vendor_path_consumers(source, root_manifest, 'ring', _PRISTINE_RING, 'Ring', repo=repo):
+        if _scoped_vendor_path_consumers(source, root_manifest, ('ring', 'oasis7_ring_rsa'),
+                                         _PRISTINE_RING, 'Ring', repo=repo):
             raise ScopedVendorTopologyError('pristine Ring cannot have a workspace path consumer')
         config_root = git('ls-tree', '-z', source, '--', '.cargo', repo=repo)
         if config_root and not config_root.startswith(b'040000 tree '):
@@ -4395,6 +4415,7 @@ def _verify_pristine_ring(source, root_manifest, policy_ref, source_cache):
         ring_entries = [entry for entry in packages if entry.get('name') == 'ring']
         original = [entry for entry in ring_entries if entry.get('version') == '0.17.14']
         if (len(original) != 1 or any('source' not in entry for entry in ring_entries)
+                or any(entry.get('name') == 'oasis7_ring_rsa' for entry in packages)
                 or original[0].get('source') != 'registry+https://github.com/rust-lang/crates.io-index'
                 or original[0].get('checksum') != expected['crate_archive_sha256']):
             raise ScopedVendorTopologyError('pristine Ring requires the original Registry lock source')
@@ -4414,9 +4435,14 @@ def _verify_pristine_ring(source, root_manifest, policy_ref, source_cache):
         for name, oid in sorted(inventory.items()):
             digest = hashlib.sha256(source_cache.blobs[oid]).hexdigest().encode()
             fingerprint.update(name + b'\0' + digest + b'\n')
-        if fingerprint.hexdigest() != expected['archive_tree_sha256']:
-            raise ScopedVendorTopologyError('pristine Ring archive content differs from the trusted pin')
-        return {_PRISTINE_RING + '/' + name.decode() for name in inventory if name.endswith(b'.rs')}
+        digest = fingerprint.hexdigest()
+        variant = 'stock'
+        if digest != expected['archive_tree_sha256']:
+            namespace = _pristine_ring_namespace(policy_ref, repo=repo)
+            if digest != namespace['namespaced_tree_sha256']:
+                raise ScopedVendorTopologyError('pristine Ring archive content differs from the trusted pin')
+            variant = 'namespaced'
+        return variant, {_PRISTINE_RING + '/' + name.decode() for name in inventory if name.endswith(b'.rs')}
     except ScopedVendorTopologyError:
         raise
     except (OSError, subprocess.CalledProcessError, KeyError, ValueError, TypeError, AttributeError) as error:
@@ -4448,6 +4474,52 @@ def _require_pristine_ring_harness(source, policy_ref, *, repo=None, historical_
             or not preparer_ok
             or not pin_ok):
         raise ScopedVendorTopologyError('pristine Ring requires the trusted native test and release harness')
+
+
+def _require_pristine_ring_namespace_inputs(source, namespace, *, repo=None):
+    _pristine_ring_namespace(source, repo=repo)
+    for path, expected in namespace['probe_inputs'].items():
+        mode = git('ls-tree', '-z', source, '--', path, repo=repo)
+        blob = _git_regular_blob_bytes(source, path, repo=repo)
+        if (not mode.startswith(b'100644 blob ') or blob is None
+                or hashlib.sha256(blob).hexdigest() != expected['sha256']):
+            raise ScopedVendorTopologyError(f'pristine Ring namespace probe input differs from the pin: {path}')
+
+
+def _verify_ring_transition(base, source, policy_ref, source_cache, *, historical_step=False):
+    repo = source_cache.repo
+    changed = set(filter(None, git('diff', '--name-only', '--no-renames', '-z',
+                                   base, source, '--', _PRISTINE_RING, repo=repo).split(b'\0')))
+    if not changed:
+        return
+
+    def variant(ref):
+        if not git('ls-tree', '-z', ref, '--', _PRISTINE_RING, repo=repo):
+            return None
+        raw = _git_regular_blob_bytes(ref, 'Cargo.toml', repo=repo)
+        if raw is None:
+            raise ScopedVendorTopologyError('pristine Ring requires a regular workspace manifest')
+        return _verify_pristine_ring(ref, tomllib.loads(raw.decode()), policy_ref, source_cache)[0]
+
+    before, after = variant(base), variant(source)
+    if (before, after) == (None, 'stock'):
+        _require_pristine_ring_harness(source, policy_ref, repo=repo, historical_step=historical_step)
+        return
+    if (before, after) != ('stock', 'namespaced'):
+        raise ScopedVendorTopologyError('Ring archive must import stock and can only transition from stock to its Linux namespace')
+    namespace = _pristine_ring_namespace(policy_ref, repo=repo)
+    expected = {_PRISTINE_RING.encode() + b'/' + path.encode() for path in namespace['package_overrides']}
+    if changed != expected:
+        raise ScopedVendorTopologyError('pristine Ring namespace transition must change exactly four pinned packaging files')
+    for ref, form in ((base, 'stock'), (source, 'namespaced')):
+        for path, overrides in namespace['package_overrides'].items():
+            blob = _git_regular_blob_bytes(ref, f'{_PRISTINE_RING}/{path}', repo=repo)
+            if blob is None or hashlib.sha256(blob).hexdigest() != overrides[form + '_sha256']:
+                raise ScopedVendorTopologyError(f'pristine Ring {form} packaging input differs from the pin: {path}')
+    # Historical replay is available for original imports only. Qualification
+    # of the namespaced package always requires the exact dual-link driver.
+    _require_pristine_ring_harness(source, policy_ref, repo=repo)
+    _require_pristine_ring_namespace_inputs(source, namespace, repo=repo)
 
 
 def _verify_scoped_h2(source, root_manifest, policy_ref, source_cache, *, importing=False):
@@ -4842,7 +4914,9 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, sc
     ring_paths = new_dirs.pop(posixpath.basename(_PRISTINE_RING), ())
     if ring_paths:
         policy = policy_ref or base
-        original = _verify_pristine_ring(source, root_toml, policy, GitSourceCache(repo=repo))
+        variant, original = _verify_pristine_ring(source, root_toml, policy, GitSourceCache(repo=repo))
+        if variant != 'stock':
+            raise ScopedVendorTopologyError('Ring archive must import stock before its Linux namespace')
         _require_pristine_ring_harness(source, policy, repo=repo, historical_step=historical_step)
         admitted.update(original.intersection(ring_paths))
     scoped_dir = posixpath.basename(_SCOPED_RUSTLS)
@@ -8503,6 +8577,9 @@ def _verify_main_fast_final_vendor_harnesses(source_oid, touched_vendor_paths,
                 or preparer is None or hashlib.sha256(preparer).hexdigest() != _PRISTINE_RING_FIXTURES_SHA256
                 or pin is None or hashlib.sha256(pin).hexdigest() != _PRISTINE_RING_PIN_SHA256):
             raise ScopedVendorTopologyError('pristine Ring requires the trusted native test and release harness')
+        manifest = _git_regular_blob_bytes(source_oid, f'{_PRISTINE_RING}/Cargo.toml')
+        if tomllib.loads(manifest.decode())['package']['name'] == 'oasis7_ring_rsa':
+            _require_pristine_ring_namespace_inputs(source_oid, _pristine_ring_namespace(source_oid))
     if bootstrapped_patch_dirs:
         driver_ls = git('ls-tree', '-z', source_oid, '--', 'scripts/ci-tests.sh')
         driver_raw = _git_regular_blob_bytes(source_oid, 'scripts/ci-tests.sh')
@@ -9689,6 +9766,18 @@ def _select(config, base, source_head, test_head=None, additions=(), profile=Non
                             and not any(fnmatch.fnmatchcase(path, pattern) for pattern in rule['exclude'])
                             for rule in private_rules) for path in paths))
         source_cache = GitSourceCache(private_test_contract=private_scan)
+        if any(path == _PRISTINE_RING or path.startswith(_PRISTINE_RING + '/') for path in paths):
+            widened_ring = (
+                _widened_main_fast_vendor_steps(base, policy_ref, source_head, test_head)
+                if profile == 'main-fast' and len(policy_comparisons) == 1 else None
+            )
+            if widened_ring and widened_ring[3]:
+                for previous, candidate, step_policy, historical in widened_ring[3]:
+                    _verify_ring_transition(previous, candidate, step_policy, source_cache,
+                                            historical_step=historical)
+            else:
+                for previous, candidate in policy_comparisons:
+                    _verify_ring_transition(previous, candidate, policy_ref or base, source_cache)
         for ref in dict.fromkeys(graph_refs):
             try:
                 graph = cargo_graph(ref, config.get('generated_inputs', []), source_cache=source_cache,
