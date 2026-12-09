@@ -84,7 +84,7 @@ fn fixture(grants_funded: bool) -> World {
     world
 }
 
-fn with_owned_frame(
+pub(in super::super::super) fn with_owned_frame(
     world: World,
     expect_abort: bool,
     run: impl FnOnce(TickFrame<'_, '_, '_, '_, Pages, Pages, fn() -> bool>),

@@ -1,6 +1,7 @@
 mod governance;
 mod tick_material_replay;
 mod tick_modules;
+mod tick_war;
 use super::body_projection::AgentMapProjection;
 pub use super::body_projection::BodyOverlay;
 use super::formal_retention_projection::{base_field_count, serialize_prefix};
@@ -18,6 +19,7 @@ pub use tick_material_replay::{
     TickMaterialCellEdit, TickMaterialLedgerEdits, TickMaterialReplayFields,
 };
 pub use tick_modules::TickModuleStateFields;
+pub use tick_war::TickWarFields;
 /// Borrowed typed overlays preserving canonical serialization.
 #[derive(Debug)]
 pub struct WorldStateProjection<'a> {
@@ -28,6 +30,7 @@ pub struct WorldStateProjection<'a> {
     tick_overlay: Option<TickStateOverlay<'a>>,
     tick_module_fields: Option<TickModuleStateFields<'a>>,
     tick_material_replay: Option<TickMaterialReplayFields<'a>>,
+    tick_wars: Option<TickWarFields<'a>>,
     tick_product_validation: Option<&'a LastProductValidationState>,
     command_agent_resources: Option<&'a BTreeMap<String, CommandAgentResourceUpdate>>,
     module_visual_entities_overlay:
@@ -97,6 +100,7 @@ impl<'a> WorldStateProjection<'a> {
             tick_overlay: None,
             tick_module_fields: None,
             tick_material_replay: None,
+            tick_wars: None,
             tick_product_validation: None,
             command_agent_resources: None,
             module_visual_entities_overlay: None,
@@ -284,6 +288,11 @@ impl<'a> WorldStateProjection<'a> {
     }
 
     /// Project a funded private Tick summary in the native singleton field.
+    pub fn with_tick_wars(mut self, fields: TickWarFields<'a>) -> Self {
+        self.tick_wars = Some(fields);
+        self
+    }
+
     pub fn with_tick_product_validation(mut self, product: &'a LastProductValidationState) -> Self {
         self.tick_product_validation = Some(product);
         self
