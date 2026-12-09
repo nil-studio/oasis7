@@ -41,7 +41,7 @@ pub struct RestoredCheckpoint {
     pub blake3: blake3::Hash,
 }
 
-/// The physical blob read allowance and the caller's continuing Work meter.
+/// The physical blob read allowance and continuing Work for checkpoint and archive reads.
 /// The callback must only account for work and must not reacquire the store.
 pub struct CheckpointReadBudget<'a> {
     pub physical_bytes: &'a mut u64,
