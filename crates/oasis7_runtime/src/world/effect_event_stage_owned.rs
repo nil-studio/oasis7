@@ -49,14 +49,7 @@ impl StageOwnedEvents {
                 .ok_or(StageError::Invalid("indexed event vector fee"))?;
             let children = parts.events.iter().try_fold(0usize, |bytes, event| {
                 ctx.charge_work(1, 0)?;
-                add(
-                    bytes,
-                    memory::event_with_capacity::<true, _>(
-                        &event.body,
-                        &event.caused_by,
-                        &mut Admission { ctx },
-                    )?,
-                )
+                add(bytes, retained_tick_event_children(event, ctx)?)
             })?;
             add(vector_bytes, children)?;
             Ok(Some(
@@ -153,11 +146,15 @@ impl EffectEventStage {
             // and only then does its aggregate fee retire. Adopted rows keep
             // their independent fees in the destination, with value first.
             for event in original.events.drain(..) {
-                let bytes = memory::event_with_capacity::<true, _>(
-                    &event.body,
-                    &event.caused_by,
-                    &mut Admission { ctx },
-                )?;
+                let bytes = if clock.is_some() {
+                    retained_tick_event_children(&event, ctx)?
+                } else {
+                    memory::event_with_capacity::<true, _>(
+                        &event.body,
+                        &event.caused_by,
+                        &mut Admission { ctx },
+                    )?
+                };
                 let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
                 stage.events.push(PaidEvent {
                     value: Some(event),
@@ -170,4 +167,15 @@ impl EffectEventStage {
             Ok(stage)
         })
     }
+}
+
+// The destination vectors already pay the inline WorldEvent. Use the shared
+// native graph walker for every actual Tick variant and retain its owned children.
+fn retained_tick_event_children<C: FnMut() -> bool>(
+    event: &WorldEvent,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> StageResult<usize> {
+    ctx.tick_event_retained_allocation(event)?
+        .checked_sub(size_of::<WorldEvent>())
+        .ok_or(StageError::Invalid("owned tick event backing"))
 }
