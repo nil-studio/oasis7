@@ -26,7 +26,7 @@ struct FactoryProductionFollowupContext {
 }
 
 impl World {
-    fn append_logistics_reroute_receipt(
+    pub(super) fn append_logistics_reroute_receipt(
         &mut self,
         action: &Action,
         event_body: &WorldEventBody,

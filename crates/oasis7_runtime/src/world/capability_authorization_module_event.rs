@@ -50,6 +50,11 @@ where
     fatal(io, PagedActionError::Invalid(reason))
 }
 
+pub(in crate::world) enum MaterialTransferEventKind {
+    Result,
+    Reroute,
+}
+
 #[derive(Clone, Copy)]
 enum Domain {
     Ordinary,
@@ -68,6 +73,8 @@ enum Domain {
     ActorAction(u64),
     FactoryService(u64),
     FactoryBuild(u64),
+    MaterialTransferResult(u64),
+    MaterialTransferReroute(u64),
     RecipeStart(u64),
 }
 
@@ -81,6 +88,8 @@ impl Domain {
             | Self::ActionOutcome(action_id)
             | Self::ActorAction(action_id)
             | Self::FactoryService(action_id)
+            | Self::MaterialTransferResult(action_id)
+            | Self::MaterialTransferReroute(action_id)
             | Self::FactoryBuild(action_id)
             | Self::RecipeStart(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
             Self::Ordinary
@@ -142,6 +151,23 @@ impl Domain {
                 body,
                 WorldEventBody::Domain(crate::DomainEvent::RecipeStarted { job_id, .. })
                     if *job_id == id
+            ),
+            Self::MaterialTransferResult(id) => match body {
+                WorldEventBody::Domain(crate::DomainEvent::MaterialTransferred {
+                    transfer_id: Some(transfer_id),
+                    ..
+                }) => *transfer_id == id,
+                WorldEventBody::Domain(crate::DomainEvent::MaterialTransitStarted {
+                    job_id,
+                    ..
+                }) => *job_id == id,
+                _ => false,
+            },
+            Self::MaterialTransferReroute(id) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::LogisticsPathRerouted {
+                    job_id, reroute_count, ..
+                }) if *job_id == id && *reroute_count != 0
             ),
             Self::ActionOutcome(id) => matches!(
                 body,
@@ -688,6 +714,46 @@ impl TrustedCommandStage<'_> {
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("ordinary Recipe start body"));
+                };
+                apply(body)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_material_transfer_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        kind: MaterialTransferEventKind,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        // Independently fund the family tag, original identifier and optional
+        // nonzero reroute checks before the shared append examines the body.
+        let gate = io.with_control(|_, _, _, ctx| ctx.charge_work(3, 0));
+        if io.record(gate).is_err() {
+            return Err(fatal(
+                io,
+                PagedActionError::Invalid("material transfer event work"),
+            ));
+        }
+        let domain = match kind {
+            MaterialTransferEventKind::Result => Domain::MaterialTransferResult(action_id),
+            MaterialTransferEventKind::Reroute => Domain::MaterialTransferReroute(action_id),
+        };
+        self.append_owned_module_event(
+            io,
+            event,
+            domain,
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("material transfer domain body"));
                 };
                 apply(body)
             },
