@@ -45,20 +45,9 @@ impl World {
                 strategy,
                 *success,
             ),
-            Action::GrantMetaProgress {
-                operator_agent_id,
-                target_agent_id,
-                track,
-                points,
-                achievement_id,
-            } => self.grant_meta_progress_action_to_event(
-                action_id,
-                operator_agent_id,
-                target_agent_id,
-                track,
-                *points,
-                achievement_id.as_deref(),
-            ),
+            Action::GrantMetaProgress { .. } => Ok(WorldEventBody::Domain(
+                crate::world::gameplay_meta_admission::admit_hot(self, action_id, action),
+            )),
             _ => unreachable!("unsupported variant reached its specialized dispatcher"),
         }
     }
