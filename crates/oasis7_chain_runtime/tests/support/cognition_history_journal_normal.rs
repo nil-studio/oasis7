@@ -204,8 +204,8 @@ pub(super) fn append_two_events(
         cancelled: || cancel.get(),
     };
     let keys = ["agent", "session", "turn", "decision", "request"];
-    let first = super::lifecycle_physical::event("TurnStarted", 1, 0, "", keys);
-    let second = super::lifecycle_physical::event(
+    let first = super::journal_event::event("TurnStarted", 1, 0, "", keys);
+    let second = super::journal_event::event(
         "ContextCaptured",
         2,
         0,
@@ -491,8 +491,8 @@ pub(super) fn append_two_events(
         ("TurnStarted", false),
         ("ContinuationExpired", true),
     ] {
-        let first_expiry = super::lifecycle_physical::event("ContinuationExpired", 1, 0, "", keys);
-        let second_expiry = super::lifecycle_physical::event(
+        let first_expiry = super::journal_event::event("ContinuationExpired", 1, 0, "", keys);
+        let second_expiry = super::journal_event::event(
             second_kind,
             2,
             0,

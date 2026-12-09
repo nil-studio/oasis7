@@ -21,16 +21,26 @@ fn work() -> CognitionHeadHashWorkV1 {
         hash_nodes_remaining: 1000000,
     }
 }
+#[cfg(all(feature = "test_tier_required", not(feature = "test_tier_full")))]
+#[test]
+fn paid_journal_suffix_matches_native_digests_from_a_real_signed_parent() {
+    signed_v2(false, [PageCompression::Raw]);
+}
+
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn accepted_v2_retains_cache_references_through_cold_normal_continuation() {
-    signed_v2(false);
+    signed_v2(false, [PageCompression::Raw, PageCompression::Zstd]);
 }
+
+#[cfg(feature = "test_tier_full")]
 #[test]
 fn unrelated_accepted_predecessor_cannot_inherit_empty_lifecycle() {
-    signed_v2(true);
+    signed_v2(true, [PageCompression::Raw, PageCompression::Zstd]);
 }
-fn signed_v2(adversarial: bool) {
-    for compression in [PageCompression::Raw, PageCompression::Zstd] {
+
+fn signed_v2(adversarial: bool, compressions: impl IntoIterator<Item = PageCompression>) {
+    for compression in compressions {
         let directory = Directory::new();
         let path = directory.0.join("v2");
         let (head, roots, location, config, authority) = {

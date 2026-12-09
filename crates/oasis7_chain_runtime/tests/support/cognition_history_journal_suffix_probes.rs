@@ -86,7 +86,7 @@ pub(super) fn assert_nonempty_suffix(
     let parent = bind_cognition_journal_append_parent_v2(request, memory, || false).unwrap();
     let prefix_digest = parent.last_event_digest().unwrap();
     let prefix_wire = format!("blake3:{}", blake3::Hash::from(prefix_digest).to_hex());
-    let event = super::super::lifecycle_physical::event(
+    let event = super::super::journal_event::event(
         "ContinuationExpired",
         3,
         0,
