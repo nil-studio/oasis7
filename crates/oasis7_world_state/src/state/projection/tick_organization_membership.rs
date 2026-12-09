@@ -11,7 +11,8 @@ use serde::{
 };
 use std::collections::BTreeMap;
 
-pub type TickMembershipInterval<'a> = (u64, Option<u64>, &'a str);
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct TickMembershipInterval<'a>(pub u64, pub Option<u64>, pub &'a str);
 
 #[derive(Debug, Clone, Copy)]
 pub enum TickMembershipBinding<'a> {
@@ -47,7 +48,7 @@ impl<'a> TickOrganizationMembership<'a> {
     pub fn project<'state>(
         &'state self,
         base: &'state WorldRulesStateV1,
-    ) -> impl Serialize + 'state {
+    ) -> impl Serialize + 'state + use<'state> {
         Rules {
             base,
             edits: self.edits,

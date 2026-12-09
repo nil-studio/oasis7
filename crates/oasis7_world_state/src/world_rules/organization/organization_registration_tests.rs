@@ -567,8 +567,8 @@ fn registration_budget_short_midstream_cancel_and_wrong_pool_are_atomic() {
 #[test]
 fn tick_membership_serializes_the_same_native_world_rules() {
     use crate::state::{
-        TickMembershipBinding, TickMembershipMember, TickOrganizationMembership,
-        TickOrganizationMembershipRow,
+        TickMembershipBinding, TickMembershipInterval, TickMembershipMember,
+        TickOrganizationMembership, TickOrganizationMembershipRow,
     };
 
     let mut base = fixture();
@@ -588,10 +588,11 @@ fn tick_membership_serializes_the_same_native_world_rules() {
     continuity
         .record_membership_from_event(&base, "org", "unknown", 7, "ref-empty", false)
         .unwrap();
+    let continuity = &expected.organization_continuity;
     let histories = &continuity.membership_history["org"];
     let (then, until, reference) = &histories["member"][0];
-    let intervals = [(*then, *until, reference.as_str())];
-    let external_intervals = [(5, None, "ref-join")];
+    let intervals = [TickMembershipInterval(*then, *until, reference.as_str())];
+    let external_intervals = [TickMembershipInterval(5, None, "ref-join")];
     let members = [
         TickMembershipMember {
             member_id: "external",
