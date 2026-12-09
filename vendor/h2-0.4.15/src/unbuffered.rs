@@ -1,6 +1,8 @@
 //! Inspect HTTP/2 frames backed by an already admitted caller-owned transport.
 
 use crate::frame::{self, DataHeader, Head, Kind};
+use crate::hpack::{huffman, require_table_index, static_header, IntegerDecoder};
+pub use crate::hpack::Representation as HpackRepresentation;
 use crate::proto::{FlowControl, MAX_WINDOW_SIZE};
 use std::{num::NonZeroU32, ops::Range};
 
@@ -342,11 +344,333 @@ impl SendDebit<'_> {
     }
 }
 
+/// An HPACK integer could not be decoded.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HpackIntegerError {
+    /// The prefix was outside the accepted range of one to eight bits.
+    InvalidPrefix,
+    /// The fifth octet indicated another continuation. The decoder is unusable.
+    Overflow,
+    /// The input ended before the integer completed.
+    Incomplete,
+}
+
+/// Decode an HPACK integer from borrowed fragments using the original h2 limit.
+#[derive(Debug)]
+pub struct HpackInteger(IntegerDecoder);
+
+impl HpackInteger {
+    /// Start from the number of prefix bits in the next octet.
+    pub fn new(prefix_bits: u8) -> Result<Self, HpackIntegerError> {
+        IntegerDecoder::new(prefix_bits)
+            .map(Self)
+            .ok_or(HpackIntegerError::InvalidPrefix)
+    }
+
+    /// Return the consumed prefix length and the value, if complete.
+    ///
+    /// Bytes after the integer remain available to the caller. An overflowing
+    /// integer fails even when no further input is provided and cannot resume.
+    pub fn feed(&mut self, input: &[u8]) -> Result<(usize, Option<usize>), HpackIntegerError> {
+        if let Some(value) = self.0.value().map_err(|_| HpackIntegerError::Overflow)? {
+            return Ok((0, Some(value)));
+        }
+        for (offset, &octet) in input.iter().enumerate() {
+            if let Some(value) = self.0.push(octet).map_err(|_| HpackIntegerError::Overflow)? {
+                return Ok((offset + 1, Some(value)));
+            }
+        }
+        Ok((input.len(), None))
+    }
+
+    /// Return the completed value or reject truncated or overflowing input.
+    pub fn finish(self) -> Result<usize, HpackIntegerError> {
+        self.0
+            .value()
+            .map_err(|_| HpackIntegerError::Overflow)?
+            .ok_or(HpackIntegerError::Incomplete)
+    }
+}
+
+/// Invalid or incomplete HPACK representation head.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HpackHeadError {
+    /// The first octet did not name a representation.
+    InvalidRepresentation,
+    /// An indexed field used the forbidden index zero.
+    InvalidIndex,
+    /// The representation's integer could not be read.
+    Integer(HpackIntegerError),
+}
+
+/// One decoded representation head before header strings and table policy.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HpackHead {
+    representation: HpackRepresentation,
+    argument: usize,
+}
+
+impl HpackHead {
+    fn checked(representation: HpackRepresentation, argument: usize) -> Result<Self, HpackHeadError> {
+        if representation == HpackRepresentation::Indexed {
+            require_table_index(argument).map_err(|_| HpackHeadError::InvalidIndex)?;
+        }
+        Ok(Self {
+            representation,
+            argument,
+        })
+    }
+
+    /// The representation selected by the first octet.
+    pub fn representation(self) -> HpackRepresentation {
+        self.representation
+    }
+
+    /// The field index, literal name index, or proposed table size.
+    /// A literal name index of zero indicates an inline name.
+    pub fn argument(self) -> usize {
+        self.argument
+    }
+}
+
+/// Read one HPACK representation head without retaining its input.
+#[derive(Debug)]
+pub struct HpackHeadDecoder {
+    representation: HpackRepresentation,
+    integer: HpackInteger,
+}
+
+impl HpackHeadDecoder {
+    /// Read the first octet. Validate the numeric head with feed or finish.
+    pub fn new(first: u8) -> Result<Self, HpackHeadError> {
+        let representation =
+            HpackRepresentation::load(first).map_err(|_| HpackHeadError::InvalidRepresentation)?;
+        let mut integer =
+            HpackInteger::new(representation.prefix_bits()).map_err(HpackHeadError::Integer)?;
+        integer.feed(&[first]).map_err(HpackHeadError::Integer)?;
+        Ok(Self {
+            representation,
+            integer,
+        })
+    }
+
+    /// Inspect the kind before reading any continuation. Apply the header
+    /// block's size-update placement rule here, before later integer errors.
+    pub fn representation(&self) -> HpackRepresentation {
+        self.representation
+    }
+
+    /// Return the consumed continuation length and head, if complete.
+    /// Following string or representation bytes remain unconsumed.
+    /// An invalid index or overflowing integer leaves this head unusable.
+    pub fn feed(&mut self, input: &[u8]) -> Result<(usize, Option<HpackHead>), HpackHeadError> {
+        let (consumed, argument) = self.integer.feed(input).map_err(HpackHeadError::Integer)?;
+        let head = argument
+            .map(|argument| HpackHead::checked(self.representation, argument))
+            .transpose()?;
+        Ok((consumed, head))
+    }
+
+    /// Verify that the representation head completed at the block boundary.
+    pub fn finish(self) -> Result<HpackHead, HpackHeadError> {
+        let argument = self.integer.finish().map_err(HpackHeadError::Integer)?;
+        HpackHead::checked(self.representation, argument)
+    }
+}
+
+/// Lend the original static-table name and value without allocating a field.
+/// Returns None for index zero and for indices in the dynamic table.
+pub fn with_hpack_static_field<T>(
+    index: usize,
+    visit: impl FnOnce(&[u8], &[u8]) -> T,
+) -> Option<T> {
+    let field = static_header(index)?;
+    Some(visit(field.name().as_slice(), field.value_slice()))
+}
+
+/// An HPACK Huffman string could not be decoded.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum HpackHuffmanError {
+    /// The encoded bytes contained an invalid Huffman code or final padding.
+    InvalidCode,
+    /// The input ended before the declared encoded length.
+    Incomplete,
+    /// The decoder is unusable after a previous callback or decoding failure.
+    Failed,
+}
+
+/// Failure while feeding an HPACK Huffman string to a caller-owned sink.
+#[derive(Debug, Eq, PartialEq)]
+pub enum HpackHuffmanFeedError<E> {
+    /// The string is invalid or the decoder has already failed.
+    Decode(HpackHuffmanError),
+    /// The sink failed with this error. No further output was attempted.
+    Output(E),
+}
+
+/// Decode one HPACK Huffman string without retaining its input or allocating output.
+///
+/// The caller supplies the encoded string length from its HPACK prefix. Collect
+/// the decoded bytes provisionally until [`Self::finish`] verifies the padding.
+/// Discard provisional output if decoding or the sink fails.
+#[derive(Debug)]
+pub struct HpackHuffmanString {
+    decoder: Option<huffman::Decoder>,
+    remaining: usize,
+}
+
+impl HpackHuffmanString {
+    /// Start a string with this declared encoded length, excluding its prefix.
+    pub fn new(encoded_len: usize) -> Self {
+        Self {
+            decoder: Some(huffman::Decoder::new()),
+            remaining: encoded_len,
+        }
+    }
+
+    /// Inspect a borrowed prefix and return its consumed encoded length on success.
+    ///
+    /// Excess input remains available for the next string or representation. A
+    /// callback or decoding failure makes the string unusable and stops output
+    /// immediately, including any further output from the current encoded byte.
+    pub fn feed<E>(
+        &mut self,
+        input: &[u8],
+        mut emit: impl FnMut(u8) -> Result<(), E>,
+    ) -> Result<usize, HpackHuffmanFeedError<E>> {
+        let mut decoder = self
+            .decoder
+            .take()
+            .ok_or(HpackHuffmanFeedError::Decode(HpackHuffmanError::Failed))?;
+        let consumed = input.len().min(self.remaining);
+        for &byte in &input[..consumed] {
+            decoder.decode_byte(
+                byte,
+                |octet| emit(octet).map_err(HpackHuffmanFeedError::Output),
+                |_| HpackHuffmanFeedError::Decode(HpackHuffmanError::InvalidCode),
+            )?;
+        }
+        self.decoder = Some(decoder);
+        self.remaining -= consumed;
+        Ok(consumed)
+    }
+
+    /// Verify that the complete input ended with valid Huffman padding.
+    pub fn finish(self) -> Result<(), HpackHuffmanError> {
+        let decoder = self.decoder.ok_or(HpackHuffmanError::Failed)?;
+        if self.remaining != 0 {
+            return Err(HpackHuffmanError::Incomplete);
+        }
+        if !decoder.is_final() {
+            return Err(HpackHuffmanError::InvalidCode);
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::frame::Data;
-    use bytes::Bytes;
+    use crate::hpack::DecoderError;
+    use bytes::{Bytes, BytesMut};
+
+    #[test]
+    fn borrowed_huffman_preserves_the_original_output_and_input_suffix() {
+        let decoded: Vec<u8> = (0..=u8::MAX).collect();
+        let mut wire = BytesMut::new();
+        huffman::encode(&decoded, &mut wire);
+        let encoded_len = wire.len();
+        let native = huffman::decode(&wire, &mut BytesMut::new()).unwrap();
+        ::core::assert_eq!(&native[..], &decoded[..]);
+        wire.extend_from_slice(b"tail");
+
+        for split in 0..=encoded_len {
+            let mut streamed = HpackHuffmanString::new(encoded_len);
+            let mut output = Vec::new();
+            let mut emit = |byte| {
+                output.push(byte);
+                Ok::<_, ()>(())
+            };
+            ::core::assert_eq!(streamed.feed(&wire[..split], &mut emit), Ok(split));
+            let used = streamed.feed(&wire[split..], emit).unwrap();
+            ::core::assert_eq!(&wire[split + used..], b"tail");
+            ::core::assert_eq!(streamed.finish(), Ok(()));
+            ::core::assert_eq!(&output[..], &native[..]);
+        }
+
+        let mut empty = HpackHuffmanString::new(0);
+        ::core::assert_eq!(empty.feed(b"tail", |_| Err(())), Ok(0));
+        ::core::assert_eq!(empty.finish(), Ok(()));
+    }
+
+    #[test]
+    fn borrowed_huffman_cancellation_stops_before_second_output_of_a_byte() {
+        let wire = [0x18, 0xc7];
+        let native = huffman::decode(&wire, &mut BytesMut::new()).unwrap();
+        ::core::assert_eq!(&native[..], b"aaa");
+
+        let mut streamed = HpackHuffmanString::new(wire.len());
+        let mut output = Vec::new();
+        ::core::assert_eq!(
+            streamed.feed(&wire[..1], |byte| {
+                output.push(byte);
+                Ok::<_, ()>(())
+            }),
+            Ok(1)
+        );
+        ::core::assert_eq!(&output[..], b"a");
+
+        ::core::assert_eq!(
+            streamed.feed(&wire[1..], |byte| {
+                output.push(byte);
+                Err("cancelled sink")
+            }),
+            Err(HpackHuffmanFeedError::Output("cancelled sink"))
+        );
+        ::core::assert_eq!(&output[..], b"aa");
+        ::core::assert_eq!(
+            streamed.feed(&wire[1..], |_| Err("called after cancellation")),
+            Err(HpackHuffmanFeedError::Decode(HpackHuffmanError::Failed))
+        );
+        ::core::assert_eq!(streamed.finish(), Err(HpackHuffmanError::Failed));
+    }
+
+    #[test]
+    fn borrowed_huffman_rejects_eos_bad_padding_and_truncation() {
+        let mut truncated = HpackHuffmanString::new(2);
+        ::core::assert_eq!(truncated.feed(&[0x1f], |_| Ok::<_, ()>(())), Ok(1));
+        ::core::assert_eq!(truncated.finish(), Err(HpackHuffmanError::Incomplete));
+
+        let invalid_padding = [0];
+        ::core::assert_eq!(
+            huffman::decode(&invalid_padding, &mut BytesMut::new()),
+            Err(DecoderError::InvalidHuffmanCode)
+        );
+        let mut padding = HpackHuffmanString::new(invalid_padding.len());
+        ::core::assert_eq!(padding.feed(&invalid_padding, |_| Ok::<_, ()>(())), Ok(1));
+        ::core::assert_eq!(padding.finish(), Err(HpackHuffmanError::InvalidCode));
+
+        let invalid_eos = [0xff; 4];
+        ::core::assert_eq!(
+            huffman::decode(&invalid_eos, &mut BytesMut::new()),
+            Err(DecoderError::InvalidHuffmanCode)
+        );
+        let mut eos = HpackHuffmanString::new(invalid_eos.len());
+        ::core::assert_eq!(
+            eos.feed(&invalid_eos[..3], |_| Err("partial EOS produced output")),
+            Ok(3)
+        );
+        ::core::assert_eq!(
+            eos.feed(&invalid_eos[3..], |_| Err("invalid EOS produced output")),
+            Err(HpackHuffmanFeedError::Decode(HpackHuffmanError::InvalidCode))
+        );
+        ::core::assert_eq!(
+            eos.feed(&[], |_| Err("called after invalid EOS")),
+            Err(HpackHuffmanFeedError::Decode(HpackHuffmanError::Failed))
+        );
+        ::core::assert_eq!(eos.finish(), Err(HpackHuffmanError::Failed));
+    }
 
     fn header(length: usize, kind: u8, flags: u8, stream: u32) -> [u8; FRAME_HEADER_BYTES] {
         let length = (length as u32).to_be_bytes();

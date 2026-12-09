@@ -7,6 +7,7 @@ mod table;
 #[cfg(test)]
 mod test;
 
-pub use self::decoder::{Decoder, DecoderError, NeedMore};
+pub(crate) use self::decoder::{require_table_index, static_header, IntegerDecoder};
+pub use self::decoder::{Decoder, DecoderError, NeedMore, Representation};
 pub use self::encoder::Encoder;
 pub use self::header::{BytesStr, Header};
