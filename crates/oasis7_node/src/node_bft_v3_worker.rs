@@ -234,7 +234,8 @@ impl Worker {
                         &expected,
                         self.config.max_engine_pending_consensus_actions,
                         &self.memory_budget,
-                    )? else {
+                    )?
+                    else {
                         return Ok(());
                     };
                     actions.build_candidate(&mut **hook, &self.schedule, &expected)?

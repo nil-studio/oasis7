@@ -126,7 +126,9 @@ impl Worker {
         self.sign_proposal(intent, gossip)
     }
 
-    fn build_candidate(&mut self) -> Result<Option<oasis7_bft_protocol::v2::BftBlockV2>, NodeError> {
+    fn build_candidate(
+        &mut self,
+    ) -> Result<Option<oasis7_bft_protocol::v2::BftBlockV2>, NodeError> {
         let hook_handle = Arc::clone(&self.setup.hook);
         let mut execution_hook = lock_hook(&hook_handle)?;
         let (proposal_fee, mut actions) = {
@@ -140,7 +142,8 @@ impl Worker {
             let Some(fee) = crate::consensus_support::reserve_proposal_action_copies(
                 &self.setup.memory_budget,
                 &pending,
-            )? else {
+            )?
+            else {
                 return Ok(None);
             };
             let (actions, _) = NodeRuntime::canonicalize_bft_v2_local_actions(

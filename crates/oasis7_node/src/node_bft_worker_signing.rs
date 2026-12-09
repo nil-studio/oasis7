@@ -132,7 +132,8 @@ impl Worker {
                 let Some(fee) = crate::consensus_support::reserve_proposal_action_copies(
                     &self.setup.memory_budget,
                     &pending,
-                )? else {
+                )?
+                else {
                     return Ok(());
                 };
                 let (actions, rejected) = NodeRuntime::canonicalize_bft_local_actions(

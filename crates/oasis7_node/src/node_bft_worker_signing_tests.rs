@@ -344,7 +344,10 @@ fn running_worker_keeps_processing_ticks_under_proposal_backpressure() {
     }
     let progressed = state.lock().unwrap().tick_count >= initial + 2;
     let _ = stop_tx.send(());
-    thread.join().unwrap().expect("worker stops only on request");
+    thread
+        .join()
+        .unwrap()
+        .expect("worker stops only on request");
     assert!(progressed, "worker must publish ticks despite short pool");
     assert_eq!(*pending.lock().unwrap(), actions);
     assert_eq!(pool.used(), 1);
@@ -367,11 +370,20 @@ fn actual_proposal_copy_memory_refusal_preserves_queue_and_refunds() {
         .maybe_propose(None)
         .expect("short pool defers without stopping the worker");
     assert_eq!(*worker.setup.pending.lock().unwrap(), actions);
-    assert_eq!(worker.setup.pending_bytes.load(Ordering::Acquire), original_bytes);
+    assert_eq!(
+        worker.setup.pending_bytes.load(Ordering::Acquire),
+        original_bytes
+    );
     assert_eq!(pool.used(), 1);
-    assert!(!worker.setup.wal.state().events.iter().any(|event| matches!(
-        event, BftWalEventV1::Proposal { local: true, .. }
-    )));
+    assert!(
+        !worker
+            .setup
+            .wal
+            .state()
+            .events
+            .iter()
+            .any(|event| matches!(event, BftWalEventV1::Proposal { local: true, .. }))
+    );
     drop(occupied);
     worker.maybe_propose(None).expect("exact clone capacity");
     assert_eq!(pool.used(), 0);
