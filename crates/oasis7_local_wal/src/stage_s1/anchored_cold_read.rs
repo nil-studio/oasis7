@@ -1,6 +1,6 @@
 //! Live-owner committed cold reads. No repair, namespace publication or sync.
 use super::{
-    anchored_archive_source::ARCHIVE_LIVE_WORK,
+    anchored_archive_source::{ARCHIVE_LIVE_WORK, ArchiveBoundary},
     anchored_metadata::*,
     anchored_writer::*,
     archive_inventory::ArchiveInventoryV2,
@@ -51,12 +51,40 @@ impl AnchoredWriter {
         fence: WalFence<'_>,
         visit: impl FnMut(&WalFrame, [u8; 32]) -> io::Result<[u8; 32]>,
     ) -> io::Result<()> {
-        self.scan_linked_from(Some(inventory), memory, work, fence, visit)
+        self.scan_linked_from(
+            Some(ArchiveBoundary::Sealed(inventory)),
+            memory,
+            work,
+            fence,
+            visit,
+        )
+    }
+
+    /// Read committed frames after the first retained WAL header. The caller
+    /// supplies the exact durably selected archive inventory after authenticating
+    /// the archive manifest and checkpoint. The retained chain and live guard are
+    /// checked under the original fence without opening the retired segment.
+    // dark: #8601
+    pub fn scan_after_retired_archive_boundary(
+        &mut self,
+        inventory: &ArchiveInventoryV2,
+        memory: &MemoryBudget,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        visit: impl FnMut(&WalFrame, [u8; 32]) -> io::Result<[u8; 32]>,
+    ) -> io::Result<()> {
+        self.scan_linked_from(
+            Some(ArchiveBoundary::Retired(inventory)),
+            memory,
+            work,
+            fence,
+            visit,
+        )
     }
 
     fn scan_linked_from(
         &mut self,
-        archive: Option<&ArchiveInventoryV2>,
+        archive: Option<ArchiveBoundary<'_>>,
         memory: &MemoryBudget,
         work: &mut AnchorRecoveryWork,
         fence: WalFence<'_>,
