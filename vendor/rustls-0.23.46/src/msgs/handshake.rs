@@ -1704,7 +1704,7 @@ fn ring_tls13_suite_position(offered: CipherSuite) -> Option<usize> {
 /// Ring TLS 1.3 offer. The extensions and handshake policy are handled by the caller.
 #[cfg(feature = "ring")]
 pub struct RingClientHelloPrefix {
-    decoder: ClientHelloPrefixDecoder,
+    decoder: Result<ClientHelloPrefixDecoder, InvalidMessage>,
     offers: RingClientHelloOffers,
 }
 
@@ -1713,7 +1713,7 @@ impl RingClientHelloPrefix {
     /// Creates a decoder for the body length declared by the handshake framer.
     pub fn new(body_len: u16) -> Self {
         Self {
-            decoder: ClientHelloPrefixDecoder::new(usize::from(body_len)),
+            decoder: Ok(ClientHelloPrefixDecoder::new(usize::from(body_len))),
             offers: RingClientHelloOffers::default(),
         }
     }
@@ -1722,18 +1722,28 @@ impl RingClientHelloPrefix {
     ///
     /// A result of `None` means the prefix needs more fragments. A result of `Some` ends
     /// prefix decoding; call [`Self::finish`] and pass the returned slice to the extension parser.
+    /// A decoding error is terminal and is returned by later calls.
     pub fn push<'a>(&mut self, input: &'a [u8]) -> Result<Option<&'a [u8]>, InvalidMessage> {
-        self.decoder.push(input, &mut self.offers)
+        let result = self
+            .decoder
+            .as_mut()
+            .map_err(|error| *error)?
+            .push(input, &mut self.offers);
+        if let Err(error) = result {
+            self.decoder = Err(error);
+        }
+        result
     }
 
-    /// Returns the prefix fields or the error for an incomplete prefix.
+    /// Returns the prefix fields or the error from an invalid or incomplete prefix.
     pub fn finish(self) -> Result<RingClientHelloPrefixFields, InvalidMessage> {
-        match self.decoder.state {
+        let decoder = self.decoder?;
+        match decoder.state {
             ClientHelloPrefixState::Extensions => Ok(RingClientHelloPrefixFields {
-                legacy: self.decoder.legacy_fields()?,
+                legacy: decoder.legacy_fields()?,
                 offers: self.offers,
             }),
-            _ => Err(self.decoder.incomplete_error()),
+            _ => Err(decoder.incomplete_error()),
         }
     }
 }
@@ -3581,6 +3591,21 @@ mod tests {
             Vec::read(r)?,
             Vec::read(r)?,
         ))
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn malformed_fragment_keeps_its_original_prefix_error() {
+        let mut body = [0; CLIENT_HELLO_LEGACY_START_BYTES + 5];
+        body[CLIENT_HELLO_LEGACY_START_BYTES..].copy_from_slice(&[0, 3, 0x13, 1, 0xff]);
+        let (prefix, offers) = body.split_at(CLIENT_HELLO_LEGACY_START_BYTES + 2);
+        let mut decoder = RingClientHelloPrefix::new(body.len().try_into().unwrap());
+        ::core::assert_eq!(decoder.push(prefix), Ok(None));
+        let error = decoder.push(offers).unwrap_err();
+        ::core::assert_eq!(error, InvalidMessage::MissingData("CipherSuite"));
+        ::core::assert_eq!(decoder.push(offers), Err(error));
+        ::core::assert_eq!(decoder.push(&[]), Err(error));
+        ::core::assert_eq!(decoder.finish().err(), Some(error));
     }
 
     #[cfg(all(feature = "ring", feature = "std"))]
