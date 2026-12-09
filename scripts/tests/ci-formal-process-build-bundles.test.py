@@ -840,6 +840,56 @@ class BuildAndBundles(unittest.TestCase):
             with patch.object(artifacts, '_policy_expanded_packages', return_value=unknown):
                 self.assertIsNone(artifacts.policy_isolation_shadow(variants, plan))
 
+    def test_policy_isolation_consumes_exact_owner_and_inventory_contract(self):
+        runtime, service = 'oasis7_runtime', 'oasis7_world_service'
+        flags = [runtime + '/test_tier_required', service + '/test_tier_full']
+        variants = [('required', ['test', '-p', runtime, '-p', service,
+                                  '--tests', '--features', ','.join(flags), '--no-run'], flags)]
+        rows = [
+            dict(package=runtime, target_kind='lib', target_name=runtime,
+                 features=['test_tier_required'], tests=['fast'], ignored_tests=[]),
+            dict(package=service, target_kind='lib', target_name=service,
+                 features=['test_tier_full'], tests=['changed'], ignored_tests=[]),
+        ]
+        plan = dict(fast_plan_version=1, scope='targeted', execution_profile='pr-fast',
+                    test_policy_changed=True, ordinary_artifact_delivery_version=2,
+                    oasis7_required_packages=[runtime, service],
+                    ordinary_policy_isolation=dict(version=1, owners=[service], inventory=rows))
+        artifacts_for_plan = [
+            dict(variant='required', package=row['package'], target_kind=['lib'],
+                 target=row['target_name'], test=True, default_features=True, features=row['features'],
+                 tests=row['tests'], ignored_tests=row['ignored_tests'])
+            for row in rows
+        ]
+        with patch.object(artifacts, '_policy_expanded_packages', return_value=frozenset({service})):
+            self.assertEqual(artifacts.policy_isolated_roots(variants, plan), {service})
+            self.assertEqual(artifacts.policy_isolated_roots(variants, {}), set())
+            split = list(artifacts.isolate_ordinary_builds(
+                variants, artifacts.policy_isolated_roots(variants, plan)))
+            self.assertEqual(split[0][2], [flags[0]])
+            self.assertEqual(split[1][2], [flags[1]])
+            artifacts.validate_policy_isolation_inventory(plan, artifacts_for_plan)
+            for invalid in (
+                artifacts_for_plan[:-1],
+                artifacts_for_plan + [artifacts_for_plan[0]],
+                artifacts_for_plan + [dict(artifacts_for_plan[0], variant='required-fast-0')],
+                [dict(artifacts_for_plan[0], default_features=False), artifacts_for_plan[1]],
+                [dict(artifacts_for_plan[0], ignored_tests=None), artifacts_for_plan[1]],
+                [dict(artifacts_for_plan[0], features=['test_tier_full']), artifacts_for_plan[1]],
+                [dict(artifacts_for_plan[0], tests=[]), artifacts_for_plan[1]],
+                [dict(artifacts_for_plan[0], ignored_tests=['fast']), artifacts_for_plan[1]],
+            ):
+                with self.assertRaises(ValueError):
+                    artifacts.validate_policy_isolation_inventory(plan, invalid)
+            for invalid in (
+                plan | {'scope': 'full'},
+                plan | {'ordinary_policy_isolation': dict(version=2, owners=[service], inventory=rows)},
+                plan | {'ordinary_policy_isolation': dict(version=1, owners=[runtime], inventory=rows)},
+                plan | {'ordinary_policy_isolation': dict(version=1, owners=[service], inventory=rows[:1])},
+            ):
+                with self.assertRaises(ValueError):
+                    artifacts.policy_isolated_roots(variants, invalid)
+
     def test_formal_alias_requires_owning_package_and_exact_target_kind(self):
         classify = artifacts.artifact_logical_name
         for variant in ('required', 'formal-required'):
