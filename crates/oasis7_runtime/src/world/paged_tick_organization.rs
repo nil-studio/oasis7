@@ -25,6 +25,9 @@ use std::{mem::size_of, sync::Arc};
 #[path = "paged_tick_organization_authority.rs"]
 mod authority;
 // dark: #8600
+#[path = "paged_tick_organization_activity_close.rs"]
+mod activity_close;
+// dark: #8600
 #[path = "paged_tick_direct_estate_deposit.rs"]
 mod direct_deposit;
 // dark: #8600

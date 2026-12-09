@@ -3,6 +3,7 @@ use super::*;
 use crate::world::{participant_tests, session_delegation};
 use ed25519_dalek::SigningKey;
 use oasis7_proto::orthogonal_intent::SCOPE_GAMEPLAY;
+use std::cell::Cell;
 
 const LIMIT: usize = 1 << 20;
 const COMMIT: u64 = 7;
@@ -65,7 +66,7 @@ fn signed_prefix_matches_native_original_journal_receipts_and_latest_authority()
     with_frame(
         source,
         || false,
-        |frame, _| {
+        |frame, memory| {
             native.state.time = frame.clock.time();
             native
                 .append_capability_authorization_event_batch(vec![
@@ -146,8 +147,73 @@ fn signed_prefix_matches_native_original_journal_receipts_and_latest_authority()
                     .row(first.actor_id)
                     .is_none()
             );
+            let before = memory.used();
+            let authorization = frame
+                .prepare_stage_s1_authorization_root(COMMIT, LIMIT)
+                .unwrap();
+            assert_eq!(authorization.as_str(), native.capability_authorization_root());
+            assert_ne!(authorization.as_str(), frame.base.capability_authorization_root());
+            assert!(frame.commands.root.is_none());
+            assert!(authorization.uses_budget(memory));
+            drop(authorization);
+            assert_eq!(memory.used(), before);
         },
     );
+}
+
+#[test]
+fn stage_s1_commitment_without_authority_changes_matches_retained_native_root() {
+    with_frame(
+        base(),
+        || false,
+        |frame, _| {
+            let root = frame
+                .prepare_stage_s1_authorization_root(COMMIT, LIMIT)
+                .unwrap();
+            assert_eq!(root.as_str(), frame.base.capability_authorization_root());
+            assert!(frame.commands.stage.is_none());
+            assert!(frame.stage_s1_prepared_authority().is_none());
+        },
+    );
+}
+
+#[test]
+fn stage_s1_commitment_rejects_stale_clock_or_cancellation_before_publication() {
+    for cancellation in [false, true] {
+        let world = base();
+        let cert = certificate(&world, 72, 0).encode();
+        let cancelled = Cell::new(false);
+        with_frame(
+            world,
+            || cancelled.get(),
+            |frame, memory| {
+                frame
+                    .contribute_stage_s1_authority_prefix(
+                        COMMIT,
+                        &[SessionAuthorityOriginal::Register(&cert)],
+                        LIMIT,
+                    )
+                    .unwrap();
+                let before = memory.used();
+                cancelled.set(cancellation);
+                let commit_tick = if cancellation { COMMIT } else { COMMIT + 1 };
+                let result = frame.prepare_stage_s1_authorization_root(commit_tick, LIMIT);
+                if cancellation {
+                    assert!(result.is_err());
+                } else {
+                    assert!(matches!(
+                        result,
+                        Err(PagedActionError::Invalid(
+                            "Stage S1 authority read belongs to a different prefix"
+                        ))
+                    ));
+                }
+                assert_eq!(memory.used(), before);
+                assert!(frame.commands.root.is_none());
+                assert!(frame.base.capability_revocation_state.session_delegations.is_empty());
+            },
+        );
+    }
 }
 
 #[test]

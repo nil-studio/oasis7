@@ -672,6 +672,46 @@ impl CommonState {
         Ok(self.write_fragments(outgoing_tls, [].into_iter()))
     }
 
+    pub(crate) fn write_close_notify(
+        &mut self,
+        outgoing_tls: &mut [u8],
+    ) -> Result<usize, EncryptError> {
+        if self.sent_fatal_alert {
+            self.check_required_size(outgoing_tls, [].into_iter())?;
+            return Ok(self.write_fragments(outgoing_tls, [].into_iter()));
+        }
+        if self.record_layer.next_pre_encrypt_action() == PreEncryptAction::Refuse {
+            return Err(EncryptError::EncryptExhausted);
+        }
+
+        let payload = [AlertLevel::Warning.into(), AlertDescription::CloseNotify.into()];
+        let alert = OutboundPlainMessage {
+            typ: ContentType::Alert,
+            version: ProtocolVersion::TLSv1_2,
+            payload: payload.as_slice().into(),
+        };
+        // Keep the original queue ordering. An already encrypted KeyUpdate
+        // follows older queued records and precedes the alert under the new key.
+        let key_update_bytes = self.queued_key_update_message.as_ref().map_or(0, Vec::len);
+        let required_size = self
+            .sendable_tls
+            .len()
+            .saturating_add(key_update_bytes)
+            .saturating_add(alert.encoded_len(&self.record_layer));
+        if outgoing_tls.len() < required_size {
+            return Err(InsufficientSizeError { required_size }.into());
+        }
+        let mut written = self.write_fragments(outgoing_tls, [].into_iter());
+        if let Some(key_update) = self.queued_key_update_message.take() {
+            outgoing_tls[written..written + key_update_bytes].copy_from_slice(&key_update);
+            written += key_update_bytes;
+        }
+        written += self.record_layer.encrypt_outgoing_to(alert, &mut outgoing_tls[written..]);
+        self.sent_fatal_alert = true;
+        self.has_sent_close_notify = true;
+        Ok(written)
+    }
+
     fn send_warning_alert_no_log(&mut self, desc: AlertDescription) {
         let m = Message::build_alert(AlertLevel::Warning, desc);
         self.send_msg(m, self.record_layer.is_encrypting());

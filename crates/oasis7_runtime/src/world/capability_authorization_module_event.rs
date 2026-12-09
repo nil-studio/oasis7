@@ -6,7 +6,9 @@ use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
-use oasis7_world_state::control_page_cbor::{ControlPageError, OwnedTickEvent, TickEventMeta};
+use oasis7_world_state::control_page_cbor::{
+    ControlPageContext, ControlPageError, OwnedTickEvent, TickEventMeta,
+};
 
 fn fatal<R, W, C>(
     io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -47,6 +49,7 @@ enum Domain {
     ModuleInstance(u64),
     Rule(u64),
     ActionOverride(u64),
+    OrganizationActivityClose,
     StageS1Authority(u64),
     GovernedRegistry,
 }
@@ -59,9 +62,11 @@ impl Domain {
             | Self::ActionOverride(action_id) => {
                 event.caused_by == Some(CausedBy::Action(action_id))
             }
-            Self::Ordinary | Self::Charge | Self::StageS1Authority(_) | Self::GovernedRegistry => {
-                event.caused_by.is_none()
-            }
+            Self::Ordinary
+            | Self::Charge
+            | Self::OrganizationActivityClose
+            | Self::StageS1Authority(_)
+            | Self::GovernedRegistry => event.caused_by.is_none(),
         }
     }
 
@@ -76,6 +81,7 @@ impl Domain {
                     | WorldEventBody::ModuleCallFailed(_)
             ),
             Self::Charge => matches!(body, WorldEventBody::ModuleRuntimeCharged(_)),
+            Self::OrganizationActivityClose => organization_close_predecessor(body).is_some(),
             Self::GovernedRegistry => matches!(body, WorldEventBody::ModuleEvent(_)),
             Self::StageS1Authority(commit_tick) => matches!(
                 body,
@@ -104,7 +110,97 @@ impl Domain {
     }
 }
 
+fn organization_close_predecessor(body: &WorldEventBody) -> Option<u64> {
+    use oasis7_agent_api::world_action::{OrganizationContinuityCommandV1, WorldRuleCommandV1};
+    let WorldEventBody::Domain(crate::DomainEvent::WorldRuleCommitted {
+        action_id: 0,
+        governance_epoch: 0,
+        command:
+            WorldRuleCommandV1::OrganizationContinuity {
+                command:
+                    OrganizationContinuityCommandV1::CloseActivityTick {
+                        through_event_id, ..
+                    },
+            },
+        ..
+    }) = body
+    else {
+        return None;
+    };
+    Some(*through_event_id)
+}
+
 impl TrustedCommandStage<'_> {
+    fn latest_journal_event(&self) -> Option<&WorldEvent> {
+        self.events
+            .last()
+            .or_else(|| self.base.journal.events.last())
+    }
+
+    // dark: #8600
+    pub(in crate::world) fn organization_activity_close_anchor<R, W, C>(
+        &self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<&WorldEvent>, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        ctx.qualify_owned_control_allocations()?;
+        ctx.charge_work(4, 0)?;
+        if !matches!(self.control, CommandControl::Indexed(actual)
+            if std::ptr::addr_eq(actual, io as &dyn CommandEffectBackend))
+            || !self
+                .indexed_allocations
+                .as_ref()
+                .is_some_and(|fee| fee.uses_budget(ctx.memory_budget()))
+            || (!self.events.is_empty()
+                && !self
+                    .indexed_event_fee
+                    .as_ref()
+                    .is_some_and(|fee| fee.uses_budget(ctx.memory_budget())))
+        {
+            return Err(PagedActionError::Invalid(
+                "organization activity close journal pool",
+            ));
+        }
+        Ok(self.latest_journal_event())
+    }
+
+    // dark: #8600
+    pub(in crate::world) fn append_indexed_organization_activity_close<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::OrganizationActivityClose,
+            |stage, next| {
+                let prior = stage
+                    .latest_journal_event()
+                    .ok_or(PagedActionError::Invalid(
+                        "organization activity close predecessor missing",
+                    ))?;
+                if organization_close_predecessor(&next.body) != Some(prior.id) {
+                    return Err(PagedActionError::Invalid(
+                        "organization activity close predecessor moved",
+                    ));
+                }
+                Ok(())
+            },
+            |_, _| Ok(()),
+        )
+    }
+
     // dark: #8600
     pub(in crate::world) fn stage_s1_authority_event_cursor(&self) -> (u64, u64, usize) {
         (
