@@ -171,3 +171,35 @@ fn conflicting_retry_cannot_replace_the_original_shard() {
     );
     assert!(!store.has(&blake3::hash(second).to_string()).unwrap());
 }
+
+#[test]
+fn oversized_descriptor_text_is_rejected_before_creating_storage() {
+    let scratch = Scratch::new();
+    let store = LocalCasStore::new(scratch.0.join("cas"));
+    let bytes = b"a";
+    let mut file = scratch.export(bytes);
+    let budget = MemoryBudget::new(1, 0).unwrap();
+    let long = "a".repeat(MAX_CHECKPOINT_WORLD_ID_BYTES + 1);
+
+    for (world_id, scope, shard) in [
+        (long.as_str(), "archive", "42"),
+        ("world-1", long.as_str(), "42"),
+        (
+            "world-1",
+            "archive",
+            &long[..MAX_CHECKPOINT_PIN_COMPONENT_BYTES],
+        ),
+    ] {
+        let export = CheckpointExport {
+            world_id,
+            ..descriptor(bytes)
+        };
+        assert!(
+            store
+                .stage_checkpoint_file(scope, shard, &mut file, export, &budget)
+                .is_err()
+        );
+        assert_eq!(budget.used(), 0);
+        assert!(!store.root().exists());
+    }
+}

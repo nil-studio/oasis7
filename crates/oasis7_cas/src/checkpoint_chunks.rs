@@ -13,6 +13,9 @@ use std::{
 };
 
 pub const CHECKPOINT_CHUNK_BYTES: usize = 256 * 1024;
+// RootSetV1 accepts world identifiers up to 256 encoded bytes.
+const MAX_CHECKPOINT_WORLD_ID_BYTES: usize = 256;
+const MAX_CHECKPOINT_PIN_COMPONENT_BYTES: usize = 255;
 
 pub struct CheckpointExport<'a> {
     pub world_id: &'a str,
@@ -41,10 +44,15 @@ impl LocalCasStore {
     ) -> Result<String, WorldError> {
         if !cfg!(any(unix, windows))
             || self.hash_algorithm() != HashAlgorithm::Blake3
-            || export.world_id.is_empty()
             || export.byte_len == 0
         {
             return Err(invalid("unsupported CAS store or checkpoint export"));
+        }
+        if !(1..=MAX_CHECKPOINT_WORLD_ID_BYTES).contains(&export.world_id.len())
+            || scope.len() > MAX_CHECKPOINT_PIN_COMPONENT_BYTES
+            || shard.len() > MAX_CHECKPOINT_PIN_COMPONENT_BYTES - ".json".len()
+        {
+            return Err(invalid("checkpoint descriptor text exceeds its bounds"));
         }
         crate::pin_store::check_public_pin_scope(scope)?;
         let path = self.pin_scope_shard_path(scope, shard)?;
