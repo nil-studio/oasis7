@@ -1,8 +1,6 @@
 //! A bounded read-only source for the original bytes of a sealed WAL segment.
 use super::{
-    anchored_metadata::{
-        GUARD_LEN, Guard, Header, INVENTORY_LEN, PREFIX_LEN, WalScope, hash, invalid,
-    },
+    anchored_metadata::{GUARD_LEN, Guard, Header, PREFIX_LEN, WalScope, hash, invalid},
     anchored_writer::{
         AnchorRecoveryWork, AnchoredWriter, WalFence, open_regular, read_prefix, segment_path,
     },
@@ -16,6 +14,17 @@ use std::{
     io::{self, Read, Seek},
     path::Path,
 };
+
+// Two live endpoint checks and their fixed packet digests, before opening a
+// segment in the predecessor walk. The walk charges each link separately.
+pub(super) fn archive_live_work(inventory_bytes: u64) -> (u64, u64) {
+    (2 * 32, 2 * (inventory_bytes + 8 * PREFIX_LEN))
+}
+
+pub(super) enum ArchiveBoundary<'a> {
+    Sealed(&'a ArchiveInventoryV2),
+    Retired(&'a ArchiveInventoryV2),
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SealedWalSegmentInfo {
@@ -85,54 +94,18 @@ impl AnchoredWriter {
         if self.poisoned {
             return Err(invalid());
         }
-        let stale = || io::Error::new(io::ErrorKind::InvalidInput, "WAL archive boundary is stale");
         let (fence_visits, fence_bytes) = fence.binding_check_work();
-        // Cover both live endpoint checks and their fixed packet digests.
-        charge(
-            work,
-            fence_visits + 2 * 32,
-            fence_bytes + 2 * (INVENTORY_LEN as u64 + 8 * PREFIX_LEN),
-        )?;
+        let (live_visits, live_bytes) = archive_live_work(self.inventory_wire_len());
+        charge(work, fence_visits + live_visits, fence_bytes + live_bytes)?;
         let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
             permit.check(parent, self.scope.wire, None)?;
-            self.check_live().inspect_err(|_| self.poisoned = true)?;
-            if permit
-                .maximum_epoch()
-                .is_some_and(|epoch| self.guard.epoch > epoch)
-            {
-                return Err(invalid());
-            }
-            if !inventory.matches_active(self.scope, self.header) {
-                return Err(stale());
-            }
-
-            let retired_index = inventory.retired_up_to_index();
-            let mut successor = self.header;
-            loop {
-                // Bound the named lookup, exact descriptor length, packet
-                // verification and seal digests before each physical link.
-                charge(work, 16, 8 * PREFIX_LEN)?;
-                let (_, predecessor, guard) =
-                    read_predecessor(&self.directory, self.scope, successor)
-                        .inspect_err(|_| self.poisoned = true)?;
-                if predecessor.index == retired_index {
-                    if guard.tick == predecessor.base_tick
-                        || !inventory.matches_retired(RetiredArchivePrefix {
-                            segment: retired_index,
-                            tick: guard.tick,
-                            epoch: guard.epoch,
-                            ledger: guard.ledger,
-                            seal: successor.previous_seal,
-                        })
-                    {
-                        return Err(stale());
-                    }
-                    break;
-                }
-                successor = predecessor;
-            }
-            self.check_live().inspect_err(|_| self.poisoned = true)
+            self.checked_archive_successor(
+                ArchiveBoundary::Sealed(inventory),
+                work,
+                permit.maximum_epoch(),
+            )
+            .map(drop)
         });
         if result.as_ref().is_err_and(|error| {
             error.kind() == io::ErrorKind::InvalidData || owned_lock::release_unknown(error)
@@ -140,6 +113,70 @@ impl AnchoredWriter {
             self.poisoned = true;
         }
         result
+    }
+
+    /// Resolve the first retained header inside the caller's acquired fence.
+    pub(super) fn checked_archive_successor(
+        &mut self,
+        archive: ArchiveBoundary<'_>,
+        work: &mut AnchorRecoveryWork,
+        maximum_epoch: Option<u64>,
+    ) -> io::Result<Header> {
+        let stale = || io::Error::new(io::ErrorKind::InvalidInput, "WAL archive boundary is stale");
+        self.check_live().inspect_err(|_| self.poisoned = true)?;
+        if maximum_epoch.is_some_and(|epoch| self.guard.epoch > epoch) {
+            return Err(invalid());
+        }
+        let inventory = match archive {
+            ArchiveBoundary::Sealed(inventory) | ArchiveBoundary::Retired(inventory) => inventory,
+        };
+        let retired = matches!(archive, ArchiveBoundary::Retired(_));
+        let named_active = inventory
+            .active_segment_for_scope(self.scope)
+            .ok_or_else(stale)?;
+        if named_active > self.header.index || (!retired && named_active != self.header.index) {
+            return Err(stale());
+        }
+
+        let retired_index = inventory.retired_up_to_index();
+        if let Some(selected) = self.archive {
+            let selected_index = selected.retired_up_to_index();
+            if retired_index < selected_index || (!retired && retired_index == selected_index) {
+                return Err(stale());
+            }
+        }
+        let mut successor = self.header;
+        loop {
+            if successor.index == named_active && !inventory.matches_active(self.scope, successor) {
+                return Err(stale());
+            }
+            if retired && successor.previous == retired_index {
+                break;
+            }
+            // Bound the named lookup, exact descriptor length, packet
+            // verification and seal digests before each physical link.
+            charge(work, 16, 8 * PREFIX_LEN)?;
+            let (_, predecessor, guard) = read_predecessor(&self.directory, self.scope, successor)
+                .inspect_err(|_| self.poisoned = true)?;
+            if predecessor.index == retired_index {
+                if guard.tick == predecessor.base_tick {
+                    return Err(stale());
+                }
+                break;
+            }
+            successor = predecessor;
+        }
+        if !inventory.matches_retired(RetiredArchivePrefix {
+            segment: successor.previous,
+            tick: successor.base_tick,
+            epoch: successor.base_epoch,
+            ledger: successor.base_ledger,
+            seal: successor.previous_seal,
+        }) {
+            return Err(stale());
+        }
+        self.check_live().inspect_err(|_| self.poisoned = true)?;
+        Ok(successor)
     }
 
     /// Follow the current anchored directory's seal chain back to a closed
@@ -164,11 +201,20 @@ impl AnchoredWriter {
                 "WAL segment is not sealed",
             ));
         }
+        if self
+            .archive
+            .is_some_and(|selected| index <= selected.retired_up_to_index())
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "WAL segment has been retired",
+            ));
+        }
         let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
             permit.check(parent, self.scope.wire, None)?;
             let maximum_epoch = permit.maximum_epoch();
-            charge(work, 2, INVENTORY_LEN as u64 + PREFIX_LEN)?;
+            charge(work, 2, self.inventory_wire_len() + PREFIX_LEN)?;
             self.check_live().inspect_err(|_| self.poisoned = true)?;
             if maximum_epoch.is_some_and(|epoch| self.guard.epoch > epoch) {
                 return Err(invalid());
@@ -232,7 +278,7 @@ impl AnchoredWriter {
             {
                 return Err(invalid());
             }
-            charge(work, 2, INVENTORY_LEN as u64 + PREFIX_LEN)?;
+            charge(work, 2, self.inventory_wire_len() + PREFIX_LEN)?;
             self.check_live().inspect_err(|_| self.poisoned = true)?;
             file.rewind()?;
             Ok(SealedWalSegment {

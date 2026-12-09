@@ -506,6 +506,7 @@ fn game_executor_cold_revision_chain_accepts_next_control() {
             < 42
     );
     assert_eq!(current_control(&world, "agent").unwrap().unwrap(), expected);
+    let successor = begin_task_history_successor(&mut world);
     let next = execute(
         &world,
         executor_request(
@@ -518,6 +519,7 @@ fn game_executor_cold_revision_chain_accepts_next_control() {
         44,
     );
     world.record_world_service_result(next).unwrap();
+    world.finish_formal_administrative_tick(&successor).unwrap();
     assert_eq!(
         current_control(&world, "agent")
             .unwrap()

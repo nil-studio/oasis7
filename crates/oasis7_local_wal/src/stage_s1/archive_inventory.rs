@@ -1,13 +1,18 @@
 //! A fixed archive checkpoint and the WAL prefix it can replace.
 use super::{
     anchored_metadata::{
-        HEADER_LEN, Header, PREFIX_LEN, WalScope, invalid, number, packet, verify,
+        HEADER_LEN, Header, Inventory, PREFIX_LEN, WalScope, invalid, number, packet, verify,
     },
-    anchored_writer::{AnchorRecoveryWork, read_prefix},
+    anchored_writer::{AnchorRecoveryWork, WalFence, open_regular, read_prefix, segment_path},
     archived_wal_scan::ArchivedWalLink,
     command_wal::SEGMENT_BYTES,
 };
-use std::{fs::File, io};
+use std::{
+    ffi::OsStr,
+    fs::{self, File},
+    io::{self, Read},
+    path::{Component, Path, PathBuf},
+};
 
 pub const ARCHIVE_INVENTORY_LEN: usize = 288;
 const MAGIC: &[u8; 4] = b"O7I2";
@@ -35,6 +40,78 @@ pub struct ArchiveInventoryV2 {
 }
 
 impl ArchiveInventoryV2 {
+    /// Read the selected archive from the named WAL child of the fenced World.
+    /// The fence protects the inventory and the active and first retained
+    /// headers. The caller separately authenticates CAS and replays the suffix.
+    // dark: #8601
+    pub fn read_selected(
+        directory_name: &OsStr,
+        scope: WalScope,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+    ) -> io::Result<Self> {
+        let (fence_visits, fence_bytes) = fence.binding_check_work();
+        charge(
+            work,
+            fence_visits + 24,
+            fence_bytes + 2 * ARCHIVE_INVENTORY_LEN as u64 + 8 * PREFIX_LEN,
+        )?;
+        fence.run(|permit| {
+            let parent = permit.directory();
+            let directory = archive_directory(parent, directory_name, work)?;
+            permit.check(parent, scope.wire, None)?;
+            let inventory = Self::read_named(&directory.join("INVENTORY"), scope)?;
+            let active_index = inventory.active_segment;
+            let mut active = open_regular(&segment_path(&directory, active_index), false)?;
+            let (header, guard) = read_prefix(&mut active, scope, active_index)?;
+            if !inventory.matches_active(scope, header)
+                || !(guard.end..=SEGMENT_BYTES).contains(&active.metadata()?.len())
+                || permit
+                    .maximum_epoch()
+                    .is_some_and(|epoch| guard.epoch > epoch)
+            {
+                return Err(invalid());
+            }
+            let first_index = inventory.retired.segment + 1;
+            if first_index == active_index {
+                if !inventory.matches_retirement(header) {
+                    return Err(invalid());
+                }
+            } else {
+                let mut first = open_regular(&segment_path(&directory, first_index), false)?;
+                inventory.verify_first_retained(&mut first, work)?;
+            }
+            Ok(inventory)
+        })
+    }
+
+    pub(super) fn read_named(path: &Path, scope: WalScope) -> io::Result<Self> {
+        let mut selected = open_regular(path, false)?;
+        if selected.metadata()?.len() != ARCHIVE_INVENTORY_LEN as u64 {
+            return Err(invalid());
+        }
+        let mut bytes = [0; ARCHIVE_INVENTORY_LEN];
+        selected.read_exact(&mut bytes)?;
+        Self::decode(bytes, scope)
+    }
+
+    pub(super) fn writer_inventory(self) -> Inventory {
+        Inventory {
+            scope: self.scope.digest,
+            active: self.active_segment,
+            header_digest: self.active_header,
+        }
+    }
+
+    pub(super) fn retired_ledger(&self) -> [u8; 32] {
+        self.retired.ledger
+    }
+
+    pub(super) fn advance_active(&mut self, header: Header) {
+        self.active_segment = header.index;
+        self.active_header = header.digest();
+    }
+
     pub(super) fn for_sealed_segment(
         scope: WalScope,
         active: Header,
@@ -83,6 +160,10 @@ impl ArchiveInventoryV2 {
 
     pub fn latest_checkpoint_cid(&self) -> [u8; 32] {
         self.latest_checkpoint_cid
+    }
+
+    pub(super) fn active_segment_for_scope(&self, scope: WalScope) -> Option<u64> {
+        (self.scope == scope).then_some(self.active_segment)
     }
 
     pub(super) fn matches_active(&self, scope: WalScope, header: Header) -> bool {
@@ -165,6 +246,14 @@ impl ArchiveInventoryV2 {
         file: &mut File,
         work: &mut AnchorRecoveryWork,
     ) -> io::Result<()> {
+        self.read_first_retained(file, work).map(drop)
+    }
+
+    pub(super) fn read_first_retained(
+        &self,
+        file: &mut File,
+        work: &mut AnchorRecoveryWork,
+    ) -> io::Result<Header> {
         let index = self.retired.segment.checked_add(1).ok_or_else(invalid)?;
         let is_active = index == self.active_segment;
         charge(
@@ -173,17 +262,51 @@ impl ArchiveInventoryV2 {
             PREFIX_LEN + u64::from(is_active) * HEADER_LEN as u64,
         )?;
         let (header, guard) = read_prefix(file, self.scope, index)?;
-        if header.previous_seal != self.retired.seal
-            || header.base_tick != self.retired.tick
-            || header.base_epoch != self.retired.epoch
-            || header.base_ledger != self.retired.ledger
+        if !self.matches_retirement(header)
             || (is_active && header.digest() != self.active_header)
             || !(guard.end..=SEGMENT_BYTES).contains(&file.metadata()?.len())
         {
             return Err(invalid());
         }
-        Ok(())
+        Ok(header)
     }
+
+    pub(super) fn matches_retirement(&self, header: Header) -> bool {
+        self.matches_retired(RetiredArchivePrefix {
+            segment: header.previous,
+            tick: header.base_tick,
+            epoch: header.base_epoch,
+            ledger: header.base_ledger,
+            seal: header.previous_seal,
+        })
+    }
+}
+
+pub(super) fn archive_directory(
+    parent: &Path,
+    directory_name: &OsStr,
+    work: &mut AnchorRecoveryWork,
+) -> io::Result<PathBuf> {
+    let leaf_bytes = directory_name.len() as u64;
+    if leaf_bytes > 255 {
+        return Err(invalid());
+    }
+    let path_bytes = 8 * (parent.as_os_str().len() as u64 + leaf_bytes + 1);
+    charge(work, 0, path_bytes)?;
+    let mut name = Path::new(directory_name).components();
+    if !matches!((name.next(), name.next()), (Some(Component::Normal(leaf)), None) if leaf == directory_name)
+    {
+        return Err(invalid());
+    }
+    // Path validation on Windows checks every prefix for reparse points.
+    let components = parent.components().count() as u64 + 1;
+    charge(work, 3 * components + 1, path_bytes * components)?;
+    let directory = parent.join(directory_name);
+    super::local_files::validate_path(&directory)?;
+    if !fs::symlink_metadata(&directory)?.is_dir() {
+        return Err(invalid());
+    }
+    Ok(directory)
 }
 
 fn charge(work: &mut AnchorRecoveryWork, operations: u64, bytes: u64) -> io::Result<()> {

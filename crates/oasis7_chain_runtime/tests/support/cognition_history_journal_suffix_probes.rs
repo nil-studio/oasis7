@@ -77,6 +77,7 @@ pub(super) fn assert_accepted_parent(
 
 pub(super) fn assert_nonempty_suffix(
     request: CognitionJournalAppendParentRequestV2<'_>,
+    accepted: &formal::VerifiedFormalCommitV1,
     execution_parent: ExecutionParent,
     store: &IncrementalPageStore,
     objects: &IncrementalObjectStore<'_>,
@@ -166,6 +167,33 @@ pub(super) fn assert_nonempty_suffix(
         objects,
         io,
     };
+    let accepted_prefix = CognitionAcceptedJournalProbeRequestV2 {
+        head: accepted,
+        roots: &execution_parent.roots,
+        selected: request.view,
+        index: request.journal,
+        parent: &parent,
+    };
+    let prefix_checks = [
+        (prefix_digest, Some(request.last.unwrap().row())),
+        (suffix_digest, None),
+        (*request.last.unwrap().schema().semantic().id(), None),
+    ];
+    accepted_probes::assert_nonempty(
+        accepted_prefix,
+        prefix_checks.map(|(digest, found)| (digest, found.is_some())),
+        &open(),
+        &mut read,
+        &mut source,
+    );
+    accepted_probes::assert_retained_index(
+        accepted_prefix,
+        prefix_checks,
+        &open(),
+        &mut read,
+        &mut write,
+        &mut source,
+    );
     for short in [true, false] {
         let mut tx = open();
         let append = contribute_cognition_journal_append_v1(
