@@ -22,21 +22,44 @@ const KIND: &str = "ContinuationExpired";
 type Result<T> = std::result::Result<T, PagedActionError>;
 
 #[derive(Clone, Copy)]
-struct RuntimeBinding<'a>(Option<&'a Value>);
+struct RuntimeBinding<'a> {
+    world_id: &'a str,
+    branch_id: &'a str,
+    finality_epoch: u64,
+    finality_block_hash: Option<&'a Value>,
+    finality_status: &'a str,
+    reorg_epoch: u64,
+}
 
 impl<'a> RuntimeBinding<'a> {
-    fn value(self, field: &str) -> Option<&'a Value> {
-        self.0.and_then(|binding| binding.get(field))
-    }
-
-    fn text(self, field: &str, default: &'static str) -> &'a str {
-        self.value(field).and_then(Value::as_str).unwrap_or(default)
-    }
-
-    fn number(self, field: &str) -> u64 {
-        self.value(field)
-            .and_then(Value::as_u64)
-            .unwrap_or_default()
+    fn read<C: FnMut() -> bool>(
+        raw: Option<&'a Value>,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Self> {
+        let raw = raw.and_then(Value::as_object);
+        let len = raw.map_or(0, serde_json::Map::len);
+        let height = (usize::BITS - len.max(1).leading_zeros()) as u64;
+        let mut get = |key: &str| {
+            let probes = (height + 1) * 12;
+            ctx.charge_work(probes, probes * key.len() as u64)?;
+            Ok::<_, PagedActionError>(raw.and_then(|row| row.get(key)))
+        };
+        Ok(Self {
+            world_id: get("world_id")?
+                .and_then(Value::as_str)
+                .unwrap_or("unbound"),
+            branch_id: get("branch_id")?.and_then(Value::as_str).unwrap_or("main"),
+            finality_epoch: get("finality_epoch")?
+                .and_then(Value::as_u64)
+                .unwrap_or_default(),
+            finality_block_hash: get("finality_block_hash")?,
+            finality_status: get("finality_status")?
+                .and_then(Value::as_str)
+                .unwrap_or("pending"),
+            reorg_epoch: get("reorg_epoch")?
+                .and_then(Value::as_u64)
+                .unwrap_or_default(),
+        })
     }
 }
 
@@ -84,12 +107,7 @@ impl<'a> JournalSource<'a> {
             .and_then(|row| row.get("event_digest"))
             .and_then(Value::as_str)
             .unwrap_or_default();
-        let binding = RuntimeBinding(
-            world
-                .cognition
-                .get("runtime_binding")
-                .filter(|row| row.is_object()),
-        );
+        let binding = RuntimeBinding::read(world.cognition.get("runtime_binding"), ctx)?;
         Ok(Self {
             binding,
             events,
@@ -126,31 +144,41 @@ struct JournalLink<'a> {
     digest: ReservedValue<String>,
 }
 
-pub(in crate::world) struct PreparedExpiryJournal<'a> {
-    source: JournalSource<'a>,
+struct JournalLinks<'a> {
     links: Vec<JournalLink<'a>>,
     policy_digest: ReservedValue<String>,
     cursor_seq: u64,
+    sequence: u64,
+}
+
+impl<'a> JournalLinks<'a> {
+    fn trace<'row>(&'row self, binding: RuntimeBinding<'row>, tail: &'row str) -> Trace<'row, 'a> {
+        Trace {
+            binding,
+            tail,
+            links: &self.links,
+            policy_digest: &self.policy_digest,
+            cursor_seq: self.cursor_seq,
+        }
+    }
+}
+
+pub(in crate::world) struct PreparedExpiryJournal<'a> {
+    source: JournalSource<'a>,
+    links: ReservedValue<JournalLinks<'a>>,
     pub(in crate::world) head_seq: u64,
     pub(in crate::world) head_digest: ReservedValue<String>,
 }
 
 impl<'a> PreparedExpiryJournal<'a> {
     pub(in crate::world) fn append_count(&self) -> usize {
-        self.links.len()
+        self.links.links.len()
     }
 
     pub(in crate::world) fn event(&self, index: usize) -> Option<impl Serialize + '_> {
-        self.trace().event(index)
-    }
-
-    fn trace(&self) -> Trace<'_, 'a> {
-        Trace {
-            source: &self.source,
-            links: &self.links,
-            policy_digest: &self.policy_digest,
-            cursor_seq: self.cursor_seq,
-        }
+        self.links
+            .trace(self.source.binding, self.source.tail)
+            .event(index)
     }
 }
 
@@ -167,66 +195,20 @@ pub(in crate::world) fn prepare_expiry_journal<'a, C: FnMut() -> bool>(
             return Err(PagedActionError::Invalid(CAPACITY));
         }
         let source = JournalSource::read(world, ctx)?;
-        let cursor_seq = expiry.scheduler.cursor_seq();
-        let policy_digest = ctx.canonical_blake3(
-            &expiry.scheduler.policy().policy_config_digest_preimage(),
-            None,
-        )?;
-        let new_count = expiry.len();
         let total = source
             .events
             .len()
-            .checked_add(new_count)
+            .checked_add(expiry.len())
             .ok_or(PagedActionError::Invalid(CAPACITY))?;
-        let fee = new_count
-            .checked_mul(size_of::<JournalLink<'_>>())
-            .and_then(|bytes| bytes.checked_add(size_of::<PreparedExpiryJournal<'_>>()))
-            .ok_or(PagedActionError::Invalid(CAPACITY))?;
-        let fee = ctx.memory_budget().reserve(fee, MemoryClass::Ordinary)?;
-        let mut links = Vec::<JournalLink<'_>>::new();
-        links
-            .try_reserve_exact(new_count)
-            .map_err(|_| PagedActionError::Invalid(CAPACITY))?;
-        if links.capacity() != new_count {
-            return Err(PagedActionError::Invalid(CAPACITY));
-        }
-        let mut sequence = source.head_seq;
-        for edit in expiry.iter() {
-            ctx.charge_work(1, 0)?;
-            sequence = sequence.saturating_add(1);
-            let previous = links
-                .last()
-                .map_or(source.tail, |link| link.digest.as_str());
-            let document = JournalEvent {
-                details: details(edit, &policy_digest, cursor_seq),
-                binding: source.binding,
-                link: None,
-            };
-            let payload = ctx.canonical_blake3(&(PAYLOAD_DOMAIN, document), None)?;
-            let linked = JournalEvent {
-                link: Some(Envelope {
-                    sequence,
-                    previous,
-                    payload: &payload,
-                    digest: None,
-                }),
-                ..document
-            };
-            let digest = ctx.canonical_blake3(&(EVENT_DOMAIN, linked), None)?;
-            links.push(JournalLink {
-                edit,
-                sequence,
-                payload,
-                digest,
-            });
-        }
+        let fee = ctx.memory_budget().reserve(
+            size_of::<PreparedExpiryJournal<'_>>(),
+            MemoryClass::Ordinary,
+        )?;
+        let links = prepare_link_rows(expiry, source.binding, source.head_seq, source.tail, ctx)?;
+        let sequence = links.sequence;
         let events = JournalEvents {
-            trace: Trace {
-                source: &source,
-                links: &links,
-                policy_digest: &policy_digest,
-                cursor_seq,
-            },
+            trace: links.trace(source.binding, source.tail),
+            previous: source.events,
             total,
         };
         let head_digest = ctx.canonical_blake3(
@@ -242,12 +224,71 @@ pub(in crate::world) fn prepare_expiry_journal<'a, C: FnMut() -> bool>(
         Ok(Some(fee.retain(PreparedExpiryJournal {
             source,
             links,
-            policy_digest,
-            cursor_seq,
             head_seq: sequence,
             head_digest,
         })))
     })
+}
+
+fn prepare_link_rows<'a, C: FnMut() -> bool>(
+    expiry: &'a ContinuationExpiryBatch<'a>,
+    binding: RuntimeBinding<'_>,
+    head_seq: u64,
+    tail: &str,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<ReservedValue<JournalLinks<'a>>> {
+    let cursor_seq = expiry.scheduler.cursor_seq();
+    let policy_digest = ctx.canonical_blake3(
+        &expiry.scheduler.policy().policy_config_digest_preimage(),
+        None,
+    )?;
+    let count = expiry.len();
+    let bytes = count
+        .checked_mul(size_of::<JournalLink<'_>>())
+        .and_then(|bytes| bytes.checked_add(size_of::<JournalLinks<'_>>()))
+        .ok_or(PagedActionError::Invalid(CAPACITY))?;
+    let fee = ctx.memory_budget().reserve(bytes, MemoryClass::Ordinary)?;
+    let mut links = Vec::<JournalLink<'_>>::new();
+    links
+        .try_reserve_exact(count)
+        .map_err(|_| PagedActionError::Invalid(CAPACITY))?;
+    if links.capacity() != count {
+        return Err(PagedActionError::Invalid(CAPACITY));
+    }
+    let mut sequence = head_seq;
+    for edit in expiry.iter() {
+        ctx.charge_work(1, 0)?;
+        sequence = sequence.saturating_add(1);
+        let previous = links.last().map_or(tail, |link| link.digest.as_str());
+        let document = JournalEvent {
+            details: details(edit, &policy_digest, cursor_seq),
+            binding,
+            link: None,
+        };
+        let payload = ctx.canonical_blake3(&(PAYLOAD_DOMAIN, document), None)?;
+        let linked = JournalEvent {
+            link: Some(Envelope {
+                sequence,
+                previous,
+                payload: &payload,
+                digest: None,
+            }),
+            ..document
+        };
+        let digest = ctx.canonical_blake3(&(EVENT_DOMAIN, linked), None)?;
+        links.push(JournalLink {
+            edit,
+            sequence,
+            payload,
+            digest,
+        });
+    }
+    Ok(fee.retain(JournalLinks {
+        links,
+        policy_digest,
+        cursor_seq,
+        sequence,
+    }))
 }
 
 fn details<'a>(
@@ -287,19 +328,15 @@ impl Serialize for JournalEvent<'_> {
             .link
             .map_or(0, |link| 3 + usize::from(link.digest.is_some()));
         let mut map = serializer.serialize_map(Some(self.details.fields() + 15 + link_fields))?;
-        self.details
-            .write(&mut map, binding.text("world_id", "unbound"))?;
+        self.details.write(&mut map, binding.world_id)?;
         map.serialize_entry("schema_version", EVENT_SCHEMA)?;
         map.serialize_entry("event_kind", KIND)?;
         map.serialize_entry("kind", KIND)?;
-        map.serialize_entry("branch_id", binding.text("branch_id", "main"))?;
-        map.serialize_entry("finality_epoch", &binding.number("finality_epoch"))?;
-        map.serialize_entry("finality_block_hash", &binding.value("finality_block_hash"))?;
-        map.serialize_entry(
-            "finality_status",
-            binding.text("finality_status", "pending"),
-        )?;
-        map.serialize_entry("reorg_epoch", &binding.number("reorg_epoch"))?;
+        map.serialize_entry("branch_id", binding.branch_id)?;
+        map.serialize_entry("finality_epoch", &binding.finality_epoch)?;
+        map.serialize_entry("finality_block_hash", &binding.finality_block_hash)?;
+        map.serialize_entry("finality_status", binding.finality_status)?;
+        map.serialize_entry("reorg_epoch", &binding.reorg_epoch)?;
         // The native lifecycle journal defaults its tick independently of
         // the tick in the authoritative continuation status digest.
         map.serialize_entry("logical_tick", &0u64)?;
@@ -322,7 +359,8 @@ impl Serialize for JournalEvent<'_> {
 }
 
 struct Trace<'rows, 'source> {
-    source: &'rows JournalSource<'source>,
+    binding: RuntimeBinding<'rows>,
+    tail: &'rows str,
     links: &'rows [JournalLink<'source>],
     policy_digest: &'rows str,
     cursor_seq: u64,
@@ -332,13 +370,13 @@ impl<'rows, 'source: 'rows> Trace<'rows, 'source> {
     fn event(&self, index: usize) -> Option<JournalEvent<'rows>> {
         let link = self.links.get(index)?;
         let previous = if index == 0 {
-            self.source.tail
+            self.tail
         } else {
             &self.links[index - 1].digest
         };
         Some(JournalEvent {
             details: details(link.edit, self.policy_digest, self.cursor_seq),
-            binding: self.source.binding,
+            binding: self.binding,
             link: Some(Envelope {
                 sequence: link.sequence,
                 previous,
@@ -351,13 +389,14 @@ impl<'rows, 'source: 'rows> Trace<'rows, 'source> {
 
 struct JournalEvents<'rows, 'source> {
     trace: Trace<'rows, 'source>,
+    previous: &'source [Value],
     total: usize,
 }
 
 impl Serialize for JournalEvents<'_, '_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
         let mut output = serializer.serialize_seq(Some(self.total))?;
-        for row in self.trace.source.events {
+        for row in self.previous {
             output.serialize_element(row)?;
         }
         for index in 0..self.trace.links.len() {
@@ -376,3 +415,6 @@ struct JournalHead<'rows, 'source> {
 #[cfg(test)]
 #[path = "paid_cognition_journal_tests.rs"]
 mod tests;
+
+#[path = "paid_cognition_accepted_journal_links.rs"]
+pub(in crate::world) mod accepted;

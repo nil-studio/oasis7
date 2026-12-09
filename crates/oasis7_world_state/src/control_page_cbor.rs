@@ -33,6 +33,8 @@ pub const CONTROL_PAGE_RECORDS: usize = 32;
 const META_MAX: usize = 8192;
 const PHASE_BYTES: usize = 512 << 10;
 const DOMAIN: &[u8] = b"oasis7.control-queue.v1\0";
+#[path = "control_cognition_continuation.rs"]
+mod cognition_continuation;
 #[path = "control_collect_data_signature.rs"]
 mod collect_data_signature;
 #[path = "control_cbor_output.rs"]
@@ -719,6 +721,14 @@ mod cross_crate_pilot;
 #[path = "world_event_reader.rs"]
 mod world_event_reader;
 pub use world_event_reader::OwnedWorldEvent;
+// dark: #8601
+#[path = "stage_s1_original_record.rs"]
+mod stage_s1_original_record;
+pub use stage_s1_original_record::{
+    StageS1OriginalExpectation, StageS1OriginalKind, StageS1OriginalLimits,
+    StageS1OriginalMetadata, StageS1OriginalOperation, StageS1OriginalReadError,
+    StageS1OriginalReceipt, StageS1OriginalRecord,
+};
 #[path = "grant_json_reader.rs"]
 mod grant_json_reader;
 

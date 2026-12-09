@@ -3,7 +3,7 @@ use super::*;
 use std::{fs, io::Write};
 fn work() -> AnchorRecoveryWork {
     AnchorRecoveryWork {
-        metadata_ops: 100,
+        metadata_ops: 256,
         frames: 100,
         bytes: 1 << 20,
     }
@@ -192,12 +192,50 @@ fn current_fence_can_scan_genesis_and_recovered_prior_epoch() {
     .unwrap();
     let mut seen = 0;
     writer
-        .scan_committed(&memory, &mut work(), WalFence::Fenced(&new, 12), |frame| {
-            assert_eq!(frame, &committed);
-            seen += 1;
-            Ok(*blake3::hash(&frame.payload).as_bytes())
-        })
+        .scan_committed_linked(
+            &memory,
+            &mut work(),
+            WalFence::Fenced(&new, 12),
+            |frame, parent| {
+                assert_eq!(frame, &committed);
+                assert_eq!(parent, initial_ledger);
+                seen += 1;
+                Ok(*blake3::hash(&frame.payload).as_bytes())
+            },
+        )
         .unwrap();
     assert_eq!(seen, 1);
     assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn linked_cold_scan_pays_the_current_fence_and_both_live_endpoint_checks() {
+    let f = Fixture::new();
+    let mut writer = committed(&f);
+    let memory = MemoryBudget::new(100, 0).unwrap();
+    let fence = WalFence::Local(&f.lock);
+    let mut exact = work();
+    writer
+        .scan_committed_linked(&memory, &mut exact, fence, |frame, _| {
+            Ok(*blake3::hash(&frame.payload).as_bytes())
+        })
+        .unwrap();
+    let charged = work().bytes - exact.bytes;
+    let mut short = work();
+    short.bytes = charged - 1;
+    let result =
+        writer.scan_committed_linked(&memory, &mut short, WalFence::Local(&f.lock), |frame, _| {
+            Ok(*blake3::hash(&frame.payload).as_bytes())
+        });
+    assert!(result.is_err());
+    assert!(!writer.is_poisoned());
+    assert_eq!(memory.used(), 0);
+    let mut exact = work();
+    exact.bytes = charged;
+    writer
+        .scan_committed_linked(&memory, &mut exact, WalFence::Local(&f.lock), |frame, _| {
+            Ok(*blake3::hash(&frame.payload).as_bytes())
+        })
+        .unwrap();
+    assert_eq!(exact.bytes, 0);
 }

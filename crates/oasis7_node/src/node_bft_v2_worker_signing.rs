@@ -110,7 +110,10 @@ impl Worker {
                 })
                 .ok_or_else(|| error("BFT V2 valid value lacks its durable proposal block"))?
         } else {
-            self.build_candidate()?
+            let Some(block) = self.build_candidate()? else {
+                return Ok(());
+            };
+            block
         };
         let intent = self
             .setup
@@ -123,26 +126,35 @@ impl Worker {
         self.sign_proposal(intent, gossip)
     }
 
-    fn build_candidate(&mut self) -> Result<oasis7_bft_protocol::v2::BftBlockV2, NodeError> {
+    fn build_candidate(
+        &mut self,
+    ) -> Result<Option<oasis7_bft_protocol::v2::BftBlockV2>, NodeError> {
         let hook_handle = Arc::clone(&self.setup.hook);
         let mut execution_hook = lock_hook(&hook_handle)?;
-        let (actions, _) = {
+        let (proposal_fee, mut actions) = {
             let mut pending = self
                 .setup
                 .pending
                 .lock()
                 .map_err(|_| error("BFT V2 pending action queue lock poisoned"))?;
-            NodeRuntime::canonicalize_bft_v2_local_actions(
+            // V2's prefix validation constructs candidates incrementally;
+            // admit their maximum simultaneous clone backing before starting.
+            let Some(fee) = crate::consensus_support::reserve_proposal_action_copies(
+                &self.setup.memory_budget,
+                &pending,
+            )?
+            else {
+                return Ok(None);
+            };
+            let (actions, _) = NodeRuntime::canonicalize_bft_v2_local_actions(
                 &mut pending,
                 &self.setup.pending_bytes,
                 &mut **execution_hook,
                 &self.setup.schedule,
-            )?
+            )?;
+            (fee, actions)
         };
-        let actions = actions
-            .into_iter()
-            .take(self.setup.config.max_engine_pending_consensus_actions)
-            .collect::<Vec<_>>();
+        actions.truncate(self.setup.config.max_engine_pending_consensus_actions);
         execution_hook
             .validate_bft_v2_action_batch(&self.setup.schedule, &actions)
             .map_err(error)?;
@@ -160,6 +172,9 @@ impl Worker {
                 actions,
             })
             .map_err(error)?;
+        // The synchronous build consumed the admitted copy. Any retained
+        // driver output has its own owner and is not covered by this fee.
+        drop(proposal_fee);
         drop(execution_hook);
         startup::validate_candidate_with_hook(
             &self.setup.config,
@@ -167,7 +182,7 @@ impl Worker {
             &self.setup.schedule,
             &block,
         )?;
-        Ok(block)
+        Ok(Some(block))
     }
 
     fn sign_proposal(

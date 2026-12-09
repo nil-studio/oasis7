@@ -509,31 +509,10 @@ impl AssetLease<'_> {
     }
 }
 
-// Persist every newly created directory, including its entry in the first
-// existing ancestor. No scope or upload receipt is returned on sync failure.
 fn create_directory_durable(path: &std::path::Path) -> Result<()> {
-    let absolute = std::env::current_dir().map_err(storage)?.join(path);
-    let path = absolute.as_path();
-    #[cfg(windows)]
-    crate::windows_local::validate_path(path).map_err(storage)?;
-    let mut ancestor = path;
-    while !ancestor.try_exists().map_err(storage)? {
-        ancestor = ancestor.parent().ok_or(Error::Invalid)?;
-    }
-    std::fs::create_dir_all(path).map_err(storage)?;
-    let mut directory = path;
-    loop {
-        #[cfg(unix)]
-        lease_store::sync_parent(&directory.join("entry"))?;
-        #[cfg(windows)]
-        crate::windows_local::confirm_directory(directory).map_err(storage)?;
-        if directory == ancestor {
-            break;
-        }
-        directory = directory.parent().ok_or(Error::Invalid)?;
-    }
-    Ok(())
+    crate::create_directory_durable(path).map_err(storage)
 }
+
 #[cfg(all(test, any(unix, windows)))]
 #[path = "verified_publication_tests.rs"]
 mod tests;

@@ -1,17 +1,20 @@
 use super::super::build_factory::tests::{POOL_SIZE, with_frame};
+use super::super::rule_frame::TickRulePrefix;
 use super::*;
 use crate::{
     Action, FactoryProductionState, RejectReason, WorldError, WorldEventBody,
     agent_cell::AgentCell,
     world::{
         World,
+        capability_authorization_command_stage::RawCommandWorker,
         paged_actions::tests::{quota, work},
     },
 };
 use oasis7_agent_api::world_action::GeoPos;
 use oasis7_wasm_abi::{FactoryModuleSpec, MaterialStack};
+use oasis7_wasm_executor::bounded_worker::{WorkerExecutableV1, WorkerLimitsV1};
 use oasis7_world_state::{agent_state::AgentState, state::FactoryProductionSnapshot};
-use std::cell::Cell;
+use std::{cell::Cell, path::Path, sync::atomic::AtomicBool};
 
 const ID: &str = "service-factory";
 const BUILDER: &str = "service-builder";
@@ -570,6 +573,153 @@ fn maintenance_and_native_depreciation_share_one_current_durability() {
                 frame.factories.base.state.factories[ID].durability_ppm,
                 980_000
             );
+        },
+    );
+}
+
+#[test]
+fn selected_factory_results_keep_original_accepted_and_native_lifecycle_journal() {
+    let mut source = world();
+    let actions: Vec<Action> = serde_json::from_str(include_str!(
+        "../../../oasis7_agent_api/src/world_action/test_data/action_serde_legacy_v1/action-all-variants-v1.json"
+    ))
+    .unwrap();
+    let original = actions
+        .into_iter()
+        .find(|action| matches!(action, Action::ClaimAgent { .. }))
+        .unwrap();
+    for action in [original, pause(), recycle(), maintain()] {
+        source.submit_action(action);
+    }
+    let treasury = source.state.resources.clone();
+    let mut hot = source.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, _| {
+            hot.state.time = frame.clock.time();
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let cancelled = AtomicBool::new(false);
+            let mut worker = RawCommandWorker {
+                executable: WorkerExecutableV1::FixturePath(Path::new("no-Factory-rule-module")),
+                limits: WorkerLimitsV1 {
+                    address_space_bytes: MAX as u64,
+                    max_request_bytes: MAX as u64,
+                    max_output_bytes: MAX as u64,
+                    wall_time_ms: 1000,
+                },
+                cancelled: &cancelled,
+                maximum_owned: MAX,
+            };
+            for index in 0..4 {
+                let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+                let settled = if index == 0 {
+                    frame
+                        .settle_rule_override_for_test(&front, maintain(), &treasury, MAX)
+                        .unwrap()
+                } else {
+                    frame
+                        .run_and_settle_front_rule(
+                            &front,
+                            TickRulePrefix {
+                                treasury: &treasury,
+                                read_reducer_state: &no_reducer,
+                            },
+                            &mut worker,
+                            &[],
+                            MAX,
+                        )
+                        .unwrap_or_else(|_| panic!("native Factory Rule admission"))
+                };
+                let final_action = frame.admitted_rule_action(&front, &settled).unwrap();
+                if index == 0 {
+                    hot.record_action_override(
+                        crate::ActionOverrideRecord {
+                            action_id: front.original.id,
+                            original_action: front.original.action.clone(),
+                            override_action: maintain(),
+                        },
+                        Some(CausedBy::Action(front.original.id)),
+                    )
+                    .unwrap();
+                }
+                let expected = hot.action_to_event(final_action).unwrap();
+                hot.preflight_domain_event(&expected).unwrap();
+                hot.append_action_accepted_event(&front.original).unwrap();
+                let expected = hot
+                    .append_event(expected, Some(CausedBy::Action(front.original.id)))
+                    .unwrap();
+                let published = frame
+                    .publish_factory_service(&front, settled, MAX)
+                    .unwrap()
+                    .unwrap();
+                let stage = frame.commands.stage.as_ref().unwrap();
+                let events = stage.indexed_lifecycle_fields_for_test().2;
+                assert_eq!(events[published.index].id, expected);
+                assert_eq!(published.id, expected);
+                assert_eq!(events, hot.journal.events.as_slice());
+            }
+            frame
+                .contribute(|ctx| {
+                    assert!(frame.factories.read(ID, ctx)?.is_none());
+                    assert_eq!(
+                        frame
+                            .factories
+                            .service
+                            .get(ID, ctx)?
+                            .unwrap()
+                            .receipt
+                            .as_deref(),
+                        hot.state.factory_recycle_receipts.get(ID)
+                    );
+                    let actor = frame.agents.read(BUILDER, ctx)?.unwrap();
+                    let expected = &hot.state.agents[BUILDER];
+                    assert_eq!(actor.last_active(), expected.last_active);
+                    assert_eq!(actor.mailbox().len(ctx)?, expected.mailbox.len());
+                    for (index, body) in expected.mailbox.iter().enumerate() {
+                        assert_eq!(actor.mailbox().get(index, ctx)?, Some(body));
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        },
+    );
+}
+
+#[test]
+fn same_pool_same_action_id_cannot_rebind_a_settled_factory_selection() {
+    use oasis7_formal_protocol::incremental_execution::ExecutionError;
+
+    let mut source = world();
+    source.submit_action(pause());
+    let treasury = source.state.resources.clone();
+    with_frame(
+        source,
+        || false,
+        |frame, memory| {
+            let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let twin = FrontData {
+                original: memory
+                    .reserve(1024, MemoryClass::Ordinary)
+                    .unwrap()
+                    .retain((*front.original).clone()),
+            };
+            let settled = frame
+                .settle_rule_override_for_test(&front, maintain(), &treasury, MAX)
+                .unwrap();
+            let before = frame.commands.stage.as_ref().unwrap().private_event_count();
+            assert!(matches!(
+                frame.publish_factory_service(&twin, settled, MAX),
+                Err(PagedActionError::Invalid("settled Rule action source"))
+            ));
+            assert_eq!(frame.commands.stage.as_ref().unwrap().private_event_count(), before);
+            frame.control.with_io(|tx, _, _, ctx| {
+                assert!(ctx.is_poisoned());
+                assert!(matches!(
+                    tx.contribute(|_| Ok::<(), PagedActionError>(())),
+                    Err(PagedActionError::Execution(ExecutionError::Aborted))
+                ));
+            });
         },
     );
 }
