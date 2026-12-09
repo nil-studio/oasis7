@@ -111,7 +111,7 @@ impl VerifiedAssetScope {
             return Err(Error::Invalid);
         }
         let memory = reserve(budget, INDEX_BYTES, MemoryClass::Ordinary)?;
-        crate::create_directory_durable(store.root()).map_err(storage)?;
+        create_directory_durable(store.root())?;
         let lease_path = lease_store::path(store.root(), world);
         let scope = format!("orthogonal-verified-{}", hex::encode(world));
         let owner_path = lease_path.with_extension("owner");
@@ -507,6 +507,10 @@ impl AssetLease<'_> {
     pub fn references(&self) -> &BlobRefList {
         &self.refs
     }
+}
+
+fn create_directory_durable(path: &std::path::Path) -> Result<()> {
+    crate::create_directory_durable(path).map_err(storage)
 }
 
 #[cfg(all(test, any(unix, windows)))]
