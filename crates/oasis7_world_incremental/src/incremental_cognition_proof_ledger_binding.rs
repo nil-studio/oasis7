@@ -58,27 +58,31 @@ pub struct CurrentProofLedgerBindingV1 {
 impl CurrentProofLedgerBindingV1 {
     /// Lend the raw field only at the retained read source. `None` is native
     /// absence. `Some(Value::Null)` is a stored original value.
-    pub fn with_value<M: MerkleNodeReader, T>(
+    pub fn with_value<M, T, E>(
         source: &ReservedValue<Self>,
         transaction: &mut ExecutionTransaction<'_, M>,
         live: &ExecutionFence,
         common: &mut FormalBoundedContextV1<'_>,
-        visit: impl FnOnce(Option<&Value>, &mut FormalBoundedContextV1<'_>) -> Result<T, Error>,
-    ) -> Result<T, Error> {
+        visit: impl FnOnce(Option<&Value>, &mut FormalBoundedContextV1<'_>) -> Result<T, E>,
+    ) -> Result<T, E>
+    where
+        M: MerkleNodeReader,
+        E: From<Error> + From<ExecutionError>,
+    {
         transaction.contribute(|tx| {
-            common.consume_steps(2)?;
+            common.consume_steps(2).map_err(Error::from)?;
             tx.validate_read_source_guard(&source.operation, live)?;
             if source.work != common.work().identity()
                 || !source.uses_budget(common.memory())
                 || !tx.uses_budget(common.memory())
             {
-                return Err(ValueTreeError::Invalid(
+                return Err(Error::from(ValueTreeError::Invalid(
                     "Cognition ProofLedger binding source pool/work",
-                )
+                ))
                 .into());
             }
             let output = visit(source.value.as_deref(), common)?;
-            common.consume_steps(1)?;
+            common.consume_steps(1).map_err(Error::from)?;
             Ok(output)
         })
     }

@@ -9,6 +9,7 @@ use oasis7_formal_protocol::{
         verify_fact_originals,
     },
     incremental_state::{MerkleNodeReader, StateRootV1},
+    incremental_value::ValueNodeReader,
 };
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -272,5 +273,73 @@ pub fn signed_binding_for_state(
             authority: request.core.body().authority,
         };
         (parent, proof)
+    })
+}
+
+/// Write the native detached ProofLedger DATA and qualify its actual signed
+/// Result against the supplied canonical state and page sources.
+pub fn signed_whole_proof_ledger_for_state<W, M, R, E, C, S>(
+    state: [StateRootV1; 6],
+    source: &Value,
+    writer: &mut crate::incremental_field_member::MemberRecordWriteContext<'_, W, C>,
+    write_work: &mut crate::incremental_json_records::JsonWriteWorkV1,
+    reader: &mut crate::incremental_field_read::WorldFieldReadContextV1<'_, M, R, E, S>,
+    read_work: &mut crate::incremental_json_records::JsonReadWorkV1,
+) -> (
+    ExecutionParent,
+    ReservedValue<
+        crate::incremental_cognition_proof_ledger_selection::AcceptedCognitionProofLedgerV1,
+    >,
+)
+where
+    W: oasis7_formal_protocol::incremental_state::StatePageWriter + ValueNodeReader,
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+    S: FnMut() -> bool,
+{
+    use crate::{
+        incremental_cognition_proof_ledger_genesis::prepare_cognition_proof_ledger_genesis_v1,
+        incremental_cognition_proof_ledger_selection::{
+            CognitionProofLedgerSelectionV1, qualify_current_cognition_proof_ledger_v1,
+        },
+    };
+
+    let memory = writer.memory;
+    let setup = incremental::setup_with_state(memory.clone(), state);
+    let manifest = prepare_cognition_proof_ledger_genesis_v1(
+        source,
+        setup.roots.digest().unwrap(),
+        writer,
+        write_work,
+    )
+    .unwrap();
+    let raw = manifest.canonical_bytes().unwrap().to_vec();
+    drop(manifest);
+    let work = work();
+    let mut stop = || false;
+    let mut common = FormalBoundedContextV1::new(memory, &work, &mut stop);
+    signed_results(&setup, vec![raw], |request, objects, _| {
+        let accepted = qualify_current_cognition_proof_ledger_v1(
+            &CognitionProofLedgerSelectionV1 {
+                head: request.head,
+                candidate: request.candidate,
+                core: request.core,
+                originals: request.originals,
+            },
+            objects,
+            &mut fact_budget(),
+            &mut common,
+            reader,
+            read_work,
+        )
+        .unwrap();
+        let parent = ExecutionParent {
+            commit: accepted.occurrence().head_body_id(),
+            roots: request.core.roots().clone(),
+            authority: request.core.body().authority,
+        };
+        (parent, accepted)
     })
 }
