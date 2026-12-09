@@ -1,13 +1,74 @@
 use std::{
     cell::Cell,
-    io::{BufReader, Read, Write},
+    fs::File,
+    io::{self, BufReader, Read, Write},
 };
 #[path = "local_blob_decode_operation.rs"]
 mod operation;
 
+use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass};
 use sha2::{Digest, Sha256};
 
 use crate::{HashAlgorithm, WorldError, validate_hash};
+
+/// Read one admitted native file and charge the original bytes, including a
+/// single growth probe. Pass the already-read magic to the codec unchanged.
+pub(super) fn read_paid_blake3_file<T>(
+    mut file: File,
+    hash: &str,
+    maximum: usize,
+    memory: &MemoryBudget,
+    physical_bytes: &mut u64,
+    decoder_budget_error: &'static str,
+    consume: impl FnOnce(&mut dyn Read) -> io::Result<T>,
+) -> Result<(T, BlobReadReceipt), WorldError> {
+    let mut prefix = [0; 8];
+    let length = file.metadata()?.len();
+    let maximum_wrapped = crate::COMPRESSED_BLOB_HEADER_LEN
+        .checked_add(zstd::zstd_safe::compress_bound(maximum))
+        .ok_or_else(|| invalid("retained local blob physical length"))?
+        as u64;
+    if length == 0 || length > maximum_wrapped {
+        return Err(invalid("retained local blob physical length"));
+    }
+    let with_probe = length
+        .checked_add(1)
+        .ok_or_else(|| invalid("retained local blob physical length"))?;
+    *physical_bytes = physical_bytes
+        .checked_sub(with_probe)
+        .ok_or_else(|| invalid("retained local blob physical read budget"))?;
+    let prefix_len = length.min(prefix.len() as u64) as usize;
+    let prefix = &mut prefix[..prefix_len];
+    file.read_exact(prefix)?;
+    let _decoder = if &*prefix == crate::COMPRESSED_BLOB_MAGIC {
+        Some(
+            memory
+                .reserve(
+                    crate::verified_retention::PREPARATION_BYTES,
+                    MemoryClass::Ordinary,
+                )
+                .map_err(|_| invalid(decoder_budget_error))?,
+        )
+    } else {
+        if length > maximum as u64 {
+            return Err(invalid("retained raw blob physical length"));
+        }
+        None
+    };
+    let mut bounded = (&mut file).take(length - prefix_len as u64);
+    let result = decode_local_blob_with(
+        HashAlgorithm::Blake3,
+        hash,
+        io::Cursor::new(&*prefix).chain(&mut bounded),
+        maximum,
+        Some(23),
+        consume,
+    )?;
+    if bounded.limit() != 0 || file.read(&mut [0])? != 0 {
+        return Err(invalid("retained local blob length changed"));
+    }
+    Ok(result)
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlobReadReceipt {
