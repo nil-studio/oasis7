@@ -127,22 +127,7 @@ impl PreparedAllianceWarEvent {
         {
             return Err(invalid("organization_risk_frozen"));
         }
-        let organization = match event {
-            DomainEvent::AllianceDissolved { alliance_id, .. }
-            | DomainEvent::AllianceJoined { alliance_id, .. }
-            | DomainEvent::AllianceLeft { alliance_id, .. } => Some(alliance_id),
-            _ => None,
-        };
-        if organization.is_some_and(|id| {
-            state.organization_risk_frozen(id)
-                || matches!(event, DomainEvent::AllianceDissolved { .. })
-                    && state.world_rules.as_ref().is_some_and(|r| {
-                        r.organization_continuity.registrations.contains_key(id)
-                            || r.organization_estate
-                                .values()
-                                .any(|d| &d.organization_id == id && !d.disposed)
-                    })
-        }) {
+        if state.organization_alliance_event_protected(event) {
             return Err(invalid("organization_case_required"));
         }
         let mut world_rules = None;

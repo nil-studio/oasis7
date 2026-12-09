@@ -533,6 +533,15 @@ impl PreparedWorldRule {
     }
 }
 
+pub(crate) fn legacy_organization_risk_frozen(case: &OrganizationCaseV1) -> bool {
+    case.phase != OrganizationProtectionPhaseV1::Resolved
+        && (case.disposition != OrganizationDispositionPhaseV1::None
+            || matches!(
+                case.phase,
+                OrganizationProtectionPhaseV1::Protected | OrganizationProtectionPhaseV1::Limited
+            ))
+}
+
 impl WorldState {
     pub fn organization_risk_frozen(&self, id: &str) -> bool {
         self.world_rules.as_ref().is_some_and(|r| {
@@ -543,16 +552,10 @@ impl WorldState {
                         OrganizationContinuityPhaseV1::Resolved
                             | OrganizationContinuityPhaseV1::Cancelled
                     )
-            }) || r.organization_cases.values().any(|c| {
-                c.organization_id == id
-                    && c.phase != OrganizationProtectionPhaseV1::Resolved
-                    && (c.disposition != OrganizationDispositionPhaseV1::None
-                        || matches!(
-                            c.phase,
-                            OrganizationProtectionPhaseV1::Protected
-                                | OrganizationProtectionPhaseV1::Limited
-                        ))
-            })
+            }) || r
+                .organization_cases
+                .values()
+                .any(|c| c.organization_id == id && legacy_organization_risk_frozen(c))
         })
     }
     /// Read-only, source-tick-bound explanation; never an executable snapshot.

@@ -178,19 +178,19 @@ pub(super) fn append_two_events(
         .catalog_before
         .extend(&body, &state, memory, 4 << 20)
         .unwrap();
-    let parent = ExecutionParent {
+    let execution_parent = ExecutionParent {
         roots: source.roots.clone(),
         commit: body.digest().unwrap(),
         authority: body.authority,
     };
-    let fence = parent.fence().unwrap();
+    let fence = execution_parent.fence().unwrap();
     let verification_parent = ExecutionParent {
-        roots: parent.roots.clone(),
-        commit: parent.commit,
-        authority: parent.authority,
+        roots: execution_parent.roots.clone(),
+        commit: execution_parent.commit,
+        authority: execution_parent.authority,
     };
     let mut tx = ExecutionTransaction::begin(
-        parent,
+        execution_parent,
         [61; 32],
         &state,
         memory,
