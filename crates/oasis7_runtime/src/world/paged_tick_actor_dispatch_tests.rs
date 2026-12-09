@@ -313,3 +313,46 @@ fn same_pool_and_action_id_cannot_rebind_an_actor_rejection() {
         },
     );
 }
+
+#[test]
+fn actor_result_from_another_transaction_poisons_the_candidate() {
+    use super::super::build_factory::tests::with_frame;
+    use oasis7_formal_protocol::incremental_execution::ExecutionError;
+
+    const CAP: usize = 1 << 20;
+    let mut world = World::new();
+    world.submit_action(Action::MoveAgent {
+        agent_id: "missing".into(),
+        to: GeoPos::new(1, 2, 3),
+    });
+    let other_world = world.clone();
+    with_frame(
+        world,
+        || false,
+        |source, _| {
+            let front = source.next_front(CAP).unwrap().unwrap();
+            let prepared = source
+                .prepare_actor(&front, None, &[], CAP)
+                .unwrap()
+                .unwrap();
+            with_frame(
+                other_world,
+                || false,
+                |candidate, _| {
+                    assert!(matches!(
+                        candidate.publish_actor_action(&front, prepared, CAP),
+                        Err(PagedActionError::Execution(ExecutionError::StaleGuard))
+                    ));
+                    assert!(candidate.commands.stage.is_none());
+                    candidate.control.with_io(|tx, _, _, ctx| {
+                        assert!(ctx.is_poisoned());
+                        assert!(matches!(
+                            tx.contribute(|_| Ok::<(), PagedActionError>(())),
+                            Err(PagedActionError::Execution(ExecutionError::Aborted))
+                        ));
+                    });
+                },
+            );
+        },
+    );
+}
