@@ -37,6 +37,12 @@ pub use registration::{
     OwnedOrganizationRegistrationDelta,
 };
 
+#[path = "organization_membership.rs"]
+mod membership;
+pub use membership::{
+    OrganizationMembershipChange, OrganizationMembershipDelta, OwnedOrganizationMembershipDelta,
+};
+
 #[path = "organization_activity_close.rs"]
 mod activity_close;
 pub use activity_close::{
