@@ -108,6 +108,16 @@ pub(in crate::world) mod rule_output;
 #[path = "capability_authorization_rule_phase.rs"]
 pub(in crate::world) mod rule_phase;
 
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_event_input.rs"]
+mod event_input;
+
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_event_route.rs"]
+pub(in crate::world) mod event_route;
+
 pub(super) struct PreparedCapabilityAuthorizationProjection {
     pub(super) capability_grants_v2: BTreeMap<String, JsonValue>,
     pub(super) capability_nonce_records:
