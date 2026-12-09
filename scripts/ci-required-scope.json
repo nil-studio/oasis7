@@ -2727,6 +2727,12 @@
   },
   "rules": [
     {"match": ["vendor/snow-0.10.0/**"], "groups": ["rust_baseline", "net", "oasis7_required"], "reason": "snow_crypto_patch_consumers"},
+    {"match": ["vendor/ring-0.17.14/**"], "groups": ["rust_baseline", "oasis7_required"], "reason": "pristine_gateway_ring_archive"},
+    {
+      "match": ["scripts/ci-ring-0.17.14-originals.json", "scripts/ci-prepare-linux-gateway-ring-fixtures.py"],
+      "groups": ["workflow_governance"],
+      "reason": "pristine_gateway_ring_harness_inputs"
+    },
     {"match": ["vendor/h2-0.4.15/**"], "groups": ["rust_baseline", "oasis7_required"], "reason": "bounded_blob_data_http2_consumer"},
     {"match": ["vendor/rustls-0.23.46/**"], "groups": ["rust_baseline", "oasis7_required"], "reason": "bounded_blob_data_tls_consumer"},
     {
