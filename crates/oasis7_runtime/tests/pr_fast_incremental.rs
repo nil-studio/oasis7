@@ -36,15 +36,15 @@ mod scheduler_fixture;
 mod scheduler_scaling;
 
 #[allow(dead_code, unused_imports)]
-#[path = "support/incremental_governance_scale_fixture.rs"]
-mod governance_scale_fixture;
-#[path = "support/incremental_governance_scaling.rs"]
-mod governance_scaling;
-#[allow(dead_code, unused_imports)]
 #[path = "support/incremental_agent_authority_scale_fixture.rs"]
 mod agent_authority_scale_fixture;
 #[path = "support/incremental_agent_authority_scaling.rs"]
 mod agent_authority_scaling;
+#[allow(dead_code, unused_imports)]
+#[path = "support/incremental_governance_scale_fixture.rs"]
+mod governance_scale_fixture;
+#[path = "support/incremental_governance_scaling.rs"]
+mod governance_scaling;
 
 #[test]
 fn actual_public_agent_event_streams_originals_across_value_chunks_then_reopens_in_small_recovery_pool()

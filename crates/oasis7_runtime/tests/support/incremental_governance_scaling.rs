@@ -332,7 +332,11 @@ pub(crate) fn exercise(
             let bytes = counted_state.bytes.get() + counted_values.bytes.get();
             eprintln!(
                 "governance scalar codec={compression:?} unchanged_text={text_bytes} expanded_members={} state={}/{} value={}/{} total={calls}/{bytes}",
-                if text_bytes > 8_000 { expanded_members } else { 0 },
+                if text_bytes > 8_000 {
+                    expanded_members
+                } else {
+                    0
+                },
                 counted_state.calls.get(),
                 counted_state.bytes.get(),
                 counted_values.calls.get(),

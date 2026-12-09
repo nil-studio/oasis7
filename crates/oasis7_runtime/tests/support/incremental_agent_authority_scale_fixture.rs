@@ -45,7 +45,11 @@ pub(crate) fn work() -> AgentAuthorityWorkBudgetV1 {
         },
     }
 }
-pub(crate) fn seed(store: &IncrementalPageStore, memory: &MemoryBudget, source: &WorldState) -> RootSetV1 {
+pub(crate) fn seed(
+    store: &IncrementalPageStore,
+    memory: &MemoryBudget,
+    source: &WorldState,
+) -> RootSetV1 {
     let mut values = store.value_session(physical_scope());
     let _rows = memory.reserve(128 << 10, MemoryClass::Ordinary).unwrap();
     let mut rows: Vec<ReservedValue<ExecutionWriteV1>> = Vec::with_capacity(32);

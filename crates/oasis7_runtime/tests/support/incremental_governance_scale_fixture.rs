@@ -40,7 +40,11 @@ pub(crate) fn work() -> GovernanceWorkBudgetV1 {
         },
     }
 }
-pub(crate) fn seed(store: &IncrementalPageStore, memory: &MemoryBudget, source: &WorldState) -> RootSetV1 {
+pub(crate) fn seed(
+    store: &IncrementalPageStore,
+    memory: &MemoryBudget,
+    source: &WorldState,
+) -> RootSetV1 {
     seed_with_physical(store, memory, source, physical_scope())
 }
 pub(crate) fn seed_with_physical(

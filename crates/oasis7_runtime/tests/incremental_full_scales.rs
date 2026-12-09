@@ -33,15 +33,15 @@ mod scheduler_scaling;
 mod support;
 
 #[allow(dead_code, unused_imports)]
-#[path = "support/incremental_governance_scale_fixture.rs"]
-mod governance_scale_fixture;
-#[path = "support/incremental_governance_scaling.rs"]
-mod governance_scaling;
-#[allow(dead_code, unused_imports)]
 #[path = "support/incremental_agent_authority_scale_fixture.rs"]
 mod agent_authority_scale_fixture;
 #[path = "support/incremental_agent_authority_scaling.rs"]
 mod agent_authority_scaling;
+#[allow(dead_code, unused_imports)]
+#[path = "support/incremental_governance_scale_fixture.rs"]
+mod governance_scale_fixture;
+#[path = "support/incremental_governance_scaling.rs"]
+mod governance_scaling;
 
 #[test]
 fn module_state_event_genesis_step_original_and_recovery_are_raw_zstd_stable() {
