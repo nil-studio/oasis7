@@ -21,7 +21,7 @@ pub struct ReadySessionRegistryInstall<'a> {
 }
 
 /// A newly owned allocation charge replaces the old charge for its named slot.
-#[must_use = "retain the installed allocations in the Runtime owner"]
+/// The Runtime owner retains these charges for as long as the installed data lives.
 pub struct SessionRegistryInstallAllocations {
     pub outer: Option<MemoryReservation>,
     pub actors: Vec<SessionActorInstallAllocations>,
