@@ -247,11 +247,13 @@ fn genuine_whole_proof_ledger_binding_preserves_absent_null_and_current_raw_data
                         &mut common,
                         &mut pages,
                         &mut JsonReadWorkV1 {
-                            cells_remaining: 0,
+                            json_nodes_remaining: 0,
                             ..read_work()
                         }
                     ),
-                    Err(Error::Value(ValueTreeError::ResourceLimited(_)))
+                    Err(Error::Value(ValueTreeError::ResourceLimited(
+                        "effect JSON closure nodes"
+                    )))
                 ));
                 assert!(matches!(
                     denied.validate_guard(&denied.guard(), &live),

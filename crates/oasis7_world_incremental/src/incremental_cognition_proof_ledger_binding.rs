@@ -153,16 +153,14 @@ where
 {
     let (_, meter, stop) = common.parts();
     let child = meter.begin_child()?;
-    // Three independently spent step lanes and two byte lanes in this reader.
-    let steps = child.remaining_steps() / 3;
+    // Materialization spends JSON nodes and value I/O nodes, plus two byte lanes.
+    let steps = child.remaining_steps() / 2;
     let bytes = child.remaining_read_bytes() / 2;
-    page_work.cells_remaining = page_work.cells_remaining.min(steps);
     page_work.json_nodes_remaining = page_work.json_nodes_remaining.min(steps);
     pages.values.io.nodes_remaining = pages.values.io.nodes_remaining.min(steps);
     pages.values.io.read_bytes_remaining = pages.values.io.read_bytes_remaining.min(bytes);
     pages.key_work.bytes_remaining = pages.key_work.bytes_remaining.min(bytes);
     let before_steps = [
-        page_work.cells_remaining,
         page_work.json_nodes_remaining,
         pages.values.io.nodes_remaining,
     ];
@@ -185,7 +183,6 @@ where
         max_heap_bytes,
     );
     let after_steps = [
-        page_work.cells_remaining,
         page_work.json_nodes_remaining,
         pages.values.io.nodes_remaining,
     ];
