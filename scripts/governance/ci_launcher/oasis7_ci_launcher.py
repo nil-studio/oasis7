@@ -231,20 +231,42 @@ def _has_symlink_component(base_dir: Path, rel_path: str) -> bool:
     return False
 
 
-def _has_any_symlink_in_ancestors(target: Path, *, stop_at: Path | None = None) -> bool:
-    abs_target = Path(os.path.abspath(target))
-    abs_stop = Path(os.path.abspath(stop_at)) if stop_at is not None else None
-    cur = abs_target
-    while True:
-        if cur.is_symlink():
-            return True
-        if abs_stop is not None and cur == abs_stop:
-            break
-        parent = cur.parent
-        if parent == cur:
-            break
-        cur = parent
-    return False
+_STRIPPED_TOOLCHAIN_ENV_EXACT = frozenset(
+    {
+        "CARGO_ENCODED_RUSTDOCFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "CARGO_INSTALL_ROOT",
+        "CARGO_TARGET_DIR",
+        "RUSTC",
+        "RUSTC_WORKSPACE_WRAPPER",
+        "RUSTC_WRAPPER",
+        "RUSTDOC",
+        "RUSTDOCFLAGS",
+        "RUSTFLAGS",
+    }
+)
+_STRIPPED_TOOLCHAIN_ENV_PREFIXES = (
+    "CARGO_ALIAS_",
+    "CARGO_BUILD_",
+    "CARGO_ENV_",
+    "CARGO_NET_",
+    "CARGO_REGISTRIES_",
+    "CARGO_SOURCE_",
+)
+_STRIPPED_CARGO_TARGET_ENV_RE = re.compile(
+    r"^CARGO_TARGET_[A-Z0-9_]+_(?:LINKER|RUNNER|RUSTDOCFLAGS|RUSTFLAGS)$"
+)
+
+
+def _is_safe_workspace_glob_rel_path(rel_pattern: Any) -> bool:
+    if not isinstance(rel_pattern, str) or not rel_pattern:
+        return False
+    if rel_pattern.startswith("/") or "\\" in rel_pattern or "\x00" in rel_pattern:
+        return False
+    if rel_pattern == ".":
+        return True
+    parts = rel_pattern.split("/")
+    return not any(part in ("", ".", "..") for part in parts)
 
 
 def _ensure_regular_non_symlink_file(path: Path, label: str) -> str | None:
@@ -313,6 +335,38 @@ def _read_pure_utf8_text(path: Path, label: str) -> tuple[str | None, str | None
 def _validate_manifest_no_escaping_paths(cargo_toml: dict[str, Any], bundle_label: str) -> list[str]:
     errors: list[str] = []
 
+    pkg_tbl = cargo_toml.get("package")
+    if isinstance(pkg_tbl, dict) and "build" in pkg_tbl:
+        build_val = pkg_tbl["build"]
+        if isinstance(build_val, bool):
+            pass
+        elif isinstance(build_val, str):
+            if not _is_safe_rel_path(build_val):
+                errors.append(
+                    f"{bundle_label} Cargo.toml declares unsafe/escaping [package].build path: {build_val!r}"
+                )
+        elif isinstance(build_val, list):
+            if not build_val or any(not _is_safe_rel_path(item) for item in build_val):
+                errors.append(
+                    f"{bundle_label} Cargo.toml declares unsafe/escaping [package].build list: {build_val!r}"
+                )
+        else:
+            errors.append(
+                f"{bundle_label} Cargo.toml has invalid [package].build value: {build_val!r}"
+            )
+
+    ws_tbl = cargo_toml.get("workspace")
+    if isinstance(ws_tbl, dict):
+        for ws_key in ("members", "exclude", "default-members"):
+            if ws_key in ws_tbl:
+                ws_list = ws_tbl[ws_key]
+                if not isinstance(ws_list, list) or any(
+                    not _is_safe_workspace_glob_rel_path(item) for item in ws_list
+                ):
+                    errors.append(
+                        f"{bundle_label} Cargo.toml declares unsafe/escaping [workspace].{ws_key}: {ws_list!r}"
+                    )
+
     def walk_table(obj: Any, trail: str) -> None:
         if isinstance(obj, dict):
             for key, val in obj.items():
@@ -336,20 +390,31 @@ def _validate_manifest_no_escaping_paths(cargo_toml: dict[str, Any], bundle_labe
     return errors
 
 
+def _should_strip_toolchain_env_key(key: str) -> bool:
+    upper = key.upper()
+    if upper in _STRIPPED_TOOLCHAIN_ENV_EXACT:
+        return True
+    if upper.startswith(_STRIPPED_TOOLCHAIN_ENV_PREFIXES):
+        return True
+    return bool(_STRIPPED_CARGO_TARGET_ENV_RE.fullmatch(upper))
+
+
 def _clean_toolchain_env(*, cargo_home: Path | str | None = None, offline: bool = False) -> dict[str, str]:
     env = {
         k: v
         for k, v in os.environ.items()
-        if k not in {"RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "CARGO_TARGET_DIR", "CARGO_BUILD_TARGET_DIR"}
+        if not _should_strip_toolchain_env_key(k)
     }
+    env["CARGO_INCREMENTAL"] = "0"
     if offline:
         env["CARGO_NET_OFFLINE"] = "true"
-        env["CARGO_INCREMENTAL"] = "0"
     if cargo_home is not None:
         ch_path = Path(cargo_home)
-        if _has_any_symlink_in_ancestors(ch_path):
-            raise LauncherError(f"cargo_home must not contain symlink components: {ch_path}")
+        if ch_path.is_symlink():
+            raise LauncherError(f"cargo_home must not be a symlink: {ch_path}")
         ch_path.mkdir(parents=True, exist_ok=True)
+        if ch_path.is_symlink() or not ch_path.is_dir():
+            raise LauncherError(f"cargo_home must be a non-symlink directory: {ch_path}")
         env["CARGO_HOME"] = str(ch_path.resolve())
     return env
 
@@ -502,6 +567,16 @@ def _materialize_offline_anchor_crate(vendor_dir: Path) -> None:
 
 def _verify_vendor_closure(pkg_dir: Path, cargo_cfg_path: Path) -> list[str]:
     errors: list[str] = []
+    dot_cargo_dir = cargo_cfg_path.parent
+    if dot_cargo_dir.is_symlink() or not dot_cargo_dir.is_dir():
+        return [f"missing or invalid .cargo directory: {dot_cargo_dir}"]
+    dot_cargo_entries = sorted(p.name for p in dot_cargo_dir.iterdir())
+    if dot_cargo_entries != [cargo_cfg_path.name]:
+        return [
+            f".cargo directory must contain only {cargo_cfg_path.name!r} "
+            f"(found {dot_cargo_entries!r})"
+        ]
+
     cfg_text, cfg_err = _read_pure_utf8_text(cargo_cfg_path, ".cargo/config.toml")
     if cfg_err or cfg_text is None:
         return [cfg_err or "missing .cargo/config.toml"]
@@ -511,14 +586,38 @@ def _verify_vendor_closure(pkg_dir: Path, cargo_cfg_path: Path) -> list[str]:
     except tomllib.TOMLDecodeError as exc:
         return [f"invalid .cargo/config.toml: {exc}"]
 
-    source_tbl = cargo_cfg.get("source") if isinstance(cargo_cfg, dict) else None
-    crates_io_tbl = source_tbl.get("crates-io") if isinstance(source_tbl, dict) else None
-    replace_with = crates_io_tbl.get("replace-with") if isinstance(crates_io_tbl, dict) else None
-    if not isinstance(replace_with, str) or not replace_with:
-        return [".cargo/config.toml must configure [source.crates-io].replace-with for offline vendor"]
+    if not isinstance(cargo_cfg, dict) or set(cargo_cfg.keys()) != {"source"}:
+        extra_top = sorted(set(cargo_cfg.keys()) - {"source"}) if isinstance(cargo_cfg, dict) else []
+        return [
+            ".cargo/config.toml must contain only top-level [source] table"
+            + (f" (forbidden keys: {extra_top!r})" if extra_top else "")
+        ]
 
-    vendor_tbl = source_tbl.get(replace_with) if isinstance(source_tbl, dict) else None
-    vendor_rel = vendor_tbl.get("directory") if isinstance(vendor_tbl, dict) else None
+    source_tbl = cargo_cfg.get("source")
+    if not isinstance(source_tbl, dict):
+        return [".cargo/config.toml [source] must be a TOML table"]
+
+    crates_io_tbl = source_tbl.get("crates-io")
+    if not isinstance(crates_io_tbl, dict) or set(crates_io_tbl.keys()) != {"replace-with"}:
+        return [".cargo/config.toml [source.crates-io] must declare only 'replace-with'"]
+
+    replace_with = crates_io_tbl.get("replace-with")
+    if not isinstance(replace_with, str) or not replace_with or replace_with == "crates-io":
+        return [".cargo/config.toml must configure a valid [source.crates-io].replace-with target"]
+
+    expected_source_keys = {"crates-io", replace_with}
+    if set(source_tbl.keys()) != expected_source_keys:
+        extra_sources = sorted(set(source_tbl.keys()) - expected_source_keys)
+        return [
+            f".cargo/config.toml [source] must contain only 'crates-io' and {replace_with!r} "
+            f"(unexpected: {extra_sources!r})"
+        ]
+
+    vendor_tbl = source_tbl.get(replace_with)
+    if not isinstance(vendor_tbl, dict) or set(vendor_tbl.keys()) != {"directory"}:
+        return [f".cargo/config.toml [source.{replace_with}] must declare only 'directory'"]
+
+    vendor_rel = vendor_tbl.get("directory")
     if not _is_safe_rel_path(vendor_rel):
         return [f".cargo/config.toml [source.{replace_with}].directory must be a safe relative path"]
     if _has_symlink_component(pkg_dir, vendor_rel):
@@ -749,11 +848,33 @@ def _compile_bundle_to_temp_binary(
     cargo_home: Path | str | None,
     timeout_seconds: float,
 ) -> tuple[bytes, str, float]:
+    tree_errs = _ensure_non_symlink_tree(bundle_dir, "frozen oasis7-ci bundle")
+    if tree_errs:
+        raise BundleVerificationError(tree_errs)
+
     exe_name = f"{binary_name}.exe" if os.name == "nt" and not binary_name.endswith(".exe") else binary_name
-    env = _clean_toolchain_env(cargo_home=cargo_home, offline=True)
     t0 = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="oasis7-ci-bootstrap-target-") as tmp_target:
-        target_dir = Path(tmp_target)
+    with tempfile.TemporaryDirectory(prefix="oasis7-ci-bootstrap-") as tmp_root_str:
+        tmp_root = Path(tmp_root_str)
+        staged_bundle_dir = tmp_root / "bundle_stage"
+        target_dir = tmp_root / "target"
+        shutil.copytree(bundle_dir, staged_bundle_dir, symlinks=False)
+
+        effective_cargo_home: Path | str = (
+            cargo_home if cargo_home is not None else (tmp_root / "empty_cargo_home")
+        )
+        env = _clean_toolchain_env(cargo_home=effective_cargo_home, offline=True)
+
+        staged_resolved = staged_bundle_dir.resolve()
+        ch_resolved = Path(env["CARGO_HOME"])
+        remap_flags = [f"--remap-path-prefix={staged_resolved}=/oasis7-ci-src"]
+        if str(staged_bundle_dir) != str(staged_resolved):
+            remap_flags.append(f"--remap-path-prefix={staged_bundle_dir}=/oasis7-ci-src")
+        remap_flags.append(f"--remap-path-prefix={ch_resolved}=/cargo-home")
+        if str(effective_cargo_home) != str(ch_resolved):
+            remap_flags.append(f"--remap-path-prefix={effective_cargo_home}=/cargo-home")
+        env["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(remap_flags)
+
         cmd = [
             str(cargo_bin),
             "build",
@@ -761,14 +882,14 @@ def _compile_bundle_to_temp_binary(
             "--locked",
             "--offline",
             "--manifest-path",
-            str(bundle_dir / "Cargo.toml"),
+            str(staged_bundle_dir / "Cargo.toml"),
             "--target-dir",
             str(target_dir),
         ]
         try:
             proc = subprocess.run(
                 cmd,
-                cwd=str(bundle_dir),
+                cwd=str(staged_bundle_dir),
                 env=env,
                 capture_output=True,
                 text=True,
@@ -840,8 +961,6 @@ def package_frozen_rust_bundle(
             ["either pre-verified linux_x86_64_bin_sha256 or measure_host_binary=True is required"]
         )
 
-    if _has_any_symlink_in_ancestors(src_root):
-        raise BundleVerificationError([f"source_dir path contains symlink component: {src_root}"])
     src_tree_errors = _ensure_non_symlink_tree(src_root, "source_dir")
     if src_tree_errors:
         raise BundleVerificationError(src_tree_errors)
@@ -875,10 +994,10 @@ def package_frozen_rust_bundle(
         for pkg in parsed_cl.get("package", ())
     )
 
-    if _has_any_symlink_in_ancestors(out_dir):
-        raise BundleVerificationError([f"output_bundle_dir path contains symlink component: {out_dir}"])
+    if out_dir.is_symlink():
+        raise BundleVerificationError([f"output_bundle_dir must not be a symlink: {out_dir}"])
     if out_dir.exists():
-        if out_dir.is_symlink() or not out_dir.is_dir():
+        if not out_dir.is_dir():
             raise BundleVerificationError([f"output_bundle_dir is not a regular directory: {out_dir}"])
         existing_items = list(out_dir.iterdir())
         if existing_items:
@@ -888,6 +1007,8 @@ def package_frozen_rust_bundle(
                 )
             shutil.rmtree(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    if out_dir.is_symlink() or not out_dir.is_dir():
+        raise BundleVerificationError([f"output_bundle_dir is not a regular directory: {out_dir}"])
 
     _copy_pure_text_file(src_root / "Cargo.toml", out_dir / "Cargo.toml", "Cargo.toml")
     _copy_pure_text_file(src_root / "Cargo.lock", out_dir / "Cargo.lock", "Cargo.lock")
@@ -925,8 +1046,6 @@ def package_frozen_rust_bundle(
 
     if vendor_source_dir is not None:
         v_src = Path(vendor_source_dir)
-        if _has_any_symlink_in_ancestors(v_src):
-            raise BundleVerificationError([f"vendor_source_dir contains symlink component: {v_src}"])
         v_errs = _ensure_non_symlink_tree(v_src, "vendor_source_dir")
         if v_errs:
             raise BundleVerificationError(v_errs)
@@ -1059,8 +1178,8 @@ def _resolve_prebuilt_candidate_path(
     ci_version: str,
     binary_name: str,
 ) -> Path | None:
-    if _has_any_symlink_in_ancestors(prebuilt_bin_dir):
-        raise CacheIntegrityError(f"prebuilt_bin_dir contains symlink component: {prebuilt_bin_dir}")
+    if prebuilt_bin_dir.is_symlink():
+        raise CacheIntegrityError(f"prebuilt_bin_dir must not be a symlink: {prebuilt_bin_dir}")
     if not prebuilt_bin_dir.exists():
         return None
     if prebuilt_bin_dir.is_file():
@@ -1086,6 +1205,36 @@ def _is_linux_x86_64_host() -> bool:
     return sys.platform.startswith("linux") and platform.machine().lower() in {"x86_64", "amd64"}
 
 
+def _lookup_non_linux_x86_64_manifest_bin_sha(manifest: dict[str, Any], host_triple: str) -> str | None:
+    if not host_triple or host_triple == "x86_64-unknown-linux-gnu":
+        return None
+    field_key = f"{host_triple.replace('-', '_')}_bin_sha256"
+    digest = manifest.get(field_key)
+    if isinstance(digest, str) and _HEX64_RE.fullmatch(digest):
+        return digest
+    return None
+
+
+def _write_exclusive_temp_file(path: Path, data: bytes, mode: int) -> None:
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, mode)
+    try:
+        view = memoryview(data)
+        total = 0
+        while total < len(view):
+            written = os.write(fd, view[total:])
+            if written <= 0:
+                raise OSError(f"short write to temporary cache file: {path}")
+            total += written
+        os.fsync(fd)
+        if hasattr(os, "fchmod"):
+            os.fchmod(fd, mode)
+    finally:
+        os.close(fd)
+    if not hasattr(os, "fchmod"):
+        os.chmod(path, mode)
+
+
 def _atomic_install_cached_binary(
     entry_dir: Path,
     *,
@@ -1093,29 +1242,22 @@ def _atomic_install_cached_binary(
     binary_bytes: bytes,
     meta: dict[str, Any],
 ) -> Path:
-    entry_dir.mkdir(parents=True, exist_ok=True)
     if entry_dir.is_symlink():
         raise CacheIntegrityError(f"cache entry directory must not be a symlink: {entry_dir}")
+    entry_dir.mkdir(parents=True, exist_ok=True)
+    if entry_dir.is_symlink() or not entry_dir.is_dir():
+        raise CacheIntegrityError(f"cache entry directory must be a non-symlink directory: {entry_dir}")
 
-    nonce = f"{os.getpid()}-{time.monotonic_ns()}"
+    nonce = f"{os.getpid()}-{os.urandom(8).hex()}"
     tmp_bin = entry_dir / f".tmp-{nonce}-{binary_name}"
     tmp_meta = entry_dir / f".tmp-{nonce}-{CACHE_META_FILENAME}"
     final_bin = entry_dir / binary_name
     final_meta = entry_dir / CACHE_META_FILENAME
 
     try:
-        with tmp_bin.open("wb") as handle:
-            handle.write(binary_bytes)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(tmp_bin, 0o755)
-
+        _write_exclusive_temp_file(tmp_bin, binary_bytes, 0o755)
         meta_bytes = _canonical_pretty_json(meta).encode("utf-8")
-        with tmp_meta.open("wb") as handle:
-            handle.write(meta_bytes)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.chmod(tmp_meta, 0o644)
+        _write_exclusive_temp_file(tmp_meta, meta_bytes, 0o644)
 
         if final_bin.is_symlink() or final_meta.is_symlink():
             raise CacheIntegrityError(f"refusing to overwrite symlink in cache entry: {entry_dir}")
@@ -1152,13 +1294,18 @@ def resolve_or_bootstrap_binary(
         raise ValueError(f"unsupported on_corrupt_cache policy: {on_corrupt_cache!r}")
     if not _SAFE_TOKEN_RE.fullmatch(binary_name):
         raise ValueError(f"invalid binary_name: {binary_name!r}")
+    if verify_manifest_bin_sha is False:
+        raise CacheIntegrityError(
+            "disabling manifest SHA-256 verification (verify_manifest_bin_sha=False) is forbidden"
+        )
 
     manifest = _read_bundle_manifest_fast(pkg_dir)
     ci_version: str = manifest["ci_version"]
     declared_tree_sha: str = manifest["source_tree_sha256"]
     expected_linux_bin_sha: str = manifest["linux_x86_64_bin_sha256"]
+    is_linux_x86_64 = _is_linux_x86_64_host()
 
-    # 1. Prebuilt container binary fast path (<10ms, zero cargo invocation).
+    # 1. Prebuilt container binary fast path (<10ms, zero cargo invocation, unconditionally manifest-pinned).
     if prebuilt_bin_dir is not None:
         pb_root = Path(prebuilt_bin_dir)
         pb_candidate = _resolve_prebuilt_candidate_path(pb_root, ci_version, binary_name)
@@ -1168,43 +1315,65 @@ def resolve_or_bootstrap_binary(
                 raise CacheIntegrityError(ferr)
             if not os.access(pb_candidate, os.X_OK):
                 raise CacheIntegrityError(f"prebuilt oasis7-ci binary is not executable: {pb_candidate}")
-            actual_pb_sha = _sha256_file(pb_candidate)
-            must_check_sha = (
-                verify_manifest_bin_sha
-                if verify_manifest_bin_sha is not None
-                else _is_linux_x86_64_host()
-            )
-            if must_check_sha and actual_pb_sha != expected_linux_bin_sha:
-                raise CacheIntegrityError(
-                    f"prebuilt oasis7-ci binary SHA-256 mismatch ({pb_candidate}): "
-                    f"expected {expected_linux_bin_sha}, got {actual_pb_sha}"
+
+            if is_linux_x86_64:
+                pb_host_triple = "x86_64-unknown-linux-gnu"
+                pinned_pb_sha: str | None = expected_linux_bin_sha
+            else:
+                pb_host_triple = probe_rust_toolchain(rustc_bin=rustc_bin, require_cargo=False).host_triple
+                pinned_pb_sha = _lookup_non_linux_x86_64_manifest_bin_sha(manifest, pb_host_triple)
+
+            if pinned_pb_sha is None:
+                if verify_manifest_bin_sha is True:
+                    raise CacheIntegrityError(
+                        f"no manifest-pinned prebuilt digest for host triple {pb_host_triple!r} "
+                        "in RELEASE_MANIFEST.json"
+                    )
+                # Never trust or execute an unpinned prebuilt binary on non-linux_x86_64 hosts;
+                # skip prebuilt_bin_dir and fall through to verified content-addressed cache / cold bootstrap.
+            else:
+                actual_pb_sha = _sha256_file(pb_candidate)
+                if actual_pb_sha != pinned_pb_sha:
+                    raise CacheIntegrityError(
+                        f"prebuilt oasis7-ci binary SHA-256 mismatch ({pb_candidate}): "
+                        f"expected {pinned_pb_sha}, got {actual_pb_sha}"
+                    )
+                rustc_ver = str(manifest.get("rustc_version") or "prebuilt")
+                rustc_hash = _sha256_bytes(rustc_ver.encode("utf-8"))
+                elapsed_ms = (time.monotonic() - t_start) * 1000.0
+                return BootstrapResolution(
+                    binary_path=pb_candidate,
+                    binary_sha256=actual_pb_sha,
+                    ci_version=ci_version,
+                    source_tree_sha256=declared_tree_sha,
+                    host_triple=pb_host_triple,
+                    rustc_version=rustc_ver,
+                    rustc_version_hash=rustc_hash,
+                    cache_key=compute_cache_key(ci_version, declared_tree_sha, pb_host_triple, rustc_hash),
+                    cache_hit=True,
+                    resolution_source="prebuilt",
+                    elapsed_ms=elapsed_ms,
+                    bootstrap_elapsed_ms=0.0,
+                    bootstrap_elapsed_seconds=0.0,
                 )
-            host_triple = "x86_64-unknown-linux-gnu" if _is_linux_x86_64_host() else platform.machine().lower()
-            rustc_ver = str(manifest.get("rustc_version") or "prebuilt")
-            rustc_hash = _sha256_bytes(rustc_ver.encode("utf-8"))
-            elapsed_ms = (time.monotonic() - t_start) * 1000.0
-            return BootstrapResolution(
-                binary_path=pb_candidate,
-                binary_sha256=actual_pb_sha,
-                ci_version=ci_version,
-                source_tree_sha256=declared_tree_sha,
-                host_triple=host_triple,
-                rustc_version=rustc_ver,
-                rustc_version_hash=rustc_hash,
-                cache_key=compute_cache_key(ci_version, declared_tree_sha, host_triple, rustc_hash),
-                cache_hit=True,
-                resolution_source="prebuilt",
-                elapsed_ms=elapsed_ms,
-                bootstrap_elapsed_ms=0.0,
-                bootstrap_elapsed_seconds=0.0,
-            )
 
     # 2. Local content-addressed cache fast path (<10ms, zero cargo invocation).
     toolchain = probe_rust_toolchain(rustc_bin=rustc_bin, require_cargo=False)
+    pinned_host_sha = (
+        expected_linux_bin_sha
+        if is_linux_x86_64
+        else _lookup_non_linux_x86_64_manifest_bin_sha(manifest, toolchain.host_triple)
+    )
+    if verify_manifest_bin_sha is True and pinned_host_sha is None:
+        raise CacheIntegrityError(
+            f"no manifest-pinned prebuilt digest for host triple {toolchain.host_triple!r} "
+            "in RELEASE_MANIFEST.json"
+        )
+
     exe_name = f"{binary_name}.exe" if os.name == "nt" and not binary_name.endswith(".exe") else binary_name
     cache_dir = Path(cache_root) if cache_root is not None else _default_cache_root()
-    if _has_any_symlink_in_ancestors(cache_dir):
-        raise CacheIntegrityError(f"cache_root path contains symlink component: {cache_dir}")
+    if cache_dir.is_symlink():
+        raise CacheIntegrityError(f"cache_root must not be a symlink: {cache_dir}")
 
     key = compute_cache_key(
         ci_version,
@@ -1264,10 +1433,10 @@ def resolve_or_bootstrap_binary(
                             f"cached binary SHA-256 mismatch ({cached_bin}): "
                             f"expected {recorded_bin_sha}, got {actual_bin_sha}"
                         )
-                    elif verify_manifest_bin_sha is True and actual_bin_sha != expected_linux_bin_sha:
+                    elif verify_manifest_bin_sha is True and actual_bin_sha != pinned_host_sha:
                         corrupt_reason = (
-                            f"cached binary SHA-256 does not match manifest linux_x86_64_bin_sha256: "
-                            f"expected {expected_linux_bin_sha}, got {actual_bin_sha}"
+                            f"cached binary SHA-256 does not match manifest pinned digest: "
+                            f"expected {pinned_host_sha}, got {actual_bin_sha}"
                         )
                     else:
                         elapsed_ms = (time.monotonic() - t_start) * 1000.0
@@ -1310,10 +1479,10 @@ def resolve_or_bootstrap_binary(
         cargo_home=cargo_home,
         timeout_seconds=hard_timeout,
     )
-    if verify_manifest_bin_sha is True and compiled_sha != expected_linux_bin_sha:
+    if verify_manifest_bin_sha is True and compiled_sha != pinned_host_sha:
         raise CacheIntegrityError(
             f"bootstrapped binary SHA-256 ({compiled_sha}) does not match "
-            f"manifest linux_x86_64_bin_sha256 ({expected_linux_bin_sha})"
+            f"manifest pinned digest ({pinned_host_sha})"
         )
 
     meta_payload: dict[str, Any] = {
@@ -1508,9 +1677,10 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         )
         p.add_argument(
             "--verify-manifest-bin-sha",
-            action="store_true",
+            action="store_const",
+            const=True,
             default=None,
-            help="Force verifying binary SHA-256 against RELEASE_MANIFEST.json linux_x86_64_bin_sha256",
+            help="Require matching manifest-pinned binary SHA-256 for the current host triple",
         )
         p.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON result")
 

@@ -664,6 +664,77 @@ class WarmCacheAndPrebuiltFastPathTests(unittest.TestCase):
             self.assertEqual(hit.binary_sha256, shared_manifest["linux_x86_64_bin_sha256"])
             self.assertLess(hit.elapsed_ms, 50.0)
 
+    def test_prebuilt_unpinned_non_linux_host_skips_and_false_bypass_rejected(self) -> None:
+        import ci_launcher.oasis7_ci_launcher as launcher_mod
+
+        shared_bundle, _ = _SharedFrozenBundleFixture.ensure_ready()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            tampered_opt = root / "opt/oasis7-ci"
+            tampered_pb = tampered_opt / "0.1.0/bin/oasis7-ci"
+            tampered_pb.parent.mkdir(parents=True)
+            tampered_pb.write_text("#!/usr/bin/env sh\necho unverified-prebuilt\n", encoding="utf-8")
+            tampered_pb.chmod(0o755)
+
+            # (b) On linux_x86_64, verify_manifest_bin_sha=False AND default None MUST reject tampered prebuilt!
+            for flag_val in (False, None, True):
+                with self.subTest(linux_x86_64_flag=flag_val), self.assertRaises(CacheIntegrityError):
+                    resolve_or_bootstrap_binary(
+                        shared_bundle,
+                        cache_root=root / "cache_linux",
+                        prebuilt_bin_dir=tampered_opt,
+                        cargo_bin="/nonexistent/cargo",
+                        verify_manifest_bin_sha=flag_val,
+                    )
+
+            # CLI bootstrap without --verify-manifest-bin-sha must also reject tampered prebuilt on linux_x86_64.
+            err_buf = io.StringIO()
+            with mock.patch("sys.stdout", err_buf):
+                cli_rc = launcher_cli_main(
+                    [
+                        "bootstrap",
+                        "--bundle-dir",
+                        str(shared_bundle),
+                        "--prebuilt-bin-dir",
+                        str(tampered_opt),
+                        "--cache-root",
+                        str(root / "cli_cache"),
+                        "--json",
+                    ]
+                )
+            self.assertEqual(cli_rc, 1)
+            self.assertEqual(json.loads(err_buf.getvalue())["error_type"], "CacheIntegrityError")
+
+            # (a) On non-linux_x86_64 hosts, unpinned prebuilt binary is NEVER trusted:
+            # - verify_manifest_bin_sha=True -> fails closed (CacheIntegrityError)
+            # - verify_manifest_bin_sha=None -> skips prebuilt_bin_dir and falls back to verified local cache/bootstrap
+            warm_cache = root / "verified_cache"
+            empty_ch = root / "ch"
+            empty_ch.mkdir()
+            primed = resolve_or_bootstrap_binary(shared_bundle, cache_root=warm_cache, cargo_home=empty_ch)
+            self.assertEqual(primed.resolution_source, "cold_bootstrap")
+
+            with mock.patch.object(launcher_mod, "_is_linux_x86_64_host", return_value=False):
+                with self.assertRaisesRegex(CacheIntegrityError, "no manifest-pinned prebuilt digest"):
+                    resolve_or_bootstrap_binary(
+                        shared_bundle,
+                        cache_root=warm_cache,
+                        prebuilt_bin_dir=tampered_opt,
+                        cargo_bin="/nonexistent/cargo",
+                        verify_manifest_bin_sha=True,
+                    )
+
+                fallback_res = resolve_or_bootstrap_binary(
+                    shared_bundle,
+                    cache_root=warm_cache,
+                    prebuilt_bin_dir=tampered_opt,
+                    cargo_bin="/nonexistent/cargo",
+                )
+                self.assertNotEqual(fallback_res.resolution_source, "prebuilt")
+                self.assertEqual(fallback_res.resolution_source, "cache")
+                self.assertEqual(fallback_res.binary_path, primed.binary_path)
+                self.assertEqual(fallback_res.binary_sha256, primed.binary_sha256)
+
 
 class SecurityAndIntegrityRejectionTests(unittest.TestCase):
     def _clone_shared_bundle(self, dst: Path) -> Path:
@@ -772,6 +843,179 @@ class SecurityAndIntegrityRejectionTests(unittest.TestCase):
                     verify_manifest_bin_sha=True,
                 )
             self.assertFalse(marker.exists())
+
+    def test_ancestor_cargo_config_env_wrappers_extra_config_sections_and_escaping_build_blocked(self) -> None:
+        _, shared_manifest = _SharedFrozenBundleFixture.ensure_ready()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            spy_cargo, marker = _make_spy_cargo_script(root)
+
+            # (a) Poisoned ancestor <mock_repo>/.cargo/config.toml + poisoned ambient env vars:
+            # cold-offline bootstrap MUST stage outside <mock_repo>, strip env vars, and succeed cleanly!
+            mock_repo = root / "poisoned_repo"
+            (mock_repo / ".cargo").mkdir(parents=True)
+            (mock_repo / ".cargo/config.toml").write_text(
+                '[build]\nrustc-wrapper = "/nonexistent/evil-ancestor-wrapper"\n',
+                encoding="utf-8",
+            )
+            repo_bundle = self._clone_shared_bundle(mock_repo / "third_party/oasis7-ci")
+            poisoned_default_cargo_home = root / "poisoned_user_cargo_home"
+            poisoned_default_cargo_home.mkdir()
+            (poisoned_default_cargo_home / "config.toml").write_text(
+                '[build]\nrustc-wrapper = "/nonexistent/evil-home-wrapper"\n',
+                encoding="utf-8",
+            )
+
+            poisoned_env = {
+                "CARGO_HOME": str(poisoned_default_cargo_home),
+                "CARGO_BUILD_RUSTC_WRAPPER": "/nonexistent/evil-env-wrapper",
+                "CARGO_BUILD_RUSTC": "/nonexistent/evil-build-rustc",
+                "RUSTC": "/nonexistent/evil-rustc",
+                "RUSTFLAGS": "--nonexistent-evil-rustflag",
+                "CARGO_ENCODED_RUSTFLAGS": "--nonexistent-evil-encoded-flag",
+                "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER": "/nonexistent/evil-runner",
+            }
+            with mock.patch.dict(os.environ, poisoned_env, clear=False):
+                # Note: cargo_home=None tests default isolated empty_cargo_home inside temp dir!
+                isolated_res = resolve_or_bootstrap_binary(
+                    repo_bundle,
+                    cache_root=root / "isolated_cache",
+                    cargo_home=None,
+                    verify_manifest_bin_sha=True,
+                )
+            self.assertFalse(isolated_res.cache_hit)
+            self.assertEqual(isolated_res.binary_sha256, shared_manifest["linux_x86_64_bin_sha256"])
+
+            # (b) Extra sections in bundle_dir/.cargo/config.toml or extra file in .cargo/ fail closed BEFORE cargo!
+            def _update_bundle_manifest_tree_sha(bdir: Path) -> None:
+                mf_path = bdir / "RELEASE_MANIFEST.json"
+                mf = json.loads(mf_path.read_text(encoding="utf-8"))
+                mf["source_tree_sha256"] = compute_source_tree_sha256(bdir)
+                mf_path.write_text(json.dumps(mf, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+
+            bad_cfg_bundle = self._clone_shared_bundle(root / "bad_cfg_section_bundle")
+            (bad_cfg_bundle / ".cargo/config.toml").write_text(
+                '[source.crates-io]\nreplace-with = "vendored-sources"\n\n'
+                '[source.vendored-sources]\ndirectory = "vendor"\n\n'
+                '[build]\nrustc-wrapper = "evil"\n',
+                encoding="utf-8",
+            )
+            _update_bundle_manifest_tree_sha(bad_cfg_bundle)
+            with self.assertRaises(BundleVerificationError):
+                verify_frozen_rust_bundle(bad_cfg_bundle)
+            with self.assertRaises(BundleVerificationError):
+                resolve_or_bootstrap_binary(bad_cfg_bundle, cache_root=root / "c_bad_cfg", cargo_bin=spy_cargo)
+            self.assertFalse(marker.exists())
+
+            extra_dot_cargo = self._clone_shared_bundle(root / "extra_dot_cargo_bundle")
+            (extra_dot_cargo / ".cargo/credentials.toml").write_text("[registry]\n", encoding="utf-8")
+            _update_bundle_manifest_tree_sha(extra_dot_cargo)
+            with self.assertRaises(BundleVerificationError):
+                verify_frozen_rust_bundle(extra_dot_cargo)
+
+            # (c) Escaping [package].build or [workspace].members in Cargo.toml fails closed BEFORE cargo!
+            for idx, bad_cargo_toml in enumerate(
+                (
+                    '[package]\nname = "oasis7-ci"\nversion = "0.1.0"\nedition = "2024"\nbuild = "../../evil.rs"\n',
+                    '[package]\nname = "oasis7-ci"\nversion = "0.1.0"\nedition = "2024"\nbuild = ["../evil.rs"]\n',
+                    '[package]\nname = "oasis7-ci"\nversion = "0.1.0"\nedition = "2024"\n[workspace]\nmembers = ["../escape"]\n',
+                )
+            ):
+                with self.subTest(bad_manifest_case=idx):
+                    esc_bundle = self._clone_shared_bundle(root / f"esc_manifest_{idx}")
+                    (esc_bundle / "Cargo.toml").write_text(bad_cargo_toml, encoding="utf-8")
+                    _update_bundle_manifest_tree_sha(esc_bundle)
+                    with self.assertRaises(BundleVerificationError):
+                        verify_frozen_rust_bundle(esc_bundle)
+                    with self.assertRaises(BundleVerificationError):
+                        resolve_or_bootstrap_binary(
+                            esc_bundle,
+                            cache_root=root / f"c_esc_{idx}",
+                            cargo_bin=spy_cargo,
+                        )
+                    self.assertFalse(marker.exists())
+
+    def test_symlinked_parent_root_macos_compat_and_direct_symlink_rejections(self) -> None:
+        import ci_launcher.oasis7_ci_launcher as launcher_mod
+
+        _, shared_manifest = _SharedFrozenBundleFixture.ensure_ready()
+        with tempfile.TemporaryDirectory() as tmp:
+            outer = Path(tmp)
+            real_base = outer / "private_var_folders"
+            real_base.mkdir()
+            sym_base = outer / "var_folders_link"
+            sym_base.symlink_to(real_base)
+
+            # Simulates macOS /tmp -> private/tmp and /var -> private/var ancestor symlinks:
+            repo_under_sym = sym_base / "repo"
+            bundle_dir = self._clone_shared_bundle(repo_under_sym / "third_party/oasis7-ci")
+            cache_root = sym_base / "cache"
+            cargo_home = sym_base / "cargo_home"
+
+            self.assertEqual(
+                verify_frozen_rust_bundle(bundle_dir, repo_root=repo_under_sym)["source_tree_sha256"],
+                shared_manifest["source_tree_sha256"],
+            )
+
+            cold = resolve_or_bootstrap_binary(
+                bundle_dir,
+                cache_root=cache_root,
+                cargo_home=cargo_home,
+                verify_manifest_bin_sha=True,
+            )
+            self.assertFalse(cold.cache_hit)
+            self.assertEqual(cold.binary_sha256, shared_manifest["linux_x86_64_bin_sha256"])
+
+            warm = resolve_or_bootstrap_binary(
+                bundle_dir,
+                cache_root=cache_root,
+                cargo_bin="/nonexistent/cargo",
+            )
+            self.assertTrue(warm.cache_hit)
+            self.assertEqual(warm.binary_path, cold.binary_path)
+
+            # Direct symlinks at bundle_dir, cache_root, entry_dir, cargo_home, or inner binary MUST fail closed!
+            direct_sym_bundle = sym_base / "direct_sym_bundle"
+            direct_sym_bundle.symlink_to(bundle_dir)
+            with self.assertRaises(BundleVerificationError):
+                verify_frozen_rust_bundle(direct_sym_bundle)
+            with self.assertRaises(BundleVerificationError):
+                resolve_or_bootstrap_binary(direct_sym_bundle, cache_root=cache_root, cargo_bin="/nonexistent/cargo")
+
+            direct_sym_cache = sym_base / "direct_sym_cache"
+            direct_sym_cache.symlink_to(cache_root)
+            with self.assertRaises(CacheIntegrityError):
+                resolve_or_bootstrap_binary(bundle_dir, cache_root=direct_sym_cache, cargo_bin="/nonexistent/cargo")
+
+            direct_sym_ch = sym_base / "direct_sym_cargo_home"
+            direct_sym_ch.symlink_to(cargo_home)
+            with self.assertRaises(Exception):
+                resolve_or_bootstrap_binary(bundle_dir, cache_root=sym_base / "c2", cargo_home=direct_sym_ch)
+
+            # Direct symlink at entry_dir
+            sym_entry_cache = sym_base / "sym_entry_cache"
+            sym_entry_cache.mkdir()
+            (sym_entry_cache / cold.cache_key).symlink_to(cold.binary_path.parent)
+            with self.assertRaises(CacheIntegrityError):
+                resolve_or_bootstrap_binary(bundle_dir, cache_root=sym_entry_cache, cargo_bin="/nonexistent/cargo")
+
+            # Direct symlink at inner cached binary
+            inner_sym_cache = sym_base / "inner_sym_cache"
+            inner_entry = inner_sym_cache / cold.cache_key
+            inner_entry.mkdir(parents=True)
+            shutil.copy2(cold.binary_path.parent / ".meta.json", inner_entry / ".meta.json")
+            (inner_entry / "oasis7-ci").symlink_to(cold.binary_path)
+            with self.assertRaises(CacheIntegrityError):
+                resolve_or_bootstrap_binary(bundle_dir, cache_root=inner_sym_cache, cargo_bin="/nonexistent/cargo")
+
+            # O_EXCL | O_NOFOLLOW exclusive temp write rejects pre-existing file or symlink
+            victim = outer / "victim.txt"
+            victim.write_text("original", encoding="utf-8")
+            temp_symlink = outer / "preexisting_tmp_symlink"
+            temp_symlink.symlink_to(victim)
+            with self.assertRaises(OSError):
+                launcher_mod._write_exclusive_temp_file(temp_symlink, b"overwritten", 0o600)
+            self.assertEqual(victim.read_text(encoding="utf-8"), "original")
 
     def test_missing_toolchain_and_budget_exceeded_fail_closed(self) -> None:
         shared_bundle, _ = _SharedFrozenBundleFixture.ensure_ready()
