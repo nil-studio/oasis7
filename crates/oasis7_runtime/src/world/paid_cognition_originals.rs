@@ -2,6 +2,7 @@
 use super::paid::{ContinuationExpiryBatch, prepare_continuation_expiry};
 use crate::{
     WorldError,
+    cognition_recovery::{CognitionReceiptViewV1, WorldCommitRecordV1},
     cognition_scheduler::{CognitionScheduler, SchedulerWakeV1},
     cognition_wake::{AgentContinuation, WakeConditionV1},
     world::{
@@ -211,6 +212,51 @@ impl Shape {
         // Bound UTF-8 debug escaping, growth, Boxing and message coexistence.
         sum(32 << 10, product(self.largest_text, 32)?)
     }
+}
+
+pub(in crate::world) fn decode_cognition_marker<C: FnMut() -> bool>(
+    source: &Value,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<ReservedValue<WorldCommitRecordV1>> {
+    decode_flat_original(source, maximum, ctx)
+}
+
+pub(in crate::world) fn decode_cognition_receipt<C: FnMut() -> bool>(
+    source: &Value,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<ReservedValue<CognitionReceiptViewV1>> {
+    decode_flat_original(source, maximum, ctx)
+}
+
+// Only the two flat native schemas above use this bound: their sole
+// indirect allocations are owned String fields.
+fn decode_flat_original<T: serde::de::DeserializeOwned, C: FnMut() -> bool>(
+    source: &Value,
+    maximum: usize,
+    ctx: &mut ControlPageContext<'_, C>,
+) -> Result<ReservedValue<T>> {
+    ctx.qualify_owned_control_allocations()?;
+    let mut shape = Shape::default();
+    shape.inspect(source, 0, ctx)?;
+    let output = sum(size_of::<T>(), shape.text)?;
+    let diagnostics = shape.diagnostics()?;
+    if sum(output, diagnostics)? > maximum {
+        return Err(allocation());
+    }
+    let memory = ctx.memory_budget();
+    let owner = memory.reserve(output, MemoryClass::Ordinary)?;
+    let _diagnostics = memory.reserve(diagnostics, MemoryClass::Ordinary)?;
+    let value = T::deserialize(source).map_err(|error| {
+        diagnostic(
+            |reason| WorldError::DistributedValidationFailed { reason },
+            format_args!("invalid_cognition_projection: {error}"),
+            ctx,
+        )
+    })?;
+    ctx.charge_work(1, 0)?;
+    Ok(owner.retain(value))
 }
 
 fn decode_continuations<C: FnMut() -> bool>(

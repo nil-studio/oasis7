@@ -139,3 +139,17 @@ fn paid_commit_marker_matches_native_preimages_and_first_refusal() {
         )) | Err(ControlPageError::Value(ValueTreeError::Cancelled))
     ));
 }
+
+#[test]
+fn paid_cold_receipt_membership_uses_native_markers_and_exact_signed_pairs() {
+    let mut world = World::new();
+    let decision = envelope(&world);
+    let response = response_artifact_for_envelope(&decision);
+    let prepared = world
+        .prepare_cognition_envelope(decision, Some(response))
+        .unwrap();
+    let committed = world
+        .finalize_cognition_commit(&prepared.commit_id)
+        .unwrap();
+    world.assert_paid_committed_receipt_cases_for_test(&committed);
+}

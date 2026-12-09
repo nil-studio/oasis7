@@ -936,6 +936,9 @@ pub(super) fn select_commit_record(
 #[path = "cognition_commit_marker.rs"]
 mod marker;
 pub(super) use marker::validate_marker;
+#[path = "cognition_committed_receipts.rs"]
+#[allow(dead_code)] // dark: #8600, retained wake evidence will consume this source.
+mod committed_receipts;
 
 pub(super) fn marker_root_conflict(marker: &WorldCommitRecordV1, root: &WorldRootViewV1) -> bool {
     if root.world_id != marker.world_id || root.branch_id != marker.branch_id {
