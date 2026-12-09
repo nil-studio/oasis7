@@ -632,6 +632,17 @@ fn selected_factory_results_keep_original_accepted_and_native_lifecycle_journal(
                         .unwrap_or_else(|_| panic!("native Factory Rule admission"))
                 };
                 let final_action = frame.admitted_rule_action(&front, &settled).unwrap();
+                if index == 0 {
+                    hot.record_action_override(
+                        crate::ActionOverrideRecord {
+                            action_id: front.original.id,
+                            original_action: front.original.action.clone(),
+                            override_action: maintain(),
+                        },
+                        Some(CausedBy::Action(front.original.id)),
+                    )
+                    .unwrap();
+                }
                 let expected = hot.action_to_event(final_action).unwrap();
                 hot.preflight_domain_event(&expected).unwrap();
                 hot.append_action_accepted_event(&front.original).unwrap();
