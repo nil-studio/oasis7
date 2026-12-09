@@ -225,7 +225,7 @@ impl Worker {
             {
                 Some(original) => original,
                 None => {
-                    let actions = super::actions::select_current_paid(
+                    let Some(actions) = super::actions::select_current_paid(
                         &mut *self
                             .pending
                             .lock()
@@ -234,7 +234,10 @@ impl Worker {
                         &expected,
                         self.config.max_engine_pending_consensus_actions,
                         &self.memory_budget,
-                    )?;
+                    )?
+                    else {
+                        return Ok(());
+                    };
                     actions.build_candidate(&mut **hook, &self.schedule, &expected)?
                 }
             };

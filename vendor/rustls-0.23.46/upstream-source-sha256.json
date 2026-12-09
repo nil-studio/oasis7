@@ -77,8 +77,6 @@
     "src/msgs/enums.rs": "fa69d49afaa482dfff9cbd061dc7be25b72d2ac206c11b6d8939984a8def182d",
     "src/msgs/ffdhe_groups.rs": "22a2abdede92e082300998e0b0d49cc915a995713db2cdd811b4ff3502c1c619",
     "src/msgs/fragmenter.rs": "c324f9ac144999ec36673736d0ef026122be9d4f6eb1f2908c01461cebe1122d",
-    "src/msgs/handshake.rs": "9f9d9d4686e4a3f4433edf5fcc17c224155fa3eef747363bfa53802fd67dda7d",
-    "src/msgs/handshake_test.rs": "52b2a5e1c375af5cd1e12c856fa8b2ba572314245c51ff71e1d11c69c129978c",
     "src/msgs/macros.rs": "f8f99b70d11e611eba54fbfd599f6df9bd1072dd099aeb1a954352373cc18617",
     "src/msgs/message/inbound.rs": "fabb29f7bc17a3098583a7d76fcf73515ea164943301714776aa0c794c712525",
     "src/msgs/message/mod.rs": "f1bdfa1ee08e31e54c85dd1c47d090afee672bd50bb6074aaa9c51d08feae3bf",

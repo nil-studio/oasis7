@@ -7,8 +7,8 @@ use crate::{
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1, lookup},
     incremental_inventory_value_read::InventoryValueReader,
     incremental_json_records::{
-        JsonPathSegmentV1, JsonScalarChangeWorkV1, JsonScalarRefV1, JsonWriteWorkV1,
-        advance_json_scalar_subtree_records_constrained_v1,
+        JsonPathSegmentV1, JsonScalarChangeWorkV1, JsonScalarRefV1, JsonSubtreeEditV1,
+        JsonWriteWorkV1, advance_json_scalar_subtree_records_constrained_v1,
         prepare_json_scalar_path_change_records_v1,
     },
 };
@@ -228,7 +228,7 @@ pub struct CognitionJsonSubtreeChangeV1<'a> {
     pub field: CognitionJsonFieldV1,
     pub qualification: &'a ReservedValue<CognitionJsonEntryQualificationV1>,
     pub path: &'a [JsonPathSegmentV1<'a>],
-    pub edit: crate::incremental_json_records::JsonSubtreeEditV1<'a>,
+    pub edit: JsonSubtreeEditV1<'a>,
 }
 pub fn change_cognition_json_subtree_v1<
     M: MerkleNodeReader,
@@ -245,6 +245,52 @@ pub fn change_cognition_json_subtree_v1<
     guard: &PreparedGuard,
     live: &ExecutionFence,
 ) -> Result<Option<ReservedValue<CognitionJsonEntryQualificationV1>>, WorldFieldOverlayErrorV1> {
+    change_cognition_json_subtrees_v1(
+        CognitionJsonSubtreeBatchV1 {
+            field: change.field,
+            qualification: change.qualification,
+            edits: &[CognitionJsonSubtreeEditAtPathV1 {
+                path: change.path,
+                edit: change.edit,
+            }],
+        },
+        context,
+        write,
+        work,
+        guard,
+        live,
+    )
+}
+
+pub struct CognitionJsonSubtreeEditAtPathV1<'a> {
+    pub path: &'a [JsonPathSegmentV1<'a>],
+    pub edit: JsonSubtreeEditV1<'a>,
+}
+
+pub struct CognitionJsonSubtreeBatchV1<'a> {
+    pub field: CognitionJsonFieldV1,
+    pub qualification: &'a ReservedValue<CognitionJsonEntryQualificationV1>,
+    pub edits: &'a [CognitionJsonSubtreeEditAtPathV1<'a>],
+}
+
+/// Authenticate the field once, qualify its ordered intermediate child roots
+/// privately, and write at most the final changed field. A failed edit poisons
+/// the transaction and cannot expose an intermediate child through the overlay.
+pub fn change_cognition_json_subtrees_v1<
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+    W: StatePageWriter + ValueNodeReader,
+    CW: FnMut() -> bool,
+>(
+    batch: CognitionJsonSubtreeBatchV1<'_>,
+    context: &mut WorldFieldOverlayContextV1<'_, '_, '_, M, R, E, C>,
+    write: &mut MemberRecordWriteContext<'_, W, CW>,
+    work: &mut CognitionJsonPointWorkV1,
+    guard: &PreparedGuard,
+    live: &ExecutionFence,
+) -> Result<Option<ReservedValue<CognitionJsonEntryQualificationV1>>, WorldFieldOverlayErrorV1> {
     let cancel = &mut context.cancelled;
     let error = &mut context.take_state_error;
     context.transaction.contribute(|tx| {
@@ -252,7 +298,7 @@ pub fn change_cognition_json_subtree_v1<
         if context.values.class != MemoryClass::Ordinary
             || !tx.uses_budget(context.values.memory)
             || !tx.uses_budget(write.memory)
-            || !change.qualification.uses_budget(context.values.memory)
+            || !batch.qualification.uses_budget(context.values.memory)
         {
             return Err(ValueTreeError::Invalid("cognition JSON subtree pool/class").into());
         }
@@ -263,8 +309,8 @@ pub fn change_cognition_json_subtree_v1<
         let outer = {
             let mut combined = || cancel() || (write.cancelled)();
             current(
-                change.field,
-                change.qualification,
+                batch.field,
+                batch.qualification,
                 tx,
                 &mut InventoryValueReader {
                     values: &mut context.values,
@@ -276,28 +322,30 @@ pub fn change_cognition_json_subtree_v1<
                 error,
             )?
         };
-        let prepared = crate::incremental_json_records::prepare_json_subtree_change_records_v1(
-            change.field.profile(),
-            change.qualification.json(),
-            change.path,
-            change.edit,
-            &mut InventoryValueReader {
-                values: &mut context.values,
-                key_work: &mut *context.key_work,
-                semantic_bytes: context.semantic_bytes,
-                record_bytes: context.record_bytes,
-                cancelled: cancel,
-            },
-            write,
-            &mut work.point,
-        )?;
-        if cancel() || (write.cancelled)() {
-            return Err(ValueTreeError::Cancelled.into());
-        }
-        if !prepared.changed() {
-            return Ok(None);
-        }
-        let body = {
+        let mut successor = None;
+        for edit in batch.edits {
+            let prior = successor.as_ref().unwrap_or(batch.qualification.json());
+            let prepared = crate::incremental_json_records::prepare_json_subtree_change_records_v1(
+                batch.field.profile(),
+                prior,
+                edit.path,
+                edit.edit,
+                &mut InventoryValueReader {
+                    values: &mut context.values,
+                    key_work: &mut *context.key_work,
+                    semantic_bytes: context.semantic_bytes,
+                    record_bytes: context.record_bytes,
+                    cancelled: cancel,
+                },
+                write,
+                &mut work.point,
+            )?;
+            if cancel() || (write.cancelled)() {
+                return Err(ValueTreeError::Cancelled.into());
+            }
+            if !prepared.changed() {
+                continue;
+            }
             let mut combined = || cancel() || (write.cancelled)();
             let mut records = InventoryValueReader {
                 values: &mut context.values,
@@ -307,19 +355,26 @@ pub fn change_cognition_json_subtree_v1<
                 cancelled: &mut combined,
             };
             let body = crate::incremental_json_records::advance_json_subtree_records_v1(
-                change.field.profile(),
-                change.qualification.json(),
+                batch.field.profile(),
+                prior,
                 prepared.after(),
                 &mut records,
                 &mut work.changed,
-                change.field.immediate(),
+                batch.field.immediate(),
             )?;
-            read::require_root_shape(change.field, &body, &mut records, &mut work.changed.json)?;
-            body
+            read::require_root_shape(batch.field, &body, &mut records, &mut work.changed.json)?;
+            successor = Some(body);
+        }
+        if cancel() || (write.cancelled)() {
+            return Err(ValueTreeError::Cancelled.into());
+        }
+        let Some(body) = successor.filter(|body| body.root() != batch.qualification.body_root())
+        else {
+            return Ok(None);
         };
         let row = write_root(
-            change.field,
-            prepared.after().clone(),
+            batch.field,
+            body.root().clone(),
             &mut MemberRecordWriteContext {
                 sink: &mut *write.sink,
                 memory: write.memory,
@@ -339,7 +394,7 @@ pub fn change_cognition_json_subtree_v1<
             .map_err(ValueTreeError::Invalid)?
             .namespace;
         tx.write(ns, outer.as_bytes(), Some(row.value_root))?;
-        let output = read::mint(change.field, body, write.memory, MemoryClass::Ordinary)?;
+        let output = read::mint(batch.field, body, write.memory, MemoryClass::Ordinary)?;
         if cancel() || (write.cancelled)() {
             return Err(ValueTreeError::Cancelled.into());
         }

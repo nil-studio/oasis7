@@ -12,6 +12,7 @@ pub struct PreparedSessionRegistryInstall {
     changed: PaidIndex<ChangedActor>,
     allocations: SessionRegistryInstallAllocations,
     source: usize,
+    retained_bytes: usize,
 }
 
 /// The checked source is exclusively borrowed throughout installation.
@@ -120,12 +121,25 @@ impl<C: FnMut() -> bool> ControlPageContext<'_, C> {
                     actor_index: charges.fee,
                 },
                 source: std::ptr::from_ref(prefix.registry) as usize,
+                retained_bytes: maximum - remaining - actors.fee.bytes(),
             }))
         })
     }
 }
 
 impl PreparedSessionRegistryInstall {
+    /// Lend the exact allocation slots to the Runtime owner before its seal.
+    /// The paid reservations can move only with the installed registry.
+    // dark: #8600
+    pub fn allocation_plan(&self) -> &SessionRegistryInstallAllocations {
+        &self.allocations
+    }
+
+    // dark: #8600
+    pub fn retained_bytes(&self) -> usize {
+        self.retained_bytes
+    }
+
     /// Check the original affected rows and same-pool source before lending an
     /// exclusive installation handle. The Runtime must also check its parent,
     /// roots and durability before applying this data.

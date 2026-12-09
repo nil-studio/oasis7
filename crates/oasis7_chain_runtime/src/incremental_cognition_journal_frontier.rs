@@ -12,7 +12,8 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
 use oasis7_world_incremental::{
     incremental_cognition_history::{
-        CognitionHistoryFieldV1, CognitionJournalAppendV1, CognitionOriginalIdentityStatusV1,
+        CognitionHistoryFieldV1, CognitionHistoryHeadV1, CognitionJournalAppendV1,
+        CognitionOriginalIdentityStatusV1,
     },
     incremental_cognition_history_cbor::{
         CognitionHistoryCborWorkV1, CognitionOriginalCborRequestV1,
@@ -53,6 +54,7 @@ pub struct CognitionJournalFrontierWorkV2 {
 /// still owns the surrounding state and independently signed publication.
 pub struct PreparedCognitionJournalFrontierV2 {
     state: ReservedValue<CognitionHeadHashStateV1>,
+    previous_head: CognitionHistoryHeadV1,
     records: u64,
     sequence: u64,
     digest: [u8; 32],
@@ -63,6 +65,10 @@ pub struct PreparedCognitionJournalFrontierV2 {
 impl PreparedCognitionJournalFrontierV2 {
     pub fn state(&self) -> &ReservedValue<CognitionHeadHashStateV1> {
         &self.state
+    }
+
+    pub(super) fn previous_head(&self) -> &CognitionHistoryHeadV1 {
+        &self.previous_head
     }
 
     pub fn records(&self) -> u64 {
@@ -232,6 +238,10 @@ pub fn prepare_cognition_journal_frontier_v2<K: MerkleNodeReader, C: FnMut() -> 
         let tail = previous.ok_or(ValueTreeError::Invalid("Cognition Journal frontier tail"))?;
         Ok(fee.retain(PreparedCognitionJournalFrontierV2 {
             state,
+            previous_head: CognitionHistoryHeadV1 {
+                sequence: parent.sequence(),
+                digest: parent.head_digest(),
+            },
             records,
             sequence,
             digest,
