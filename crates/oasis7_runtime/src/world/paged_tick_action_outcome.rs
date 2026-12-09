@@ -65,6 +65,28 @@ where
         Ok(PreparedActionOutcome { front, event })
     }
 
+    pub(super) fn prepare_product_rejected<'front>(
+        &mut self,
+        front: &'front FrontData,
+        rejection: &super::product_validation::ProductValidationRejection<'_>,
+        maximum: usize,
+    ) -> Result<PreparedActionOutcome<'front>, PagedActionError> {
+        let reason = self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            rejection.reason_for(front).ok_or(PagedActionError::Invalid(
+                "Product validation rejection original front",
+            ))
+        })?;
+        self.prepare_outcome(
+            front,
+            DomainEventParts::ActionRejected {
+                action_id: front.original.id,
+                reason: RejectReasonParts::borrow_fields(reason),
+            },
+            maximum,
+        )
+    }
+
     pub(super) fn prepare_front_accepted<'front>(
         &mut self,
         front: &'front FrontData,
