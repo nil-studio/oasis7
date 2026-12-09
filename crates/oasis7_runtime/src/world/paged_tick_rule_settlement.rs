@@ -27,27 +27,44 @@ pub(super) struct SettledRuleAction<'front> {
     rejection: Option<PublishedActionResult>,
 }
 
-pub(super) struct PublishedSettledAction {
-    pub(super) result: PublishedActionResult,
-    pub(super) replacement: Option<OwnedTickEnvelope>,
-    pub(super) route_before_post_action: bool,
+pub(super) struct RuleActionOrigin<'front> {
+    front: &'front FrontData,
+    guard: PreparedGuard,
+    replacement: Option<OwnedTickEnvelope>,
+}
+
+pub(super) struct PublishedSettledAction<'front> {
+    origin: RuleActionOrigin<'front>,
+    result: PublishedActionResult,
+    route_before_post_action: bool,
+}
+
+impl PublishedSettledAction<'_> {
+    pub(super) fn result(&self) -> &PublishedActionResult {
+        &self.result
+    }
+
+    pub(super) fn route_before_post_action(&self) -> bool {
+        self.route_before_post_action
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_replacement(&self) -> bool {
+        self.origin.replacement.is_some()
+    }
 }
 
 pub(super) enum SettledActionDispatch<'front> {
-    Published(PublishedSettledAction),
+    Published(PublishedSettledAction<'front>),
     OtherProducer(SettledRuleAction<'front>),
 }
 
-impl SettledRuleAction<'_> {
-    pub(super) fn into_replacement(self) -> Option<OwnedTickEnvelope> {
-        self.final_action
-    }
-
-    fn into_published(self, result: PublishedActionResult) -> PublishedSettledAction {
-        PublishedSettledAction {
-            result,
+impl<'front> SettledRuleAction<'front> {
+    pub(super) fn into_origin(self) -> RuleActionOrigin<'front> {
+        RuleActionOrigin {
+            front: self.front,
+            guard: self.guard,
             replacement: self.final_action,
-            route_before_post_action: self.rejection.is_none(),
         }
     }
 }
@@ -72,25 +89,39 @@ where
         settled: &'action SettledRuleAction<'_>,
         include_rejected: bool,
     ) -> Result<&'action ActionEnvelope, PagedActionError> {
+        self.qualify_rule_origin(
+            front,
+            settled.front,
+            &settled.guard,
+            settled.final_action.as_ref(),
+            !include_rejected && settled.rejection.is_some(),
+        )
+    }
+
+    fn qualify_rule_origin<'action>(
+        &self,
+        front: &'action FrontData,
+        original: &FrontData,
+        guard: &PreparedGuard,
+        replacement: Option<&'action OwnedTickEnvelope>,
+        rejected: bool,
+    ) -> Result<&'action ActionEnvelope, PagedActionError> {
         self.control.with_io(|tx, _, _, ctx| {
             tx.contribute(|tx| {
                 ctx.contribute(|ctx| {
                     ctx.charge_work(2, 0)?;
-                    tx.validate_exact_transaction_identity(&settled.guard)?;
-                    if !std::ptr::eq(settled.front, front)
-                        || (!include_rejected && settled.rejection.is_some())
+                    tx.validate_exact_transaction_identity(guard)?;
+                    if !std::ptr::eq(original, front)
+                        || rejected
                         || !front.original.uses_budget(ctx.memory_budget())
-                        || settled.final_action.as_ref().is_some_and(|selected| {
+                        || replacement.is_some_and(|selected| {
                             !selected.uses_budget(ctx.memory_budget())
                                 || selected.envelope().id != front.original.id
                         })
                     {
                         return Err(PagedActionError::Invalid("settled Rule action source"));
                     }
-                    Ok(settled
-                        .final_action
-                        .as_ref()
-                        .map_or(&*front.original, OwnedTickEnvelope::envelope))
+                    Ok(replacement.map_or(&*front.original, OwnedTickEnvelope::envelope))
                 })
             })
         })
@@ -105,14 +136,16 @@ where
         mut settled: SettledRuleAction<'front>,
         maximum: usize,
     ) -> Result<SettledActionDispatch<'front>, PagedActionError> {
-        let selected = self.qualify_settled_action(front, &settled, true)?;
-        if let Some(result) = settled.rejection {
+        if settled.rejection.is_some() {
+            self.qualify_settled_action(front, &settled, true)?;
+            let result = settled.rejection.take().expect("terminal Rule result");
             return Ok(SettledActionDispatch::Published(PublishedSettledAction {
                 result,
-                replacement: settled.final_action,
+                origin: settled.into_origin(),
                 route_before_post_action: false,
             }));
         }
+        let selected = self.admitted_rule_action(front, &settled)?;
         let result = match &selected.action {
             Action::MoveAgent { .. } => {
                 let Some(prepared) = settled.movement.take() else {
@@ -144,18 +177,47 @@ where
                         ))
                     });
                 };
-                let (result, replacement) = published.into_parts();
+                let (result, origin) = published.into_parts();
                 return Ok(SettledActionDispatch::Published(PublishedSettledAction {
                     result,
-                    replacement,
+                    origin,
                     route_before_post_action: true,
                 }));
             }
             _ => return Ok(SettledActionDispatch::OtherProducer(settled)),
         };
-        Ok(SettledActionDispatch::Published(
-            settled.into_published(result),
-        ))
+        Ok(SettledActionDispatch::Published(PublishedSettledAction {
+            origin: settled.into_origin(),
+            result,
+            route_before_post_action: true,
+        }))
+    }
+
+    /// Invoke PostAction only from the original published result in this frame.
+    pub(super) fn run_settled_post_action(
+        &mut self,
+        front: &FrontData,
+        published: PublishedSettledAction<'_>,
+        prefix: TickRulePrefix<'_, C>,
+        worker: &mut RawCommandWorker<'_>,
+        maximum: usize,
+    ) -> Result<usize, RulePhaseFailure> {
+        let origin = &published.origin;
+        self.qualify_rule_origin(
+            front,
+            origin.front,
+            &origin.guard,
+            origin.replacement.as_ref(),
+            false,
+        )?;
+        self.run_front_post_action(
+            front,
+            origin.replacement.as_ref(),
+            Some(published.result.index),
+            prefix,
+            worker,
+            maximum,
+        )
     }
 
     /// Rule phases select from the actual FIFO front. Only the Rule outcome

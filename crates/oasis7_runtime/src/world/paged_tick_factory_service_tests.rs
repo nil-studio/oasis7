@@ -654,8 +654,8 @@ fn selected_factory_results_keep_original_accepted_and_native_lifecycle_journal(
                 else {
                     panic!("selected Factory service must publish through the native frame");
                 };
-                assert_eq!(settled.replacement.is_some(), index == 0);
-                let published = settled.result;
+                assert_eq!(settled.has_replacement(), index == 0);
+                let published = settled.result();
                 let stage = frame.commands.stage.as_ref().unwrap();
                 let events = stage.indexed_lifecycle_fields_for_test().2;
                 assert_eq!(events[published.index].id, expected);

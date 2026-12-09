@@ -6,7 +6,7 @@ use super::{
     build_factory::MapGrowth,
     factories::{FactoryRows, PreparedFactoryDurability},
     materials::{MaterialRows, PreparedBuildMaterials},
-    rule_settlement::SettledRuleAction,
+    rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
 use crate::world::{
     factory_build_admission::paid_build_replay_error,
@@ -21,9 +21,7 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
 use oasis7_world_state::state::{FactoryRecycleReceiptV1, FactoryState};
 use oasis7_world_state::{
-    control_page_cbor::{
-        ControlPageContext, OwnedTickDomainEvent, OwnedTickEnvelope, TickEventMeta,
-    },
+    control_page_cbor::{ControlPageContext, OwnedTickDomainEvent, TickEventMeta},
     state::industry_transition::{
         factory_has_canonical_stable_line,
         factory_service::{
@@ -36,14 +34,14 @@ use std::{collections::BTreeMap, mem::size_of};
 
 type Result<T> = std::result::Result<T, PagedActionError>;
 
-pub(super) struct PublishedFactoryService {
+pub(super) struct PublishedFactoryService<'front> {
     result: PublishedActionResult,
-    replacement: Option<OwnedTickEnvelope>,
+    origin: RuleActionOrigin<'front>,
 }
 
-impl PublishedFactoryService {
-    pub(super) fn into_parts(self) -> (PublishedActionResult, Option<OwnedTickEnvelope>) {
-        (self.result, self.replacement)
+impl<'front> PublishedFactoryService<'front> {
+    pub(super) fn into_parts(self) -> (PublishedActionResult, RuleActionOrigin<'front>) {
+        (self.result, self.origin)
     }
 }
 
@@ -509,12 +507,12 @@ where
     }
 
     // dark: #8600
-    pub(super) fn publish_factory_service(
+    pub(super) fn publish_factory_service<'front>(
         &mut self,
         front: &FrontData,
-        settled: SettledRuleAction<'_>,
+        settled: SettledRuleAction<'front>,
         maximum: usize,
-    ) -> Result<Option<PublishedFactoryService>> {
+    ) -> Result<Option<PublishedFactoryService<'front>>> {
         let selected = self.admitted_rule_action(front, &settled)?;
         let Some((event, writes)) =
             self.prepare_factory_service(selected, maximum, |_, _| Ok(true))?
@@ -544,7 +542,7 @@ where
             let id = self.publish_action_outcome(front, outcome, maximum)?;
             return Ok(Some(PublishedFactoryService {
                 result: PublishedActionResult { id, index },
-                replacement: settled.into_replacement(),
+                origin: settled.into_origin(),
             }));
         };
         let control = self.control;
@@ -578,7 +576,7 @@ where
         self.install_factory_service(writes);
         Ok(Some(PublishedFactoryService {
             result: PublishedActionResult { id, index },
-            replacement: settled.into_replacement(),
+            origin: settled.into_origin(),
         }))
     }
 }
