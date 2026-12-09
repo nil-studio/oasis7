@@ -1,24 +1,29 @@
 //! Latest Claim rows and the paid native light release request.
 use super::super::{Admitted, Update};
 use super::{
-    FrontData, TickFrame,
+    FrontData, PublishedActionResult, TickFrame,
     agents::{PreparedBuildActor, pay_lookup},
     build_factory::MapGrowth,
     materials::PreparedBuildMaterials,
+    rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
 use crate::world::{
     claim_release_admission::{ReleaseDenial, ReleaseRequest, decide_release},
     paged_actions::PagedActionError,
     paid_diagnostic,
 };
-use crate::{Action, AgentClaimState, MaterialLedgerId, WorldState};
+use crate::{
+    Action, ActionEnvelope, AgentClaimState, CausedBy, DomainEvent, MaterialLedgerId, RejectReason,
+    WorldState,
+};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, MemoryReservation};
 use oasis7_world_state::control_page_cbor::{
-    ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts, TickTextList,
+    ControlPageContext, DomainEventParts, OwnedTickDomainEvent, RejectReasonParts, TickEventMeta,
+    TickTextList,
 };
 use std::{collections::BTreeMap, mem::size_of};
 
@@ -388,6 +393,17 @@ struct PreparedRelease {
     materials: PreparedBuildMaterials,
 }
 
+pub(super) struct ClaimReleaseRejection<'a> {
+    front: &'a FrontData,
+    reason: &'a RejectReason,
+}
+
+impl ClaimReleaseRejection<'_> {
+    pub(super) fn reason_for(&self, front: &FrontData) -> Option<&RejectReason> {
+        std::ptr::eq(self.front, front).then_some(self.reason)
+    }
+}
+
 fn reject<C: FnMut() -> bool>(
     action_id: u64,
     denial: ReleaseDenial<'_>,
@@ -438,70 +454,88 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
-    /// Stage native release request data and the owning Actor touch together.
-    // dark: #8600
+    fn prepare_claim_release(
+        &self,
+        selected: &ActionEnvelope,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<Option<(OwnedTickDomainEvent, Option<PreparedRelease>)>> {
+        let now = self.clock.time();
+        self.claims.qualify(ctx)?;
+        let Action::ReleaseAgentClaim {
+            claimer_agent_id,
+            target_agent_id,
+        } = &selected.action
+        else {
+            return Ok(None);
+        };
+        let decision = if self.agents.build_actor_exists(claimer_agent_id, ctx)? {
+            let claim = self.claims.latest(target_agent_id, ctx)?;
+            if let Some(row) = claim {
+                ctx.charge_work(
+                    2,
+                    claimer_agent_id
+                        .len()
+                        .saturating_add(row.claim_owner_id.len()) as u64,
+                )?;
+            }
+            let epoch = self.agents.projection_base().governance_epoch_for_time(now);
+            decide_release(claimer_agent_id, target_agent_id, claim, epoch)
+        } else {
+            Err(ReleaseDenial::MissingAgent(claimer_agent_id))
+        };
+        let (event, writes) = match decision {
+            Ok(request) => {
+                let event = ctx.construct_tick_domain_event_body(
+                    DomainEventParts::AgentClaimReleaseRequested {
+                        claimer_agent_id: request.claimer,
+                        target_agent_id: request.target,
+                        requested_at_epoch: request.dates.requested_at_epoch,
+                        ready_at_epoch: request.dates.ready_at_epoch,
+                    },
+                    maximum,
+                )?;
+                let prepared = PreparedRelease {
+                    claim: self.claims.prepare(&request, maximum, ctx)?,
+                    actor: self
+                        .agents
+                        .prepare_build_actor(request.claimer, None, now, ctx)?,
+                    materials: self.materials.prepare_ledger_writes(
+                        &MaterialLedgerId::World,
+                        std::iter::empty,
+                        false,
+                        maximum,
+                        ctx,
+                    )?,
+                };
+                (event, Some(prepared))
+            }
+            Err(denial) => (reject(selected.id, denial, maximum, ctx)?, None),
+        };
+        Ok(Some((event, writes)))
+    }
+
+    fn install_claim_release(&mut self, writes: PreparedRelease) {
+        writes.claim.apply(&mut self.claims);
+        writes.actor.apply(&mut self.agents);
+        writes.materials.apply(&mut self.materials);
+    }
+
+    #[cfg(test)]
     pub(super) fn contribute_claim_release(
         &mut self,
         front: &FrontData,
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
-        let now = self.clock.time();
         let prepared = self.contribute(|ctx| {
-            self.claims.qualify(ctx)?;
             if !front.original.uses_budget(ctx.memory_budget()) {
                 return Err(PagedActionError::Invalid(CAPACITY));
             }
-            let Action::ReleaseAgentClaim {
-                claimer_agent_id,
-                target_agent_id,
-            } = &front.original.action
+            let Some((event, writes)) =
+                self.prepare_claim_release(&front.original, maximum, ctx)?
             else {
                 return Ok(None);
-            };
-            let decision = if self.agents.build_actor_exists(claimer_agent_id, ctx)? {
-                let claim = self.claims.latest(target_agent_id, ctx)?;
-                if let Some(row) = claim {
-                    ctx.charge_work(
-                        2,
-                        claimer_agent_id
-                            .len()
-                            .saturating_add(row.claim_owner_id.len())
-                            as u64,
-                    )?;
-                }
-                let epoch = self.agents.projection_base().governance_epoch_for_time(now);
-                decide_release(claimer_agent_id, target_agent_id, claim, epoch)
-            } else {
-                Err(ReleaseDenial::MissingAgent(claimer_agent_id))
-            };
-            let (event, writes) = match decision {
-                Ok(request) => {
-                    let event = ctx.construct_tick_domain_event_body(
-                        DomainEventParts::AgentClaimReleaseRequested {
-                            claimer_agent_id: request.claimer,
-                            target_agent_id: request.target,
-                            requested_at_epoch: request.dates.requested_at_epoch,
-                            ready_at_epoch: request.dates.ready_at_epoch,
-                        },
-                        maximum,
-                    )?;
-                    let prepared = PreparedRelease {
-                        claim: self.claims.prepare(&request, maximum, ctx)?,
-                        actor: self
-                            .agents
-                            .prepare_build_actor(request.claimer, None, now, ctx)?,
-                        materials: self.materials.prepare_ledger_writes(
-                            &MaterialLedgerId::World,
-                            std::iter::empty,
-                            false,
-                            maximum,
-                            ctx,
-                        )?,
-                    };
-                    (event, Some(prepared))
-                }
-                Err(denial) => (reject(front.original.id, denial, maximum, ctx)?, None),
             };
             Ok(admit(&event, ctx)?.then_some((event, writes)))
         })?;
@@ -509,11 +543,77 @@ where
             return Ok(None);
         };
         if let Some(writes) = writes {
-            writes.claim.apply(&mut self.claims);
-            writes.actor.apply(&mut self.agents);
-            writes.materials.apply(&mut self.materials);
+            self.install_claim_release(writes);
         }
         Ok(Some(event))
+    }
+
+    // dark: #8600
+    pub(super) fn publish_claim_release<'front>(
+        &mut self,
+        front: &'front FrontData,
+        settled: SettledRuleAction<'front>,
+        maximum: usize,
+    ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
+        let selected = self.admitted_rule_action(front, &settled)?;
+        let Some((body, writes)) =
+            self.contribute(|ctx| self.prepare_claim_release(selected, maximum, ctx))?
+        else {
+            return Ok(None);
+        };
+        let origin = settled.into_origin();
+        if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
+            self.publish_action_outcome(front, accepted, maximum)?;
+        }
+        self.ensure_tick_journal_stage()?;
+        let stage = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted claim release Stage");
+        let index = stage.private_event_count();
+        let Some(writes) = writes else {
+            let DomainEvent::ActionRejected { action_id, reason } = body.value() else {
+                return self.contribute(|_| {
+                    Err(PagedActionError::Invalid("native claim release refusal"))
+                });
+            };
+            if *action_id != front.original.id {
+                return self
+                    .contribute(|_| Err(PagedActionError::Invalid("native claim release action")));
+            }
+            let rejection = ClaimReleaseRejection { front, reason };
+            let outcome = self.prepare_claim_release_rejected(front, &rejection, maximum)?;
+            drop(body);
+            let id = self.publish_action_outcome(front, outcome, maximum)?;
+            return Ok(Some((PublishedActionResult { id, index }, origin)));
+        };
+        let cause = CausedBy::Action(front.original.id);
+        let meta = TickEventMeta {
+            caused_by: Some(&cause),
+            ..stage.module_event_metadata()
+        };
+        let (event, mailbox) = self.contribute(|ctx| {
+            let recipient = body
+                .value()
+                .agent_id()
+                .ok_or(PagedActionError::Invalid("claim release recipient"))?;
+            let mailbox = self
+                .agents
+                .prepare_mailbox_data(recipient, body.value(), maximum, ctx)?
+                .ok_or(PagedActionError::Invalid("claim release actor missing"))?;
+            let event = ctx.wrap_tick_domain_event(meta, body, maximum)?;
+            Ok((event, mailbox))
+        })?;
+        let id = self
+            .commands
+            .stage
+            .as_mut()
+            .expect("admitted claim release Stage")
+            .append_indexed_claim_release(self.control, front.original.id, event)?;
+        self.install_claim_release(writes);
+        mailbox.apply(&mut self.agents);
+        Ok(Some((PublishedActionResult { id, index }, origin)))
     }
 }
 
