@@ -85,7 +85,6 @@ pub(super) fn validate_local_main_token_action_account_binding(
     Ok(())
 }
 
-
 fn validate_controller_slot(
     kind: &str,
     bucket_id: Option<&str>,
@@ -199,8 +198,7 @@ fn enforce_controller_signer_policy<'a>(
     proof_threshold: u16,
     signer_public_keys: impl IntoIterator<Item = &'a str>,
 ) -> Result<(), String> {
-    let Some(policy) =
-        controller_signer_policy_for_kind(kind, account_id, controller_binding)?
+    let Some(policy) = controller_signer_policy_for_kind(kind, account_id, controller_binding)?
     else {
         return Ok(());
     };
@@ -261,7 +259,6 @@ fn controller_signer_policy_for_kind<'a>(
         None => Err("runtime action missing type".to_string()),
     }
 }
-
 
 fn validate_typed_controller_policy(
     action: &Action,
@@ -366,6 +363,8 @@ mod tests {
                 bad_slot.treasury_bucket_controller_slots.insert("ecosystem_pool".into(), "other".into());
                 let mut missing = admitted.clone();
                 missing.controller_signer_policies.clear();
+                let mut missing_slot = admitted.clone();
+                missing_slot.treasury_bucket_controller_slots.clear();
                 let mut wrong_threshold = admitted.clone();
                 wrong_threshold.controller_signer_policies.get_mut(account).unwrap().threshold += 1;
                 let mut wrong_signer = admitted.clone();
@@ -373,7 +372,7 @@ mod tests {
                     ["wrong".to_owned()].into_iter().collect();
                 let mut empty = admitted.clone();
                 empty.controller_signer_policies.get_mut(account).unwrap().allowed_public_keys.clear();
-                for (index, config) in [admitted, bad_slot, missing, wrong_threshold, wrong_signer, empty].iter().enumerate() {
+                for (index, config) in [admitted, bad_slot, missing, wrong_threshold, wrong_signer, empty, missing_slot].iter().enumerate() {
                     let keys = verified.signer_public_keys.iter().map(String::as_str).collect::<Vec<_>>();
                     let n = proof.threshold.unwrap_or(1);
                     let local = validate_local_main_token_action_account_binding(&json, &verified.account_id,
@@ -381,9 +380,33 @@ mod tests {
                         .and_then(|()| enforce_local_controller_signer_policy(&json, &verified.account_id, config, n, &keys));
                     let typed = validate_typed_controller_policy(&action, &proof, &verified, config);
                     assert_eq!(typed, local, "case {index}");
-                    assert_eq!(typed.is_ok(), index == 0, "case {index}");
+                    assert_eq!(
+                        typed.is_ok(),
+                        index == 0 || (index == 6 && matches!(&action, Action::InitializeMainTokenGenesis { .. })),
+                        "case {index}"
+                    );
                 }
             }
         }
+    }
+
+    #[test]
+    fn controller_threshold_counts_distinct_borrowed_keys_only() {
+        let key = "11".repeat(32);
+        let other = "22".repeat(32);
+        let account = "controller";
+        let config = NodeMainTokenControllerBindingConfig::default()
+            .with_controller_signer_policy(account, 2, vec![key.clone(), other.clone()])
+            .unwrap();
+        let kind = Some("InitializeMainTokenGenesis");
+        let denied = enforce_controller_signer_policy(
+            kind, account, &config, 2, [key.as_str(), key.as_str()],
+        )
+        .unwrap_err();
+        assert!(denied.contains("unique_signers=1 threshold=2"));
+        enforce_controller_signer_policy(
+            kind, account, &config, 2, [key.as_str(), other.as_str(), key.as_str()],
+        )
+        .unwrap();
     }
 }
