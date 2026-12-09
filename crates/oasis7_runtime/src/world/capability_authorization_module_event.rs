@@ -59,23 +59,23 @@ enum Domain {
     StageS1Authority(u64),
     GovernedRegistry,
     GovernedProposal,
+    MetaProgress(u64),
     GovernedManifest,
     ActionOutcome(u64),
     ActorAction(u64),
     FactoryService(u64),
-    MetaProgress(u64),
 }
 
 impl Domain {
     fn has_cause(self, event: &WorldEvent) -> bool {
         match self {
+            Self::MetaProgress(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
             Self::ModuleInstance(action_id)
             | Self::Rule(action_id)
             | Self::ActionOverride(action_id)
             | Self::ActionOutcome(action_id)
             | Self::ActorAction(action_id)
-            | Self::FactoryService(action_id)
-            | Self::MetaProgress(action_id) => {
+            | Self::FactoryService(action_id) => {
                 event.caused_by == Some(CausedBy::Action(action_id))
             }
             Self::Ordinary
@@ -121,10 +121,6 @@ impl Domain {
                         | crate::DomainEvent::FactoryProductionPaused { .. }
                 )
             ),
-            Self::MetaProgress(_) => matches!(
-                body,
-                WorldEventBody::Domain(crate::DomainEvent::MetaProgressGranted { .. })
-            ),
             Self::ActionOutcome(id) => matches!(
                 body,
                 WorldEventBody::Domain(
@@ -141,6 +137,10 @@ impl Domain {
                         | GovernanceEvent::Queued { .. }
                         | GovernanceEvent::Applied { .. }
                 )
+            ),
+            Self::MetaProgress(_) => matches!(
+                body,
+                WorldEventBody::Domain(crate::DomainEvent::MetaProgressGranted { .. })
             ),
             Self::StageS1Authority(commit_tick) => matches!(
                 body,
@@ -451,6 +451,26 @@ impl TrustedCommandStage<'_> {
         )
     }
 
+    pub(in crate::world) fn append_indexed_meta_progress<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::MetaProgress(action_id),
+            |_, _| Ok(()),
+            |_, _| Ok(()),
+        )
+    }
+
     pub(in crate::world) fn append_indexed_governed_proposal_using<R, W, C>(
         &mut self,
         io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
@@ -571,26 +591,6 @@ impl TrustedCommandStage<'_> {
                 };
                 apply(body)
             },
-        )
-    }
-
-    pub(in crate::world) fn append_indexed_meta_progress<R, W, C>(
-        &mut self,
-        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-        action_id: u64,
-        event: OwnedTickEvent,
-    ) -> Result<u64, PagedActionError>
-    where
-        R: MerkleNodeReader + ValueNodeReader,
-        W: ValueNodeWriter,
-        C: FnMut() -> bool,
-    {
-        self.append_owned_module_event(
-            io,
-            event,
-            Domain::MetaProgress(action_id),
-            |_, _| Ok(()),
-            |_, _| Ok(()),
         )
     }
 

@@ -1,8 +1,7 @@
 //! Preserve the original action's Accepted and Rejected journal results.
 use super::{
     FrontData, TickFrame, actor_dispatch::PreparedActorBody,
-    factory_service::FactoryServiceRejection, gameplay_meta::MetaProgressRejection,
-    rule_frame::FrontRuleFeeRejection,
+    factory_service::FactoryServiceRejection, rule_frame::FrontRuleFeeRejection,
 };
 use crate::world::capability_authorization_command_stage::rule_phase::PaidRuleOutcome;
 use crate::world::{
@@ -96,6 +95,28 @@ where
         .map(Some)
     }
 
+    pub(super) fn prepare_meta_progress_rejected<'front>(
+        &mut self,
+        front: &'front FrontData,
+        rejection: &super::gameplay_meta::MetaProgressRejection<'_>,
+        maximum: usize,
+    ) -> Result<PreparedActionOutcome<'front>, PagedActionError> {
+        let reason = self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
+            rejection.reason_for(front).ok_or(PagedActionError::Invalid(
+                "MetaProgress rejection original front",
+            ))
+        })?;
+        self.prepare_outcome(
+            front,
+            DomainEventParts::ActionRejected {
+                action_id: front.original.id,
+                reason: RejectReasonParts::borrow_fields(reason),
+            },
+            maximum,
+        )
+    }
+
     pub(super) fn prepare_fee_rejected<'front>(
         &mut self,
         front: &'front FrontData,
@@ -158,28 +179,6 @@ where
             ctx.charge_work(1, 0)?;
             rejection.reason_for(front).ok_or(PagedActionError::Invalid(
                 "Factory rejection original front",
-            ))
-        })?;
-        self.prepare_outcome(
-            front,
-            DomainEventParts::ActionRejected {
-                action_id: front.original.id,
-                reason: RejectReasonParts::borrow_fields(reason),
-            },
-            maximum,
-        )
-    }
-
-    pub(super) fn prepare_meta_progress_rejected<'front>(
-        &mut self,
-        front: &'front FrontData,
-        rejection: &MetaProgressRejection<'_>,
-        maximum: usize,
-    ) -> Result<PreparedActionOutcome<'front>, PagedActionError> {
-        let reason = self.contribute(|ctx| {
-            ctx.charge_work(1, 0)?;
-            rejection.reason_for(front).ok_or(PagedActionError::Invalid(
-                "MetaProgress rejection original front",
             ))
         })?;
         self.prepare_outcome(
