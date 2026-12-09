@@ -3,10 +3,10 @@
 use super::signed::{core_budget, facts, put};
 use super::*;
 use oasis7_chain_runtime::incremental_cognition_history_store::{
-    CognitionExpiryHistorySealV2, CognitionJournalFrontierReadV2,
-    CognitionJournalFrontierRequestV2, CognitionJournalFrontierWorkV2,
-    contribute_cognition_journal_current_head_v2, prepare_cognition_expiry_journal_frontier_v2,
-    prepare_cognition_journal_frontier_v2,
+    CognitionAcceptedJournalProbeRequestV2, CognitionExpiryHistorySealV2,
+    CognitionJournalFrontierReadV2, CognitionJournalFrontierRequestV2,
+    CognitionJournalFrontierWorkV2, contribute_cognition_journal_current_head_v2,
+    prepare_cognition_expiry_journal_frontier_v2, prepare_cognition_journal_frontier_v2,
 };
 use oasis7_formal_protocol::{
     controlled_authority::formal,
@@ -26,6 +26,8 @@ use oasis7_world_incremental::{
     incremental_cognition_lifecycle_qualification_v2::*,
     incremental_field_overlay::{WorldFieldOverlayContextV1, WorldFieldOverlayErrorV1},
 };
+#[path = "cognition_history_journal_accepted_probes.rs"]
+mod accepted_probes;
 #[path = "cognition_history_journal_expiry_seal.rs"]
 mod expiry_seal;
 #[path = "cognition_history_journal_suffix_probes.rs"]
@@ -179,6 +181,22 @@ pub(super) fn append_two_events(
         },
     )
     .unwrap();
+    accepted_probes::assert_empty(
+        CognitionAcceptedJournalProbeRequestV2 {
+            head: frame.head,
+            roots: source.roots,
+            selected: view,
+            index: &journal,
+            parent: &parent,
+        },
+        &tx,
+        &mut read,
+        &mut CognitionJournalFrontierReadV2 {
+            objects,
+            io,
+            memory,
+        },
+    );
     let input = *blake3::hash(b"actual Journal delta input").as_bytes();
     put(objects, b"actual Journal delta input", io);
     tx.append_fact(ExecutionFactRefV1 {
@@ -1134,6 +1152,7 @@ pub(super) fn append_two_events(
     probes::assert_accepted_parent(request, &genesis_caches, first.as_ref(), digest, memory);
     probes::assert_nonempty_suffix(
         request,
+        &accepted,
         ExecutionParent {
             roots: sealed.record.after.clone(),
             commit: selected.occurrence().head_body_id(),
