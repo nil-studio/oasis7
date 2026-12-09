@@ -2584,6 +2584,55 @@ def build_environment(scope):
     return env
 
 
+def limit_ordinary_runtime_libtest_jobs(scope, args, features, env):
+    if (scope != 'ordinary' or env.get('GITHUB_JOB') != 'oasis7-test-build-candidate'
+            or env.get('ORDINARY_RUNTIME_LIBTEST_STANDARD_RUNNER') != 'true'
+            or not env.get('ORDINARY_BUILD_IMAGE')
+            or env.get('OASIS7_FORBID_ORDINARY_DOCKER_WASM') != '1'):
+        return False
+    if any(arg == '--jobs' or arg.startswith(('-j', '--jobs=')) for arg in args):
+        return False
+    if not args or not ('--tests' in args or '--all-targets' in args
+                        or (args[0] == 'test' and '--lib' in args)):
+        return False
+    limited = _DEFAULT_SCOPE_CONFIG.get('ordinary_standard_candidate_single_job_libtest_packages', [])
+    return any(
+        flag in ('-p', '--package') and package in limited
+        and (f'{package}/test_tier_required' in features or 'test_tier_required' in features)
+        for flag, package in zip(args, args[1:])
+    )
+
+
+def visible_build_memory(cgroup=Path('/sys/fs/cgroup')):
+    """Report readable cgroup v2 counters without making diagnostics a build input."""
+    result = {}
+    for name in ('memory.current', 'memory.peak', 'memory.max'):
+        try:
+            value = (cgroup / name).read_text(encoding='ascii').strip()
+            if name == 'memory.max' and value == 'max':
+                result[name] = value
+            else:
+                counter = int(value)
+                if counter >= 0:
+                    result[name] = counter
+        except (OSError, ValueError):
+            continue
+    try:
+        events = (cgroup / 'memory.events').read_text(encoding='ascii').splitlines()
+    except (OSError, ValueError):
+        return result
+    for event in events:
+        fields = event.split()
+        if len(fields) == 2 and fields[0] in ('max', 'oom', 'oom_kill', 'oom_group_kill'):
+            try:
+                counter = int(fields[1])
+            except ValueError:
+                continue
+            if counter >= 0:
+                result['memory.events.' + fields[0]] = counter
+    return result
+
+
 def compiler_environment(env):
     """Inputs shared by split producers; omit credentials and execution-only knobs."""
     flags = {'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS', 'RUSTDOCFLAGS', 'CARGO_ENCODED_RUSTDOCFLAGS',
@@ -3187,6 +3236,9 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                       or (variant == 'default-production-viewer'
                           and default_production_binary_contract(plan) is not None))
         variant_env = production_build_environment(env) if controlled else env
+        limit_runtime_jobs = limit_ordinary_runtime_libtest_jobs(scope, args, features, env)
+        if limit_runtime_jobs:
+            variant_env = {**variant_env, 'CARGO_BUILD_JOBS': '1'}
         build_cfgs, produced_ids = {}, {}
         started = time.monotonic()
         local_units = local_fresh = dependency_units = dependency_fresh = 0
@@ -3196,6 +3248,9 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
         print('+ ' + ' '.join(command), flush=True)
         if unit_profile is not None:
             unit_profile.begin(variant, command, env=variant_env)
+        if limit_runtime_jobs:
+            print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
+                variant=variant, phase='before', cargo_build_jobs=1, visible_cgroup=visible_build_memory())), flush=True)
         with BuildObservation(variant, diagnostics_dir, timing_directory) as observation, \
                 subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=variant_env, cwd=ROOT) as process:
             observation.attach(process)
@@ -3278,6 +3333,11 @@ def build(bundle, scope='all', cache_state_path=None, plan=None, diagnostics_dir
                             shutil.copy2(library, bundle / 'lib' / library.name)
                             binaries[logical]['libraries'].append('lib/' + library.name)
             exit_code = process.wait()
+            if limit_runtime_jobs:
+                print('ordinary_runtime_libtest_memory=' + json.dumps(dict(
+                    variant=variant, phase='after', cargo_build_jobs=1,
+                    elapsed_seconds=round(time.monotonic() - started, 3), exit_code=exit_code,
+                    visible_cgroup=visible_build_memory())), flush=True)
             if unit_profile is not None:
                 unit_profile.end(exit_code)
             if exit_code != 0:
