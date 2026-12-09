@@ -4,7 +4,7 @@ use crate::world_rules::availability_work::allocation_limit;
 use oasis7_proto::memory_budget::requested_btree_bytes;
 use registration::check_approval;
 use remedy_facts::asset;
-use successor_facts::{organization_scope_blocked, pending_remedy, quarantined, staged_amount};
+use successor_facts::{organization_scope_blocked, pending_remedy, quarantined};
 
 type Result<T> = availability_work::Result<T>;
 type MaterialLedgers = BTreeMap<MaterialLedgerId, BTreeMap<String, i64>>;
@@ -246,32 +246,13 @@ fn balance_after_credit(
     let _fee = meter.reserve(asset.contributor_id.len())?;
     meter.charge(1, asset.contributor_id.len())?;
     let id = MaterialLedgerId::agent(asset.contributor_id.as_str());
-    let balance = if let Some((_, amount)) = staged_amount(
-        facts.read,
+    let balance = facts.read.raw_material_balance(
         &id,
         &asset.contributor_id,
         &asset.material,
+        ledgers,
         meter,
-    )? {
-        amount
-    } else {
-        let mut values = None;
-        if let Some(ledgers) = ledgers {
-            meter.lookup(ledgers.len(), asset.contributor_id.len())?;
-            values = ledgers.get(&id);
-        }
-        if values.is_none() {
-            let retained = &facts.read.world.material_ledgers;
-            meter.lookup(retained.len(), asset.contributor_id.len())?;
-            values = retained.get(&id);
-        }
-        if let Some(values) = values {
-            meter.lookup(values.len(), asset.material.len())?;
-            values.get(&asset.material).copied().unwrap_or_default()
-        } else {
-            0
-        }
-    };
+    )?;
     Ok(balance
         .checked_add(asset.amount)
         .ok_or_else(|| invalid("organization_material_overflow"))?)

@@ -165,6 +165,9 @@ impl<A: CapabilityCanonicalWorkV1> oasis7_wasm_abi::CanonicalCborAllocator
     for DeferredStreamError<'_, A>
 {
     type Charge = A::Charge;
+    fn use_static_struct_keys(&self) -> bool {
+        self.0.use_static_struct_keys()
+    }
     fn reserve(&self, n: usize) -> Result<Self::Charge, CanonicalCborStreamError> {
         self.0.reserve(n)
     }

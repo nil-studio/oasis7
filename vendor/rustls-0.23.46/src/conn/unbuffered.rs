@@ -9,7 +9,8 @@ use std::error::Error as StdError;
 use super::UnbufferedConnectionCommon;
 use crate::Error;
 use crate::client::ClientConnectionData;
-use crate::msgs::deframer::buffers::DeframerSliceBuffer;
+use crate::common_state::BorrowedPlaintext;
+use crate::msgs::deframer::buffers::{DeframerSliceBuffer, Locator};
 use crate::server::ServerConnectionData;
 
 impl UnbufferedConnectionCommon<ClientConnectionData> {
@@ -19,7 +20,7 @@ impl UnbufferedConnectionCommon<ClientConnectionData> {
         &'c mut self,
         incoming_tls: &'i mut [u8],
     ) -> UnbufferedStatus<'c, 'i, ClientConnectionData> {
-        self.process_tls_records_common(incoming_tls, |_| false, |_, _| unreachable!())
+        self.process_tls_records_common(incoming_tls, None, |_| false, |_, _| unreachable!())
     }
 }
 
@@ -30,8 +31,34 @@ impl UnbufferedConnectionCommon<ServerConnectionData> {
         &'c mut self,
         incoming_tls: &'i mut [u8],
     ) -> UnbufferedStatus<'c, 'i, ServerConnectionData> {
+        self.process_server_records(incoming_tls, None)
+    }
+
+    /// Processes records and borrows authenticated TLS 1.3 application data in place.
+    ///
+    /// The returned [`ConnectionState::BorrowedTraffic`] delivers one record from
+    /// `incoming_tls`. Consume its payload before dropping the state and discarding
+    /// or reusing the input. Handshake, early data, and TLS 1.2 use the same behavior
+    /// as [`Self::process_tls_records`].
+    pub fn process_tls_records_borrowed<'c, 'i>(
+        &'c mut self,
+        incoming_tls: &'i mut [u8],
+    ) -> UnbufferedStatus<'c, 'i, ServerConnectionData> {
+        let plaintext = BorrowedPlaintext {
+            input: Locator::new(incoming_tls),
+            record: None,
+        };
+        self.process_server_records(incoming_tls, Some(plaintext))
+    }
+
+    fn process_server_records<'c, 'i>(
+        &'c mut self,
+        incoming_tls: &'i mut [u8],
+        plaintext: Option<BorrowedPlaintext>,
+    ) -> UnbufferedStatus<'c, 'i, ServerConnectionData> {
         self.process_tls_records_common(
             incoming_tls,
+            plaintext,
             |conn| conn.peek_early_data().is_some(),
             |conn, incoming_tls| ReadEarlyData::new(conn, incoming_tls).into(),
         )
@@ -42,6 +69,7 @@ impl<Data> UnbufferedConnectionCommon<Data> {
     fn process_tls_records_common<'c, 'i>(
         &'c mut self,
         incoming_tls: &'i mut [u8],
+        mut plaintext: Option<BorrowedPlaintext>,
         mut early_data_available: impl FnMut(&mut Self) -> bool,
         early_data_state: impl FnOnce(&'c mut Self, &'i mut [u8]) -> ConnectionState<'c, 'i, Data>,
     ) -> UnbufferedStatus<'c, 'i, Data> {
@@ -116,7 +144,10 @@ impl<Data> UnbufferedConnectionCommon<Data> {
                         }
                     };
 
-                match self.core.process_msg(msg, state, None) {
+                match self
+                    .core
+                    .process_msg(msg, state, None, plaintext.as_mut())
+                {
                     Ok(new) => state = new,
 
                     Err(e) => {
@@ -132,6 +163,15 @@ impl<Data> UnbufferedConnectionCommon<Data> {
                 buffer.queue_discard(buffer_progress.take_discard());
 
                 self.core.state = Ok(state);
+                if let Some(record) = plaintext.as_mut().and_then(|plain| plain.record.take()) {
+                    break (
+                        buffer.pending_discard(),
+                        ConnectionState::BorrowedTraffic(AppDataRecord {
+                            discard: 0,
+                            payload: &incoming_tls[record],
+                        }),
+                    );
+                }
             } else if self.wants_write {
                 break (
                     buffer.pending_discard(),
@@ -206,6 +246,10 @@ pub enum ConnectionState<'c, 'i, Data> {
     /// See [`ReadTraffic`] for more details on how to use the enclosed object to access
     /// the received data.
     ReadTraffic(ReadTraffic<'c, 'i, Data>),
+
+    /// One authenticated TLS 1.3 application-data record in the caller's input buffer.
+    /// Only returned by `process_tls_records_borrowed`. This record is delivered once.
+    BorrowedTraffic(AppDataRecord<'i>),
 
     /// Connection has been cleanly closed by the peer.
     ///
@@ -314,6 +358,8 @@ impl<Data> fmt::Debug for ConnectionState<'_, '_, Data> {
             Self::TransmitTlsData(..) => f
                 .debug_tuple("TransmitTlsData")
                 .finish(),
+
+            Self::BorrowedTraffic(_) => f.debug_tuple("BorrowedTraffic").finish(),
 
             Self::BlockedHandshake => f
                 .debug_tuple("BlockedHandshake")
@@ -469,6 +515,16 @@ impl<Data> WriteTraffic<'_, Data> {
             .core
             .common_state
             .eager_send_close_notify(outgoing_tls)
+    }
+
+    /// Write an encrypted close notification to the caller's buffer.
+    ///
+    /// If the destination is too short, the reported capacity permits retrying.
+    /// The destination and pending records are unchanged on that error.
+    /// Record allocation depends on the negotiated provider. Ring TLS 1.3
+    /// seals the alert directly in this destination.
+    pub fn write_close_notify(&mut self, outgoing_tls: &mut [u8]) -> Result<usize, EncryptError> {
+        self.conn.core.common_state.write_close_notify(outgoing_tls)
     }
 
     /// Arranges for a TLS1.3 `key_update` to be sent.

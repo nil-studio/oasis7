@@ -133,6 +133,8 @@ fn paid_transit_uses_latest_path_capacity_and_accepts_direct_at_full_pending() {
                 hot.state
                     .apply_domain_event(bodies.event.value(), hot.state.time)
                     .unwrap();
+                let root = frame.prefix_state_root(8 << 20).unwrap();
+                assert_eq!(&*root, &hot.current_state_root_hash().unwrap());
             }
             frame
                 .contribute(|ctx| {

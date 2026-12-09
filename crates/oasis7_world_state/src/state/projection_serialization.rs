@@ -9,7 +9,7 @@ impl Serialize for WorldState {
         serialize_world_state(
             self, None, None, None, None, None, None, None, None, None, None, None, None, None,
             None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, None, None, None, None, serializer,
+            None, None, None, None, None, None, None, None, serializer,
         )
     }
 }
@@ -30,6 +30,28 @@ impl Serialize for WorldStateProjection<'_> {
                     "tick module field keys must be strictly ordered",
                 ));
             }
+        }
+        if self.tick_alliances.is_some()
+            && (self.world_rule_overlay.is_some() || self.alliance_war_overlay.is_some())
+        {
+            return Err(serde::ser::Error::custom(
+                "conflicting tick alliance field projections",
+            ));
+        }
+        if let Some(fields) = &self.tick_wars
+            && (!fields.ordered_keys()
+                || self.economic_contract_overlay.is_some()
+                || self.alliance_war_overlay.is_some())
+        {
+            return Err(serde::ser::Error::custom(
+                "invalid tick war field projections",
+            ));
+        }
+        if let Some(rows) = self.tick_meta_progress
+            && (!rows.windows(2).all(|pair| pair[0].0 < pair[1].0)
+                || matches!(self.governance_meta_overlay, Some(crate::world::governance_meta_publication::PreparedGovernanceMetaEvent::Meta(_))))
+        {
+            return Err(serde::ser::Error::custom("invalid Tick MetaProgress rows"));
         }
         if let Some(replay) = self.tick_material_replay.as_ref()
             && (self.industry_overlay.is_some() || !replay.matches_routes(self.state))
@@ -133,6 +155,9 @@ impl Serialize for WorldStateProjection<'_> {
             self.tick_module_fields.as_ref(),
             self.tick_material_replay.as_ref(),
             self.tick_product_validation,
+            self.tick_meta_progress,
+            self.tick_wars.as_ref(),
+            self.tick_alliances.as_ref(),
             serializer,
         )
     }

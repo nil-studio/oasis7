@@ -470,10 +470,23 @@ pub(super) fn product_validation_event_trace_id(
     event_id: WorldEventId,
     instance_id: &str,
 ) -> String {
+    let mut trace = String::new();
+    write_product_validation_event_trace_id(event_id_era, event_id, instance_id, &mut trace)
+        .expect("writing an event trace into String");
+    trace
+}
+
+/// One exact formatter for Hot and the pre-admitted native event caller.
+pub(super) fn write_product_validation_event_trace_id(
+    event_id_era: u64,
+    event_id: WorldEventId,
+    instance_id: &str,
+    out: &mut impl std::fmt::Write,
+) -> std::fmt::Result {
     if event_id_era == 0 {
-        format!("event-{event_id}-{instance_id}")
+        write!(out, "event-{event_id}-{instance_id}")
     } else {
-        format!("event-era-{event_id_era}-{event_id}-{instance_id}")
+        write!(out, "event-era-{event_id_era}-{event_id}-{instance_id}")
     }
 }
 

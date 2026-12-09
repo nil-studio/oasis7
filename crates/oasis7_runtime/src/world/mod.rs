@@ -56,13 +56,18 @@ mod session_delegation_tests;
 pub use provider_terminal_authority::ProviderCapabilityAvailability;
 #[cfg(any(test, feature = "test_tier_required", feature = "test-support"))]
 mod capability_test_fixture;
+mod claim_acquisition_admission;
+mod claim_due_decision;
+mod claim_release_admission;
 mod cognition_command;
 mod cognition_economy;
 mod cognition_economy_staged;
 #[path = "cognition_economy_world.rs"]
 mod cognition_economy_world;
+mod cognition_expiry;
 mod cognition_feedback;
 mod cognition_gpd;
+mod cognition_lifecycle_event;
 mod cognition_orchestration;
 mod cognition_persistence;
 mod cognition_persistence_validation;
@@ -70,19 +75,21 @@ mod economic_contract_admission;
 mod economic_contract_settlement;
 mod economy;
 mod economy_product_validation;
-mod claim_acquisition_admission;
 mod factory_build_admission;
 mod factory_service_admission;
+mod gameplay_meta_admission;
+mod gameplay_policy_admission;
+mod gameplay_proposal_admission;
 mod gameplay_vote_admission;
-mod claim_release_admission;
 mod paid_diagnostic;
 // dark: #8600
 #[allow(dead_code)]
 mod paid_rule_preparation;
 // dark: #8600
+mod effect_publication;
+// dark: #8600 — ordinary Tick paid Rule worker integration.
 #[allow(dead_code)]
 mod paid_rule_worker;
-mod effect_publication;
 // dark: #8344 — the sole paged Effects owner consumes this private stage.
 mod effect_event_stage;
 #[cfg(test)]
@@ -98,6 +105,7 @@ mod formal_retention_tick;
 mod formal_retention_tick_reads;
 mod rolling_sequence;
 mod runtime_support;
+mod threat_heatmap;
 pub use formal_retention::FormalWorldRetentionPlanV1;
 #[cfg(test)]
 use oasis7_wasm_router::PreparedSubscription;
@@ -192,20 +200,20 @@ pub use persistence::{
 pub use persistence::{ObserverLoadControl, ObserverLoadError, ObserverReadLimits};
 mod policy;
 mod product_stack_admission;
-mod recipe_schedule_admission;
 mod product_validation_quote;
+mod recipe_schedule_admission;
 pub use product_validation_quote::ProductValidationQuote;
 mod release_manifest;
 mod resources;
 mod restricted_claim_grants;
 mod rollback;
 pub use rollback::{rollback_affected_census_digest, rollback_journal_commitment};
+mod movement_plan;
 mod rules;
 mod scheduling;
 mod snapshot;
 mod starter_claim_admission;
 mod step;
-mod movement_plan;
 pub(crate) mod step_staged_clock;
 pub(crate) mod step_staged_driver;
 pub(crate) mod step_staged_shared;
@@ -1120,5 +1128,13 @@ mod incremental_scheduler_controls;
 mod incremental_module_instance_tests;
 
 mod paged_actions;
-pub use paged_actions::{PagedMixedRequest, PagedMixedLimits, PagedMixedOutcome, PreparedPagedMixed, ReadyPagedMixed};
-pub use paged_actions::{PagedReplayLimits, PreparedPagedReplay, ReadyPagedReplay, PagedActionWorld, PagedCommandLimits, PagedCommandRequest, PagedRawCommandRequest, PreparedPagedCommand, ReadyPagedCommandInstall, PagedActionSnapshot, PagedActionRequest, PagedActionOutcome, PreparedPagedActions, ReadyPagedActionInstall, PagedActionError, PagedEffectFailure, PagedEffectRequest, PagedEffectOutcome, PreparedPagedEffects, ReadyPagedEffectInstall};
+pub use paged_actions::{
+    PagedActionError, PagedActionOutcome, PagedActionRequest, PagedActionSnapshot,
+    PagedActionWorld, PagedCommandLimits, PagedCommandRequest, PagedEffectFailure,
+    PagedEffectOutcome, PagedEffectRequest, PagedRawCommandRequest, PagedReplayLimits,
+    PreparedPagedActions, PreparedPagedCommand, PreparedPagedEffects, PreparedPagedReplay,
+    ReadyPagedActionInstall, ReadyPagedCommandInstall, ReadyPagedEffectInstall, ReadyPagedReplay,
+};
+pub use paged_actions::{
+    PagedMixedLimits, PagedMixedOutcome, PagedMixedRequest, PreparedPagedMixed, ReadyPagedMixed,
+};

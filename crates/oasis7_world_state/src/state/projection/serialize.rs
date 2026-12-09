@@ -1,4 +1,29 @@
 use super::*;
+use serde::ser::SerializeMap;
+
+struct MetaProgressProjection<'a> {
+    retained: &'a BTreeMap<String, MetaProgressState>,
+    rows: &'a [(&'a str, &'a MetaProgressState)],
+}
+
+impl Serialize for MetaProgressProjection<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let new_count = self
+            .rows
+            .iter()
+            .filter(|(key, _)| !self.retained.contains_key(*key))
+            .count();
+        let mut output = serializer.serialize_map(Some(self.retained.len() + new_count))?;
+        tick_material_replay::visit_sorted(
+            self.retained.iter().map(|(key, row)| (key.as_str(), row)),
+            self.rows.iter().copied(),
+            |key, retained, latest| {
+                output.serialize_entry(key, latest.or(retained).expect("MetaProgress row"))
+            },
+        )?;
+        output.end()
+    }
+}
 
 #[expect(clippy::too_many_arguments)]
 pub(super) fn serialize_world_state<S>(
@@ -61,6 +86,9 @@ pub(super) fn serialize_world_state<S>(
     tick_module_fields: Option<&TickModuleStateFields<'_>>,
     tick_material_replay: Option<&TickMaterialReplayFields<'_>>,
     tick_product_validation: Option<&LastProductValidationState>,
+    tick_meta_progress: Option<&[(&str, &MetaProgressState)]>,
+    tick_wars: Option<&TickWarFields<'_>>,
+    tick_alliances: Option<&TickAllianceRows<'_>>,
     serializer: S,
 ) -> Result<S::Ok, S::Error>
 where
@@ -604,6 +632,8 @@ where
         overlay.serialize_alliances(state, &mut output)?;
     } else if let Some(overlay) = alliance_war_overlay {
         overlay.serialize_alliances(state, &mut output)?;
+    } else if let Some(rows) = tick_alliances {
+        rows.serialize(state, &mut output)?;
     } else {
         output.serialize_field("alliances", &state.alliances)?;
     }
@@ -666,13 +696,17 @@ where
             "reputation_reward_window_accumulated",
             &state.reputation_reward_window_accumulated,
         )?;
-        if let Some(overlay) = alliance_war_overlay {
+        if let Some(fields) = tick_wars {
+            fields.serialize_reputation(state, &mut output)?;
+        } else if let Some(overlay) = alliance_war_overlay {
             overlay.serialize_reputation(state, &mut output)?;
         } else {
             output.serialize_field("reputation_scores", &state.reputation_scores)?;
         }
     }
-    if let Some(overlay) = alliance_war_overlay {
+    if let Some(fields) = tick_wars {
+        fields.serialize_wars(state, &mut output)?;
+    } else if let Some(overlay) = alliance_war_overlay {
         overlay.serialize_wars(state, &mut output)?;
     } else {
         output.serialize_field("wars", &state.wars)?;
@@ -709,9 +743,20 @@ where
     }
     if let Some(overlay) = governance_meta_overlay {
         overlay.serialize_crises(state, &mut output)?;
-        overlay.serialize_meta(state, &mut output)?;
     } else {
         output.serialize_field("crises", &state.crises)?;
+    }
+    if let Some(rows) = tick_meta_progress {
+        output.serialize_field(
+            "meta_progress",
+            &MetaProgressProjection {
+                retained: &state.meta_progress,
+                rows,
+            },
+        )?;
+    } else if let Some(overlay) = governance_meta_overlay {
+        overlay.serialize_meta(state, &mut output)?;
+    } else {
         output.serialize_field("meta_progress", &state.meta_progress)?;
     }
     if let Some(command_overlay) = command_overlay {

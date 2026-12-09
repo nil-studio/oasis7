@@ -17,7 +17,7 @@ use receipt::{ReadyReceiptFrame, ReceiptIo};
 pub struct PagedEffectFailure(StageError);
 #[cfg(test)]
 impl PagedEffectFailure {
-    pub(super) fn world_error(&self) -> Option<&WorldError> {
+    pub(in crate::world) fn world_error(&self) -> Option<&WorldError> {
         match &self.0 { StageError::World(error) | StageError::PaidWorld { error, .. } => Some(error), _ => None }
     }
 }
