@@ -1548,9 +1548,10 @@ impl ClientHelloFlagExtension {
 
 #[cfg(feature = "ring")]
 pub use bounded_ring_hello_lists::{
-    ClientHelloPskOfferDecoder, ClientHelloServerName, ClientHelloServerNameDecoder,
-    RingClientHelloGroups, RingClientHelloKeyShare, RingClientHelloKeyShares,
-    RingClientHelloSignatures, RingGroupDecoder, RingKeyShareDecoder, RingSignatureDecoder,
+    ClientHelloAlpnDecoder, ClientHelloPskOfferDecoder, ClientHelloServerName,
+    ClientHelloServerNameDecoder, RingClientHelloGroups, RingClientHelloKeyShare,
+    RingClientHelloKeyShares, RingClientHelloSignatures, RingGroupDecoder, RingKeyShareDecoder,
+    RingSignatureDecoder,
 };
 
 #[cfg(feature = "ring")]
@@ -1643,6 +1644,77 @@ mod bounded_ring_hello_lists {
                 Some(0) => Err(InvalidMessage::TrailingData("ClientExtensions")),
                 Some(_) => Err(InvalidMessage::MessageTooShort),
             }
+        }
+    }
+
+    /// Decodes an offered ALPN list with one protocol of scratch storage.
+    ///
+    /// The result borrows the earliest matching entry from the server's
+    /// preference list. Every client entry is validated, even after a match.
+    pub struct ClientHelloAlpnDecoder<'config> {
+        list: U16List,
+        protocols: &'config [Vec<u8>],
+        selected: usize,
+        name: [u8; u8::MAX as usize],
+        length: usize,
+        received: usize,
+    }
+
+    impl<'config> ClientHelloAlpnDecoder<'config> {
+        /// Starts an ALPN extension with its declared body length and server order.
+        pub fn new(body_len: usize, protocols: &'config [Vec<u8>]) -> Self {
+            Self {
+                list: U16List::new(body_len),
+                protocols,
+                selected: protocols.len(),
+                name: [0; u8::MAX as usize],
+                length: 0,
+                received: 0,
+            }
+        }
+
+        /// Consumes bytes within the declared extension body.
+        pub fn push(&mut self, input: &[u8]) -> Result<(), InvalidMessage> {
+            let result = self.advance(input);
+            self.list.remember(result)
+        }
+
+        fn advance(&mut self, mut input: &[u8]) -> Result<(), InvalidMessage> {
+            if !self.list.begin(&mut input, ProtocolName::SIZE_LEN)? {
+                return Ok(());
+            }
+            while !input.is_empty() && self.list.remaining() > 0 {
+                if self.length == 0 {
+                    self.length = PayloadU8::<NonEmpty>::read_length(&mut Reader::init(
+                        self.list.take(&mut input, 1),
+                    ))?;
+                    checked_hello_list_len(self.length, self.list.remaining())?;
+                }
+                let bytes = self.list.take(&mut input, self.length - self.received);
+                let end = self.received + bytes.len();
+                self.name[self.received..end].copy_from_slice(bytes);
+                self.received = end;
+                if self.received == self.length {
+                    if let Some(index) = self.protocols[..self.selected]
+                        .iter()
+                        .position(|protocol| protocol.as_slice() == &self.name[..self.length])
+                    {
+                        self.selected = index;
+                    }
+                    self.length = 0;
+                    self.received = 0;
+                }
+            }
+            Ok(())
+        }
+
+        /// Returns the matching server entry after validating the complete list.
+        ///
+        /// `None` means the lists have no common protocol. The caller applies the
+        /// transport and server configuration rules for that outcome.
+        pub fn finish(self) -> Result<Option<&'config [u8]>, InvalidMessage> {
+            self.list.finish()?;
+            Ok(self.protocols.get(self.selected).map(Vec::as_slice))
         }
     }
 
@@ -4632,6 +4704,80 @@ fn low_quality_integer_hash(mut x: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_alpn_matches_codec_and_prefers_server_order() {
+        let protocols = [
+            [0xff; 256].to_vec(),
+            b"h2".to_vec(),
+            b"http/1.1".to_vec(),
+            [0xff; 255].to_vec(),
+        ];
+        let only_maximum = [ProtocolName::from([0xff; 255].to_vec())]
+            .to_vec()
+            .get_encoding();
+        let valid = [
+            ProtocolName::from(b"http/1.1".to_vec()),
+            ProtocolName::from([0xff; 255].to_vec()),
+            ProtocolName::from(b"h2".to_vec()),
+        ]
+        .to_vec()
+        .get_encoding();
+        let mut bad_after_match = valid.clone();
+        let body_len = u16::try_from(valid.len() - 1).unwrap();
+        bad_after_match[..2].copy_from_slice(&body_len.to_be_bytes());
+        bad_after_match.push(0);
+        for wire in [
+            &[][..],
+            &[0],
+            &[0, 0],
+            &[0, 1],
+            &[0, 1, 0],
+            &[0, 2, 2, b'h'],
+            &[0, 2, 1, b'x'],
+            &[0, 2, 1, b'x', 0],
+            &valid,
+            &only_maximum,
+            &bad_after_match,
+        ] {
+            let mut reader = Reader::init(wire);
+            let expected = Vec::<ProtocolName>::read(&mut reader).and_then(|offered| {
+                reader.expect_empty("ClientExtensions")?;
+                Ok(protocols
+                    .iter()
+                    .find(|protocol| {
+                        offered.iter().any(|name| name.as_ref() == protocol.as_slice())
+                    })
+                    .map(Vec::as_slice))
+            });
+            for width in 1..=wire.len() + 1 {
+                let mut stream = ClientHelloAlpnDecoder::new(wire.len(), &protocols);
+                let decoded = wire
+                    .chunks(width)
+                    .try_for_each(|chunk| stream.push(chunk))
+                    .and_then(|()| stream.finish());
+                ::core::assert_eq!(decoded, expected, "ALPN width {width}");
+                if let (Ok(Some(selected)), Ok(Some(native))) = (decoded, expected) {
+                    ::core::assert!(core::ptr::eq(selected, native));
+                }
+            }
+        }
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn streamed_alpn_preserves_first_error_after_a_match() {
+        let protocols = [b"h".to_vec()];
+        let wire = [0, 3, 1, b'h', 0];
+        let error = Vec::<ProtocolName>::read_bytes(&wire).err().unwrap();
+        let mut decoder = ClientHelloAlpnDecoder::new(wire.len(), &protocols);
+        ::core::assert_eq!(decoder.push(&wire[..4]), Ok(()));
+        ::core::assert_eq!(decoder.push(&wire[4..]), Err(error));
+        ::core::assert_eq!(decoder.push(&[]), Err(error));
+        ::core::assert_eq!(decoder.push(&[1, b'h']), Err(error));
+        ::core::assert_eq!(decoder.finish(), Err(error));
+    }
 
     #[cfg(feature = "ring")]
     fn decode_streamed_psk(
