@@ -52,10 +52,7 @@ pub(in crate::world) fn read_typed_originals<'source, C: FnMut() -> bool>(
 ) -> Result<Option<ReservedValue<PaidCognitionOriginals<'source>>>> {
     ctx.contribute(|ctx| {
         let scheduler = raw.scheduler().value();
-        if raw.class() != MemoryClass::Ordinary
-            || !raw.uses_budget(ctx.memory_budget())
-            || !scheduler.uses_budget(ctx.memory_budget())
-        {
+        if !raw.uses_budget(ctx.memory_budget()) || !scheduler.uses_budget(ctx.memory_budget()) {
             return Err(PagedActionError::Invalid(LIMIT));
         }
         if scheduler.is_null() {
