@@ -1,0 +1,446 @@
+use super::*;
+use crate::stage_s1::{
+    anchored_writer::{AnchoredWriter, WalFence},
+    command_wal::WalFrame,
+    sequencer::LocalFlockSequencer,
+};
+use oasis7_cas::{
+    CheckpointExport, PinnedCheckpoint,
+    archive_manifest::{ArchiveManifestV1, ArchiveSegmentV1, WalOriginalV1},
+    cold_wal_bundle::seal_wal_segment_to_cas,
+};
+use oasis7_formal_protocol::incremental_value::ValueIoBudget;
+use oasis7_proto::memory_budget::MemoryBudget;
+use oasis7_wasm_abi::{CanonicalCborWorkV1, ModuleCallErrorCode, ModuleCallFailure};
+use oasis7_world_state::world_event::{WorldEvent, WorldEventBody};
+use serde::Serialize;
+use std::{
+    fs,
+    io::Read,
+    path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+const LIMITS: StageS1OriginalLimits = StageS1OriginalLimits {
+    payload_bytes: 1 << 20,
+    metadata_bytes: 1 << 20,
+    event_bytes: 1 << 20,
+};
+
+struct Temporary(PathBuf);
+
+impl Drop for Temporary {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+struct OriginalBytes<'a>(&'a [u8]);
+
+impl Serialize for OriginalBytes<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(self.0)
+    }
+}
+
+fn budget() -> AnchorRecoveryWork {
+    AnchorRecoveryWork {
+        metadata_ops: 256,
+        frames: 16,
+        bytes: 16 << 20,
+    }
+}
+
+fn retain_checkpoint_roots(
+    store: &LocalCasStore,
+    directory: &Path,
+    roots: &RootSetV1,
+    memory: &MemoryBudget,
+) -> [u8; 32] {
+    let bytes = roots.canonical_bytes().unwrap();
+    let shard = format!("checkpoint-{}", roots.simulation_tick);
+    let path = directory.join(&shard);
+    fs::write(&path, &bytes).unwrap();
+    let cid = store
+        .stage_checkpoint_file(
+            "archive",
+            &shard,
+            &mut fs::File::open(path).unwrap(),
+            CheckpointExport {
+                world_id: &roots.world_id,
+                epoch: roots.simulation_tick,
+                byte_len: bytes.len() as u64,
+                blake3: blake3::hash(&bytes),
+                max_chunks: 1,
+            },
+            memory,
+        )
+        .unwrap();
+    *blake3::Hash::from_hex(cid).unwrap().as_bytes()
+}
+
+fn restore_checkpoint_roots(
+    store: &LocalCasStore,
+    directory: &Path,
+    epoch: u64,
+    cid: [u8; 32],
+    memory: &MemoryBudget,
+) -> RootSetV1 {
+    let mut output = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create_new(true)
+        .open(directory.join(format!("private-restored-roots-{epoch}")))
+        .unwrap();
+    store
+        .restore_checkpoint_file(
+            "archive",
+            &format!("checkpoint-{epoch}"),
+            PinnedCheckpoint {
+                world_id: "archive-world",
+                epoch,
+                manifest_cid: blake3::Hash::from_bytes(cid),
+                max_bytes: 1024,
+                max_chunks: 1,
+            },
+            &mut output,
+            memory,
+        )
+        .unwrap();
+    let mut bytes = Vec::new();
+    output.read_to_end(&mut bytes).unwrap();
+    RootSetV1::from_canonical_bytes(&bytes).unwrap()
+}
+
+#[test]
+fn sealed_cas_manifest_links_three_real_wal_segments_from_the_checkpoint() {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let root_path = Temporary(std::env::temp_dir().join(format!(
+        "o7-archived-original-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    )));
+    let lock = LocalFlockSequencer::acquire(&root_path.0).unwrap();
+    let scope = WalScope::new("archive-world", "genesis").unwrap();
+    let store = LocalCasStore::new(root_path.0.join("cas"));
+    let memory = MemoryBudget::new(32 << 20, 0).unwrap();
+    let mut quota = ValueIoBudget {
+        nodes_remaining: 0,
+        read_bytes_remaining: 0,
+        write_bytes_remaining: 0,
+    };
+    let mut ctx = ControlPageContext::new(
+        &memory,
+        &mut quota,
+        CanonicalCborWorkV1 {
+            visits_remaining: 1 << 24,
+            bytes_remaining: 1 << 29,
+            max_depth: 48,
+            max_map_keys: 4096,
+            max_key_bytes: 4096,
+        },
+        1000,
+        || false,
+    )
+    .unwrap();
+    let mut roots = RootSetV1::empty("archive-world".into(), [1; 32]).unwrap();
+    let mut previous_roots = roots.canonical_bytes().unwrap();
+    let mut checkpoint_cids = vec![retain_checkpoint_roots(
+        &store,
+        &root_path.0,
+        &roots,
+        &memory,
+    )];
+    let genesis_ledger = [3; 32];
+    let mut ledger = genesis_ledger;
+    let mut writer = AnchoredWriter::create_genesis(
+        &root_path.0.join("wal"),
+        scope,
+        ledger,
+        WalFence::Local(&lock),
+    )
+    .unwrap();
+    for tick in 1..=4 {
+        roots.simulation_tick = tick;
+        let next_roots = roots.canonical_bytes().unwrap();
+        let events = [WorldEvent {
+            id: tick,
+            time: tick,
+            caused_by: None,
+            body: WorldEventBody::ModuleCallFailed(ModuleCallFailure {
+                module_id: "factory".into(),
+                trace_id: "settled".into(),
+                code: ModuleCallErrorCode::Trap,
+                detail: "recorded failure".into(),
+            }),
+        }];
+        let state = hex::encode([4 + tick as u8; 32]);
+        let receipts = hex::encode([8 + tick as u8; 32]);
+        let authorization = hex::encode([5; 32]);
+        let payload = ctx
+            .canonical_bytes(
+                &(
+                    "oasis7.host.original.v1",
+                    tick,
+                    1u64,
+                    tick * 1000,
+                    &previous_roots,
+                    &next_roots,
+                    &state,
+                    &authorization,
+                    &receipts,
+                    ledger,
+                    events,
+                    [] as [u8; 0],
+                    (0usize, 1usize),
+                    [None::<([u8; 32], u64, u8)>; 8],
+                ),
+                LIMITS.payload_bytes,
+            )
+            .unwrap();
+        ledger = *blake3::hash(&payload).as_bytes();
+        let sealed = ctx
+            .canonical_bytes(
+                &(
+                    "oasis7.host.sealed-original.v1",
+                    OriginalBytes(&payload),
+                    ledger,
+                ),
+                LIMITS.payload_bytes,
+            )
+            .unwrap();
+        writer
+            .commit(
+                &WalFrame {
+                    epoch: 1,
+                    tick,
+                    payload: sealed.to_vec(),
+                },
+                ledger,
+                WalFence::Local(&lock),
+            )
+            .unwrap();
+        previous_roots = next_roots;
+        if tick >= 2 {
+            writer
+                .seal_at_checkpoint(tick, ledger, &mut budget(), WalFence::Local(&lock))
+                .unwrap();
+            checkpoint_cids.push(retain_checkpoint_roots(
+                &store,
+                &root_path.0,
+                &roots,
+                &memory,
+            ));
+        }
+    }
+    let mut segments = Vec::new();
+    for index in 1..=3 {
+        let original = writer
+            .open_sealed_segment(
+                index,
+                &memory,
+                &mut budget(),
+                WalFence::Local(&lock),
+                |parent_ledger, frame| {
+                    let record = ctx
+                        .decode_stage_s1_original_record(
+                            &frame.payload,
+                            StageS1OriginalExpectation {
+                                tick: frame.tick,
+                                leader_epoch: frame.epoch,
+                                parent_ledger,
+                            },
+                            LIMITS,
+                        )
+                        .map_err(io::Error::other)?;
+                    Ok(record.metadata().ledger)
+                },
+            )
+            .unwrap();
+        let info = original.info();
+        let bundle = seal_wal_segment_to_cas(
+            &store,
+            "archive",
+            WalOriginalV1 {
+                byte_len: info.byte_len,
+                hash: info.byte_digest,
+            },
+            original,
+        )
+        .unwrap();
+        segments.push(ArchiveSegmentV1 {
+            first_tick: info.first_tick,
+            last_tick: info.last_tick,
+            start_root: [3 + info.first_tick as u8; 32],
+            end_root: [4 + info.last_tick as u8; 32],
+            wal_segment_index: index,
+            base_checkpoint_cid: checkpoint_cids[index as usize - 1],
+            end_receipts_root: [8 + info.last_tick as u8; 32],
+            bundle,
+        });
+    }
+    let manifest = ArchiveManifestV1::new(scope.scope_digest(), [4; 32], None, segments).unwrap();
+    let manifest_cid = store
+        .persist_archive_manifest("archive", &manifest, 3, &memory)
+        .unwrap();
+    store.prune_orphan_blobs().unwrap();
+    let store = LocalCasStore::new(store.root());
+    let recovered_roots =
+        restore_checkpoint_roots(&store, &root_path.0, 0, checkpoint_cids[0], &memory);
+    let checkpoint = ArchivedOriginalParent {
+        checkpoint_cid: checkpoint_cids[0],
+        durable_tick: 0,
+        ledger: genesis_ledger,
+        wal_link: ArchivedWalLink::default(),
+        roots: &recovered_roots,
+        state_root: [4; 32],
+    };
+    let select = || ArchivedOriginalSelection {
+        pin_scope: "archive",
+        wal_scope: scope,
+        manifest_cid,
+        maximum_segments: 3,
+        segments: 1..=3,
+    };
+    let mut physical_bytes = 1 << 20;
+    let mut frame_work = budget();
+    let mut seen = 0;
+    let endpoint = scan_archived_originals(
+        &store,
+        select(),
+        checkpoint,
+        ArchivedOriginalWork {
+            physical_bytes: &mut physical_bytes,
+            frame_work: &mut frame_work,
+            original_limits: LIMITS,
+        },
+        &mut ctx,
+        |original, _| {
+            seen += 1;
+            assert_eq!(original.metadata().tick, seen);
+            assert!(matches!(
+                &original.events()[0].body,
+                WorldEventBody::ModuleCallFailed(_)
+            ));
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(seen, 4);
+    assert_eq!(endpoint.tick, 4);
+    assert_eq!(endpoint.ledger, ledger);
+    assert_eq!(endpoint.wal_link.epoch, 1);
+    assert_ne!(endpoint.wal_link.seal, [0; 32]);
+    assert_eq!(
+        endpoint.canonical_roots_digest,
+        *blake3::hash(&previous_roots).as_bytes()
+    );
+    assert_eq!(endpoint.state_root, [8; 32]);
+    assert_eq!(endpoint.receipts_root, [12; 32]);
+
+    let first_end = scan_archived_originals(
+        &store,
+        ArchivedOriginalSelection {
+            segments: 1..=1,
+            ..select()
+        },
+        checkpoint,
+        ArchivedOriginalWork {
+            physical_bytes: &mut physical_bytes,
+            frame_work: &mut budget(),
+            original_limits: LIMITS,
+        },
+        &mut ctx,
+        |_, _| Ok(()),
+    )
+    .unwrap();
+    let second_checkpoint_roots = restore_checkpoint_roots(
+        &store,
+        &root_path.0,
+        first_end.tick,
+        checkpoint_cids[1],
+        &memory,
+    );
+    let second_checkpoint = ArchivedOriginalParent {
+        checkpoint_cid: checkpoint_cids[1],
+        durable_tick: first_end.tick,
+        ledger: first_end.ledger,
+        wal_link: first_end.wal_link,
+        roots: &second_checkpoint_roots,
+        state_root: first_end.state_root,
+    };
+    let mut suffix_ticks = Vec::new();
+    let suffix = scan_archived_originals(
+        &store,
+        ArchivedOriginalSelection {
+            segments: 2..=3,
+            ..select()
+        },
+        second_checkpoint,
+        ArchivedOriginalWork {
+            physical_bytes: &mut physical_bytes,
+            frame_work: &mut budget(),
+            original_limits: LIMITS,
+        },
+        &mut ctx,
+        |original, _| {
+            suffix_ticks.push(original.metadata().tick);
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert_eq!(suffix_ticks, [3, 4]);
+    assert_eq!(suffix, endpoint);
+
+    let mut wrong_segments = manifest.segments().to_vec();
+    wrong_segments[2].end_receipts_root = [99; 32];
+    let wrong_manifest =
+        ArchiveManifestV1::new(scope.scope_digest(), [4; 32], None, wrong_segments).unwrap();
+    let wrong_cid = store
+        .persist_archive_manifest("archive", &wrong_manifest, 3, &memory)
+        .unwrap();
+    let wrong_selection = ArchivedOriginalSelection {
+        manifest_cid: wrong_cid,
+        ..select()
+    };
+    let mut provisional = 0;
+    assert!(
+        scan_archived_originals(
+            &store,
+            wrong_selection,
+            checkpoint,
+            ArchivedOriginalWork {
+                physical_bytes: &mut physical_bytes,
+                frame_work: &mut budget(),
+                original_limits: LIMITS
+            },
+            &mut ctx,
+            |_, _| {
+                provisional += 1;
+                Ok(())
+            },
+        )
+        .is_err()
+    );
+    assert_eq!(provisional, 3);
+    let foreign_roots = RootSetV1::empty("foreign-world".into(), [1; 32]).unwrap();
+    let foreign = ArchivedOriginalParent {
+        roots: &foreign_roots,
+        ..checkpoint
+    };
+    assert!(
+        scan_archived_originals(
+            &store,
+            select(),
+            foreign,
+            ArchivedOriginalWork {
+                physical_bytes: &mut physical_bytes,
+                frame_work: &mut budget(),
+                original_limits: LIMITS,
+            },
+            &mut ctx,
+            |_, _| panic!("foreign RootSet reached the consumer")
+        )
+        .is_err()
+    );
+}
