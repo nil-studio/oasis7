@@ -1,4 +1,5 @@
 //! Prepare the paid original meta progression grant or typed refusal.
+use super::super::{Admitted, Update};
 use super::{
     FrontData, TickFrame,
     agents::{AgentRows, PreparedActivityBatch, PreparedAgentMailbox, pay_lookup},
@@ -7,18 +8,20 @@ use super::{
 use crate::world::{
     gameplay_meta_admission::{Denial, Grant, Read, admit},
     paged_actions::PagedActionError,
-    paged_command_maps::{Admitted, Update},
 };
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
 };
+use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
 use oasis7_world_state::control_page_cbor::{
     ControlPageContext, DomainEventParts, OwnedTickDomainEvent, OwnedTickEnvelope,
     RejectReasonParts, TickTextList,
 };
-use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation};
-use oasis7_world_state::{gameplay_state::MetaProgressState, state::WorldState, world::governance_meta_progress::MetaProgressGrant};
+use oasis7_world_state::{
+    gameplay_state::MetaProgressState, state::WorldState,
+    world::governance_meta_publication::MetaProgressGrant,
+};
 use std::{collections::BTreeMap, mem::size_of};
 
 type Result<T> = std::result::Result<T, PagedActionError>;
@@ -47,12 +50,20 @@ struct PreparedMetaProgressRow {
 
 impl<'a> MetaProgressRows<'a> {
     pub(super) fn new(state: &'a WorldState) -> Self {
-        Self { retained: &state.meta_progress, updates: BTreeMap::new(), backing: None }
+        Self {
+            retained: &state.meta_progress,
+            updates: BTreeMap::new(),
+            backing: None,
+        }
     }
 
     fn check_pool<C: FnMut() -> bool>(&self, ctx: &mut ControlPageContext<'_, C>) -> Result<()> {
         ctx.charge_work(1, 0)?;
-        if self.backing.as_ref().is_some_and(|fee| !fee.uses_budget(ctx.memory_budget())) {
+        if self
+            .backing
+            .as_ref()
+            .is_some_and(|fee| !fee.uses_budget(ctx.memory_budget()))
+        {
             return Err(invalid());
         }
         Ok(())
@@ -72,7 +83,9 @@ impl<'a> MetaProgressRows<'a> {
         if count == 0 {
             return Ok(None);
         }
-        let bytes = count.checked_mul(size_of::<(&str, &MetaProgressState)>()).ok_or_else(invalid)?;
+        let bytes = count
+            .checked_mul(size_of::<(&str, &MetaProgressState)>())
+            .ok_or_else(invalid)?;
         if bytes > maximum {
             return Err(invalid());
         }
@@ -92,7 +105,9 @@ impl<'a> MetaProgressRows<'a> {
             ctx.charge_work(6, (key.len() as u64).saturating_mul(6))?;
             pay_lookup(self.retained.len(), key, ctx)?;
             pay_lookup(self.retained.len(), key, ctx)?;
-            if !update.fee.uses_budget(ctx.memory_budget()) || !update._key_fee.uses_budget(ctx.memory_budget()) {
+            if !update.fee.uses_budget(ctx.memory_budget())
+                || !update._key_fee.uses_budget(ctx.memory_budget())
+            {
                 return Err(invalid());
             }
             rows.push((key.as_str(), &update.value));
@@ -103,7 +118,12 @@ impl<'a> MetaProgressRows<'a> {
 
 impl PreparedMetaProgressRow {
     fn apply(self, rows: &mut MetaProgressRows<'_>, agents: &mut AgentRows<'_>) {
-        let Self { mut row, growth, activity, mailbox } = self;
+        let Self {
+            mut row,
+            growth,
+            activity,
+            mailbox,
+        } = self;
         growth.apply(&mut rows.backing);
         drop(rows.updates.remove_entry(&row.key));
         rows.updates.insert(std::mem::take(&mut row.key), row);
@@ -171,13 +191,12 @@ where
     ) -> Result<PreparedMetaProgressRow> {
         let rows = &self.meta_progress;
         rows.check_pool(ctx)?;
-        if !original.uses_budget(ctx.memory_budget()) {
-            return Err(invalid());
-        }
         pay_lookup(rows.updates.len(), grant.target, ctx)?;
         let pending = rows.updates.get(grant.target);
         let retained = if let Some(update) = pending {
-            if !update.fee.uses_budget(ctx.memory_budget()) || !update._key_fee.uses_budget(ctx.memory_budget()) {
+            if !update.fee.uses_budget(ctx.memory_budget())
+                || !update._key_fee.uses_budget(ctx.memory_budget())
+            {
                 return Err(invalid());
             }
             Some(&update.value)
@@ -188,15 +207,43 @@ where
         let now = self.clock.time();
         let row = ctx.prepare_meta_progress_row(grant, retained, now, maximum)?;
         let mut fee = ctx.memory_budget().reserve(0, MemoryClass::Ordinary)?;
-        let row = Update::new(grant.target, Admitted::new(row.transfer_into(&mut fee)?, fee), ctx)?;
-        let next_count = rows.updates.len().checked_add(usize::from(pending.is_none())).ok_or_else(invalid)?;
+        let row = Update::new(
+            grant.target,
+            Admitted::new(row.transfer_into(&mut fee)?, fee),
+            ctx,
+        )?;
+        let next_count = rows
+            .updates
+            .len()
+            .checked_add(usize::from(pending.is_none()))
+            .ok_or_else(invalid)?;
         pay_lookup(next_count, grant.target, ctx)?;
-        let growth = MapGrowth::prepare::<String, Update<MetaProgressState>, C>(next_count, rows.backing.as_ref(), ctx)?;
-        let activity = self.agents.prepare_activity_batch([grant.operator, grant.target].into_iter(), now, maximum, ctx)?;
-        let mailbox = original.value().agent_id()
-            .map(|recipient| self.agents.prepare_mailbox_data(recipient, original.value(), maximum, ctx))
-            .transpose()?.flatten();
-        Ok(PreparedMetaProgressRow { row, growth, activity, mailbox })
+        let growth = MapGrowth::prepare::<String, Update<MetaProgressState>, C>(
+            next_count,
+            rows.backing.as_ref(),
+            ctx,
+        )?;
+        let activity = self.agents.prepare_activity_batch(
+            [grant.operator, grant.target].into_iter(),
+            now,
+            maximum,
+            ctx,
+        )?;
+        let mailbox = original
+            .value()
+            .agent_id()
+            .map(|recipient| {
+                self.agents
+                    .prepare_mailbox_data(recipient, original.value(), maximum, ctx)
+            })
+            .transpose()?
+            .flatten();
+        Ok(PreparedMetaProgressRow {
+            row,
+            growth,
+            activity,
+            mailbox,
+        })
     }
 
     pub(super) fn prepare_meta_progress(
@@ -332,7 +379,10 @@ mod tests {
         const CAP: usize = 2 << 20;
         let mut world = World::new();
         for id in ["operator", "recipient"] {
-            world.state.agents.insert(id.into(), AgentCell::new(AgentState::new(id, GeoPos::new(0, 0, 0)), 0));
+            world.state.agents.insert(
+                id.into(),
+                AgentCell::new(AgentState::new(id, GeoPos::new(0, 0, 0)), 0),
+            );
         }
         let legacy = MetaProgressState {
             agent_id: "embedded-legacy-id".into(),
@@ -342,8 +392,14 @@ mod tests {
             unlocked_tiers: BTreeMap::new(),
             last_granted_at: 0,
         };
-        world.state.meta_progress.insert("recipient".into(), legacy.clone());
-        world.state.meta_progress.insert("unmodified-history".into(), legacy);
+        world
+            .state
+            .meta_progress
+            .insert("recipient".into(), legacy.clone());
+        world
+            .state
+            .meta_progress
+            .insert("unmodified-history".into(), legacy);
         for (target, points, achievement) in [
             ("recipient", 1, "milestone"),
             ("recipient", 900, "milestone"),
@@ -358,29 +414,47 @@ mod tests {
             });
         }
         let mut hot = world.clone();
-        with_frame(world, || false, |frame, memory| {
-            let now = frame.clock.time();
-            hot.state.time = now;
-            for index in 0..3 {
-                let front = frame.next_governance_front(CAP, CAP).unwrap().unwrap();
-                if index == 1 {
-                    let baseline = memory.used();
-                    let refused = frame.contribute_meta_progress(&front, None, CAP, |_, _| Ok(false)).unwrap();
-                    assert!(refused.is_none());
-                    assert_eq!(memory.used(), baseline);
-                    assert_eq!(&*frame.prefix_state_root(8 << 20).unwrap(), &hot.current_state_root_hash().unwrap());
+        with_frame(
+            world,
+            || false,
+            |frame, memory| {
+                let now = frame.clock.time();
+                hot.state.time = now;
+                for index in 0..3 {
+                    let front = frame.next_governance_front(CAP, CAP).unwrap().unwrap();
+                    if index == 1 {
+                        let baseline = memory.used();
+                        let refused = frame
+                            .contribute_meta_progress(&front, None, CAP, |_, _| Ok(false))
+                            .unwrap();
+                        assert!(refused.is_none());
+                        assert_eq!(memory.used(), baseline);
+                        assert_eq!(
+                            &*frame.prefix_state_root(8 << 20).unwrap(),
+                            &hot.current_state_root_hash().unwrap()
+                        );
+                    }
+                    let body = frame
+                        .contribute_meta_progress(&front, None, CAP, |_, _| Ok(true))
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(
+                        WorldEventBody::Domain(body.value().clone()),
+                        hot.action_to_event(&front.original).unwrap()
+                    );
+                    hot.state.apply_domain_event(body.value(), now).unwrap();
+                    hot.state.route_domain_event(body.value());
+                    assert_eq!(
+                        &*frame.prefix_state_root(8 << 20).unwrap(),
+                        &hot.current_state_root_hash().unwrap()
+                    );
                 }
-                let body = frame.contribute_meta_progress(&front, None, CAP, |_, _| Ok(true)).unwrap().unwrap();
-                assert_eq!(WorldEventBody::Domain(body.value().clone()), hot.action_to_event(&front.original).unwrap());
-                hot.state.apply_domain_event(body.value(), now).unwrap();
-                hot.state.route_domain_event(body.value());
-                assert_eq!(&*frame.prefix_state_root(8 << 20).unwrap(), &hot.current_state_root_hash().unwrap());
-            }
-            assert_eq!(frame.meta_progress.updates.len(), 2);
-            let row = &frame.meta_progress.updates["recipient"].value;
-            assert_eq!(row.agent_id, "embedded-legacy-id");
-            assert_eq!(row.track_points["track"], 1_000);
-            assert_eq!(row, &hot.state.meta_progress["recipient"]);
-        });
+                assert_eq!(frame.meta_progress.updates.len(), 2);
+                let row = &frame.meta_progress.updates["recipient"].value;
+                assert_eq!(row.agent_id, "embedded-legacy-id");
+                assert_eq!(row.track_points["track"], 1_000);
+                assert_eq!(row, &hot.state.meta_progress["recipient"]);
+            },
+        );
     }
 }
