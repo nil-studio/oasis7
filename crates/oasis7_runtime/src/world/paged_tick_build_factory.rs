@@ -2,7 +2,7 @@
 use super::agents::{AgentRows, PreparedBuildActor};
 use super::factories::FactoryRows;
 use super::materials::{MaterialRows, PreparedBuildMaterials};
-use super::rule_settlement::SettledRuleAction;
+use super::rule_settlement::{RuleActionOrigin, SettledRuleAction};
 use super::{FrontData, PublishedActionResult, TickFrame};
 use crate::world::factory_build_admission::{
     BuildRequest, PaidBuildAdmissionRead, paid_build_replay_error, prepare_paid_build_admission,
@@ -414,19 +414,18 @@ where
     }
 
     // dark: #8600
-    pub(super) fn publish_factory_build(
+    pub(super) fn publish_factory_build<'front>(
         &mut self,
         front: &FrontData,
-        settled: SettledRuleAction<'_>,
+        settled: SettledRuleAction<'front>,
         maximum: usize,
-    ) -> Result<Option<PublishedActionResult>> {
+    ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
         let selected = self.admitted_rule_action(front, &settled)?;
         let Some((body, writes)) =
             self.prepare_factory_build(selected, None, maximum, |_, _| Ok(true))?
         else {
             return Ok(None);
         };
-        drop(settled);
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
@@ -453,7 +452,10 @@ where
             let outcome = self.prepare_factory_build_rejected(front, &refusal, maximum)?;
             drop(body);
             let id = self.publish_action_outcome(front, outcome, maximum)?;
-            return Ok(Some(PublishedActionResult { id, index }));
+            return Ok(Some((
+                PublishedActionResult { id, index },
+                settled.into_origin(),
+            )));
         };
         let control = self.control;
         let agents = &mut self.agents;
@@ -484,7 +486,10 @@ where
             },
         )?;
         self.install_factory_build(writes);
-        Ok(Some(PublishedActionResult { id, index }))
+        Ok(Some((
+            PublishedActionResult { id, index },
+            settled.into_origin(),
+        )))
     }
 }
 

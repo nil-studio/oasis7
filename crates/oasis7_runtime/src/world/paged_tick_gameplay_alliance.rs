@@ -1,7 +1,9 @@
 //! Paid FormAlliance admission using the original canonical founding decision.
 use super::{
-    FrontData, PublishedActionResult, TickFrame, agents::AgentRows, alliance_rows::AllianceRows,
-    rule_settlement::SettledRuleAction,
+    FrontData, PublishedActionResult, TickFrame,
+    agents::AgentRows,
+    alliance_rows::AllianceRows,
+    rule_settlement::{RuleActionOrigin, SettledRuleAction},
 };
 use crate::world::{
     gameplay_alliance_admission::{Denial, FormRequest, Read, evaluate},
@@ -97,17 +99,16 @@ where
     }
 
     // dark: #8600
-    pub(super) fn publish_form_alliance(
+    pub(super) fn publish_form_alliance<'front>(
         &mut self,
         front: &FrontData,
-        settled: SettledRuleAction<'_>,
+        settled: SettledRuleAction<'front>,
         maximum: usize,
-    ) -> Result<Option<PublishedActionResult>> {
+    ) -> Result<Option<(PublishedActionResult, RuleActionOrigin<'front>)>> {
         let selected = self.admitted_rule_action(front, &settled)?;
         let Some(original) = self.prepare_form_alliance(selected, maximum)? else {
             return Ok(None);
         };
-        drop(settled);
         if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
             self.publish_action_outcome(front, accepted, maximum)?;
         }
@@ -139,7 +140,10 @@ where
             let outcome = self.prepare_alliance_founding_rejected(front, &refusal, maximum)?;
             drop(original);
             let id = self.publish_action_outcome(front, outcome, maximum)?;
-            return Ok(Some(PublishedActionResult { id, index }));
+            return Ok(Some((
+                PublishedActionResult { id, index },
+                settled.into_origin(),
+            )));
         };
         let (alliance, activity) = self.contribute(|ctx| {
             let alliance = self.alliances.prepare_founding(
@@ -185,7 +189,10 @@ where
         materials.apply();
         activity.apply(agents);
         alliance.apply(&mut self.alliances);
-        Ok(Some(PublishedActionResult { id, index }))
+        Ok(Some((
+            PublishedActionResult { id, index },
+            settled.into_origin(),
+        )))
     }
 }
 
@@ -338,10 +345,13 @@ mod tests {
                     let id = hot
                         .append_event(expected, Some(CausedBy::Action(front.original.id)))
                         .unwrap();
+                    let mut pending = Some(settled);
                     let published = frame
-                        .publish_form_alliance(&front, settled, MAXIMUM)
+                        .dispatch_settled_action(&front, &mut pending, MAXIMUM)
                         .unwrap()
                         .unwrap();
+                    assert!(pending.is_none());
+                    let published = published.result();
                     let events = frame
                         .commands
                         .stage

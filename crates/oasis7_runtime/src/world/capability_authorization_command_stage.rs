@@ -75,6 +75,7 @@ pub(in crate::world) mod module_rule_input;
 #[allow(dead_code)]
 #[path = "capability_authorization_module_event.rs"]
 mod module_event;
+pub(in crate::world) use module_event::MaterialTransferEventKind;
 
 // dark: #8600
 #[allow(dead_code)]
