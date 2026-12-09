@@ -832,6 +832,7 @@ class SelectionPart5(unittest.TestCase):
         archived = {
             'Cargo.toml': '[package]\nname="h2"\nversion="0.4.15"\nedition="2021"\n',
             'Cargo.lock': 'version = 4\n',
+            '.gitignore': 'target\nCargo.lock\nh2spec\n',
             'src/lib.rs': '#[cfg(test)]\nmod tests { #[test] fn original() {} }\n',
             'LICENSE': 'original license\n',
         }
@@ -876,6 +877,7 @@ class SelectionPart5(unittest.TestCase):
         self.write('Cargo.lock', lock)
         for name, contents in archived.items():
             self.write(f'{directory}/{name}', contents)
+        self.git('add', '-f', f'{directory}/Cargo.lock')
         self.write(f'{directory}/upstream-source-sha256.json', json.dumps({
             'crate': 'h2', 'version': '0.4.15', 'crate_archive_sha256': archive,
             'source': registry, 'upstream_git_revision': pin['upstream_git_revision'],
@@ -895,6 +897,8 @@ class SelectionPart5(unittest.TestCase):
 
         for target, replacement, expected in (
             (vendor_source, 'pub fn changed() {}', 'differs from the trusted pin'),
+            (f'{directory}/.gitignore', 'target\n/Cargo.lock\nh2spec\n', 'differs from the trusted pin'),
+            (f'{directory}/Cargo.lock', 'version = 3\n', 'differs from the trusted pin'),
             (f'{directory}/.cargo/config.toml', '[build]\nrustflags=["--cfg", "private"]', 'exact pristine archive'),
             (preparer_path, '# changed fixture helper\n', 'trusted baseline driver'),
             ('scripts/ci-tests.sh', driver.replace('cargo build --locked --release --manifest-path ./vendor/h2',
