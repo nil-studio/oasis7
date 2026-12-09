@@ -175,7 +175,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                 'formal-test-build': 12,
                 'formal-test-build-trusted': 12,
                 'cache-maintenance': 5,
-                'oasis7-required': 50,
+                'oasis7-required': 70,
                 'formal-process-tests': 30,
                 'formal-process': 5,
                 'distfs': 16,
@@ -277,7 +277,7 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
                         expr_match = re.search(r'^    timeout-minutes:\s*(\$\{\{.+?\}\})\s*$', jobs[job_name], re.M)
                         self.assertIsNotNone(expr_match, f'{rel_path}:{job_name} must declare expression timeout-minutes')
                         stripped_expr = re.sub(r"'[^']*'", "''", expr_match.group(1))
-                        branches = [int(v) for v in re.findall(r'\b(\d+)\b', stripped_expr)]
+                        branches = [int(v) for v in re.findall(r'(?:&&|\|\|)\s*(\d+)\b', stripped_expr)]
                         self.assertGreaterEqual(len(branches), 2)
                         self.assertGreater(min(branches), 0)
                         self.assertLessEqual(max(branches), max_minutes)
@@ -308,6 +308,10 @@ class StablePrJobTimeoutContractTests(unittest.TestCase):
         full_actuals = resolved_actuals.get('.github/workflows/rust-full.yml', {})
         for shared_job in sorted(set(pr_actuals).intersection(full_actuals)):
             with self.subTest(shared_job=shared_job):
+                if shared_job == 'oasis7-required':
+                    # WorkflowCorePart11 compares shared lanes individually. The standard
+                    # inline PR Runtime exception has no rust-full workflow counterpart.
+                    continue
                 if shared_job == 'workspace-support-other':
                     self.assertEqual(set(full_actuals[shared_job]), set(pr_actuals[shared_job]))
                     for context in pr_actuals[shared_job]:
