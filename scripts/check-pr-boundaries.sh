@@ -10,6 +10,8 @@ PR_LABELS="${PR_LABELS:-}"
 PR_AUTHOR="${PR_AUTHOR:-}"
 CLI_SLICE=""
 CLI_ALLOWED_CRATES=""
+CLI_CONTROL_PLANE_LOCK_MODE=""
+CLI_CONTROL_PLANE_LOCK_MODE_SET=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -33,8 +35,14 @@ while [[ $# -gt 0 ]]; do
       CLI_ALLOWED_CRATES="$2"
       shift 2
       ;;
+    --ci-control-plane-lock-mode)
+      [[ $# -ge 2 ]] || { echo "Missing value for --ci-control-plane-lock-mode" >&2; exit 2; }
+      CLI_CONTROL_PLANE_LOCK_MODE="$2"
+      CLI_CONTROL_PLANE_LOCK_MODE_SET=1
+      shift 2
+      ;;
     -h|--help)
-      echo "Usage: $0 [--base origin/main] [--head HEAD] [--slice Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release] [--allowed-crates crate_a,crate_b|none]"
+      echo "Usage: $0 [--base origin/main] [--head HEAD] [--slice Dark|Adapter|Cutover|Bugfix|Docs|Chore|CI-Release] [--allowed-crates crate_a,crate_b|none] [--ci-control-plane-lock-mode off|advisory|blocking]"
       exit 0
       ;;
     *)
@@ -43,6 +51,23 @@ while [[ $# -gt 0 ]]; do
       ;;
   esac
 done
+
+# Resolve beside this script so fixture repositories and arbitrary cwd work.
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/governance/pr-boundary-limits.sh"
+
+if (( CLI_CONTROL_PLANE_LOCK_MODE_SET == 1 )); then
+  CONTROL_PLANE_LOCK_MODE="$CLI_CONTROL_PLANE_LOCK_MODE"
+else
+  CONTROL_PLANE_LOCK_MODE="${OASIS7_CI_CONTROL_PLANE_LOCK_MODE:-${CI_CONTROL_PLANE_LOCK_DEFAULT_MODE:-advisory}}"
+fi
+
+case "$CONTROL_PLANE_LOCK_MODE" in
+  off|advisory|blocking) ;;
+  *)
+    echo "[ERROR] Invalid CI control-plane lock mode '${CONTROL_PLANE_LOCK_MODE}' (expected: off|advisory|blocking)." >&2
+    exit 2
+    ;;
+esac
 
 normalize_slice_name() {
   local lower
@@ -183,7 +208,7 @@ contains_cjk() {
     [[ "$hit" == "true" ]]
     return $?
   elif command -v python3 >/dev/null 2>&1; then
-    printf '%s' "$text" | python3 -c '
+    printf '%s' "$text" | python3 -I -c '
 import sys
 s = sys.stdin.buffer.read().decode("utf-8", errors="replace")
 found = any(
@@ -246,6 +271,198 @@ is_allowed_ci_release_path() {
       ;;
     *)
       return 1
+      ;;
+  esac
+}
+
+is_ci_policy_dynamic_only_change() {
+  local base_rev="$1"
+  local head_rev="$2"
+  command -v python3 >/dev/null 2>&1 || return 1
+  python3 -I -c '
+import subprocess
+import sys
+
+try:
+    import tomllib
+except ModuleNotFoundError:
+    sys.exit(1)
+
+ALLOWED_DYNAMIC_KEYS = frozenset({"routing", "package_overrides"})
+MAX_POLICY_BYTES = 1_048_576
+I64_MIN = -(1 << 63)
+I64_MAX = (1 << 63) - 1
+
+
+def _is_valid_toml_lite_value(v) -> bool:
+    t = type(v)
+    if t is str or t is bool:
+        return True
+    if t is int:
+        return I64_MIN <= v <= I64_MAX
+    if t is list:
+        return all(_is_valid_toml_lite_value(item) for item in v)
+    if t is dict:
+        return all(
+            type(k) is str and _is_valid_toml_lite_value(val)
+            for k, val in v.items()
+        )
+    return False
+
+
+def _toml_exact_equal(a, b) -> bool:
+    if type(a) is not type(b):
+        return False
+    if type(a) is dict:
+        if a.keys() != b.keys():
+            return False
+        return all(_toml_exact_equal(a[k], b[k]) for k in a)
+    if type(a) is list:
+        if len(a) != len(b):
+            return False
+        return all(_toml_exact_equal(x, y) for x, y in zip(a, b))
+    return a == b
+
+
+def _load_regular_policy_toml(rev: str) -> dict:
+    ls_proc = subprocess.run(
+        ["git", "ls-tree", "-z", rev, "--", "ci/policy.toml"],
+        check=True,
+        capture_output=True,
+    )
+    entries = [e for e in ls_proc.stdout.split(b"\x00") if e]
+    if len(entries) != 1:
+        raise ValueError("ci/policy.toml missing or ambiguous")
+    header, sep, path_bytes = entries[0].partition(b"\t")
+    if not sep or path_bytes != b"ci/policy.toml":
+        raise ValueError("unexpected ls-tree path")
+    parts = header.decode("ascii", errors="strict").split(" ")
+    if len(parts) != 3:
+        raise ValueError("unexpected ls-tree header")
+    mode, obj_type, blob_sha = parts
+    if mode != "100644" or obj_type != "blob":
+        raise ValueError("ci/policy.toml must be a 100644 regular blob")
+    blob_proc = subprocess.run(
+        ["git", "cat-file", "blob", blob_sha],
+        check=True,
+        capture_output=True,
+    )
+    if len(blob_proc.stdout) > MAX_POLICY_BYTES:
+        raise ValueError("ci/policy.toml exceeds size cap")
+    if b"\x00" in blob_proc.stdout:
+        raise ValueError("NUL byte forbidden in ci/policy.toml")
+    raw_text = blob_proc.stdout.decode("utf-8", errors="strict")
+    doc = tomllib.loads(raw_text)
+    if (
+        type(doc) is not dict
+        or "ci_version" not in doc
+        or not _is_valid_toml_lite_value(doc)
+    ):
+        raise ValueError("invalid ci/policy.toml schema or unsupported TOML scalar domain")
+    return doc
+
+
+try:
+    base_doc = _load_regular_policy_toml(sys.argv[1])
+    head_doc = _load_regular_policy_toml(sys.argv[2])
+    dynamic_changed = False
+    for key in set(base_doc.keys()) | set(head_doc.keys()):
+        if key in ALLOWED_DYNAMIC_KEYS:
+            if key in head_doc:
+                val = head_doc[key]
+                if type(val) is not dict:
+                    sys.exit(1)
+                if key == "package_overrides" and not all(
+                    type(v) is dict for v in val.values()
+                ):
+                    sys.exit(1)
+            if not _toml_exact_equal(base_doc.get(key), head_doc.get(key)):
+                dynamic_changed = True
+        else:
+            if key not in base_doc or key not in head_doc:
+                sys.exit(1)
+            if not _toml_exact_equal(base_doc[key], head_doc[key]):
+                sys.exit(1)
+    if not dynamic_changed:
+        sys.exit(1)
+except Exception:
+    sys.exit(1)
+sys.exit(0)
+' "$base_rev" "$head_rev"
+}
+
+classify_ci_control_plane_surface() {
+  local path="$1"
+  local slice_type="${2:-}"
+  case "$path" in
+    .github/workflows/rust.yml|.github/workflows/rust-full.yml)
+      echo "surface-1:generated-workflows"
+      ;;
+    third_party/oasis7-ci|third_party/oasis7-ci/*|docker/ci-base|docker/ci-base/*)
+      echo "surface-2:frozen-ci-bundle"
+      ;;
+    ci/policy.toml)
+      if is_ci_policy_dynamic_only_change "$MERGE_BASE" "$HEAD_REF"; then
+        echo ""
+      else
+        echo "surface-3:policy-static-lock"
+      fi
+      ;;
+    ci|ci/RELEASE_MANIFEST.json|ci/*)
+      echo "surface-3:policy-static-lock"
+      ;;
+    scripts/plan-rust-required-scope.py|\
+    scripts/ci-required-scope.json|\
+    scripts/cargo-dev-architecture.py|\
+    scripts/cargo-dev-architecture.json|\
+    scripts/ci-workspace-cache.py|\
+    scripts/ci-test-artifacts.py|\
+    scripts/ci-required-result.py|\
+    scripts/ci-full-result.py|\
+    scripts/ci-tests.sh|\
+    scripts/ci-python-control-contracts.py|\
+    scripts/check-ci-scope-paths.py|\
+    scripts/check-local.py|\
+    scripts/run-ci-authority-python.py|\
+    scripts/ci_engine|scripts/ci_engine/*|\
+    scripts/governance/ci_admission|scripts/governance/ci_admission/*|\
+    scripts/governance/ci_launcher|scripts/governance/ci_launcher/*|\
+    scripts/governance/ci_baseline/v0_manifest.py)
+      echo "surface-4:frozen-ci-engine-entrypoints"
+      ;;
+    scripts/check-pr-boundaries.sh|\
+    scripts/governance/pr-boundary-limits.sh|\
+    .github/workflows/pr-boundary-gate.yml)
+      echo "surface-5:boundary-gate-self"
+      ;;
+    tools/oasis7-ci|tools/oasis7-ci/*|\
+    .github/workflows|.github/workflows/*|\
+    .github/actions|.github/actions/*)
+      if [[ "$slice_type" == "Chore" ]]; then
+        echo ""
+      else
+        echo "surface-4:ci-engineering-assets"
+      fi
+      ;;
+    *)
+      echo ""
+      ;;
+  esac
+}
+
+ci_control_plane_remediation_hint() {
+  case "$1" in
+    surface-1:*|surface-2:*|surface-3:*)
+      echo "Use '[Slice: CI-Release]' or revert."
+      ;;
+    surface-4:ci-engineering-assets)
+      echo "Use '[Slice: Chore]' for CI engineering assets or revert."
+      ;;
+    surface-4:frozen-ci-engine-entrypoints|surface-5:*)
+      echo "Requires reviewed '[Slice: Chore]' with maintainer 'pr-boundary-override' or revert."
+      ;;
+    *)
+      echo "Use '[Slice: CI-Release]' or revert."
       ;;
   esac
 }
@@ -438,8 +655,6 @@ if [[ -n "${GITHUB_ACTIONS:-}" && "$SLICE_TYPE" =~ ^(Dark|Adapter|Cutover|Bugfix
   exit 1
 fi
 
-# Resolve beside this script so fixture repositories and arbitrary cwd work.
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/governance/pr-boundary-limits.sh"
 case "$SLICE_TYPE" in
   Dark)       MAX_LOC="$MAX_LOC_DARK" ;;
   Adapter)    MAX_LOC="$MAX_LOC_ADAPTER" ;;
@@ -498,6 +713,8 @@ fi
 # 3. Scan Changed Paths (core.quotePath=false + -z + --no-renames prevents C-quote & rename bypasses)
 WORKSPACE_TOOL_MEMBERS="$(load_workspace_tool_members)"
 CHANGED_FILES_COUNT=0
+CI_CONTROL_PLANE_ADVISORY_COUNT=0
+CI_CONTROL_PLANE_LOCK_FAILED=0
 TOUCHED_CRATES=()
 while IFS= read -r -d '' path; do
   [[ -z "$path" ]] && continue
@@ -507,9 +724,24 @@ while IFS= read -r -d '' path; do
       echo "[FAIL] [Slice: CI-Release] cannot modify path outside release whitelist ('$path')." >&2
       exit 1
     fi
-  elif [[ "$path" == "third_party" || "$path" == third_party/* ]]; then
-    echo "[FAIL] 'third_party/' is read-only ('$path'). Revert or request maintainer 'pr-boundary-override'." >&2
-    exit 1
+  else
+    if [[ "$CONTROL_PLANE_LOCK_MODE" != "off" ]]; then
+      ci_surface="$(classify_ci_control_plane_surface "$path" "$SLICE_TYPE")"
+      if [[ -n "$ci_surface" ]]; then
+        if [[ "$CONTROL_PLANE_LOCK_MODE" == "advisory" ]]; then
+          CI_CONTROL_PLANE_ADVISORY_COUNT=$((CI_CONTROL_PLANE_ADVISORY_COUNT + 1))
+          echo "[ADVISORY][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice '${SLICE_TYPE}' modified '${ci_surface}' ('${path}'); allowed during Phase 4 Step 4.1 advisory observation."
+        elif [[ "$CONTROL_PLANE_LOCK_MODE" == "blocking" ]]; then
+          ci_remediation="$(ci_control_plane_remediation_hint "$ci_surface")"
+          echo "[FAIL][CI-CONTROL-PLANE-LOCK] Non-CI-Release slice '${SLICE_TYPE}' cannot modify locked CI control-plane '${ci_surface}' ('${path}'). ${ci_remediation}" >&2
+          CI_CONTROL_PLANE_LOCK_FAILED=1
+        fi
+      fi
+    fi
+    if [[ "$path" == "third_party" || "$path" == third_party/* ]]; then
+      echo "[FAIL] 'third_party/' is read-only ('$path'). Revert or request maintainer 'pr-boundary-override'." >&2
+      exit 1
+    fi
   fi
   if [[ "$SLICE_TYPE" == "Docs" ]]; then
     if [[ "$path" == crates/* ]]; then
@@ -529,7 +761,7 @@ while IFS= read -r -d '' path; do
   elif [[ "$path" =~ ^tools/([^/]+)/ ]]; then
     candidate_tool="${BASH_REMATCH[1]}"
     if [[ "$WORKSPACE_TOOL_MEMBERS" == "__no_manifest__" ]]; then
-      if [[ "$candidate_tool" != "oasis7-command-center" ]] \
+      if [[ "$candidate_tool" != "oasis7-command-center" && "$candidate_tool" != "oasis7-ci" ]] \
         && (git cat-file -e "${HEAD_REF}:tools/${candidate_tool}/Cargo.toml" 2>/dev/null \
             || git cat-file -e "${MERGE_BASE}:tools/${candidate_tool}/Cargo.toml" 2>/dev/null); then
         crate_name="$candidate_tool"
@@ -551,6 +783,10 @@ while IFS= read -r -d '' path; do
     fi
   fi
 done < <(git -c core.quotePath=false diff --name-only --no-renames -z "${MERGE_BASE}...${HEAD_REF}")
+
+if (( CI_CONTROL_PLANE_LOCK_FAILED != 0 )); then
+  exit 1
+fi
 
 # Zero-Diff Contract Draft PR Short-Circuit (Empty Commit Scope-Lock Mode)
 if (( CHANGED_FILES_COUNT == 0 )); then
@@ -657,6 +893,7 @@ echo "  Allowed Crates  : ${ALLOWED_CRATES_RAW:-<unconstrained-local>}"
 echo "  Commits Behind  : ${BEHIND_COUNT} (warn > ${WARN_BEHIND_COMMITS}, strong warn > ${STRONG_WARN_BEHIND_COMMITS}; advisory only)"
 echo "  Effective Churn : ${TOTAL_CHURN} lines (+${TOTAL_ADDED} / -${TOTAL_DELETED}, limit <= ${MAX_LOC})"
 echo "  Touched Crates  : ${CRATE_COUNT} (limit <= ${MAX_CRATES}) ->${RING_SUMMARY:- none}"
+echo "  CI Lock Mode    : ${CONTROL_PLANE_LOCK_MODE} (advisories: ${CI_CONTROL_PLANE_ADVISORY_COUNT})"
 
 if (( TOTAL_CHURN > MAX_LOC )); then
   echo "[FAIL] Effective line churn (${TOTAL_CHURN}) exceeds '${SLICE_TYPE}' cap (${MAX_LOC})." >&2

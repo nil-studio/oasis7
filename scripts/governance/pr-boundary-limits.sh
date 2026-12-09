@@ -23,3 +23,8 @@ MAX_LOC_BUGFIX="${MAX_LOC_BUGFIX:-2000}"
 MAX_LOC_CHORE="${MAX_LOC_CHORE:-4800}"
 # CI-Release：独立基础包版本化发布/回滚原子切换切片上限。
 MAX_LOC_CI_RELEASE="${MAX_LOC_CI_RELEASE:-4800}"
+
+# Phase 4 Step 4.1 -> Step 4.2 五类 CI 控制面只读锁单行切流开关（"off" | "advisory" | "blocking"）。
+# Step 4.1 强制锁定为 "advisory"（仅输出 [ADVISORY][CI-CONTROL-PLANE-LOCK] 诊断，不阻断任何非 CI-Release PR）；
+# 待离线回灌、Hosted 终验与 Advisory 试运行零误拦确认后，由独立 Step 4.2 Cutover PR 单行切为 "blocking"。
+CI_CONTROL_PLANE_LOCK_DEFAULT_MODE="advisory"
