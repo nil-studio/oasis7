@@ -152,9 +152,7 @@ impl Codec<'_> for SessionId {
 
     fn read(r: &mut Reader<'_>) -> Result<Self, InvalidMessage> {
         let len = u8::read(r)? as usize;
-        if len > 32 {
-            return Err(InvalidMessage::TrailingData("SessionID"));
-        }
+        Self::check_len(len)?;
 
         let Some(bytes) = r.take(len) else {
             return Err(InvalidMessage::MissingData("SessionID"));
@@ -167,6 +165,13 @@ impl Codec<'_> for SessionId {
 }
 
 impl SessionId {
+    fn check_len(len: usize) -> Result<(), InvalidMessage> {
+        if len > 32 {
+            return Err(InvalidMessage::TrailingData("SessionID"));
+        }
+        Ok(())
+    }
+
     pub(crate) fn random(secure_random: &dyn SecureRandom) -> Result<Self, rand::GetRandomFailed> {
         let mut data = [0u8; 32];
         secure_random.fill(&mut data)?;
@@ -1401,13 +1406,20 @@ impl Codec<'_> for ClientHelloPayload {
     }
 
     fn read(r: &mut Reader<'_>) -> Result<Self, InvalidMessage> {
+        let mut prefix = ClientHelloPrefixDecoder::new(r.left());
+        let mut offers = AllClientHelloOffers::default();
+        let remaining = prefix
+            .push(r.rest(), &mut offers)?
+            .ok_or_else(|| prefix.incomplete_error())?;
+        let legacy = prefix.legacy_fields()?;
+        let mut r = Reader::init(remaining);
         let ret = Self {
-            client_version: ProtocolVersion::read(r)?,
-            random: Random::read(r)?,
-            session_id: SessionId::read(r)?,
-            cipher_suites: Vec::read(r)?,
-            compression_methods: Vec::read(r)?,
-            extensions: Box::new(ClientExtensions::read(r)?.into_owned()),
+            client_version: legacy.version,
+            random: legacy.random,
+            session_id: legacy.session_id,
+            cipher_suites: offers.ciphers,
+            compression_methods: offers.compressions,
+            extensions: Box::new(ClientExtensions::read(&mut r)?.into_owned()),
         };
 
         match r.any_left() {
@@ -1442,6 +1454,341 @@ impl TlsListElement for Compression {
     const SIZE_LEN: ListLength = ListLength::NonZeroU8 {
         empty_error: InvalidMessage::IllegalEmptyList("Compressions"),
     };
+}
+
+/// Offsets of the session id length and the bytes preceding the offer lists.
+const CLIENT_HELLO_SESSION_ID_LEN_OFFSET: usize = 2 + 32;
+const CLIENT_HELLO_LEGACY_START_BYTES: usize = CLIENT_HELLO_SESSION_ID_LEN_OFFSET + 1;
+
+struct ClientHelloLegacyFields {
+    version: ProtocolVersion,
+    random: Random,
+    session_id: SessionId,
+}
+
+impl ClientHelloLegacyFields {
+    fn read(encoded: &[u8]) -> Result<Self, InvalidMessage> {
+        let mut reader = Reader::init(encoded);
+        Ok(Self {
+            version: ProtocolVersion::read(&mut reader)?,
+            random: Random::read(&mut reader)?,
+            session_id: SessionId::read(&mut reader)?,
+        })
+    }
+}
+
+trait ClientHelloOfferSink {
+    fn cipher(&mut self, suite: CipherSuite);
+    fn compression(&mut self, compression: Compression);
+}
+
+#[derive(Default)]
+struct AllClientHelloOffers {
+    ciphers: Vec<CipherSuite>,
+    compressions: Vec<Compression>,
+}
+
+impl ClientHelloOfferSink for AllClientHelloOffers {
+    fn cipher(&mut self, suite: CipherSuite) {
+        self.ciphers.push(suite);
+    }
+
+    fn compression(&mut self, compression: Compression) {
+        self.compressions.push(compression);
+    }
+}
+
+struct ClientHelloPrefixDecoder {
+    state: ClientHelloPrefixState,
+    remaining_body: usize,
+    legacy: [u8; CLIENT_HELLO_LEGACY_START_BYTES + 32],
+}
+
+enum ClientHelloPrefixState {
+    Legacy(usize),
+    CipherLength(Option<u8>),
+    Ciphers { remaining: usize, first: Option<u8> },
+    CompressionLength,
+    Compressions(usize),
+    Extensions,
+}
+
+impl ClientHelloPrefixDecoder {
+    fn new(body_len: usize) -> Self {
+        Self {
+            state: ClientHelloPrefixState::Legacy(0),
+            remaining_body: body_len,
+            legacy: [0; CLIENT_HELLO_LEGACY_START_BYTES + 32],
+        }
+    }
+
+    fn push<'a>(
+        &mut self,
+        mut input: &'a [u8],
+        offers: &mut impl ClientHelloOfferSink,
+    ) -> Result<Option<&'a [u8]>, InvalidMessage> {
+        use ClientHelloPrefixState::*;
+        let outside_chunk = self
+            .remaining_body
+            .checked_sub(input.len())
+            .ok_or(InvalidMessage::TrailingData("ClientHelloPayload"))?;
+
+        loop {
+            match self.state {
+                Legacy(mut filled) => {
+                    if filled < CLIENT_HELLO_LEGACY_START_BYTES {
+                        filled += copy_hello_prefix(
+                            &mut self.legacy[filled..CLIENT_HELLO_LEGACY_START_BYTES],
+                            &mut input,
+                        );
+                        if filled < CLIENT_HELLO_LEGACY_START_BYTES {
+                            self.state = Legacy(filled);
+                            break;
+                        }
+                    }
+                    let session_len = usize::from(self.legacy[CLIENT_HELLO_SESSION_ID_LEN_OFFSET]);
+                    SessionId::check_len(session_len)?;
+                    let end = CLIENT_HELLO_LEGACY_START_BYTES + session_len;
+                    filled += copy_hello_prefix(&mut self.legacy[filled..end], &mut input);
+                    if filled < end {
+                        self.state = Legacy(filled);
+                        break;
+                    }
+                    self.state = CipherLength(None);
+                }
+                CipherLength(first) => {
+                    let first = match first.or_else(|| take_hello_octet(&mut input)) {
+                        Some(first) => first,
+                        None => break,
+                    };
+                    let Some(second) = take_hello_octet(&mut input) else {
+                        self.state = CipherLength(Some(first));
+                        break;
+                    };
+                    let length = CipherSuite::SIZE_LEN.read(&mut Reader::init(&[first, second]))?;
+                    self.state = Ciphers {
+                        remaining: checked_hello_list_len(length, outside_chunk + input.len())?,
+                        first: None,
+                    };
+                }
+                Ciphers {
+                    remaining,
+                    mut first,
+                } => {
+                    let (chunk, rest) = input.split_at(remaining.min(input.len()));
+                    input = rest;
+                    for &octet in chunk {
+                        if let Some(first) = first.take() {
+                            offers.cipher(CipherSuite::from(u16::from_be_bytes([first, octet])));
+                        } else {
+                            first = Some(octet);
+                        }
+                    }
+                    let remaining = remaining - chunk.len();
+                    if remaining != 0 {
+                        self.state = Ciphers { remaining, first };
+                        break;
+                    }
+                    if let Some(octet) = first {
+                        CipherSuite::read_bytes(&[octet])?;
+                    }
+                    self.state = CompressionLength;
+                }
+                CompressionLength => {
+                    let Some(length) = take_hello_octet(&mut input) else {
+                        break;
+                    };
+                    let length = Compression::SIZE_LEN.read(&mut Reader::init(&[length]))?;
+                    self.state =
+                        Compressions(checked_hello_list_len(length, outside_chunk + input.len())?);
+                }
+                Compressions(remaining) => {
+                    let (chunk, rest) = input.split_at(remaining.min(input.len()));
+                    input = rest;
+                    for &octet in chunk {
+                        offers.compression(Compression::from(octet));
+                    }
+                    let remaining = remaining - chunk.len();
+                    if remaining != 0 {
+                        self.state = Compressions(remaining);
+                        break;
+                    }
+                    self.state = Extensions;
+                }
+                Extensions => {
+                    self.remaining_body = outside_chunk;
+                    return Ok(Some(input));
+                }
+            }
+        }
+        self.remaining_body = outside_chunk;
+        Ok(None)
+    }
+
+    fn legacy_fields(&self) -> Result<ClientHelloLegacyFields, InvalidMessage> {
+        ClientHelloLegacyFields::read(&self.legacy)
+    }
+
+    fn incomplete_error(&self) -> InvalidMessage {
+        use ClientHelloPrefixState::*;
+        match self.state {
+            Legacy(filled) => ClientHelloLegacyFields::read(&self.legacy[..filled])
+                .err()
+                .unwrap_or(InvalidMessage::MessageTooShort),
+            CipherLength(_) => InvalidMessage::MissingData("u16"),
+            CompressionLength => InvalidMessage::MissingData("u8"),
+            Ciphers { .. } | Compressions(_) | Extensions => InvalidMessage::MessageTooShort,
+        }
+    }
+}
+
+fn copy_hello_prefix(destination: &mut [u8], input: &mut &[u8]) -> usize {
+    let count = destination.len().min(input.len());
+    let (prefix, rest) = input.split_at(count);
+    destination[..count].copy_from_slice(prefix);
+    *input = rest;
+    count
+}
+
+fn take_hello_octet(input: &mut &[u8]) -> Option<u8> {
+    let (&octet, rest) = input.split_first()?;
+    *input = rest;
+    Some(octet)
+}
+
+fn checked_hello_list_len(length: usize, available_body: usize) -> Result<usize, InvalidMessage> {
+    if length > available_body {
+        return Err(InvalidMessage::MessageTooShort);
+    }
+    Ok(length)
+}
+
+#[cfg(feature = "ring")]
+#[derive(Default)]
+struct RingClientHelloOffers {
+    first_suite_offers: [u16; crate::crypto::ring::ALL_CIPHER_SUITES.len()],
+    cipher_count: u16,
+    compression_count: u8,
+    has_null_compression: bool,
+}
+
+#[cfg(feature = "ring")]
+impl ClientHelloOfferSink for RingClientHelloOffers {
+    fn cipher(&mut self, suite: CipherSuite) {
+        self.cipher_count += 1;
+        if let Some(position) = ring_tls13_suite_position(suite)
+            .filter(|position| self.first_suite_offers[*position] == 0)
+        {
+            self.first_suite_offers[position] = self.cipher_count;
+        }
+    }
+
+    fn compression(&mut self, compression: Compression) {
+        self.compression_count += 1;
+        self.has_null_compression |= compression == Compression::Null;
+    }
+}
+
+#[cfg(feature = "ring")]
+fn ring_tls13_suite_position(offered: CipherSuite) -> Option<usize> {
+    crate::crypto::ring::ALL_CIPHER_SUITES
+        .iter()
+        .position(|suite| {
+            suite.version().version == ProtocolVersion::TLSv1_3 && suite.suite() == offered
+        })
+}
+
+/// Incrementally decodes the prefix of a framed ClientHello for the stock Ring TLS 1.3 profile.
+///
+/// The decoder retains the fixed legacy fields and the first position of each supported
+/// Ring TLS 1.3 offer. The extensions and handshake policy are handled by the caller.
+#[cfg(feature = "ring")]
+pub struct RingClientHelloPrefix {
+    decoder: Result<ClientHelloPrefixDecoder, InvalidMessage>,
+    offers: RingClientHelloOffers,
+}
+
+#[cfg(feature = "ring")]
+impl RingClientHelloPrefix {
+    /// Creates a decoder for the body length declared by the handshake framer.
+    pub fn new(body_len: u16) -> Self {
+        Self {
+            decoder: Ok(ClientHelloPrefixDecoder::new(usize::from(body_len))),
+            offers: RingClientHelloOffers::default(),
+        }
+    }
+
+    /// Consumes the next body fragment and returns the bytes starting at the extensions.
+    ///
+    /// A result of `None` means the prefix needs more fragments. A result of `Some` ends
+    /// prefix decoding; call [`Self::finish`] and pass the returned slice to the extension parser.
+    /// A decoding error is terminal and is returned by later calls.
+    pub fn push<'a>(&mut self, input: &'a [u8]) -> Result<Option<&'a [u8]>, InvalidMessage> {
+        let result = self
+            .decoder
+            .as_mut()
+            .map_err(|error| *error)?
+            .push(input, &mut self.offers);
+        if let Err(error) = result {
+            self.decoder = Err(error);
+        }
+        result
+    }
+
+    /// Returns the prefix fields or the error from an invalid or incomplete prefix.
+    pub fn finish(self) -> Result<RingClientHelloPrefixFields, InvalidMessage> {
+        let decoder = self.decoder?;
+        match decoder.state {
+            ClientHelloPrefixState::Extensions => Ok(RingClientHelloPrefixFields {
+                legacy: decoder.legacy_fields()?,
+                offers: self.offers,
+            }),
+            _ => Err(decoder.incomplete_error()),
+        }
+    }
+}
+
+/// Legacy fields and compact offers from a ClientHello for the stock Ring TLS 1.3 profile.
+#[cfg(feature = "ring")]
+pub struct RingClientHelloPrefixFields {
+    legacy: ClientHelloLegacyFields,
+    offers: RingClientHelloOffers,
+}
+
+#[cfg(feature = "ring")]
+impl RingClientHelloPrefixFields {
+    /// The legacy version field from the handshake body.
+    pub fn legacy_version(&self) -> ProtocolVersion {
+        self.legacy.version
+    }
+
+    /// The 32-byte ClientHello random from the wire.
+    pub fn random(&self) -> &[u8; 32] {
+        &self.legacy.random.0
+    }
+
+    /// The full legacy session ID, including the valid empty case.
+    pub fn legacy_session_id(&self) -> &[u8] {
+        self.legacy.session_id.as_ref()
+    }
+
+    /// The zero-based position of a supported suite's first offer in the original list.
+    pub fn first_suite_offer(&self, suite: CipherSuite) -> Option<usize> {
+        let position = ring_tls13_suite_position(suite)?;
+        self.offers.first_suite_offers[position]
+            .checked_sub(1)
+            .map(usize::from)
+    }
+
+    /// The advertised number of compression methods, including unknown values.
+    pub fn compression_count(&self) -> u8 {
+        self.offers.compression_count
+    }
+
+    /// Whether the client offered the null compression method.
+    pub fn offers_null_compression(&self) -> bool {
+        self.offers.has_null_compression
+    }
 }
 
 /// draft-ietf-tls-esni-17: `ExtensionType OuterExtensions<2..254>;`
@@ -3215,6 +3562,178 @@ fn low_quality_integer_hash(mut x: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "ring")]
+    fn bounded_client_hello_prefix(
+        body: &[u8],
+        chunk_size: usize,
+    ) -> Result<(RingClientHelloPrefixFields, &[u8]), InvalidMessage> {
+        let mut decoder = RingClientHelloPrefix::new(body.len().try_into().unwrap());
+        for (offset, chunk) in body.chunks(chunk_size).enumerate() {
+            if let Some(rest) = decoder.push(chunk)? {
+                let extension_start = offset * chunk_size + chunk.len() - rest.len();
+                return Ok((decoder.finish()?, &body[extension_start..]));
+            }
+        }
+        decoder.finish().map(|fields| (fields, &body[body.len()..]))
+    }
+
+    #[cfg(feature = "ring")]
+    fn original_client_hello_prefix(
+        r: &mut Reader<'_>,
+    ) -> Result<(ClientHelloLegacyFields, Vec<CipherSuite>, Vec<Compression>), InvalidMessage> {
+        Ok((
+            ClientHelloLegacyFields {
+                version: ProtocolVersion::read(r)?,
+                random: Random::read(r)?,
+                session_id: SessionId::read(r)?,
+            },
+            Vec::read(r)?,
+            Vec::read(r)?,
+        ))
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn malformed_fragment_keeps_its_original_prefix_error() {
+        let mut body = [0; CLIENT_HELLO_LEGACY_START_BYTES + 5];
+        body[CLIENT_HELLO_LEGACY_START_BYTES..].copy_from_slice(&[0, 3, 0x13, 1, 0xff]);
+        let (prefix, offers) = body.split_at(CLIENT_HELLO_LEGACY_START_BYTES + 2);
+        let mut decoder = RingClientHelloPrefix::new(body.len().try_into().unwrap());
+        ::core::assert_eq!(decoder.push(prefix), Ok(None));
+        let error = decoder.push(offers).unwrap_err();
+        ::core::assert_eq!(error, InvalidMessage::MissingData("CipherSuite"));
+        ::core::assert_eq!(decoder.push(offers), Err(error));
+        ::core::assert_eq!(decoder.push(&[]), Err(error));
+        ::core::assert_eq!(decoder.finish().err(), Some(error));
+    }
+
+    #[cfg(all(feature = "ring", feature = "std"))]
+    #[test]
+    fn client_hello_prefix_matches_the_original_codec_on_a_real_ring_client() {
+        let config = crate::ClientConfig::builder_with_provider(Arc::new(
+            crate::crypto::ring::default_provider(),
+        ))
+        .with_protocol_versions(&[&crate::version::TLS13])
+        .unwrap()
+        .with_root_certificates(crate::RootCertStore::empty())
+        .with_no_client_auth();
+        let mut client =
+            crate::ClientConnection::new(Arc::new(config), "localhost".try_into().unwrap())
+                .unwrap();
+        let mut wire = Vec::new();
+        client.write_tls(&mut wire).unwrap();
+        let wire_len = crate::unbuffered::record_wire_len(&wire).unwrap().unwrap();
+        ::core::assert_eq!(wire_len, wire.len());
+        let body = &wire[crate::unbuffered::TLS_RECORD_HEADER_BYTES + 4..];
+        let mut original = Reader::init(body);
+        let (legacy, ciphers, compressions) = original_client_hello_prefix(&mut original).unwrap();
+        let prefix_len = original.used();
+        let extensions = original.rest();
+        let full = ClientHelloPayload::read_bytes(body).unwrap();
+        ::core::assert_eq!(full.cipher_suites, ciphers);
+        ::core::assert_eq!(full.compression_methods, compressions);
+
+        for size in 1..=prefix_len + 1 {
+            let (bounded, rest) = bounded_client_hello_prefix(body, size).unwrap();
+            ::core::assert!(core::ptr::eq(rest, extensions));
+            ::core::assert_eq!(bounded.legacy_version(), legacy.version);
+            ::core::assert_eq!(bounded.random(), &legacy.random.0);
+            ::core::assert_eq!(bounded.legacy_session_id(), legacy.session_id.as_ref());
+            ::core::assert_eq!(usize::from(bounded.compression_count()), compressions.len());
+            ::core::assert_eq!(
+                bounded.offers_null_compression(),
+                compressions.contains(&Compression::Null)
+            );
+            for suite in crate::crypto::ring::ALL_CIPHER_SUITES {
+                let expected = (suite.version().version == ProtocolVersion::TLSv1_3)
+                    .then(|| ciphers.iter().position(|value| *value == suite.suite()))
+                    .flatten();
+                ::core::assert_eq!(bounded.first_suite_offer(suite.suite()), expected);
+            }
+        }
+        for length in 0..prefix_len {
+            let expected = original_client_hello_prefix(&mut Reader::init(&body[..length])).err();
+            ::core::assert!(expected.is_some());
+            ::core::assert_eq!(
+                bounded_client_hello_prefix(&body[..length], 1).err(),
+                expected
+            );
+            ::core::assert_eq!(
+                ClientHelloPayload::read_bytes(&body[..length]).err(),
+                expected
+            );
+        }
+    }
+
+    #[cfg(feature = "ring")]
+    #[test]
+    fn client_hello_prefix_preserves_frame_errors_and_large_offer_sets() {
+        let mut body = Vec::from([0x03, 0x03]);
+        body.extend_from_slice(&[0x37; 32]);
+        body.push(0);
+        let legacy = body.clone();
+        for (malformed, expected) in [
+            (
+                &[0, 0][..],
+                InvalidMessage::IllegalEmptyList("CipherSuites"),
+            ),
+            (&[0, 3, 0x13, 0x02][..], InvalidMessage::MessageTooShort),
+            (
+                &[0, 3, 0x13, 0x02, 0xff][..],
+                InvalidMessage::MissingData("CipherSuite"),
+            ),
+            (
+                &[0, 2, 0x13, 0x02, 0][..],
+                InvalidMessage::IllegalEmptyList("Compressions"),
+            ),
+            (
+                &[0, 2, 0x13, 0x02, 2, 1][..],
+                InvalidMessage::MessageTooShort,
+            ),
+        ] {
+            let mut input = legacy.clone();
+            input.extend_from_slice(malformed);
+            ::core::assert_eq!(
+                original_client_hello_prefix(&mut Reader::init(&input)).err(),
+                Some(expected)
+            );
+            ::core::assert_eq!(bounded_client_hello_prefix(&input, 1).err(), Some(expected));
+        }
+        let mut overlong_session_id = legacy;
+        overlong_session_id[CLIENT_HELLO_SESSION_ID_LEN_OFFSET] = 33;
+        ::core::assert_eq!(
+            bounded_client_hello_prefix(&overlong_session_id, 3).err(),
+            Some(InvalidMessage::TrailingData("SessionID"))
+        );
+
+        body.extend_from_slice(&65_000u16.to_be_bytes());
+        for offer in 0..32_496 {
+            body.extend_from_slice(&[0xfe, (offer % 256) as u8]);
+        }
+        body.extend_from_slice(&[0x13, 0x02, 0x13, 0x01, 0x13, 0x02, 0xfe, 0xee]);
+        body.push(255);
+        body.extend_from_slice(&[0xff; 254]);
+        body.push(0);
+        body.extend_from_slice(&[0, 0]);
+        let (fields, extensions) = bounded_client_hello_prefix(&body, 37).unwrap();
+        ::core::assert_eq!(fields.legacy_session_id(), &[]);
+        ::core::assert_eq!(
+            fields.first_suite_offer(CipherSuite::TLS13_AES_256_GCM_SHA384),
+            Some(32_496)
+        );
+        ::core::assert_eq!(
+            fields.first_suite_offer(CipherSuite::TLS13_AES_128_GCM_SHA256),
+            Some(32_497)
+        );
+        ::core::assert_eq!(
+            fields.first_suite_offer(CipherSuite::TLS13_CHACHA20_POLY1305_SHA256),
+            None
+        );
+        ::core::assert_eq!(fields.compression_count(), 255);
+        ::core::assert!(fields.offers_null_compression());
+        ::core::assert_eq!(extensions, &[0, 0]);
+    }
 
     #[test]
     fn test_ech_config_dupe_exts() {

@@ -540,6 +540,9 @@ pub mod unbuffered {
         WriteTraffic,
     };
     pub use crate::msgs::deframer::{TLS_RECORD_HEADER_BYTES, record_wire_len};
+    #[cfg(feature = "ring")]
+    // dark: #8602, wire streamed ClientHello input through the native Gateway.
+    pub use crate::msgs::handshake::{RingClientHelloPrefix, RingClientHelloPrefixFields};
 }
 
 // The public interface is:
