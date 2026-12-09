@@ -159,6 +159,37 @@ impl CognitionJournalDigestMapBuilderV1 {
         })
     }
 
+    /// Prepare the accepted successor while keeping the previous map intact.
+    /// The caller must still prove the successor locator root is an append of
+    /// the old one and verify the new native flat head before exposing reads.
+    pub fn append_after_acceptance(
+        map: &ReservedValue<CognitionJournalDigestMapV1>,
+        request: CognitionJournalDigestMapSuccessorV1<'_>,
+        memory: &MemoryBudget,
+        work: &mut CognitionJournalDigestMapWorkV1,
+        mut cancelled: impl FnMut() -> bool,
+    ) -> Result<Self, ValueTreeError> {
+        work.cell()?;
+        if cancelled() {
+            return Err(ValueTreeError::Cancelled);
+        }
+        let charge = memory.reserve(OWNER_BYTES, MemoryClass::Ordinary)?;
+        let cut = qualify_digest_map_successor(map, request, memory, &mut cancelled)?;
+        let next = map.cut.locator.records;
+        if cut.locator.records <= next {
+            return Err(invalid());
+        }
+        let tail = map.cut.tail;
+        let root = map.root.clone();
+        Ok(Self {
+            charge,
+            map: CognitionJournalDigestMapV1 { cut, root },
+            next,
+            tail,
+            failed: false,
+        })
+    }
+
     pub fn push<M, R, E, C, W, D>(
         &mut self,
         original: &ReservedValue<IndexedCognitionOriginalV1>,
@@ -306,12 +337,14 @@ impl CognitionJournalDigestMapV1 {
     }
 }
 
-pub struct CognitionUnchangedJournalDigestMapV1<'a> {
+pub struct CognitionJournalDigestMapSuccessorV1<'a> {
     pub before: &'a ReservedValue<AcceptedCognitionHistoryViewV1>,
     pub after: &'a ReservedValue<AcceptedCognitionHistoryViewV1>,
     pub after_parent: &'a ReservedValue<CognitionJournalAppendParentV2<'a>>,
     pub extension: &'a ReservedValue<VerifiedFactHistoryExtensionV1>,
 }
+
+pub type CognitionUnchangedJournalDigestMapV1<'a> = CognitionJournalDigestMapSuccessorV1<'a>;
 
 /// Create another retained owner only for the direct authenticated successor
 /// whose accepted Journal locator/root and native head stayed exactly equal.
@@ -324,6 +357,29 @@ pub fn carry_unchanged_cognition_journal_digest_map_v1(
     mut cancelled: impl FnMut() -> bool,
 ) -> Result<ReservedValue<CognitionJournalDigestMapV1>, ValueTreeError> {
     work.cell()?;
+    if cancelled() {
+        return Err(ValueTreeError::Cancelled);
+    }
+    let charge = memory.reserve(OWNER_BYTES, MemoryClass::Ordinary)?;
+    let successor = qualify_digest_map_successor(map, request, memory, &mut cancelled)?;
+    if map.cut.locator != successor.locator
+        || map.cut.native != successor.native
+        || map.cut.tail != successor.tail
+    {
+        return Err(invalid());
+    }
+    Ok(charge.retain(CognitionJournalDigestMapV1 {
+        cut: successor,
+        root: map.root.clone(),
+    }))
+}
+
+fn qualify_digest_map_successor(
+    map: &ReservedValue<CognitionJournalDigestMapV1>,
+    request: CognitionJournalDigestMapSuccessorV1<'_>,
+    memory: &MemoryBudget,
+    cancelled: &mut impl FnMut() -> bool,
+) -> Result<DigestCut, ValueTreeError> {
     if cancelled() {
         return Err(ValueTreeError::Cancelled);
     }
@@ -342,29 +398,22 @@ pub fn carry_unchanged_cognition_journal_digest_map_v1(
         before.occurrence(),
         request.extension,
         memory,
-        &mut cancelled,
+        &mut *cancelled,
     )
     .map_err(|error| match error {
         CoreError::Cancelled => ValueTreeError::Cancelled,
         CoreError::Execution(ExecutionError::Memory(error)) => ValueTreeError::Memory(error),
         _ => invalid(),
     })?;
-    let charge = memory.reserve(OWNER_BYTES, MemoryClass::Ordinary)?;
     let successor = DigestCut::bind(request.after_parent, after, memory)?;
     if inherited.head_record_id() != successor.head
         || inherited.head_body_id() != successor.body
         || inherited.roots_id() != successor.roots
-        || map.cut.locator != successor.locator
-        || map.cut.native != successor.native
-        || map.cut.tail != successor.tail
     {
         return Err(invalid());
     }
     if cancelled() {
         return Err(ValueTreeError::Cancelled);
     }
-    Ok(charge.retain(CognitionJournalDigestMapV1 {
-        cut: successor,
-        root: map.root.clone(),
-    }))
+    Ok(successor)
 }
