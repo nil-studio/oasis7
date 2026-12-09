@@ -144,19 +144,17 @@ impl LocalCasStore {
         let mut chunk_buffer = buffer(chunk_buffer_len)?;
 
         destination.rewind()?;
-        let restored =
-            self.write_checkpoint_chunks(&manifest, &mut chunk_buffer, destination, memory);
-        match restored {
-            Ok(blake3) => {
+        let restored = self
+            .write_checkpoint_chunks(&manifest, &mut chunk_buffer, destination, memory)
+            .and_then(|blake3| {
                 destination.rewind()?;
                 Ok(RestoredCheckpoint { byte_len, blake3 })
-            }
-            Err(error) => {
-                destination.set_len(0)?;
-                destination.rewind()?;
-                Err(error)
-            }
+            });
+        if restored.is_err() {
+            destination.set_len(0)?;
+            destination.rewind()?;
         }
+        restored
     }
 
     fn write_checkpoint_chunks(
