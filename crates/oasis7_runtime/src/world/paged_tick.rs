@@ -105,6 +105,8 @@ mod starter_claims;
 mod stage_s1_authority;
 #[path = "paged_tick_threat_heatmap.rs"]
 mod threat_heatmap;
+#[path = "paged_tick_state_root.rs"]
+mod state_root;
 
 struct FrontData {
     original: ReservedValue<ActionEnvelope>,
