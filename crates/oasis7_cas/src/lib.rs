@@ -27,6 +27,7 @@ pub use local_blob_codec::{BlobReadReceipt, decode_local_blob_into, decode_local
 mod challenge;
 mod challenge_scheduler;
 mod checkpoint_chunks;
+mod checkpoint_restore;
 mod compressed_range_cache;
 mod manifest;
 mod pin_store;
@@ -41,6 +42,7 @@ mod segmentation;
 pub use challenge::*;
 pub use challenge_scheduler::*;
 pub use checkpoint_chunks::{CHECKPOINT_CHUNK_BYTES, CheckpointExport};
+pub use checkpoint_restore::{PinnedCheckpoint, RestoredCheckpoint};
 pub use manifest::*;
 pub use segmentation::{assemble_journal, assemble_snapshot, segment_journal, segment_snapshot};
 

@@ -49,13 +49,7 @@ impl LocalCasStore {
         {
             return Err(invalid("unsupported CAS store or checkpoint export"));
         }
-        if !(1..=MAX_CHECKPOINT_WORLD_ID_BYTES).contains(&export.world_id.len())
-            || scope.len() > MAX_CHECKPOINT_PIN_COMPONENT_BYTES
-            || shard.len() > MAX_CHECKPOINT_PIN_COMPONENT_BYTES - ".json".len()
-        {
-            return Err(invalid("checkpoint descriptor text exceeds its bounds"));
-        }
-        crate::pin_store::check_public_pin_scope(scope)?;
+        validate_checkpoint_descriptor(export.world_id, scope, shard)?;
         let path = self.pin_scope_shard_path(scope, shard)?;
         let count = export.byte_len.div_ceil(CHECKPOINT_CHUNK_BYTES as u64);
         let count = usize::try_from(count)
@@ -135,7 +129,21 @@ impl LocalCasStore {
     }
 }
 
-fn invalid(reason: &str) -> WorldError {
+pub(super) fn validate_checkpoint_descriptor(
+    world_id: &str,
+    scope: &str,
+    shard: &str,
+) -> Result<(), WorldError> {
+    if !(1..=MAX_CHECKPOINT_WORLD_ID_BYTES).contains(&world_id.len())
+        || scope.len() > MAX_CHECKPOINT_PIN_COMPONENT_BYTES
+        || shard.len() > MAX_CHECKPOINT_PIN_COMPONENT_BYTES - ".json".len()
+    {
+        return Err(invalid("checkpoint descriptor text exceeds its bounds"));
+    }
+    crate::pin_store::check_public_pin_scope(scope)
+}
+
+pub(super) fn invalid(reason: &str) -> WorldError {
     WorldError::DistributedValidationFailed {
         reason: reason.into(),
     }
