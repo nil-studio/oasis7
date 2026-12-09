@@ -5,6 +5,9 @@ use ed25519_dalek::SigningKey;
 use oasis7_proto::orthogonal_intent::SCOPE_GAMEPLAY;
 use std::cell::Cell;
 
+#[path = "paged_tick_stage_s1_session_owner_tests.rs"]
+mod session_owner_tests;
+
 const LIMIT: usize = 1 << 20;
 const COMMIT: u64 = 7;
 
