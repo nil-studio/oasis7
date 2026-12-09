@@ -3,6 +3,7 @@ use super::*;
 use crate::{ActionId, DomainEvent, WorldEvent};
 use oasis7_formal_protocol::incremental_execution::PreparedGuard;
 use oasis7_world_state::control_page_cbor::ControlPageContext;
+use oasis7_world_state::state::industry_transition::material_replay::TransitStartReplay;
 
 /// An ordinary producer's absolute stock after its native transition.
 pub(in crate::world) struct NativeActorStock<'a> {
@@ -36,10 +37,15 @@ pub(in crate::world) struct ContractActorStockSource<'a> {
     pub guard: PreparedGuard,
 }
 
+enum NativeStockEvent<T> {
+    Contract(T),
+    Transit { tariff: i64 },
+}
+
 pub(in crate::world) struct PreparedNativeActorStocks {
     stage: *const (),
     action_id: ActionId,
-    contract_id: String,
+    event: NativeStockEvent<String>,
     guard: PreparedGuard,
     before: [Option<NativeActorStockBefore>; 2],
     prior_count: usize,
@@ -67,13 +73,38 @@ impl PreparedNativeActorStocks {
         io.with_io(|tx, _, _, ctx| {
             tx.contribute(|tx| {
                 ctx.contribute(|ctx| {
-                    ctx.charge_work(9, self.contract_id.len() as u64)?;
+                    let (event_key, visits) = match &self.event {
+                        NativeStockEvent::Contract(id) => (id.as_str(), 9),
+                        NativeStockEvent::Transit { .. } => {
+                            (self.updates[0].as_ref().map_or("", |(key, _)| key), 11)
+                        }
+                    };
+                    ctx.charge_work(visits, event_key.len() as u64)?;
                     tx.validate_exact_transaction_identity(&self.guard)?;
-                    if self.action_id != action_id
-                        || !matches!(&event.body, WorldEventBody::Domain(
-                            DomainEvent::EconomicContractSettled { contract_id, .. }
-                        ) if contract_id == &self.contract_id)
-                    {
+                    let correct_event = match (&self.event, &event.body) {
+                        (
+                            NativeStockEvent::Contract(_),
+                            WorldEventBody::Domain(DomainEvent::EconomicContractSettled {
+                                contract_id,
+                                ..
+                            }),
+                        ) => contract_id == event_key,
+                        (
+                            NativeStockEvent::Transit { tariff },
+                            WorldEventBody::Domain(DomainEvent::MaterialTransitStarted {
+                                job_id,
+                                requester_agent_id,
+                                tariff_electricity_total,
+                                ..
+                            }),
+                        ) => {
+                            *job_id == action_id
+                                && tariff_electricity_total == tariff
+                                && requester_agent_id == event_key
+                        }
+                        _ => false,
+                    };
+                    if self.action_id != action_id || !correct_event {
                         return Err(PagedActionError::Invalid(
                             "native Actor stock event source changed",
                         ));
@@ -151,6 +182,51 @@ impl TrustedCommandStage<'_> {
         maximum: usize,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<PreparedNativeActorStocks, PagedActionError> {
+        self.prepare_stock_event(
+            source.action_id,
+            source.guard,
+            NativeStockEvent::Contract(source.contract_id),
+            stocks,
+            maximum,
+            ctx,
+        )
+    }
+
+    pub(in crate::world) fn prepare_native_transit_stock<C: FnMut() -> bool>(
+        &self,
+        guard: PreparedGuard,
+        input: TransitStartReplay<'_>,
+        stock: NativeActorStock<'_>,
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedNativeActorStocks, PagedActionError> {
+        ctx.charge_work(3, input.actor.len() as u64)?;
+        if input.tariff <= 0 || stock.kind != ResourceKind::Electricity || stock.id != input.actor {
+            return Err(PagedActionError::Invalid(
+                "native Transit Actor stock source",
+            ));
+        }
+        self.prepare_stock_event(
+            input.job_id,
+            guard,
+            NativeStockEvent::Transit {
+                tariff: input.tariff,
+            },
+            [Some(stock), None],
+            maximum,
+            ctx,
+        )
+    }
+
+    fn prepare_stock_event<C: FnMut() -> bool>(
+        &self,
+        action_id: ActionId,
+        guard: PreparedGuard,
+        event: NativeStockEvent<&str>,
+        stocks: [Option<NativeActorStock<'_>>; 2],
+        maximum: usize,
+        ctx: &mut ControlPageContext<'_, C>,
+    ) -> Result<PreparedNativeActorStocks, PagedActionError> {
         ctx.qualify_owned_control_allocations()?;
         if !matches!(self.control, CommandControl::Indexed(_))
             || !self
@@ -205,11 +281,12 @@ impl TrustedCommandStage<'_> {
             tree::<String, crate::state::CommandAgentResourceUpdate>(count)?,
             add(patch_bytes, tree::<ResourceKind, i64>(2)?)?,
         )?;
-        ctx.charge_work(1, source.contract_id.len() as u64)?;
-        let temporary_bytes = add(
-            size_of::<PreparedNativeActorStocks>(),
-            source.contract_id.len(),
-        )?;
+        let event_bytes = match &event {
+            NativeStockEvent::Contract(id) => id.len(),
+            NativeStockEvent::Transit { .. } => 0,
+        };
+        ctx.charge_work(1, event_bytes as u64)?;
+        let temporary_bytes = add(size_of::<PreparedNativeActorStocks>(), event_bytes)?;
         if add(bytes, temporary_bytes)? > maximum {
             return Err(PagedActionError::Invalid("native Actor stock field bound"));
         }
@@ -240,9 +317,12 @@ impl TrustedCommandStage<'_> {
         }
         Ok(PreparedNativeActorStocks {
             stage: std::ptr::from_ref(self).cast::<()>(),
-            action_id: source.action_id,
-            contract_id: source.contract_id.to_owned(),
-            guard: source.guard,
+            action_id,
+            event: match event {
+                NativeStockEvent::Contract(id) => NativeStockEvent::Contract(id.to_owned()),
+                NativeStockEvent::Transit { tariff } => NativeStockEvent::Transit { tariff },
+            },
+            guard,
             before,
             prior_count,
             prior_patch_bytes,

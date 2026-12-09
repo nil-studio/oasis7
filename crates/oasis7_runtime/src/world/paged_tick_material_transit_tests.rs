@@ -8,7 +8,9 @@ use crate::{
     agent_cell::AgentCell,
     world::{
         capability_authorization_command_stage::{
-            RawCommandWorker, event_route::EventRouteFailure,
+            RawCommandWorker,
+            event_route::EventRouteFailure,
+            module_charge::{OrdinaryRuntimeCharge, RuntimeChargeSources},
         },
         paged_actions::tests::{quota, work},
     },
@@ -206,17 +208,52 @@ impl ModuleSandbox for NoModuleWorker {
 
 #[test]
 fn published_transfer_matches_native_original_events_indices_and_latest_rows() {
-    assert_hot_transfer_prefix(false);
+    assert_hot_transfer_prefix(false, false);
 }
 
 #[test]
 fn dispatched_transfer_routes_hot_followup_and_keeps_primary_post_action_source() {
-    assert_hot_transfer_prefix(true);
+    assert_hot_transfer_prefix(true, false);
 }
 
-fn assert_hot_transfer_prefix(dispatch: bool) {
+#[test]
+fn native_transit_tariffs_and_module_fees_share_the_same_stock() {
+    assert_hot_transfer_prefix(true, true);
+}
+
+fn assert_hot_transfer_prefix(dispatch: bool, charge_between_transits: bool) {
     let mut source = fixture();
     let target = MaterialLedgerId::site("target");
+    let module = ModuleManifest {
+        module_id: "transit-fee-module".into(),
+        name: "transit fee fixture".into(),
+        version: "1".into(),
+        kind: ModuleKind::Reducer,
+        role: Default::default(),
+        wasm_hash: "transit-fee-artifact".into(),
+        interface_version: "wasm-1".into(),
+        exports: vec![],
+        subscriptions: vec![],
+        required_caps: vec![],
+        abi_contract: Default::default(),
+        artifact_identity: None,
+        limits: Default::default(),
+    };
+    if charge_between_transits {
+        source
+            .state
+            .module_artifact_owners
+            .insert(module.wasm_hash.clone(), OPERATOR.into());
+        source
+            .state
+            .agents
+            .get_mut(OPERATOR)
+            .unwrap()
+            .state
+            .resources
+            .set(ResourceKind::Data, 7)
+            .unwrap();
+    }
     let original = Action::ClaimAgent {
         claimer_agent_id: OPERATOR.into(),
         target_agent_id: OPERATOR.into(),
@@ -242,6 +279,59 @@ fn assert_hot_transfer_prefix(dispatch: bool) {
             let mut worker = worker(&cancelled);
 
             for ordinal in 0..4 {
+                if ordinal == 1 && charge_between_transits {
+                    let output = ModuleOutput {
+                        new_state: None,
+                        effects: vec![],
+                        emits: vec![],
+                        tick_lifecycle: None,
+                        output_bytes: 0,
+                    };
+                    hot.try_charge_module_runtime(
+                        "transit-instance",
+                        "between-transits",
+                        &module,
+                        1,
+                        &output,
+                    )
+                    .unwrap();
+                    let control = frame.control;
+                    let agents = &frame.agents;
+                    frame
+                        .commands
+                        .stage
+                        .as_mut()
+                        .unwrap()
+                        .try_charge_indexed_ordinary_module(
+                            control,
+                            OrdinaryRuntimeCharge {
+                                module_id: "transit-instance",
+                                trace_id: "between-transits",
+                                manifest: &module,
+                                input_bytes: 1,
+                                output: &output,
+                            },
+                            RuntimeChargeSources {
+                                modules: frame.modules.view(),
+                                treasury: &treasury,
+                            },
+                            |id| {
+                                control.with_io(|tx, _, _, ctx| {
+                                    tx.contribute(|_| agents.resources(id, ctx))
+                                })
+                            },
+                            MAX,
+                        )
+                        .unwrap_or_else(|_| panic!("native module charge between transits"));
+                    assert!(matches!(
+                        hot.journal.events.last().unwrap().body,
+                        WorldEventBody::ModuleRuntimeCharged(_)
+                    ));
+                    assert_eq!(
+                        &*frame.prefix_state_root(8 << 20).unwrap(),
+                        &hot.current_state_root_hash().unwrap()
+                    );
+                }
                 let front = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
                 let cause = Some(CausedBy::Action(front.original.id));
                 let settled = if ordinal == 0 {
@@ -390,6 +480,16 @@ fn assert_hot_transfer_prefix(dispatch: bool) {
                 assert_eq!(
                     &*frame.prefix_state_root(8 << 20).unwrap(),
                     &hot.current_state_root_hash().unwrap()
+                );
+            }
+            if charge_between_transits {
+                let hot_stock = &hot.state.agents[OPERATOR].state.resources;
+                assert_eq!(hot_stock.get(ResourceKind::Electricity), 6);
+                assert_eq!(hot_stock.get(ResourceKind::Data), 6);
+                let stage = frame.commands.stage.as_ref().unwrap();
+                assert_eq!(
+                    &stage.indexed_lifecycle_fields_for_test().0[OPERATOR].resources,
+                    hot_stock
                 );
             }
         },
@@ -599,6 +699,98 @@ fn cancellation_at_native_reroute_does_not_publish_the_private_prefix() {
     let last_check = run(None);
     assert!(last_check > 1);
     assert_eq!(run(Some(last_check)), last_check);
+}
+
+#[test]
+fn indexed_reroute_cannot_consume_the_original_transit_tariff() {
+    let mut world = fixture();
+    let target = MaterialLedgerId::site("target");
+    world.submit_action(transfer(target.clone(), 100, Some("a-route"), false));
+    world.submit_action(transfer(target, 100, Some("a-route"), true));
+    let treasury = world.state.resources.clone();
+    let retained_root = world.current_state_root_hash().unwrap();
+    let (owner, ()) = with_frame_owner(
+        world,
+        || false,
+        |frame, _| {
+            let no_reducer = |_: &str, _: &mut ControlPageContext<'_, _>| Ok(None);
+            let prefix = || TickRulePrefix {
+                treasury: &treasury,
+                read_reducer_state: &no_reducer,
+            };
+            let cancelled = AtomicBool::new(false);
+            let mut worker = worker(&cancelled);
+            let first = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let settled = frame
+                .run_and_settle_front_rule(&first, prefix(), &mut worker, &[], MAX)
+                .unwrap_or_else(|_| panic!("native first transit admission"));
+            assert!(
+                frame
+                    .publish_material_transfer(&first, settled, MAX)
+                    .unwrap()
+                    .unwrap()
+                    .reroute
+                    .is_none()
+            );
+            let second = frame.next_governance_front(MAX, MAX).unwrap().unwrap();
+            let settled = frame
+                .run_and_settle_front_rule(&second, prefix(), &mut worker, &[], MAX)
+                .unwrap_or_else(|_| panic!("native rerouted transit admission"));
+            let selected = frame.admitted_rule_action(&second, &settled).unwrap();
+            let stage = frame.commands.stage.as_ref().unwrap();
+            let rows = stage.indexed_state_root_fields(frame.control).unwrap();
+            let (bodies, writes) = frame
+                .prepare_material_transfer(selected, Some(rows.agent_resources), MAX, |_, _| {
+                    Ok(true)
+                })
+                .unwrap()
+                .unwrap();
+            let next = writes.unwrap().tariff_electricity.unwrap();
+            assert_eq!(next, 7);
+            let stocks = frame
+                .prepare_material_tariff(bodies.event.value(), next, MAX)
+                .unwrap();
+            let cause = CausedBy::Action(second.original.id);
+            let meta = TickEventMeta {
+                caused_by: Some(&cause),
+                ..stage.module_event_metadata()
+            };
+            let reroute = frame
+                .contribute(|ctx| {
+                    ctx.wrap_tick_domain_event(meta, bodies.reroute.unwrap(), MAX)
+                        .map_err(PagedActionError::from)
+                })
+                .unwrap();
+            let stage = frame.commands.stage.as_mut().unwrap();
+            let baseline_count = stage.private_event_count();
+            assert!(matches!(
+                stage.append_indexed_material_transfer_using(
+                    frame.control,
+                    second.original.id,
+                    reroute,
+                    MaterialTransferEventKind::Reroute,
+                    Some(stocks),
+                    |_| panic!("wrong original reached the install callback"),
+                ),
+                Err(PagedActionError::Invalid(
+                    "native Actor stock event source changed"
+                ))
+            ));
+            assert_eq!(stage.private_event_count(), baseline_count);
+            assert_eq!(
+                stage.indexed_lifecycle_fields_for_test().0[OPERATOR]
+                    .resources
+                    .get(ResourceKind::Electricity),
+                19
+            );
+            assert!(frame.control.with_io(|_, _, _, ctx| ctx.is_poisoned()));
+        },
+    );
+    assert_eq!(
+        owner.state().world.current_state_root_hash().unwrap(),
+        retained_root
+    );
+    assert!(owner.state().world.journal.events.is_empty());
 }
 
 #[test]
