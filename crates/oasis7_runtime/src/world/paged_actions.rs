@@ -350,7 +350,7 @@ impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> PagedActionWorld<R> {
     }
     /// Retain the current immutable roots and exact page source for CheckpointWorker.
     // dark: #8601
-    pub fn capture_stage_s1_checkpoint<C: FnMut() -> bool>(
+    pub fn capture_stage_s1_checkpoint_view<C: FnMut() -> bool>(
         &self,
         ctx: &mut ControlPageContext<'_, C>,
     ) -> Result<SnapshotView<R>, PagedActionError> {

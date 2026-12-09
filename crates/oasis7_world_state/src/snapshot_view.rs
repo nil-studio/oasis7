@@ -8,9 +8,9 @@ use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use std::sync::Arc;
 
 // dark: #8601
-#[path = "snapshot_checkpoint_page_image.rs"]
-mod checkpoint_page_image;
-pub use checkpoint_page_image::{CheckpointPageImage, CheckpointPageImageWork};
+#[path = "snapshot_checkpoint_namespace_prefix.rs"]
+mod checkpoint_namespace_prefix;
+pub use checkpoint_namespace_prefix::{CheckpointNamespacePrefix, CheckpointNamespacePrefixWork};
 
 enum SnapshotRoots {
     Hot(Arc<RootSetV1>),

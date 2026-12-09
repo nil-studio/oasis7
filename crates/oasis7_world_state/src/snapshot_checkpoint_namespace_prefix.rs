@@ -1,4 +1,4 @@
-//! Stream the authenticated immutable root-page closure into a private file.
+//! Stream the top-level namespace and direct Value-tree pages into a private file.
 use super::{SnapshotRoots, SnapshotView};
 use oasis7_formal_protocol::{
     incremental_execution::ExecutionError,
@@ -13,12 +13,12 @@ use std::{
     sync::Arc,
 };
 
-const MAGIC: &[u8; 8] = b"O7CP\x01\0\0\0";
+const MAGIC: &[u8; 8] = b"O7NP\x01\0\0\0";
 const STATE_PAGE: u8 = 1;
 const VALUE_PAGE: u8 = 2;
 const END_OF_PAGES: u8 = 0;
 
-pub struct CheckpointPageImageWork {
+pub struct CheckpointNamespacePrefixWork {
     pub root_visits_remaining: u64,
     pub root_bytes_remaining: u64,
     pub state: StateScanBudget,
@@ -28,7 +28,7 @@ pub struct CheckpointPageImageWork {
 }
 
 #[derive(Debug, PartialEq, Eq)]
-pub struct CheckpointPageImage {
+pub struct CheckpointNamespacePrefix {
     pub byte_len: u64,
     pub blake3: blake3::Hash,
     pub root_set_digest: blake3::Hash,
@@ -129,16 +129,18 @@ impl<R: ValueNodeReader> ValueNodeReader for ImageSource<'_, R> {
 }
 
 impl<R: MerkleNodeReader + ValueNodeReader + Send + Sync> SnapshotView<R> {
-    /// Export actual authenticated state and value page occurrences. A failure
-    /// leaves the isolated destination empty and returns no image receipt.
+    /// Record the six namespace trees and the Value trees directly named by
+    /// their leaves. Complete checkpoint export also supplies the typed
+    /// descendants referenced inside those Values and the retained host data.
+    /// A failure leaves the isolated destination empty.
     // dark: #8601
-    pub fn export_checkpoint_pages(
+    pub fn export_checkpoint_namespace_prefix(
         &self,
         destination: &mut File,
         memory: &MemoryBudget,
-        work: &mut CheckpointPageImageWork,
+        work: &mut CheckpointNamespacePrefixWork,
         cancelled: impl FnMut() -> bool,
-    ) -> io::Result<CheckpointPageImage> {
+    ) -> io::Result<CheckpointNamespacePrefix> {
         let SnapshotRoots::Bounded(roots) = &self.roots else {
             return Err(invalid("checkpoint export requires bounded roots"));
         };
@@ -172,9 +174,9 @@ fn write_image<R: MerkleNodeReader + ValueNodeReader + Send + Sync>(
     view: &SnapshotView<R>,
     destination: &mut File,
     memory: &MemoryBudget,
-    work: &mut CheckpointPageImageWork,
+    work: &mut CheckpointNamespacePrefixWork,
     mut cancelled: impl FnMut() -> bool,
-) -> io::Result<CheckpointPageImage> {
+) -> io::Result<CheckpointNamespacePrefix> {
     let class = MemoryClass::Ordinary;
     let canonical = view
         .roots()
@@ -250,7 +252,7 @@ fn write_image<R: MerkleNodeReader + ValueNodeReader + Send + Sync>(
     }
     let mut output = source.output.into_inner();
     output.write(&[&[END_OF_PAGES]])?;
-    Ok(CheckpointPageImage {
+    Ok(CheckpointNamespacePrefix {
         byte_len: output.byte_len,
         blake3: output.digest.finalize(),
         root_set_digest,
@@ -258,7 +260,7 @@ fn write_image<R: MerkleNodeReader + ValueNodeReader + Send + Sync>(
 }
 
 fn output_limit() -> io::Error {
-    io::Error::other("checkpoint page image exceeds its output budget")
+    io::Error::other("checkpoint namespace prefix exceeds its output budget")
 }
 
 fn invalid(reason: &'static str) -> io::Error {

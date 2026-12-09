@@ -201,9 +201,9 @@ fn snapshot(owner: &PagedActionWorld<Pages>, p: &Pages) -> Snapshot {
 }
 
 #[test]
-fn retained_checkpoint_page_image_writes_actual_root_and_all_native_pages() {
+fn retained_checkpoint_namespace_prefix_records_actual_root_and_direct_pages() {
     use oasis7_formal_protocol::incremental_state::StateScanBudget;
-    use oasis7_world_state::snapshot_view::CheckpointPageImageWork;
+    use oasis7_world_state::snapshot_view::CheckpointNamespacePrefixWork;
     use std::{fs, io::{Read, Seek}};
 
     let memory = MemoryBudget::new(64 << 20, 0).unwrap();
@@ -217,7 +217,7 @@ fn retained_checkpoint_page_image_writes_actual_root_and_all_native_pages() {
     let mut read_quota = quota();
     let mut ctx = ControlPageContext::new(&memory, &mut read_quota, work(), 1000, || false).unwrap();
     let before_capture = pages.reads.load(Ordering::SeqCst);
-    let retained = owner.capture_stage_s1_checkpoint(&mut ctx).unwrap();
+    let retained = owner.capture_stage_s1_checkpoint_view(&mut ctx).unwrap();
     assert!(std::ptr::eq(retained.roots(), owner.roots()));
     assert_eq!(pages.reads.load(Ordering::SeqCst), before_capture);
     drop(owner);
@@ -225,7 +225,7 @@ fn retained_checkpoint_page_image_writes_actual_root_and_all_native_pages() {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let path = std::env::temp_dir().join(format!("o7-root-image-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
     let mut output = fs::OpenOptions::new().read(true).write(true).create_new(true).open(&path).unwrap();
-    let allowance = || CheckpointPageImageWork {
+    let allowance = || CheckpointNamespacePrefixWork {
         root_visits_remaining: 100_000,
         root_bytes_remaining: 16 << 20,
         state: StateScanBudget {
@@ -237,12 +237,12 @@ fn retained_checkpoint_page_image_writes_actual_root_and_all_native_pages() {
         max_logical_value_bytes: 1 << 20,
         output_bytes_remaining: 16 << 20,
     };
-    let image = retained.export_checkpoint_pages(&mut output, &memory, &mut allowance(), || false).unwrap();
+    let image = retained.export_checkpoint_namespace_prefix(&mut output, &memory, &mut allowance(), || false).unwrap();
     let mut bytes = Vec::new();
     output.read_to_end(&mut bytes).unwrap();
     assert_eq!(image.byte_len, bytes.len() as u64);
     assert_eq!(image.blake3, blake3::hash(&bytes));
-    assert_eq!(&bytes[..8], b"O7CP\x01\0\0\0");
+    assert_eq!(&bytes[..8], b"O7NP\x01\0\0\0");
     let length = u32::from_be_bytes(bytes[8..12].try_into().unwrap()) as usize;
     let canonical = &bytes[12..12 + length];
     assert_eq!(RootSetV1::from_canonical_bytes(canonical).unwrap(), *retained.roots());
@@ -273,12 +273,12 @@ fn retained_checkpoint_page_image_writes_actual_root_and_all_native_pages() {
     output.set_len(0).unwrap();
     let mut short = allowance();
     short.output_bytes_remaining = image.byte_len - 1;
-    assert!(retained.export_checkpoint_pages(&mut output, &memory, &mut short, || false).is_err());
+    assert!(retained.export_checkpoint_namespace_prefix(&mut output, &memory, &mut short, || false).is_err());
     assert_eq!(output.metadata().unwrap().len(), 0);
     assert_eq!(output.stream_position().unwrap(), 0);
 
     let removed = pages.nodes.lock().unwrap().remove(&value_id).unwrap();
-    assert!(retained.export_checkpoint_pages(&mut output, &memory, &mut allowance(), || false).is_err());
+    assert!(retained.export_checkpoint_namespace_prefix(&mut output, &memory, &mut allowance(), || false).is_err());
     assert_eq!(output.metadata().unwrap().len(), 0);
     pages.nodes.lock().unwrap().insert(value_id, removed);
     drop(output);
