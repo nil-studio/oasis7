@@ -344,9 +344,18 @@ impl AnchoredWriter {
         if self.poisoned {
             return Err(invalid());
         }
-        // The permit reads at most one 32-byte lease; the live check reads the
-        // fixed inventory and the exact active segment's header and guard.
-        work(4, 32 + INVENTORY_LEN as u64 + PREFIX_LEN)?;
+        // One binding read for the permit, and an additional binding plus
+        // lease read when acquiring an epoch permit. The binding buffer and
+        // native identity bytes are fixed stack storage. Separately bound
+        // namespace and metadata visits for permit and live-file verification.
+        let (fence_visits, fence_bytes) = match &fence {
+            WalFence::Local(lock) => (32, lock.binding_record_bytes()),
+            WalFence::Fenced(lock, _) => (64, 2 * lock.binding_record_bytes() + 32),
+        };
+        work(
+            32 + fence_visits,
+            fence_bytes + INVENTORY_LEN as u64 + PREFIX_LEN,
+        )?;
         let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
             permit.check(parent, self.scope.wire, None)?;

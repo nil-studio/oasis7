@@ -360,7 +360,7 @@ fn wrong_writer_fence_authority_signature_or_budget_cannot_reach_cas() {
     assert!(ctx.is_poisoned());
     drop(ctx);
 
-    let mut ctx = ControlPageContext::new(&memory, &mut io, work(543), 1000, || false).unwrap();
+    let mut ctx = ControlPageContext::new(&memory, &mut io, work(64), 1000, || false).unwrap();
     assert!(matches!(
         host.admit(intent(world, 1, 1, authority, &signed), authority, &mut ctx),
         Err(HostAdmissionError::Persistence(_))
