@@ -98,7 +98,7 @@ fn invalid() -> PagedActionError {
 #[cfg(test)]
 mod tests {
     use super::super::build_factory::tests::with_frame;
-    use crate::{Action, AgentCell, CausedBy, World, agent_state::AgentState};
+    use crate::{Action, AgentCell, CausedBy, World, WorldEventBody, agent_state::AgentState};
     use oasis7_agent_api::world_action::GeoPos;
     use oasis7_world_state::gameplay_state::{
         GovernanceIdentityProfileState, GovernanceIdentityStatus,
@@ -144,16 +144,13 @@ mod tests {
                 hot.state.time = frame.clock.time();
                 let event = hot.action_to_event(&front.original).unwrap();
                 hot.preflight_domain_event(&event).unwrap();
-                hot.append_action_accepted_event(&front.original).unwrap();
-                hot.append_event(event, Some(CausedBy::Action(front.original.id)))
-                    .unwrap();
-
                 let registration = frame
                     .prepare_actor(&front, None, &[], MAX)
                     .unwrap()
                     .unwrap();
-                frame
-                    .publish_actor_action(&front, registration, MAX)
+                let body = frame.contribute_actor_fields(registration, MAX).unwrap();
+                assert_eq!(event, WorldEventBody::Domain(body.value().clone()));
+                hot.append_event(event, Some(CausedBy::Action(front.original.id)))
                     .unwrap();
                 let expected = hot
                     .state
