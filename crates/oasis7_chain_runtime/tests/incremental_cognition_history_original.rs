@@ -214,3 +214,6 @@ mod lifecycle_physical;
 #[cfg(feature = "test_tier_full")]
 #[path = "support/cognition_history_journal_normal.rs"]
 mod journal_normal;
+
+#[path = "support/cognition_proof_binding_carry.rs"]
+mod binding_carry;
