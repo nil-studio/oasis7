@@ -45,11 +45,14 @@ pub(super) fn validate_single_action(action: &NodeConsensusAction) -> Result<(),
     }
     Ok(())
 }
-fn prefix_count(actions: &[NodeConsensusAction], engine_limit: usize) -> Result<usize, NodeError> {
+fn prefix_count<'a>(
+    mut actions: impl Iterator<Item = &'a NodeConsensusAction> + Clone,
+    engine_limit: usize,
+) -> Result<usize, NodeError> {
     let mut count = 0usize;
     let mut bytes = 0usize;
     for action in actions
-        .iter()
+        .clone()
         .take(engine_limit.min(BFT_PRIVATE_ACTIONS_MAX_COUNT_V3))
     {
         let size = item_bytes(action)?;
@@ -65,8 +68,10 @@ fn prefix_count(actions: &[NodeConsensusAction], engine_limit: usize) -> Result<
         bytes = total;
         count += 1;
     }
-    if !actions.is_empty() && count == 0 {
-        validate_single_action(&actions[0])?;
+    if count == 0
+        && let Some(first) = actions.next()
+    {
+        validate_single_action(first)?;
     }
     Ok(count)
 }
@@ -76,7 +81,7 @@ fn select_prefix(
     engine_limit: usize,
 ) -> Result<Vec<NodeConsensusAction>, NodeError> {
     actions.sort_by_key(|a| a.action_id);
-    let count = prefix_count(&actions, engine_limit)?;
+    let count = prefix_count(actions.iter(), engine_limit)?;
     actions.truncate(count);
     Ok(actions)
 }
@@ -142,6 +147,16 @@ fn clone_paid_prefix<'a>(
     Ok(Some(PaidProposalActions { actions, fee }))
 }
 
+// Count and copy the same borrowed prefix, with no intermediate bare vector.
+fn select_borrowed_paid_prefix<'a>(
+    original: impl ExactSizeIterator<Item = &'a NodeConsensusAction> + Clone,
+    engine_limit: usize,
+    memory: &MemoryBudget,
+) -> Result<Option<PaidProposalActions>, NodeError> {
+    let count = prefix_count(original.clone(), engine_limit)?;
+    clone_paid_prefix(original.take(count), memory)
+}
+
 /// Select from the live queue immediately before constructing a new proposal.
 pub(super) fn select_current_paid(
     pending: &mut Vec<NodeConsensusAction>,
@@ -164,8 +179,7 @@ pub(super) fn select_current_paid(
     // Another submitter may already own a reservation while waiting for this
     // queue lock. Release only removed payloads, preserving that reservation.
     crate::consensus_support::release_action_payload_bytes(pending_bytes, released);
-    let count = prefix_count(pending, engine_limit)?;
-    clone_paid_prefix(pending[..count].iter(), memory)
+    select_borrowed_paid_prefix(pending.iter(), engine_limit, memory)
 }
 
 // Existing selection regressions exercise the same live selector. The test
@@ -256,17 +270,44 @@ mod tests {
         let borrowed = || retained.iter().map(|original| &**original);
 
         let contention = pool.reserve(1, MemoryClass::Ordinary).unwrap();
-        assert!(clone_paid_prefix(borrowed(), &pool).unwrap().is_none());
+        assert!(
+            select_borrowed_paid_prefix(borrowed(), 2, &pool)
+                .unwrap()
+                .is_none()
+        );
         assert_eq!(pool.used(), source_bytes + 1);
         drop(contention);
 
-        let paid = clone_paid_prefix(borrowed(), &pool).unwrap().unwrap();
+        let paid = select_borrowed_paid_prefix(borrowed(), 2, &pool)
+            .unwrap()
+            .unwrap();
         assert_eq!(pool.used(), source_bytes + n);
         assert!(paid.actions.iter().eq(borrowed()));
         assert_ne!(paid.actions[0].payload_cbor.as_ptr(), original_ptr);
         assert_eq!(retained[0].payload_cbor.as_ptr(), original_ptr);
         drop(paid);
         assert_eq!(pool.used(), source_bytes);
+
+        let prefix = select_borrowed_paid_prefix(borrowed(), 1, &pool)
+            .unwrap()
+            .unwrap();
+        assert_eq!(prefix.actions.len(), 1);
+        assert_eq!(&prefix.actions[0], &*retained[0]);
+        assert_eq!(
+            prefix.fee.bytes(),
+            clone_layout(borrowed().take(1)).unwrap()
+        );
+        assert_eq!(pool.used(), source_bytes + prefix.fee.bytes());
+        assert_eq!(retained[0].payload_cbor.as_ptr(), original_ptr);
+        drop(prefix);
+        assert_eq!(pool.used(), source_bytes);
+
+        let empty = select_borrowed_paid_prefix(borrowed(), 0, &pool)
+            .unwrap()
+            .unwrap();
+        assert!(empty.actions.is_empty());
+        assert_eq!(pool.used(), source_bytes);
+        drop(empty);
         drop(retained);
         assert_eq!(pool.used(), 0);
     }
