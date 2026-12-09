@@ -520,6 +520,8 @@ fn write_file_atomic(
 ) -> Result<(), WorldError> {
     write_file_atomic_with_temp(path, || unique_atomic_temp_path(path), write)
 }
+const ATOMIC_TEMP_CREATE_ATTEMPTS: usize = 16;
+
 fn write_file_atomic_with_temp(
     path: &Path,
     mut temporary: impl FnMut() -> PathBuf,
@@ -533,7 +535,7 @@ fn write_file_atomic_with_temp(
             let _ = fs::remove_file(&self.0);
         }
     }
-    for _ in 0..16 {
+    for _ in 0..ATOMIC_TEMP_CREATE_ATTEMPTS {
         let tmp = temporary();
         let mut file = match fs::OpenOptions::new()
             .write(true)

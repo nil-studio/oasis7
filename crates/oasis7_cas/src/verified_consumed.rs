@@ -10,6 +10,69 @@ pub struct PreparedConsumedAssetLease<'scope, 'consumed> {
     consumed: &'consumed BlobRefList,
 }
 
+/// Deferred promotion whose maximum work has been debited before WAL I/O.
+// dark: #8601
+pub struct ChargedConsumedAssetLease<'scope, 'consumed> {
+    prepared: PreparedConsumedAssetLease<'scope, 'consumed>,
+    _scratch: MemoryReservation,
+}
+
+impl ChargedConsumedAssetLease<'_, '_> {
+    pub fn commit_after_durable(self) -> Result<()> {
+        self.prepared.commit_after_durable()
+    }
+
+    pub fn require_recovery(self) {
+        self.prepared.require_recovery();
+    }
+}
+
+impl<'scope, 'consumed> PreparedConsumedAssetLease<'scope, 'consumed> {
+    /// Debit promotion work before the Host writes its WAL. Other publications
+    /// can grow the index, so admit the on-disk format at its maximum size.
+    pub fn precharge_commit<E>(
+        self,
+        mut work: impl FnMut(u64, u64) -> std::result::Result<(), E>,
+    ) -> std::result::Result<ChargedConsumedAssetLease<'scope, 'consumed>, MeteredAssetLeaseError<E>>
+    {
+        work(3, size_of::<ChargedConsumedAssetLease<'_, '_>>() as u64)
+            .map_err(MeteredAssetLeaseError::Work)?;
+        let index = &self.lease.ticket.core.index;
+        let owner = &index.core._owner;
+        let path_bytes = owner.lease_path_bytes()?;
+        work(2, path_bytes as u64).map_err(MeteredAssetLeaseError::Work)?;
+        let owner_work = owner.lease_check_work(path_bytes)?;
+        let count = self.consumed.iter().count() as u64;
+        let held = self.lease.refs.iter().count() as u64;
+        let comparisons = held + 2 * 11 * MAX_INDEX_LOOKUP_NODES as u64;
+        let (writes, write_bytes, write_scratch) = if count == 0 {
+            (0, 0, 0)
+        } else {
+            let path = &index.core.lease_path;
+            work(2, 2 * path.as_os_str().len() as u64).map_err(MeteredAssetLeaseError::Work)?;
+            lease_store::save_work_bound(path)?
+        };
+        let owner_checks = if count == 0 { 1 } else { 3 };
+        work(
+            owner_checks * owner_work.visits + count * (comparisons + 16) + writes,
+            owner_checks * owner_work.bytes
+                + count * (64 * comparisons + size_of::<BlobDescriptor>() as u64)
+                + write_bytes,
+        )
+        .map_err(MeteredAssetLeaseError::Work)?;
+        let bytes = owner_work
+            .temporary
+            .checked_add(write_scratch)
+            .and_then(|size| size.checked_add(512))
+            .ok_or(Error::Backpressure)?;
+        let scratch = reserve(&index.core.budget, bytes, MemoryClass::Ordinary)?;
+        Ok(ChargedConsumedAssetLease {
+            prepared: self,
+            _scratch: scratch,
+        })
+    }
+}
+
 impl PreparedConsumedAssetLease<'_, '_> {
     /// Promote exactly the staged subset after the host has committed its WAL.
     pub fn commit_after_durable(mut self) -> Result<()> {
