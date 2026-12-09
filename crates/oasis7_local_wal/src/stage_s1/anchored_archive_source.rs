@@ -4,7 +4,9 @@ use super::{
     anchored_writer::{
         AnchorRecoveryWork, AnchoredWriter, WalFence, open_regular, read_prefix, segment_path,
     },
-    archive_inventory::{ArchiveInventoryV2, RetiredArchivePrefix},
+    archive_inventory::{
+        ARCHIVE_INVENTORY_LEN, ARCHIVE_INVENTORY_TEMP, ArchiveInventoryV2, RetiredArchivePrefix,
+    },
     command_wal::{self, ScanOptions, ScanWork, WalFrame},
     owned_lock,
 };
@@ -80,6 +82,66 @@ impl Read for SealedWalSegment {
 }
 
 impl AnchoredWriter {
+    /// Publish a combined archive and active-segment inventory while keeping
+    /// the physical writer fence. The caller authenticates the exact retained
+    /// CAS manifest and checkpoint before calling. WAL retirement is separate.
+    // dark: #8601
+    pub fn publish_archive_inventory(
+        &mut self,
+        inventory: ArchiveInventoryV2,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+    ) -> io::Result<()> {
+        self.publish_archive_with(inventory, work, fence, &mut |_| Ok(()))
+    }
+
+    pub(super) fn publish_archive_with(
+        &mut self,
+        inventory: ArchiveInventoryV2,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        hook: &mut dyn FnMut(u8) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if self.poisoned {
+            return Err(invalid());
+        }
+        let (fence_visits, fence_bytes) = fence.binding_check_work();
+        let (live_visits, live_bytes) = archive_live_work(self.inventory_wire_len());
+        charge(
+            work,
+            fence_visits + live_visits + 16,
+            fence_bytes + live_bytes + 3 * ARCHIVE_INVENTORY_LEN as u64,
+        )?;
+        let result = fence.run(|permit| {
+            let parent = self.directory.parent().ok_or_else(invalid)?;
+            permit.check(parent, self.scope.wire, None)?;
+            if self.archive == Some(inventory) {
+                self.checked_archive_successor(
+                    ArchiveBoundary::Retired(&inventory),
+                    work,
+                    permit.maximum_epoch(),
+                )?;
+                return Ok(());
+            }
+            self.checked_archive_successor(
+                ArchiveBoundary::Sealed(&inventory),
+                work,
+                permit.maximum_epoch(),
+            )?;
+            self.poisoned = true;
+            self.archive = Some(inventory);
+            self.publish_inventory_with(ARCHIVE_INVENTORY_TEMP, hook)?;
+            self.poisoned = false;
+            Ok(())
+        });
+        if result.as_ref().is_err_and(|error| {
+            error.kind() == io::ErrorKind::InvalidData || owned_lock::release_unknown(error)
+        }) {
+            self.poisoned = true;
+        }
+        result
+    }
+
     /// Recheck a prepared archive boundary against the current writer. The
     /// result describes the files observed under this fence. An archive
     /// publisher must still qualify CAS retention and hold its own fence
