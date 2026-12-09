@@ -20,6 +20,30 @@ pub enum HpackTableError {
     Unusable,
 }
 
+/// An opt-in change of ownership for a table's existing physical storage.
+pub trait HpackTableBackingTransfer<'storage, D>: DerefMut<Target = [u8]> {
+    /// The owner's pending transfer, which can be committed or dropped.
+    type Prepared;
+
+    /// Why this storage owner could not prepare a transfer.
+    type Error;
+
+    /// Prepare a change of ownership without moving or changing table bytes.
+    ///
+    /// Preparing, rejecting, committing or abandoning the request must preserve
+    /// the same initialized byte slice, including its address and contents.
+    fn prepare_transfer(&'storage mut self, destination: D) -> Result<Self::Prepared, Self::Error>;
+}
+
+/// A dynamic table backing transfer could not be prepared.
+#[derive(Debug)]
+pub enum HpackTableTransferError<E> {
+    /// A preceding compression error made the table unusable.
+    Table(HpackTableError),
+    /// The physical storage owner refused the destination.
+    Backing(E),
+}
+
 struct Entry {
     name: Range<usize>,
     value: Range<usize>,
@@ -94,6 +118,24 @@ impl<B: DerefMut<Target = [u8]>> HpackDynamicTable<B> {
             pending: None,
             complete: false,
         })
+    }
+
+    /// Prepare a same-storage ownership change between complete HPACK blocks.
+    ///
+    /// The backing owner decides which destinations are permitted. The same
+    /// table, size limit and dynamic indices remain after commit or rollback.
+    pub fn prepare_backing_transfer<'storage, D>(
+        &'storage mut self,
+        destination: D,
+    ) -> Result<B::Prepared, HpackTableTransferError<B::Error>>
+    where
+        B: HpackTableBackingTransfer<'storage, D>,
+    {
+        self.ensure_usable()
+            .map_err(HpackTableTransferError::Table)?;
+        self.backing
+            .prepare_transfer(destination)
+            .map_err(HpackTableTransferError::Backing)
     }
 
     fn begin(&mut self, name: Option<Range<usize>>) -> Literal {
@@ -335,5 +377,157 @@ impl Literal {
         table.backing[used + 2..used + 4].copy_from_slice(&(self.value_len as u16).to_le_bytes());
         table.used = data + length;
         table.entries += 1;
+    }
+}
+
+#[cfg(test)]
+mod transfer_tests {
+    use super::*;
+    use std::ops::Deref;
+
+    struct Backing {
+        bytes: Box<[u8; HPACK_DYNAMIC_TABLE_BYTES]>,
+        owner: u8,
+        attempts: usize,
+    }
+
+    impl Deref for Backing {
+        type Target = [u8];
+
+        fn deref(&self) -> &[u8] {
+            self.bytes.as_slice()
+        }
+    }
+
+    impl DerefMut for Backing {
+        fn deref_mut(&mut self) -> &mut [u8] {
+            self.bytes.as_mut_slice()
+        }
+    }
+
+    struct Pending<'a> {
+        owner: &'a mut u8,
+        destination: u8,
+    }
+
+    impl Pending<'_> {
+        fn commit(self) {
+            *self.owner = self.destination;
+        }
+    }
+
+    impl<'storage> HpackTableBackingTransfer<'storage, u8> for Backing {
+        type Prepared = Pending<'storage>;
+        type Error = u8;
+
+        fn prepare_transfer(
+            &'storage mut self,
+            destination: u8,
+        ) -> Result<Self::Prepared, Self::Error> {
+            self.attempts += 1;
+            if destination == 0 {
+                return Err(self.owner);
+            }
+            Ok(Pending {
+                owner: &mut self.owner,
+                destination,
+            })
+        }
+    }
+
+    fn table() -> HpackDynamicTable<Backing> {
+        HpackDynamicTable::new(Backing {
+            bytes: Box::new([0; HPACK_DYNAMIC_TABLE_BYTES]),
+            owner: 1,
+            attempts: 0,
+        })
+        .unwrap()
+    }
+
+    fn insert(table: &mut HpackDynamicTable<Backing>, name: &[u8], value: &[u8]) {
+        let mut block = table.begin_block().unwrap();
+        block.begin_literal().unwrap();
+        block.name(name).unwrap();
+        block.value(value).unwrap();
+        block.finish_validated().unwrap();
+        block.finish().unwrap();
+    }
+
+    #[test]
+    fn backing_transfer_preserves_addresses_contents_and_eviction() {
+        let mut table = table();
+        table.resize(2 * (ENTRY_OVERHEAD + 4)).unwrap();
+        insert(&mut table, b"one", b"A");
+        insert(&mut table, b"two", b"B");
+        let address = table.backing.as_ptr();
+        let image = *table.backing.bytes;
+        let (name, value) = table.get(FIRST_DYNAMIC_INDEX).unwrap();
+        let field = (name.as_ptr(), value.as_ptr());
+
+        {
+            let _abandoned = table.prepare_backing_transfer(2).unwrap();
+        }
+        ::core::assert_eq!(table.backing.owner, 1);
+        ::core::assert_eq!(table.backing.as_ptr(), address);
+        ::core::assert_eq!(table.backing.bytes.as_slice(), image.as_slice());
+        table.prepare_backing_transfer(2).unwrap().commit();
+        ::core::assert_eq!(table.backing.owner, 2);
+        ::core::assert_eq!(table.backing.as_ptr(), address);
+        ::core::assert_eq!(table.backing.bytes.as_slice(), image.as_slice());
+        let (name, value) = table.get(FIRST_DYNAMIC_INDEX).unwrap();
+        ::core::assert_eq!((name.as_ptr(), value.as_ptr()), field);
+        ::core::assert_eq!((name, value), (b"two".as_slice(), b"B".as_slice()));
+        ::core::assert_eq!(
+            table.get(FIRST_DYNAMIC_INDEX + 1),
+            Ok((b"one".as_slice(), b"A".as_slice()))
+        );
+
+        insert(&mut table, b"new", b"C");
+        ::core::assert_eq!(
+            table.get(FIRST_DYNAMIC_INDEX),
+            Ok((b"new".as_slice(), b"C".as_slice()))
+        );
+        ::core::assert_eq!(
+            table.get(FIRST_DYNAMIC_INDEX + 1),
+            Ok((b"two".as_slice(), b"B".as_slice()))
+        );
+        ::core::assert_eq!(
+            table.get(FIRST_DYNAMIC_INDEX + 2),
+            Err(HpackTableError::InvalidIndex)
+        );
+    }
+
+    #[test]
+    fn backing_refusal_and_unfinished_compression_leave_ownership_intact() {
+        let mut table = table();
+        insert(&mut table, b"name", b"value");
+        let address = table.backing.as_ptr();
+        let image = *table.backing.bytes;
+        let refused = match table.prepare_backing_transfer(0) {
+            Err(HpackTableTransferError::Backing(owner)) => Some(owner),
+            _ => None,
+        };
+        ::core::assert_eq!(refused, Some(1));
+        ::core::assert_eq!(table.backing.as_ptr(), address);
+        ::core::assert_eq!(table.backing.bytes.as_slice(), image.as_slice());
+        ::core::assert_eq!(
+            table.get(FIRST_DYNAMIC_INDEX),
+            Ok((b"name".as_slice(), b"value".as_slice()))
+        );
+        ::core::assert_eq!(table.backing.attempts, 1);
+
+        {
+            let mut unfinished = table.begin_block().unwrap();
+            unfinished.begin_literal().unwrap();
+            unfinished.name(b"partial").unwrap();
+        }
+        let refused = match table.prepare_backing_transfer(2) {
+            Err(HpackTableTransferError::Table(error)) => Some(error),
+            _ => None,
+        };
+        ::core::assert_eq!(refused, Some(HpackTableError::Unusable));
+        ::core::assert_eq!(table.backing.attempts, 1);
+        ::core::assert_eq!(table.backing.owner, 1);
+        ::core::assert_eq!(table.backing.as_ptr(), address);
     }
 }
