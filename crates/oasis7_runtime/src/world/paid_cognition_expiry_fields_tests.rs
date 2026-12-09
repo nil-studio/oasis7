@@ -194,7 +194,7 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
             continue;
         }
         let prepared = pair.unwrap();
-        assert_eq!(prepared.expiry().len(), if wake_changes { 4 } else { 1 });
+        assert_eq!(prepared.expiry.len(), if wake_changes { 4 } else { 1 });
         let result = contribute_expiry_fields(
             &prepared,
             &mut overlay,
@@ -234,11 +234,18 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
         }
         let written = result.unwrap();
         assert_eq!(written.scheduler().is_some(), wake_changes);
-        let (applied_tick, batch) = written
-            .qualify_journal_source(overlay.transaction, &live, &mut ctx)
+        written
+            .with_journal_source(
+                overlay.transaction,
+                &live,
+                &mut ctx,
+                |applied_tick, batch, _, _| {
+                    assert_eq!(applied_tick, tick);
+                    assert!(std::ptr::eq(batch, &prepared.expiry));
+                    Ok(())
+                },
+            )
             .unwrap();
-        assert_eq!(applied_tick, tick);
-        assert!(std::ptr::eq(batch, prepared.expiry()));
         let guard = overlay.transaction.guard();
         let verified = read_cognition_tick_originals_v1(
             CognitionTickOriginalsRequestV1 {
@@ -267,7 +274,14 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
                 ExecutionTransaction::begin(parent, [case; 32], &pages, &memory, limits()).unwrap();
             let twin_guard = twin.guard();
             assert!(matches!(
-                written.qualify_journal_source(&mut twin, &live, &mut ctx),
+                written.with_journal_source(
+                    &mut twin,
+                    &live,
+                    &mut ctx,
+                    |_, _, _, _| -> Result<(), PagedActionError> {
+                        panic!("twin never reaches Journal evidence")
+                    }
+                ),
                 Err(PagedActionError::Execution(ExecutionError::StaleGuard))
             ));
             assert!(matches!(
@@ -289,7 +303,14 @@ fn paid_expiry_pair_matches_native_and_cannot_seal_a_partial_prefix() {
                 })
                 .unwrap();
             assert!(matches!(
-                written.qualify_journal_source(overlay.transaction, &live, &mut ctx),
+                written.with_journal_source(
+                    overlay.transaction,
+                    &live,
+                    &mut ctx,
+                    |_, _, _, _| -> Result<(), PagedActionError> {
+                        panic!("stale batch never reaches Journal evidence")
+                    }
+                ),
                 Err(PagedActionError::Execution(ExecutionError::StaleGuard))
             ));
             assert!(ctx.is_poisoned());

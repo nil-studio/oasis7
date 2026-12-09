@@ -35,12 +35,6 @@ pub(in crate::world) struct PreparedExpiryFields<'a> {
     operation: PreparedGuard,
 }
 
-impl<'a> PreparedExpiryFields<'a> {
-    pub(in crate::world) fn expiry(&self) -> &ReservedValue<ContinuationExpiryBatch<'a>> {
-        &self.expiry
-    }
-}
-
 pub(in crate::world) fn prepare_expiry_fields<'a, M, C>(
     original: &'a ReservedValue<PaidCognitionOriginals<'a>>,
     parent: &RootSetV1,
@@ -112,19 +106,21 @@ impl<'prepared, 'source> WrittenExpiryFields<'prepared, 'source> {
         self.scheduler.as_ref()
     }
 
+    /// Validate at use and lend the original exact batch only inside the
+    /// current transaction and Control contribution for the Journal append.
     // dark: #8600
-    pub(in crate::world) fn qualify_journal_source<M, C>(
+    pub(in crate::world) fn with_journal_source<M, C, T>(
         &self,
         transaction: &mut ExecutionTransaction<'_, M>,
         live: &ExecutionFence,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<
-        (
+        append: impl FnOnce(
             u64,
-            &'prepared ReservedValue<ContinuationExpiryBatch<'source>>,
-        ),
-        PagedActionError,
-    >
+            &ReservedValue<ContinuationExpiryBatch<'source>>,
+            &mut ExecutionTransaction<'_, M>,
+            &mut ControlPageContext<'_, C>,
+        ) -> Result<T, PagedActionError>,
+    ) -> Result<T, PagedActionError>
     where
         M: MerkleNodeReader,
         C: FnMut() -> bool,
@@ -146,7 +142,7 @@ impl<'prepared, 'source> WrittenExpiryFields<'prepared, 'source> {
                         "tick cognition applied expiry pool",
                     ));
                 }
-                Ok((self.prepared.tick, self.prepared.expiry()))
+                append(self.prepared.tick, &self.prepared.expiry, tx, ctx)
             })
         })
     }
