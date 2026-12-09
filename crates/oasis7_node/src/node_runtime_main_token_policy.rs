@@ -6,6 +6,13 @@ use super::{
 };
 use crate::{NodeMainTokenControllerBindingConfig, NodeMainTokenControllerSignerPolicy};
 use oasis7_agent_api::world_action::Action;
+
+// Native strict proof/policy qualification is not yet the live queue admission.
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "node_runtime_main_token_admission.rs"]
+// dark: #8337 — connect this fixed qualification to the actual paid ingress.
+#[allow(dead_code)]
+mod paid_admission;
 use oasis7_client_api::{
     MainTokenActionAuthProof, MainTokenActionAuthScheme, VerifiedMainTokenActionAuth,
     runtime_action_auth::PaidVerifiedMainTokenActionAuthV1,
