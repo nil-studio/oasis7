@@ -52,7 +52,7 @@ impl From<PagedActionError> for EventRouteFailure {
 pub(in crate::world) fn run_event_route<R, W, C>(
     stage: &mut TrustedCommandStage<'_>,
     control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-    sources: &RulePhaseSources<'_, C>,
+    sources: &RulePhaseSources<'_, '_, C>,
     request: EventRouteRequest,
     worker: &mut RawCommandWorker<'_>,
 ) -> Result<usize, EventRouteFailure>
@@ -82,7 +82,7 @@ where
 fn run_event_route_inner<R, W, C>(
     stage: &mut TrustedCommandStage<'_>,
     control: &IndexedCommandControl<'_, '_, '_, R, W, C>,
-    sources: &RulePhaseSources<'_, C>,
+    sources: &RulePhaseSources<'_, '_, C>,
     request: EventRouteRequest,
     worker: &mut RawCommandWorker<'_>,
 ) -> Result<usize, EventRouteFailure>

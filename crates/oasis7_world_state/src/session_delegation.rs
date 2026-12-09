@@ -223,6 +223,7 @@ pub use paid::{
     PaidSessionAuthorityStep, SessionAuthorityChange, SessionAuthorityError,
     SessionAuthorityOriginal, SessionAuthorityPrefix, SessionAuthorityView,
 };
+pub(crate) use paid::{SessionRegistryCommitment, prepare_registry_commitment};
 
 #[derive(Clone, Copy)]
 struct SessionFields<'a> {

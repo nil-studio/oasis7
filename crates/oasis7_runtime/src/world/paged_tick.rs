@@ -1,6 +1,9 @@
 //! Private data preparation for the ordinary paid Tick.
 use super::super::{PagedActionError, PagedActionWorld};
-use crate::world::capability_authorization_command_stage::IndexedCommandControl;
+use super::mixed_commands::MixedCommands;
+use crate::world::capability_authorization_command_stage::{
+    IndexedCommandControl, TrustedCommandStage,
+};
 use crate::world::effect_event_stage::StageError;
 use crate::world::step_staged_clock::TickClockDelta;
 use crate::{Action, ActionEnvelope, DomainEvent};
@@ -60,6 +63,8 @@ mod materials;
 pub(in crate::world) mod module_failure;
 #[path = "paged_tick_module_instance_prepare.rs"]
 mod module_instance_prepare;
+#[path = "paged_tick_module_instance_publication.rs"]
+mod module_instance_publication;
 #[path = "paged_tick_module_read_view.rs"]
 pub(in crate::world) mod module_read_view;
 #[path = "paged_tick_module_selection.rs"]
@@ -80,8 +85,13 @@ mod proposal_prepare;
 mod recipe;
 #[path = "paged_tick_recipe_rows.rs"]
 mod recipe_rows;
+#[path = "paged_tick_rule_frame.rs"]
+mod rule_frame;
 #[path = "paged_tick_starter_claims.rs"]
 mod starter_claims;
+// dark: #8600
+#[path = "paged_tick_stage_s1_authority.rs"]
+mod stage_s1_authority;
 
 struct FrontData {
     original: ReservedValue<ActionEnvelope>,
@@ -101,6 +111,8 @@ impl PreparedActorBody {
 
 struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     control: &'frame IndexedCommandControl<'io, 'parent, 'ctx, R, W, C>,
+    base: &'frame crate::World,
+    commands: MixedCommands<'frame>,
     clock: TickClockDelta,
     agents: agents::AgentRows<'frame>,
     factories: factories::FactoryRows<'frame>,
@@ -115,6 +127,7 @@ struct TickFrame<'frame, 'io, 'parent, 'ctx, R: MerkleNodeReader, W, C> {
     organization: organization::OrganizationRows<'frame>,
     claims: claims::ClaimRows<'frame>,
     starter_claims: starter_claims::StarterRows<'frame>,
+    stage_s1_authority: Option<stage_s1_authority::PreparedSessionPrefix<'frame>>,
     _fee: MemoryReservation,
 }
 
@@ -188,6 +201,8 @@ where
             })?;
         Ok(Self {
             control,
+            base: &state.world,
+            commands: MixedCommands::new(),
             clock,
             agents: agents::AgentRows::new(&state.world),
             factories: factories::FactoryRows::new(&state.world, &state.memory),
@@ -205,8 +220,28 @@ where
             organization,
             claims: claims::ClaimRows::new(&state.world.state, &state.memory),
             starter_claims: starter_claims::StarterRows::new(&state.world.state, &state.memory),
+            stage_s1_authority: None,
             _fee: fee,
         })
+    }
+
+    /// Lazily admit the one provisional journal used by paid tick producers.
+    // dark: #8600
+    fn ensure_tick_journal_stage(&mut self) -> Result<(), PagedActionError> {
+        if self.commands.stage.is_some() {
+            return Ok(());
+        }
+        let stage = TrustedCommandStage::new_indexed_at(self.base, self.clock.time(), self.control)
+            .map_err(|fallback| -> PagedActionError {
+                if let Some((error, fee)) = self.control.take_owned_failure() {
+                    return StageError::PaidWorld { error, _fee: fee }.into();
+                }
+                self.control
+                    .take_failure()
+                    .map_or_else(|| fallback.into(), Into::into)
+            })?;
+        self.commands.stage = Some(stage);
+        Ok(())
     }
 
     fn contribute<T>(
@@ -430,3 +465,7 @@ where
         })
     }
 }
+
+#[cfg(test)]
+#[path = "paged_tick_journal_tests.rs"]
+mod journal_tests;

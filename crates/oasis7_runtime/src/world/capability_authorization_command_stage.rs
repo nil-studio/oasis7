@@ -123,6 +123,16 @@ pub(in crate::world) mod event_route;
 #[path = "capability_authorization_rule_override.rs"]
 mod rule_override;
 
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_rule_fee.rs"]
+pub(in crate::world) mod rule_fee;
+
+// dark: #8600
+#[allow(dead_code)]
+#[path = "capability_authorization_tick_event_prefix.rs"]
+mod tick_event_prefix;
+
 pub(super) struct PreparedCapabilityAuthorizationProjection {
     pub(super) capability_grants_v2: BTreeMap<String, JsonValue>,
     pub(super) capability_nonce_records:

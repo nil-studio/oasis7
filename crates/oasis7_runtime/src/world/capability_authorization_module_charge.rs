@@ -625,6 +625,17 @@ where
 // The module action uses its original single-kind fee policy. Only the
 // concrete private resource-patch transport is shared with runtime charging.
 impl<'world> TrustedCommandStage<'world> {
+    #[cfg(test)]
+    pub(in crate::world) fn indexed_lifecycle_fields_for_test(
+        &self,
+    ) -> (
+        &BTreeMap<String, crate::state::CommandAgentResourceUpdate>,
+        &BTreeMap<ResourceKind, i64>,
+        &[crate::WorldEvent],
+    ) {
+        (&self.agent_resource_updates, &self.resource_updates, &self.events)
+    }
+
     /// Resolve the current payer stock without constructing the fee update.
     /// This is the original install/upgrade pre-proposal affordability phase;
     /// the actual debit and treasury patch still occur at the lifecycle tail.
