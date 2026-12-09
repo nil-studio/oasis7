@@ -2465,6 +2465,20 @@ run_rust_baseline() {
       env -u RUSTC_WRAPPER cargo check --locked --manifest-path ./vendor/rustls-0.23.46/Cargo.toml --no-default-features --lib
     )
   fi
+  if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/ring-0.17.14/Cargo.toml" ]]; then
+    (
+      unset GITHUB_TOKEN GH_TOKEN RING_PREGENERATE_ASM RUSTC_WRAPPER
+      cd "$repo_root"
+      stage=$(mktemp -d)
+      trap 'rm -rf -- "$stage"' EXIT
+      python3 -I ./scripts/ci-prepare-linux-gateway-ring-fixtures.py "$stage"
+      export CARGO_TARGET_DIR="$stage/target"
+      cd "$stage"
+      cargo fetch --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml
+      cargo test --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib --release
+      cargo build --locked --release --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib
+    )
+  fi
   if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/h2-0.4.15/Cargo.toml" ]]; then
     (
       unset GITHUB_TOKEN GH_TOKEN

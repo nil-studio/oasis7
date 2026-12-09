@@ -2176,6 +2176,8 @@ def cargo_graph(ref, generated_inputs=(), *, source_cache=None, policy_ref=None,
     workspace = root.get('workspace', {})
     members = workspace.get('members', [])
     excludes = workspace.get('exclude', [])
+    if any(path == _PRISTINE_RING or path.startswith(_PRISTINE_RING + '/') for path in tracked_paths):
+        _verify_pristine_ring(ref, root, policy_ref or ref, source_cache)
     manifests = {}
     for path in paths:
         if not path.endswith('Cargo.toml'):
@@ -3875,6 +3877,27 @@ def worker_exact_signer_guard(source, attribute, owner):
 
 _HEX64_RE = re.compile(r'^[0-9a-f]{64}$')
 
+_PRISTINE_RING = 'vendor/ring-0.17.14'
+_PRISTINE_RING_PIN = 'scripts/ci-ring-0.17.14-originals.json'
+_PRISTINE_RING_PIN_SHA256 = 'a5da5028b83f4e0d5c88403607c8329cc02ad55d1a07401d1a209a799754dc46'
+_PRISTINE_RING_FIXTURES = 'scripts/ci-prepare-linux-gateway-ring-fixtures.py'
+_PRISTINE_RING_FIXTURES_SHA256 = '81b8c601ce2e06fbf816335b33780a4c83534cd289ffe0124c331385f5d93797'
+_PRISTINE_RING_DRIVER = """  if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/ring-0.17.14/Cargo.toml" ]]; then
+    (
+      unset GITHUB_TOKEN GH_TOKEN RING_PREGENERATE_ASM RUSTC_WRAPPER
+      cd "$repo_root"
+      stage=$(mktemp -d)
+      trap 'rm -rf -- "$stage"' EXIT
+      python3 -I ./scripts/ci-prepare-linux-gateway-ring-fixtures.py "$stage"
+      export CARGO_TARGET_DIR="$stage/target"
+      cd "$stage"
+      cargo fetch --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml
+      cargo test --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib --release
+      cargo build --locked --release --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib
+    )
+  fi
+"""
+
 _SCOPED_H2 = 'vendor/h2-0.4.15'
 _SCOPED_H2_PIN = 'scripts/ci-h2-0.4.15-originals.json'
 _SCOPED_H2_PIN_SHA256 = '2554e7c99c20254480beeaa3249f9be8b053a6cc2798979f35dfd4316d37c443'
@@ -4202,6 +4225,13 @@ def _scoped_vendor_consumer(source, root_manifest, policy_ref, *,
             or not all(isinstance(value, str) and value for value in consumer.values())):
         raise ScopedVendorTopologyError(f'missing trusted scoped {label} consumer declaration')
 
+    matches = _scoped_vendor_path_consumers(source, root_manifest, package, directory, label, repo=repo)
+    if matches != [(consumer['manifest'], consumer['package'], _SCOPED_VENDOR_TARGET,
+                    'dependencies', alias, dependency)]:
+        raise ScopedVendorTopologyError(f'scoped {label} requires the sole Linux WorldService path dependency')
+
+
+def _scoped_vendor_path_consumers(source, root_manifest, package, directory, label, *, repo=None):
     if root_manifest.get('replace'):
         raise ScopedVendorTopologyError(f'scoped {label} cannot coexist with root Cargo replacements')
     for registry in root_manifest.get('patch', {}).values():
@@ -4244,15 +4274,91 @@ def _scoped_vendor_consumer(source, root_manifest, policy_ref, *,
                     if normalized == directory or spec.get('package', name) == package:
                         matches.append((path, manifest.get('package', {}).get('name'),
                                         target, kind, name, spec))
-    if matches != [(consumer['manifest'], consumer['package'], _SCOPED_VENDOR_TARGET,
-                    'dependencies', alias, dependency)]:
-        raise ScopedVendorTopologyError(f'scoped {label} requires the sole Linux WorldService path dependency')
+    return matches
 
 
 def _scoped_rustls_consumer(source, root_manifest, policy_ref, *, repo=None):
     return _scoped_vendor_consumer(
         source, root_manifest, policy_ref, package='rustls', directory=_SCOPED_RUSTLS,
         alias=_SCOPED_RUSTLS_ALIAS, dependency=_SCOPED_RUSTLS_DEPENDENCY, label='Rustls', repo=repo)
+
+
+def _verify_pristine_ring(source, root_manifest, policy_ref, source_cache):
+    repo = source_cache.repo
+    try:
+        pin = _git_regular_blob_bytes(policy_ref, _PRISTINE_RING_PIN, repo=repo)
+        if pin is None or hashlib.sha256(pin).hexdigest() != _PRISTINE_RING_PIN_SHA256:
+            raise ScopedVendorTopologyError('missing or drifted trusted Ring archive pin')
+        expected = _strict_json_object(pin)
+        workspace = root_manifest['workspace']
+        if (_PRISTINE_RING not in {posixpath.normpath(item) for item in workspace.get('exclude', ())}
+                or any(fnmatch.fnmatchcase(_PRISTINE_RING, member.rstrip('/'))
+                       for member in workspace.get('members', ()))):
+            raise ScopedVendorTopologyError('pristine Ring must be an excluded standalone package')
+        if _scoped_vendor_path_consumers(source, root_manifest, 'ring', _PRISTINE_RING, 'Ring', repo=repo):
+            raise ScopedVendorTopologyError('pristine Ring cannot have a workspace path consumer')
+        config_root = git('ls-tree', '-z', source, '--', '.cargo', repo=repo)
+        if config_root and not config_root.startswith(b'040000 tree '):
+            raise ScopedVendorTopologyError('pristine Ring requires a regular repository Cargo config directory')
+        for path in ('.cargo/config', '.cargo/config.toml'):
+            entry = git('ls-tree', '-z', source, '--', path, repo=repo)
+            if not entry:
+                continue
+            if not entry.startswith((b'100644 blob ', b'100755 blob ')):
+                raise ScopedVendorTopologyError('pristine Ring requires regular repository Cargo config files')
+            raw = _git_regular_blob_bytes(source, path, repo=repo)
+            config = tomllib.loads(raw.decode())
+            if (config.get('paths') or config.get('patch')
+                    or config.get('source', {}).get('crates-io')
+                    or config.get('registries', {}).get('crates-io', {}).get('index')):
+                raise ScopedVendorTopologyError('pristine Ring cannot coexist with Cargo config overrides')
+        lock = _git_regular_blob_bytes(source, 'Cargo.lock', repo=repo)
+        packages = tomllib.loads((lock or b'').decode())['package']
+        ring_entries = [entry for entry in packages if entry.get('name') == 'ring']
+        original = [entry for entry in ring_entries if entry.get('version') == '0.17.14']
+        if (len(original) != 1 or any('source' not in entry for entry in ring_entries)
+                or original[0].get('source') != 'registry+https://github.com/rust-lang/crates.io-index'
+                or original[0].get('checksum') != expected['crate_archive_sha256']):
+            raise ScopedVendorTopologyError('pristine Ring requires the original Registry lock source')
+        inventory = {}
+        prefix = _PRISTINE_RING.encode() + b'/'
+        tree = git('ls-tree', '-rz', source, '--', _PRISTINE_RING, repo=repo)
+        for record in filter(None, tree.split(b'\0')):
+            metadata, path = record.split(b'\t', 1)
+            mode, kind, oid = metadata.split()
+            if mode != b'100644' or kind != b'blob' or not path.startswith(prefix):
+                raise ScopedVendorTopologyError(f'unqualified pristine Ring tree entry: {path!r}')
+            inventory[path[len(prefix):]] = oid
+        if len(inventory) != expected['archive_file_count']:
+            raise ScopedVendorTopologyError('pristine Ring archive file count differs from the trusted pin')
+        source_cache.load(inventory.values())
+        fingerprint = hashlib.sha256()
+        for name, oid in sorted(inventory.items()):
+            digest = hashlib.sha256(source_cache.blobs[oid]).hexdigest().encode()
+            fingerprint.update(name + b'\0' + digest + b'\n')
+        if fingerprint.hexdigest() != expected['archive_tree_sha256']:
+            raise ScopedVendorTopologyError('pristine Ring archive content differs from the trusted pin')
+        return {_PRISTINE_RING + '/' + name.decode() for name in inventory if name.endswith(b'.rs')}
+    except ScopedVendorTopologyError:
+        raise
+    except (OSError, subprocess.CalledProcessError, KeyError, ValueError, TypeError, AttributeError) as error:
+        raise ScopedVendorTopologyError('cannot verify the pristine Ring archive and lock') from error
+
+
+def _require_pristine_ring_harness(source, policy_ref, *, repo=None):
+    path = 'scripts/ci-tests.sh'
+    trusted = _git_regular_blob_bytes(policy_ref, path, repo=repo)
+    driver = _git_regular_blob_bytes(source, path, repo=repo)
+    mode = git('ls-tree', '-z', source, '--', path, repo=repo)
+    preparer = _git_regular_blob_bytes(source, _PRISTINE_RING_FIXTURES, repo=repo)
+    pin = _git_regular_blob_bytes(source, _PRISTINE_RING_PIN, repo=repo)
+    if (trusted is None or driver != trusted
+            or not mode.startswith(b'100755 blob ')
+            or trusted.count(_PRISTINE_RING_DRIVER.encode()) != 1
+            or not _scoped_rustls_workflow_inputs_match(policy_ref, source, repo=repo)
+            or preparer is None or hashlib.sha256(preparer).hexdigest() != _PRISTINE_RING_FIXTURES_SHA256
+            or pin is None or hashlib.sha256(pin).hexdigest() != _PRISTINE_RING_PIN_SHA256):
+        raise ScopedVendorTopologyError('pristine Ring requires the trusted native test and release harness')
 
 
 def _verify_scoped_h2(source, root_manifest, policy_ref, source_cache, *, importing=False):
@@ -4602,6 +4708,13 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, sc
                     if sp[1] in patched_by_dir and patched_by_dir[sp[1]] != pkg_name:
                         raise TestPolicyError(f'conflicting [patch] package bindings for vendor/{sp[1]}')
                     patched_by_dir[sp[1]] = pkg_name
+    admitted = set()
+    ring_paths = new_dirs.pop(posixpath.basename(_PRISTINE_RING), ())
+    if ring_paths:
+        policy = policy_ref or base
+        original = _verify_pristine_ring(source, root_toml, policy, GitSourceCache(repo=repo))
+        _require_pristine_ring_harness(source, policy, repo=repo)
+        admitted.update(original.intersection(ring_paths))
     scoped_dir = posixpath.basename(_SCOPED_RUSTLS)
     if scoped_dir in new_dirs:
         if scoped_dir in patched_by_dir:
@@ -4619,7 +4732,7 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, sc
         patched_by_dir[h2_dir] = 'h2'
     bound_dirs = {d: ps for d, ps in new_dirs.items() if d in patched_by_dir}
     if not bound_dirs:
-        return set()
+        return admitted
 
     try:
         driver_ls = git('ls-tree', '-z', source, '--', 'scripts/ci-tests.sh', repo=repo)
@@ -4633,7 +4746,6 @@ def patched_vendor_bootstrap_sources(base, source, paths, *, policy_ref=None, sc
     except (OSError, subprocess.CalledProcessError, ValueError, UnicodeDecodeError) as error:
         raise TestPolicyError('unreadable scripts/ci-tests.sh during vendor bootstrap check') from error
 
-    admitted = set()
     for dir_name, dir_paths in sorted(bound_dirs.items()):
         vendor_prefix = f'vendor/{dir_name}'
         if vendor_prefix not in ws_exclude:
