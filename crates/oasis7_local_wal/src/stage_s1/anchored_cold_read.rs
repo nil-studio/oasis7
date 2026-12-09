@@ -21,15 +21,38 @@ impl AnchoredWriter {
         fence: WalFence<'_>,
         mut visit: impl FnMut(&WalFrame) -> io::Result<[u8; 32]>,
     ) -> io::Result<()> {
+        self.scan_committed_linked(memory, work, fence, |frame, _| visit(frame))
+    }
+
+    /// Feed each frame's actual guarded preceding ledger into the paid original
+    /// reader. The visitor's recomputed ledger extends that link provisionally.
+    // dark: #8601
+    pub fn scan_committed_linked(
+        &mut self,
+        memory: &MemoryBudget,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        mut visit: impl FnMut(&WalFrame, [u8; 32]) -> io::Result<[u8; 32]>,
+    ) -> io::Result<()> {
         if self.poisoned {
             return Err(invalid());
         }
+        let (fence_visits, fence_bytes) = fence.binding_check_work();
+        // The two live checks each check the named inventory and current
+        // segment. Charge both plus the separate scan inventory before I/O.
+        let endpoint_visits = 2 * 32 + 8;
+        work.metadata_ops = work
+            .metadata_ops
+            .checked_sub(fence_visits + endpoint_visits)
+            .ok_or_else(exhausted)?;
+        charge(
+            work,
+            fence_bytes + 3 * INVENTORY_LEN as u64 + 2 * PREFIX_LEN,
+        )?;
         let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
             // The active permit authorizes reading history from older epochs.
             permit.check(parent, self.scope.wire, None)?;
-            // Work is continuous across the live check, inventory and segments.
-            charge(work, 2 * INVENTORY_LEN as u64 + PREFIX_LEN)?;
             self.check_live().inspect_err(|_| self.poisoned = true)?;
             let inventory = read_inventory(&self.directory, self.scope)?;
             let (orphan, temporary) =
@@ -62,6 +85,9 @@ impl AnchoredWriter {
                 {
                     return Err(invalid());
                 }
+                // The physical scanner pays header/payload reads. Cover its
+                // CRC pass and our replay-side frame digests before either.
+                charge(work, 2 * (guard.end - PREFIX_LEN))?;
                 let mut latest = Guard::initial(header);
                 let scan = command_wal::scan_segment_paid(
                     &mut file,
@@ -88,7 +114,7 @@ impl AnchoredWriter {
                         if frame.epoch < latest.epoch {
                             return Err(invalid());
                         }
-                        let ledger = visit(frame)?;
+                        let ledger = visit(frame, latest.ledger)?;
                         latest = Guard {
                             tick: frame.tick,
                             epoch: frame.epoch,
@@ -116,15 +142,13 @@ impl AnchoredWriter {
                     base_ledger: guard.ledger,
                 };
             }
-            charge(work, INVENTORY_LEN as u64 + PREFIX_LEN)?;
             self.check_live().inspect_err(|_| self.poisoned = true)
         });
         // A failed read never repairs or publishes a partly verified proof.
         // Any storage inconsistency prevents service until full recovery.
-        if result
-            .as_ref()
-            .is_err_and(|error| error.kind() == io::ErrorKind::InvalidData)
-        {
+        if result.as_ref().is_err_and(|error| {
+            error.kind() == io::ErrorKind::InvalidData || super::owned_lock::release_unknown(error)
+        }) {
             self.poisoned = true;
         }
         result

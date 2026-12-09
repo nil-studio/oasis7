@@ -4,11 +4,19 @@ use super::{
     anchored_writer::*,
     command_wal::{self, ScanOptions, ScanWork, WalFrame},
 };
+use oasis7_proto::memory_budget::MemoryBudget;
 use std::{
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom, Write},
     path::Path,
 };
+struct RecoverySource<'a> {
+    directory: &'a Path,
+    scope: WalScope,
+    initial_ledger: [u8; 32],
+    memory: Option<&'a MemoryBudget>,
+}
+
 impl AnchoredWriter {
     /// apply must mutate only an unpublished recovery candidate, discarded on
     /// ANY error. No bare caller floor/checkpoint tuple is accepted.
@@ -36,9 +44,63 @@ impl AnchoredWriter {
         initial_ledger: [u8; 32],
         work: &mut AnchorRecoveryWork,
         fence: WalFence<'_>,
+        apply: impl FnMut(&WalFrame) -> io::Result<[u8; 32]>,
+        sync: impl FnMut(&File) -> io::Result<()>,
+    ) -> io::Result<Self> {
+        Self::recover_using(
+            RecoverySource {
+                directory,
+                scope,
+                initial_ledger,
+                memory: None,
+            },
+            work,
+            fence,
+            apply,
+            sync,
+        )
+    }
+
+    /// Recover the native anchored writer using the process Recovery budget.
+    /// Each callback borrows an original while its frame payload remains paid.
+    /// Caller state stays unpublished until this function returns the writer.
+    // dark: #8601
+    pub fn recover_genesis_paid(
+        directory: &Path,
+        scope: WalScope,
+        initial_ledger: [u8; 32],
+        memory: &MemoryBudget,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        apply: impl FnMut(&WalFrame) -> io::Result<[u8; 32]>,
+    ) -> io::Result<Self> {
+        Self::recover_using(
+            RecoverySource {
+                directory,
+                scope,
+                initial_ledger,
+                memory: Some(memory),
+            },
+            work,
+            fence,
+            apply,
+            |file| file.sync_data(),
+        )
+    }
+
+    fn recover_using(
+        input: RecoverySource<'_>,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
         mut apply: impl FnMut(&WalFrame) -> io::Result<[u8; 32]>,
         mut sync: impl FnMut(&File) -> io::Result<()>,
     ) -> io::Result<Self> {
+        let RecoverySource {
+            directory,
+            scope,
+            initial_ledger,
+            memory,
+        } = input;
         supported()?;
         super::local_files::validate_path(directory)?;
         fence.run(|permit| {
@@ -88,20 +150,19 @@ impl AnchoredWriter {
                 } else {
                     header.base_epoch
                 };
-                let scan = command_wal::scan_segment(
-                    &mut file,
-                    ScanOptions {
-                        newest,
-                        durable_floor: guard.tick,
-                        previous_tick: header.base_tick,
-                        data_start: PREFIX_LEN,
-                        epochs: Some((minimum_epoch, permit.maximum_epoch().unwrap_or(u64::MAX))),
-                    },
-                    &mut ScanWork {
-                        frames: &mut work.frames,
-                        bytes: &mut work.bytes,
-                    },
-                    |frame, raw_header, end| {
+                let options = ScanOptions {
+                    newest,
+                    durable_floor: guard.tick,
+                    previous_tick: header.base_tick,
+                    data_start: PREFIX_LEN,
+                    epochs: Some((minimum_epoch, permit.maximum_epoch().unwrap_or(u64::MAX))),
+                };
+                let mut scan_work = ScanWork {
+                    frames: &mut work.frames,
+                    bytes: &mut work.bytes,
+                };
+                let mut replay =
+                    |frame: &WalFrame, raw_header: [u8; command_wal::HEADER_BYTES], end| {
                         if frame.epoch < latest.epoch
                             || permit
                                 .maximum_epoch()
@@ -109,7 +170,7 @@ impl AnchoredWriter {
                         {
                             return Err(invalid());
                         }
-                        let ledger = apply(&frame)?;
+                        let ledger = apply(frame)?;
                         let next = Guard {
                             tick: frame.tick,
                             epoch: frame.epoch,
@@ -122,8 +183,23 @@ impl AnchoredWriter {
                         }
                         latest = next;
                         Ok(())
-                    },
-                )?;
+                    };
+                let scan = if let Some(memory) = memory {
+                    command_wal::scan_segment_for_anchored_recovery(
+                        &mut file,
+                        options,
+                        &mut scan_work,
+                        memory,
+                        replay,
+                    )?
+                } else {
+                    command_wal::scan_segment(
+                        &mut file,
+                        options,
+                        &mut scan_work,
+                        |frame, header, end| replay(&frame, header, end),
+                    )?
+                };
                 if latest.tick < guard.tick || scan.end < guard.end || (!newest && latest != guard)
                 {
                     return Err(invalid());

@@ -1,18 +1,19 @@
 //! Detached maintenance, retirement and pause writes at the ordinary Tick gate.
 use super::super::{Admitted, Update};
 use super::{
-    FrontData, TickFrame,
+    FrontData, PublishedActionResult, TickFrame,
     agents::{AgentRows, PreparedBuildActor, pay_lookup},
     build_factory::MapGrowth,
     factories::{FactoryRows, PreparedFactoryDurability},
     materials::{MaterialRows, PreparedBuildMaterials},
+    rule_settlement::SettledRuleAction,
 };
 use crate::world::{
     factory_build_admission::paid_build_replay_error,
     factory_service_admission::{Request, ServiceFactory, ServiceRead, decide, service_paid},
     paged_actions::PagedActionError,
 };
-use crate::{DomainEvent, IndustryStage, MaterialLedgerId};
+use crate::{ActionEnvelope, CausedBy, DomainEvent, IndustryStage, MaterialLedgerId, RejectReason};
 use oasis7_formal_protocol::{
     incremental_state::MerkleNodeReader,
     incremental_value::{ValueNodeReader, ValueNodeWriter},
@@ -20,7 +21,9 @@ use oasis7_formal_protocol::{
 use oasis7_proto::memory_budget::{MemoryClass, MemoryReservation, ReservedValue};
 use oasis7_world_state::state::{FactoryRecycleReceiptV1, FactoryState};
 use oasis7_world_state::{
-    control_page_cbor::{ControlPageContext, OwnedTickDomainEvent},
+    control_page_cbor::{
+        ControlPageContext, OwnedTickDomainEvent, TickEventMeta,
+    },
     state::industry_transition::{
         factory_has_canonical_stable_line,
         factory_service::{
@@ -32,6 +35,17 @@ use oasis7_world_state::{
 use std::{collections::BTreeMap, mem::size_of};
 
 type Result<T> = std::result::Result<T, PagedActionError>;
+
+pub(super) struct FactoryServiceRejection<'a> {
+    front: &'a FrontData,
+    reason: &'a RejectReason,
+}
+
+impl FactoryServiceRejection<'_> {
+    pub(super) fn reason_for(&self, front: &FrontData) -> Option<&RejectReason> {
+        std::ptr::eq(self.front, front).then_some(self.reason)
+    }
+}
 
 #[derive(Default)]
 pub(super) struct ServiceRows {
@@ -401,22 +415,41 @@ where
     W: ValueNodeWriter,
     C: FnMut() -> bool,
 {
+    #[cfg(test)]
     pub(super) fn contribute_factory_service(
         &mut self,
         front: &FrontData,
         maximum: usize,
         admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
     ) -> Result<Option<OwnedTickDomainEvent>> {
-        let now = self.clock.time();
-        let prepared = self.contribute(|ctx| {
-            ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
+        self.contribute(|ctx| {
+            ctx.charge_work(1, 0)?;
             if !front.original.uses_budget(ctx.memory_budget()) {
-                return Err(PagedActionError::Invalid(
-                    "tick Factory service original pool",
-                ));
+                return Err(PagedActionError::Invalid("tick Factory service original pool"));
             }
-            let Some(request) = Request::from_action(front.original.id, &front.original.action)
-            else {
+            Ok(())
+        })?;
+        let Some((event, writes)) = self.prepare_factory_service(&front.original, maximum, admit)?
+        else {
+            return Ok(None);
+        };
+        if let Some(writes) = writes {
+            self.install_factory_service(writes);
+        }
+        Ok(Some(event))
+    }
+
+    fn prepare_factory_service(
+        &self,
+        envelope: &ActionEnvelope,
+        maximum: usize,
+        admit: impl FnOnce(&OwnedTickDomainEvent, &mut ControlPageContext<'_, C>) -> Result<bool>,
+    ) -> Result<Option<(OwnedTickDomainEvent, Option<PreparedService>)>> {
+        let now = self.clock.time();
+        self.contribute(|ctx| {
+            ctx.qualify_owned_control_allocations()?;
+            ctx.charge_work(1, size_of::<crate::ActionEnvelope>() as u64)?;
+            let Some(request) = Request::from_action(envelope.id, &envelope.action) else {
                 return Ok(None);
             };
             let event = service_paid(request, maximum, ctx, |ctx| {
@@ -442,26 +475,92 @@ where
                 },
             )?;
             Ok(admit(&event, ctx)?.then_some((event, writes)))
-        })?;
-        let Some((event, writes)) = prepared else {
+        })
+    }
+
+    fn install_factory_service(&mut self, writes: PreparedService) {
+        if let Some(durability) = writes.durability {
+            durability.apply(&mut self.factories);
+        }
+        if let Some(fields) = writes.fields {
+            fields.apply(&mut self.factories.service);
+        }
+        if let Some(actor) = writes.actor {
+            actor.apply(&mut self.agents);
+        }
+        writes.materials.apply(&mut self.materials);
+        if writes.progress.is_some() {
+            self.factories.service.progress = writes.progress;
+        }
+    }
+
+    // dark: #8600
+    pub(super) fn publish_factory_service(
+        &mut self,
+        front: &FrontData,
+        settled: SettledRuleAction<'_>,
+        maximum: usize,
+    ) -> Result<Option<PublishedActionResult>> {
+        let selected = self.admitted_rule_action(front, &settled)?;
+        let Some((event, writes)) =
+            self.prepare_factory_service(selected, maximum, |_, _| Ok(true))?
+        else {
             return Ok(None);
         };
-        if let Some(writes) = writes {
-            if let Some(durability) = writes.durability {
-                durability.apply(&mut self.factories);
-            }
-            if let Some(fields) = writes.fields {
-                fields.apply(&mut self.factories.service);
-            }
-            if let Some(actor) = writes.actor {
-                actor.apply(&mut self.agents);
-            }
-            writes.materials.apply(&mut self.materials);
-            if writes.progress.is_some() {
-                self.factories.service.progress = writes.progress;
-            }
+        drop(settled);
+        if let Some(accepted) = self.prepare_front_accepted(front, maximum)? {
+            self.publish_action_outcome(front, accepted, maximum)?;
         }
-        Ok(Some(event))
+        self.ensure_tick_journal_stage()?;
+        let index = self
+            .commands
+            .stage
+            .as_ref()
+            .expect("admitted Factory service Stage")
+            .private_event_count();
+        let Some(writes) = writes else {
+            let DomainEvent::ActionRejected { action_id, reason } = event.value() else {
+                return self.contribute(|_| Err(invalid()));
+            };
+            if *action_id != front.original.id {
+                return self.contribute(|_| Err(invalid()));
+            }
+            let refusal = FactoryServiceRejection { front, reason };
+            let outcome = self.prepare_factory_rejected(front, &refusal, maximum)?;
+            drop(event);
+            let id = self.publish_action_outcome(front, outcome, maximum)?;
+            return Ok(Some(PublishedActionResult { id, index }));
+        };
+        let control = self.control;
+        let stage = self
+            .commands
+            .stage
+            .as_mut()
+            .expect("admitted Factory service Stage");
+        let cause = CausedBy::Action(front.original.id);
+        let meta = TickEventMeta {
+            caused_by: Some(&cause),
+            ..stage.module_event_metadata()
+        };
+        let event = control.with_io(|tx, _, _, ctx| {
+            tx.contribute(|_| {
+                ctx.wrap_tick_domain_event(meta, event, maximum)
+                    .map_err(PagedActionError::from)
+            })
+        })?;
+        let agents = &mut self.agents;
+        let id = stage.append_indexed_factory_service_using(
+            control,
+            front.original.id,
+            event,
+            |body| {
+                control.with_io(|tx, _, _, ctx| {
+                    tx.contribute(|_| agents.route_mailbox_data(body, maximum, ctx))
+                })
+            },
+        )?;
+        self.install_factory_service(writes);
+        Ok(Some(PublishedActionResult { id, index }))
     }
 }
 

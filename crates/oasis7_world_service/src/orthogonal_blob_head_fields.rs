@@ -1,11 +1,15 @@
-//! Native header field grammar with ranges into the admitted wire.
+//! Native header grammar and typed field results. Authority values stream out as events.
 use super::{
-    Result,
-    compact_fields::{AllowedHeaderLists, ContentLength, HeaderList, RequestedHeaders},
+    BlobMethod, Result,
+    compact_fields::{
+        AllowedHeaderLists, ContentLength, HeaderList, RequestedHeaders, UploadToken,
+        UploadTokenValue,
+    },
 };
-use std::ops::Range;
 
-pub(super) const NAMES: [&str; 11] = [
+const TRANSFER_ENCODING: usize = 2;
+const SIGNED_REQUEST: usize = 5;
+const NAMES: [&str; 11] = [
     "host",
     "content-length",
     "transfer-encoding",
@@ -20,40 +24,69 @@ pub(super) const NAMES: [&str; 11] = [
 ];
 const CONTENT_TYPE: usize = NAMES.len() - 1;
 
-pub(crate) struct HeadFields<'a> {
-    values: [Option<&'a str>; NAMES.len()],
-    content_length: Option<Result<u64>>,
-    requested_headers: Option<AllowedHeaderLists>,
+const ENCODING: [&[u8]; 1] = [b"identity"];
+const PREFLIGHT_METHODS: [&[u8]; 2] = [b"GET", b"POST"];
+const CONTENT_TYPES: [&[u8]; 2] = [b"application/json", b"application/octet-stream"];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NativeContentType {
+    Json,
+    OctetStream,
 }
-impl<'a> HeadFields<'a> {
-    pub(crate) fn get(&self, name: &str) -> Option<&&'a str> {
-        let index = NAMES.iter().position(|known| *known == name)?;
-        self.values[index].as_ref()
-    }
+
+pub(crate) struct HeadFields {
+    pub(crate) has_signed_request: bool,
+    facts: FieldFacts,
+    content_type: Option<NativeContentType>,
+}
+impl HeadFields {
     pub(crate) fn content_length(&self) -> Result<u64> {
-        self.content_length.ok_or(411_u16)?
+        self.facts.content_length.ok_or(411_u16)?
     }
 
     pub(crate) fn content_length_is_zero_or_missing(&self) -> bool {
-        self.content_length.is_none_or(|value| value == Ok(0))
+        self.facts.content_length.is_none_or(|value| value == Ok(0))
     }
 
     pub(crate) fn allows_requested_headers(&self, scope: HeaderList) -> bool {
-        self.requested_headers.is_none_or(|list| list.allows(scope))
+        self.facts
+            .requested_headers
+            .is_none_or(|list| list.allows(scope))
     }
 
-    pub(crate) fn contains_key(&self, name: &str) -> bool {
-        self.get(name).is_some()
+    pub(crate) fn matches_preflight_method(&self, method: BlobMethod) -> bool {
+        self.facts.preflight_method == Some(method)
     }
+
+    pub(crate) fn matches_content_type(&self, content_type: NativeContentType) -> bool {
+        self.content_type == Some(content_type)
+    }
+
+    pub(crate) fn has_upload_token(&self) -> bool {
+        self.facts.upload_token.is_some()
+    }
+
+    pub(crate) fn upload_token(&self) -> Result<UploadTokenValue> {
+        self.facts.upload_token.ok_or(400_u16)?
+    }
+}
+
+#[derive(Default)]
+struct FieldFacts {
+    content_length: Option<Result<u64>>,
+    requested_headers: Option<AllowedHeaderLists>,
+    preflight_method: Option<BlobMethod>,
+    content_type: Option<NativeContentType>,
+    upload_token: Option<Result<UploadTokenValue>>,
+    host_nonempty: bool,
+    unsupported_encoding: bool,
 }
 
 /// Field errors stay provisional until framing, Origin and the route have
 /// been accepted. The Origin scan continues even when field grammar fails.
 pub(super) struct FieldScan {
     line: FieldLine,
-    values: [Option<Range<u16>>; NAMES.len()],
-    content_length: Option<Result<u64>>,
-    requested_headers: Option<AllowedHeaderLists>,
+    facts: FieldFacts,
     seen: u16,
     duplicates: u16,
     invalid: bool,
@@ -64,11 +97,56 @@ enum FieldLine {
     Value { value: FieldValue, first: bool },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AuthorityField {
+    SignedRequest,
+    Certificate,
+}
+
+pub(crate) enum AuthorityEvent {
+    Value(AuthorityField, u8),
+    End(AuthorityField),
+}
+
 enum FieldValue {
-    Span { slot: usize, start: u16 },
+    Authority(AuthorityField),
+    Host(bool),
+    ContentEncoding(ExactValue),
     Length(ContentLength),
+    PreflightMethod(ExactValue),
     RequestedHeaders(RequestedHeaders),
+    ContentType(ExactValue),
+    UploadToken(UploadToken),
     Ignored,
+}
+
+struct ExactValue {
+    candidates: u8,
+    len: usize,
+}
+
+impl ExactValue {
+    fn new(expected: &[&[u8]]) -> Self {
+        Self {
+            candidates: (1 << expected.len()) - 1,
+            len: 0,
+        }
+    }
+
+    fn feed(&mut self, byte: u8, expected: &[&[u8]]) {
+        for (slot, literal) in expected.iter().enumerate() {
+            if literal.get(self.len) != Some(&byte) {
+                self.candidates &= !(1 << slot);
+            }
+        }
+        self.len += 1;
+    }
+
+    fn finish(self, expected: &[&[u8]]) -> Option<usize> {
+        expected.iter().enumerate().position(|(slot, literal)| {
+            self.candidates & (1 << slot) != 0 && literal.len() == self.len
+        })
+    }
 }
 
 impl FieldLine {
@@ -84,18 +162,16 @@ impl FieldScan {
     pub(super) fn new() -> Self {
         Self {
             line: FieldLine::new(),
-            values: Default::default(),
-            content_length: None,
-            requested_headers: None,
+            facts: FieldFacts::default(),
             seen: 0,
             duplicates: 0,
             invalid: false,
         }
     }
 
-    pub(super) fn feed(&mut self, byte: u8, at: u16) {
+    pub(super) fn feed(&mut self, byte: u8) -> Option<AuthorityEvent> {
         if self.invalid {
-            return;
+            return None;
         }
         match &mut self.line {
             FieldLine::Name { candidates, len } if byte == b':' && *len != 0 => {
@@ -108,14 +184,28 @@ impl FieldScan {
                     self.duplicates |= repeated;
                     match NAMES[slot] {
                         _ if repeated != 0 => FieldValue::Ignored,
+                        "host" => FieldValue::Host(false),
+                        "content-encoding" => {
+                            FieldValue::ContentEncoding(ExactValue::new(&ENCODING))
+                        }
                         "content-length" => FieldValue::Length(ContentLength::new()),
+                        "access-control-request-method" => {
+                            FieldValue::PreflightMethod(ExactValue::new(&PREFLIGHT_METHODS))
+                        }
                         "access-control-request-headers" => {
                             FieldValue::RequestedHeaders(RequestedHeaders::new())
                         }
-                        _ => FieldValue::Span {
-                            slot,
-                            start: at + 1,
-                        },
+                        "content-type" => FieldValue::ContentType(ExactValue::new(&CONTENT_TYPES)),
+                        "x-oasis7-upload-token" => FieldValue::UploadToken(UploadToken::new()),
+                        "x-oasis7-signed-request" => {
+                            FieldValue::Authority(AuthorityField::SignedRequest)
+                        }
+                        "x-oasis7-session-certificate" => {
+                            FieldValue::Authority(AuthorityField::Certificate)
+                        }
+                        // Origin is handled by HeadScan, and transfer-encoding
+                        // is rejected by presence when finishing the grammar.
+                        _ => FieldValue::Ignored,
                     }
                 } else {
                     FieldValue::Ignored
@@ -142,30 +232,55 @@ impl FieldScan {
             }
             FieldLine::Value { value, first } if (32..=126).contains(&byte) => {
                 if std::mem::take(first) && byte == b' ' {
-                    if let FieldValue::Span { start, .. } = value {
-                        *start += 1;
-                    }
-                    return;
+                    return None;
                 }
                 match value {
+                    FieldValue::Host(nonempty) => *nonempty = true,
+                    FieldValue::ContentEncoding(encoding) => encoding.feed(byte, &ENCODING),
                     FieldValue::Length(length) => length.feed(byte),
+                    FieldValue::PreflightMethod(method) => method.feed(byte, &PREFLIGHT_METHODS),
                     FieldValue::RequestedHeaders(list) => list.feed(char::from(byte)),
-                    FieldValue::Span { .. } | FieldValue::Ignored => {}
+                    FieldValue::ContentType(kind) => {
+                        kind.feed(byte.to_ascii_lowercase(), &CONTENT_TYPES)
+                    }
+                    FieldValue::UploadToken(token) => token.feed(byte),
+                    FieldValue::Authority(field) => {
+                        return Some(AuthorityEvent::Value(*field, byte));
+                    }
+                    FieldValue::Ignored => {}
                 }
             }
             _ => self.invalid = true,
         }
+        None
     }
 
-    pub(super) fn end_line(&mut self, end: u16) {
+    pub(super) fn end_line(&mut self) -> Option<AuthorityEvent> {
         if self.invalid {
-            return;
+            return None;
         }
         match std::mem::replace(&mut self.line, FieldLine::new()) {
             FieldLine::Value { value, .. } => match value {
-                FieldValue::Span { slot, start } => self.values[slot] = Some(start..end),
-                FieldValue::Length(length) => self.content_length = Some(length.finish()),
-                FieldValue::RequestedHeaders(list) => self.requested_headers = Some(list.finish()),
+                FieldValue::Authority(field) => return Some(AuthorityEvent::End(field)),
+                FieldValue::Host(nonempty) => self.facts.host_nonempty = nonempty,
+                FieldValue::ContentEncoding(encoding) => {
+                    self.facts.unsupported_encoding = encoding.finish(&ENCODING).is_none();
+                }
+                FieldValue::Length(length) => self.facts.content_length = Some(length.finish()),
+                FieldValue::PreflightMethod(method) => {
+                    self.facts.preflight_method = method
+                        .finish(&PREFLIGHT_METHODS)
+                        .map(|index| [BlobMethod::Get, BlobMethod::Post][index]);
+                }
+                FieldValue::RequestedHeaders(list) => {
+                    self.facts.requested_headers = Some(list.finish());
+                }
+                FieldValue::ContentType(kind) => {
+                    self.facts.content_type = kind.finish(&CONTENT_TYPES).map(|index| {
+                        [NativeContentType::Json, NativeContentType::OctetStream][index]
+                    });
+                }
+                FieldValue::UploadToken(token) => self.facts.upload_token = Some(token.finish()),
                 FieldValue::Ignored => {}
             },
             FieldLine::Name { len, .. } => {
@@ -173,37 +288,23 @@ impl FieldScan {
                 self.invalid = len != 0;
             }
         }
+        None
     }
 
-    pub(super) fn finish<'a>(&self, bytes: &'a [u8], data: bool) -> Result<HeadFields<'a>> {
+    pub(super) fn finish(self, data: bool) -> Result<HeadFields> {
         let ignored = if data { 0 } else { 1 << CONTENT_TYPE };
-        if self.invalid || self.duplicates & !ignored != 0 {
-            return Err(400);
-        }
-        let mut values = [None; NAMES.len()];
-        for (slot, range) in self.values.iter().enumerate() {
-            if let Some(range) = range
-                && ignored & (1 << slot) == 0
-            {
-                let value = bytes
-                    .get(usize::from(range.start)..usize::from(range.end))
-                    .ok_or(400_u16)?;
-                values[slot] = Some(std::str::from_utf8(value).map_err(|_| 400_u16)?);
-            }
-        }
-        let fields = HeadFields {
-            values,
-            content_length: self.content_length,
-            requested_headers: self.requested_headers,
-        };
-        if fields.get("host").is_none_or(|v| v.is_empty())
-            || fields.contains_key("transfer-encoding")
-            || fields
-                .get("content-encoding")
-                .is_some_and(|v| *v != "identity")
+        if self.invalid
+            || self.duplicates & !ignored != 0
+            || !self.facts.host_nonempty
+            || self.seen & (1 << TRANSFER_ENCODING) != 0
+            || self.facts.unsupported_encoding
         {
             return Err(400);
         }
-        Ok(fields)
+        Ok(HeadFields {
+            has_signed_request: self.seen & (1 << SIGNED_REQUEST) != 0,
+            content_type: if data { self.facts.content_type } else { None },
+            facts: self.facts,
+        })
     }
 }

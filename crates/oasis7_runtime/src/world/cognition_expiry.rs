@@ -5,6 +5,9 @@ use crate::cognition_wake::AgentContinuation;
 #[path = "paid_cognition_continuation_writes.rs"]
 #[allow(dead_code)] // dark: #8600, the paired scheduler and Journal contribution follows.
 pub(super) mod continuation_writes;
+#[path = "paid_cognition_expiry_fields.rs"]
+#[allow(dead_code)] // dark: #8600, final Journal coupling follows.
+pub(super) mod fields;
 #[path = "paid_cognition_json_image.rs"]
 mod json_image;
 #[path = "paid_cognition_originals.rs"]

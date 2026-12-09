@@ -49,6 +49,8 @@ mod factories;
 mod factory_depreciation;
 #[path = "paged_tick_factory_service.rs"]
 mod factory_service;
+#[path = "paged_tick_gameplay_alliance.rs"]
+mod gameplay_alliance;
 #[path = "paged_tick_gameplay_meta.rs"]
 mod gameplay_meta;
 #[path = "paged_tick_gameplay_policy.rs"]
@@ -99,6 +101,8 @@ mod recipe;
 mod recipe_rows;
 #[path = "paged_tick_rule_frame.rs"]
 mod rule_frame;
+#[path = "paged_tick_rule_settlement.rs"]
+mod rule_settlement;
 #[path = "paged_tick_starter_claims.rs"]
 mod starter_claims;
 // dark: #8600
@@ -108,6 +112,11 @@ mod stage_s1_authority;
 mod state_root;
 #[path = "paged_tick_threat_heatmap.rs"]
 mod threat_heatmap;
+
+pub(super) struct PublishedActionResult {
+    pub(super) id: u64,
+    pub(super) index: usize,
+}
 
 struct FrontData {
     original: ReservedValue<ActionEnvelope>,

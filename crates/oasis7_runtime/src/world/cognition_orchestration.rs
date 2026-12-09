@@ -1,8 +1,6 @@
 use super::World;
 use super::cognition_expiry::continuation_expires;
-use super::cognition_persistence_validation::{
-    append_cognition_event, strict_optional_finality_hash,
-};
+use super::cognition_persistence_validation::append_cognition_event;
 use crate::cognition::{
     finality_binding_is_legal, is_canonical_identifier, world_state_binding_digest_v1,
 };
@@ -32,6 +30,11 @@ mod cognition_reorg;
 mod cognition_turn_lifecycle;
 #[path = "cognition_wake_orchestration.rs"]
 mod cognition_wake_orchestration;
+#[path = "cognition_persisted_wake_authority.rs"]
+pub(super) mod persisted_wake_authority;
+use persisted_wake_authority::{
+    has_pending_wakes, validate_continuation, validate_runtime_binding,
+};
 
 impl World {
     pub(in crate::world) fn is_terminal_continuation_status(status: ContinuationStatusV1) -> bool {
@@ -452,15 +455,7 @@ impl World {
         else {
             return Ok(Vec::new());
         };
-        let has_ready_or_pending = state
-            .get("active")
-            .and_then(JsonValue::as_array)
-            .is_some_and(|wakes| !wakes.is_empty())
-            || state
-                .get("backpressure")
-                .and_then(JsonValue::as_object)
-                .is_some_and(|wakes| !wakes.is_empty());
-        if !has_ready_or_pending {
+        if !has_pending_wakes(state) {
             return Ok(Vec::new());
         }
         self.select_ready_cognition_wakes(tick)
@@ -1071,44 +1066,13 @@ impl World {
     ) -> Result<(), WorldError> {
         wake.validate()
             .map_err(|error| scheduler_error(error.code()))?;
-        if let Some(binding) = self.cognition.get("runtime_binding") {
-            let block_hash = strict_optional_finality_hash(binding.get("finality_block_hash"))?;
-            if binding["world_id"].as_str() != Some(wake.world_id.as_str())
-                || binding["branch_id"].as_str() != Some(wake.branch_id.as_str())
-                || binding["finality_epoch"].as_u64() != Some(wake.finality_epoch)
-                || block_hash != wake.finality_block_hash
-                || binding["finality_status"].as_str() != Some(wake.finality_status.as_str())
-                || binding["reorg_epoch"].as_u64() != Some(wake.reorg_epoch)
-                || binding["runtime_manifest_hash"].as_str()
-                    != Some(wake.runtime_manifest_hash.as_str())
-            {
-                return Err(cognition_validation_error("foreign_scheduler_wake"));
-            }
-        }
+        validate_runtime_binding(wake, self.cognition.get("runtime_binding"))
+            .map_err(cognition_validation_error)?;
         let continuations = self.cognition_continuations_typed()?;
-        let Some(continuation) = continuations
+        let continuation = continuations
             .iter()
-            .find(|continuation| continuation.continuation_id == wake.continuation_id)
-        else {
-            return Err(cognition_validation_error("foreign_scheduler_wake"));
-        };
-        if continuation.wake_id != wake.wake_id
-            || continuation.world_id != wake.world_id
-            || continuation.branch_id != wake.branch_id
-            || continuation.finality_epoch != wake.finality_epoch
-            || continuation.finality_block_hash != wake.finality_block_hash
-            || continuation.finality_status != wake.finality_status
-            || continuation.reorg_epoch != wake.reorg_epoch
-            || continuation.runtime_manifest_hash != wake.runtime_manifest_hash
-            || continuation.agent_id != wake.agent_id
-            || continuation.agent_session_id != wake.agent_session_id
-            || continuation.agent_turn_id != wake.agent_turn_id
-            || continuation.decision_request_id != wake.decision_request_id
-            || continuation.origin_request_digest != wake.request_digest
-        {
-            return Err(cognition_validation_error("foreign_scheduler_wake"));
-        }
-        Ok(())
+            .find(|continuation| continuation.continuation_id == wake.continuation_id);
+        validate_continuation(wake, continuation).map_err(cognition_validation_error)
     }
 
     pub(super) fn cognition_runtime_is_unbound(&self) -> bool {

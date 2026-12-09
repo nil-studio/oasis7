@@ -291,7 +291,7 @@ fn anchored_missing_replaced_corrupt_names_and_epoch_are_rejected_before_write()
 
 #[test]
 fn three_sealed_anchored_wal_segments_survive_cold_cas_roundtrip() {
-    use crate::stage_s1::commit_record::CommitRecord;
+    use crate::stage_s1::{archive_inventory::ArchiveInventoryV2, commit_record::CommitRecord};
     use oasis7_cas::{
         LocalCasStore,
         archive_manifest::WalOriginalV1,
@@ -390,6 +390,44 @@ fn three_sealed_anchored_wal_segments_survive_cold_cas_roundtrip() {
             ((index - 1) * 7 + 1, index * 7)
         );
         assert_eq!((info.previous_ledger, info.last_ledger), (previous, ledger));
+        let proposed = segment
+            .prepare_archive_inventory([3; 32], [4; 32], &mut work)
+            .unwrap();
+        let image = proposed.encode();
+        let decoded = ArchiveInventoryV2::decode(image, f.scope).unwrap();
+        assert_eq!(decoded, proposed);
+        assert_eq!(decoded.retired_up_to_index(), index);
+        assert_eq!(decoded.checkpoint_tick(), info.last_tick);
+        assert_eq!(decoded.archive_manifest_digest(), [3; 32]);
+        assert_eq!(decoded.latest_checkpoint_cid(), [4; 32]);
+        assert!(
+            ArchiveInventoryV2::decode(image, WalScope::new("other", "genesis").unwrap()).is_err()
+        );
+        let mut dirty = image;
+        dirty[248] = 1;
+        assert!(ArchiveInventoryV2::decode(dirty, f.scope).is_err());
+        let mut wrong = open_regular(&segment_path(&f.path(), index), false).unwrap();
+        assert!(
+            decoded
+                .verify_first_retained(&mut wrong, &mut work)
+                .is_err()
+        );
+        let mut successor = open_regular(&segment_path(&f.path(), index + 1), false).unwrap();
+        let mut short = AnchorRecoveryWork {
+            metadata_ops: 2,
+            frames: 0,
+            bytes: PREFIX_LEN - 1,
+        };
+        assert!(
+            decoded
+                .verify_first_retained(&mut successor, &mut short)
+                .is_err()
+        );
+        assert_eq!(successor.stream_position().unwrap(), 0);
+        assert_eq!(short.metadata_ops, 2);
+        decoded
+            .verify_first_retained(&mut successor, &mut work)
+            .unwrap();
         let original = WalOriginalV1 {
             byte_len: info.byte_len,
             hash: info.byte_digest,
@@ -572,7 +610,7 @@ fn prepared_original_appends_the_legacy_bytes_and_replays_the_durable_guard() {
             &memory,
             &mut AnchorRecoveryWork {
                 frames: 1,
-                metadata_ops: 20,
+                metadata_ops: 256,
                 bytes: 1 << 20,
             },
             WalFence::Local(&fixture.lock),
@@ -646,4 +684,73 @@ fn denied_preparation_and_stale_prepared_frame_leave_the_anchored_file_unchanged
         .unwrap();
     assert_eq!(writer.last_tick(), 1);
     assert_eq!(memory.used(), 0);
+}
+
+#[test]
+fn intent_endpoint_prepays_the_actual_local_and_fenced_binding_reads() {
+    let local = Fixture::new();
+    let mut local_writer = local.writer().unwrap();
+    let local_record = fs::metadata(local.root.join("BINDING")).unwrap().len();
+    let local_required = local_record + INVENTORY_LEN as u64 + PREFIX_LEN;
+    let mut seen = None;
+    assert!(
+        local_writer
+            .qualify_intent_endpoint(WalFence::Local(&local.lock), |visits, bytes| {
+                seen = Some((visits, bytes));
+                if bytes > local_required - 1 {
+                    return Err(io::Error::other("short endpoint work"));
+                }
+                Ok(())
+            })
+            .is_err()
+    );
+    assert_eq!(seen, Some((64, local_required)));
+    assert_eq!(
+        local_writer
+            .qualify_intent_endpoint(WalFence::Local(&local.lock), |_, bytes| {
+                assert_eq!(bytes, local_required);
+                Ok(())
+            })
+            .unwrap(),
+        (local.scope.wire, 0)
+    );
+
+    let root = temporary_root();
+    fs::create_dir_all(&root).unwrap();
+    let leaf = "epoch-lease-".to_owned() + &"x".repeat(220);
+    let lease = EpochFencedSequencer::acquire(&root.join(leaf), local.scope.wire, 1, 100).unwrap();
+    let mut fenced = AnchoredWriter::create_genesis(
+        &root.join("wal"),
+        local.scope,
+        [1; 32],
+        WalFence::Fenced(&lease, 2),
+    )
+    .unwrap();
+    let record = fs::metadata(root.join("BINDING")).unwrap().len();
+    let required = 2 * record + 32 + INVENTORY_LEN as u64 + PREFIX_LEN;
+    let mut seen = None;
+    assert!(
+        fenced
+            .qualify_intent_endpoint(WalFence::Fenced(&lease, 3), |visits, bytes| {
+                seen = Some((visits, bytes));
+                if bytes > required - 1 {
+                    return Err(io::Error::other("short endpoint work"));
+                }
+                Ok(())
+            })
+            .is_err()
+    );
+    assert_eq!(seen, Some((96, required)));
+    assert_eq!(
+        fenced
+            .qualify_intent_endpoint(WalFence::Fenced(&lease, 3), |_, bytes| {
+                assert_eq!(bytes, required);
+                Ok(())
+            })
+            .unwrap(),
+        (local.scope.wire, 0)
+    );
+    drop(fenced);
+    drop(lease);
+    fs::remove_dir_all(root).unwrap();
 }

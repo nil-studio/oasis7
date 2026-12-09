@@ -452,4 +452,4 @@ pub(in crate::world) mod overlay;
 
 #[cfg(test)]
 #[path = "paid_cognition_scheduler_writes_tests.rs"]
-mod tests;
+pub(super) mod tests;

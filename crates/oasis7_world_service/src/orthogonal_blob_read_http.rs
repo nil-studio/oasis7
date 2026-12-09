@@ -1,5 +1,8 @@
 //! Authenticated CAS GET transport; stream metadata is provisional until EOF.
-use crate::orthogonal_blob::{BlobError, BlobProvider, CurrentWorld, ReadTransportSink};
+use crate::{
+    orthogonal_auth::AuthorizedBlobRead,
+    orthogonal_blob::{BlobError, BlobProvider, CurrentWorld, ReadTransportSink},
+};
 use oasis7_cas::verified_retention::{OrdinaryPhase, RetentionError};
 use oasis7_client_api::{
     orthogonal_blob_read::ExpectedReadMetadata, orthogonal_control::BlobReadRequest,
@@ -16,6 +19,8 @@ use std::{
 pub(crate) mod compact_fields;
 #[path = "orthogonal_blob_head_fields.rs"]
 mod head_fields;
+#[path = "orthogonal_blob_head_hex.rs"]
+mod head_hex;
 #[path = "orthogonal_blob_head_semantics.rs"]
 mod head_semantics;
 #[path = "orthogonal_blob_header_admission.rs"]
@@ -26,11 +31,13 @@ mod header_framing;
 mod origin_match;
 #[path = "orthogonal_blob_request_line.rs"]
 mod request_line;
-use head_fields::HeadFields;
+pub(crate) use head_fields::NativeContentType;
+use head_fields::{AuthorityEvent, AuthorityField, HeadFields};
+use head_hex::HexPayload;
 use head_semantics::HeadScan;
-pub(crate) use header_admission::Admission;
-use header_admission::{HeaderBytes, HeaderPool};
-use header_framing::{HEADER_LIMIT, HeaderProgress};
+use header_admission::HeaderPool;
+pub(crate) use header_admission::{Admission, HeaderBytes};
+use header_framing::HeaderProgress;
 use origin_match::MAX_ORIGINS;
 pub(crate) use request_line::{BlobMethod, BlobRoute};
 const HEADER_CHARGE: usize = 24 * 1024;
@@ -73,59 +80,140 @@ impl Write for Timed<'_> {
         self.socket.flush()
     }
 }
-pub(crate) struct Request {
-    cid: [u8; 32],
-    pub(crate) raw: Vec<u8>,
-    pub(crate) certificate: Vec<u8>,
-    pub(crate) options: bool,
-}
 fn is_lower_hex(bytes: &[u8]) -> bool {
     bytes
         .iter()
         .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(b))
 }
 
-pub(crate) fn lower_hex(value: &str, limit: usize) -> Result<Vec<u8>> {
-    if value.len() > limit * 2 {
-        return Err(413);
-    }
-    if !value.len().is_multiple_of(2) || !is_lower_hex(value.as_bytes()) {
-        return Err(400);
-    }
-    hex::decode(value).map_err(|_| 400_u16)
+pub(crate) struct Request<'slot> {
+    cid: [u8; 32],
+    raw: Option<HeaderBytes<'slot>>,
+    certificate: Option<HeaderBytes<'slot>>,
+    options: bool,
 }
 
-pub(crate) struct WireHead<'o, 'slot> {
-    bytes: HeaderBytes<'slot>,
-    scan: HeadScan<'o>,
+impl Request<'_> {
+    fn raw(&self) -> &[u8] {
+        self.raw.as_deref().unwrap_or_default()
+    }
+
+    fn certificate(&self) -> &[u8] {
+        self.certificate.as_deref().unwrap_or_default()
+    }
 }
 
-impl WireHead<'_, '_> {
-    pub(crate) fn parse(&self, cors: &mut String, data: bool) -> Result<Head<'_>> {
-        self.scan.finish(&self.bytes, data, |origin| {
+#[derive(Default)]
+pub(crate) struct AuthorityPayloads<'slot> {
+    pub(crate) signed_request: Option<Result<HeaderBytes<'slot>>>,
+    pub(crate) certificate: Option<Result<HeaderBytes<'slot>>>,
+}
+
+impl<'slot> AuthorityPayloads<'slot> {
+    fn observe(
+        &mut self,
+        method: BlobMethod,
+        route: &BlobRoute,
+        event: AuthorityEvent,
+        data: bool,
+        admission: &'slot Admission<'_>,
+        active: &mut Option<HexPayload<'slot>>,
+    ) {
+        let field = match event {
+            AuthorityEvent::Value(field, _) | AuthorityEvent::End(field) => field,
+        };
+        match (method, route) {
+            (BlobMethod::Get | BlobMethod::Options, BlobRoute::Read(_)) => {}
+            (BlobMethod::Post, BlobRoute::Upload) if data => {}
+            (BlobMethod::Post, BlobRoute::Presign)
+                if data && field == AuthorityField::Certificate => {}
+            _ => return,
+        }
+        let limit = match field {
+            AuthorityField::SignedRequest => 4096,
+            AuthorityField::Certificate => 256,
+        };
+        match event {
+            AuthorityEvent::Value(_, byte) => active
+                .get_or_insert_with(|| HexPayload::new(limit))
+                .feed(byte, admission),
+            AuthorityEvent::End(_) => {
+                let payload = active
+                    .take()
+                    .unwrap_or_else(|| HexPayload::new(limit))
+                    .finish(admission);
+                match field {
+                    AuthorityField::SignedRequest => self.signed_request = Some(payload),
+                    AuthorityField::Certificate => self.certificate = Some(payload),
+                }
+            }
+        }
+    }
+}
+
+pub(crate) struct StagedHead<'origin, 'slot, 'pool> {
+    scan: HeadScan<'origin>,
+    data: bool,
+    authorities: AuthorityPayloads<'slot>,
+    active: Option<HexPayload<'slot>>,
+    admission: &'slot Admission<'pool>,
+}
+
+impl<'origin, 'slot, 'pool> StagedHead<'origin, 'slot, 'pool> {
+    pub(crate) fn new(
+        origins: &'origin [String],
+        data: bool,
+        admission: &'slot Admission<'pool>,
+    ) -> Self {
+        Self {
+            scan: HeadScan::new(origins),
+            authorities: AuthorityPayloads::default(),
+            data,
+            active: None,
+            admission,
+        }
+    }
+
+    /// Consume only the header prefix, retaining the caller's body suffix.
+    pub(crate) fn feed(&mut self, chunk: &[u8]) -> (usize, HeaderProgress) {
+        let admission = self.admission;
+        let Self {
+            scan,
+            data,
+            authorities,
+            active,
+            ..
+        } = self;
+        scan.feed(chunk, |method, route, event| {
+            authorities.observe(method, route, event, *data, admission, active);
+        })
+    }
+
+    pub(crate) fn parse(self, cors: &mut String) -> Result<(Head, AuthorityPayloads<'slot>)> {
+        let head = self.scan.finish(self.data, |origin| {
             if let Some(origin) = origin {
                 *cors = format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n");
             }
-        })
+        })?;
+        Ok((head, self.authorities))
     }
 }
 
-pub(crate) fn read_head<'o, 'slot>(
+pub(crate) fn read_head<'origin, 'slot, 'pool>(
     input: &mut impl Read,
-    origins: &'o [String],
-    admission: &'slot Admission<'_>,
-) -> Result<WireHead<'o, 'slot>> {
-    let mut bytes = admission.buffer(HEADER_LIMIT)?;
-    let scan = read_header_into(input, origins, |byte| bytes.push(byte))?;
-    Ok(WireHead { bytes, scan })
+    origins: &'origin [String],
+    admission: &'slot Admission<'pool>,
+    data: bool,
+) -> Result<StagedHead<'origin, 'slot, 'pool>> {
+    let mut staged = StagedHead::new(origins, data, admission);
+    read_header_into(input, |byte| staged.feed(&[byte]).1)?;
+    Ok(staged)
 }
 
-fn read_header_into<'o>(
+fn read_header_into(
     input: &mut impl Read,
-    origins: &'o [String],
-    mut store: impl FnMut(u8) -> Result<()>,
-) -> Result<HeadScan<'o>> {
-    let mut scan = HeadScan::new(origins);
+    mut consume: impl FnMut(u8) -> HeaderProgress,
+) -> Result<()> {
     loop {
         // The plaintext transport has no pushback. A record carrier can feed
         // an entire authenticated slice and keep its unconsumed body.
@@ -140,22 +228,25 @@ fn read_header_into<'o>(
                 400_u16
             }
         })?;
-        store(byte[0])?;
-        match scan.feed(&byte).1 {
+        match consume(byte[0]) {
             HeaderProgress::Incomplete => {}
-            HeaderProgress::Complete => return Ok(scan),
+            HeaderProgress::Complete => return Ok(()),
             HeaderProgress::InvalidUtf8 => return Err(400),
             HeaderProgress::TooLarge => return Err(413),
         }
     }
 }
-pub(crate) struct Head<'a> {
+
+pub(crate) struct Head {
     pub(crate) method: BlobMethod,
     pub(crate) route: BlobRoute,
-    pub(crate) fields: HeadFields<'a>,
+    pub(crate) fields: HeadFields,
 }
 
-pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
+pub(crate) fn get_request<'slot>(
+    head: Head,
+    authorities: AuthorityPayloads<'slot>,
+) -> Result<Request<'slot>> {
     let Head {
         method,
         route,
@@ -168,44 +259,40 @@ pub(crate) fn get_request(head: Head<'_>) -> Result<Request> {
     if method != BlobMethod::Get && !options {
         return Err(405);
     }
-    if fields.contains_key("x-oasis7-upload-token") || !fields.content_length_is_zero_or_missing() {
+    if fields.has_upload_token() || !fields.content_length_is_zero_or_missing() {
         return Err(400);
     }
     if options {
-        if fields.get("access-control-request-method") != Some(&"GET") {
+        if !fields.matches_preflight_method(BlobMethod::Get) {
             return Err(400);
         }
         if !fields.allows_requested_headers(compact_fields::HeaderList::Get) {
             return Err(400);
         }
     }
-    let raw = fields
-        .get("x-oasis7-signed-request")
-        .map(|v| lower_hex(v, 4096))
-        .transpose()?
-        .unwrap_or_default();
-    let certificate = fields
-        .get("x-oasis7-session-certificate")
-        .map(|v| lower_hex(v, 256))
-        .transpose()?
-        .unwrap_or_default();
-    if !options && (raw.is_empty() || SessionDelegationCert::decode(&certificate).is_err()) {
+    let request = Request {
+        cid,
+        raw: authorities.signed_request.transpose()?,
+        certificate: authorities.certificate.transpose()?,
+        options,
+    };
+    if !options
+        && (request.raw().is_empty()
+            || SessionDelegationCert::decode(request.certificate()).is_err())
+    {
         return Err(400);
     }
-    Ok(Request {
-        cid,
-        raw,
-        certificate,
-        options,
-    })
+    Ok(request)
 }
-fn request(
+
+fn request<'slot>(
     input: &mut Timed<'_>,
     origins: &[String],
     cors: &mut String,
-    admission: &Admission<'_>,
-) -> Result<Request> {
-    get_request(read_head(input, origins, admission)?.parse(cors, false)?)
+    admission: &'slot Admission<'_>,
+) -> Result<Request<'slot>> {
+    let (head, authorities) = read_head(input, origins, admission, false)?.parse(cors)?;
+    get_request(head, authorities)
 }
 pub(crate) fn no_extra(input: &mut Timed<'_>) -> Result<()> {
     input.socket.set_nonblocking(true).map_err(|_| 503_u16)?;
@@ -335,25 +422,28 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
     fn serve(&self, output: &mut Timed<'_>, started: &mut bool, cors: &mut String) -> Result<()> {
         let admission = self.admit()?;
         let request = request(output, &self.origins, cors, &admission)?;
-        self.serve_read(output, started, cors, request, admission)
+        let Some(prepared) = self.prepare_read(output, started, cors, request)? else {
+            return Ok(());
+        };
+        self.serve_read(output, started, cors, prepared, admission)
     }
-    pub(crate) fn serve_read(
+
+    pub(crate) fn prepare_read(
         &self,
         output: &mut Timed<'_>,
         started: &mut bool,
-        cors: &mut String,
-        request: Request,
-        admission: Admission<'_>,
-    ) -> Result<()> {
+        cors: &str,
+        request: Request<'_>,
+    ) -> Result<Option<PreparedRead>> {
         no_extra(output)?;
         if request.options {
             *started = true;
             write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: GET\r\nAccess-Control-Allow-Headers: X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|_| 408_u16)?;
-            return Ok(());
+            return Ok(None);
         }
         // Validate the closed fixed-size shape before the existing authority's
         // generic JSON pass, avoiding a large attacker-selected Value tree.
-        let shape: ClosedRead = serde_json::from_slice(&request.raw).map_err(|_| 400_u16)?;
+        let shape: ClosedRead = serde_json::from_slice(request.raw()).map_err(|_| 400_u16)?;
         if shape.subject_public_key.len() != 64
             || shape.signature_hex.len() != 128
             || shape.request.byte_len == 0
@@ -366,7 +456,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
             .current
             .with_current(|a| {
                 Ok((
-                    a.authorize_blob_read(&request.raw, &request.certificate)
+                    a.authorize_blob_read(request.raw(), request.certificate())
                         .map_err(BlobError::Authority)?,
                     a.identity().clone(),
                     a.tick(),
@@ -376,7 +466,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         let expected = ExpectedReadMetadata::new(
             &world,
             &self.key,
-            &request.raw,
+            request.raw(),
             token.request().cid,
             token.request().byte_len,
         )
@@ -384,21 +474,37 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         let secret = zeroize::Zeroizing::new(hex::encode(self.signer.to_bytes()));
         let metadata = expected.sign(tick, &secret).map_err(|_| 503_u16)?;
         drop(secret);
-        let metadata = Some(hex::encode(metadata));
-        drop(expected);
-        drop(request);
+        let metadata = hex::encode(metadata);
+        Ok(Some(PreparedRead { token, metadata }))
+    }
+
+    pub(crate) fn serve_read(
+        &self,
+        output: &mut Timed<'_>,
+        started: &mut bool,
+        cors: &mut String,
+        prepared: PreparedRead,
+        admission: Admission<'_>,
+    ) -> Result<()> {
         let mut sink = HttpReadSink {
             output,
             started,
             cors,
-            metadata,
+            metadata: Some(prepared.metadata),
             admission: Some(admission),
         };
         self.provider
-            .read_transport_sink(self.current, &token, &mut sink)
+            .read_transport_sink(self.current, &prepared.token, &mut sink)
             .map_err(storage)?;
         Ok(())
     }
+}
+
+// Authority owns the verified request and reply metadata before the header
+// guard moves to the CAS stream, so request bytes can borrow that guard.
+pub(crate) struct PreparedRead {
+    token: AuthorizedBlobRead,
+    metadata: String,
 }
 
 struct HttpReadSink<'output, 'socket, 'headers> {
@@ -451,14 +557,15 @@ impl ReadTransportSink for HttpReadSink<'_, '_, '_> {
 
 #[cfg(test)]
 mod header_transport_tests {
-    use super::{HEADER_LIMIT, Result, read_header_into};
+    use super::{HeadScan, Result, header_framing::HEADER_LIMIT, read_header_into};
     use std::io::{self, Cursor, Read};
 
     fn read_head(input: &mut impl Read) -> Result<Vec<u8>> {
         let mut bytes = Vec::new();
-        read_header_into(input, &[], |byte| {
+        let mut scan = HeadScan::new(&[]);
+        read_header_into(input, |byte| {
             bytes.push(byte);
-            Ok(())
+            scan.feed(&[byte], |_, _, _| {}).1
         })?;
         Ok(bytes)
     }

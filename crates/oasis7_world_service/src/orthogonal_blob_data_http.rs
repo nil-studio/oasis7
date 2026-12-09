@@ -259,17 +259,19 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         // Lazy expiry also precedes GET/OPTIONS, so stale pending tickets cannot deny a new flow.
         let admission = self.get.admit()?;
         self.cleanup()?;
-        let wire = read::read_head(output, &self.get.origins, &admission)?;
-        let head = wire.parse(cors, true)?;
+        let (head, mut authorities) =
+            read::read_head(output, &self.get.origins, &admission, true)?.parse(cors)?;
         if !matches!(
             head.route,
             read::BlobRoute::Presign | read::BlobRoute::Upload
         ) {
-            let request = read::get_request(head)?;
-            drop(wire);
+            let request = read::get_request(head, authorities)?;
+            let Some(prepared) = self.get.prepare_read(output, started, cors, request)? else {
+                return Ok(());
+            };
             return self
                 .get
-                .serve_read(output, started, cors, request, admission);
+                .serve_read(output, started, cors, prepared, admission);
         }
         if head.method == read::BlobMethod::Options {
             preflight(&head)?;
@@ -278,7 +280,6 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
             } else {
                 "Content-Type, X-Oasis7-Session-Certificate"
             };
-            drop(wire);
             read::no_extra(output)?;
             *started = true;
             write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: POST\r\nAccess-Control-Allow-Headers: {allowed}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|_| 408_u16)?;
@@ -289,63 +290,47 @@ impl<'a, C: CurrentWorld> BlobDataHttp<'a, C> {
         }
         let upload = head.route == read::BlobRoute::Upload;
         let length = head.fields.content_length()?;
-        let certificate = read::lower_hex(
-            head.fields
-                .get("x-oasis7-session-certificate")
-                .ok_or(400_u16)?,
-            256,
-        )?;
+        let certificate = authorities.certificate.take().ok_or(400_u16)??;
+        let signed_request = authorities.signed_request.take();
+        drop(authorities);
         oasis7_proto::orthogonal_intent::SessionDelegationCert::decode(&certificate)
             .map_err(|_| 400_u16)?;
-        let mut raw = if upload {
-            read::lower_hex(
-                head.fields.get("x-oasis7-signed-request").ok_or(400_u16)?,
-                4096,
-            )?
+        let staged_raw = if upload {
+            Some(signed_request.ok_or(400_u16)??)
         } else {
+            drop(signed_request);
             if length > 4096 {
                 return Err(413);
             }
-            if length == 0
-                || head.fields.contains_key("x-oasis7-signed-request")
-                || head.fields.contains_key("x-oasis7-upload-token")
-            {
+            if length == 0 || head.fields.has_signed_request || head.fields.has_upload_token() {
                 return Err(400);
             }
-            Vec::with_capacity(length as usize)
+            None
         };
         let expected_type = if upload {
-            "application/octet-stream"
+            read::NativeContentType::OctetStream
         } else {
-            "application/json"
+            read::NativeContentType::Json
         };
-        if head
-            .fields
-            .get("content-type")
-            .is_none_or(|value| !value.eq_ignore_ascii_case(expected_type))
-        {
+        if !head.fields.matches_content_type(expected_type) {
             return Err(415);
         }
         let supplied = if upload {
-            let value = head.fields.get("x-oasis7-upload-token").ok_or(400_u16)?;
-            let (generation, token) = value.split_once('.').ok_or(400_u16)?;
-            Some((
-                read::lower_hex(generation, 32)?
-                    .try_into()
-                    .map_err(|_| 400_u16)?,
-                read::lower_hex(token, 32)?
-                    .try_into()
-                    .map_err(|_| 400_u16)?,
-            ))
+            Some(head.fields.upload_token()?)
         } else {
             None
         };
-        drop(wire);
-        if !upload {
-            raw.resize(length as usize, 0);
-            output.read_exact(&mut raw).map_err(|_| 408_u16)?;
-            read::no_extra(output)?;
-        }
+        let raw = staged_raw.map_or_else(
+            || -> Result<_> {
+                let length = length as usize;
+                let mut raw = admission.buffer(length)?;
+                raw.extend_zeroed(length)?;
+                output.read_exact(&mut raw).map_err(|_| 408_u16)?;
+                read::no_extra(output)?;
+                Ok(raw)
+            },
+            Ok,
+        )?;
         let authority = self
             .get
             .current
@@ -516,9 +501,9 @@ fn encoded_length(length: u32) -> u64 {
     u64::from(length)
         + u64::from(length).div_ceil(CHUNK_BYTES as u64) * (8 + 32 * depth(length) as u64)
 }
-fn preflight(head: &Head<'_>) -> Result<()> {
+fn preflight(head: &Head) -> Result<()> {
     if !head.fields.content_length_is_zero_or_missing()
-        || head.fields.get("access-control-request-method") != Some(&"POST")
+        || !head.fields.matches_preflight_method(read::BlobMethod::Post)
     {
         return Err(400);
     }

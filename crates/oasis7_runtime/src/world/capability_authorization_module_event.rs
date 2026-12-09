@@ -2,9 +2,7 @@
 use super::{CommandControl, CommandEffectBackend, IndexedCommandControl, TrustedCommandStage};
 use crate::world::{
     effect_event_stage::StageError,
-    paged_actions::{
-        PagedActionError, commands::authorization::tick::action_outcome::PreparedActionOutcome,
-    },
+    paged_actions::{PagedActionError, commands::authorization::tick::action_outcome::PreparedActionOutcome},
 };
 use crate::{
     CausedBy, GovernanceEvent, ModuleEvent, ModuleRuntimeChargeEvent, World, WorldEvent,
@@ -64,6 +62,7 @@ enum Domain {
     GovernedManifest,
     ActionOutcome(u64),
     ActorAction(u64),
+    FactoryService(u64),
     MetaProgress(u64),
 }
 
@@ -75,7 +74,10 @@ impl Domain {
             | Self::ActionOverride(action_id)
             | Self::ActionOutcome(action_id)
             | Self::ActorAction(action_id)
-            | Self::MetaProgress(action_id) => event.caused_by == Some(CausedBy::Action(action_id)),
+            | Self::FactoryService(action_id)
+            | Self::MetaProgress(action_id) => {
+                event.caused_by == Some(CausedBy::Action(action_id))
+            }
             Self::Ordinary
             | Self::Charge
             | Self::OrganizationActivityClose
@@ -109,6 +111,14 @@ impl Domain {
                         | crate::DomainEvent::BodyAttributesRejected { .. }
                         | crate::DomainEvent::BodyInterfaceExpanded { .. }
                         | crate::DomainEvent::BodyInterfaceExpandRejected { .. }
+                )
+            ),
+            Self::FactoryService(_) => matches!(
+                body,
+                WorldEventBody::Domain(
+                    crate::DomainEvent::FactoryMaintained { .. }
+                        | crate::DomainEvent::FactoryRecycled { .. }
+                        | crate::DomainEvent::FactoryProductionPaused { .. }
                 )
             ),
             Self::MetaProgress(_) => matches!(
@@ -532,6 +542,32 @@ impl TrustedCommandStage<'_> {
             |_, body| {
                 let WorldEventBody::Domain(body) = body else {
                     return Err(PagedActionError::Invalid("ordinary actor action body"));
+                };
+                apply(body)
+            },
+        )
+    }
+
+    pub(in crate::world) fn append_indexed_factory_service_using<R, W, C>(
+        &mut self,
+        io: &IndexedCommandControl<'_, '_, '_, R, W, C>,
+        action_id: u64,
+        event: OwnedTickEvent,
+        apply: impl FnOnce(&crate::DomainEvent) -> Result<(), PagedActionError>,
+    ) -> Result<u64, PagedActionError>
+    where
+        R: MerkleNodeReader + ValueNodeReader,
+        W: ValueNodeWriter,
+        C: FnMut() -> bool,
+    {
+        self.append_owned_module_event(
+            io,
+            event,
+            Domain::FactoryService(action_id),
+            |_, _| Ok(()),
+            |_, body| {
+                let WorldEventBody::Domain(body) = body else {
+                    return Err(PagedActionError::Invalid("ordinary Factory service body"));
                 };
                 apply(body)
             },

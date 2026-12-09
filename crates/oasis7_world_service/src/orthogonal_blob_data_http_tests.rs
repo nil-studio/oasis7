@@ -1155,3 +1155,6 @@ fn native_route_consumption_of_compact_fields_preserves_first_rejection() {
         );
     }
 }
+
+#[path = "orthogonal_blob_data_http_routing_tests.rs"]
+mod native_routing_tests;
