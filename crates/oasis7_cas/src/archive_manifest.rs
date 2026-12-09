@@ -1,12 +1,7 @@
 //! Stage S1 cold history index. A validated index is not an authority receipt.
-use crate::{HashAlgorithm, LocalCasStore, WorldError};
+use crate::{HashAlgorithm, LocalCasStore, WorldError, local_blob_codec::read_paid_blake3_file};
 use oasis7_proto::memory_budget::{MemoryBudget, MemoryClass, ReservedValue};
-use std::{
-    collections::BTreeSet,
-    fs,
-    io::{self, Read},
-    mem::size_of,
-};
+use std::{collections::BTreeSet, fs, io, mem::size_of};
 
 pub const MAX_RAW_WAL_BYTES: u32 = 64 * 1024 * 1024;
 pub const MAX_COLD_BUNDLE_BYTES: u32 = 65 * 1024 * 1024;
@@ -53,12 +48,13 @@ impl LocalCasStore {
         let blob = self.blob_path(hash.as_str())?;
         if let Some(file) = crate::store::open_existing_blob(&blob)? {
             let mut physical_bytes = u64::MAX;
-            let (length, _) = read_archive_blob(
+            let (length, _) = read_paid_blake3_file(
                 file,
                 hash.as_str(),
                 bytes.len(),
                 memory,
                 &mut physical_bytes,
+                "invalid Stage S1 archive manifest",
                 |reader| io::copy(reader, &mut io::sink()),
             )?;
             if length != bytes.len() as u64 {
@@ -130,12 +126,13 @@ impl LocalCasStore {
                 content_hash: hash.to_string(),
             },
         )?;
-        let (count, _) = read_archive_blob(
+        let (count, _) = read_paid_blake3_file(
             file,
             hash.as_str(),
             maximum,
             memory,
             physical_bytes,
+            "invalid Stage S1 archive manifest",
             |reader| {
                 let mut filled = 0;
                 while filled < bytes.len() {
@@ -189,53 +186,6 @@ fn archive_memory(
     memory
         .reserve(bytes, MemoryClass::Ordinary)
         .map_err(|_| invalid())
-}
-
-fn read_archive_blob<T>(
-    mut file: fs::File,
-    hash: &str,
-    maximum: usize,
-    memory: &MemoryBudget,
-    physical_bytes: &mut u64,
-    consume: impl FnOnce(&mut dyn Read) -> io::Result<T>,
-) -> Result<(T, crate::BlobReadReceipt), WorldError> {
-    let mut prefix = [0; 8];
-    let length = file.metadata()?.len();
-    let maximum_wrapped = crate::COMPRESSED_BLOB_HEADER_LEN
-        .checked_add(zstd::zstd_safe::compress_bound(maximum))
-        .ok_or_else(invalid)? as u64;
-    if !(prefix.len() as u64..=maximum_wrapped).contains(&length) {
-        return Err(invalid());
-    }
-    let with_probe = length.checked_add(1).ok_or_else(invalid)?;
-    *physical_bytes = physical_bytes.checked_sub(with_probe).ok_or_else(invalid)?;
-    file.read_exact(&mut prefix)?;
-    let _legacy = if &prefix == crate::COMPRESSED_BLOB_MAGIC {
-        Some(archive_memory(
-            memory,
-            crate::verified_retention::PREPARATION_BYTES,
-        )?)
-    } else {
-        if length > maximum as u64 {
-            return Err(invalid());
-        }
-        None
-    };
-    // Pass the exact admitted prefix to the decoder. A reread could change
-    // the physical codec after the memory decision.
-    let mut bounded = (&mut file).take(length - prefix.len() as u64);
-    let result = crate::decode_local_blob_with(
-        HashAlgorithm::Blake3,
-        hash,
-        io::Cursor::new(prefix).chain(&mut bounded),
-        maximum,
-        Some(23),
-        consume,
-    )?;
-    if bounded.limit() != 0 || file.read(&mut [0])? != 0 {
-        return Err(invalid());
-    }
-    Ok(result)
 }
 
 fn invalid() -> WorldError {

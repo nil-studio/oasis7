@@ -1,8 +1,8 @@
 //! Isolated file recovery from a trusted checkpoint manifest and its exact pin shard.
 
 use crate::{
-    HashAlgorithm, LocalCasStore, checkpoint_chunks::invalid, decode_local_blob_with,
-    store::open_existing_blob, to_canonical_cbor,
+    HashAlgorithm, LocalCasStore, checkpoint_chunks::invalid,
+    local_blob_codec::read_paid_blake3_file, store::open_existing_blob, to_canonical_cbor,
 };
 use oasis7_proto::{
     distributed::SnapshotManifest,
@@ -12,7 +12,7 @@ use oasis7_proto::{
 use std::{
     collections::BTreeSet,
     fs::File,
-    io::{self, Read, Seek, Write},
+    io::{Seek, Write},
 };
 
 // O7 checkpoint manifests use the existing CBOR struct. Fixed field names,
@@ -55,6 +55,29 @@ impl LocalCasStore {
         destination: &mut File,
         memory: &MemoryBudget,
     ) -> Result<RestoredCheckpoint, WorldError> {
+        let mut physical_bytes = u64::MAX;
+        self.restore_paid_checkpoint_file(
+            scope,
+            shard,
+            checkpoint,
+            destination,
+            memory,
+            &mut physical_bytes,
+        )
+    }
+
+    /// Debit the physical manifest and chunk reads from one continuing budget.
+    /// The output file remains private until its entire content is verified.
+    // dark: #8601
+    pub fn restore_paid_checkpoint_file(
+        &self,
+        scope: &str,
+        shard: &str,
+        checkpoint: PinnedCheckpoint<'_>,
+        destination: &mut File,
+        memory: &MemoryBudget,
+        physical_bytes: &mut u64,
+    ) -> Result<RestoredCheckpoint, WorldError> {
         if !cfg!(any(unix, windows)) || self.hash_algorithm() != HashAlgorithm::Blake3 {
             return Err(invalid("unsupported CAS store for checkpoint restore"));
         }
@@ -96,7 +119,8 @@ impl LocalCasStore {
             .reserve(maximum, MemoryClass::Ordinary)
             .map_err(|_| invalid("checkpoint restore manifest input exceeds memory budget"))?;
         let mut bytes = buffer(maximum)?;
-        let length = self.read_checkpoint_blob(&manifest_cid, &mut bytes, memory)?;
+        let length =
+            self.read_checkpoint_blob(&manifest_cid, &mut bytes, memory, physical_bytes)?;
         let bytes = &bytes[..length];
         let graph_workspace = maximum
             .checked_mul(MANIFEST_CANONICAL_SCRATCH_FACTOR)
@@ -145,7 +169,13 @@ impl LocalCasStore {
 
         destination.rewind()?;
         let restored = self
-            .write_checkpoint_chunks(&manifest, &mut chunk_buffer, destination, memory)
+            .write_checkpoint_chunks(
+                &manifest,
+                &mut chunk_buffer,
+                destination,
+                memory,
+                physical_bytes,
+            )
             .and_then(|blake3| {
                 destination.rewind()?;
                 Ok(RestoredCheckpoint { byte_len, blake3 })
@@ -163,11 +193,14 @@ impl LocalCasStore {
         buffer: &mut [u8],
         destination: &mut File,
         memory: &MemoryBudget,
+        physical_bytes: &mut u64,
     ) -> Result<blake3::Hash, WorldError> {
         let mut hash = blake3::Hasher::new();
         for chunk in &manifest.chunks {
             let content = &mut buffer[..chunk.size_bytes as usize];
-            if self.read_checkpoint_blob(&chunk.content_hash, content, memory)? != content.len() {
+            if self.read_checkpoint_blob(&chunk.content_hash, content, memory, physical_bytes)?
+                != content.len()
+            {
                 return Err(invalid("checkpoint chunk length differs from its manifest"));
             }
             hash.update(content);
@@ -185,33 +218,19 @@ impl LocalCasStore {
         cid: &str,
         buffer: &mut [u8],
         memory: &MemoryBudget,
+        physical_bytes: &mut u64,
     ) -> Result<usize, WorldError> {
-        let mut file =
+        let file =
             open_existing_blob(&self.blob_path(cid)?)?.ok_or_else(|| WorldError::BlobNotFound {
                 content_hash: cid.to_owned(),
             })?;
-        let mut prefix = Vec::with_capacity(crate::COMPRESSED_BLOB_MAGIC.len());
-        (&mut file)
-            .take(crate::COMPRESSED_BLOB_MAGIC.len() as u64)
-            .read_to_end(&mut prefix)?;
-        let _decoder = if prefix == crate::COMPRESSED_BLOB_MAGIC {
-            let bytes = crate::verified_retention::PREPARATION_BYTES;
-            Some(
-                memory
-                    .reserve(bytes, MemoryClass::Ordinary)
-                    .map_err(|_| invalid("checkpoint compressed decoder exceeds memory budget"))?,
-            )
-        } else {
-            None
-        };
-        let source = io::Cursor::new(prefix).chain(file);
-        let (length, _) = decode_local_blob_with(
-            self.hash_algorithm(),
+        let (length, _) = read_paid_blake3_file(
+            file,
             cid,
-            source,
             buffer.len(),
-            // All current and legacy O7 checkpoint blobs use the local level-3 writer.
-            Some(23),
+            memory,
+            physical_bytes,
+            "checkpoint compressed decoder exceeds memory budget",
             |reader| {
                 let mut length = 0;
                 while length < buffer.len() {
