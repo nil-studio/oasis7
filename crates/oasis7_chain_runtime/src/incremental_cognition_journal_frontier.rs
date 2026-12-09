@@ -42,6 +42,9 @@ pub use accepted_probes::{
     CognitionAcceptedJournalProbeRequestV2, CognitionAcceptedJournalProbeWorkV2,
     PreparedCognitionAcceptedJournalProbesV2, prepare_cognition_accepted_journal_probes_v2,
 };
+#[path = "incremental_cognition_journal_retained_index.rs"]
+mod retained_index;
+pub use retained_index::*;
 #[path = "incremental_cognition_journal_suffix_probes.rs"]
 mod suffix_probes;
 use suffix_probes::ProbeRows;

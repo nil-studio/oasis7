@@ -155,3 +155,72 @@ pub(super) fn assert_nonempty<
     assert_eq!(late.facts.facts_remaining, 0);
     assert_eq!(memory.used(), before);
 }
+
+pub(super) fn assert_retained_index<M, R, E, C, W, D>(
+    request: CognitionAcceptedJournalProbeRequestV2<'_>,
+    checks: [([u8; 32], Option<CognitionHistoryIndexRowV1>); 3],
+    transaction: &ExecutionTransaction<'_, M>,
+    read: &mut WorldFieldReadContextV1<'_, M, R, E, C>,
+    write: &mut MemberRecordWriteContext<'_, W, D>,
+    source: &mut CognitionJournalFrontierReadV2<'_, '_, '_>,
+) where
+    M: MerkleNodeReader,
+    R: ValueNodeReader,
+    E: FnMut() -> Option<ValueTreeError>,
+    C: FnMut() -> bool,
+    W: oasis7_formal_protocol::incremental_state::StatePageWriter,
+    D: FnMut() -> bool,
+{
+    use oasis7_chain_runtime::incremental_cognition_history_store::{
+        RetainedCognitionJournalDigestWorkV1, prepare_retained_cognition_journal_digest_index_v1,
+    };
+    let mut work = RetainedCognitionJournalDigestWorkV1 {
+        prefix: prefix_work(),
+        map: CognitionJournalDigestMapWorkV1 {
+            cells_remaining: 3,
+            max_pending_node_bytes: 1 << 20,
+        },
+    };
+    let index = prepare_retained_cognition_journal_digest_index_v1(
+        request,
+        read,
+        write,
+        source,
+        &mut work,
+        || false,
+    )
+    .unwrap();
+    assert_eq!(work.map.cells_remaining, 0);
+    let live = transaction.parent_fence();
+    // A warm point read has no source original stream or Fact allowance.
+    work.prefix.facts.facts_remaining = 0;
+    for (digest, expected) in checks {
+        work.map.cells_remaining = 1;
+        assert_eq!(
+            index
+                .read(
+                    &digest,
+                    lookup(&request, &live, source.memory),
+                    transaction,
+                    read,
+                    &mut work,
+                )
+                .unwrap(),
+            expected,
+        );
+    }
+    assert!(matches!(
+        index.read(
+            &checks[0].0,
+            lookup(&request, &live, source.memory),
+            transaction,
+            read,
+            &mut work,
+        ),
+        Err(CognitionAcceptedJournalProbeErrorV2::Journal(
+            WorldFieldOverlayErrorV1::Value(ValueTreeError::ResourceLimited(
+                "Cognition Journal digest-map cells"
+            ))
+        ))
+    ));
+}

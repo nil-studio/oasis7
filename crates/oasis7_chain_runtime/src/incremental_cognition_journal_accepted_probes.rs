@@ -14,9 +14,10 @@ use oasis7_formal_protocol::{
 use oasis7_world_incremental::{
     incremental_cognition_history::{
         AcceptedCognitionHistoryViewV1, CognitionHistoryIndexQualificationV1,
-        CognitionHistoryIndexWorkV1, bind_indexed_cognition_original_v1,
-        read_cognition_history_index_point_v1,
+        CognitionHistoryIndexWorkV1, IndexedCognitionOriginalV1,
+        bind_indexed_cognition_original_v1, read_cognition_history_index_point_v1,
     },
+    incremental_field_member::MemberRecordError,
     incremental_field_read::WorldFieldReadContextV1,
 };
 
@@ -43,6 +44,7 @@ pub struct CognitionAcceptedJournalProbeWorkV2 {
 pub enum CognitionAcceptedJournalProbeErrorV2 {
     Journal(WorldFieldOverlayErrorV1),
     Occurrence(CoreError<PageStoreError>),
+    DigestMap(MemberRecordError),
 }
 impl From<WorldFieldOverlayErrorV1> for CognitionAcceptedJournalProbeErrorV2 {
     fn from(error: WorldFieldOverlayErrorV1) -> Self {
@@ -127,11 +129,55 @@ pub fn prepare_cognition_accepted_journal_probes_v2<
     let memory = source.memory;
     let parent = request.parent;
     let records = parent.records();
-    let field = CognitionHistoryFieldV1::JournalEvents;
     let cbor = &mut work.journal.cbor;
     if (cancelled.borrow_mut())() {
         return Err(ValueTreeError::Cancelled.into());
     }
+    let roots = validate_source(request, read.values.memory, read.values.class, source, cbor)?;
+    let (charge, mut rows) = ProbeRows::new(
+        digests,
+        size_of::<PreparedCognitionAcceptedJournalProbesV2<'_>>(),
+        memory,
+        cbor,
+        || (cancelled.borrow_mut())(),
+    )?;
+    if records != 0 {
+        verify_prefix(
+            request,
+            read,
+            source,
+            work,
+            &cancelled,
+            |_, digest, _, work| {
+                rows.observe(digest, work)?;
+                Ok(())
+            },
+        )?;
+    } else if parent.sequence() != 0 || parent.last_event_digest().is_some() {
+        return Err(ValueTreeError::Invalid("Cognition accepted empty Journal").into());
+    }
+    if (cancelled.borrow_mut())() || (read.cancelled)() {
+        return Err(ValueTreeError::Cancelled.into());
+    }
+    Ok(PreparedCognitionAcceptedJournalProbesV2 {
+        rows: charge.retain(rows),
+        head: parent.head_record_id(),
+        roots,
+        body: parent.head_body_id(),
+    })
+}
+
+pub(super) fn validate_source(
+    request: CognitionAcceptedJournalProbeRequestV2<'_>,
+    read_memory: &MemoryBudget,
+    read_class: MemoryClass,
+    source: &CognitionJournalFrontierReadV2<'_, '_, '_>,
+    cbor: &mut CognitionHistoryCborWorkV1,
+) -> Result<[u8; 32], CognitionAcceptedJournalProbeErrorV2> {
+    let parent = request.parent;
+    let records = parent.records();
+    let field = CognitionHistoryFieldV1::JournalEvents;
+    let memory = source.memory;
     suffix_probes::spend(cbor, 32 * 16 + 8 * 5)?;
     let roots =
         request.roots.digest_bounded_with_work(
@@ -145,8 +191,8 @@ pub fn prepare_cognition_accepted_journal_probes_v2<
             },
         )?;
     if source.io.class != MemoryClass::Ordinary
-        || read.values.class != MemoryClass::Ordinary
-        || !read.values.memory.same_pool(memory)
+        || read_class != MemoryClass::Ordinary
+        || !read_memory.same_pool(memory)
         || !source.objects.uses_budget(memory)
         || !parent.uses_budget(memory)
         || !request.selected.uses_budget(memory)
@@ -163,30 +209,10 @@ pub fn prepare_cognition_accepted_journal_probes_v2<
     request
         .index
         .validate_binding(field, request.selected.manifest().index_ref(field))?;
-    let (charge, mut rows) = ProbeRows::new(
-        digests,
-        size_of::<PreparedCognitionAcceptedJournalProbesV2<'_>>(),
-        memory,
-        cbor,
-        || (cancelled.borrow_mut())(),
-    )?;
-    if records != 0 {
-        verify_prefix(request, read, source, work, &cancelled, &mut rows)?;
-    } else if parent.sequence() != 0 || parent.last_event_digest().is_some() {
-        return Err(ValueTreeError::Invalid("Cognition accepted empty Journal").into());
-    }
-    if (cancelled.borrow_mut())() || (read.cancelled)() {
-        return Err(ValueTreeError::Cancelled.into());
-    }
-    Ok(PreparedCognitionAcceptedJournalProbesV2 {
-        rows: charge.retain(rows),
-        head: parent.head_record_id(),
-        roots,
-        body: parent.head_body_id(),
-    })
+    Ok(roots)
 }
 
-fn verify_prefix<
+pub(super) fn verify_prefix<
     M: MerkleNodeReader,
     R: ValueNodeReader,
     E: FnMut() -> Option<ValueTreeError>,
@@ -198,7 +224,12 @@ fn verify_prefix<
     source: &mut CognitionJournalFrontierReadV2<'_, '_, '_>,
     work: &mut CognitionAcceptedJournalProbeWorkV2,
     cancelled: &RefCell<D>,
-    probes: &mut ProbeRows<'_>,
+    mut observe: impl FnMut(
+        &ReservedValue<IndexedCognitionOriginalV1>,
+        [u8; 32],
+        &mut WorldFieldReadContextV1<'_, M, R, E, C>,
+        &mut CognitionHistoryCborWorkV1,
+    ) -> Result<(), CognitionAcceptedJournalProbeErrorV2>,
 ) -> Result<(), CognitionAcceptedJournalProbeErrorV2> {
     let parent = request.parent;
     let memory = source.memory;
@@ -269,7 +300,7 @@ fn verify_prefix<
                 ValueTreeError::Invalid("Cognition accepted Journal original digest").into(),
             );
         };
-        probes.observe(digest, &mut work.journal.cbor)?;
+        observe(&original, digest, read, &mut work.journal.cbor)?;
         previous = Some(digest);
     }
     let state = builder.finish(|| (cancelled.borrow_mut())())?;
