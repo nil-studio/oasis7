@@ -85,6 +85,10 @@ impl ArchiveInventoryV2 {
         self.latest_checkpoint_cid
     }
 
+    pub(super) fn active_segment_for_scope(&self, scope: WalScope) -> Option<u64> {
+        (self.scope == scope).then_some(self.active_segment)
+    }
+
     pub(super) fn matches_active(&self, scope: WalScope, header: Header) -> bool {
         self.scope == scope
             && self.active_segment == header.index

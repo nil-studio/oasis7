@@ -62,8 +62,9 @@ impl AnchoredWriter {
 
     /// Read committed frames after the first retained WAL header. The caller
     /// supplies the exact durably selected archive inventory after authenticating
-    /// the archive manifest and checkpoint. The retained chain and live guard are
-    /// checked under the original fence without opening the retired segment.
+    /// the archive manifest and checkpoint. Its named active header must still
+    /// belong to the retained chain, even after rotation. The original fence
+    /// covers the live guard and suffix without opening the retired segment.
     // dark: #8601
     pub fn scan_after_retired_archive_boundary(
         &mut self,

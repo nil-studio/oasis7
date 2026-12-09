@@ -134,15 +134,21 @@ impl AnchoredWriter {
         let inventory = match archive {
             ArchiveBoundary::Sealed(inventory) | ArchiveBoundary::Retired(inventory) => inventory,
         };
-        if !inventory.matches_active(self.scope, self.header) {
+        let retired = matches!(archive, ArchiveBoundary::Retired(_));
+        let named_active = inventory
+            .active_segment_for_scope(self.scope)
+            .ok_or_else(stale)?;
+        if named_active > self.header.index || (!retired && named_active != self.header.index) {
             return Err(stale());
         }
 
         let retired_index = inventory.retired_up_to_index();
         let mut successor = self.header;
         loop {
-            if successor.previous == retired_index && matches!(archive, ArchiveBoundary::Retired(_))
-            {
+            if successor.index == named_active && !inventory.matches_active(self.scope, successor) {
+                return Err(stale());
+            }
+            if retired && successor.previous == retired_index {
                 break;
             }
             // Bound the named lookup, exact descriptor length, packet

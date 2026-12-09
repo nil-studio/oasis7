@@ -403,4 +403,62 @@ fn archive_suffix_reads_real_committed_frames_without_replaying_the_older_prefix
     assert!(!retired.exists());
     assert_eq!(fs::read(&named).unwrap(), inventory_bytes);
     assert_eq!(fs::read(&live).unwrap(), live_bytes);
+
+    let foreign_active = ArchiveInventoryV2::for_sealed_segment(
+        f.scope,
+        Header {
+            base_ledger: [99; 32],
+            ..writer.header
+        },
+        RetiredArchivePrefix {
+            segment: 2,
+            tick: first.base_tick,
+            epoch: first.base_epoch,
+            ledger: first.base_ledger,
+            seal: first.previous_seal,
+        },
+        current.archive_manifest_digest(),
+        current.latest_checkpoint_cid(),
+        &mut work(),
+    )
+    .unwrap();
+    writer
+        .seal_at_checkpoint(4, ledgers[4], &mut work(), WalFence::Local(&f.lock))
+        .unwrap();
+    let fifth = frame(5);
+    ledgers.push(hash(&ledgers[4], &fifth.payload));
+    writer
+        .commit(&fifth, ledgers[5], WalFence::Local(&f.lock))
+        .unwrap();
+    assert_eq!(
+        writer
+            .scan_after_retired_archive_boundary(
+                &foreign_active,
+                &memory,
+                &mut work(),
+                WalFence::Local(&f.lock),
+                |_, _| panic!("foreign historical active header reached the visitor"),
+            )
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidInput
+    );
+    assert!(!writer.is_poisoned());
+    seen.clear();
+    writer
+        .scan_after_retired_archive_boundary(
+            &current,
+            &memory,
+            &mut work(),
+            WalFence::Local(&f.lock),
+            |got, parent| {
+                assert_eq!(parent, ledgers[got.tick as usize - 1]);
+                assert_eq!(got, &frame(got.tick));
+                seen.push(got.tick);
+                Ok(hash(&parent, &got.payload))
+            },
+        )
+        .unwrap();
+    assert_eq!(seen, [3, 4, 5]);
+    assert_eq!(memory.used(), 0);
 }
