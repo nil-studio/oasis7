@@ -2478,6 +2478,15 @@ run_rust_baseline() {
       cargo fetch --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml
       cargo test --locked --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib --release
       cargo build --locked --release --manifest-path ./vendor/ring-0.17.14/Cargo.toml --lib
+      if [[ -f ./dual-link/Cargo.toml ]]; then
+        cargo fetch --locked --manifest-path ./dual-link/Cargo.toml
+        cargo run --locked --offline --release --manifest-path ./dual-link/Cargo.toml
+        binary="$CARGO_TARGET_DIR/release/gateway-ring-dual-link-proof"
+        readelf -h "$binary"
+        nm --defined-only "$binary" > "$stage/ring-symbols"
+        grep -E '[[:space:]][tT][[:space:]]ring_core_0_17_14__bn_mul_mont_nohw$' "$stage/ring-symbols"
+        grep -E '[[:space:]][tT][[:space:]]oasis7_ring_rsa_core_0_17_14__bn_mul_mont_nohw$' "$stage/ring-symbols"
+      fi
     )
   fi
   if [[ "${tier:-}" == required && "${group:-}" == rust_baseline && "$(uname -s)" == Linux && -f "$repo_root/vendor/h2-0.4.15/Cargo.toml" ]]; then
