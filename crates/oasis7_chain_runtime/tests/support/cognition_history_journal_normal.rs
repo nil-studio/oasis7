@@ -2,6 +2,10 @@
 //! per-key lifecycle and index acceptance, not complete business HistoryReady.
 use super::signed::{core_budget, facts, put};
 use super::*;
+use oasis7_chain_runtime::incremental_cognition_history_store::{
+    CognitionJournalFrontierReadV2, CognitionJournalFrontierRequestV2,
+    CognitionJournalFrontierWorkV2, prepare_cognition_journal_frontier_v2,
+};
 use oasis7_formal_protocol::{
     controlled_authority::formal,
     incremental_execution::{
@@ -156,31 +160,22 @@ pub(super) fn append_two_events(
         qualify_empty_cognition_lifecycle_v2(view, &parent_binding, &journal, memory, || false)
             .unwrap();
     let genesis_caches = recover_parent_caches(view, &parent_binding, &mut read.values);
-    let mut builder = {
-        let parent = bind_cognition_journal_append_parent_v2(
-            CognitionJournalAppendParentRequestV2 {
-                view,
-                current: &parent_binding,
-                journal: &journal,
-                lifecycle: &lifecycle,
-                caches: &genesis_caches,
-                last: None,
-            },
-            memory,
-            || false,
-        )
-        .unwrap();
-        assert_eq!(parent.sequence(), 0);
-        assert_eq!(parent.records(), 0);
-        assert_eq!(parent.last_event_digest(), None);
-        CognitionHeadHashBuilderV1::append_to(
-            parent.frontier(),
-            memory,
-            MemoryClass::Ordinary,
-            || false,
-        )
-        .unwrap()
-    };
+    let parent = bind_cognition_journal_append_parent_v2(
+        CognitionJournalAppendParentRequestV2 {
+            view,
+            current: &parent_binding,
+            journal: &journal,
+            lifecycle: &lifecycle,
+            caches: &genesis_caches,
+            last: None,
+        },
+        memory,
+        || false,
+    )
+    .unwrap();
+    assert_eq!(parent.sequence(), 0);
+    assert_eq!(parent.records(), 0);
+    assert_eq!(parent.last_event_digest(), None);
     let catalog = body
         .catalog_before
         .extend(&body, &state, memory, 4 << 20)
@@ -349,7 +344,72 @@ pub(super) fn append_two_events(
     .unwrap();
     assert_eq!(append.rows().len(), 2);
     assert_eq!(append.index().record_count(), 2);
-    for (ordinal, (event, record)) in events.iter().zip(append.rows()).enumerate() {
+    let mut twin = ExecutionTransaction::begin(
+        ExecutionParent {
+            roots: verification_parent.roots.clone(),
+            commit: verification_parent.commit,
+            authority: verification_parent.authority,
+        },
+        [61; 32],
+        &state,
+        memory,
+        TransactionLimits {
+            max_reads: 4,
+            max_writes: 2,
+            max_facts: 4,
+            max_pending_node_bytes: 4 << 20,
+        },
+    )
+    .unwrap();
+    let twin_guard = twin.guard();
+    let mut frontier_source = CognitionJournalFrontierReadV2 {
+        objects,
+        io,
+        memory,
+    };
+    let refused = prepare_cognition_journal_frontier_v2(
+        CognitionJournalFrontierRequestV2 {
+            parent: &parent,
+            append: &append,
+            guard: &twin_guard,
+            live: &fence,
+        },
+        &mut twin,
+        &mut frontier_source,
+        &mut CognitionJournalFrontierWorkV2 {
+            cbor: cbor_work(),
+            head: hash_work(),
+        },
+        || false,
+    );
+    assert!(matches!(
+        refused,
+        Err(WorldFieldOverlayErrorV1::Execution(
+            ExecutionError::StaleGuard
+        ))
+    ));
+    assert_eq!(twin.ordered_fact_count(), 0);
+    drop(twin);
+    let guard = tx.guard();
+    let frontier = prepare_cognition_journal_frontier_v2(
+        CognitionJournalFrontierRequestV2 {
+            parent: &parent,
+            append: &append,
+            guard: &guard,
+            live: &fence,
+        },
+        &mut tx,
+        &mut frontier_source,
+        &mut CognitionJournalFrontierWorkV2 {
+            cbor: cbor_work(),
+            head: hash_work(),
+        },
+        || false,
+    )
+    .unwrap();
+    assert_eq!(frontier.sequence(), 2);
+    assert_eq!(frontier.records(), 2);
+    for (ordinal, record) in append.rows().iter().enumerate() {
         let location = record.location;
         assert_eq!(location.ordinal, ordinal as u64 + 1);
         assert_eq!(location.height, source.roots.height + 1);
@@ -386,17 +446,15 @@ pub(super) fn append_two_events(
         .unwrap();
         life_root = prepared.root;
         life_keys = prepared.keys;
-        let encoded = oasis7_wasm_abi::encode_canonical_cbor(event).unwrap();
-        builder
-            .append(&encoded, &mut hash_work(), || false)
-            .unwrap();
     }
-    let cache = builder.finish(|| false).unwrap();
-    let digest = cache
-        .digest(CognitionHeadHashV1::Journal, 2, 2, &mut hash_work(), || {
-            false
-        })
-        .unwrap();
+    let digest = frontier.digest();
+    assert_eq!(
+        format!(
+            "blake3:{}",
+            blake3::Hash::from(frontier.last_event_digest()).to_hex()
+        ),
+        events[1]["event_digest"].as_str().unwrap(),
+    );
     let original = oasis7_world_state::cognition_recovery::cognition_digest_v1(
         "oasis7.cognition.journal-head.v1",
         &serde_json::json!({"head_seq":2,"events":events}),
@@ -407,7 +465,7 @@ pub(super) fn append_two_events(
     );
     drop(events);
     let cache_id = persist_cognition_head_cache_v1(
-        &cache,
+        frontier.state(),
         &mut *write.sink,
         memory,
         &mut *write.io,
@@ -415,7 +473,7 @@ pub(super) fn append_two_events(
         || false,
     )
     .unwrap();
-    drop(cache);
+    drop(frontier);
     let before_digest = format!(
         "blake3:{}",
         blake3::Hash::from(view.manifest().heads[0].digest.unwrap()).to_hex()

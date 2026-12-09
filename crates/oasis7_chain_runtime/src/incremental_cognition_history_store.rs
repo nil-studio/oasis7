@@ -13,6 +13,10 @@ use oasis7_world_incremental::incremental_cognition_history::{
     CognitionHistoryOriginalProducerV1, CognitionHistoryOriginalSinkV1, CognitionHistoryViewV1,
 };
 
+#[path = "incremental_cognition_journal_frontier.rs"]
+mod journal_frontier;
+pub use journal_frontier::*;
+
 /// The caller owns continuous physical/logical IO and the store cancellation
 /// callback. The producer additionally checks its own cancellation channel.
 pub struct CognitionHistoryObjectSinkV1<'a, 'store, 'io, C> {
