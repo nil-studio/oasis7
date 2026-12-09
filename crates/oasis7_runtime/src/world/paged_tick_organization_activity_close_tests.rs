@@ -14,7 +14,8 @@ fn fixture() -> World {
     let continuity = &mut rules.organization_continuity;
     let row = continuity.registrations.get_mut("org").unwrap();
     let binding = row.controller_bindings["owner"].clone();
-    row.activity_observation_started_at_world_tick = Some(1);
+    let source_tick = row.enabled_at_world_tick;
+    row.activity_observation_started_at_world_tick = Some(source_tick);
     row.activity_sources.insert(
         "contract-gap".into(),
         OrganizationActivityContractSourceV1 {
@@ -22,7 +23,7 @@ fn fixture() -> World {
             terms_hash: "retained-catalogue-terms".into(),
             creator_binding: binding.clone(),
             counterparty_binding: binding,
-            registered_at_world_tick: 1,
+            registered_at_world_tick: source_tick,
             registration_receipt: "retained-catalogue-receipt".into(),
             world_binding: row.world_binding.clone(),
         },
@@ -30,6 +31,7 @@ fn fixture() -> World {
     let mut next = row.clone();
     next.organization_id = "z-second".into();
     continuity.registrations.insert("z-second".into(), next);
+    world.state.time = source_tick;
     world
 }
 
