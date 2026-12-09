@@ -103,13 +103,16 @@ impl<'a> WorldAuthority<'a> {
         path: &str,
     ) -> Result<SignedReadRequest<T>> {
         let signed = orthogonal_control::decode_control::<T>(raw)?;
+        Self::verify_control(path, &signed)?;
+        Ok(signed)
+    }
+    fn verify_control<T: Serialize>(path: &str, signed: &SignedReadRequest<T>) -> Result<()> {
         verify_owner_signature_strict(
             path,
             &signed.request,
             &signed.subject_public_key,
             &signed.signature_hex,
-        )?;
-        Ok(signed)
+        )
     }
     pub fn authority_response(
         &self,
@@ -229,10 +232,18 @@ impl WorldAuthority<'_> {
         raw: &[u8],
         certificate: &[u8],
     ) -> Result<AuthorizedBlobRead> {
-        let parsed =
+        let signed =
             orthogonal_control::decode_control::<orthogonal_control::BlobReadRequest>(raw)?;
-        let path = orthogonal_control::blob_read_path(&parsed.request.cid);
-        let signed = self.control::<orthogonal_control::BlobReadRequest>(raw, &path)?;
+        self.authorize_signed_blob_read(signed, certificate)
+    }
+
+    pub(crate) fn authorize_signed_blob_read(
+        &self,
+        signed: SignedReadRequest<orthogonal_control::BlobReadRequest>,
+        certificate: &[u8],
+    ) -> Result<AuthorizedBlobRead> {
+        let path = orthogonal_control::blob_read_path(&signed.request.cid);
+        Self::verify_control(&path, &signed)?;
         let r = signed.request;
         let view = self.session(
             certificate,

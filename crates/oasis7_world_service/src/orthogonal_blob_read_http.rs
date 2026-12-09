@@ -5,7 +5,9 @@ use crate::{
 };
 use oasis7_cas::verified_retention::{OrdinaryPhase, RetentionError};
 use oasis7_client_api::{
-    orthogonal_blob_read::ExpectedReadMetadata, orthogonal_control::BlobReadRequest,
+    orthogonal_blob_read::ExpectedReadMetadata,
+    orthogonal_control::{BlobReadRequest, MAX_CONTROL_BYTES},
+    world_service::SignedReadRequest,
 };
 use oasis7_proto::{memory_budget::OrdinaryReservation, orthogonal_intent::SessionDelegationCert};
 use serde::Deserialize;
@@ -474,9 +476,10 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
             write!(output, "HTTP/1.1 204 No Content\r\n{cors}Access-Control-Allow-Methods: GET\r\nAccess-Control-Allow-Headers: X-Oasis7-Signed-Request, X-Oasis7-Session-Certificate\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").map_err(|_| 408_u16)?;
             return Ok(None);
         }
-        // Validate the closed fixed-size shape before the existing authority's
-        // generic JSON pass, avoiding a large attacker-selected Value tree.
-        let shape: ClosedRead = serde_json::from_slice(request.raw()).map_err(|_| 400_u16)?;
+        // The closed typed envelope checks unknown and duplicate fields before
+        // giving the request to the strict signature and session authority.
+        let raw = request.raw();
+        let shape: ClosedRead = serde_json::from_slice(raw).map_err(|_| 400_u16)?;
         if shape.subject_public_key.len() != 64
             || shape.signature_hex.len() != 128
             || shape.request.byte_len == 0
@@ -484,12 +487,19 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         {
             return Err(400);
         }
-        drop(shape);
+        let signed = SignedReadRequest {
+            request: shape.request,
+            subject_public_key: shape.subject_public_key,
+            signature_hex: shape.signature_hex,
+        };
         let (token, world, tick) = self
             .current
             .with_current(|a| {
+                if raw.len() > MAX_CONTROL_BYTES {
+                    return Err(BlobError::Authority("control JSON malformed".into()));
+                }
                 Ok((
-                    a.authorize_blob_read(request.raw(), request.certificate())
+                    a.authorize_signed_blob_read(signed, request.certificate())
                         .map_err(BlobError::Authority)?,
                     a.identity().clone(),
                     a.tick(),
@@ -499,7 +509,7 @@ impl<'a, C: CurrentWorld> BlobReadHttp<'a, C> {
         let expected = ExpectedReadMetadata::new(
             &world,
             &self.key,
-            request.raw(),
+            raw,
             token.request().cid,
             token.request().byte_len,
         )
