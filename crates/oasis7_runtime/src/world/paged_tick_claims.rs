@@ -24,6 +24,8 @@ use std::{collections::BTreeMap, mem::size_of};
 
 #[path = "paged_tick_claim_roster.rs"]
 mod roster;
+#[cfg(test)]
+pub(super) use roster::tests::with_owned_frame;
 #[path = "paged_tick_claim_tombstones.rs"]
 mod terminal;
 use terminal::ClaimTombstones;
