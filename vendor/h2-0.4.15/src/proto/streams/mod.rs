@@ -10,6 +10,7 @@ mod stream;
 #[allow(clippy::module_inception)]
 mod streams;
 
+pub(crate) use self::flow_control::FlowControl;
 pub(crate) use self::prioritize::Prioritized;
 pub(crate) use self::recv::Open;
 pub(crate) use self::send::PollReset;
@@ -17,7 +18,6 @@ pub(crate) use self::streams::{DynStreams, OpaqueStreamRef, StreamRef, Streams};
 
 use self::buffer::Buffer;
 use self::counts::Counts;
-use self::flow_control::FlowControl;
 use self::prioritize::Prioritize;
 use self::recv::Recv;
 use self::send::Send;

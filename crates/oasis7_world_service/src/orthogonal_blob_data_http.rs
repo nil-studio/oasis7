@@ -524,6 +524,24 @@ pub(crate) fn encoded_length(length: u32) -> u64 {
     u64::from(length)
         + u64::from(length).div_ceil(CHUNK_BYTES as u64) * (8 + 32 * depth(length) as u64)
 }
+
+fn preflight(head: &Head) -> Result<()> {
+    if !head.fields.content_length_is_zero_or_missing()
+        || !head.fields.matches_preflight_method(read::BlobMethod::Post)
+    {
+        return Err(400);
+    }
+    let scope = if head.route == read::BlobRoute::Presign {
+        read::compact_fields::HeaderList::Presign
+    } else {
+        read::compact_fields::HeaderList::Upload
+    };
+    if !head.fields.allows_requested_headers(scope) {
+        return Err(400);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod upload_body_tests {
     use super::{encoded_length, read_upload_chunks};
@@ -563,21 +581,4 @@ mod upload_body_tests {
             Err(408)
         );
     }
-}
-
-fn preflight(head: &Head) -> Result<()> {
-    if !head.fields.content_length_is_zero_or_missing()
-        || !head.fields.matches_preflight_method(read::BlobMethod::Post)
-    {
-        return Err(400);
-    }
-    let scope = if head.route == read::BlobRoute::Presign {
-        read::compact_fields::HeaderList::Presign
-    } else {
-        read::compact_fields::HeaderList::Upload
-    };
-    if !head.fields.allows_requested_headers(scope) {
-        return Err(400);
-    }
-    Ok(())
 }
