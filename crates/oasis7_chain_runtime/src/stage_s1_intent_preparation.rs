@@ -1,4 +1,4 @@
-//! Bind one staged fresh original to the authenticated writer and leased inputs.
+//! Bind one staged original to the authenticated writer and its input policy.
 use super::{AssetAdmittedIntent, IntentParent, IntentPath};
 use oasis7_cas::verified_retention::{MeteredAssetLeaseError, PreparedConsumedAssetLease};
 use oasis7_client_api::orthogonal_response::IntentReceipt;
@@ -15,20 +15,23 @@ use oasis7_world_state::control_page_cbor::{
 };
 use std::io;
 
-/// The original frame, same writer, next watermark and previously leased CAS
-/// subset stay together while the actual Runtime candidate is still private.
-pub(super) struct PreparedFreshIntent<'owner, 'cas, 'staged> {
+// The native WAL watermark's established expired-no-op outcome code.
+const OUTCOME_EXPIRED_NOOP: u16 = 1;
+
+/// The original frame, writer, next watermark and any leased CAS subset stay
+/// together while the actual Runtime candidate is private.
+pub(super) struct PreparedIntent<'owner, 'cas, 'staged> {
     append: QualifiedIntentAppend<'owner>,
     frame: PreparedWalFrame,
     ledger: [u8; 32],
     receipt: &'staged IntentReceipt,
     watermarks: PreparedDedupBatch<'owner>,
     watermark_tick: &'owner mut u64,
-    consumed: PreparedConsumedAssetLease<'cas, 'staged>,
+    consumed: Option<PreparedConsumedAssetLease<'cas, 'staged>>,
 }
 
 #[cfg(test)]
-impl PreparedFreshIntent<'_, '_, '_> {
+impl PreparedIntent<'_, '_, '_> {
     pub(super) fn observations(&self) -> ([u8; 32], [u8; 32], u64, &IntentReceipt) {
         (
             self.ledger,
@@ -40,7 +43,7 @@ impl PreparedFreshIntent<'_, '_, '_> {
 }
 
 #[derive(Debug)]
-pub(super) enum PrepareFreshIntentError {
+pub(super) enum PrepareIntentError {
     ForeignOriginal,
     Control(ControlPageError),
     Original(StageS1OriginalReadError),
@@ -49,14 +52,14 @@ pub(super) enum PrepareFreshIntentError {
 }
 
 impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
-    /// Prepare this already-classified fresh original against the actual WAL
+    /// Prepare the already classified original against the actual WAL
     /// parent. This wire descriptor does not attest a native World candidate.
-    pub(super) fn prepare_fresh_original<'staged, C: FnMut() -> bool>(
+    pub(super) fn prepare_original<'staged, C: FnMut() -> bool>(
         self,
         staged: &StageS1OriginalWrite<'staged>,
         limits: StageS1OriginalLimits,
         ctx: &mut ControlPageContext<'_, C>,
-    ) -> Result<PreparedFreshIntent<'owner, 'cas, 'staged>, PrepareFreshIntentError> {
+    ) -> Result<PreparedIntent<'owner, 'cas, 'staged>, PrepareIntentError> {
         let (
             IntentParent {
                 append,
@@ -67,24 +70,27 @@ impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
             path,
             lease,
         ) = self.into_inputs();
-        let (IntentPath::Fresh { commit_tick }, Some(lease), [operation]) =
-            (path, lease, staged.operations)
-        else {
-            return Err(PrepareFreshIntentError::ForeignOriginal);
+        let (commit_tick, expired) = match path {
+            IntentPath::Fresh { commit_tick } => (commit_tick, false),
+            IntentPath::Expired { commit_tick } => (commit_tick, true),
+            IntentPath::HistoryRequired => return Err(PrepareIntentError::ForeignOriginal),
+        };
+        let [operation] = staged.operations else {
+            return Err(PrepareIntentError::ForeignOriginal);
         };
         let StageS1OriginalReceipt::Intent(receipt) = &operation.receipt else {
-            return Err(PrepareFreshIntentError::ForeignOriginal);
+            return Err(PrepareIntentError::ForeignOriginal);
         };
         let tip = append.tip();
         let identity = &staged.identity;
         let bound = 2 * original.signed_bytes.len()
-            + size_of::<PreparedFreshIntent<'_, '_, '_>>()
+            + size_of::<PreparedIntent<'_, '_, '_>>()
             + size_of::<StageS1OriginalExpectation>()
             + size_of::<IntentReceipt>();
         ctx.charge_work(12, bound as u64)
-            .map_err(PrepareFreshIntentError::Control)?;
+            .map_err(PrepareIntentError::Control)?;
         if !watermarks.uses_paid_budget(ctx.memory_budget()) {
-            return Err(PrepareFreshIntentError::Control(ControlPageError::Invalid(
+            return Err(PrepareIntentError::Control(ControlPageError::Invalid(
                 "Stage S1 watermark source pool",
             )));
         }
@@ -99,19 +105,32 @@ impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
             || operation.epoch != original.session_epoch
             || operation.sequence != original.client_seq
             || operation.original.as_slice() != original.signed_bytes
+            || (receipt.outcome_code == OUTCOME_EXPIRED_NOOP) != expired
         {
-            return Err(PrepareFreshIntentError::ForeignOriginal);
+            return Err(PrepareIntentError::ForeignOriginal);
         }
 
-        let consumed = lease
-            .prepare_consumed(staged.consumed, |visits, bytes| {
-                ctx.charge_work(visits, bytes)
-            })
-            .map_err(PrepareFreshIntentError::Assets)?;
+        let consumed = match (expired, lease) {
+            (false, Some(lease)) => Some(
+                lease
+                    .prepare_consumed(staged.consumed, |visits, bytes| {
+                        ctx.charge_work(visits, bytes)
+                    })
+                    .map_err(PrepareIntentError::Assets)?,
+            ),
+            (true, None)
+                if operation.spend == 0
+                    && operation.event_start == operation.event_end
+                    && staged.consumed.iter().next().is_none() =>
+            {
+                None
+            }
+            _ => return Err(PrepareIntentError::ForeignOriginal),
+        };
         let (frame, ledger) = prepare_stage_s1_original_frame(ctx, staged, limits)
-            .map_err(PrepareFreshIntentError::Original)?;
+            .map_err(PrepareIntentError::Original)?;
         ctx.charge_work(1, (2 * (16 + 32 + 32) + "oasis7.dedup.key.v1".len()) as u64)
-            .map_err(PrepareFreshIntentError::Control)?;
+            .map_err(PrepareIntentError::Control)?;
         let slot = DedupSlot64 {
             last_seq: receipt.client_seq.get(),
             session_epoch: receipt.session_epoch,
@@ -125,8 +144,8 @@ impl<'owner, 'wire, 'cas> AssetAdmittedIntent<'owner, 'wire, 'cas> {
             .prepare_publish_batch(&[slot], &memory, &mut |visits, bytes| {
                 ctx.charge_work(visits, bytes).map_err(io::Error::other)
             })
-            .map_err(PrepareFreshIntentError::Watermarks)?;
-        Ok(PreparedFreshIntent {
+            .map_err(PrepareIntentError::Watermarks)?;
+        Ok(PreparedIntent {
             append,
             frame,
             ledger,
