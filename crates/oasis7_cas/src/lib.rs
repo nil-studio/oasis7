@@ -595,21 +595,23 @@ fn create_directory_durable(path: &Path) -> std::io::Result<()> {
     sync_local_directory(ancestor)
 }
 
+#[cfg(unix)]
 fn sync_local_directory(path: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        return fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-            .open(path)?
-            .sync_all();
-    }
-    #[cfg(windows)]
-    return windows_local::confirm_directory(path);
-    #[cfg(not(any(unix, windows)))]
-    let _ = path;
-    #[cfg(not(any(unix, windows)))]
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(path)?
+        .sync_all()
+}
+
+#[cfg(windows)]
+fn sync_local_directory(path: &Path) -> std::io::Result<()> {
+    windows_local::confirm_directory(path)
+}
+
+#[cfg(not(any(unix, windows)))]
+fn sync_local_directory(_path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
