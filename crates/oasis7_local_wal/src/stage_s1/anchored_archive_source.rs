@@ -22,6 +22,11 @@ use std::{
 pub(super) const ARCHIVE_LIVE_WORK: (u64, u64) =
     (2 * 32, 2 * (INVENTORY_LEN as u64 + 8 * PREFIX_LEN));
 
+pub(super) enum ArchiveBoundary<'a> {
+    Sealed(&'a ArchiveInventoryV2),
+    Retired(&'a ArchiveInventoryV2),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SealedWalSegmentInfo {
     pub scope_digest: [u8; 32],
@@ -99,8 +104,12 @@ impl AnchoredWriter {
         let result = fence.run(|permit| {
             let parent = self.directory.parent().ok_or_else(invalid)?;
             permit.check(parent, self.scope.wire, None)?;
-            self.checked_archive_successor(inventory, work, permit.maximum_epoch())
-                .map(drop)
+            self.checked_archive_successor(
+                ArchiveBoundary::Sealed(inventory),
+                work,
+                permit.maximum_epoch(),
+            )
+            .map(drop)
         });
         if result.as_ref().is_err_and(|error| {
             error.kind() == io::ErrorKind::InvalidData || owned_lock::release_unknown(error)
@@ -113,7 +122,7 @@ impl AnchoredWriter {
     /// Resolve the first retained header inside the caller's acquired fence.
     pub(super) fn checked_archive_successor(
         &mut self,
-        inventory: &ArchiveInventoryV2,
+        archive: ArchiveBoundary<'_>,
         work: &mut AnchorRecoveryWork,
         maximum_epoch: Option<u64>,
     ) -> io::Result<Header> {
@@ -122,33 +131,47 @@ impl AnchoredWriter {
         if maximum_epoch.is_some_and(|epoch| self.guard.epoch > epoch) {
             return Err(invalid());
         }
-        if !inventory.matches_active(self.scope, self.header) {
+        let inventory = match archive {
+            ArchiveBoundary::Sealed(inventory) | ArchiveBoundary::Retired(inventory) => inventory,
+        };
+        let retired = matches!(archive, ArchiveBoundary::Retired(_));
+        let named_active = inventory
+            .active_segment_for_scope(self.scope)
+            .ok_or_else(stale)?;
+        if named_active > self.header.index || (!retired && named_active != self.header.index) {
             return Err(stale());
         }
 
         let retired_index = inventory.retired_up_to_index();
         let mut successor = self.header;
         loop {
+            if successor.index == named_active && !inventory.matches_active(self.scope, successor) {
+                return Err(stale());
+            }
+            if retired && successor.previous == retired_index {
+                break;
+            }
             // Bound the named lookup, exact descriptor length, packet
             // verification and seal digests before each physical link.
             charge(work, 16, 8 * PREFIX_LEN)?;
             let (_, predecessor, guard) = read_predecessor(&self.directory, self.scope, successor)
                 .inspect_err(|_| self.poisoned = true)?;
             if predecessor.index == retired_index {
-                if guard.tick == predecessor.base_tick
-                    || !inventory.matches_retired(RetiredArchivePrefix {
-                        segment: retired_index,
-                        tick: guard.tick,
-                        epoch: guard.epoch,
-                        ledger: guard.ledger,
-                        seal: successor.previous_seal,
-                    })
-                {
+                if guard.tick == predecessor.base_tick {
                     return Err(stale());
                 }
                 break;
             }
             successor = predecessor;
+        }
+        if !inventory.matches_retired(RetiredArchivePrefix {
+            segment: successor.previous,
+            tick: successor.base_tick,
+            epoch: successor.base_epoch,
+            ledger: successor.base_ledger,
+            seal: successor.previous_seal,
+        }) {
+            return Err(stale());
         }
         self.check_live().inspect_err(|_| self.poisoned = true)?;
         Ok(successor)
