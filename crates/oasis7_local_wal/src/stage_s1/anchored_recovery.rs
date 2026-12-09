@@ -44,7 +44,7 @@ impl AnchoredWriter {
         initial_ledger: [u8; 32],
         work: &mut AnchorRecoveryWork,
         fence: WalFence<'_>,
-        apply: impl FnMut(&WalFrame) -> io::Result<[u8; 32]>,
+        mut apply: impl FnMut(&WalFrame) -> io::Result<[u8; 32]>,
         sync: impl FnMut(&File) -> io::Result<()>,
     ) -> io::Result<Self> {
         Self::recover_using(
@@ -56,7 +56,7 @@ impl AnchoredWriter {
             },
             work,
             fence,
-            apply,
+            |_, _, frame| apply(frame),
             sync,
         )
     }
@@ -72,7 +72,7 @@ impl AnchoredWriter {
         memory: &MemoryBudget,
         work: &mut AnchorRecoveryWork,
         fence: WalFence<'_>,
-        apply: impl FnMut(&WalFrame) -> io::Result<[u8; 32]>,
+        mut apply: impl FnMut(&WalFrame) -> io::Result<[u8; 32]>,
     ) -> io::Result<Self> {
         Self::recover_using(
             RecoverySource {
@@ -83,16 +83,51 @@ impl AnchoredWriter {
             },
             work,
             fence,
-            apply,
+            |_, _, frame| apply(frame),
             |file| file.sync_data(),
         )
+    }
+
+    /// Rebuild a private host ledger from the actual native scope and linked
+    /// originals. Return the final guarded ledger only with the recovered writer.
+    // dark: #8601
+    pub fn recover_genesis_paid_linked(
+        directory: &Path,
+        scope: WalScope,
+        initial_ledger: [u8; 32],
+        memory: &MemoryBudget,
+        work: &mut AnchorRecoveryWork,
+        fence: WalFence<'_>,
+        apply: impl FnMut([u8; 16], [u8; 32], &WalFrame) -> io::Result<[u8; 32]>,
+    ) -> io::Result<(Self, [u8; 32])> {
+        let (fence_visits, fence_bytes) = fence.binding_check_work();
+        let visits = work
+            .metadata_ops
+            .checked_sub(fence_visits + 8)
+            .ok_or_else(|| io::Error::other("anchor recovery fence work exhausted"))?;
+        charge_bytes(work, fence_bytes)?;
+        work.metadata_ops = visits;
+        let writer = Self::recover_using(
+            RecoverySource {
+                directory,
+                scope,
+                initial_ledger,
+                memory: Some(memory),
+            },
+            work,
+            fence,
+            apply,
+            |file| file.sync_data(),
+        )?;
+        let ledger = writer.guard.ledger;
+        Ok((writer, ledger))
     }
 
     fn recover_using(
         input: RecoverySource<'_>,
         work: &mut AnchorRecoveryWork,
         fence: WalFence<'_>,
-        mut apply: impl FnMut(&WalFrame) -> io::Result<[u8; 32]>,
+        mut apply: impl FnMut([u8; 16], [u8; 32], &WalFrame) -> io::Result<[u8; 32]>,
         mut sync: impl FnMut(&File) -> io::Result<()>,
     ) -> io::Result<Self> {
         let RecoverySource {
@@ -170,7 +205,7 @@ impl AnchoredWriter {
                         {
                             return Err(invalid());
                         }
-                        let ledger = apply(frame)?;
+                        let ledger = apply(scope.wire, latest.ledger, frame)?;
                         let next = Guard {
                             tick: frame.tick,
                             epoch: frame.epoch,

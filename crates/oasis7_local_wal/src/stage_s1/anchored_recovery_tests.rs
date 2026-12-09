@@ -23,6 +23,57 @@ fn work() -> AnchorRecoveryWork {
         bytes: 100_000_000,
     }
 }
+#[test]
+fn linked_recovery_lends_the_native_scope_and_exact_predecessors_after_fence_admission() {
+    let f = Fixture::new();
+    let mut writer = f.writer().unwrap();
+    let first = frame(1);
+    let second = frame(2);
+    let initial = [1; 32];
+    let first_ledger = ledger(&first).unwrap();
+    let second_ledger = ledger(&second).unwrap();
+    for (frame, hash) in [(&first, first_ledger), (&second, second_ledger)] {
+        writer
+            .commit(frame, hash, WalFence::Local(&f.lock))
+            .unwrap();
+    }
+    drop(writer);
+    let memory = MemoryBudget::new(1024, 512).unwrap();
+    let mut short = work();
+    short.bytes = WalFence::Local(&f.lock).binding_check_work().1 - 1;
+    assert!(
+        AnchoredWriter::recover_genesis_paid_linked(
+            &f.path(),
+            f.scope,
+            initial,
+            &memory,
+            &mut short,
+            WalFence::Local(&f.lock),
+            |_, _, _| panic!("short fence work cannot visit the original"),
+        )
+        .is_err()
+    );
+    let mut seen = Vec::new();
+    let (writer, final_ledger) = AnchoredWriter::recover_genesis_paid_linked(
+        &f.path(),
+        f.scope,
+        initial,
+        &memory,
+        &mut work(),
+        WalFence::Local(&f.lock),
+        |world, prior, frame| {
+            assert_eq!(world, f.scope.wire);
+            seen.push((frame.tick, prior));
+            ledger(frame)
+        },
+    )
+    .unwrap();
+    assert_eq!(seen, [(1, initial), (2, first_ledger)]);
+    assert_eq!(writer.last_tick(), 2);
+    assert_eq!(final_ledger, second_ledger);
+    assert_eq!(memory.used(), 0);
+}
+
 fn ledger(frame: &WalFrame) -> io::Result<[u8; 32]> {
     Ok([frame.tick as u8; 32])
 }
