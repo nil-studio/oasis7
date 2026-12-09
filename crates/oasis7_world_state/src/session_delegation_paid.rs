@@ -1,6 +1,9 @@
 //! Funded sparse preparation of the signed session authority prefix.
 use super::*;
+#[path = "session_delegation_commitment.rs"]
+mod commitment;
 use crate::control_page_cbor::{ControlPageContext, ControlPageError};
+pub(crate) use commitment::{SessionRegistryCommitment, prepare_registry_commitment};
 use oasis7_formal_protocol::incremental_value::ValueTreeError;
 use oasis7_proto::memory_budget::{MemoryClass, ReservedValue};
 use std::{marker::PhantomData, mem::size_of};
